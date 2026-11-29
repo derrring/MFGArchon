@@ -252,7 +252,7 @@ class CommonNoiseMFGSolver:
             ValueError: If problem doesn't have common noise
         """
         # The route the declaration names for the noise inputs; an input no route reads is refused here too (#3018)
-        refuse_what_this_route_does_not_read(problem, type(self).__name__)
+        refuse_what_this_route_does_not_read(problem, type(self))
         # Problem API validation (Issue #543: use getattr instead of hasattr)
         has_common_noise = getattr(problem, "has_common_noise", None)
         if has_common_noise is None or not callable(has_common_noise) or not has_common_noise():

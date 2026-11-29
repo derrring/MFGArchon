@@ -183,7 +183,7 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
         # Use first problem as representative for base class
         super().__init__(problems[0])
         for other in problems[1:]:  # the base reads problems[0] alone (#3018)
-            refuse_what_this_route_does_not_read(other, type(self).__name__)
+            refuse_what_this_route_does_not_read(other, type(self))
         self._problems = problems
         self._regime = regime_config
         self._hjb = hjb_solvers

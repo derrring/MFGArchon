@@ -5,15 +5,14 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
 
 import numpy as np
 
+# Import MFGComponents and mixins from the dedicated module
 from mfgarchon.core.mfg_components import (
     ConditionsMixin,
     HamiltonianMixin,
     MFGComponents,
     own_copy_for_a_problem,
 )
-
-# Import MFGComponents and mixins from the dedicated module
-from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
+from mfgarchon.core.route_inputs import ReadBy, refuse_what_this_route_does_not_read
 
 # Issue #543: Runtime import for isinstance() checks
 from mfgarchon.geometry.grids.tensor_grid import points_are_grid_nodes
@@ -2395,11 +2394,11 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         """The input the problem's initial density came from, as a message names it (#1472)."""
         return "Conditions(m_initial=...)" if self._v1_model is not None else "MFGComponents(m_initial=...)"
 
-    def _inputs_read_by_one_route(self) -> dict[str, str | None]:
+    def _inputs_read_by_one_route(self) -> dict[str, ReadBy]:
         """The inputs this problem holds that the default routes do not read, each mapped to the one route that reads it,
-        or to None where none does, from the problem's state now (#3018). `refuse_what_this_route_does_not_read` reads
-        it at every route's entry. An `MFGProblem` holds none: a subclass that adds inputs read by one route, or by none,
-        declares them."""
+        or to None where none does, with the advice a route that does not read it gives, from the problem's state now
+        (#3018). `refuse_what_this_route_does_not_read` reads it at every route's entry. An `MFGProblem` holds none: a
+        subclass that adds inputs read by one route, or by none, declares them."""
         return {}
 
     def _how_to_set_the_diffusion(self, diffusion: str) -> str:

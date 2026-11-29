@@ -154,7 +154,7 @@ class MultiPopulationIterator:
         damping: DampingPolicy | None = None,
     ):
         for population in multi_problem.populations:  # it reaches no base (#3018)
-            refuse_what_this_route_does_not_read(population, type(self).__name__)
+            refuse_what_this_route_does_not_read(population, type(self))
         self.multi_problem = multi_problem
         self.hjb_solvers = hjb_solvers
         self.fp_solvers = fp_solvers

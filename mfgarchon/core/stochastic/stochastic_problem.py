@@ -35,11 +35,13 @@ import numpy as np
 
 from mfgarchon.core.hamiltonian import HamiltonianBase
 from mfgarchon.core.mfg_problem import MFGComponents, MFGProblem
+from mfgarchon.core.route_inputs import ReadBy
 from mfgarchon.types.callable_protocols import (
     CONDITION_SLOTS,
     CONDITIONAL_HAMILTONIAN_SLOTS,
     CONDITIONAL_TERMINAL_SLOTS,
     Slots,
+    bind_user_callable,
     bound_attribute,
     coordinate_tuple,
 )
@@ -183,30 +185,6 @@ class StochasticMFGProblem(MFGProblem):
         self.conditional_terminal_cost = conditional_terminal_cost
         self.theta_initial = theta_initial
 
-        # Normalize terminal cost attribute names (Issue #543 - eliminate hasattr)
-        # Support both 'g' (MFGProblem standard) and 'terminal_cost' (simplified API)
-        #
-        # #2197 review: `terminal_cost` and `g` were the WHOLE chain, and `MFGProblem` defines
-        # NEITHER -- measured, `hasattr` is False for both -- so this was unconditionally None and
-        # every conditional solve fell through `g_conditional` to a literal 0.0. The parent's
-        # terminal condition was silently discarded: end-to-end, `u_mean` was bit-identical for
-        # `u_terminal = 0.5x^2` and for no terminal cost at all (0.000e+00), against an `m_initial`
-        # control on the same surface that moves it by 1.988e-03. That is the failure this whole
-        # class of bug is named for -- a broken fallback reaching for an attribute nobody defines,
-        # which reads as a deliberate default.
-        #
-        # `components.u_terminal` is where a terminal condition actually lives on this hierarchy,
-        # and it is the same place `create_conditional_problem` already reads `m_initial` from.
-        terminal = getattr(self, "terminal_cost", None) or getattr(self, "g", None)
-        # A terminal method of the problem's own, which only the common-noise route reads (#3018)
-        self._terminal_method_of_its_own = terminal is not None
-        if inspect.ismethod(terminal) and terminal.__self__ is self:
-            # The problem's own method, read by the names it declares past `self`, as its class's methods are (#2875)
-            terminal = functools.partial(terminal.__func__, self)
-        self._terminal_cost_normalized = terminal or (
-            self.components.u_terminal if self.components is not None else None
-        )
-
         # Validate configuration
         if noise_process is not None and conditional_hamiltonian is None:
             raise ValueError("If noise_process is provided, conditional_hamiltonian must also be specified")
@@ -214,21 +192,46 @@ class StochasticMFGProblem(MFGProblem):
         # Store stochastic problem type
         self.problem_type = "stochastic_mfg"
 
-    def _inputs_read_by_one_route(self) -> dict[str, str | None]:
-        """The noise inputs this problem holds now, each read by `CommonNoiseMFGSolver` alone, and only when the problem
-        has a noise process: without one, no route reads them (#3018). Read when a route is built, so an input set after
-        construction, or carried through pickling, is the one declared."""
-        reader = "CommonNoiseMFGSolver" if self.has_common_noise() else None
+    def _inputs_read_by_one_route(self) -> dict[str, ReadBy]:
+        """The noise inputs this problem holds now, and a terminal method of its own, each read by `CommonNoiseMFGSolver`
+        alone, and only when the problem has a noise process and is not on a network (#3018): without one that solver
+        refuses the problem, and on a network the network solvers refuse the Hamiltonian of each conditional problem it
+        builds. Read when a route is built, so an input set after construction, or carried through pickling, is the one
+        declared."""
+        if self.is_network:
+            read_by = ReadBy(
+                None,
+                "Build it without them: on a network, the conditional problems CommonNoiseMFGSolver builds are refused, "
+                "since their Hamiltonian is not a NetworkHamiltonian",
+            )
+        elif self.has_common_noise():
+            read_by = ReadBy("CommonNoiseMFGSolver", "Solve it with CommonNoiseMFGSolver")
+        else:
+            read_by = ReadBy(
+                None,
+                "Build it with noise_process= and conditional_hamiltonian= and solve it with CommonNoiseMFGSolver, or "
+                "build it without them",
+            )
         held = {
             "noise_process=": self.noise_process,
             "conditional_hamiltonian=": self.conditional_hamiltonian,
             "conditional_terminal_cost=": self.conditional_terminal_cost,
             "theta_initial=": self.theta_initial,
         }
-        declared: dict[str, str | None] = {name: reader for name, value in held.items() if value is not None}
-        if self._terminal_method_of_its_own:
-            declared["a terminal_cost or g method of its own"] = reader
+        declared = {name: read_by for name, value in held.items() if value is not None}
+        if self._own_terminal_method() is not None:
+            declared["a terminal_cost or g method of its own"] = read_by
         return declared
+
+    def _own_terminal_method(self) -> Callable | None:
+        """The problem's own ``terminal_cost`` or ``g`` as it holds it now, a method of its class or one set on it after
+        construction, which `g_conditional` reads and the declaration names (#3018); None where it has neither, since
+        `MFGProblem` defines neither. A method of its class is read by the names it declares past ``self``, as its
+        class's methods are (#2875)."""
+        terminal = getattr(self, "terminal_cost", None) or getattr(self, "g", None)
+        if inspect.ismethod(terminal) and terminal.__self__ is self:
+            return functools.partial(terminal.__func__, self)
+        return terminal
 
     def has_common_noise(self) -> bool:
         """
@@ -309,14 +312,28 @@ class StochasticMFGProblem(MFGProblem):
         """
         x = coordinate_tuple(x, self.dimension)  # a point or a batch a caller passes as it holds it, or a tuple
         if self.conditional_terminal_cost is None:
-            # Default: no dependence on terminal noise
-            # Use normalized terminal cost attribute (set in __init__)
-            if self._terminal_cost_normalized is not None:
-                bound = bound_attribute(self, "_terminal_cost_normalized", CONDITION_SLOTS, role="u_terminal")
-                return bound(x=x, t=self.T)
-            else:
+            # Default: no dependence on terminal noise. The problem's own terminal method, read now (#3018), else its
+            # components' terminal condition.
+            #
+            # #2197 review: `terminal_cost` and `g` were the WHOLE chain, and `MFGProblem` defines
+            # NEITHER -- measured, `hasattr` is False for both -- so this was unconditionally None and
+            # every conditional solve fell through `g_conditional` to a literal 0.0. The parent's
+            # terminal condition was silently discarded: end-to-end, `u_mean` was bit-identical for
+            # `u_terminal = 0.5x^2` and for no terminal cost at all (0.000e+00), against an `m_initial`
+            # control on the same surface that moves it by 1.988e-03. That is the failure this whole
+            # class of bug is named for -- a broken fallback reaching for an attribute nobody defines,
+            # which reads as a deliberate default.
+            #
+            # `components.u_terminal` is where a terminal condition actually lives on this hierarchy,
+            # and it is the same place `create_conditional_problem` already reads `m_initial` from.
+            # a callable, or the components' array, which the binding refuses by name
+            terminal: Any = self._own_terminal_method()
+            if terminal is None and self.components is not None:
+                terminal = self.components.u_terminal
+            if terminal is None:
                 # No terminal cost defined - use zero
                 return 0.0
+            return bind_user_callable(terminal, CONDITION_SLOTS, role="u_terminal")(x=x, t=self.T)
 
         bound = bound_attribute(
             self, "conditional_terminal_cost", CONDITIONAL_TERMINAL_SLOTS, role="conditional_terminal_cost"

@@ -67,6 +67,7 @@ import numpy as np
 
 from mfgarchon.core.base_problem import MFGProblemProtocol
 from mfgarchon.core.mfg_problem import MFGProblem
+from mfgarchon.core.route_inputs import ReadBy
 from mfgarchon.types.callable_protocols import Slots
 
 if TYPE_CHECKING:
@@ -408,13 +409,13 @@ class MultiPopulationMFGProblem(MFGProblem):
             # Default: self-congestion only (diagonal matrix)
             self.coupling_matrix = np.eye(num_populations) * 0.1
 
-    def _inputs_read_by_one_route(self) -> dict[str, str | None]:
-        """Its populations, read by no route: no solver reads a second population, the coupling matrix, the labels or
-        the per-population methods, so every route refuses the problem by name (#3018; the user's ruling of
-        2026-11-29, Q2)."""
+    def _inputs_read_by_one_route(self) -> dict[str, ReadBy]:
+        """Its populations, read by no route #3018 ran: none reads a second population, the coupling matrix, the labels
+        or the per-population methods, so every route refuses the problem by name, advising an `MFGProblem` for the
+        population to solve (#3018; the user's ruling of 2026-11-29, Q2)."""
         return {
             f"num_populations={self.num_populations}, with its coupling_matrix, population_labels and per-population "
-            "methods": None
+            "methods": ReadBy(None, "Build an MFGProblem for the population to solve")
         }
 
     def hamiltonian_k(self, t, x, p, m_all: NDArray, k: int) -> float:

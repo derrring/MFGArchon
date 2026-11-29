@@ -670,7 +670,7 @@ class BaseCouplingIterator(ABC):
         Args:
             problem: The MFG problem to solve
         """
-        refuse_what_this_route_does_not_read(problem, type(self).__name__)  # #3018
+        refuse_what_this_route_does_not_read(problem, type(self))  # #3018
         self.problem = problem
         self.warm_start_data: dict[str, Any] | None = None
         self._solution_computed: bool = False

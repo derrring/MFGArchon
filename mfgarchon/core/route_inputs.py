@@ -1,42 +1,53 @@
 """Which route reads which of a problem's inputs (#3018).
 
-A problem declares the inputs it holds that only one route reads, or that no route reads
-(`MFGProblem._inputs_read_by_one_route`), from its state when a route is built. Every route reads that declaration at its
-entry through `refuse_what_this_route_does_not_read`, so an input that would be dropped is refused by name, naming the
-route that reads it, before anything is solved.
+A problem declares the inputs it holds that only one route reads, or that no route reads as it stands
+(`MFGProblem._inputs_read_by_one_route`), from its state when a route is built, each with the advice a route that does
+not read it gives. Every route reads that declaration at its entry through `refuse_what_this_route_does_not_read`, so an
+input that would be dropped is refused by name, naming the route that reads it, before anything is solved.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, NamedTuple
 
 
-def refuse_what_this_route_does_not_read(problem: Any, route: str) -> None:
+class ReadBy(NamedTuple):
+    """Which route reads one input a problem holds (#3018): ``route``, the class name of the one route that reads it, or
+    None where no route #3018 ran reads it as the problem stands; and ``advice``, what a route that does not read it
+    tells the user to do."""
+
+    route: str | None
+    advice: str
+
+
+def refuse_what_this_route_does_not_read(problem: Any, route: str | type) -> None:
     """Refuse by name each input ``problem`` holds that ``route`` does not read (#3018).
 
-    The problem's declaration maps each such input, as the user named it, to the one route that reads it or to None; it
-    is read now, so an input set after the problem was built, or carried through pickling, is seen. An object that is not
-    an `MFGProblem`, such as a test's stand-in, declares nothing.
+    ``route`` is the route's class, or the name of a route that is not a class, ``"problem.solve()"``. A class reads an
+    input declared read by it or by one of its bases, so a subclass of the reading route, and the class
+    `meta.create_optimized_solver` builds from it, read what it reads. The problem's declaration is read now, so an input
+    set after the problem was built, or carried through pickling, is seen. An object that is not an `MFGProblem`, such
+    as a test's stand-in, declares nothing.
     """
     from mfgarchon.core.mfg_problem import MFGProblem  # mfg_problem imports this module
 
     if not isinstance(problem, MFGProblem):
         return
-    unread = {name: reader for name, reader in problem._inputs_read_by_one_route().items() if reader != route}
+    if isinstance(route, type):
+        name, reads_as = route.__name__, {cls.__name__ for cls in route.__mro__}
+    else:
+        name, reads_as = route, {route}
+    unread = {
+        held: read_by for held, read_by in problem._inputs_read_by_one_route().items() if read_by.route not in reads_as
+    }
     if not unread:
         return
     named = ", ".join(
-        f"{name} (read by {reader})" if reader else f"{name} (no route reads it, as #3018's census found)"
-        for name, reader in unread.items()
+        f"{held} (read by {read_by.route})" if read_by.route else f"{held} (no route #3018 ran reads it)"
+        for held, read_by in unread.items()
     )
-    readers = sorted({reader for reader in unread.values() if reader is not None})
-    if readers and None in unread.values():
-        advice = f"Solve it with {' or '.join(readers)}, and remove the inputs no route reads"
-    elif readers:
-        advice = f"Solve it with {' or '.join(readers)}"
-    else:
-        advice = "Remove them"
+    advice = "; ".join(dict.fromkeys(read_by.advice for read_by in unread.values()))
     raise NotImplementedError(
-        f"{route} does not read {named}, which this {type(problem).__name__} holds: each would be dropped from the "
+        f"{name} does not read {named}, which this {type(problem).__name__} holds: each would be dropped from the "
         f"solve. {advice} (#3018)."
     )

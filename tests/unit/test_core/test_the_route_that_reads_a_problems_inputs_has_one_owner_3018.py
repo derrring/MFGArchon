@@ -1,18 +1,20 @@
 """#3018: which route reads a problem's inputs has one owner, the problem's declaration.
 
 `MFGProblem._inputs_read_by_one_route` maps each input a problem holds that only one route reads, or none, to that
-route or to None, from the problem's state when a route is built. `refuse_what_this_route_does_not_read` reads it at
-every route's entry. Before, an input a `StochasticMFGProblem` or a `MultiPopulationMFGProblem` accepts and no solver on
-the route reads was dropped with no error: common noise, a conditional input given without noise, a second population.
+route or to None, with the advice a route that does not read it gives, from the problem's state when a route is built.
+`refuse_what_this_route_does_not_read` reads it at every route's entry and compares the reader with the route's class
+and its bases. Before, an input a `StochasticMFGProblem` or a `MultiPopulationMFGProblem` accepts and no solver on the
+route reads was dropped with no error: common noise, a conditional input given without noise, a second population.
 
 Admission (AGENTS.md § Admission): class 1, the mutants in #3018's PR body. The structural test is item 4's check: it
-fails on a planted class that takes a problem and reaches no refusal.
+fails on a planted class that takes a problem and does not refuse it.
 """
 
 from __future__ import annotations
 
 import ast
 import pickle
+import re
 import warnings
 from pathlib import Path
 
@@ -24,10 +26,17 @@ import mfgarchon
 
 PACKAGE = Path(mfgarchon.__file__).resolve().parent
 REFUSAL = "refuse_what_this_route_does_not_read"
-PROBLEM_PARAMETERS = ("problem", "problems", "multi_problem")
 
 
 # ---- the structural check -------------------------------------------------------------------------------------------
+
+ENTRIES = ("__init__", "solve")
+# The classes under the roots that take a problem and are no route, each with where its problem has been refused
+NOT_ROUTES = {
+    "IterationState": "the iteration state a route builds for the problem it has refused",
+    "ComposedHJBSource": "the HJB source compose_hjb_source builds inside a route, for the problem that route refused",
+    "_DeferredProblemSolve": "it defers problem.solve(), which refuses, for each conditional problem CommonNoiseMFGSolver builds",
+}
 
 
 def _sources() -> dict[str, str]:
@@ -35,67 +44,110 @@ def _sources() -> dict[str, str]:
     return {str(p.relative_to(PACKAGE)): p.read_text() for root in roots for p in sorted(root.rglob("*.py"))}
 
 
-def _calls(fn: ast.FunctionDef, name: str) -> bool:
-    return any(
-        isinstance(c, ast.Call)
-        and (
-            (isinstance(c.func, ast.Name) and c.func.id == name)
-            or (isinstance(c.func, ast.Attribute) and c.func.attr == name)
+def _called(call: ast.Call) -> str | None:
+    if isinstance(call.func, ast.Name):
+        return call.func.id
+    return call.func.attr if isinstance(call.func, ast.Attribute) else None
+
+
+def _problem_parameters(fn: ast.FunctionDef) -> list[tuple[str, bool]]:
+    """Each parameter of ``fn`` that is a problem, by its name or its annotation, and whether it holds several."""
+    a = fn.args
+    found = []
+    for arg in a.posonlyargs + a.args + a.kwonlyargs:
+        annotation = ast.unparse(arg.annotation) if arg.annotation is not None else ""
+        if re.search(r"(^|_)problems?$", arg.arg) or "Problem" in annotation:
+            several = arg.arg.endswith("problems") or "list[" in annotation or "MultiPopulationProblem" in annotation
+            found.append((arg.arg, several))
+    return found
+
+
+def _refuses(fn: ast.FunctionDef, name: str, several: bool) -> bool:
+    """Whether ``fn`` calls the refusal on the problem ``name``, or on each problem it holds inside a loop over it."""
+    if not several:
+        return any(
+            isinstance(c, ast.Call) and _called(c) == REFUSAL and c.args and ast.unparse(c.args[0]) == name
+            for c in ast.walk(fn)
         )
-        for c in ast.walk(fn)
-    )
+    for loop in (n for n in ast.walk(fn) if isinstance(n, ast.For)):
+        over = {n.id for n in ast.walk(loop.iter) if isinstance(n, ast.Name)}
+        target = ast.unparse(loop.target)
+        if name in over and any(
+            isinstance(c, ast.Call) and _called(c) == REFUSAL and c.args and ast.unparse(c.args[0]) == target
+            for c in ast.walk(loop)
+        ):
+            return True
+    return False
 
 
 def classes_that_skip_the_refusal(sources: dict[str, str]) -> list[str]:
-    """Each class in ``sources`` whose name says it is a route (Solver, Iterator, Strategy, Residual) and that takes a
-    problem, by its constructor or, for a particle strategy, its ``solve``, but reaches no call of the refusal: neither
-    its own method nor, through the parent constructor it calls, a base's. A class whose constructor reaches no parent's
-    must call the refusal itself."""
-    classes: dict[str, ast.ClassDef] = {}
-    for src in sources.values():
+    """Each class in ``sources`` whose constructor or ``solve`` takes a problem, by a parameter named ``problem``,
+    ``problems`` or ``*_problem`` or annotated with a problem class, and does not refuse it: by calling the refusal on it
+    (on each, in a loop over it, where it holds several), or by handing it to a parent's same method that does. A class
+    named twice is checked under each name; `NOT_ROUTES` holds the classes that take a problem and are no route."""
+    classes: dict[str, list[tuple[str, ast.ClassDef]]] = {}
+    for path, src in sources.items():
         for node in ast.walk(ast.parse(src)):
             if isinstance(node, ast.ClassDef):
-                classes.setdefault(node.name, node)
+                classes.setdefault(node.name, []).append((path, node))
 
     def method(node: ast.ClassDef, name: str) -> ast.FunctionDef | None:
         return next((n for n in node.body if isinstance(n, ast.FunctionDef) and n.name == name), None)
 
-    def bases(node: ast.ClassDef) -> list[ast.ClassDef]:
-        return [classes[ast.unparse(b).split(".")[-1]] for b in node.bases if ast.unparse(b).split(".")[-1] in classes]
+    def bases(path: str, node: ast.ClassDef) -> list[tuple[str, ast.ClassDef]]:
+        found = []
+        for base in node.bases:
+            candidates = classes.get(ast.unparse(base).split(".")[-1], [])
+            found += [c for c in candidates if c[0] == path] or candidates
+        return found
 
-    def entry(node: ast.ClassDef) -> str:
-        return "solve" if node.name.endswith("Strategy") else "__init__"
-
-    def takes_a_problem(node: ast.ClassDef, seen: frozenset = frozenset()) -> bool:
-        fn = method(node, entry(node))
+    def own_or_inherited(path: str, node: ast.ClassDef, entry: str, seen: frozenset) -> ast.FunctionDef | None:
+        fn = method(node, entry)
         if fn is not None:
-            a = fn.args
-            return any(x.arg in PROBLEM_PARAMETERS for x in a.posonlyargs + a.args + a.kwonlyargs)
-        return any(takes_a_problem(b, seen | {node.name}) for b in bases(node) if b.name not in seen)
+            return fn
+        for b_path, b in bases(path, node):
+            if (b_path, b.name) not in seen:
+                found = own_or_inherited(b_path, b, entry, seen | {(path, node.name)})
+                if found is not None:
+                    return found
+        return None
 
-    def reaches(node: ast.ClassDef, seen: frozenset = frozenset()) -> bool:
-        fn = method(node, entry(node))
-        if fn is not None:
-            if _calls(fn, REFUSAL):
-                return True
-            if not _calls(fn, entry(node)):  # reaches no parent's
+    def refuses_each(path: str, node: ast.ClassDef, entry: str, seen: frozenset) -> bool:
+        fn = method(node, entry)
+        parents = [b for b in bases(path, node) if (b[0], b[1].name) not in seen]
+        seen = seen | {(path, node.name)}
+        if fn is None:  # inherited: the parent's decides
+            return any(refuses_each(b_path, b, entry, seen) for b_path, b in parents)
+        for parameter, several in _problem_parameters(fn):
+            if _refuses(fn, parameter, several):
+                continue
+            handed = any(
+                isinstance(c, ast.Call)
+                and _called(c) == entry
+                and any(isinstance(v, ast.Name) and v.id == parameter for v in c.args + [k.value for k in c.keywords])
+                for c in ast.walk(fn)
+            )
+            # a parent's refuses the one problem it is handed, so several are refused here, in a loop
+            if several or not handed or not any(refuses_each(b_path, b, entry, seen) for b_path, b in parents):
                 return False
-        return any(reaches(b, seen | {node.name}) for b in bases(node) if b.name not in seen)
+        return True
 
-    route = ("Solver", "Iterator", "Strategy", "Residual")
-    return sorted(
-        name
-        for name, node in classes.items()
-        if any(word in name for word in route)
-        and not any(ast.unparse(b) in ("Protocol", "ABC") and name.endswith("Strategy") for b in node.bases)
-        and not any(ast.unparse(b) == "Protocol" for b in node.bases)
-        and takes_a_problem(node)
-        and not reaches(node)
-    )
+    skipped = set()
+    for name, defs in classes.items():
+        for path, node in defs:
+            if name in NOT_ROUTES or any(ast.unparse(b) in ("Protocol", "ABC") for b in node.bases):
+                continue
+            for entry in ENTRIES:
+                fn = own_or_inherited(path, node, entry, frozenset())
+                if fn is not None and _problem_parameters(fn) and not refuses_each(path, node, entry, frozenset()):
+                    skipped.add(name)
+    return sorted(skipped)
 
 
 def test_every_route_that_takes_a_problem_reaches_the_refusal():
     assert classes_that_skip_the_refusal(_sources()) == []
+    sources = _sources()
+    assert all(any(f"class {name}" in src for src in sources.values()) for name in NOT_ROUTES)
 
 
 @pytest.mark.parametrize(
@@ -104,10 +156,27 @@ def test_every_route_that_takes_a_problem_reaches_the_refusal():
         "class PlantedIterator(BaseCouplingIterator):\n    def __init__(self, problem):\n        self.problem = problem\n",
         "class PlantedSolver:\n    def __init__(self, problem, grid):\n        self.problem = problem\n",
         "class PlantedStrategy(ParticleStrategy):\n    def solve(self, m_initial, U_drift, problem):\n        return m_initial\n",
+        "class PlantedScheme:\n    def __init__(self, problem):\n        self.problem = problem\n",
+        "class PlantedSolver2:\n    def __init__(self, mfg_problem):\n        self.problem = mfg_problem\n",
+        "class PlantedAnnotated:\n    def __init__(self, p: MFGProblem):\n        self.p = p\n",
+        "class FixedPointIterator:\n    def __init__(self, problem):\n        self.problem = problem\n",
+        "class PlantedSolver4:\n    def __init__(self, problem, other):\n        refuse_what_this_route_does_not_read(other, type(self))\n",
+        "class PlantedCoupler(BaseCouplingIterator):\n    def __init__(self, problems):\n        super().__init__(problems[0])\n",
     ],
-    ids=["a subclass whose constructor reaches no parent's", "a class with no base", "a particle strategy"],
+    ids=[
+        "a subclass whose constructor reaches no parent's",
+        "a class with no base",
+        "a particle strategy",
+        "a class named as no route is",
+        "a problem parameter named mfg_problem",
+        "a parameter annotated with a problem class",
+        "a second class of an existing name",
+        "the refusal called on another argument",
+        "several problems, refused through the parent alone",
+    ],
 )
 def test_the_structural_check_flags_a_planted_route(planted):
+    """Rec S2 of review 1 of #3020 adds the last six plants, which the check's first predicate did not flag."""
     sources = _sources()
     sources["planted.py"] = planted
     assert classes_that_skip_the_refusal(sources) == [planted.split()[1].split("(")[0].rstrip(":")]
@@ -159,8 +228,14 @@ def _stochastic(cls=None, **kw):
     return (cls or StochasticMFGProblem)(geometry=_grid(), components=_components(), T=0.3, Nt=NT, volatility=0.3, **kw)
 
 
-def _with_noise():
-    return _stochastic(noise_process=_noise(), conditional_hamiltonian=_conditional_hamiltonian)
+def _with_noise(cls=None):
+    return _stochastic(cls=cls, noise_process=_noise(), conditional_hamiltonian=_conditional_hamiltonian)
+
+
+def _plain():
+    from mfgarchon import MFGProblem
+
+    return MFGProblem(geometry=_grid(), components=_components(), T=0.3, Nt=NT, volatility=0.3)
 
 
 def _multi():
@@ -171,17 +246,33 @@ def _multi():
     )
 
 
+def _on_a_network(**kw):
+    from mfgarchon.core.mfg_components import MFGComponents
+    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+    from mfgarchon.extensions.topology import NetworkHamiltonian
+    from mfgarchon.geometry.graph.network_geometry import GridNetwork
+
+    components = MFGComponents(hamiltonian=NetworkHamiltonian(), m_initial=lambda x: 1 / 9, u_terminal=_zero)
+    return StochasticMFGProblem(
+        geometry=GridNetwork(width=3, height=3), components=components, T=0.3, Nt=NT, volatility=0.3, **kw
+    )
+
+
 def _solve(problem):
     # the Picard tolerance equal to the HJB's Newton default, 1e-6, which a tighter one warns about (#1081)
     return problem.solve(max_iterations=2, tolerance=1e-6, verbose=False)
+
+
+def _common_noise(problem, cls=None):
+    from mfgarchon.alg.numerical.stochastic import CommonNoiseMFGSolver
+
+    return (cls or CommonNoiseMFGSolver)(problem, num_noise_samples=2, parallel=False, seed=1)
 
 
 def test_problem_solve_refuses_common_noise_by_name_naming_the_route_that_reads_it():
     """Q1 (the user's ruling of 2026-11-29): `problem.solve()` refuses a common-noise problem by name and names
     `CommonNoiseMFGSolver`, which solves it, the advice followed. Mutants: the refusal removed from `solve()`; the
     declaration empty; the reader renamed."""
-    from mfgarchon.alg.numerical.stochastic import CommonNoiseMFGSolver
-
     problem = _with_noise()
     with pytest.raises(
         NotImplementedError,
@@ -189,8 +280,33 @@ def test_problem_solve_refuses_common_noise_by_name_naming_the_route_that_reads_
         r"\(read by CommonNoiseMFGSolver\).*Solve it with CommonNoiseMFGSolver \(#3018\)",
     ):
         _solve(problem)
-    result = CommonNoiseMFGSolver(problem, num_noise_samples=2, parallel=False, seed=1).solve()
-    assert np.all(np.isfinite(result.u_mean))
+    assert np.all(np.isfinite(_common_noise(problem).solve().u_mean))
+
+
+def test_a_subclass_of_the_reading_route_and_the_class_meta_builds_from_it_read_what_it_reads():
+    """B-1 of review 1 of #3020: the reader is compared with the route's class and its bases, so a subclass of
+    `CommonNoiseMFGSolver` solves the problem it solves, and `meta.create_optimized_solver` builds its class from it; a
+    subclass of a route that does not read the noise still refuses it. Mutant: the route compared by its own name alone,
+    as at 5685b53f."""
+    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+    from mfgarchon.alg.numerical.stochastic import CommonNoiseMFGSolver
+    from mfgarchon.meta import create_optimized_solver
+
+    class OwnCommonNoise(CommonNoiseMFGSolver):
+        pass
+
+    class OwnFDM(HJBFDMSolver):
+        pass
+
+    assert np.all(np.isfinite(_common_noise(_with_noise(), cls=OwnCommonNoise).solve().u_mean))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        built = create_optimized_solver(CommonNoiseMFGSolver, _with_noise())
+    assert type(built).__name__ == "OptimizedCommonNoiseMFGSolver"
+    with pytest.raises(
+        NotImplementedError, match=r"OwnFDM does not read noise_process= \(read by CommonNoiseMFGSolver\)"
+    ):
+        OwnFDM(_with_noise())
 
 
 @pytest.mark.parametrize(
@@ -203,20 +319,26 @@ def test_problem_solve_refuses_common_noise_by_name_naming_the_route_that_reads_
 )
 def test_a_conditional_input_without_noise_is_refused_on_every_route_as_read_by_none(given, named):
     """B-1 of review 2 of #3017: a conditional input given without noise is read by no route, so `problem.solve()`, a
-    grid solver and `CommonNoiseMFGSolver` each refuse it by name; removed, as the advice says, the problem solves.
-    Mutants: the declaration empty; `CommonNoiseMFGSolver`'s refusal removed (it then refuses for want of noise)."""
+    grid solver and `CommonNoiseMFGSolver` each refuse it by name. Both remedies the advice gives are followed (S-4 of
+    review 1 of #3020): built with a noise process, `CommonNoiseMFGSolver` solves it; built without it, the problem
+    solves. Mutants: the declaration empty; `CommonNoiseMFGSolver`'s refusal removed (it then refuses for want of
+    noise)."""
     from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
-    from mfgarchon.alg.numerical.stochastic import CommonNoiseMFGSolver
 
     pattern = (
-        rf"{named} \(no route reads it, as #3018's census found\), which this StochasticMFGProblem holds.*Remove them"
+        rf"{named} \(no route #3018 ran reads it\), which this StochasticMFGProblem holds.*Build it with noise_process= "
+        r"and conditional_hamiltonian= and solve it with CommonNoiseMFGSolver, or build it without them \(#3018\)"
     )
     with pytest.raises(NotImplementedError, match=r"problem\.solve\(\) does not read " + pattern):
         _solve(_stochastic(**given))
     with pytest.raises(NotImplementedError, match=r"HJBFDMSolver does not read " + pattern):
         HJBFDMSolver(_stochastic(**given))
     with pytest.raises(NotImplementedError, match=r"CommonNoiseMFGSolver does not read " + pattern):
-        CommonNoiseMFGSolver(_stochastic(**given), num_noise_samples=2, parallel=False)
+        _common_noise(_stochastic(**given))
+    with_noise = _stochastic(
+        **{"noise_process": _noise(), "conditional_hamiltonian": _conditional_hamiltonian, **given}
+    )
+    assert np.all(np.isfinite(_common_noise(with_noise).solve().u_mean))
     assert np.all(np.isfinite(np.asarray(_solve(_stochastic()).U)))
 
 
@@ -235,54 +357,104 @@ def test_the_declaration_is_read_when_the_route_is_built():
         _solve(pickle.loads(pickle.dumps(_with_noise())))
 
 
-def test_a_stochastic_problems_own_terminal_method_is_declared_with_the_noise():
-    """Item 8 of #3018's census amendment: a `StochasticMFGProblem` subclass's own `terminal_cost`, which only the
-    common-noise route reads, is refused by every other route. Mutant: the flag never set."""
+def test_the_declaration_is_read_again_by_each_route_built_on_one_problem():
+    """Rec S3 of review 1 of #3020: two routes built on one problem, its state changed between them, each read the
+    state at its own build. Mutant: the declaration kept from the first route built."""
+    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+
+    problem = _stochastic()
+    HJBFDMSolver(problem)
+    problem.noise_process, problem.conditional_hamiltonian = _noise(), _conditional_hamiltonian
+    with pytest.raises(NotImplementedError, match=r"HJBFDMSolver does not read noise_process="):
+        HJBFDMSolver(problem)
+    problem.noise_process = problem.conditional_hamiltonian = None
+    HJBFDMSolver(problem)
+
+
+def test_a_stochastic_problems_own_terminal_method_is_read_by_the_common_noise_route_alone():
+    """Item 8 of #3018's census amendment, with M-3 and M-6 of review 1 of #3020: a `terminal_cost` or `g` of the
+    problem's own, a method of its class or one set on it after construction, is read when a route is built, by
+    `CommonNoiseMFGSolver` alone. With noise, that solver solves to the method's terminal value, and every other route
+    refuses the method naming it; without noise, every route refuses it. Mutants: the method read at construction; its
+    entry declared read by no route where the problem has noise."""
+    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
     from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
 
     class OwnTerminal(StochasticMFGProblem):
         def terminal_cost(self, x):
             return 7.0
 
-    with pytest.raises(
-        NotImplementedError,
-        match=r"a terminal_cost or g method of its own \(no route reads it, as #3018's census found\)",
-    ):
-        _solve(_stochastic(cls=OwnTerminal))
+    late, late_without_noise = _with_noise(), _stochastic()
+    late.g = late_without_noise.g = lambda x: 7.0
+    for problem in (_with_noise(cls=OwnTerminal), late):
+        with pytest.raises(
+            NotImplementedError,
+            match=r"HJBFDMSolver does not read .*a terminal_cost or g method of its own \(read by CommonNoiseMFGSolver\)",
+        ):
+            HJBFDMSolver(problem)
+        assert np.allclose(_common_noise(problem).solve().u_mean[-1], 7.0)
+    for problem in (_stochastic(cls=OwnTerminal), late_without_noise):
+        with pytest.raises(
+            NotImplementedError,
+            match=r"problem\.solve\(\) does not read a terminal_cost or g method of its own \(no route #3018 ran reads it\)",
+        ):
+            _solve(problem)
 
 
 def test_a_multi_population_problem_is_refused_on_every_route():
     """Q2 (the user's ruling of 2026-11-29): no route reads a `MultiPopulationMFGProblem`'s populations, so each refuses
-    it by name. Mutant: its declaration empty."""
+    it by name, advising an `MFGProblem` for the population to solve, which solves (M-1 of review 1 of #3020). Mutant:
+    its declaration empty."""
     from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
-    from mfgarchon.alg.numerical.stochastic import CommonNoiseMFGSolver
 
-    pattern = r"does not read num_populations=2, with its coupling_matrix, population_labels and per-population methods \(no route reads it, as #3018's census found\)"
+    pattern = (
+        r"does not read num_populations=2, with its coupling_matrix, population_labels and per-population methods "
+        r"\(no route #3018 ran reads it\).*Build an MFGProblem for the population to solve \(#3018\)"
+    )
     with pytest.raises(NotImplementedError, match=r"problem\.solve\(\) " + pattern):
         _solve(_multi())
     with pytest.raises(NotImplementedError, match=r"FPFDMSolver " + pattern):
         FPFDMSolver(_multi())
     with pytest.raises(NotImplementedError, match=r"CommonNoiseMFGSolver " + pattern):
-        CommonNoiseMFGSolver(_multi(), num_noise_samples=2, parallel=False)
+        _common_noise(_multi())
+    assert np.all(np.isfinite(np.asarray(_solve(_plain()).U)))
 
 
-@pytest.mark.parametrize(
-    "route",
-    [
-        "HJBHowardSolver",
-        "MultiPopulationIterator",
-        "MFGResidual",
-        "CPUParticleStrategy",
-        "GraphMFGSolver, its second problem",
-        "RegimeSwitchingIterator, its second problem",
-        "FixedPointIterator over pairs on another problem",
-    ],
-)
-def test_each_route_reaching_no_base_reads_the_declaration_of_the_problem_it_is_handed(route):
-    """Items 1, 2, 4 and 5 of #3018's census amendment: a route whose constructor reaches no base, a particle strategy,
-    the problems past the first that a multi-problem coupler holds, and a coupler handed solvers built on another
-    problem, each refuse the problem they are handed. Mutants: each route's call removed."""
-    from mfgarchon import MFGProblem
+def test_on_a_network_no_route_reads_the_noise_inputs():
+    """M-2 of review 1 of #3020: on a network, the network solvers refuse the Hamiltonian of each conditional problem
+    `CommonNoiseMFGSolver` builds, so the declaration names no reader there. Every route refuses the noise inputs,
+    `CommonNoiseMFGSolver` included, and the problem built without them, as the advice says, is built. Mutant: the
+    network's branch removed, so the declaration names `CommonNoiseMFGSolver` there."""
+    pytest.importorskip("igraph")
+    from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver
+
+    pattern = (
+        r"does not read noise_process= \(no route #3018 ran reads it\), conditional_hamiltonian= \(no route #3018 ran "
+        r"reads it\).*Build it without them: on a network, the conditional problems CommonNoiseMFGSolver builds are "
+        r"refused, since their Hamiltonian is not a NetworkHamiltonian \(#3018\)"
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for route in (NetworkHJBSolver, _common_noise):
+            name = "NetworkHJBSolver" if route is NetworkHJBSolver else "CommonNoiseMFGSolver"
+            with pytest.raises(NotImplementedError, match=rf"{name} " + pattern):
+                route(_on_a_network(noise_process=_noise(), conditional_hamiltonian=_conditional_hamiltonian))
+        NetworkHJBSolver(_on_a_network())
+
+
+ROUTES = [
+    "HJBHowardSolver",
+    "MultiPopulationIterator",
+    "MFGResidual",
+    "CPUParticleStrategy",
+    "GraphMFGSolver, its second problem",
+    "RegimeSwitchingIterator, its second problem",
+    "FixedPointIterator over pairs on another problem",
+]
+
+
+def _build(route: str, problem):
+    """``route`` built over ``problem`` as the problem it is handed, its other solvers on a plain problem."""
     from mfgarchon.alg.numerical.coupling import FixedPointIterator
     from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
     from mfgarchon.alg.numerical.coupling.graph_mfg_solver import GraphMFGSolver
@@ -291,46 +463,81 @@ def test_each_route_reaching_no_base_reads_the_declaration_of_the_problem_it_is_
     from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
     from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
     from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+    from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
+    from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
     from mfgarchon.backends.strategies.particle_strategies import CPUParticleStrategy
     from mfgarchon.core.multi_population import MultiPopulationProblem
     from mfgarchon.core.regime_switching import RegimeSwitchingConfig
 
-    plain = MFGProblem(geometry=_grid(), components=_components(), T=0.3, Nt=NT, volatility=0.3)
-    noisy = _with_noise()
+    plain = _plain()
     hjb, fp = HJBFDMSolver(plain), FPFDMSolver(plain)
-    pattern = rf"{route.split(',')[0].split(' over')[0]} does not read noise_process= \(read by CommonNoiseMFGSolver\)"
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
+    if route == "HJBHowardSolver":
+        # a build that solves on a plain problem (Rec S1 of review 1 of #3020), its stencils from a solver on another
+        points = np.linspace(0.0, 1.0, 11)[:, None]
+        stencils = HJBGFDMSolver(plain, collocation_points=points, boundary_indices=np.array([0, 10]), delta=0.25)
+        return HJBHowardSolver(problem, stencil_provider=stencils, alpha_star=lambda t_idx, x, p, m: -p, max_iter=5)
+    if route == "MultiPopulationIterator":
+        return MultiPopulationIterator(MultiPopulationProblem(populations=[plain, problem]), [hjb, hjb], [fp, fp])
+    if route == "MFGResidual":
+        return MFGResidual(problem, hjb, fp)
+    if route == "CPUParticleStrategy":
+        return CPUParticleStrategy().solve(np.ones(11), np.zeros((NT + 1, 11)), problem, 100, 0.1, False, None, None)
+    if route.startswith("GraphMFGSolver"):
+        coupling = AdjacencyCoupling(np.array([[0.0, 1.0], [1.0, 0.0]]))
+        return GraphMFGSolver([plain, problem], coupling, [hjb, hjb], [fp, fp])
+    if route.startswith("RegimeSwitchingIterator"):
+        config = RegimeSwitchingConfig(transition_matrix=np.array([[-0.5, 0.5], [0.5, -0.5]]))
+        return RegimeSwitchingIterator([plain, problem], config, [hjb, hjb], [fp, fp])
+    return FixedPointIterator(problem, hjb, fp)
 
-    Q = np.array([[-0.5, 0.5], [0.5, -0.5]])
-    build = {
-        "HJBHowardSolver": lambda: HJBHowardSolver(noisy, stencil_provider=None),
-        "MultiPopulationIterator": lambda: MultiPopulationIterator(
-            MultiPopulationProblem(populations=[plain, noisy]), [hjb, hjb], [fp, fp]
-        ),
-        "MFGResidual": lambda: MFGResidual(noisy, hjb, fp),
-        "CPUParticleStrategy": lambda: CPUParticleStrategy().solve(
-            np.ones(11), np.zeros((NT + 1, 11)), noisy, 100, 0.1, False, None, None
-        ),
-        "GraphMFGSolver, its second problem": lambda: GraphMFGSolver(
-            [plain, noisy], AdjacencyCoupling(np.array([[0.0, 1.0], [1.0, 0.0]])), [hjb, hjb], [fp, fp]
-        ),
-        "RegimeSwitchingIterator, its second problem": lambda: RegimeSwitchingIterator(
-            [plain, noisy], RegimeSwitchingConfig(transition_matrix=Q), [hjb, hjb], [fp, fp]
-        ),
-        "FixedPointIterator over pairs on another problem": lambda: FixedPointIterator(noisy, hjb, fp),
-    }
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_each_route_reaching_no_base_reads_the_declaration_of_the_problem_it_is_handed(route):
+    """Items 1, 2, 4 and 5 of #3018's census amendment: a route whose constructor reaches no base, a particle strategy,
+    the problems past the first that a multi-problem coupler holds, and a coupler handed solvers built on another
+    problem, each refuse the problem they are handed. Each build but the particle strategy's is built on a plain problem
+    first; that strategy's `solve` raises on every call before reading its problem (#1919), and its refusal sits in
+    front of it. Mutants: each route's call removed."""
+    pattern = rf"{route.split(',')[0].split(' over')[0]} does not read noise_process= \(read by CommonNoiseMFGSolver\)"
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
+        if route != "CPUParticleStrategy":
+            _build(route, _plain())
         with pytest.raises(NotImplementedError, match=pattern):
-            build[route]()
+            _build(route, _with_noise())
+
+
+def test_a_coupler_on_one_problem_is_handed_no_solver_built_on_a_problem_it_refuses():
+    """The reverse pairing of item 5 of #3018's census amendment (Rec S6 of review 1 of #3020): each solver refuses the
+    problem it is built on, so a coupler on a plain problem is never handed one built on a common-noise problem. Mutant:
+    `BaseMFGSolver`'s call removed."""
+    from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
+    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+
+    with pytest.raises(NotImplementedError, match=r"HJBFDMSolver does not read noise_process="):
+        HJBFDMSolver(_with_noise())
+    with pytest.raises(NotImplementedError, match=r"FPFDMSolver does not read noise_process="):
+        FPFDMSolver(_with_noise())
 
 
 def test_a_stochastic_problem_refuses_its_grid_parameters_beside_a_geometry():
     """Item 7 of #3018's census amendment: `xmin=`, `xmax=` and `Nx=` set the domain only where no geometry is given, so
-    beside `geometry=` they are refused; alone they build the grid. Mutant: the refusal removed."""
+    beside `geometry=` they are refused; alone, each given or left out, they build the grid, [0, 1] with 51 intervals
+    where none is given (Rec S4 of review 1 of #3020). Mutant: the refusal removed; each default changed."""
     from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
 
     with pytest.raises(ValueError, match=r"given xmin=, Nx= beside geometry=, which sets the domain"):
         _stochastic(xmin=5.0, Nx=99)
-    built = StochasticMFGProblem(xmin=2.0, xmax=3.0, Nx=10, components=_components(), T=0.3, Nt=NT, volatility=0.3)
-    assert built.geometry.get_bounds()[0][0] == pytest.approx(2.0)
+
+    def grid(**given):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # the uniform density's mass is the domain's length, here not 1
+            geometry = StochasticMFGProblem(components=_components(), T=0.3, Nt=NT, volatility=0.3, **given).geometry
+        (lo,), (hi,) = geometry.get_bounds()
+        return float(lo), float(hi), geometry.get_grid_shape()[0]
+
+    assert grid() == (0.0, 1.0, 52)
+    assert grid(Nx=10) == (0.0, 1.0, 11)
+    assert grid(xmin=0.5) == (0.5, 1.0, 52)
+    assert grid(xmax=3.0) == (0.0, 3.0, 52)
+    assert grid(xmin=2.0, xmax=3.0, Nx=10) == (2.0, 3.0, 11)

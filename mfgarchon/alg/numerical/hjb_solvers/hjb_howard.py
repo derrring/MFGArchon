@@ -386,7 +386,7 @@ class HJBHowardSolver:
         control_cost: QuadraticControlCost | None = None,
         on_inner_failure: str = "raise",
     ):
-        refuse_what_this_route_does_not_read(problem, type(self).__name__)  # it reaches no base (#3018)
+        refuse_what_this_route_does_not_read(problem, type(self))  # it reaches no base (#3018)
         if on_inner_failure not in INNER_FAILURE_POLICIES:
             raise ValueError(
                 f"HJBHowardSolver: on_inner_failure is {on_inner_failure!r}; it takes {list(INNER_FAILURE_POLICIES)} "
