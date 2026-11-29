@@ -73,7 +73,8 @@ class TestFPNetworkSolverInitialization:
             FPNetworkSolver(problem, scheme="upwind")
 
     def test_custom_diffusion_coefficient(self):
-        """A diffusion coefficient that agrees with the problem's volatility is the one read (#1472)."""
+        """A diffusion coefficient that agrees with the problem's volatility is accepted, and the diffusion read is the
+        owner's, from that volatility (#1472)."""
         network = GridNetwork(width=3, height=3)
         network.create_network()
 

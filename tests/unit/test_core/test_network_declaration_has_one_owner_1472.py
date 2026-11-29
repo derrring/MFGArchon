@@ -374,7 +374,11 @@ def test_a_problem_on_a_network_refuses_a_hamiltonian_that_is_not_a_networks():
     from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
 
-    with pytest.raises(TypeError, match=r"on a GridNetwork takes a NetworkHamiltonian.*given SeparableHamiltonian"):
+    with pytest.raises(
+        TypeError,
+        match=r"on a GridNetwork takes a NetworkHamiltonian, whose methods the network solvers read, and was "
+        r"given SeparableHamiltonian \(#1472\)",
+    ):
         _model_form(GridNetwork(width=3, height=2), hamiltonian=SeparableHamiltonian(QuadraticControlCost(1.0)))
 
 
@@ -504,7 +508,7 @@ def test_a_node_bc_the_geometry_is_given_after_a_solver_is_built_is_the_one_read
     """P1 (review 1 of #3014): the geometry is the node BCs' one holder, read where they are applied (#1472 stage 2a).
     A solver solves, the geometry is given a BC, and the solver solves again: FP applies an ABSORBING node, policy
     iteration pins a DIRICHLET node, and `NetworkHJBSolver`, which applies none, refuses the second solve. Mutants: each
-    reader reads the BC when it is built, or at its first solve."""
+    reader reads the BC when it is built, or at its first solve, `prescribed_density` included."""
     pytest.importorskip("igraph")
     from mfgarchon.geometry.boundary.applicator_graph import GraphBCConfig, GraphBCType, NodeBC
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
@@ -523,17 +527,25 @@ def test_a_node_bc_the_geometry_is_given_after_a_solver_is_built_is_the_one_read
             return built.solve_hjb_system(M_density=M_flat, U_terminal=np.zeros(n), volatility=0.2)
 
         before = solve()
+        if solver == "FPNetworkSolver":
+            assert built.prescribed_density(1) is None
         kind = GraphBCType.ABSORBING if solver == "FPNetworkSolver" else GraphBCType.DIRICHLET
         network.set_boundary_conditions(GraphBCConfig(node_bcs=[NodeBC(nodes=[0], bc_type=kind, value=1.0)]))
         if solver == "FPNetworkSolver":
             assert np.all(before[1:, 0] > 0.0)
             np.testing.assert_array_equal(solve()[1:, 0], 0.0)
+            # review 1 of #3017, BL-2: the late node BC reaches prescribed_density too, which refuses one (#2991)
+            with pytest.raises(NotImplementedError, match=r"this network carries node boundary conditions"):
+                built.prescribed_density(1)
         elif solver == "NetworkPolicyIterationHJBSolver":
             assert np.all(before[:-1, 0] != 1.0)
             np.testing.assert_array_equal(solve()[:-1, 0], 1.0)
         else:
             with pytest.raises(NotImplementedError, match="does not support node boundary conditions"):
                 solve()
+            # review 1 of #3017 (R1-hjb-build): one built once the geometry has the BC is refused when it is built
+            with pytest.raises(NotImplementedError, match="does not support node boundary conditions"):
+                _solver(solver)(problem)
 
 
 @pytest.mark.parametrize(
@@ -575,7 +587,7 @@ def test_the_network_fp_reads_its_diffusion_from_the_owner_at_each_solve():
     each solve through `network_diffusion`, the owner the HJB solvers read: a volatility handed to the solve, else the
     problem's, which its coefficient, when given, must agree with. `diffusion_coefficient` is that D, and read-only. A
     `Model`'s volatility defaults to 0.1, so a coefficient with a default `Model` is refused unless it is the 0.005 that
-    volatility gives, and the advice names where the volatility came from. Mutants: FP ignores the problem's volatility;
+    volatility gives, and the advice names where the volatility came from, `diffusion=` included. Mutants: FP ignores the problem's volatility;
     the disagreement is not refused; FP keeps the D it read when built; it keeps the caller's coefficient over the
     owner's value; its solve converts a volatility handed to it itself."""
     pytest.importorskip("igraph")
@@ -609,6 +621,18 @@ def test_the_network_fp_reads_its_diffusion_from_the_owner_at_each_solve():
             T=0.3,
             Nt=4,
         )
+
+        def given_diffusion(D):
+            return MFGProblem(
+                geometry=GridNetwork(width=3, height=2),
+                components=MFGComponents(
+                    hamiltonian=NetworkHamiltonian(), m_initial=lambda x: 1.0 / 6, u_terminal=lambda x: 0.0
+                ),
+                T=0.3,
+                Nt=4,
+                diffusion=D,
+            )
+
     assert FP(default).diffusion_coefficient == float(diffusion_from_volatility(0.1))
     with pytest.raises(
         ValueError, match=r"diffusion_coefficient=0\.05\) disagrees .*the Model's volatility, which defaults to 0\.1"
@@ -617,6 +641,11 @@ def test_the_network_fp_reads_its_diffusion_from_the_owner_at_each_solve():
     assert FP(default, diffusion_coefficient=0.005).diffusion_coefficient == pytest.approx(0.005)
     with pytest.raises(ValueError, match=r"MFGProblem\(volatility=\.\.\.\), which defaults to 0\.0"):
         FP(components_form, diffusion_coefficient=0.05)
+    # must-fix of review 1 of #3017: a problem given diffusion= is told to set diffusion=, which it can take beside
+    # nothing else, and the advice, followed, is accepted
+    with pytest.raises(ValueError, match=r"or set MFGProblem\(diffusion=\.\.\.\) to diffusion_coefficient \(#1472\)"):
+        FP(given_diffusion(0.05), diffusion_coefficient=0.1)
+    assert FP(given_diffusion(0.1), diffusion_coefficient=0.1).diffusion_coefficient == pytest.approx(0.1)
     # at each solve: a volatility changed after the solver was built is the one its next solve reads, as the HJB's does
     n = 6
     m0, U = np.arange(1.0, n + 1) / 21.0, np.zeros((5, n))
@@ -742,7 +771,7 @@ def test_a_network_condition_raising_past_node_0_names_the_node():
     assert any("read at node 2; on a network, x is the node, an int" in note for note in caught.value.__notes__)
 
 
-def test_a_network_problems_messages_and_info_name_its_own_inputs():
+def test_a_network_problems_messages_name_its_own_inputs():
     """SF3 and SF8 of review 1 of #3015: a refusal of the initial density names the input it came from, on each form, and
     a network problem whose components hold a Lagrangian but no Hamiltonian is told it was given none. Mutants: the
     message names MFGComponents on the model form; the refusal says NoneType."""
@@ -776,13 +805,105 @@ def test_a_network_problems_messages_and_info_name_its_own_inputs():
 
 def test_a_read_at_a_node_refuses_an_x_that_is_not_an_int():
     """SF9 of review 1 of #3015: `BoundCallable.at_a_node` refuses an x that is not a node, a door defect `node_x` never
-    makes. Mutant: the check removed."""
+    makes. Mutants: the check removed; a bool let through."""
     from mfgarchon.types.callable_protocols import CONDITION_SLOTS, _remembered
 
     bound = _remembered(lambda x: x, CONDITION_SLOTS, "m_initial")
     assert bound.at_a_node(x=2) == 2
     with pytest.raises(TypeError, match=r"x as float, and on a network x is a node, an int"):
         bound.at_a_node(x=2.0)
+    # Lib S3 of review 1 of #3017: a bool is an int to isinstance, and is no node
+    with pytest.raises(TypeError, match=r"x as bool, and on a network x is a node, an int"):
+        bound.at_a_node(x=True)
+
+
+def _a_multi_population_problem_on_a_network():
+    from mfgarchon.core.mfg_components import MFGComponents
+    from mfgarchon.extensions.multi_population import MultiPopulationMFGProblem
+    from mfgarchon.extensions.topology import NetworkHamiltonian
+    from mfgarchon.geometry.graph.network_geometry import GridNetwork
+
+    return MultiPopulationMFGProblem(
+        num_populations=2,
+        coupling_matrix=np.array([[0.1, 0.5], [0.5, 0.1]]),
+        volatility=0.3,
+        geometry=GridNetwork(width=3, height=3),
+        components=MFGComponents(hamiltonian=NetworkHamiltonian(), m_initial=lambda x: 1 / 9, u_terminal=lambda x: 0.0),
+        T=0.3,
+        Nt=6,
+    )
+
+
+def _a_stochastic_problem_on_a_network(common_noise: bool):
+    from mfgarchon.core.mfg_components import MFGComponents
+    from mfgarchon.core.stochastic.noise_processes import OrnsteinUhlenbeckProcess
+    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+    from mfgarchon.extensions.topology import NetworkHamiltonian
+    from mfgarchon.geometry.graph.network_geometry import GridNetwork
+
+    noise = (
+        {
+            "noise_process": OrnsteinUhlenbeckProcess(kappa=1.0, mu=0.0, sigma=0.5),
+            "conditional_hamiltonian": lambda x, p, m, theta: 0.5 * p**2 + theta * m,
+        }
+        if common_noise
+        else {}
+    )
+    return StochasticMFGProblem(
+        geometry=GridNetwork(width=3, height=3),
+        components=MFGComponents(hamiltonian=NetworkHamiltonian(), m_initial=lambda x: 1 / 9, u_terminal=lambda x: 0.0),
+        T=0.3,
+        Nt=6,
+        volatility=0.3,
+        **noise,
+    )
+
+
+@pytest.mark.parametrize("solver", SOLVER_NAMES)
+def test_a_network_solver_refuses_a_multi_population_problem_and_common_noise_by_name(solver):
+    """BL-1 of review 1 of #3017: a network solver solves one population and samples no noise, so it refuses by name,
+    when it is built, a `MultiPopulationMFGProblem` and a `StochasticMFGProblem` given common noise; it solved them as
+    one population without noise. A `StochasticMFGProblem` without common noise is built, the control. Mutants: each
+    refusal removed; the noise refusal made a refusal of the class."""
+    pytest.importorskip("igraph")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(
+            NotImplementedError, match=rf"{solver} solves one population, and this MultiPopulationMFGProblem declares 2"
+        ):
+            _solver(solver)(_a_multi_population_problem_on_a_network())
+        with pytest.raises(
+            NotImplementedError,
+            match=rf"{solver} samples no common noise, and this StochasticMFGProblem was given a noise_process",
+        ):
+            _solver(solver)(_a_stochastic_problem_on_a_network(common_noise=True))
+        _solver(solver)(_a_stochastic_problem_on_a_network(common_noise=False))
+
+
+def test_the_explicit_network_fp_bounds_its_step_by_the_diffusion_of_each_solve(capsys):
+    """BL-2 of review 1 of #3017, amendment item 3: the explicit FP's stability bound is computed at each solve, from the
+    D that solve reads, and printed when the step exceeds it. The problem's volatility is 0, so its bound does not bind;
+    a solve handed volatility 2.0, whose D is 2.0, steps dt = 0.1 past its bound 0.5 / (4 * 2.0) on a 3x3 grid, whose
+    largest degree is 4. That dt is under 1 / (4 * 2.0), so the step stays non-negative. Mutants: the bound read from
+    the D the solver was built with; the print removed."""
+    pytest.importorskip("igraph")
+    from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
+    from mfgarchon.geometry.graph.network_geometry import GridNetwork
+    from tests.conftest import network_model_form
+
+    network = GridNetwork(width=3, height=3)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        problem = network_model_form(network, T=1.0, Nt=10, volatility=0.0)
+    n = network.num_nodes
+    fp = FPNetworkSolver(problem, scheme="explicit")
+    capsys.readouterr()
+    fp.solve_fp_system(M_initial=np.full(n, 1.0 / n), potential_field=np.zeros((11, n)), show_progress=False)
+    assert "dt_stable" not in capsys.readouterr().out
+    fp.solve_fp_system(
+        M_initial=np.full(n, 1.0 / n), potential_field=np.zeros((11, n)), volatility=2.0, show_progress=False
+    )
+    assert "Warning: dt=1.00e-01 > dt_stable=6.25e-02" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

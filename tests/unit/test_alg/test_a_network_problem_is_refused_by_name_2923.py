@@ -4,8 +4,8 @@ A network problem's boundary conditions are None or a ``GraphBCConfig``. Up to e
 iterators, Newton's residual, MultiPopulation and RegimeSwitching read them through ``assert_bc_providers_resolvable``
 when they were built, and each died there with ``AttributeError: ... has no attribute 'has_providers'``. That check
 went with the boundary-value provider concept (#2424). Each route now reaches its own refusal of the geometry: the
-iterate owner's (``IterationState``), or, for two network populations, MultiPopulation's #2335 refusal, the answer
-#2923 asked for.
+iterate owner's (``IterationState``), or, for two network populations, MultiPopulation's refusal of a network
+population by name, the answer #2923 asked for.
 
 The pin this fix owes (AGENTS.md § Review before merge, a claimed fix with no pin that goes red without it): its
 fourteen AttributeError cases fail at e14eecd6. FixedPointIterator and GraphMFGSolver, which refused the geometry by
@@ -36,8 +36,8 @@ from mfgarchon.geometry.graph.network_geometry import GridNetwork
 from tests.conftest import NETWORK_VOLATILITY, network_model_form
 
 _GEOMETRY = r"the problem's geometry must be a CartesianGrid"
-# A problem on a 3x3 grid network has the geometry's dimension, 2, which the door reads before the geometry check
-_DOORS = r"population\(s\) \[0, 1\] sit on a grid of dimension \[2, 2\]"
+# The door refuses two network populations by name, before the geometry check (#1472 stage 2)
+_DOORS = r"population\(s\) \[0, 1\] sit on a network, a GridNetwork"
 
 
 def _network_problem(with_node_bc: bool):

@@ -563,6 +563,8 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         # --- volatility= / diffusion=: mutually exclusive (#811, #2375 ruling 6) ---
         if diffusion is not None and volatility is not None:
             raise ValueError("Specify at most one of: diffusion=, volatility=. Got both.")
+        # Which of the two the problem was given, so advice names the one it can take (#1472)
+        self._given_diffusion = diffusion is not None
         # An array-like volatility becomes a float array, and a 0-d one a float, before any check reads
         # it: a list would otherwise skip the array validation, and a 0-d array the sign check. A
         # diffusion= array-like needs no such step -- volatility_from_diffusion converts it below.
@@ -1222,9 +1224,12 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             True if domain_type is "network", False otherwise.
 
         Example:
+            >>> from mfgarchon import Conditions, MFGProblem, Model
+            >>> from mfgarchon.extensions.topology import NetworkHamiltonian
             >>> from mfgarchon.geometry.graph.network_geometry import GridNetwork
             >>> problem = MFGProblem(model=Model(hamiltonian=NetworkHamiltonian()), domain=GridNetwork(width=5, height=5),
-            ...                      conditions=Conditions(m_initial=lambda x: 1 / 25, u_terminal=lambda x: 0.0, T=1.0))
+            ...                      conditions=Conditions(m_initial=lambda x: 1 / 25, u_terminal=lambda x: 0.0, T=1.0),
+            ...                      Nt=10)
             >>> problem.is_network
             True
         """
@@ -2388,11 +2393,14 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         """The input the problem's initial density came from, as a message names it (#1472)."""
         return "Conditions(m_initial=...)" if self._v1_model is not None else "MFGComponents(m_initial=...)"
 
-    def _volatility_source(self) -> str:
-        """The input the problem's volatility came from, with its default, as a message names it (#1472)."""
+    def _how_to_set_the_diffusion(self, diffusion: str) -> str:
+        """Advice that sets the problem's diffusion to ``diffusion``, through the input its volatility came from: the
+        Model's volatility, ``MFGProblem(diffusion=...)``, or ``MFGProblem(volatility=...)`` (#1472)."""
         if self._v1_model is not None:
-            return "the Model's volatility, which defaults to 0.1,"
-        return "MFGProblem(volatility=...), which defaults to 0.0,"
+            return f"set the Model's volatility, which defaults to 0.1, to sqrt(2 * {diffusion})"
+        if self._given_diffusion:
+            return f"set MFGProblem(diffusion=...) to {diffusion}"
+        return f"set MFGProblem(volatility=...), which defaults to 0.0, to sqrt(2 * {diffusion})"
 
     def _measure_initial_density(self) -> tuple[float, str]:
         """The initial density's total mass, and the name of the measure that produced it."""
