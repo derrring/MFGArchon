@@ -76,20 +76,22 @@ def test_a_constant_potential_shifts_the_value_by_v_times_t(monkeypatch):
 
 def _network(singularity: float) -> np.ndarray:
     from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver
-    from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
+    from mfgarchon.extensions.topology import NetworkHamiltonian
     from mfgarchon.geometry.graph.network_geometry import CustomNetwork
+    from tests.conftest import network_model_form
 
     n, nt = 6, 20
     ring = np.zeros((n, n))
     for k in range(n):
         ring[k, (k + 1) % n] = ring[(k + 1) % n, k] = 1.0
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", PendingDeprecationWarning)  # the network problem's own components= form
-        problem = NetworkMFGProblem(
-            geometry=CustomNetwork(csr_matrix(ring)),
+        warnings.simplefilter("ignore", PendingDeprecationWarning)
+        problem = network_model_form(
+            CustomNetwork(csr_matrix(ring)),
             T=0.5,
             Nt=nt,
-            components=NetworkMFGComponents(node_potential_func=lambda t, node: 1.0 / (t - singularity) ** 2),
+            volatility=0.0,
+            hamiltonian=NetworkHamiltonian(node_potential_func=lambda t, node: 1.0 / (t - singularity) ** 2),
         )
     return NetworkHJBSolver(problem).solve_hjb_system(M_density=np.zeros((nt + 1, n)), U_terminal=np.zeros(n))
 

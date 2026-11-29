@@ -2,12 +2,10 @@
 ``node_x`` (#1472 plan v1, #1472 comment 7224953131, approved in 7224969065, item 1; stage 1's plan v2, 7226702955,
 approved in 7226717273).
 
-By AST over the network solvers and ``extensions/topology.py``, an *x position* is a value a call hands as ``x=``, or
-hands as ``node=`` to one of the network problem's relays that pass the node on as ``x`` (``NODE_RELAYS``). Each is the
-geometry's ``node_x(...)``, a parameter of the function the call is in (a node that function was handed), or a name bound
-only to ``_node(x, ...)``, `NetworkHamiltonian`'s read of the node it was handed. What the scan cannot follow: a node
-handed by position, a name bound otherwise than by a plain assignment, a relay other than ``NODE_RELAYS``, and a call
-outside these files.
+By AST over the network solvers and ``extensions/topology.py``, an *x position* is a value a call hands as ``x=``. Each
+is the geometry's ``node_x(...)``, a parameter of the function the call is in (a node that function was handed), or a
+name bound only to ``_node(x, ...)``, `NetworkHamiltonian`'s read of the node it was handed. What the scan cannot follow:
+a node handed by position, a name bound otherwise than by a plain assignment, and a call outside these files.
 
 At runtime, a recording `NetworkHamiltonian` subclass takes the type of each ``x`` the three network solvers hand it.
 And `NetworkHamiltonian`'s read of a node takes an ``int``, a numpy integer, or a one-entry array of integer dtype, one of
@@ -26,15 +24,14 @@ import pytest
 import numpy as np
 
 import mfgarchon
-from mfgarchon.extensions.topology import NetworkHamiltonian, NetworkMFGComponents, NetworkMFGProblem
+from mfgarchon.extensions.topology import NetworkHamiltonian
+from tests.conftest import network_model_form
 
 PACKAGE = Path(mfgarchon.__file__).resolve().parent
 FILES = [
     *sorted(str(p.relative_to(PACKAGE)) for p in (PACKAGE / "alg/numerical/network_solvers").glob("*.py")),
     "extensions/topology.py",
 ]
-# The network problem's methods that take the node as ``node=`` and hand it on to its Hamiltonian as ``x``
-NODE_RELAYS = {"hamiltonian", "hamiltonian_dm", "node_potential", "density_coupling"}
 
 
 def _functions(tree: ast.AST):
@@ -86,8 +83,7 @@ def node_doors(source: str, path: str) -> list[str]:
     for fn, enclosing in _functions(ast.parse(source)):
         for call in _own_calls(fn):
             for keyword in call.keywords:
-                position = keyword.arg == "x" or (keyword.arg == "node" and _callee(call) in NODE_RELAYS)
-                if position and not _the_owners(keyword.value, fn, enclosing):
+                if keyword.arg == "x" and not _the_owners(keyword.value, fn, enclosing):
                     found.append(
                         f"{path}:{call.lineno} in {fn.name} hands {keyword.arg} as {ast.unparse(keyword.value)}"
                     )
@@ -101,9 +97,7 @@ def node_doors(source: str, path: str) -> list[str]:
         "def sources(self):\n    return [H.source_term(x=i, m=m, t=t) for i in range(n)]",
         "def rate(self, i):\n    return H.optimal_control(x=int(i), m=m, p=u, t=t)",
         "def value(self, x):\n    node = int(np.asarray(x).flat[0])\n    return self.source_term(x=node, m=m, t=t)",
-        # The relay review 1 found (B3): the node handed as node= to the problem, which hands it on as x
-        "def batch(self, i):\n    return self.network_problem.hamiltonian(t=t, node=np.array([i]), neighbors=n, p=u, m=m)",
-        "def batch(self):\n    return [self.network_problem.hamiltonian(t=t, node=i, p=u, m=m) for i in range(n)]",
+        "def batch(self, i):\n    return H(t=t, x=np.array([i]), p=u, m=m)",
     ],
 )
 def test_the_scan_flags_a_planted_door(planted):
@@ -113,7 +107,7 @@ def test_the_scan_flags_a_planted_door(planted):
 def test_the_scan_passes_the_owners_node_and_a_node_handed_on():
     clean = (
         "def rate(self, i):\n    return H.optimal_control(x=self.network.node_x(i), m=m, p=u, t=t)\n\n\n"
-        "def batch(self, i):\n    return self.network_problem.hamiltonian(t=t, node=self.network.node_x(i), p=u, m=m)\n\n\n"
+        "def batch(self, i):\n    return H(t=t, x=self.network.node_x(i), p=u, m=m)\n\n\n"
         "def relay(self, t, node, m):\n    return H.source_term(x=node, m=m, t=t)\n\n\n"
         "def read(self, t, x, m):\n    node = self._node(x, 'dm')\n    return self.coupling_value(x=node, m=m, t=t)\n\n\n"
         "def condition(self):\n    return [density(t=0.0, node=i) for i in range(n)]\n"
@@ -156,7 +150,8 @@ def _recording_problem():
     network = _network()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        problem = NetworkMFGProblem(geometry=network, T=0.2, Nt=4, components=NetworkMFGComponents())
+        problem = network_model_form(network, T=0.2, Nt=4, volatility=0.0)
+    # Planted after the build, past its refusal of a NetworkHamiltonian subclass (#2901): the instrument reads only x
     H = Recording().bind(network)
     problem.components._hamiltonian_class = H  # the backing field of MFGProblem.hamiltonian_class
     assert problem.hamiltonian_class is H
@@ -170,7 +165,7 @@ def test_each_network_solver_hands_its_hamiltonian_the_node_as_an_int(solver):
     from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver, NetworkPolicyIterationHJBSolver
 
     problem, H = _recording_problem()
-    n, nt = problem.num_nodes, problem.Nt
+    n, nt = problem.geometry.num_nodes, problem.Nt
     U = np.stack([np.linspace(0.0, 1.0, n) * (1 + 0.1 * k) for k in range(nt + 1)])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

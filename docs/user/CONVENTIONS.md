@@ -386,10 +386,11 @@ hand $x$ a node, and $p$ and $m$ one entry per node, so a grid probe hands a for
 Hamiltonian is or how its methods are bound. A network Hamiltonian's sources are compared nowhere, and need no
 comparison. With the built-in control, `__call__`, the rates `optimal_control` returns and `source_term` come from one
 formula. With a custom `hamiltonian_func`, `__call__` reads that function, and both readers of the rates,
-`FPNetworkSolver` and `NetworkPolicyIterationHJBSolver`, refuse it (#1545), so the two never meet in a solve. A
-Hamiltonian handed to `MFGProblem` on a network through a model or its components, a `NetworkHamiltonian` subclass
-among them, makes a problem no network solver accepts (#2970). No network solver reads `dm` or `dp`. Every other
-declared type keeps the probes (#2901, stage 1c-iii).
+`FPNetworkSolver` and `NetworkPolicyIterationHJBSolver`, refuse it (#1545), so the two never meet in a solve. A problem
+on a network takes a `NetworkHamiltonian`, which it binds to its geometry, and refuses by name, when it is built, any
+other Hamiltonian, and a subclass of it until #2901 states which of its methods the network solvers read (#1472). A
+method replaced on a `NetworkHamiltonian` instance is not refused: replacing an attribute is outside the declared API,
+whose inputs are the constructor's fields. No network solver reads `dm` or `dp`. Every other declared type keeps the probes (#2901, stage 1c-iii).
 
 ### What construction refuses as non-finite
 
@@ -914,9 +915,9 @@ construction; an override's shape is checked by the solver that reads it.
 | FVM | a scalar, or a constant field read as its scalar |
 | HJB-GFDM | a scalar, a field, or a space-only callable $\sigma(x)$ — no tensor |
 | Howard (`HJBHowardSolver`) | a scalar or a field, at construction only — a per-solve override is refused |
-| FP-GFDM, the FP semi-Lagrangian pair, the weak-form family, `FPNetworkSolver` | a scalar only |
+| FP-GFDM, the FP semi-Lagrangian pair, the weak-form family | a scalar only |
 | WENO | a scalar only; a per-solve override only if it equals the problem's |
-| the network HJB solvers | no non-zero volatility — they have no diffusion term *(a callable raises a bare `TypeError` rather than a refusal by name: #2429)* |
+| the three network solvers | a scalar only, read at each solve through `network_diffusion` as $D = \sigma^2/2$, the one owner they share (#1544, #1472) |
 
 **Common noise is not a column of $\Sigma$.** A shared noise source does not average out in the
 mean-field limit and makes $m$ a random measure flow; it enters through `StochasticMFGProblem`'s
@@ -981,7 +982,7 @@ control $\alpha$ occupies the $Du$ slot, being its conjugate variable.
 | a measure field's `field_fn` / `gradient_fn` | `(t, x, mu)` |
 | a boundary value: `BCSegment.value`, `BoundaryConditions.default_value`, a meshfree `bc_value` | `(t, x)` |
 | a region: `sdf_region`, `domain_sdf`, `obstacle_sdf`, a `predicate`, meshless Galerkin's `domain`; `state_penalty`; `Mesh1D`'s `refinement_function` | `(x)` |
-| a network condition: `initial_node_density_func`, `terminal_node_value_func` | `(t, node)` |
+| `u_terminal`, `m_initial` on a network | `(t, x)`, `x` a node, an `int`, as below |
 | a graph condition's `NodeBC.nodes` | `(num_nodes)` |
 | a variational `state_constraints` / `velocity_constraints` entry | `(t, x)` / `(t, x, v)` |
 | Howard's `alpha_star` / `running_cost` | `(t_idx, x, p, m)` / `(t_idx)` |
@@ -1016,7 +1017,8 @@ the FDM ghost layer, refuses one that declares `x`, even with a default, and one
 a meshfree `bc_value`, and a `value` reassigned later are bound when first read.
 
 **`u_terminal` and `m_initial` are functions of space.** `lambda x: ...` is read on the grid; `lambda t, x: ...` is read
-at $t = T$ for `u_terminal` and $t = 0$ for `m_initial`.
+at $t = T$ for `u_terminal` and $t = 0$ for `m_initial`. On a network they are read at each node, with the node as `x`
+(below).
 
 ### `x` is a coordinate tuple
 
@@ -1039,6 +1041,14 @@ a scalar or an array, and hands the body the one-entry tuple of it.
 On a network a node plays `x`. The network solvers hand a network Hamiltonian the node as an `int`, which the network
 geometry's `node_x` builds (#3012). A `NetworkHamiltonian` method you call yourself takes the node as an `int`, a numpy
 integer or a one-entry array of integer dtype, one of the graph's nodes, and refuses any other form by name.
+
+A `Conditions` callable on a network, `m_initial` or `u_terminal`, is read at each node, and takes the node as `x`: an
+`int`, which the network geometry's `node_x` builds, the form a network Hamiltonian takes (#1472, the user's ruling of
+2026-11-28); the check that validates it reads node 0 first. An error the callable raises at node 0 comes out of that
+check as its `ValidationError`, naming node 0, as on a grid; one raised past node 0 keeps its type, with a note naming
+the node. It is never handed the nodes as an array, and returns one number at each node, a number or an array holding
+one, as on a grid. A problem on a network takes a `NetworkHamiltonian`, which it binds to its network geometry, and
+refuses by name, when it is built, any other Hamiltonian and a subclass of it (#2901).
 
 A region is read at one point, where the library reads one, or at points of shape `(N, d)`, one row per point. So a
 predicate you call yourself, such as `sdf_region(sdf)(points)`, takes `(N, d)`, and refuses a 1-D array by name, since
@@ -1083,8 +1093,8 @@ covers its batch against its points (§ *What construction compares*).
   - **With the body, while it lives, for every door that binds it to the same `Slots`:** a problem's `u_terminal` and
     `m_initial`; a solver's `source_term`; the volatility a solver reads through a
     `CoefficientField` or FP-FDM's tensor path, the particle solver's drift and volatility, `resolve_diffusion_source`
-    and `composite_drift`; a region or signed distance, a boundary value, a graph's node value, rule and selector, and a
-    network's initial density and terminal value; `PotentialEnergy`'s `V`; Nitsche's `f` and `u_exact`, and a 1-D
+    and `composite_drift`; a region or signed distance, a boundary value, and a graph's node value, rule and selector;
+    `PotentialEnergy`'s `V`; Nitsche's `f` and `u_exact`, and a 1-D
     mesh's refinement function; the optimal-transport initial density and running cost, and the variational initial
     guess and constraints; a raw Hamiltonian at the validator. A body accepted at one of these is read with no
     comparison at the next, a new problem's included.

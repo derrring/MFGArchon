@@ -515,14 +515,14 @@ class TestFPNetworkSolverPotentialFieldRename:
 
     @pytest.fixture
     def network_problem(self):
-        """Minimal NetworkMFGProblem for testing."""
+        """A minimal problem on a network, in the model form."""
         pytest.importorskip("igraph")
-        from mfgarchon.extensions.topology import NetworkMFGProblem
         from mfgarchon.geometry.graph.network_geometry import GridNetwork
+        from tests.conftest import NETWORK_VOLATILITY, network_model_form
 
         network = GridNetwork(width=3, height=3)
         network.create_network()
-        return NetworkMFGProblem(geometry=network, T=0.5, Nt=5)
+        return network_model_form(network, T=0.5, Nt=5, volatility=NETWORK_VOLATILITY)
 
     def test_potential_field_kwarg_accepted(self, network_problem):
         """potential_field=U is the new canonical keyword; must work without DeprecationWarning."""
@@ -530,7 +530,7 @@ class TestFPNetworkSolverPotentialFieldRename:
 
         solver = FPNetworkSolver(network_problem)
         Nt = network_problem.Nt + 1
-        num_nodes = network_problem.num_nodes
+        num_nodes = network_problem.geometry.num_nodes
         m0 = np.ones(num_nodes) / num_nodes
         U = np.zeros((Nt, num_nodes))
 
@@ -547,7 +547,7 @@ class TestFPNetworkSolverPotentialFieldRename:
 
         solver = FPNetworkSolver(network_problem)
         Nt = network_problem.Nt + 1
-        num_nodes = network_problem.num_nodes
+        num_nodes = network_problem.geometry.num_nodes
         m0 = np.ones(num_nodes) / num_nodes
         U = np.zeros((Nt, num_nodes))
 

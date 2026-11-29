@@ -5,7 +5,7 @@
       - `node_potential_func`: `(node, t)` → `(t, node)`;
       - `node_interaction_func`: `(node, m, t)` → `(t, node, m)`;
       - `lagrangian_func`: `(node, velocity, m, t)` → `(t, node, velocity, m)`.
-    - `NetworkMFGProblem`'s `hamiltonian`, `hamiltonian_dm`, `lagrangian`, `node_potential` and `density_coupling` take the same orders.
+    - `NetworkMFGProblem`'s `hamiltonian`, `hamiltonian_dm`, `lagrangian`, `node_potential` and `density_coupling` took the same orders. `NetworkMFGComponents` and `NetworkMFGProblem` are removed in the same release (#1472): the callables are `NetworkHamiltonian`'s fields alone.
   - **Refused:**
     - **A user callable, when `NetworkHamiltonian` accepts it:**
       - the old order;

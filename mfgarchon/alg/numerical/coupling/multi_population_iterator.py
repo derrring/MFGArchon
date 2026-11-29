@@ -69,6 +69,13 @@ def refuse_what_the_doors_cannot_pair(multi_problem: MultiPopulationProblem) -> 
     if K < 2:
         return
     populations = [multi_problem.get_population(k) for k in range(K)]
+    networks = [k for k, population in enumerate(populations) if population.is_network]
+    if networks:
+        raise NotImplementedError(
+            f"MultiPopulationIterator: population(s) {networks} sit on a network, a "
+            f"{type(populations[networks[0]].geometry).__name__}. The iterator stacks one row of nodes per population, "
+            "and its doors read the rows on a 1-D grid only (#2335); no coupling iterator takes a network yet (#2568)."
+        )
     flat = [k for k, population in enumerate(populations) if population.dimension != 1]
     if flat:
         raise NotImplementedError(
@@ -385,7 +392,7 @@ class MultiPopulationIterator:
                 # and the value function it consumes -- the new U, as FixedPointIterator binds it.
                 fp_kwargs = fp_solve_kwargs(prob_k, self._fp_sig_params[k], type(fp_k).__name__, M=M[k], U=U_map[k])
 
-                if getattr(prob_k, "spatial_dimension", None) == 0:
+                if prob_k.is_network:
                     M_new_k = call_handed(
                         fp_k.solve_fp_system, m0_k, potential_field=U_map[k], show_progress=False, **fp_kwargs
                     )

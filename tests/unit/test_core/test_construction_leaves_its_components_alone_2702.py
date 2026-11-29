@@ -116,17 +116,15 @@ def _network(width, height):
 
 
 def _network_components():
-    from mfgarchon.extensions.topology import NetworkMFGComponents
+    from mfgarchon.extensions.topology import NetworkHamiltonian
 
-    return NetworkMFGComponents(
-        initial_node_density_func=lambda t, node: 1.0 + 0.5 * node, terminal_node_value_func=lambda t, node: 0.2 * node
+    return MFGComponents(
+        hamiltonian=NetworkHamiltonian(), m_initial=lambda x: 1.0 + 0.5 * x, u_terminal=lambda x: 0.2 * x
     )
 
 
 def _network_problem(network, components):
-    from mfgarchon.extensions.topology import NetworkMFGProblem
-
-    return NetworkMFGProblem(geometry=network, T=0.5, Nt=4, components=components)
+    return MFGProblem(geometry=network, components=components, T=0.5, Nt=4)
 
 
 def test_a_second_network_problem_from_the_same_components_leaves_the_first_on_its_own_network():
@@ -146,7 +144,7 @@ def test_a_second_network_problem_from_the_same_components_leaves_the_first_on_i
     _network_problem(_network(4, 1), shared)
     assert first.hamiltonian_class.network_data.num_nodes == 4
     np.testing.assert_array_equal(value(first), before)
-    assert first.hamiltonian_class.network_data is first.network_data
+    assert first.hamiltonian_class.network_data is first.geometry.network_data
 
 
 @pytest.mark.parametrize("construction", ["a walled problem", "a network problem", "an unwalled problem"])

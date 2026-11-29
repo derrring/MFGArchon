@@ -500,9 +500,9 @@ def test_the_network_fp_refuses_to_name_what_its_step_holds_at_a_node_bc():
     No coupled route reaches this refusal: each refuses a network geometry by name before its cold start reads the FP
     (#2568, #2923)."""
     from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
-    from mfgarchon.extensions.topology import NetworkMFGProblem
     from mfgarchon.geometry.boundary.applicator_graph import GraphBCConfig, GraphBCType, NodeBC
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
+    from tests.conftest import NETWORK_VOLATILITY, network_model_form
 
     def held_nodes(fp, n_nodes):
         outs = []
@@ -518,7 +518,7 @@ def test_the_network_fp_refuses_to_name_what_its_step_holds_at_a_node_bc():
     ):
         net = GridNetwork(width=3, height=3, boundary_conditions=node_bc)
         net.create_network()
-        fp = FPNetworkSolver(NetworkMFGProblem(geometry=net, T=0.5, Nt=10))
+        fp = FPNetworkSolver(network_model_form(net, T=0.5, Nt=10, volatility=NETWORK_VOLATILITY))
         assert held_nodes(fp, 9) == held
         if node_bc is None:
             assert fp.prescribed_density(1) is None

@@ -27,8 +27,9 @@ import numpy as np
 from scipy.sparse import csr_matrix
 
 from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver, NetworkPolicyIterationHJBSolver
-from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
+from mfgarchon.extensions.topology import NetworkHamiltonian
 from mfgarchon.geometry.graph.network_geometry import CustomNetwork
+from tests.conftest import network_model_form
 
 N, SIGMA, T = 8, 0.6, 0.5
 D = SIGMA**2 / 2
@@ -54,11 +55,12 @@ def _forcing(t, node):
 def _error_at_t0(solver_class, nt, **kwargs):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        problem = NetworkMFGProblem(
-            geometry=CustomNetwork(csr_matrix(A)),
+        problem = network_model_form(
+            CustomNetwork(csr_matrix(A)),
             T=T,
             Nt=nt,
-            components=NetworkMFGComponents(node_potential_func=_forcing),
+            volatility=0.0,
+            hamiltonian=NetworkHamiltonian(node_potential_func=_forcing),
         )
         U = solver_class(problem, **kwargs).solve_hjb_system(
             M_density=np.zeros((nt + 1, N)), U_terminal=_u_star(T), volatility=SIGMA
@@ -82,7 +84,7 @@ def test_the_viscous_term_reproduces_a_manufactured_solution(path):
 )
 def test_a_volatility_fp_network_refuses_is_refused_here_too(volatility, kind):
     """The pair accepts the same inputs: a scalar. FPNetworkSolver refuses an array or a callable volatility."""
-    problem = NetworkMFGProblem(geometry=CustomNetwork(csr_matrix(A)), T=T, Nt=4)
+    problem = network_model_form(CustomNetwork(csr_matrix(A)), T=T, Nt=4, volatility=0.0)
     with pytest.raises(NotImplementedError, match="takes a scalar volatility"):
         NetworkHJBSolver(problem).solve_hjb_system(
             M_density=np.zeros((5, N)), U_terminal=np.zeros(N), volatility=volatility, volatility_kind=kind

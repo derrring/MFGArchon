@@ -6,15 +6,13 @@ Tests the Fokker-Planck solver for Mean Field Games on network/graph structures,
 including density evolution, mass conservation, and various time discretization schemes.
 """
 
-import warnings
-
 import pytest
 
 import numpy as np
 
 from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
-from mfgarchon.extensions.topology import NetworkMFGProblem
 from mfgarchon.geometry.graph.network_geometry import GridNetwork
+from tests.conftest import NETWORK_VOLATILITY, network_model_form
 
 # Skip all tests if igraph is not available (network backend dependency)
 igraph = pytest.importorskip("igraph")
@@ -28,17 +26,13 @@ class TestFPNetworkSolverInitialization:
         network = GridNetwork(width=3, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=1.0,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=1.0, Nt=10, volatility=NETWORK_VOLATILITY)
 
         solver = FPNetworkSolver(problem)
 
         assert solver.fp_method_name == "NetworkFP_explicit"
         assert solver.scheme == "explicit"
-        assert solver.diffusion_coefficient == 0.1
+        assert solver.diffusion_coefficient == pytest.approx(0.1)  # the problem's volatility, sqrt(0.2)
         assert solver.cfl_factor == 0.5
         assert solver.max_iterations == 1000
         assert solver.tolerance == 1e-6
@@ -48,11 +42,7 @@ class TestFPNetworkSolverInitialization:
         network = GridNetwork(width=3, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=1.0,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=1.0, Nt=10, volatility=NETWORK_VOLATILITY)
 
         solver = FPNetworkSolver(problem, scheme="explicit")
 
@@ -64,11 +54,7 @@ class TestFPNetworkSolverInitialization:
         network = GridNetwork(width=3, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=1.0,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=1.0, Nt=10, volatility=NETWORK_VOLATILITY)
 
         solver = FPNetworkSolver(problem, scheme="implicit")
 
@@ -81,40 +67,29 @@ class TestFPNetworkSolverInitialization:
         network = GridNetwork(width=3, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=1.0,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=1.0, Nt=10, volatility=NETWORK_VOLATILITY)
 
         with pytest.raises(NotImplementedError, match="1541"):
             FPNetworkSolver(problem, scheme="upwind")
 
     def test_custom_diffusion_coefficient(self):
-        """Test initialization with custom diffusion coefficient."""
+        """A diffusion coefficient that agrees with the problem's volatility is accepted, and the diffusion read is the
+        owner's, from that volatility (#1472)."""
         network = GridNetwork(width=3, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=1.0,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=1.0, Nt=10, volatility=float(np.sqrt(0.4)))
 
         solver = FPNetworkSolver(problem, diffusion_coefficient=0.2)
 
-        assert solver.diffusion_coefficient == 0.2
+        assert solver.diffusion_coefficient == pytest.approx(0.2)
 
     def test_custom_cfl_factor(self):
         """Test initialization with custom CFL factor."""
         network = GridNetwork(width=3, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=1.0,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=1.0, Nt=10, volatility=NETWORK_VOLATILITY)
 
         solver = FPNetworkSolver(problem, cfl_factor=0.3)
 
@@ -127,11 +102,7 @@ class TestFPNetworkSolverInitialization:
         network = GridNetwork(width=3, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=1.0,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=1.0, Nt=10, volatility=NETWORK_VOLATILITY)
 
         with pytest.raises(NotImplementedError, match="max_iterations"):
             FPNetworkSolver(problem, max_iterations=500)
@@ -148,11 +119,7 @@ class TestFPNetworkSolverInitialization:
         network = GridNetwork(width=4, height=4)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=1.0,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=1.0, Nt=10, volatility=NETWORK_VOLATILITY)
 
         solver = FPNetworkSolver(problem)
 
@@ -165,11 +132,7 @@ class TestFPNetworkSolverInitialization:
         network = GridNetwork(width=3, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=2.0,
-            Nt=20,
-        )
+        problem = network_model_form(network, T=2.0, Nt=20, volatility=NETWORK_VOLATILITY)
 
         solver = FPNetworkSolver(problem)
 
@@ -187,16 +150,12 @@ class TestFPNetworkSolverSolveFPSystem:
         network = GridNetwork(width=3, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=0.5,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=0.5, Nt=10, volatility=NETWORK_VOLATILITY)
 
         solver = FPNetworkSolver(problem, scheme="implicit")
 
         Nt = problem.Nt + 1
-        num_nodes = problem.num_nodes
+        num_nodes = problem.geometry.num_nodes
 
         # Create inputs
         m_initial = np.ones(num_nodes) / num_nodes
@@ -209,24 +168,26 @@ class TestFPNetworkSolverSolveFPSystem:
         assert np.all(np.isfinite(M_solution))
 
     def test_volatility_field_is_sigma_not_diffusion(self):
-        """Issue #1429 (S0-15): volatility_field is the SDE volatility sigma (D = sigma^2/2), the
-        base_fp contract shared with FDM/FVM/GFDM — not the diffusion D directly. So a solve with
-        volatility_field=sigma equals a solve with diffusion_coefficient=0.5*sigma**2 (which the
-        pre-fix `D = volatility_field` fork would have failed)."""
+        """Issue #1429 (S0-15): a solve's volatility is the SDE volatility sigma (D = sigma^2/2), the
+        base_fp contract shared with FDM/FVM/GFDM, not the diffusion D directly. So a solve handed
+        volatility=sigma on a problem of another volatility equals a solve given diffusion_coefficient=0.5*sigma**2,
+        written here by hand, on a problem whose volatility is sigma, which that coefficient must agree with (#1472).
+        Read as D itself, or converted to sigma**2, the two differ or the coefficient is refused."""
         network = GridNetwork(width=3, height=3)
         network.create_network()
-        problem = NetworkMFGProblem(geometry=network, T=0.5, Nt=10)
-        num_nodes = problem.num_nodes
+        problem = network_model_form(network, T=0.5, Nt=10, volatility=NETWORK_VOLATILITY)
+        sigma = 0.4
+        at_sigma = network_model_form(network, T=0.5, Nt=10, volatility=sigma)
+        num_nodes = problem.geometry.num_nodes
         # NON-uniform initial density: a uniform m is a diffusion fixed point (Laplacian of a
         # constant is 0), so D would be unobservable. A ramp makes the diffusion (hence D) matter.
         m0 = np.arange(1, num_nodes + 1, dtype=float)
         m0 /= m0.sum()
         U = np.zeros((problem.Nt + 1, num_nodes))
-        sigma = 0.4
 
         m_via_sigma = FPNetworkSolver(problem, scheme="explicit").solve_fp_system(m0, U, volatility=sigma)
         m_via_diffusion = FPNetworkSolver(
-            problem, scheme="explicit", diffusion_coefficient=0.5 * sigma**2
+            at_sigma, scheme="explicit", diffusion_coefficient=0.5 * sigma**2
         ).solve_fp_system(m0, U)
 
         np.testing.assert_allclose(
@@ -234,7 +195,7 @@ class TestFPNetworkSolverSolveFPSystem:
             m_via_diffusion,
             rtol=1e-12,
             atol=1e-12,
-            err_msg="volatility_field=sigma must yield D=sigma^2/2 (== diffusion_coefficient=0.5*sigma^2)",
+            err_msg="volatility=sigma must yield D=sigma^2/2 (== diffusion_coefficient=0.5*sigma^2)",
         )
 
     def test_solve_fp_system_initial_condition(self):
@@ -242,16 +203,12 @@ class TestFPNetworkSolverSolveFPSystem:
         network = GridNetwork(width=3, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=0.5,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=0.5, Nt=10, volatility=NETWORK_VOLATILITY)
 
         solver = FPNetworkSolver(problem, scheme="implicit")
 
         Nt = problem.Nt + 1
-        num_nodes = problem.num_nodes
+        num_nodes = problem.geometry.num_nodes
 
         # Create inputs with specific initial condition
         m_initial = np.random.rand(num_nodes)
@@ -269,16 +226,12 @@ class TestFPNetworkSolverSolveFPSystem:
         network = GridNetwork(width=3, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=0.1,  # Short time for stability
-            Nt=20,
-        )
+        problem = network_model_form(network, T=0.1, Nt=20, volatility=NETWORK_VOLATILITY)  # Short time for stability
 
         solver = FPNetworkSolver(problem, scheme="explicit", cfl_factor=0.3)
 
         Nt = problem.Nt + 1
-        num_nodes = problem.num_nodes
+        num_nodes = problem.geometry.num_nodes
 
         # A ramp, not a uniform density: the uniform state is an exact fixed point of the graph
         # Laplacian (measured max|M - m0| = 0.0), so the explicit step could violate its stability
@@ -309,16 +262,12 @@ class TestFPNetworkSolverSolveFPSystem:
         network = GridNetwork(width=3, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=0.5,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=0.5, Nt=10, volatility=NETWORK_VOLATILITY)
 
         solver = FPNetworkSolver(problem, scheme="implicit")
 
         Nt = problem.Nt + 1
-        num_nodes = problem.num_nodes
+        num_nodes = problem.geometry.num_nodes
 
         # Create non-zero drift (seeded: the numbers below are only repeatable if it is)
         m_initial = np.ones(num_nodes) / num_nodes
@@ -350,11 +299,7 @@ class TestFPNetworkSolverSolveFPSystem:
         network = GridNetwork(width=3, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=0.5,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=0.5, Nt=10, volatility=NETWORK_VOLATILITY)
 
         with pytest.raises(NotImplementedError, match="1541"):
             FPNetworkSolver(problem, scheme="invalid_scheme")
@@ -368,16 +313,12 @@ class TestFPNetworkSolverNumericalProperties:
         network = GridNetwork(width=3, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=0.5,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=0.5, Nt=10, volatility=NETWORK_VOLATILITY)
 
         solver = FPNetworkSolver(problem, scheme="implicit")
 
         Nt = problem.Nt + 1
-        num_nodes = problem.num_nodes
+        num_nodes = problem.geometry.num_nodes
 
         # Concentrated initial condition
         m_initial = np.zeros(num_nodes)
@@ -398,16 +339,12 @@ class TestFPNetworkSolverNumericalProperties:
         network = GridNetwork(width=4, height=4)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=0.5,
-            Nt=15,
-        )
+        problem = network_model_form(network, T=0.5, Nt=15, volatility=NETWORK_VOLATILITY)
 
         solver = FPNetworkSolver(problem, scheme="implicit")
 
         Nt = problem.Nt + 1
-        num_nodes = problem.num_nodes
+        num_nodes = problem.geometry.num_nodes
 
         m_initial = np.random.rand(num_nodes)
         m_initial = m_initial / np.sum(m_initial)
@@ -427,16 +364,12 @@ class TestFPNetworkSolverNumericalProperties:
         network = GridNetwork(width=3, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=0.5,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=0.5, Nt=10, volatility=NETWORK_VOLATILITY)
 
         solver = FPNetworkSolver(problem, scheme="implicit")
 
         Nt = problem.Nt + 1
-        num_nodes = problem.num_nodes
+        num_nodes = problem.geometry.num_nodes
 
         # Concentrated datum. A uniform one is an exact fixed point of the graph Laplacian
         # (measured max|M - m0| = 5.4e-16), so positivity would be inherited from the input
@@ -466,16 +399,12 @@ class TestFPNetworkSolverDifferentNetworks:
         network = GridNetwork(width=4, height=3)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=0.5,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=0.5, Nt=10, volatility=NETWORK_VOLATILITY)
 
         solver = FPNetworkSolver(problem, scheme="implicit")
 
         Nt = problem.Nt + 1
-        num_nodes = problem.num_nodes
+        num_nodes = problem.geometry.num_nodes
 
         m_initial = np.ones(num_nodes) / num_nodes
         U_solution = np.zeros((Nt, num_nodes))
@@ -490,16 +419,12 @@ class TestFPNetworkSolverDifferentNetworks:
         network = GridNetwork(width=4, height=4, periodic=True)
         network.create_network()
 
-        problem = NetworkMFGProblem(
-            geometry=network,
-            T=0.5,
-            Nt=10,
-        )
+        problem = network_model_form(network, T=0.5, Nt=10, volatility=NETWORK_VOLATILITY)
 
         solver = FPNetworkSolver(problem, scheme="implicit")
 
         Nt = problem.Nt + 1
-        num_nodes = problem.num_nodes
+        num_nodes = problem.geometry.num_nodes
 
         # Topology, which isfinite cannot see: a 4x4 grid wrapped into a torus is 4-regular.
         # Measured degrees are 4 at all 16 nodes with periodic=True, against
@@ -546,9 +471,9 @@ class TestFPNetworkSolverAbsorbingNodeBC:
         return network
 
     def test_absorbing_fp_mass_decreases(self):
-        problem = NetworkMFGProblem(geometry=self._network(absorbing_node=0), T=0.5, Nt=20)
+        problem = network_model_form(self._network(absorbing_node=0), T=0.5, Nt=20, volatility=NETWORK_VOLATILITY)
         solver = FPNetworkSolver(problem, scheme="explicit")  # honors it — no raise
-        n = problem.num_nodes
+        n = problem.geometry.num_nodes
         m0 = np.ones(n) / n
         u = np.zeros((21, n))  # zero value -> pure diffusion toward the absorbing node
         m = solver.solve_fp_system(M_initial=m0, potential_field=u)
@@ -565,55 +490,17 @@ class TestFPNetworkSolverAbsorbingNodeBC:
         property it claims -- which is a stronger assertion, and one the old version would
         have passed even if the scheme lost half its mass.
         """
-        problem = NetworkMFGProblem(geometry=self._network(), T=0.5, Nt=10)
+        problem = network_model_form(self._network(), T=0.5, Nt=10, volatility=NETWORK_VOLATILITY)
         solver = FPNetworkSolver(problem, diffusion_coefficient=0.1)
         assert solver.num_nodes == 9
 
-        n = problem.num_nodes
+        n = problem.geometry.num_nodes
         m0 = np.ones(n) / n
         m = solver.solve_fp_system(M_initial=m0, potential_field=np.zeros((11, n)))
         assert abs(float(m[-1].sum()) - float(m[0].sum())) < 1e-9, (
             f"no absorbing node, so mass must be conserved by the scheme: "
             f"{float(m[0].sum()):.9f} -> {float(m[-1].sum()):.9f}"
         )
-
-
-class TestFPNetworkDiffusionDefaultWarning1532:
-    """Issue #1532: relying on the D=0.1 diffusion fallback (no explicit ``diffusion_coefficient`` and
-    no ``volatility_field``) must WARN — otherwise the physical diffusion silently decouples from the
-    problem (NetworkMFGProblem carries no sigma to source from). Byte-value 0.1 is retained for
-    backward compatibility; only the silence is fixed."""
-
-    @staticmethod
-    def _setup():
-        net = GridNetwork(width=3, height=3)
-        net.create_network()
-        problem = NetworkMFGProblem(geometry=net, T=0.5, Nt=10)
-        n = problem.num_nodes
-        return problem, np.ones(n) / n, np.zeros((problem.Nt, n))
-
-    def test_defaulted_diffusion_warns_on_solve(self):
-        problem, m0, U = self._setup()
-        solver = FPNetworkSolver(problem)  # diffusion defaulted -> fallback 0.1
-        assert solver.diffusion_coefficient == 0.1  # value unchanged (backward compatible)
-        with pytest.warns(UserWarning, match="1532"):
-            solver.solve_fp_system(m0, U)
-
-    def test_explicit_diffusion_does_not_warn(self):
-        problem, m0, U = self._setup()
-        solver = FPNetworkSolver(problem, diffusion_coefficient=0.05)
-        with warnings.catch_warnings(record=True) as rec:
-            warnings.simplefilter("always")
-            solver.solve_fp_system(m0, U)
-        assert not any("1532" in str(w.message) for w in rec)
-
-    def test_volatility_field_suppresses_warning(self):
-        problem, m0, U = self._setup()
-        solver = FPNetworkSolver(problem)  # defaulted, but sigma given at solve time
-        with warnings.catch_warnings(record=True) as rec:
-            warnings.simplefilter("always")
-            solver.solve_fp_system(m0, U, volatility=0.3)
-        assert not any("1532" in str(w.message) for w in rec)
 
 
 if __name__ == "__main__":

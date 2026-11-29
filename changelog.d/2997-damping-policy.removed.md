@@ -9,7 +9,8 @@
   - `NewtonMFGSolver`: `picard_damping`.
   - `GraphMFGSolver`, `RegimeSwitchingIterator`: a number as `damping=` (stage 1b).
   - `MultiPopulationIterator`: `relaxation`, and its attribute `relaxation` (stage 1b).
-  - `create_network_mfg_solver`, `create_simple_network_solver`: `relaxation`.
+  - `create_network_mfg_solver`, `create_simple_network_solver`: `relaxation`. The two factories are removed in turn
+    (#1472).
   - `PicardConfig`: `relaxation`, `relaxation_M`, `relaxation_schedule`, `relaxation_schedule_M`, `adaptive_relaxation`,
     `anderson_memory`; replaced by `PicardConfig.damping`.
 - **The routes' damping attributes and metadata keys** (#2997), which the policy holds: writing an attribute after

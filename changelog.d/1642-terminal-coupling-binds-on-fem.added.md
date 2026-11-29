@@ -8,7 +8,7 @@
     - a binding on other points;
     - a binding of another problem's G;
     - a binding beside the problem's own on a grid, one G with two bindings.
-  - `NetworkMFGProblem.terminal_value` takes the same arguments and refuses a binding.
+  - On a network, `Model(terminal_coupling=...)` is refused when the problem is built (#1472).
   - The couplers built on `BaseCouplingIterator` hand the solver's binding to `terminal_value`, as they hand F's to
     the HJB source. On a mesh G solves through `problem.solve()`, `FixedPointIterator`, the `BlockIterator` family,
     `NewtonMFGSolver`, and, each component reading its own HJB solver's binding, `GraphMFGSolver` and

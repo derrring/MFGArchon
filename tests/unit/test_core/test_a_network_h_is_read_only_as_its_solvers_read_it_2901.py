@@ -18,10 +18,11 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
 from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkPolicyIterationHJBSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
+from mfgarchon.extensions.topology import NetworkHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.graph.network_geometry import GridNetwork
+from tests.conftest import network_model_form
 
 
 def _network():
@@ -32,10 +33,6 @@ def _network():
 
 def _grid():
     return TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1))
-
-
-def _own_density_dm(t, node, neighbors, p, m):
-    return -m[node]
 
 
 def _one_sided_h(t, node, neighbors, p, m):
@@ -53,11 +50,8 @@ def test_a_reader_of_the_built_in_rates_refuses_a_custom_h(solver, refusal):
     """The rates are the built-in control's whatever H is given, so the network FP and policy iteration refuse a custom
     `hamiltonian_func` by name (#1545): without the refusal, the density would move by one control while the HJB solved
     another."""
-    problem = NetworkMFGProblem(
-        geometry=_network(),
-        T=0.5,
-        Nt=5,
-        components=NetworkMFGComponents(hamiltonian_func=_one_sided_h, hamiltonian_dm_func=_own_density_dm),
+    problem = network_model_form(
+        _network(), T=0.5, Nt=5, volatility=0.0, hamiltonian=NetworkHamiltonian(hamiltonian_func=_one_sided_h)
     )
     with pytest.raises(NotImplementedError, match=refusal):
         solver(problem)
@@ -68,8 +62,9 @@ def test_a_reader_of_the_built_in_rates_refuses_a_custom_h(solver, refusal):
 )
 def test_the_geometry_decides_whether_construction_reads_the_hamiltonian(domain, density, read):
     """A `SeparableHamiltonian`, which is no `NetworkHamiltonian`, with a soft wall, recording every read of its
-    sources. On a network geometry construction reads none of them; on a grid it reads them, which shows the recorder
-    records. A test of the Hamiltonian's type, or of how its methods are bound, would read it on the network."""
+    sources. On a network geometry construction refuses it by its type, reading none of them (#1472 stage 2a: a problem
+    on a network takes a `NetworkHamiltonian`); on a grid it reads them, which shows the recorder records. A test of how
+    its methods are bound would read it on the network."""
     reads: list[str] = []
 
     class Recording(SeparableHamiltonian):
@@ -100,11 +95,18 @@ def test_the_geometry_decides_whether_construction_reads_the_hamiltonian(domain,
     def wall(x):
         return np.ones(np.shape(x)[1:]) if np.ndim(x) >= 2 else 1.0
 
-    MFGProblem(
-        model=Model(hamiltonian=Recording(QuadraticControlCost(control_cost=1.0)), volatility=0.2),
-        domain=domain(),
-        conditions=Conditions(m_initial=lambda x: density, u_terminal=lambda x: 0.0, T=0.5),
-        Nt=5,
-        state_penalty=wall,
-    )
+    def build():
+        return MFGProblem(
+            model=Model(hamiltonian=Recording(QuadraticControlCost(control_cost=1.0)), volatility=0.2),
+            domain=domain(),
+            conditions=Conditions(m_initial=lambda x: density, u_terminal=lambda x: 0.0, T=0.5),
+            Nt=5,
+            state_penalty=wall,
+        )
+
+    if read:
+        build()
+    else:
+        with pytest.raises(TypeError, match=r"takes a NetworkHamiltonian.*was given Recording"):
+            build()
     assert bool(reads) is read

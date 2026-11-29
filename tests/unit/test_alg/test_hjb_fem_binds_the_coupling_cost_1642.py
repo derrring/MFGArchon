@@ -13,7 +13,6 @@ mass matrix's row sums, and the couplers hand that binding to the HJB source.
 from __future__ import annotations
 
 import functools
-import inspect
 import logging
 import warnings
 
@@ -755,16 +754,3 @@ def test_newton_reads_an_off_grid_terminal_coupling_through_the_hjb_solvers_bind
     for M, u_terminal in handed:
         expected = np.asarray(coarse.terminal_value(M[-1], binding=binding)).reshape(u_terminal.shape)
         np.testing.assert_array_equal(u_terminal, expected)
-
-
-def test_a_network_problem_refuses_a_terminal_binding():
-    """``NetworkMFGProblem.terminal_value``, the protocol's second implementer, takes ``binding`` and ``reader`` as
-    ``MFGProblem.terminal_value`` does, since ``BaseHJBSolver.solve`` hands both on the network route
-    (``NetworkHJBSolver.solve()`` on a ``GridNetwork``), and refuses a binding, since a network binds no terminal
-    coupling (#1642, #2568)."""
-    from mfgarchon.extensions.topology import NetworkMFGProblem
-
-    terminal_value = NetworkMFGProblem.terminal_value
-    assert list(inspect.signature(terminal_value).parameters) == ["self", "m_terminal", "binding", "reader"]
-    with pytest.raises(ValueError, match=r"FixedPointIterator was handed a binding of Model\(terminal_coupling"):
-        terminal_value(object.__new__(NetworkMFGProblem), None, binding=object(), reader="FixedPointIterator")

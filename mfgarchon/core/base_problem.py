@@ -34,7 +34,7 @@ class MFGProblemProtocol(Protocol):
 
     This protocol is intentionally geometry-agnostic, working with:
     - Cartesian grids (TensorProductGrid, Mesh1D, Mesh2D, Mesh3D)
-    - Networks (NetworkMFGProblem)
+    - Networks (a network geometry)
     - Unstructured meshes (AMR geometries)
     - Implicit domains (level set, SDF)
     - Custom geometries
@@ -43,8 +43,8 @@ class MFGProblemProtocol(Protocol):
     required here. See CartesianGridMFGProtocol for grid-specific interface.
 
     Universal Properties:
-        dimension: int | str
-            Spatial dimension (int for grids/meshes, "network" for graphs)
+        dimension: int
+            The geometry's spatial dimension, a network geometry's included (a GridNetwork's is 2)
         T: float
             Final time
         Nt: int
@@ -82,7 +82,7 @@ class MFGProblemProtocol(Protocol):
     # Spatial (minimal)
     # ====================
 
-    dimension: int | str  # int for grids/meshes, "network" for graphs
+    dimension: int  # the geometry's, a network geometry's included
 
     # ====================
     # Temporal (universal)
@@ -122,8 +122,8 @@ class MFGProblemProtocol(Protocol):
 
         Note:
             On the grid and mesh interface ``m`` is the density AT ``x``, a scalar -- not the
-            measure. (``NetworkMFGProblem.hamiltonian`` takes a different, 5-argument form and
-            does receive the full nodal array.) A coupling needing the whole density, such as a
+            measure. (On a network a ``NetworkHamiltonian`` is handed ``m`` one entry per node, the
+            full nodal array.) A coupling needing the whole density, such as a
             convolution ``(k * m)(x)``, cannot be written here; route it through
             ``source_term_hjb(t, x, v_t, m_t)``, which receives the full spatial array at the
             time slice. Two caveats worth knowing before you do:
@@ -232,13 +232,13 @@ class CartesianGridMFGProtocol(MFGProblemProtocol, Protocol):
     - TensorProductGrid (all dimensions)
 
     Does NOT apply to:
-    - Networks (NetworkMFGProblem)
+    - Networks (a network geometry)
     - Unstructured meshes (AMR geometries)
     - Implicit domains
 
     Additional Grid Properties:
         dimension: int
-            Must be integer (not "network")
+            The grid's spatial dimension
         spatial_bounds: list[tuple[float, float]]
             [(x₀_min, x₀_max), (x₁_min, x₁_max), ...]
         xSpace: NDArray | list[NDArray]
@@ -269,7 +269,7 @@ class CartesianGridMFGProtocol(MFGProblemProtocol, Protocol):
     # Spatial (grid-specific)
     # ====================
 
-    dimension: int  # Must be int, not "network"
+    dimension: int  # the grid's spatial dimension
     spatial_bounds: list[tuple[float, float]]  # [(x₀_min, x₀_max), ...]
     xSpace: NDArray | list[NDArray]  # Coordinate arrays
 

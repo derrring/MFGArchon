@@ -16,7 +16,6 @@ since a constant reads the same in either order (#2864).
 from __future__ import annotations
 
 import functools
-import types
 
 import pytest
 
@@ -206,9 +205,8 @@ def test_a_state_penalty_scale_beside_a_state_penalty_stays_and_moves_the_solve(
     [
         (_model_form, "geometry"),
         (_components_form, "geometry"),
-        (functools.partial(_components_form, network=object()), "network"),
     ],
-    ids=["model form", "components form, geometry", "components form, network"],
+    ids=["model form", "components form, geometry"],
 )
 def test_suppress_warnings_is_refused_where_no_feasibility_check_runs(build, mode):
     """The refusal comes before the network is read, so any object stands for one here and networkx is not needed."""
@@ -232,7 +230,6 @@ def test_suppress_warnings_is_accepted_on_the_default_domain():
 _ROUTES_BUILT = {
     "a geometry": {"geometry": _grid()},
     "the default domain": {},
-    "a network": {"network": object()},
     "spatial_bounds": {"spatial_bounds": [(0.0, 1.0)], "spatial_discretization": [20]},
 }
 
@@ -244,7 +241,7 @@ def _on(route, **given):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("route", ["a geometry", "the default domain", "a network"])
+@pytest.mark.parametrize("route", ["a geometry", "the default domain"])
 def test_spatial_discretization_is_refused_off_a_grid_built_from_spatial_bounds(route):
     with pytest.raises(
         ValueError, match=rf"spatial_discretization=\.\.\.\) is refused on {route}.*#2678.*sets the points"
@@ -272,13 +269,6 @@ def test_obstacles_are_refused_on_every_route(route, value):
     """No solver read them: ``sl_linear`` moved by 0.0, and particles entered the region as if nothing had been passed."""
     with pytest.raises(TypeError, match=r"unexpected keyword argument 'obstacles'"):
         _on(route, obstacles=value)
-
-
-@pytest.mark.unit
-def test_obstacles_are_refused_on_a_network():
-    network = types.SimpleNamespace(nodes=list(range(5)), adjacency_matrix=np.eye(5))
-    with pytest.raises(TypeError, match=r"unexpected keyword argument 'obstacles'"):
-        MFGProblem(network=network, components=_components(), T=0.5, Nt=10, volatility=0.4, obstacles=[object()])
 
 
 @pytest.mark.unit

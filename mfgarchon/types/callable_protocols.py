@@ -80,7 +80,6 @@ CONTROL_LAGRANGIAN_SLOTS = Slots(("alpha",))
 NETWORK_HAMILTONIAN_SLOTS = Slots(("t", "node", "neighbors", "p", "m"))
 NODE_POTENTIAL_SLOTS = Slots(("t", "node"))
 NODE_INTERACTION_SLOTS = Slots(("t", "node", "m"))
-NODE_LAGRANGIAN_SLOTS = Slots(("t", "node", "velocity", "m"))
 # A graph node's boundary value, and a CUSTOM node's rule, which also reads the field it is applied to (#2296).
 NODE_VALUE_SLOTS = Slots(("t", "node"))
 NODE_RULE_SLOTS = Slots(("t", "node", "field"))
@@ -601,6 +600,16 @@ class BoundCallable:
                 )
             if not self.state.checked:
                 self.check_on(values)
+        return self._read(**values)
+
+    def at_a_node(self, **values: Any) -> Any:
+        """A read on a network, where ``x`` is a node, an `int` that the network geometry's ``node_x`` builds (#1472, the
+        user's ruling of 2026-11-28). A node is neither a coordinate tuple nor a batch, so neither is checked here."""
+        if "x" in values and (isinstance(values["x"], bool) or not isinstance(values["x"], int)):
+            raise TypeError(
+                f"the library handed {getattr(self.fn, '__qualname__', self.fn)!r} x as {type(values['x']).__name__}, "
+                f"and on a network x is a node, an int: this is a defect in the door that called it (#1472)."
+            )
         return self._read(**values)
 
 

@@ -23,7 +23,7 @@ Key algorithms:
 
 from __future__ import annotations
 
-import warnings
+import math
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -31,6 +31,9 @@ import scipy.sparse as sp
 from scipy.sparse.linalg import spsolve
 
 from mfgarchon.alg.numerical.fp_solvers.base_fp import BaseFPSolver, DriftConvention
+from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+from mfgarchon.extensions.multi_population import MultiPopulationMFGProblem
+from mfgarchon.geometry.boundary.applicator_graph import GraphApplicator
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical import clip_nonnegative_or_raise
@@ -70,7 +73,7 @@ _MAX_NETWORK_CLIP_FABRICATION = 1e-4
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from mfgarchon.extensions.topology import NetworkMFGProblem
+    from mfgarchon.core.mfg_problem import MFGProblem
     from mfgarchon.geometry.graph.network_geometry import NetworkGeometry
 
 
@@ -88,8 +91,60 @@ def refuse_a_problem_a_network_solver_cannot_read(problem: Any, solver: str, rea
     if missing:
         raise NotImplementedError(
             f"{solver} reads {', '.join(missing)} from its problem, which this {type(problem).__name__} on a "
-            f"{type(problem.geometry).__name__} lacks. Until #1472's stage 2, a network solve takes a NetworkMFGProblem "
-            "on a network geometry (Issue #2045)."
+            f"{type(problem.geometry).__name__} lacks. A network solve takes a problem on a network geometry with a "
+            "NetworkHamiltonian, which the problem binds (#1472, Issue #2045)."
+        )
+
+
+def network_diffusion(
+    volatility: float | np.ndarray | None, volatility_kind: str | None, *, problem: Any, consumer: str
+) -> float:
+    """The network diffusion ``D = sigma^2/2`` a network solve reads, the one owner FP and the HJB solvers share
+    (Issue #1544, #1472 stage 2a).
+
+    The volatility is the one a solve reads (#2378): the per-solve override, else the problem's own. The HJB is ``-u_t - D Lap_G(u) + H = 0`` with ``Lap_G = -L``, ``L = deg - A`` the
+    problem's graph Laplacian, the operator ``FPNetworkSolver`` applies as ``D Lap_G(m)``. A scalar only: an array or
+    callable volatility is refused.
+    """
+    volatility, _ = resolve_volatility_override(volatility, volatility_kind, problem=problem, consumer=consumer)
+    if volatility is None:
+        return 0.0
+    if isinstance(volatility, np.ndarray) or callable(volatility):
+        raise NotImplementedError(
+            f"{consumer} takes a scalar volatility: a spatially varying or callable one is not supported on a "
+            "network (Issue #1544)."
+        )
+    return float(diffusion_from_volatility(float(volatility)))
+
+
+def refuse_what_a_network_solver_does_not_read(problem: Any, solver: str, sources: tuple[str, ...]) -> None:
+    """Refuse by name, at construction, an input of ``problem`` that ``solver`` does not read (#1472 stage 2a): a
+    `MultiPopulationMFGProblem`, since a network solver solves one population; a `StochasticMFGProblem`'s common noise,
+    which no network solver samples; one of the problem's ``sources`` that it was given; a `NetworkHamiltonian`'s
+    ``hamiltonian_dm_func``, which no network solver reads; and a ``population_index`` other than 0, since a network
+    solver hands one population's density."""
+    if isinstance(problem, MultiPopulationMFGProblem):
+        raise NotImplementedError(
+            f"{solver} solves one population, and this MultiPopulationMFGProblem declares {problem.num_populations}: its "
+            "other populations and their coupling would be dropped from the solve. Build an MFGProblem for the "
+            "population to solve (#1472)."
+        )
+    if isinstance(problem, StochasticMFGProblem) and problem.has_common_noise():
+        raise NotImplementedError(
+            f"{solver} samples no common noise, and this StochasticMFGProblem was given a noise_process: its noise and "
+            "conditional_hamiltonian would be dropped from the solve. Build the problem without noise_process= and "
+            "conditional_hamiltonian= (#1472)."
+        )
+    unread = [f"{name}=" for name in sources if getattr(problem, name) is not None]
+    hamiltonian = problem.hamiltonian_class
+    if hamiltonian.has_custom_dm:
+        unread.append("NetworkHamiltonian(hamiltonian_dm_func=...)")
+    if hamiltonian.population_index != 0:
+        unread.append(f"NetworkHamiltonian(population_index={hamiltonian.population_index})")
+    if unread:
+        raise NotImplementedError(
+            f"{solver} does not read {', '.join(unread)}, which this problem was given; it would be dropped from the "
+            "solve. Remove it (#1472)."
         )
 
 
@@ -101,6 +156,19 @@ def refuse_a_rebuilt_graph(solver: str, network: NetworkGeometry, generation: in
             f"The network geometry's graph was rebuilt after this {solver} was built, so the operators it built from the "
             f"graph then are not the geometry's graph now. Build the {solver} again on the rebuilt graph (#1472)."
         )
+
+
+def the_problems_graph_generation(solver: str, network: NetworkGeometry, problem: Any) -> int:
+    """The graph generation a network problem was built on, which ``solver`` checks at each solve; refused by name when
+    the graph was rebuilt after the problem was built, whose sizes and conditions are then the old graph's (#1472)."""
+    generation = problem._graph_generation
+    if network.graph_generation != generation:
+        raise RuntimeError(
+            f"The network geometry's graph was rebuilt after this problem was built, so its sizes and conditions are the "
+            f"old graph's, and {solver} would solve them on the new one. Build the problem again on the rebuilt graph "
+            "(#1472)."
+        )
+    return generation
 
 
 class FPNetworkSolver(BaseFPSolver):
@@ -133,12 +201,13 @@ class FPNetworkSolver(BaseFPSolver):
     # Node BCs (#1468, #1471, #1478): the network BC model is the geometry's `GraphBCConfig`, node-level and
     # without `segments`, so the inherited `_validate_bc_support` (which returns when `bc` has no `segments`)
     # is a structural no-op here. This solver honours the node BC itself: it applies it to the density each
-    # step through `_node_applicator.apply_fp`, and no longer renormalises mass (#1683). Pinned by
+    # step through the geometry's node-BC applicator, read at each solve (`GraphApplicator.of_the_geometry`), and no
+    # longer renormalises mass (#1683). Pinned by
     # `TestFPNetworkSolverAbsorbingNodeBC`.
 
     def __init__(
         self,
-        problem: NetworkMFGProblem,
+        problem: MFGProblem,
         scheme: str = "explicit",
         diffusion_coefficient: float | None = None,
         cfl_factor: float = 0.5,
@@ -152,10 +221,10 @@ class FPNetworkSolver(BaseFPSolver):
             problem: Network MFG problem instance
             scheme: Time discretization ("explicit" or "implicit"). "upwind"/"flow" were removed
                 (Issue #1541): "upwind" was an identity map and "flow" was never implemented.
-            diffusion_coefficient: Network diffusion coefficient D = σ²/2, for this FP solver only:
-                `NetworkHJBSolver` does not read it. If None (default), falls back to 0.1 with a warning
-                (Issue #1532). For a coupled solve, pass the same `volatility=σ` to `solve_fp_system`
-                and to `NetworkHJBSolver.solve_hjb_system`, so both read one D (Issue #1544).
+            diffusion_coefficient: Network diffusion coefficient D = σ²/2. If None (default), the problem's
+                volatility gives it, the one the HJB solvers read, at each solve (#1472). One that disagrees with the
+                problem's volatility is refused, when the solver is built and at each solve. A solve handed
+                `volatility=σ` reads that instead, as the HJB solvers do.
             cfl_factor: CFL stability factor for explicit schemes
             max_iterations: Maximum iterations for implicit schemes
             tolerance: Convergence tolerance
@@ -164,8 +233,15 @@ class FPNetworkSolver(BaseFPSolver):
         refuse_a_problem_a_network_solver_cannot_read(
             problem,
             "FPNetworkSolver",
-            ("geometry.network_data", "_node_applicator", "hamiltonian_class.has_custom_hamiltonian"),
+            (
+                "geometry.network_data",
+                "hamiltonian_class.has_custom_hamiltonian",
+                "hamiltonian_class.has_custom_dm",
+                "hamiltonian_class.population_index",
+                "source_term_fp",
+            ),
         )
+        refuse_what_a_network_solver_does_not_read(problem, "FPNetworkSolver", ("source_term_fp",))
 
         self.network_problem = problem
         H = problem.hamiltonian_class
@@ -186,7 +262,6 @@ class FPNetworkSolver(BaseFPSolver):
         # manufacture false conservation and hide the absorption. That gate is gone with the
         # renormalisation itself (#1683): the absorbing case was not a special case needing an
         # exemption, it was the case that made the general behaviour visible.
-        self._node_applicator = problem._node_applicator
 
         self.scheme = scheme
         # Issue #1541 / RFC #1574: scheme="upwind" was an identity map (the paired edge flows cancel
@@ -203,14 +278,10 @@ class FPNetworkSolver(BaseFPSolver):
                 f"and would duplicate 'explicit' if fixed, and 'flow' was never implemented. "
                 f"Use scheme='explicit'."
             )
-        # Issue #1532: no silent physical default. The network diffusion D=sigma^2/2 is decoupled
-        # from the problem (NetworkMFGProblem carries no sigma, unlike MFGProblem — sourcing it is
-        # the #1470 Strand C follow-up). For backward compatibility an unspecified diffusion still
-        # falls back to 0.1, but the solve WARNS when that fallback is silently relied on.
         # Issue #1683: highest drift already reported by this instance; see the report site.
         self._reported_mass_drift = 0.0
-        self._diffusion_was_defaulted = diffusion_coefficient is None
-        self.diffusion_coefficient = 0.1 if diffusion_coefficient is None else diffusion_coefficient
+        self._given_coefficient = diffusion_coefficient
+        self._the_network_diffusion()
         self.cfl_factor = cfl_factor
         self.max_iterations = max_iterations
         self.tolerance = tolerance
@@ -233,7 +304,7 @@ class FPNetworkSolver(BaseFPSolver):
 
         # The graph is the geometry's (#1472 stage 1)
         self.network = cast("NetworkGeometry", problem.geometry)
-        self._graph_generation = self.network.graph_generation
+        self._graph_generation = the_problems_graph_generation("FPNetworkSolver", self.network, problem)
         self.num_nodes = self.network.num_nodes
         self.adjacency_matrix = self.network.network_data.adjacency_matrix
         self.laplacian_matrix = self.network.network_data.laplacian_matrix
@@ -256,20 +327,37 @@ class FPNetworkSolver(BaseFPSolver):
             neighbors = self.network.get_neighbors(i)
             self.divergence_ops[i] = neighbors
 
-        # Stability constraint for explicit schemes
-        if self.scheme == "explicit":
-            max_degree = np.max(np.array(self.adjacency_matrix.sum(axis=1)).flatten())
-            self.dt_stable = self.cfl_factor / (max_degree * self.diffusion_coefficient + 1e-12)
-            if self.dt > self.dt_stable:
-                print(f"Warning: dt={self.dt:.2e} > dt_stable={self.dt_stable:.2e}")
+    @property
+    def diffusion_coefficient(self) -> float:
+        """The D a solve handed no volatility reads, resolved now from the problem's volatility (#1472). Read-only: the
+        problem's volatility is its one source."""
+        return self._the_network_diffusion()
+
+    def _the_network_diffusion(
+        self, volatility: Any = None, volatility_kind: str | None = None, consumer: str = "FPNetworkSolver"
+    ) -> float:
+        """The D a solve reads, resolved when it is read through the owner the HJB solvers read (`network_diffusion`,
+        #1472): a volatility handed to the solve; else the problem's volatility, which ``diffusion_coefficient``, when
+        this solver was given one, must agree with, or it is refused by name."""
+        diffusion = network_diffusion(volatility, volatility_kind, problem=self.network_problem, consumer=consumer)
+        given = self._given_coefficient
+        if volatility is None and volatility_kind is None and given is not None:
+            if not math.isclose(given, diffusion, rel_tol=1e-12, abs_tol=0.0):
+                raise ValueError(
+                    f"FPNetworkSolver(diffusion_coefficient={given!r}) disagrees with the problem's volatility, whose "
+                    f"diffusion is D = sigma^2/2 = {diffusion!r}: the network diffusion has one source. Drop "
+                    f"diffusion_coefficient= to read the problem's, or "
+                    f"{self.network_problem._how_to_set_the_diffusion('diffusion_coefficient')} (#1472)."
+                )
+        return diffusion
 
     def prescribed_density(self, level: int) -> tuple[np.ndarray, np.ndarray] | None:
-        """None when the network carries no node BC, where the step applies none (``_node_applicator is None``). With one,
+        """None when the network carries no node BC, where the step applies none. With one,
         refused (#2991): the step holds an ABSORBING node at 0 and a SOURCE node at its value, and naming them would need
         three things the step does not share -- a SOURCE value is read at t_n for level n + 1, a CUSTOM rule reads the
         field the step hands it, and the conditions apply in order, the last write winning. A graph whose node BCs are
         DIRICHLET or NEUMANN only, which do not touch the density, is refused too."""
-        if self._node_applicator is None:
+        if GraphApplicator.of_the_geometry(self.network) is None:
             return None
         raise NotImplementedError(
             f"{type(self).__name__}.prescribed_density: this network carries node boundary conditions, and the step "
@@ -300,8 +388,8 @@ class FPNetworkSolver(BaseFPSolver):
                 - Callable: Function U(t, i) -> value (Phase 2, not yet supported).
             volatility: SDE volatility sigma (optional); D = sigma^2/2 internally
                 (Issue #1429 S0-15 — the base_fp contract, consistent with FDM/FVM/GFDM):
-                - None: Use the D-valued self.diffusion_coefficient constructor knob (backward
-                  compatible). The network problem carries no volatility of its own.
+                - None: the problem's volatility, through `network_diffusion`, which a given
+                  `diffusion_coefficient` must agree with.
                 - float: constant SDE volatility sigma; the diffusion is D = sigma^2/2.
                 - np.ndarray/Callable: Phase 2 (not yet supported).
             volatility_kind: "field" or "tensor" for an array volatility (#2378); read by the
@@ -312,6 +400,8 @@ class FPNetworkSolver(BaseFPSolver):
             (Nt+1, num_nodes) density evolution.
         """
         refuse_a_rebuilt_graph("FPNetworkSolver", self.network, self._graph_generation)
+        # The geometry's node BCs, read now: one given it after this solver was built is the one applied (#1472 stage 2a)
+        node_bc = GraphApplicator.of_the_geometry(self.network)
         # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
         # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
         refuse_a_non_finite_read(
@@ -343,163 +433,129 @@ class FPNetworkSolver(BaseFPSolver):
         else:
             raise TypeError(f"potential_field must be None, np.ndarray, or Callable, got {type(potential_field)}")
 
-        # The volatility override, read by the one rule every solver uses (#2378). The network problem
-        # carries no volatility, so None falls back to the constructor's D, not to the problem.
-        if volatility is not None or volatility_kind is not None:
-            volatility, volatility_kind = resolve_volatility_override(
-                volatility, volatility_kind, problem=self.network_problem, consumer="FPNetworkSolver.solve_fp_system"
-            )
-        if volatility is None:
-            # Issue #1532: warn when the physical diffusion is neither given here nor at construction
-            # — the solve then runs at the D=0.1 fallback, decoupled from the problem's physics.
-            if self._diffusion_was_defaulted:
-                warnings.warn(
-                    "FPNetworkSolver: network diffusion defaulted to D=0.1, decoupled from the "
-                    "problem's physics (NetworkMFGProblem carries no sigma). For a coupled solve, pass "
-                    "the same volatility=sigma to solve_fp_system and to NetworkHJBSolver.solve_hjb_system; "
-                    "diffusion_coefficient= is this solver's only, and the HJB does not read it "
-                    "(Issues #1532, #1544).",
-                    UserWarning,
-                    stacklevel=2,
-                )
-            effective_diffusion = self.diffusion_coefficient
-        elif isinstance(volatility, (int, float)):
-            # Issue #1429 (S0-15): volatility is the SDE volatility sigma (the base_fp
-            # contract used by FDM/FVM/GFDM), NOT the diffusion D — convert via the single source
-            # D = sigma^2/2. (The `diffusion_coefficient` constructor knob stays D-valued.)
-            effective_diffusion = float(diffusion_from_volatility(float(volatility)))
-        elif isinstance(volatility, np.ndarray) or callable(volatility):
-            # Spatially varying or state-dependent - Phase 2
-            raise NotImplementedError(
-                "FPNetworkSolver does not yet support spatially varying or callable volatility. "
-                "Pass constant diffusion as float. Support coming in Phase 2."
-            )
-        else:
-            raise TypeError(f"volatility must be None, float, np.ndarray, or Callable, got {type(volatility)}")
+        # The D this solve reads, resolved now through the owner the HJB solvers read (#1472): a volatility handed to
+        # the solve, else the problem's, which a given diffusion_coefficient must agree with.
+        diffusion = self._the_network_diffusion(volatility, volatility_kind, consumer="FPNetworkSolver.solve_fp_system")
+        if self.scheme == "explicit":
+            max_degree = np.max(np.array(self.adjacency_matrix.sum(axis=1)).flatten())
+            dt_stable = self.cfl_factor / (max_degree * diffusion + 1e-12)
+            if self.dt > dt_stable:
+                print(f"Warning: dt={self.dt:.2e} > dt_stable={dt_stable:.2e}")
 
-        # Temporarily override diffusion_coefficient if custom diffusion provided
-        original_diffusion = self.diffusion_coefficient
-        if volatility is not None:
-            self.diffusion_coefficient = effective_diffusion
+        # n_time_points = problem.Nt + 1 (number of time knots including t=0 and t=T)
+        # n_intervals = problem.Nt (number of time intervals between knots)
+        n_intervals = self.network_problem.Nt
+        n_time_points = n_intervals + 1
+        M = np.zeros((n_time_points, self.num_nodes))
 
-        try:
-            # n_time_points = problem.Nt + 1 (number of time knots including t=0 and t=T)
-            # n_intervals = problem.Nt (number of time intervals between knots)
-            n_intervals = self.network_problem.Nt
-            n_time_points = n_intervals + 1
-            M = np.zeros((n_time_points, self.num_nodes))
+        # Set initial condition
+        M[0, :] = M_initial
 
-            # Set initial condition
-            M[0, :] = M_initial
+        # Issue #1683: this divided M[0] by its own total, so a caller who passed a density
+        # of mass 5.0 silently got the evolution of a density of mass 1.0 -- a different
+        # problem from the one they posed. The FP equation is linear in m, so the rescale is
+        # not harmless bookkeeping; it changes the answer by a factor the caller never sees.
 
-            # Issue #1683: this divided M[0] by its own total, so a caller who passed a density
-            # of mass 5.0 silently got the evolution of a density of mass 1.0 -- a different
-            # problem from the one they posed. The FP equation is linear in m, so the rescale is
-            # not harmless bookkeeping; it changes the answer by a factor the caller never sees.
+        # Forward time stepping with progress bar
+        from mfgarchon.utils.progress import create_progress_bar, should_show_progress
 
-            # Forward time stepping with progress bar
-            from mfgarchon.utils.progress import create_progress_bar, should_show_progress
+        # Forward FP loop: n_intervals steps (problem.Nt) from t=0 to t=T
+        timestep_range = create_progress_bar(
+            range(n_intervals),
+            verbose=should_show_progress(show_progress),
+            desc="FP (forward)",
+        )
 
-            # Forward FP loop: n_intervals steps (problem.Nt) from t=0 to t=T
-            timestep_range = create_progress_bar(
-                range(n_intervals),
-                verbose=should_show_progress(show_progress),
-                desc="FP (forward)",
-            )
+        for n in timestep_range:
+            t = self.times[n]
 
-            for n in timestep_range:
-                t = self.times[n]
+            # Current value function for drift computation
+            u_current = effective_U[n, :]
 
-                # Current value function for drift computation
-                u_current = effective_U[n, :]
+            # Issue #913: precompute transition rates via H.optimal_control
+            self._current_rates = self._precompute_transition_rates(M[n, :], u_current, t)
 
-                # Issue #913: precompute transition rates via H.optimal_control
-                self._current_rates = self._precompute_transition_rates(M[n, :], u_current, t)
+            # Solve single time step (scheme validated to {explicit, implicit} at __init__, #1541)
+            if self.scheme == "explicit":
+                M[n + 1, :] = self._explicit_step(M[n, :], u_current, t, diffusion)
+            else:  # implicit
+                M[n + 1, :] = self._implicit_step(M[n, :], u_current, t, diffusion)
 
-                # Solve single time step (scheme validated to {explicit, implicit} at __init__, #1541)
-                if self.scheme == "explicit":
-                    M[n + 1, :] = self._explicit_step(M[n, :], u_current, t)
-                else:  # implicit
-                    M[n + 1, :] = self._implicit_step(M[n, :], u_current, t)
-
-                # Issue #1683: this clipped to zero and then divided by the total, so the
-                # returned density was non-negative AND exactly unit-mass whatever the step
-                # produced -- the two properties a caller would check to decide the solve was
-                # healthy, both supplied by the repair rather than by the physics. Measured on
-                # a 5x5 grid network: a steep value field clips 1.66% of the present mass on
-                # 19 of 20 steps, and dt past the CFL limit clips 60.1% on every step. Both
-                # returned unit mass.
-                #
-                # The node masses are the mass functional here (`np.sum` at line ~363 below is
-                # the solver's own notion of total mass), so the ratio needs no weights.
-                M[n + 1, :] = clip_nonnegative_or_raise(
-                    M[n + 1, :],
-                    context=f"Network FP solve: at step {n + 1}/{n_intervals}, scheme={self.scheme!r}",
-                    remedy=(
-                        "Increase Nt. Switching to implicit does not help -- it raises "
-                        "earlier on the same configuration, because its drift term is explicit "
-                        "too. Lowering the diffusion coefficient does clear the gate "
-                        "eventually (measured: at u=50 the fabricated fraction falls with D and "
-                        "the solve completes at D <= 1e-4), but D is physics rather than a "
-                        "discretisation knob -- changing it answers a different question."
-                        if self.scheme == "explicit"
-                        else "Increase Nt. Despite the name, `_implicit_step` is IMEX: only "
-                        "the diffusion is solved implicitly, and the drift term is explicit "
-                        "(see `_implicit_step`, 'Drift terms (explicit for simplicity)'), so it "
-                        "carries a forward-Euler restriction. Measured on a 5x5 grid at D=0.1: "
-                        "Nt=3 stops at 10.991%, Nt=20 and Nt=100 both complete."
-                    ),
-                    threshold=_MAX_NETWORK_CLIP_FABRICATION,
-                )
-
-                # Issue #1478: apply the geometry-owned node-BC to the density field (ABSORBING ->
-                # the exit node's mass leaves, m -> 0). DIRICHLET / NEUMANN are no-ops on density.
-                if self._node_applicator is not None:
-                    M[n + 1, :] = self._node_applicator.apply_fp(M[n + 1, :], t)
-
-            # Issue #1683: conservation is now reported, not imposed. This scheme conserves by
-            # construction, so on a healthy solve the drift is at round-off and nothing is
-            # logged; a drift that shows up here is the scheme failing, which is the thing the
-            # old `enforce_mass_conservation` division made unobservable.
+            # Issue #1683: this clipped to zero and then divided by the total, so the
+            # returned density was non-negative AND exactly unit-mass whatever the step
+            # produced -- the two properties a caller would check to decide the solve was
+            # healthy, both supplied by the repair rather than by the physics. Measured on
+            # a 5x5 grid network: a steep value field clips 1.66% of the present mass on
+            # 19 of 20 steps, and dt past the CFL limit clips 60.1% on every step. Both
+            # returned unit mass.
             #
-            # A logger rather than `warnings.warn`: the drift value is in the message text, so `warnings`' dedup
-            # keys on a string that changes every Picard iteration: a 15-iteration coupled solve
-            # with an absorbing node emitted 15 warnings for behaviour that is correct. The GFDM
-            # sibling reports its drift the same way.
-            #
-            # Not gated on the node BC: with an ABSORBING or SOURCE node the mass legitimately
-            # changes, and reporting that is correct -- it is the absorption, measured. The
-            # message says what the number is rather than calling it an error, because only the
-            # caller knows which of the two they configured.
-            mass_initial = float(np.sum(M[0, :]))
-            if mass_initial > 0:
-                mass_final = float(np.sum(M[-1, :]))
-                drift = abs(mass_final - mass_initial) / mass_initial
-                # Report the first drift and any escalation, not every call. A coupled solve
-                # invokes this once per Picard iteration, and neither channel dedups for us:
-                # `warnings` keys on the message text, which carries the drift value and so
-                # differs every iteration, and `logging` does not dedup at all. Measured before
-                # this guard: 15 iterations -> 15 records; 20 identical solves -> 20 records.
-                # A drift that grows is worth another line; one that repeats is not.
-                if drift > 1e-6 and drift > self._reported_mass_drift * 1.05:
-                    self._reported_mass_drift = drift
-                    _logger.warning(
-                        "Network FP solve: total mass changed by %.3f%% over the solve "
-                        "(%.6g -> %.6g). With an absorbing or source node this is the boundary "
-                        "flux and is expected. Without one it is the scheme losing mass, and the "
-                        "density returned carries that drift rather than being rescaled to hide "
-                        "it (Issue #1683). Repeats are suppressed unless the drift grows.",
-                        drift * 100.0,
-                        mass_initial,
-                        mass_final,
-                    )
+            # The node masses are the mass functional here (`np.sum` at line ~363 below is
+            # the solver's own notion of total mass), so the ratio needs no weights.
+            M[n + 1, :] = clip_nonnegative_or_raise(
+                M[n + 1, :],
+                context=f"Network FP solve: at step {n + 1}/{n_intervals}, scheme={self.scheme!r}",
+                remedy=(
+                    "Increase Nt. Switching to implicit does not help -- it raises "
+                    "earlier on the same configuration, because its drift term is explicit "
+                    "too. Lowering the diffusion coefficient does clear the gate "
+                    "eventually (measured: at u=50 the fabricated fraction falls with D and "
+                    "the solve completes at D <= 1e-4), but D is physics rather than a "
+                    "discretisation knob -- changing it answers a different question."
+                    if self.scheme == "explicit"
+                    else "Increase Nt. Despite the name, `_implicit_step` is IMEX: only "
+                    "the diffusion is solved implicitly, and the drift term is explicit "
+                    "(see `_implicit_step`, 'Drift terms (explicit for simplicity)'), so it "
+                    "carries a forward-Euler restriction. Measured on a 5x5 grid at D=0.1: "
+                    "Nt=3 stops at 10.991%, Nt=20 and Nt=100 both complete."
+                ),
+                threshold=_MAX_NETWORK_CLIP_FABRICATION,
+            )
 
-            return M
-        finally:
-            # Restore original diffusion coefficient
-            self.diffusion_coefficient = original_diffusion
+            # Issue #1478: apply the geometry-owned node-BC to the density field (ABSORBING ->
+            # the exit node's mass leaves, m -> 0). DIRICHLET / NEUMANN are no-ops on density.
+            if node_bc is not None:
+                M[n + 1, :] = node_bc.apply_fp(M[n + 1, :], t)
 
-    def _explicit_step(self, m_current: np.ndarray, u_current: np.ndarray, t: float) -> np.ndarray:
+        # Issue #1683: conservation is now reported, not imposed. This scheme conserves by
+        # construction, so on a healthy solve the drift is at round-off and nothing is
+        # logged; a drift that shows up here is the scheme failing, which is the thing the
+        # old `enforce_mass_conservation` division made unobservable.
+        #
+        # A logger rather than `warnings.warn`: the drift value is in the message text, so `warnings`' dedup
+        # keys on a string that changes every Picard iteration: a 15-iteration coupled solve
+        # with an absorbing node emitted 15 warnings for behaviour that is correct. The GFDM
+        # sibling reports its drift the same way.
+        #
+        # Not gated on the node BC: with an ABSORBING or SOURCE node the mass legitimately
+        # changes, and reporting that is correct -- it is the absorption, measured. The
+        # message says what the number is rather than calling it an error, because only the
+        # caller knows which of the two they configured.
+        mass_initial = float(np.sum(M[0, :]))
+        if mass_initial > 0:
+            mass_final = float(np.sum(M[-1, :]))
+            drift = abs(mass_final - mass_initial) / mass_initial
+            # Report the first drift and any escalation, not every call. A coupled solve
+            # invokes this once per Picard iteration, and neither channel dedups for us:
+            # `warnings` keys on the message text, which carries the drift value and so
+            # differs every iteration, and `logging` does not dedup at all. Measured before
+            # this guard: 15 iterations -> 15 records; 20 identical solves -> 20 records.
+            # A drift that grows is worth another line; one that repeats is not.
+            if drift > 1e-6 and drift > self._reported_mass_drift * 1.05:
+                self._reported_mass_drift = drift
+                _logger.warning(
+                    "Network FP solve: total mass changed by %.3f%% over the solve "
+                    "(%.6g -> %.6g). With an absorbing or source node this is the boundary "
+                    "flux and is expected. Without one it is the scheme losing mass, and the "
+                    "density returned carries that drift rather than being rescaled to hide "
+                    "it (Issue #1683). Repeats are suppressed unless the drift grows.",
+                    drift * 100.0,
+                    mass_initial,
+                    mass_final,
+                )
+
+        return M
+
+    def _explicit_step(self, m_current: np.ndarray, u_current: np.ndarray, t: float, diffusion: float) -> np.ndarray:
         """Explicit time step for network FP equation."""
         m_next = m_current.copy()
 
@@ -512,7 +568,7 @@ class FPNetworkSolver(BaseFPSolver):
             for j in neighbors:
                 edge_weight = self.network.network_data.get_edge_weight(i, j)
                 diffusion_term += edge_weight * (m_current[j] - m_current[i])
-            diffusion_term *= self.diffusion_coefficient
+            diffusion_term *= diffusion
 
             # Drift term: -div_G(m ∇_G H_p)
             drift_term = self._compute_drift_term(i, m_current, u_current, t)
@@ -522,7 +578,7 @@ class FPNetworkSolver(BaseFPSolver):
 
         return m_next
 
-    def _implicit_step(self, m_current: np.ndarray, u_current: np.ndarray, t: float) -> np.ndarray:
+    def _implicit_step(self, m_current: np.ndarray, u_current: np.ndarray, t: float, diffusion: float) -> np.ndarray:
         """Implicit time step for network FP equation."""
         # Build linear system for implicit step
         A = sp.lil_matrix((self.num_nodes, self.num_nodes))
@@ -537,7 +593,7 @@ class FPNetworkSolver(BaseFPSolver):
             # Diffusion terms (implicit)
             for j in neighbors:
                 edge_weight = self.network.network_data.get_edge_weight(i, j)
-                coeff = self.dt * self.diffusion_coefficient * edge_weight
+                coeff = self.dt * diffusion * edge_weight
 
                 A[i, i] += coeff
                 A[i, j] -= coeff
@@ -570,14 +626,14 @@ class FPNetworkSolver(BaseFPSolver):
         for i in range(self.num_nodes):
             neighbors = self.divergence_ops.get(i, [])
             if H_class is None:
-                # Issue #1474: fail loud. A NetworkMFGProblem always wires a single-source
-                # NetworkHamiltonian (`hamiltonian_class`), so this is unreachable; the old legacy
+                # Issue #1474: fail loud. A problem on a network binds the NetworkHamiltonian it is given
+                # (`hamiltonian_class`, #1472), so this is unreachable; the old legacy
                 # branch computed the wrong-signed uphill rate `w*max(u_j-u_i,0)` (MAXIMIZE), diverging
                 # from the value Hamiltonian. Never fall back to it silently (fail-fast).
                 raise RuntimeError(
                     "FPNetworkSolver: problem.hamiltonian_class is None. The network transition rates "
                     "must come from the single-source NetworkHamiltonian.optimal_control (Issue #1474). "
-                    "Ensure the NetworkMFGProblem wired its Hamiltonian."
+                    "A problem on a network binds the NetworkHamiltonian it is given (#1472)."
                 )
             alpha = checked_control(
                 H_class.optimal_control(x=self.network.node_x(i), m=m, p=u, t=t),
@@ -635,7 +691,7 @@ class FPNetworkSolver(BaseFPSolver):
 
         This "interface compatibility" stub never called _precompute_transition_rates, so it (a) hit
         the wrong-signed legacy drift on a fresh solver and (b) reused stale last-timestep rates after
-        a solve, and it also skipped the geometry-owned node-BC (_node_applicator.apply_fp) and the
+        a solve, and it also skipped the geometry-owned node-BC (its applicator's apply_fp) and the
         #1478 mass-changing-BC renorm gate, manufacturing false conservation under an ABSORBING node.
         It has no callers. Rather than ship a silently-wrong single-step API, fail loud; use
         solve_fp_system, which precomputes rates and honors the node BC each step.

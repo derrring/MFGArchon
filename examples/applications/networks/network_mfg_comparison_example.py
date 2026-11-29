@@ -4,7 +4,7 @@ Advanced Network MFG Comparison Example.
 
 This example demonstrates advanced features of Network MFG including:
 - Comparison of different network topologies (grid, random, scale-free)
-- Different solver types (explicit, implicit, flow-based)
+- Different solver pairs: each network HJB solver beside the FP's explicit or implicit scheme
 - Performance analysis and benchmarking
 - Advanced visualization and flow analysis
 
@@ -13,19 +13,23 @@ Mathematical Setup:
 - Identical MFG problem formulation across networks
 - Comparative analysis of solution properties
 - Flow pattern analysis for different topologies
+
+Each pair reaches the equilibrium by a damped fixed point written here: the coupling iterators do not take a network
+yet (#2568).
 """
 
+import sys
 import time
 from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
 
-from mfgarchon.alg.numerical.coupling.network_mfg_solver import create_network_mfg_solver
-from mfgarchon.config.damping import DampingPolicy
-
 # MFGarchon imports
-from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
+from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
+from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver, NetworkPolicyIterationHJBSolver
+from mfgarchon.extensions.topology import NetworkHamiltonian
 from mfgarchon.geometry.graph.network_geometry import (
     GridNetwork,
     RandomNetwork,
@@ -42,6 +46,47 @@ try:
     PLOTLY_AVAILABLE = True
 except ImportError:
     PLOTLY_AVAILABLE = False
+
+# sigma, whose D = sigma^2/2 the HJB and FP solvers both read
+VOLATILITY = float(np.sqrt(0.2))
+
+# Each solver pair: its HJB solver, the FP scheme, the damping on U and M, and the FP's keywords
+SOLVER_PAIRS = {
+    "rk45_explicit": (NetworkHJBSolver, "explicit", 0.5, {"cfl_factor": 0.3}),
+    "rk45_implicit": (NetworkHJBSolver, "implicit", 0.7, {}),
+    "policy_implicit": (NetworkPolicyIterationHJBSolver, "implicit", 0.6, {}),
+}
+
+
+def congestion(t: float, node: int, m: np.ndarray) -> float:
+    """Quadratic congestion."""
+    return 1.5 * m[node] ** 2
+
+
+def solve_equilibrium(problem: MFGProblem, hjb, fp, damping: float, max_iterations: int, tolerance: float):
+    """
+    A damped fixed point: U from the HJB solve given M, then M from the FP solve given U.
+
+    Returns:
+        (U, M, convergence_info), each error the larger relative sup-norm change of U and M over a sweep.
+    """
+    m_0 = np.ravel(problem.get_m_initial())
+    u_T = np.ravel(problem.get_u_terminal())
+    M = np.tile(m_0, (problem.Nt + 1, 1))
+    U = np.tile(u_T, (problem.Nt + 1, 1))
+    error = float("inf")
+    for iteration in range(1, max_iterations + 1):
+        U_new = hjb.solve_hjb_system(M_density=M, U_terminal=u_T)
+        M_new = fp.solve_fp_system(m_0, potential_field=U_new, show_progress=False)
+        error = max(
+            np.max(np.abs(U_new - U)) / max(np.max(np.abs(U_new)), 1e-12),
+            np.max(np.abs(M_new - M)) / max(np.max(np.abs(M_new)), 1e-12),
+        )
+        U = damping * U_new + (1.0 - damping) * U
+        M = damping * M_new + (1.0 - damping) * M
+        if error < tolerance:
+            break
+    return U, M, {"converged": error < tolerance, "final_error": error, "iterations": iteration}
 
 
 class NetworkMFGBenchmark:
@@ -103,7 +148,7 @@ class NetworkMFGBenchmark:
         print()
         return networks
 
-    def create_standard_mfg_problem(self, network_geometry) -> NetworkMFGProblem:
+    def create_standard_mfg_problem(self, network_geometry) -> MFGProblem:
         """
         Create standardized MFG problem for fair comparison.
 
@@ -115,13 +160,13 @@ class NetworkMFGBenchmark:
         """
 
         # Define standardized problem components
-        def terminal_value_func(node: int) -> float:
+        def terminal_value_func(x: int) -> float:
             """Target certain nodes with high rewards."""
             # Target nodes with high degree (hubs)
-            degree = network_geometry.network_data.get_node_degree(node)
+            degree = network_geometry.network_data.get_node_degree(x)
             return -2.0 * degree  # Negative for minimization
 
-        def initial_density_func(node: int) -> float:
+        def initial_density_func(x: int) -> float:
             """Start with uniform distribution."""
             return 1.0 / self.num_nodes
 
@@ -129,29 +174,15 @@ class NetworkMFGBenchmark:
             """Small staying cost."""
             return 0.05
 
-        def node_interaction_func(t: float, node: int, m: np.ndarray) -> float:
-            """Quadratic congestion."""
-            return 1.5 * m[node] ** 2
-
-        # Create problem
-        components = NetworkMFGComponents(
-            terminal_node_value_func=terminal_value_func,
-            initial_node_density_func=initial_density_func,
-            node_potential_func=node_potential_func,
-            node_interaction_func=node_interaction_func,
-        )
-
-        problem = NetworkMFGProblem(
-            geometry=network_geometry,
-            T=self.T,
+        hamiltonian = NetworkHamiltonian(node_potential_func=node_potential_func, node_interaction_func=congestion)
+        return MFGProblem(
+            model=Model(hamiltonian=hamiltonian, volatility=VOLATILITY),
+            domain=network_geometry,
+            conditions=Conditions(m_initial=initial_density_func, u_terminal=terminal_value_func, T=self.T),
             Nt=self.Nt,
-            components=components,
-            problem_name=f"Benchmark_{network_geometry.network_type.value}",
         )
 
-        return problem
-
-    def run_solver_comparison(self, problem: NetworkMFGProblem, network_name: str) -> dict[str, Any]:
+    def run_solver_comparison(self, problem: MFGProblem, network_name: str) -> dict[str, Any]:
         """
         Compare different solver types on the same problem.
 
@@ -162,74 +193,42 @@ class NetworkMFGBenchmark:
         Returns:
             Dictionary with solver comparison results
         """
-        solver_configs = {
-            "explicit": {
-                "solver_type": "fixed_point",
-                "hjb_solver_type": "explicit",
-                "fp_solver_type": "explicit",
-                "damping": DampingPolicy.constant(0.5),
-                "hjb_kwargs": {"cfl_factor": 0.3},
-                "fp_kwargs": {"cfl_factor": 0.3},
-            },
-            "implicit": {
-                "solver_type": "fixed_point",
-                "hjb_solver_type": "implicit",
-                "fp_solver_type": "implicit",
-                "damping": DampingPolicy.constant(0.7),
-                "hjb_kwargs": {"max_iterations": 50},
-                "fp_kwargs": {"max_iterations": 50},
-            },
-            "flow": {
-                "solver_type": "flow",
-                "hjb_solver_type": "explicit",
-                "fp_solver_type": "flow",
-                "damping": DampingPolicy.constant(0.6),
-                "hjb_kwargs": {"cfl_factor": 0.3},
-            },
-        }
-
         comparison_results = {}
 
-        for solver_name, config in solver_configs.items():
+        for solver_name, (hjb_class, fp_scheme, damping, fp_kwargs) in SOLVER_PAIRS.items():
             print(f"    Testing {solver_name} solver...")
 
-            try:
-                # Create solver
-                solver = create_network_mfg_solver(problem, **config)
+            # Solve with timing
+            start_time = time.time()
+            hjb = hjb_class(problem)
+            fp = FPNetworkSolver(problem, scheme=fp_scheme, **fp_kwargs)
+            U, M, convergence_info = solve_equilibrium(problem, hjb, fp, damping, max_iterations=25, tolerance=1e-4)
+            solve_time = time.time() - start_time
 
-                # Solve with timing
-                start_time = time.time()
-                U, M, convergence_info = solver.solve(max_iterations=25, tolerance=1e-4, verbose=False)
-                solve_time = time.time() - start_time
+            # Analyze solution quality
+            solution_quality = self._analyze_solution_quality(U, M, problem)
 
-                # Analyze solution quality
-                solution_quality = self._analyze_solution_quality(U, M, problem)
+            # Store results
+            comparison_results[solver_name] = {
+                "convergence_info": convergence_info,
+                "solve_time": solve_time,
+                "solution_quality": solution_quality,
+                "U": U,
+                "M": M,
+                "converged": convergence_info["converged"],
+                "final_error": convergence_info["final_error"],
+                "iterations": convergence_info["iterations"],
+            }
 
-                # Store results
-                comparison_results[solver_name] = {
-                    "convergence_info": convergence_info,
-                    "solve_time": solve_time,
-                    "solution_quality": solution_quality,
-                    "U": U,
-                    "M": M,
-                    "converged": convergence_info["converged"],
-                    "final_error": convergence_info["final_error"],
-                    "iterations": convergence_info["iterations"],
-                }
-
-                print(
-                    f"      Converged: {convergence_info['converged']}, "
-                    f"Time: {solve_time:.2f}s, "
-                    f"Error: {convergence_info['final_error']:.2e}"
-                )
-
-            except Exception as e:
-                print(f"      Failed: {e}")
-                comparison_results[solver_name] = {"error": str(e), "converged": False, "solve_time": float("inf")}
+            print(
+                f"      Converged: {convergence_info['converged']}, "
+                f"Time: {solve_time:.2f}s, "
+                f"Error: {convergence_info['final_error']:.2e}"
+            )
 
         return comparison_results
 
-    def _analyze_solution_quality(self, U: np.ndarray, M: np.ndarray, problem: NetworkMFGProblem) -> dict[str, float]:
+    def _analyze_solution_quality(self, U: np.ndarray, M: np.ndarray, problem: MFGProblem) -> dict[str, float]:
         """Analyze quality metrics of the solution."""
         # Mass conservation
         mass_over_time = np.sum(M, axis=1)
@@ -250,16 +249,16 @@ class NetworkMFGBenchmark:
             "total_final_cost": self._compute_total_cost(U[-1, :], M[-1, :], problem),
         }
 
-    def _compute_total_cost(self, u: np.ndarray, m: np.ndarray, problem: NetworkMFGProblem) -> float:
+    def _compute_total_cost(self, u: np.ndarray, m: np.ndarray, problem: MFGProblem) -> float:
         """Compute total cost of final configuration."""
         total_cost = 0.0
 
-        for i in range(problem.num_nodes):
+        for i in range(len(m)):
             # Terminal cost
             total_cost += m[i] * u[i]
 
             # Congestion cost
-            total_cost += m[i] * problem.density_coupling(t=problem.T, node=i, m=m)
+            total_cost += m[i] * congestion(t=problem.T, node=i, m=m)
 
         return total_cost
 
@@ -324,7 +323,7 @@ class NetworkMFGBenchmark:
         """Create interactive benchmark report using Plotly."""
         # Prepare data for visualization
         network_names = list(self.results.keys())
-        solver_names = ["explicit", "implicit", "flow"]
+        solver_names = list(SOLVER_PAIRS)
 
         # Extract performance metrics
         solve_times = {}
@@ -408,7 +407,7 @@ class NetworkMFGBenchmark:
         fig.suptitle("Network MFG Benchmark Report", fontsize=16)
 
         network_names = list(self.results.keys())
-        solver_names = ["explicit", "implicit", "flow"]
+        solver_names = list(SOLVER_PAIRS)
         colors = ["blue", "orange", "green"]
 
         # Network properties
@@ -495,56 +494,52 @@ def main():
     print("for Mean Field Games on networks.")
     print()
 
-    try:
-        # Create benchmark suite
-        benchmark = NetworkMFGBenchmark(num_nodes=25, T=1.0, Nt=40)
+    # Create benchmark suite
+    benchmark = NetworkMFGBenchmark(num_nodes=25, T=1.0, Nt=40)
 
-        # Run full benchmark
-        results = benchmark.run_full_benchmark()
+    # Run full benchmark
+    results = benchmark.run_full_benchmark()
 
-        # Create and display report
-        print("Creating benchmark report...")
-        report_fig = benchmark.create_benchmark_report()
+    # Create and display report
+    print("Creating benchmark report...")
+    report_fig = benchmark.create_benchmark_report()
 
-        if hasattr(report_fig, "show"):
-            report_fig.show()  # Plotly
-        else:
-            plt.show()  # Matplotlib
+    if PLOTLY_AVAILABLE:
+        report_fig.show()  # Plotly
+    else:
+        plt.show()  # Matplotlib
 
-        # Print summary
-        print("=" * 80)
-        print("BENCHMARK SUMMARY")
-        print("=" * 80)
+    # Print summary
+    print("=" * 80)
+    print("BENCHMARK SUMMARY")
+    print("=" * 80)
 
-        for network_name, result in results.items():
-            print(f"\n{network_name.upper()} NETWORK:")
-            stats = result["network_stats"]
-            print(f"  Edges: {stats['num_edges']}, Density: {stats['density']:.3f}")
-            print(f"  Average degree: {stats['average_degree']:.2f}")
+    for network_name, result in results.items():
+        print(f"\n{network_name.upper()} NETWORK:")
+        stats = result["network_stats"]
+        print(f"  Edges: {stats['num_edges']}, Density: {stats['density']:.3f}")
+        print(f"  Average degree: {stats['average_degree']:.2f}")
 
-            print("  Solver Performance:")
-            for solver_name, solver_result in result["solver_results"].items():
-                if "error" not in solver_result:
-                    converged = solver_result["converged"]
-                    time_taken = solver_result["solve_time"]
-                    error = solver_result["final_error"]
-                    print(f"    {solver_name:10}: {'✓' if converged else '✗'} ({time_taken:.2f}s, error: {error:.2e})")
-                else:
-                    print(f"    {solver_name:10}: Failed - {solver_result['error']}")
+        print("  Solver Performance:")
+        for solver_name, solver_result in result["solver_results"].items():
+            converged = solver_result["converged"]
+            time_taken = solver_result["solve_time"]
+            error = solver_result["final_error"]
+            print(f"    {solver_name:16}: {'✓' if converged else '✗'} ({time_taken:.2f}s, error: {error:.2e})")
 
-        print("\n" + "=" * 80)
-        print("Key Insights:")
-        print("- Different network topologies require different solution approaches")
-        print("- Scale-free networks often show hub concentration effects")
-        print("- Flow-based solvers provide better mass conservation")
-        print("- Explicit schemes are faster but may need smaller time steps")
-        print("=" * 80)
+    print("\n" + "=" * 80)
+    print("Key Insights:")
+    print("- Scale-free networks often show hub concentration effects")
+    print("=" * 80)
 
-    except Exception as e:
-        print(f"Error in advanced network MFG example: {e}")
-        import traceback
-
-        traceback.print_exc()
+    unconverged = [
+        f"{network_name}/{solver_name}"
+        for network_name, result in results.items()
+        for solver_name, solver_result in result["solver_results"].items()
+        if not solver_result["converged"]
+    ]
+    if unconverged:
+        sys.exit(f"Not converged in 25 sweeps at 1e-4: {', '.join(unconverged)}")
 
 
 if __name__ == "__main__":

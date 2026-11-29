@@ -613,20 +613,21 @@ def test_a_refinement_function_reads_a_coordinate_tuple():
 
 
 def test_a_network_condition_is_read_by_node():
-    from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
+    from tests.conftest import network_model_form
 
     network = GridNetwork(width=2, height=2)
     network.create_network()
-    components = NetworkMFGComponents(
-        initial_node_density_func=lambda t, node: t + node + 1.0, terminal_node_value_func=lambda t, node: t * node
+    problem = network_model_form(
+        network, T=0.5, Nt=4, volatility=0.0, m_initial=lambda t, x: t + x + 1.0, u_terminal=lambda t, x: t * x
     )
-    problem = NetworkMFGProblem(geometry=network, T=0.5, Nt=4, components=components)
-    np.testing.assert_allclose(problem.get_initial_density(), [1.0, 2.0, 3.0, 4.0], rtol=0, atol=0)
-    np.testing.assert_allclose(problem.get_terminal_value(), [0.0, 0.5, 1.0, 1.5], rtol=0, atol=0)
-    problem.components.initial_node_density_func = lambda i: i
-    with pytest.raises(TypeError, match=r"names no slot"):
-        problem.get_initial_density()
+    np.testing.assert_allclose(np.ravel(problem.get_m_initial()), [1.0, 2.0, 3.0, 4.0], rtol=0, atol=0)
+    np.testing.assert_allclose(np.ravel(problem.get_u_terminal()), [0.0, 0.5, 1.0, 1.5], rtol=0, atol=0)
+    # The conditions are read when the problem is built (#1472), so a callable that names no slot is refused there
+    from mfgarchon.utils.validation import ValidationError
+
+    with pytest.raises(ValidationError, match=r"names no slot"):
+        network_model_form(network, T=0.5, Nt=4, volatility=0.0, m_initial=lambda i: i)
 
 
 def test_a_graph_coupling_is_read_by_its_names_in_any_order():

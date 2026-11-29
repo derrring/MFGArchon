@@ -72,7 +72,7 @@ from mfgarchon.core.hamiltonian import (
     _value_parameter,
 )
 from mfgarchon.core.mfg_components import MFGComponents
-from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
+from mfgarchon.extensions.topology import NetworkHamiltonian
 from mfgarchon.geometry import Hyperrectangle, TensorProductGrid
 from mfgarchon.geometry import boundary as bnd
 from mfgarchon.geometry.boundary.applicator_graph import GraphBCConfig, NodeBC
@@ -132,12 +132,14 @@ def _components_problem(dim, *, m_initial=None, u_terminal=None, T=0.5, lagrangi
     )
 
 
-def _network_problem(T=0.5, node_bcs=(), **components):
+def _network_problem(T=0.5, node_bcs=(), **hamiltonian):
+    from tests.conftest import network_model_form
+
     network = GridNetwork(width=3, height=3)
     network.create_network()
     if node_bcs:
         network.set_boundary_conditions(GraphBCConfig(node_bcs=tuple(node_bcs)))
-    return NetworkMFGProblem(geometry=network, T=T, Nt=5, components=NetworkMFGComponents(**components))
+    return network_model_form(network, T=T, Nt=5, volatility=0.0, hamiltonian=NetworkHamiltonian(**hamiltonian))
 
 
 def _at_x(value):

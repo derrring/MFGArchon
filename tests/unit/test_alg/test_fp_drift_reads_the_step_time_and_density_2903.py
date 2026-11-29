@@ -282,16 +282,16 @@ def _fvm(kind, time_scaled=False):
 def _network(kind, time_scaled=False):
     pytest.importorskip("igraph")
     from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
-    from mfgarchon.extensions.topology import NetworkMFGProblem
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
+    from tests.conftest import NETWORK_VOLATILITY, network_model_form
 
     net = GridNetwork(width=4, height=4)
     net.create_network()
-    problem = NetworkMFGProblem(geometry=net, T=T, Nt=NT)
+    problem = network_model_form(net, T=T, Nt=NT, volatility=NETWORK_VOLATILITY)
     h = _NetworkControl(problem.hamiltonian_class, kind, to_p=lambda m, p: m)  # a node's control is one value per node
     problem.components._hamiltonian_class = h  # the backing field of MFGProblem.hamiltonian_class
     assert problem.hamiltonian_class is h
-    n = problem.num_nodes
+    n = problem.geometry.num_nodes
     m0 = np.random.default_rng(3).uniform(0.5, 1.5, n)
     U = np.stack([s * np.linspace(0.0, 2.0, n) * (1 + 0.1 * k) for k, s in enumerate(_scale(time_scaled))])
     M = np.asarray(
