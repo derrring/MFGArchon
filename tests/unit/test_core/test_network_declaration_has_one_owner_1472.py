@@ -743,9 +743,10 @@ def test_a_network_condition_raising_past_node_0_names_the_node():
 
 
 def test_a_network_problems_messages_and_info_name_its_own_inputs():
-    """SF2 and SF3 of review 1 of #3015: `get_problem_info` reads the problem's conditions source, and a refusal of the
-    initial density names the input it came from, on each form. Mutants: get_problem_info reads the components; the
-    message names MFGComponents on the model form."""
+    """SF2, SF3 and SF8 of review 1 of #3015: `get_problem_info` reads the problem's conditions source; a refusal of the
+    initial density names the input it came from, on each form; and a network problem whose components hold a Lagrangian
+    but no Hamiltonian is told it was given none. Mutants: get_problem_info reads the components; the message names
+    MFGComponents on the model form; the refusal says NoneType."""
     pytest.importorskip("igraph")
     from mfgarchon import MFGProblem
     from mfgarchon.core.mfg_components import MFGComponents
@@ -761,6 +762,15 @@ def test_a_network_problems_messages_and_info_name_its_own_inputs():
             geometry=GridNetwork(width=4, height=1),
             components=MFGComponents(
                 hamiltonian=NetworkHamiltonian(), m_initial=lambda x: -1.0, u_terminal=lambda x: 0.0
+            ),
+            T=0.3,
+            Nt=4,
+        )
+    with pytest.raises(TypeError, match=r"takes a NetworkHamiltonian, .* and was given none"):
+        MFGProblem(
+            geometry=GridNetwork(width=4, height=1),
+            components=MFGComponents(
+                lagrangian=lambda t, x, alpha, m: 0.5 * alpha**2, m_initial=lambda x: 0.25, u_terminal=lambda x: 0.0
             ),
             T=0.3,
             Nt=4,

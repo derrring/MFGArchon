@@ -2265,9 +2265,10 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
 
         given = self.components._hamiltonian_class
         if not isinstance(given, NetworkHamiltonian):
+            what = "none" if given is None else type(given).__name__
             raise TypeError(
                 f"A problem on a {type(self.geometry).__name__} takes a NetworkHamiltonian, whose methods the network "
-                f"solvers read, and was given {type(given).__name__} (#1472)."
+                f"solvers read, and was given {what} (#1472)."
             )
         if type(given) is not NetworkHamiltonian:
             raise TypeError(
