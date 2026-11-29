@@ -5,5 +5,6 @@
   goes into the plan, with how the plan treats it, before approval. A plan revised after a review, or whose
   statement of the change changes, owes a fresh draw by a new reviewer, but writing in the places or axes a second
   or fresh draw found does not. The drawer is not one of the PR's three reviews. In the census paragraph, a missed
-  member is one the census did not hold when the plan was first approved, the second draw included, whatever finds
-  it after that approval (user ruling, 2026-11-29).
+  member is a member present at the base sha that the census did not hold when the plan was first approved with
+  its class line, every draw before that approval included, whatever finds it after that approval (user rulings,
+  2026-11-29).
