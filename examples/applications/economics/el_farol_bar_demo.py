@@ -28,8 +28,10 @@ Mathematical Formulation:
     of fictitious play for general mean-field games via the best response", arXiv:2411.07989, Prop. 3.11, stated there
     on a continuous state space), and the steep step makes the best response jump: a damped Picard loop with a fixed
     weight of 0.2 or 0.6 does not settle here. A fixed weight small enough does
-    settle, as Yu et al. prove under their assumptions (Thm. 3.19), in far more sweeps. Fictitious play converges for
-    monotone finite-state MFGs: in continuous time its exploitability decays as O(1/t) (Perrin, Perolat, Lauriere,
+    settle, as Yu et al. prove under their assumptions (Thm. 3.19), in far more sweeps. For fictitious play as run
+    here, weight 1/(k+1), they bound the best response's gain by O(1/k) (Thm. 3.19, eq. (76) with alpha = 1, stated
+    on the torus under their assumptions); for its continuous-time process on a monotone finite-state MFG the
+    exploitability decays as O(1/t) (Perrin, Perolat, Lauriere,
     Geist, Elie and Pietquin, "Fictitious Play for Mean Field Games: Continuous Time Analysis and Applications",
     arXiv:2007.03458, Thm. 1). The equilibrium attendance settles near the threshold.
 
@@ -164,8 +166,8 @@ def solve_equilibrium(problem: MFGProblem, max_iterations: int = 300, tolerance:
     Raises:
         RuntimeError: if max|BR - M| is not below ``tolerance`` within ``max_iterations`` sweeps.
     """
-    # The HJB's ODE tolerance bounds how small max|BR - M| gets: at its default, 1e-6, the residual stops falling near
-    # the stopping tolerance, and at 1e-10 it falls as 1/k
+    # The HJB's ODE tolerance bounds how fast max|BR - M| falls: at its default, 1e-6, the residual slows and wanders
+    # near the stopping tolerance, and at 1e-10 it falls as 1/k
     hjb = NetworkHJBSolver(problem, tolerance=1e-10)
     fp = FPNetworkSolver(problem, scheme="implicit")
     m_0 = np.ravel(problem.get_m_initial())

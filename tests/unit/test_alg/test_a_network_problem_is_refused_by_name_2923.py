@@ -32,17 +32,25 @@ from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkPolicyIte
 from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.core.regime_switching import RegimeSwitchingConfig
 from mfgarchon.geometry.boundary.applicator_graph import GraphBCConfig, GraphBCType, NodeBC
-from mfgarchon.geometry.graph.network_geometry import GridNetwork
+from mfgarchon.geometry.graph.network_geometry import CustomNetwork, GridNetwork
 from tests.conftest import NETWORK_VOLATILITY, network_model_form
 
 _GEOMETRY = r"the problem's geometry must be a CartesianGrid"
 # The door refuses two network populations by name, before the geometry check (#1472 stage 2)
 _DOORS = r"population\(s\) \[0, 1\] sit on a network, a GridNetwork"
+# A CustomNetwork has dimension 1, which a door reading the dimension alone would pass (M-6 of review 2 of #3017)
+_DOORS_CUSTOM = r"population\(s\) \[0, 1\] sit on a network, a CustomNetwork"
+_PATH_OF_4 = np.array([[0, 1, 0, 0], [1, 0, 1, 0], [0, 1, 0, 1], [0, 0, 1, 0]], dtype=float)
 
 
-def _network_problem(with_node_bc: bool):
+def _network_problem(with_node_bc: bool, custom: bool = False):
     bc = GraphBCConfig(node_bcs=[NodeBC(nodes=[0], bc_type=GraphBCType.ABSORBING, value=0.0)]) if with_node_bc else None
-    net = GridNetwork(width=3, height=3, boundary_conditions=bc)
+    if custom:
+        net = CustomNetwork(_PATH_OF_4)
+        if bc is not None:
+            net.set_boundary_conditions(bc)
+    else:
+        net = GridNetwork(width=3, height=3, boundary_conditions=bc)
     net.create_network()
     return network_model_form(net, T=0.5, Nt=10, volatility=NETWORK_VOLATILITY)
 
@@ -56,9 +64,14 @@ def _build_and_solve(route: str, with_node_bc: bool) -> None:
             problems, AdjacencyCoupling(np.array([[0.0, 1.0], [1.0, 0.0]])), hjb, fp, max_iterations=1
         ).solve()
         return
-    if route in ("MultiPopulation, two", "MultiPopulation, one", "RegimeSwitching"):
+    if route in (
+        "MultiPopulation, two",
+        "MultiPopulation, two, CustomNetwork",
+        "MultiPopulation, one",
+        "RegimeSwitching",
+    ):
         k = 1 if route == "MultiPopulation, one" else 2
-        problems = [_network_problem(with_node_bc) for _ in range(k)]
+        problems = [_network_problem(with_node_bc, custom=route.endswith("CustomNetwork")) for _ in range(k)]
         hjb = [NetworkPolicyIterationHJBSolver(p) for p in problems]
         fp = [FPNetworkSolver(p) for p in problems]
         if route == "RegimeSwitching":
@@ -95,6 +108,7 @@ def _build_and_solve(route: str, with_node_bc: bool) -> None:
         ("Block Jacobi", _GEOMETRY),
         ("Newton", _GEOMETRY),
         ("MultiPopulation, two", _DOORS),
+        ("MultiPopulation, two, CustomNetwork", _DOORS_CUSTOM),
         ("MultiPopulation, one", _GEOMETRY),
         ("RegimeSwitching", _GEOMETRY),
         ("Graph", _GEOMETRY),

@@ -91,8 +91,8 @@ class MultiPopulationMFGProtocol(MFGProblemProtocol, Protocol):
     - Running cost fₖ(x, {mⱼ}, t)
 
     Universal Properties (inherited from MFGProblemProtocol):
-        dimension: int | str
-            Spatial dimension
+        dimension: int
+            The geometry's spatial dimension, a network geometry's included
         T: float
             Terminal time
         Nt: int

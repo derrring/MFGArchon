@@ -639,8 +639,34 @@ def test_the_network_fp_reads_its_diffusion_from_the_owner_at_each_solve():
     ):
         FP(default, diffusion_coefficient=0.05)
     assert FP(default, diffusion_coefficient=0.005).diffusion_coefficient == pytest.approx(0.005)
-    with pytest.raises(ValueError, match=r"MFGProblem\(volatility=\.\.\.\), which defaults to 0\.0"):
+    with pytest.raises(
+        ValueError, match=r"or set MFGProblem\(volatility=\.\.\.\) to sqrt\(2 \* diffusion_coefficient\)"
+    ):
         FP(components_form, diffusion_coefficient=0.05)
+    # M-2 of review 2 of #3017: a subclass hands its own default, 1.0 for StochasticMFGProblem, so the advice names the
+    # problem's class and no default; followed, it is accepted
+    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+
+    def stochastic(**kw):
+        return StochasticMFGProblem(
+            geometry=GridNetwork(width=3, height=2),
+            components=MFGComponents(
+                hamiltonian=NetworkHamiltonian(), m_initial=lambda x: 1.0 / 6, u_terminal=lambda x: 0.0
+            ),
+            T=0.3,
+            Nt=4,
+            **kw,
+        )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(
+            ValueError, match=r"D = sigma\^2/2 = 0\.5: .*or set StochasticMFGProblem\(volatility=\.\.\.\) to sqrt\(2 \*"
+        ):
+            FP(stochastic(), diffusion_coefficient=0.05)
+        assert FP(
+            stochastic(volatility=np.sqrt(0.1)), diffusion_coefficient=0.05
+        ).diffusion_coefficient == pytest.approx(0.05)
     # must-fix of review 1 of #3017: a problem given diffusion= is told to set diffusion=, which it can take beside
     # nothing else, and the advice, followed, is accepted
     with pytest.raises(ValueError, match=r"or set MFGProblem\(diffusion=\.\.\.\) to diffusion_coefficient \(#1472\)"):

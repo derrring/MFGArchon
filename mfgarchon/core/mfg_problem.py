@@ -2395,12 +2395,13 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
 
     def _how_to_set_the_diffusion(self, diffusion: str) -> str:
         """Advice that sets the problem's diffusion to ``diffusion``, through the input its volatility came from: the
-        Model's volatility, ``MFGProblem(diffusion=...)``, or ``MFGProblem(volatility=...)`` (#1472)."""
+        Model's volatility, or the ``diffusion=`` or ``volatility=`` of the problem's own class, whose default is that
+        class's: a subclass such as `StochasticMFGProblem` hands its own (#1472)."""
         if self._v1_model is not None:
             return f"set the Model's volatility, which defaults to 0.1, to sqrt(2 * {diffusion})"
         if self._given_diffusion:
-            return f"set MFGProblem(diffusion=...) to {diffusion}"
-        return f"set MFGProblem(volatility=...), which defaults to 0.0, to sqrt(2 * {diffusion})"
+            return f"set {type(self).__name__}(diffusion=...) to {diffusion}"
+        return f"set {type(self).__name__}(volatility=...) to sqrt(2 * {diffusion})"
 
     def _measure_initial_density(self) -> tuple[float, str]:
         """The initial density's total mass, and the name of the measure that produced it."""
