@@ -315,7 +315,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         # Dual geometry parameters (Issue #257)
         hjb_geometry: GeometryProtocol | None = None,
         fp_geometry: GeometryProtocol | None = None,
-        # Network parameters (NEW)
         # Time domain parameters
         T: float | None = None,
         Nt: int | None = None,
