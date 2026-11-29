@@ -31,8 +31,6 @@ import scipy.sparse as sp
 from scipy.sparse.linalg import spsolve
 
 from mfgarchon.alg.numerical.fp_solvers.base_fp import BaseFPSolver, DriftConvention
-from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
-from mfgarchon.extensions.multi_population import MultiPopulationMFGProblem
 from mfgarchon.geometry.boundary.applicator_graph import GraphApplicator
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
@@ -118,23 +116,11 @@ def network_diffusion(
 
 
 def refuse_what_a_network_solver_does_not_read(problem: Any, solver: str, sources: tuple[str, ...]) -> None:
-    """Refuse by name, at construction, an input of ``problem`` that ``solver`` does not read (#1472 stage 2a): a
-    `MultiPopulationMFGProblem`, since a network solver solves one population; a `StochasticMFGProblem`'s common noise,
-    which no network solver samples; one of the problem's ``sources`` that it was given; a `NetworkHamiltonian`'s
-    ``hamiltonian_dm_func``, which no network solver reads; and a ``population_index`` other than 0, since a network
-    solver hands one population's density."""
-    if isinstance(problem, MultiPopulationMFGProblem):
-        raise NotImplementedError(
-            f"{solver} solves one population, and this MultiPopulationMFGProblem declares {problem.num_populations}: its "
-            "other populations and their coupling would be dropped from the solve. Build an MFGProblem for the "
-            "population to solve (#1472)."
-        )
-    if isinstance(problem, StochasticMFGProblem) and problem.has_common_noise():
-        raise NotImplementedError(
-            f"{solver} samples no common noise, and this StochasticMFGProblem was given a noise_process: its noise and "
-            "conditional_hamiltonian would be dropped from the solve. Build the problem without noise_process= and "
-            "conditional_hamiltonian= (#1472)."
-        )
+    """Refuse by name, at construction, an input of ``problem`` that ``solver`` does not read (#1472 stage 2a): one of
+    the problem's ``sources`` that it was given; a `NetworkHamiltonian`'s ``hamiltonian_dm_func``, which no network
+    solver reads; and a ``population_index`` other than 0, since a network solver hands one population's density. A
+    second population and common noise are refused where every route refuses them, by the problem's own declaration
+    (`refuse_what_this_route_does_not_read`, #3018)."""
     unread = [f"{name}=" for name in sources if getattr(problem, name) is not None]
     hamiltonian = problem.hamiltonian_class
     if hamiltonian.has_custom_dm:

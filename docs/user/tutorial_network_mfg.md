@@ -58,9 +58,9 @@ problem = MFGProblem(
   whole density and replaces the default congestion, and `hamiltonian_func(t, node, neighbors, p, m)`, the whole $H$,
   which only `NetworkHJBSolver` reads: the FP solver and policy iteration refuse it (#1545).
 - **Refused when the problem is built:** a Hamiltonian that is not a `NetworkHamiltonian`, a subclass of one (#2901),
-  `Model(coupling_cost=...)` and `Model(terminal_coupling=...)`. A network solver refuses, when it is built, a
-  `MultiPopulationMFGProblem`, a `StochasticMFGProblem` given common noise, `hamiltonian_dm_func`, a `population_index`
-  other than 0, and a source the problem was given that it does not read.
+  `Model(coupling_cost=...)` and `Model(terminal_coupling=...)`. A network solver refuses, when it is built,
+  `hamiltonian_dm_func`, a `population_index` other than 0, and a source the problem was given that it does not read;
+  like every route, it refuses a `MultiPopulationMFGProblem` and a `StochasticMFGProblem`'s noise inputs (#3018).
 - The components form, `MFGProblem(geometry=network, components=MFGComponents(...), T=..., Nt=..., volatility=...)`,
   declares the same problem.
 

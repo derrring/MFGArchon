@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
+from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 
 if TYPE_CHECKING:
     from mfgarchon.backends.base_backend import BaseBackend
@@ -122,6 +123,7 @@ class CPUParticleStrategy(ParticleStrategy):
         backend: "BaseBackend | None",
     ) -> np.ndarray:
         """CPU implementation using NumPy + scipy."""
+        refuse_what_this_route_does_not_read(problem, type(self).__name__)  # #3018
         # Use existing CPU implementation
         return FPParticleSolver._solve_fp_system_cpu_static(
             m_initial,
@@ -183,6 +185,7 @@ class GPUParticleStrategy(ParticleStrategy):
         backend: "BaseBackend | None",
     ) -> np.ndarray:
         """GPU implementation using internal GPU KDE."""
+        refuse_what_this_route_does_not_read(problem, type(self).__name__)  # #3018
         # Use existing GPU implementation
         return FPParticleSolver._solve_fp_system_gpu_static(
             m_initial,
@@ -268,6 +271,7 @@ class HybridParticleStrategy(ParticleStrategy):
         better performance by avoiding transfer overhead for small problems while
         using full GPU acceleration for large problems.
         """
+        refuse_what_this_route_does_not_read(problem, type(self).__name__)  # #3018
         # Decision threshold: Use GPU when KDE benefit outweighs transfer overhead
         # For KDE: compute cost O(N*Nx), transfer cost O(N+Nx)
         # GPU wins when: speedup * (N*Nx) > overhead + (N+Nx)

@@ -408,6 +408,15 @@ class MultiPopulationMFGProblem(MFGProblem):
             # Default: self-congestion only (diagonal matrix)
             self.coupling_matrix = np.eye(num_populations) * 0.1
 
+    def _inputs_read_by_one_route(self) -> dict[str, str | None]:
+        """Its populations, read by no route: no solver reads a second population, the coupling matrix, the labels or
+        the per-population methods, so every route refuses the problem by name (#3018; the user's ruling of
+        2026-11-29, Q2)."""
+        return {
+            f"num_populations={self.num_populations}, with its coupling_matrix, population_labels and per-population "
+            "methods": None
+        }
+
     def hamiltonian_k(self, t, x, p, m_all: NDArray, k: int) -> float:
         """
         Hamiltonian with linear cross-population coupling.

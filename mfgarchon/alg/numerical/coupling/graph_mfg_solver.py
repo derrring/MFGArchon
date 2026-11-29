@@ -52,6 +52,7 @@ from mfgarchon.alg.numerical.coupling.source_composition import (
 )
 from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.mfg_problem import _call_problem_source
+from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.types.callable_protocols import evaluate_solver_source
 from mfgarchon.utils.convergence import sweep_change, worst_sweep_change
 from mfgarchon.utils.mfg_logging import get_logger
@@ -141,6 +142,8 @@ class GraphMFGSolver(BaseCouplingIterator):
     ):
         # Use first problem as representative for base class
         super().__init__(problems[0])
+        for other in problems[1:]:  # the base reads problems[0] alone (#3018)
+            refuse_what_this_route_does_not_read(other, type(self).__name__)
         self._problems = problems
         self._coupling = coupling
         self._hjb = hjb_solvers

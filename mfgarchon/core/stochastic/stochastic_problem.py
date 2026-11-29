@@ -102,9 +102,9 @@ class StochasticMFGProblem(MFGProblem):
 
     def __init__(
         self,
-        xmin: float = 0.0,
-        xmax: float = 1.0,
-        Nx: int = 51,
+        xmin: float | None = None,
+        xmax: float | None = None,
+        Nx: int | None = None,
         T: float = 1.0,
         Nt: int = 51,
         volatility: Any = 1.0,
@@ -120,7 +120,8 @@ class StochasticMFGProblem(MFGProblem):
         Initialize stochastic MFG problem.
 
         Args:
-            xmin, xmax, Nx: Spatial domain [xmin, xmax] with Nx intervals, so Nx + 1 grid points
+            xmin, xmax, Nx: Spatial domain [xmin, xmax] with Nx intervals, so Nx + 1 grid points; [0, 1] with 51
+                where none is given. Refused beside ``geometry=``, which they would not reach (#3018).
             T, Nt: Time horizon [0, T] with Nt time steps
             volatility: The agents' own SDE volatility Sigma, as on MFGProblem -- not the common
                 noise's, which belongs to ``noise_process``. The PDE diffusion is 1/2 Sigma Sigma^T.
@@ -139,6 +140,12 @@ class StochasticMFGProblem(MFGProblem):
         # Issue #1363: MFGProblem no longer accepts legacy xmin/xmax/Nx kwargs;
         # translate this subclass's 1D domain spec to the geometry-first API.
         if "geometry" in kwargs:
+            given = [f"{name}=" for name, value in (("xmin", xmin), ("xmax", xmax), ("Nx", Nx)) if value is not None]
+            if given:
+                raise ValueError(
+                    f"StochasticMFGProblem was given {', '.join(given)} beside geometry=, which sets the domain: they "
+                    "would be dropped. Give one or the other (#3018)."
+                )
             super().__init__(
                 T=T,
                 Nt=Nt,
@@ -152,8 +159,8 @@ class StochasticMFGProblem(MFGProblem):
             from mfgarchon.geometry.boundary import no_flux_bc
 
             geometry = TensorProductGrid(
-                bounds=[(xmin, xmax)],
-                Nx_points=[Nx + 1],  # Nx intervals -> Nx + 1 grid points
+                bounds=[(0.0 if xmin is None else xmin, 1.0 if xmax is None else xmax)],
+                Nx_points=[(51 if Nx is None else Nx) + 1],  # Nx intervals -> Nx + 1 grid points
                 boundary_conditions=no_flux_bc(dimension=1),
             )
             super().__init__(
@@ -191,6 +198,8 @@ class StochasticMFGProblem(MFGProblem):
         # `components.u_terminal` is where a terminal condition actually lives on this hierarchy,
         # and it is the same place `create_conditional_problem` already reads `m_initial` from.
         terminal = getattr(self, "terminal_cost", None) or getattr(self, "g", None)
+        # A terminal method of the problem's own, which only the common-noise route reads (#3018)
+        self._terminal_method_of_its_own = terminal is not None
         if inspect.ismethod(terminal) and terminal.__self__ is self:
             # The problem's own method, read by the names it declares past `self`, as its class's methods are (#2875)
             terminal = functools.partial(terminal.__func__, self)
@@ -204,6 +213,22 @@ class StochasticMFGProblem(MFGProblem):
 
         # Store stochastic problem type
         self.problem_type = "stochastic_mfg"
+
+    def _inputs_read_by_one_route(self) -> dict[str, str | None]:
+        """The noise inputs this problem holds now, each read by `CommonNoiseMFGSolver` alone, and only when the problem
+        has a noise process: without one, no route reads them (#3018). Read when a route is built, so an input set after
+        construction, or carried through pickling, is the one declared."""
+        reader = "CommonNoiseMFGSolver" if self.has_common_noise() else None
+        held = {
+            "noise_process=": self.noise_process,
+            "conditional_hamiltonian=": self.conditional_hamiltonian,
+            "conditional_terminal_cost=": self.conditional_terminal_cost,
+            "theta_initial=": self.theta_initial,
+        }
+        declared: dict[str, str | None] = {name: reader for name, value in held.items() if value is not None}
+        if self._terminal_method_of_its_own:
+            declared["a terminal_cost or g method of its own"] = reader
+        return declared
 
     def has_common_noise(self) -> bool:
         """

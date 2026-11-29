@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
+
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
@@ -140,6 +142,7 @@ class BaseMFGSolver(ABC):
             problem: The MFG problem to solve
             config: Solver-specific configuration
         """
+        refuse_what_this_route_does_not_read(problem, type(self).__name__)  # #3018
         self.problem = problem
         self.config = config
         self._is_solved = False

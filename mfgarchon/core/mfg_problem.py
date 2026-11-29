@@ -5,13 +5,15 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
 
 import numpy as np
 
-# Import MFGComponents and mixins from the dedicated module
 from mfgarchon.core.mfg_components import (
     ConditionsMixin,
     HamiltonianMixin,
     MFGComponents,
     own_copy_for_a_problem,
 )
+
+# Import MFGComponents and mixins from the dedicated module
+from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 
 # Issue #543: Runtime import for isinstance() checks
 from mfgarchon.geometry.grids.tensor_grid import points_are_grid_nodes
@@ -2393,6 +2395,13 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         """The input the problem's initial density came from, as a message names it (#1472)."""
         return "Conditions(m_initial=...)" if self._v1_model is not None else "MFGComponents(m_initial=...)"
 
+    def _inputs_read_by_one_route(self) -> dict[str, str | None]:
+        """The inputs this problem holds that the default routes do not read, each mapped to the one route that reads it,
+        or to None where none does, from the problem's state now (#3018). `refuse_what_this_route_does_not_read` reads
+        it at every route's entry. An `MFGProblem` holds none: a subclass that adds inputs read by one route, or by none,
+        declares them."""
+        return {}
+
     def _how_to_set_the_diffusion(self, diffusion: str) -> str:
         """Advice that sets the problem's diffusion to ``diffusion``, through the input its volatility came from: the
         Model's volatility, or the ``diffusion=`` or ``volatility=`` of the problem's own class, whose default is that
@@ -2615,6 +2624,8 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             Cannot mix modes: specify either `scheme` OR (`hjb_solver` + `fp_solver`),
             not both. Omit all to use Auto Mode.
         """
+        # An input only a dedicated route reads, or none, is refused here, naming that route (#3018)
+        refuse_what_this_route_does_not_read(self, "problem.solve()")
         from mfgarchon.alg.numerical.coupling import FixedPointIterator
         from mfgarchon.config import MFGSolverConfig
         from mfgarchon.factory import create_paired_solvers, get_recommended_scheme

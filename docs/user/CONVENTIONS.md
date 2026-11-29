@@ -922,7 +922,11 @@ construction; an override's shape is checked by the solver that reads it.
 **Common noise is not a column of $\Sigma$.** A shared noise source does not average out in the
 mean-field limit and makes $m$ a random measure flow; it enters through `StochasticMFGProblem`'s
 `noise_process`, which samples realisations and solves a conditional MFG for each. Every column of
-$\Sigma$ is idiosyncratic.
+$\Sigma$ is idiosyncratic. `CommonNoiseMFGSolver` is the one route that reads the noise inputs:
+`problem.solve()` and every other solver refuse by name a problem holding them, naming it, and every route
+refuses `conditional_hamiltonian=`, `conditional_terminal_cost=` and `theta_initial=` held without a
+`noise_process`, which no route reads. The problem declares these from its state when a route is built
+(#3018).
 
 ### The reverse direction is the symmetric square root
 
