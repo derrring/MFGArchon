@@ -290,15 +290,16 @@ def test_network_policy_iteration_refuses_an_exhausted_budget_and_records_it_whe
     none (measured at ee0879d0: 20 of 20, and 0 of 20). The failure goes through `BaseHJBSolver._inner_solve_failed` and
     is raised in the one owner's frame, `report_inner_failure`."""
     from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkPolicyIterationHJBSolver
-    from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
+    from mfgarchon.extensions.topology import NetworkHamiltonian
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
+    from tests.conftest import network_model_form
 
     net = GridNetwork(width=5, height=1)
     net.create_network()
-    comps = NetworkMFGComponents(node_potential_func=lambda t, node: 2.0 * node - 0.4 * node * node)
+    H = NetworkHamiltonian(node_potential_func=lambda t, node: 2.0 * node - 0.4 * node * node)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        problem = NetworkMFGProblem(geometry=net, T=0.5, Nt=20, components=comps)
+        problem = network_model_form(net, T=0.5, Nt=20, volatility=0.0, hamiltonian=H)
     m, g = np.ones((21, 5)) / 5, np.array([0.0, 0.0, 0.0, 0.0, 10.0])
     with pytest.raises(ConvergenceError, match="policy iteration budget exhausted") as raised:
         NetworkPolicyIterationHJBSolver(problem, max_policy_iterations=1).solve_hjb_system(M_density=m, U_terminal=g)

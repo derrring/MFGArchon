@@ -219,12 +219,12 @@ def test_a_components_bc_on_a_network_is_refused_where_the_graph_owns_node_bcs()
     """A graph geometry's node BCs are its own (#1471): the owner returns them, None included (pinned in
     test_network_hamiltonian_pinning.py), and a continuum BC in components is refused rather than dropped."""
     pytest.importorskip("igraph")
-    from mfgarchon.extensions.topology import NetworkMFGProblem
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
+    from tests.conftest import network_model_form
 
     net = GridNetwork(width=3, height=3)
     net.create_network()
-    problem = NetworkMFGProblem(geometry=net, T=0.5, Nt=4)
+    problem = network_model_form(net, T=0.5, Nt=4, volatility=0.0)
     assert problem.get_boundary_conditions() is None
     problem.components.boundary_conditions = no_flux_bc(dimension=1)
     with pytest.raises(ValueError, match="#1471"):
@@ -530,7 +530,8 @@ def _geometry_builders():
         },
         "tests: a GeometryProtocol outside Geometry that holds a BC": {"": _cloud_that_holds_a_bc},
         "mfgarchon.geometry.graph.maze_generator.MazeGeometry": (
-            "NetworkMFGProblem cannot be built on it: AttributeError, no 'network_data', at 79fae339 as here (#2573)"
+            "a network problem cannot be built on it: the model form's Hamiltonian check probes the NetworkHamiltonian at "
+            "points, where it is bound to no network, a ValidationError at 19f01bb7 as here (#2972)"
         ),
     }
 
@@ -560,9 +561,9 @@ def test_the_owner_answers_every_geometry_type_in_every_channel_state(build, sta
     node config, None included). A geometry that holds no BC has no "geometry" states. Never an unnamed exception.
     One cell answers a default the library declares for the user -- a grid after ``set_boundary_conditions(None)``
     falls back to its parent class's no-flux -- and is kept by the audit session's ruling; that family is #2639."""
-    from mfgarchon.extensions.topology import NetworkMFGProblem
     from mfgarchon.geometry.base import GraphGeometry
     from mfgarchon.geometry.boundary.applicator_graph import GraphBCConfig
+    from tests.conftest import network_model_form
 
     geometry = build()
     dimension = geometry.dimension
@@ -580,7 +581,7 @@ def test_the_owner_answers_every_geometry_type_in_every_channel_state(build, sta
         _STATES[4]: no_flux_bc(dimension=dimension),
     }.get(state)
     if is_graph:
-        problem = NetworkMFGProblem(geometry=geometry, T=T, Nt=4)
+        problem = network_model_form(geometry, T=T, Nt=4, volatility=0.0)
         problem.components.boundary_conditions = declared
     else:
         problem = MFGProblem(geometry=geometry, components=_components(declared), T=T, Nt=4)

@@ -211,7 +211,7 @@ def own_copy_for_a_problem(components: MFGComponents | None) -> MFGComponents | 
     A construction writes into the components it holds: the soft wall's composed Hamiltonian and Lagrangian, and a
     network's own Hamiltonian. Into a shallow copy, those writes leave the caller's object as given, so a second problem
     built from it, or a replay of a problem's inputs, starts from what the caller gave. The fields' values are shared:
-    no construction writes into them (#2702's census). ``MFGProblem`` and ``NetworkMFGProblem`` both read this.
+    no construction writes into them (#2702's census). ``MFGProblem`` reads this.
     """
     return None if components is None else copy.copy(components)
 

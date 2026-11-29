@@ -145,7 +145,6 @@ def _coupling_part(energy: EnergyFunctional, nodes: NDArray, m_t: NDArray, x: ND
 _MODE_NAMES = {
     "nd_grid": "a grid built from spatial_bounds=",
     "geometry": "a geometry=",
-    "network": "a network=",
     "default": "the default domain",
 }
 
@@ -317,7 +316,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         hjb_geometry: GeometryProtocol | None = None,
         fp_geometry: GeometryProtocol | None = None,
         # Network parameters (NEW)
-        network: Any | None = None,  # NetworkGraph
         # Time domain parameters
         T: float | None = None,
         Nt: int | None = None,
@@ -340,11 +338,10 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         """
         Initialize MFG problem with support for all spatial dimensions and domain types.
 
-        Supports four initialization modes:
+        Supports three initialization modes:
         1. N-D grid mode: Specify spatial_bounds, spatial_discretization
-        2. Geometry mode: Specify geometry object
-        3. Network mode: Specify network graph
-        4. Custom components: Full mathematical control via MFGComponents
+        2. Geometry mode: Specify geometry object, a network geometry among them
+        3. Custom components: Full mathematical control via MFGComponents
 
         For a 1D grid, use the geometry-first API:
             geometry=TensorProductGrid(bounds=[(xmin, xmax)], Nx_points=[Nx + 1])
@@ -364,7 +361,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             hjb_geometry: Geometry for HJB solver (dual geometry mode, Issue #257)
             fp_geometry: Geometry for FP solver (dual geometry mode, Issue #257)
                         Note: Both hjb_geometry and fp_geometry must be specified together
-            network: NetworkGraph for network MFG problems
             T, Nt, time_domain: Time domain parameters (T, Nt) or tuple (T, Nt)
             volatility: The SDE volatility Sigma in dX = alpha dt + Sigma dW (#2375 ruling 6).
                 Held as supplied on ``problem.volatility``; the PDE diffusion
@@ -406,12 +402,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                 Nt=50
             )
 
-            # Mode 3: Network MFG
-            import networkx as nx
-            graph = nx.grid_2d_graph(10, 10)
-            problem = MFGProblem(network=graph, time_domain=(1.0, 100))
-
-            # Mode 4: Custom components
+            # Mode 3: Custom components
             components = MFGComponents(hamiltonian=SeparableHamiltonian(...), m_initial=..., u_terminal=...)
             problem = MFGProblem(
                 spatial_bounds=[(0, 1)],
@@ -549,7 +540,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                 "geometry": geometry,
                 "hjb_geometry": hjb_geometry,
                 "fp_geometry": fp_geometry,
-                "network": network,
                 "T": T,
                 "Nt": Nt,
                 "time_domain": time_domain,
@@ -772,7 +762,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         # Detect initialization mode
         # For dual geometry, pass the hjb_geometry to mode detection
         geometry_for_detection = final_hjb_geometry if final_hjb_geometry is not None else geometry
-        mode = self._detect_init_mode(spatial_bounds=spatial_bounds, geometry=geometry_for_detection, network=network)
+        mode = self._detect_init_mode(spatial_bounds=spatial_bounds, geometry=geometry_for_detection)
         self._refuse_unread_inputs(
             mode,
             constraints=constraints,
@@ -804,10 +794,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             if self.geometry_projector is not None:
                 self.hjb_geometry = final_hjb_geometry
                 self.fp_geometry = final_fp_geometry
-
-        elif mode == "network":
-            # Mode 3: Network MFG
-            self._init_network(network, T, Nt)
 
         elif mode == "default":
             # Default: 1D unit interval with 51 grid points
@@ -852,6 +838,8 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         self._bind_a_network_hamiltonian()
         if self.is_network:
             self.get_boundary_conditions()
+            # The graph this problem's sizes and conditions were built on, which a network solver checks (#1472)
+            self._graph_generation = cast("NetworkGeometry", self.geometry).graph_generation
 
         # Initialize functions
         self._initialize_functions()
@@ -1053,7 +1041,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                 "MFGProblem(state_penalty_scale=...) is refused with no state_penalty=: it multiplies that penalty, and "
                 "nothing else reads it (#2678)."
             )
-        if suppress_warnings and mode in ("geometry", "network"):
+        if suppress_warnings and mode == "geometry":
             raise ValueError(
                 f"MFGProblem(suppress_warnings=True) is refused on a {mode} (#2678). It skips the "
                 "computational-feasibility check, which runs only when the library builds the grid itself, from "
@@ -1069,7 +1057,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         self,
         spatial_bounds: list[tuple[float, float]] | None,
         geometry: GeometryProtocol | None,
-        network: Any | None,
     ) -> str:
         """
         Detect which initialization mode to use based on provided parameters.
@@ -1077,10 +1064,9 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         Args:
             spatial_bounds: Spatial bounds (or None)
             geometry: Geometry object (or None)
-            network: Network object (or None)
 
         Returns:
-            mode: One of "nd_grid", "geometry", "network", "default"
+            mode: One of "nd_grid", "geometry", "default"
 
         Raises:
             ValueError: If parameters are ambiguous or conflicting
@@ -1089,7 +1075,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         mode_indicators = {
             "nd_grid": spatial_bounds is not None,
             "geometry": geometry is not None,
-            "network": network is not None,
         }
 
         num_modes = sum(mode_indicators.values())
@@ -1102,8 +1087,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                 f"Ambiguous initialization: Multiple modes specified: {specified}\n"
                 f"Provide ONLY ONE of:\n"
                 f"  - spatial_bounds (for n-D grid mode)\n"
-                f"  - geometry (for complex geometry mode)\n"
-                f"  - network (for network MFG mode)"
+                f"  - geometry (for complex geometry mode, a network geometry among them)"
             )
         else:
             # Exactly one mode specified
@@ -1204,62 +1188,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             self.spatial_shape = config["spatial_shape"]
             self.spatial_bounds = config.get("spatial_bounds")
 
-    def _init_network(
-        self,
-        network: Any,
-        T: float,
-        Nt: int,
-    ) -> None:
-        """
-        Initialize problem on network/graph.
-
-        Args:
-            network: NetworkGraph or networkx.Graph
-            T, Nt: Time domain parameters
-        """
-        # Import CustomNetwork for geometry-first API
-        from mfgarchon.geometry.graph import CustomNetwork
-
-        # Store network
-        self.network = network
-        self.dimension = "network"  # Special dimension indicator
-
-        # Create CustomNetwork geometry from the network
-        try:
-            import networkx as nx
-
-            if isinstance(network, nx.Graph):
-                # Create geometry from networkx graph
-                geometry = CustomNetwork.from_networkx(network)
-                self.num_nodes = network.number_of_nodes()
-                self.adjacency_matrix = nx.adjacency_matrix(network).toarray()
-            else:
-                # Assume custom NetworkGraph type with adjacency_matrix attribute
-                self.num_nodes = len(network.nodes)
-                self.adjacency_matrix = network.adjacency_matrix
-                # Create geometry from adjacency matrix
-                geometry = CustomNetwork(network.adjacency_matrix)
-        except ImportError:
-            # NetworkX not available - assume custom type
-            self.num_nodes = len(network.nodes)
-            self.adjacency_matrix = network.adjacency_matrix
-            # Create geometry from adjacency matrix
-            geometry = CustomNetwork(network.adjacency_matrix)
-
-        # Store geometry (geometry-first API: never None)
-        self.geometry = geometry
-
-        # Time domain
-        self.T = T
-        self.Nt = Nt
-        self.dt = T / Nt if Nt > 0 else 0.0  # Lowercase (official naming convention)
-        self.tSpace = np.linspace(0, T, Nt + 1, endpoint=True)
-
-        # Spatial discretization (nodes)
-        self.spatial_shape = (self.num_nodes,)
-        self.num_spatial_points = self.num_nodes  # For networks, spatial points = nodes
-        self.spatial_bounds = None
-
     # =========================================================================
     # Geometry Type Helper Properties (Phase 2 of Issue #435)
     # =========================================================================
@@ -1295,9 +1223,9 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             True if domain_type is "network", False otherwise.
 
         Example:
-            >>> import networkx as nx
-            >>> G = nx.grid_2d_graph(5, 5)
-            >>> problem = MFGProblem(network=G, T=1.0, Nt=10)
+            >>> from mfgarchon.geometry.graph.network_geometry import GridNetwork
+            >>> problem = MFGProblem(model=Model(hamiltonian=NetworkHamiltonian()), domain=GridNetwork(width=5, height=5),
+            ...                      conditions=Conditions(m_initial=lambda x: 1 / 25, u_terminal=lambda x: 0.0, T=1.0))
             >>> problem.is_network
             True
         """
@@ -2329,18 +2257,25 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
 
     def _bind_a_network_hamiltonian(self) -> None:
         """On a network, the problem's Hamiltonian is the `NetworkHamiltonian` it is given, bound to its network geometry
-        (#1472 stage 2a); a Hamiltonian that is not a network's is refused by name, since the network solvers read a
-        `NetworkHamiltonian`'s methods. The public field is left as given, as a composed Hamiltonian's is (#2702)."""
+        (#1472); a Hamiltonian that is not a network's is refused by name, since the network solvers read a
+        `NetworkHamiltonian`'s methods, and so is a subclass of it, until #2901 states which of its methods they read.
+        The public field is left as given, as a composed Hamiltonian's is (#2702)."""
         if not self.is_network or self.components is None:
             return
         from mfgarchon.extensions.topology import NetworkHamiltonian
 
         given = self.components._hamiltonian_class
         if not isinstance(given, NetworkHamiltonian):
-            what = "none" if given is None else type(given).__name__
             raise TypeError(
                 f"A problem on a {type(self.geometry).__name__} takes a NetworkHamiltonian, whose methods the network "
-                f"solvers read, and was given {what} (#1472)."
+                f"solvers read, and was given {type(given).__name__} (#1472)."
+            )
+        if type(given) is not NetworkHamiltonian:
+            raise TypeError(
+                f"A problem on a {type(self.geometry).__name__} takes a NetworkHamiltonian, and was given "
+                f"{type(given).__name__}, a subclass of it. The network solvers read some of a NetworkHamiltonian's "
+                "methods and not others, and which is not yet stated (#2901), so a method a subclass overrides would be "
+                "read by some solvers and not others. Pass a NetworkHamiltonian built from its fields (#1472)."
             )
         self.components._hamiltonian_class = given.bind(cast("NetworkGeometry", self.geometry))
 
@@ -2395,19 +2330,9 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         geometry has no quadrature. Reporting a number without saying which of them produced it is
         what #1887 calls the invisible convention.
 
-        The network branch gates on ``self.is_network`` -- which reads ``geometry.geometry_type``
-        -- and not on ``self.dimension`` (#2177). ``NetworkMFGProblem`` sets ``dimension =
-        "network"`` AFTER ``super().__init__()``, and this runs inside it, so the old guard read
-        ``dimension == 2``: a network problem describing itself as two-dimensional during its own
-        construction. It fell through to ``point-average``, publishing ``1/N`` under the name
-        "initial density mass" and warning that it was not 1, with a remedy -- divide by the
-        integral -- that could not work because the density already summed to 1.
-        The branch was NOT dead in general -- ``_init_network`` sets ``dimension = "network"`` at
-        line ~1156, which runs from ``__init__`` BEFORE ``_initialize_functions``, so
-        ``MFGProblem(network=<graph>)`` always reached it. What was unreachable is the
-        *geometry-first* network path: ``NetworkMFGProblem`` and ``MFGProblem(geometry=<network>)``,
-        both of which now measure on the nodes too. (#2177's own body says the branch was dead; that
-        is true only of the path it was looking at.)
+        The network branch gates on ``self.is_network``, which reads ``geometry.geometry_type``, and not on
+        ``self.dimension`` (#2177): a guard on the dimension read a network problem as two-dimensional during its
+        own construction, and published ``1/N`` as its mass.
 
         ``node-sum`` is also the functional the network FP solver conserves --
         ``alg/numerical/network_solvers/fp_network.py`` uses ``float(np.sum(M[0, :]))`` as its own
@@ -2459,14 +2384,15 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         weights = getattr(self.geometry, "measure_weights", None)
         return weights if not self.is_network and callable(weights) else None
 
-    #: Where a subclass that builds its conditions takes its initial density from, for the messages that name it
-    _INITIAL_DENSITY_SOURCE: ClassVar[str | None] = None
-
     def _initial_density_source(self) -> str:
         """The input the problem's initial density came from, as a message names it (#1472)."""
-        if self._INITIAL_DENSITY_SOURCE is not None:
-            return self._INITIAL_DENSITY_SOURCE
         return "Conditions(m_initial=...)" if self._v1_model is not None else "MFGComponents(m_initial=...)"
+
+    def _volatility_source(self) -> str:
+        """The input the problem's volatility came from, with its default, as a message names it (#1472)."""
+        if self._v1_model is not None:
+            return "the Model's volatility, which defaults to 0.1,"
+        return "MFGProblem(volatility=...), which defaults to 0.0,"
 
     def _measure_initial_density(self) -> tuple[float, str]:
         """The initial density's total mass, and the name of the measure that produced it."""

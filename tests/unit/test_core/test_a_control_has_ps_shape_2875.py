@@ -148,12 +148,12 @@ def _fvm_periodic(h):
 
 def _network_problem(form):
     pytest.importorskip("igraph")
-    from mfgarchon.extensions.topology import NetworkMFGProblem
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
+    from tests.conftest import NETWORK_VOLATILITY, network_model_form
 
     net = GridNetwork(width=3, height=3)
     net.create_network()
-    problem = NetworkMFGProblem(geometry=net, T=T, Nt=NT)
+    problem = network_model_form(net, T=T, Nt=NT, volatility=NETWORK_VOLATILITY)
     inner = problem.hamiltonian_class
 
     class Formed:
@@ -171,7 +171,7 @@ def _network_fp(form):
     from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
 
     problem = _network_problem(form)
-    n = problem.num_nodes
+    n = problem.geometry.num_nodes
     U = np.stack([np.linspace(0.0, 2.0, n) * (1 + 0.1 * k) for k in range(NT + 1)])
     return FPNetworkSolver(problem, scheme="explicit").solve_fp_system(np.full(n, 1.0 / n), U, show_progress=False)
 
@@ -180,7 +180,7 @@ def _hjb_network(form):
     from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkPolicyIterationHJBSolver
 
     problem = _network_problem(form)
-    n = problem.num_nodes
+    n = problem.geometry.num_nodes
     return NetworkPolicyIterationHJBSolver(problem).solve_hjb_system(
         M_density=np.full((NT + 1, n), 1.0 / n), U_terminal=np.linspace(0.0, 1.0, n)
     )

@@ -34,7 +34,7 @@ class MFGProblemProtocol(Protocol):
 
     This protocol is intentionally geometry-agnostic, working with:
     - Cartesian grids (TensorProductGrid, Mesh1D, Mesh2D, Mesh3D)
-    - Networks (NetworkMFGProblem)
+    - Networks (a network geometry)
     - Unstructured meshes (AMR geometries)
     - Implicit domains (level set, SDF)
     - Custom geometries
@@ -122,8 +122,8 @@ class MFGProblemProtocol(Protocol):
 
         Note:
             On the grid and mesh interface ``m`` is the density AT ``x``, a scalar -- not the
-            measure. (``NetworkMFGProblem.hamiltonian`` takes a different, 5-argument form and
-            does receive the full nodal array.) A coupling needing the whole density, such as a
+            measure. (On a network a ``NetworkHamiltonian`` is handed ``m`` one entry per node, the
+            full nodal array.) A coupling needing the whole density, such as a
             convolution ``(k * m)(x)``, cannot be written here; route it through
             ``source_term_hjb(t, x, v_t, m_t)``, which receives the full spatial array at the
             time slice. Two caveats worth knowing before you do:
@@ -232,7 +232,7 @@ class CartesianGridMFGProtocol(MFGProblemProtocol, Protocol):
     - TensorProductGrid (all dimensions)
 
     Does NOT apply to:
-    - Networks (NetworkMFGProblem)
+    - Networks (a network geometry)
     - Unstructured meshes (AMR geometries)
     - Implicit domains
 

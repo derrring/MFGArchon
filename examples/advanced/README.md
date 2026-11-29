@@ -50,8 +50,6 @@ Real-world applications and case studies:
 - **`traffic_flow_2d_demo.py`** - Traffic flow modeling
 - **`portfolio_optimization_2d_demo.py`** - Financial portfolio optimization
 - **`epidemic_modeling_2d_demo.py`** - Epidemic spread dynamics
-- **`network_mfg_comparison_example.py`** - Network MFG methods
-- **`el_farol_bar_demo.py`** - El Farol Bar coordination game
 - **`santa_fe_bar_demo.py`** - Santa Fe Bar problem
 - **`towel_beach_demo.py`** - Beach towel placement game
 

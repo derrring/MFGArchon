@@ -34,12 +34,13 @@ from mfgarchon.alg.numerical.network_solvers.fp_network import (
     refuse_a_problem_a_network_solver_cannot_read,
     refuse_a_rebuilt_graph,
     refuse_what_a_network_solver_does_not_read,
+    the_problems_graph_generation,
 )
 from mfgarchon.geometry.boundary.applicator_graph import GraphApplicator
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 
 if TYPE_CHECKING:
-    from mfgarchon.extensions.topology import NetworkMFGProblem
+    from mfgarchon.core.mfg_problem import MFGProblem
     from mfgarchon.geometry.graph.network_geometry import NetworkGeometry
 
 
@@ -91,7 +92,7 @@ class NetworkHJBSolver(BaseHJBSolver):
 
     def __init__(
         self,
-        problem: NetworkMFGProblem,
+        problem: MFGProblem,
         scheme: str | type = "RK45",
         tolerance: float = 1e-6,
     ):
@@ -117,7 +118,7 @@ class NetworkHJBSolver(BaseHJBSolver):
         self.scheme = scheme
         self.tolerance = tolerance
 
-        self._graph_generation = self.network.graph_generation
+        self._graph_generation = the_problems_graph_generation(type(self).__name__, self.network, problem)
         self.num_nodes = self.network.num_nodes
         self.adjacency_matrix = self.network.network_data.adjacency_matrix
         self.laplacian_matrix = self.network.network_data.laplacian_matrix
@@ -151,7 +152,7 @@ class NetworkHJBSolver(BaseHJBSolver):
             U_terminal: Terminal condition u(T, i)
             U_coupling_prev: Previous Picard iterate for coupling
             volatility: The SDE volatility sigma, a scalar; the viscous term is ``D Lap_G(u)``, D = sigma^2/2
-                (Issue #1544). None reads the problem's, 0.0 on a NetworkMFGProblem. For a coupled solve, pass
+                (Issue #1544). None reads the problem's. For a coupled solve, pass
                 the same sigma to ``FPNetworkSolver.solve_fp_system``.
             volatility_kind: "field" or "tensor" for an array volatility (#2378).
 
@@ -304,7 +305,7 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
 
     def __init__(
         self,
-        problem: NetworkMFGProblem,
+        problem: MFGProblem,
         max_policy_iterations: int = 50,
         policy_tolerance: float = 1e-6,
         on_inner_failure: str = "raise",
@@ -465,7 +466,7 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
             raise RuntimeError(
                 "NetworkPolicyIterationHJBSolver requires a wired hamiltonian_class (Issue #1474). "
                 "The legacy edge-cost policy evaluation assembled a singular row-sum-zero system "
-                "(returned NaN); a NetworkMFGProblem always wires a NetworkHamiltonian."
+                "(returned NaN); a problem on a network binds the NetworkHamiltonian it is given (#1472)."
             )
         from mfgarchon.core.hamiltonian import checked_control
 
@@ -522,21 +523,3 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
     def _policies_equal(self, rates1: dict[int, np.ndarray], rates2: dict[int, np.ndarray]) -> bool:
         """Two rate policies are equal when every node's rate vector matches."""
         return all(np.allclose(rates1[i], rates2[i], rtol=_RATES_RTOL, atol=_RATES_ATOL) for i in range(self.num_nodes))
-
-
-# Factory function for network HJB solvers
-def create_network_hjb_solver(problem: NetworkMFGProblem, solver_type: str = "RK45", **kwargs: Any) -> NetworkHJBSolver:
-    """
-    Create network HJB solver with specified type.
-
-    Args:
-        problem: Network MFG problem
-        solver_type: Any scipy solve_ivp method, or "policy_iteration"
-        **kwargs: Additional solver parameters
-
-    Returns:
-        Configured network HJB solver
-    """
-    if solver_type == "policy_iteration":
-        return NetworkPolicyIterationHJBSolver(problem, **kwargs)
-    return NetworkHJBSolver(problem, scheme=solver_type, **kwargs)

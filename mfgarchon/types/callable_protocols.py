@@ -80,7 +80,6 @@ CONTROL_LAGRANGIAN_SLOTS = Slots(("alpha",))
 NETWORK_HAMILTONIAN_SLOTS = Slots(("t", "node", "neighbors", "p", "m"))
 NODE_POTENTIAL_SLOTS = Slots(("t", "node"))
 NODE_INTERACTION_SLOTS = Slots(("t", "node", "m"))
-NODE_LAGRANGIAN_SLOTS = Slots(("t", "node", "velocity", "m"))
 # A graph node's boundary value, and a CUSTOM node's rule, which also reads the field it is applied to (#2296).
 NODE_VALUE_SLOTS = Slots(("t", "node"))
 NODE_RULE_SLOTS = Slots(("t", "node", "field"))

@@ -91,7 +91,6 @@ def test_the_extensions_register_their_own_method_orders():
     """Each problem class declares the methods it owns; the tables merge along the MRO."""
     from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
     from mfgarchon.extensions.multi_population import MultiPopulationMFGProblem
-    from mfgarchon.extensions.topology import NetworkMFGProblem
 
     with pytest.raises(TypeError, match=r"hamiltonian_k takes \(k, x, m_all, p, t\)"):
 
@@ -109,14 +108,6 @@ def test_the_extensions_register_their_own_method_orders():
 
         class _OldConditional(StochasticMFGProblem):
             def H_conditional(self, x, p, m, theta, t):
-                return 0.0
-
-    # A NetworkMFGProblem subclass overriding hamiltonian, in any order, is refused by name: no network solver reads it
-    # through a subclass (#1472 stage 2a), so the network's own order table went with it.
-    with pytest.raises(TypeError, match=r"_OldNetwork overrides NetworkMFGProblem's hamiltonian"):
-
-        class _OldNetwork(NetworkMFGProblem):
-            def hamiltonian(self, t, node, neighbors, p, m):
                 return 0.0
 
 

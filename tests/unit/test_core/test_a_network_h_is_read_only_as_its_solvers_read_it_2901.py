@@ -18,10 +18,11 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
 from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkPolicyIterationHJBSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
+from mfgarchon.extensions.topology import NetworkHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.graph.network_geometry import GridNetwork
+from tests.conftest import network_model_form
 
 
 def _network():
@@ -49,11 +50,8 @@ def test_a_reader_of_the_built_in_rates_refuses_a_custom_h(solver, refusal):
     """The rates are the built-in control's whatever H is given, so the network FP and policy iteration refuse a custom
     `hamiltonian_func` by name (#1545): without the refusal, the density would move by one control while the HJB solved
     another."""
-    problem = NetworkMFGProblem(
-        geometry=_network(),
-        T=0.5,
-        Nt=5,
-        components=NetworkMFGComponents(hamiltonian_func=_one_sided_h),
+    problem = network_model_form(
+        _network(), T=0.5, Nt=5, volatility=0.0, hamiltonian=NetworkHamiltonian(hamiltonian_func=_one_sided_h)
     )
     with pytest.raises(NotImplementedError, match=refusal):
         solver(problem)

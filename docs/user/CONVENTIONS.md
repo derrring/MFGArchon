@@ -387,8 +387,9 @@ Hamiltonian is or how its methods are bound. A network Hamiltonian's sources are
 comparison. With the built-in control, `__call__`, the rates `optimal_control` returns and `source_term` come from one
 formula. With a custom `hamiltonian_func`, `__call__` reads that function, and both readers of the rates,
 `FPNetworkSolver` and `NetworkPolicyIterationHJBSolver`, refuse it (#1545), so the two never meet in a solve. A problem
-on a network takes a `NetworkHamiltonian`, which it binds to its geometry, and refuses any other by name when it is built
-(#1472). No network solver reads `dm` or `dp`. Every other declared type keeps the probes (#2901, stage 1c-iii).
+on a network takes a `NetworkHamiltonian`, which it binds to its geometry, and refuses by name, when it is built, any
+other Hamiltonian, and a subclass of it until #2901 states which of its methods the network solvers read (#1472). No
+network solver reads `dm` or `dp`. Every other declared type keeps the probes (#2901, stage 1c-iii).
 
 ### What construction refuses as non-finite
 
@@ -913,9 +914,9 @@ construction; an override's shape is checked by the solver that reads it.
 | FVM | a scalar, or a constant field read as its scalar |
 | HJB-GFDM | a scalar, a field, or a space-only callable $\sigma(x)$ — no tensor |
 | Howard (`HJBHowardSolver`) | a scalar or a field, at construction only — a per-solve override is refused |
-| FP-GFDM, the FP semi-Lagrangian pair, the weak-form family, `FPNetworkSolver` | a scalar only |
+| FP-GFDM, the FP semi-Lagrangian pair, the weak-form family | a scalar only |
 | WENO | a scalar only; a per-solve override only if it equals the problem's |
-| the network HJB solvers | no non-zero volatility — they have no diffusion term *(a callable raises a bare `TypeError` rather than a refusal by name: #2429)* |
+| the three network solvers | a scalar only, read at each solve through `network_diffusion` as $D = \sigma^2/2$, the one owner they share (#1544, #1472) |
 
 **Common noise is not a column of $\Sigma$.** A shared noise source does not average out in the
 mean-field limit and makes $m$ a random measure flow; it enters through `StochasticMFGProblem`'s
@@ -1042,10 +1043,11 @@ integer or a one-entry array of integer dtype, one of the graph's nodes, and ref
 
 A `Conditions` callable on a network, `m_initial` or `u_terminal`, is read at each node, and takes the node as `x`: an
 `int`, which the network geometry's `node_x` builds, the form a network Hamiltonian takes (#1472, the user's ruling of
-2026-11-28); the check that validates it reads node 0 first. It is never handed the nodes as an array, and returns one
-number at each node, a number or an array holding one, as on a grid. A problem on a network takes a
-`NetworkHamiltonian`, which it binds to its network geometry, and refuses any other Hamiltonian by name when it is
-built.
+2026-11-28); the check that validates it reads node 0 first. An error the callable raises at node 0 comes out of that
+check as its `ValidationError`, naming node 0, as on a grid; one raised past node 0 keeps its type, with a note naming
+the node. It is never handed the nodes as an array, and returns one number at each node, a number or an array holding
+one, as on a grid. A problem on a network takes a `NetworkHamiltonian`, which it binds to its network geometry, and
+refuses by name, when it is built, any other Hamiltonian and a subclass of it (#2901).
 
 A region is read at one point, where the library reads one, or at points of shape `(N, d)`, one row per point. So a
 predicate you call yourself, such as `sdf_region(sdf)(points)`, takes `(N, d)`, and refuses a 1-D array by name, since

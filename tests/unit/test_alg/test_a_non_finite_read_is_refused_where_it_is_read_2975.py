@@ -458,12 +458,12 @@ def test_hjb_sl_refuses_a_non_finite_step_where_its_fallback_stood():
 
 def test_the_network_fp_refuses_a_non_finite_transition_rate(monkeypatch):
     from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
-    from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
+    from tests.conftest import NETWORK_VOLATILITY, network_model_form
 
     network = GridNetwork(width=3, height=3)
     network.create_network()
-    problem = NetworkMFGProblem(geometry=network, T=0.5, Nt=5, components=NetworkMFGComponents())
+    problem = network_model_form(network, T=0.5, Nt=5, volatility=NETWORK_VOLATILITY)
     H = problem.hamiltonian_class
     given = type(H).optimal_control
 
@@ -490,8 +490,8 @@ def test_the_network_fp_solves_a_non_finite_value_at_a_node_with_no_edges_as_its
     as the finite twin, as at 4ca7c9e0 (#2981's review 3). The NaN sits in time rows 0 and 5; only row 0 tells, since
     3e283757 solved row 5 as its twin too."""
     from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
-    from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
     from mfgarchon.geometry.graph.network_geometry import CustomNetwork
+    from tests.conftest import NETWORK_VOLATILITY, network_model_form
 
     adjacency = np.zeros((5, 5))
     for i, j in ((0, 1), (1, 2), (2, 3)):
@@ -499,7 +499,7 @@ def test_the_network_fp_solves_a_non_finite_value_at_a_node_with_no_edges_as_its
     network = CustomNetwork(adjacency)
 
     def solve(row):
-        problem = NetworkMFGProblem(geometry=network, T=0.5, Nt=5, components=NetworkMFGComponents())
+        problem = network_model_form(network, T=0.5, Nt=5, volatility=NETWORK_VOLATILITY)
         u = np.tile(np.linspace(0.0, 1.0, 5), (6, 1))
         if row is not None:
             u[row, 4] = NAN
@@ -527,14 +527,14 @@ def _door_calls():
     from mfgarchon.alg.numerical.meshless_galerkin.hjb_solver import MeshlessGalerkinHJBSolver
     from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
     from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver, NetworkPolicyIterationHJBSolver
-    from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
+    from tests.conftest import NETWORK_VOLATILITY, network_model_form
 
     network = GridNetwork(width=3, height=3)
     network.create_network()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        on_network = NetworkMFGProblem(geometry=network, T=0.5, Nt=5, components=NetworkMFGComponents())
+        on_network = network_model_form(network, T=0.5, Nt=5, volatility=NETWORK_VOLATILITY)
     nodes = network.num_nodes
 
     def gfdm():
@@ -1488,14 +1488,14 @@ def test_the_network_fp_names_the_value_field_its_rates_are_read_from():
     is named first, ahead of the rates computed from it, by its own node and the rate that reads it. Node 1's rates are
     the first that read node 4, so the two nodes differ (review 2 of #2981)."""
     from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
-    from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
+    from tests.conftest import NETWORK_VOLATILITY, network_model_form
 
     network = GridNetwork(width=3, height=3)
     network.create_network()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        problem = NetworkMFGProblem(geometry=network, T=0.5, Nt=5, components=NetworkMFGComponents())
+        problem = network_model_form(network, T=0.5, Nt=5, volatility=NETWORK_VOLATILITY)
     u = np.tile(np.linspace(0.0, 1.0, network.num_nodes), (6, 1))
     u[0, 4] = NAN
     with pytest.raises(

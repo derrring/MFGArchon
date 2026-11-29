@@ -449,7 +449,7 @@ class GraphApplicator(BaseGraphApplicator):
     all BC applicators.
 
     Works with:
-    - NetworkMFGProblem (GridNetwork, RandomNetwork, ScaleFreeNetwork)
+    - Network geometries (GridNetwork, RandomNetwork, ScaleFreeNetwork)
     - Maze generators (MazeGeometry, VoronoiMaze, etc.)
     - General graph geometries (GraphGeometry)
 

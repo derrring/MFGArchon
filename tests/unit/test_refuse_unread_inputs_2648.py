@@ -26,7 +26,6 @@ from mfgarchon.alg.optimization.optimal_transport.wasserstein_solver import Wass
 from mfgarchon.alg.optimization.variational_problem import VariationalMFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.core.multi_population import MultiPopulationProblem
-from mfgarchon.extensions.topology import NetworkMFGComponents
 from mfgarchon.geometry.boundary.applicator_graph import GraphBCConfig, NodeBC
 from mfgarchon.geometry.graph.maze_hybrid import AlgorithmSpec, HybridMazeConfig, HybridStrategy
 from mfgarchon.hooks.debug import PerformanceHook
@@ -67,13 +66,6 @@ REFUSED = [
         "relative_tolerance",
     ),
     (WassersteinSolverConfig, "WassersteinSolverConfig.__init__", (), {"history_length": 3}, "history_length"),
-    (NetworkMFGComponents, "NetworkMFGComponents.__init__", (), {"velocity_space_dim": 3}, "velocity_space_dim"),
-    (NetworkMFGComponents, "NetworkMFGComponents.__init__", (), {"trajectory_cost_func": _f}, "trajectory_cost_func"),
-    (NetworkMFGComponents, "NetworkMFGComponents.__init__", (), {"relaxed_control": True}, "relaxed_control"),
-    (NetworkMFGComponents, "NetworkMFGComponents.__init__", (), {"edge_cost_func": _f}, "edge_cost_func"),
-    (NetworkMFGComponents, "NetworkMFGComponents.__init__", (), {"congestion_func": _f}, "congestion_func"),
-    (NetworkMFGComponents, "NetworkMFGComponents.__init__", (), {"edge_interaction_func": _f}, "edge_interaction_func"),
-    (NetworkMFGComponents, "NetworkMFGComponents.__init__", (), {"problem_params": {"a": 1}}, "problem_params"),
     (
         VariationalMFGComponents,
         "VariationalMFGComponents.__init__",
@@ -122,7 +114,6 @@ POSITIONAL = [
     (MCMCConfig, 2),
     (MCConfig, 6),
     (WassersteinSolverConfig, 2),
-    (NetworkMFGComponents, 4),
     (VariationalMFGComponents, 5),
     (MultiPopulationProblem, 2),
     (HybridMazeConfig, 7),
@@ -160,7 +151,6 @@ DATACLASSES = [
     (MCMCConfig, {}, "num_samples", 7),
     (MCConfig, {}, "num_samples", 7),
     (WassersteinSolverConfig, {}, "max_iterations", 7),
-    (NetworkMFGComponents, {}, "node_potential_func", _f),
     (VariationalMFGComponents, {}, "terminal_cost_func", _f),
     # node_bcs, not edge_bcs: an edge condition is refused (#2493). The config keeps its conditions as a tuple, which
     # `tuple()` hands back as the same object, so the round trip below compares identity; and not the empty default,

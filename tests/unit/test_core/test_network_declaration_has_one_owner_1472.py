@@ -1,6 +1,7 @@
 """#1472: a network MFG is declared in one place, `MFGProblem`'s model/domain/conditions form, and its graph has one
 holder, the network geometry (#1472 plan v1, #1472 comment 7224953131, approved in 7224969065; stage 1's plan v2,
-7226702955, approved in 7226717273; stage 2's plan, 7232724466, approved in 7232886239). Stages 1 and 2a of three.
+7226702955, approved in 7226717273; stage 2's plan v3, 7240547794, with its census amendment 7250203230, approved in
+7250586218). Stages 1 and 2.
 
 Stage 1 holds:
 - **The solvers read the graph from the geometry.** By AST over the network solvers: no read of a graph attribute
@@ -19,12 +20,13 @@ Stage 1 holds:
 What the scans cannot follow: a read through ``getattr``, a graph object stored in a container rather than on an
 attribute (the solvers' neighbour lists), and a value held under a local name more than one assignment back.
 
-Stage 2a holds, each by a pin below: a problem on a network binds the `NetworkHamiltonian` it is given and refuses any
-other; its `Conditions` are the one source of its initial density and terminal value, read at each node with the node as
-x; the network solvers read the node BCs from the geometry where they apply them.
-
-Stage 2b removes the remaining members, each a strict xfail or an allowance here naming it: `NetworkMFGProblem`,
-`NetworkMFGComponents` and ``MFGProblem(network=...)``.
+Stage 2 holds, each by a pin below:
+- a problem on a network binds the `NetworkHamiltonian` it is given, and refuses any other Hamiltonian and any subclass
+  of it;
+- its conditions are the one source of its initial density and terminal value, read at each node with the node as x;
+- the network solvers read the node BCs from the geometry where they apply them, and the diffusion through
+  `network_diffusion` at each solve;
+- no class, factory or keyword declares a network beside the model form.
 """
 
 from __future__ import annotations
@@ -61,7 +63,6 @@ GRAPH_READS = GRAPH | {
     "nodes",
 }
 HOLDERS = {"problem", "network_problem"}
-STAGE_2B = "#1472 stage 2b: NetworkMFGProblem, NetworkMFGComponents and MFGProblem(network=...) are deleted"
 READ_WHERE_USED = "an applicator built from the geometry where its node BCs are read (#1472 stage 2a)"
 GUARDED = "a solver's copy taken at construction, which refuse_a_rebuilt_graph guards at each solve"
 NOT_THE_GRAPH = "a name the scan matches that holds no network graph"
@@ -70,19 +71,9 @@ HOLDERS_ALLOWED = {
     ("alg/numerical/network_solvers/fp_network.py", "FPNetworkSolver.__init__", "self.num_nodes"): GUARDED,
     ("alg/numerical/network_solvers/fp_network.py", "FPNetworkSolver.__init__", "self.adjacency_matrix"): GUARDED,
     ("alg/numerical/network_solvers/fp_network.py", "FPNetworkSolver.__init__", "self.laplacian_matrix"): GUARDED,
-    (
-        "alg/numerical/network_solvers/fp_network.py",
-        "FPNetworkSolver._initialize_network_operators",
-        "self.dt_stable",
-    ): GUARDED,
     ("alg/numerical/network_solvers/hjb_network.py", "NetworkHJBSolver.__init__", "self.num_nodes"): GUARDED,
     ("alg/numerical/network_solvers/hjb_network.py", "NetworkHJBSolver.__init__", "self.adjacency_matrix"): GUARDED,
     ("alg/numerical/network_solvers/hjb_network.py", "NetworkHJBSolver.__init__", "self.laplacian_matrix"): GUARDED,
-    ("core/mfg_problem.py", "MFGProblem._init_network", "self.num_nodes"): STAGE_2B,
-    ("core/mfg_problem.py", "MFGProblem._init_network", "self.adjacency_matrix"): STAGE_2B,
-    ("core/mfg_problem.py", "MFGProblem._init_network", "self.spatial_shape"): STAGE_2B,
-    ("core/mfg_problem.py", "MFGProblem._init_network", "self.geometry"): STAGE_2B,
-    ("core/mfg_problem.py", "MFGProblem._init_network", "self.num_spatial_points"): STAGE_2B,
     ("geometry/boundary/protocols.py", "BaseGraphApplicator.__init__", "self._num_nodes"): READ_WHERE_USED,
     (
         "alg/numerical/network_solvers/fp_network.py",
@@ -219,26 +210,27 @@ def test_no_attribute_outside_the_geometry_holds_the_graph():
 
 def _network_problem():
     pytest.importorskip("igraph")
-    from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
     from mfgarchon.geometry.graph.network_geometry import RandomNetwork
 
     np.random.seed(1)
     network = RandomNetwork(8, connection_prob=0.4)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        problem = NetworkMFGProblem(geometry=network, T=0.3, Nt=4, components=NetworkMFGComponents())
-    return network, problem
+    network.create_network()
+    return network, _model_form(network)
 
 
-def test_a_rebuilt_graph_reaches_the_hamiltonian_and_the_problem():
-    """The Hamiltonian and the problem hold no graph of their own: after the geometry rebuilds it, both read the new one."""
+@pytest.mark.parametrize("solver", ["FPNetworkSolver", "NetworkHJBSolver", "NetworkPolicyIterationHJBSolver"])
+def test_a_rebuilt_graph_reaches_the_hamiltonian_and_a_problem_built_on_the_old_one_is_refused(solver):
+    """The Hamiltonian holds no graph of its own: after the geometry rebuilds it, it reads the new one. The problem's
+    sizes and conditions were built on the old one, so a network solver built after the rebuild refuses the problem by
+    name (item 13 of 7250203230). Mutant: the solver takes the geometry's graph generation, not the problem's."""
     network, problem = _network_problem()
     old = network.network_data
     np.random.seed(2)
     network.create_network()
     assert network.network_data is not old
     assert problem.hamiltonian_class.network_data is network.network_data
-    assert problem.network_data is network.network_data
+    with pytest.raises(RuntimeError, match=rf"rebuilt after this problem was built.*{solver} would solve them"):
+        _solver(solver)(problem)
 
 
 def test_a_hamiltonian_reads_a_graph_only_through_a_network_geometry_it_is_bound_to():
@@ -271,11 +263,11 @@ def test_a_solver_built_before_the_graph_was_rebuilt_refuses_to_solve(solver):
     from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver, NetworkPolicyIterationHJBSolver
 
     network, problem = _network_problem()
-    n, nt = problem.num_nodes, problem.Nt
+    n, nt = problem.geometry.num_nodes, problem.Nt
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         built = {
-            "FPNetworkSolver": lambda: FPNetworkSolver(problem, diffusion_coefficient=0.05),
+            "FPNetworkSolver": lambda: FPNetworkSolver(problem),
             "NetworkHJBSolver": lambda: NetworkHJBSolver(problem),
             "NetworkPolicyIterationHJBSolver": lambda: NetworkPolicyIterationHJBSolver(problem),
         }[solver]()
@@ -364,7 +356,10 @@ def test_each_hjb_solver_refuses_only_what_it_reads():
         def has_custom_hamiltonian(self):
             raise AttributeError("has_custom_hamiltonian")
 
-    problem = _model_form(GridNetwork(width=3, height=2), hamiltonian=WithoutTheFlag())
+    network = GridNetwork(width=3, height=2)
+    problem = _model_form(network)
+    # Planted after the build, past its refusal of a NetworkHamiltonian subclass (#2901), as a caller cannot
+    problem.components._hamiltonian_class = WithoutTheFlag().bind(network)
     _solver("NetworkHJBSolver")(problem)
     with pytest.raises(
         NotImplementedError, match=r"NetworkPolicyIterationHJBSolver reads hamiltonian_class\.has_custom"
@@ -384,12 +379,14 @@ def test_a_problem_on_a_network_refuses_a_hamiltonian_that_is_not_a_networks():
 
 
 @pytest.mark.parametrize("solver", SOLVER_NAMES)
-def test_the_model_form_on_a_network_binds_its_hamiltonian_and_solves_as_the_network_problem(solver):
+def test_the_model_form_on_a_network_binds_its_hamiltonian_and_solves_as_the_components_form(solver):
     """The problem binds the `NetworkHamiltonian` it is given to its domain and leaves the public field as given; with
-    the same Hamiltonian and conditions, each network solver's solution equals a `NetworkMFGProblem`'s. Mutant: the bind
-    removed, so a solve reads an unbound Hamiltonian."""
+    the same Hamiltonian, conditions and volatility, each network solver's solution on the model form equals its solution
+    on the components form. Mutant: the bind removed, so a solve reads an unbound Hamiltonian."""
     pytest.importorskip("igraph")
-    from mfgarchon.extensions.topology import NetworkHamiltonian, NetworkMFGComponents, NetworkMFGProblem
+    from mfgarchon import MFGProblem
+    from mfgarchon.core.mfg_components import MFGComponents
+    from mfgarchon.extensions.topology import NetworkHamiltonian
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
 
     given = [0.3, 0.25, 0.2, 0.15, 0.1, 0.0]
@@ -402,28 +399,25 @@ def test_the_model_form_on_a_network_binds_its_hamiltonian_and_solves_as_the_net
     assert model_form.hamiltonian_class.geometry is network
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        reference = NetworkMFGProblem(
+        reference = MFGProblem(
             geometry=GridNetwork(width=3, height=2),
+            components=MFGComponents(
+                hamiltonian=NetworkHamiltonian(node_potential_func=lambda t, node: 0.2 * node),
+                m_initial=lambda x: given[x],
+                u_terminal=lambda x: 0.1 * x,
+            ),
             T=0.3,
             Nt=4,
-            components=NetworkMFGComponents(
-                node_potential_func=lambda t, node: 0.2 * node,
-                initial_node_density_func=lambda node: given[node],
-                terminal_node_value_func=lambda node: 0.1 * node,
-            ),
+            volatility=0.3,
         )
     n, nt = network.num_nodes, 4
     U = np.stack([np.linspace(0.0, 1.0, n) * (1 + 0.1 * k) for k in range(nt + 1)])
     solutions = []
-    # The model form's FP reads its D from the problem's volatility; the NetworkMFGProblem, which declares none, is
-    # handed the same D
-    diffusion = _solver("FPNetworkSolver")(model_form).diffusion_coefficient
     for problem in (model_form, reference):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             if solver == "FPNetworkSolver":
-                kw = {} if problem is model_form else {"diffusion_coefficient": diffusion}
-                built = _solver(solver)(problem, **kw)
+                built = _solver(solver)(problem)
                 solutions.append(built.solve_fp_system(problem.get_m_initial(), U, show_progress=False))
             else:
                 solutions.append(
@@ -454,30 +448,23 @@ def test_a_conditions_callable_on_a_network_takes_each_node_as_an_int():
 
 
 def test_a_network_problems_readers_of_its_conditions_agree():
-    """Retired from a strict xfail by stage 2a: `get_initial_density` and `terminal_value` read the problem's own
-    conditions, which the node fields are now. Mutant: the builder hands the problem the uniform density whatever the
-    field."""
+    """`get_m_initial`, `get_u_terminal` and `terminal_value` read the problem's own conditions on a network, as on a
+    grid. Mutant: the per-node read of a condition hands the geometry's points."""
     pytest.importorskip("igraph")
-    from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
 
     given = [0.4, 0.3, 0.2, 0.1]
-    components = NetworkMFGComponents(
-        initial_node_density_func=lambda node: given[node], terminal_node_value_func=lambda node: float(node)
-    )
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        problem = NetworkMFGProblem(geometry=GridNetwork(width=4, height=1), T=0.5, Nt=5, components=components)
-    np.testing.assert_array_equal(problem.get_m_initial(), given)
-    np.testing.assert_array_equal(np.ravel(problem.get_m_initial()), problem.get_initial_density())
+    problem = _model_form(GridNetwork(width=4, height=1), m_initial=lambda x: given[x], u_terminal=lambda x: float(x))
+    np.testing.assert_array_equal(np.ravel(problem.get_m_initial()), given)
+    np.testing.assert_array_equal(np.ravel(problem.get_u_terminal()), [0.0, 1.0, 2.0, 3.0])
     np.testing.assert_array_equal(np.ravel(problem.get_u_terminal()), problem.terminal_value(None))
 
 
 @pytest.mark.parametrize("route", ["FPNetworkSolver.solve", "FPFDMSolver.solve", "FPFVMSolver, no initial density"])
 def test_an_fp_solve_handed_no_initial_density_starts_from_the_problems(route):
     """`BaseFPSolver.solve`, and `FPFVMSolver` handed no initial density, read `get_m_initial`, the one source (#1472
-    stage 2a). They read `get_initial_density`, which only `NetworkMFGProblem` defines, so on any other problem they
-    raised `AttributeError`. Mutants: either reads `get_initial_density` again."""
+    stage 2a). Before, they read `get_initial_density`, and on any problem but the deleted `NetworkMFGProblem` they raised
+    `AttributeError`. Mutants: either reads `get_initial_density` again."""
     from mfgarchon import Conditions, MFGProblem, Model
     from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
     from mfgarchon.geometry import TensorProductGrid
@@ -583,22 +570,29 @@ def test_a_network_solver_refuses_at_construction_an_input_it_does_not_read(solv
         _solver(solver)(problem)
 
 
-def test_the_network_fp_reads_its_diffusion_from_the_owner_the_hjb_solvers_read():
-    """Q2 of plan v2's approval (7236127464): `FPNetworkSolver` resolves its D once, through `network_diffusion`: its
-    coefficient when given, refused where it disagrees with the volatility the problem declares; else the problem's
-    volatility. A `Model`'s volatility defaults to 0.1, so an explicit coefficient with a default `Model` is refused
-    unless the volatility is set to match. A `NetworkMFGProblem` declares none and keeps D = 0.1. Mutants: FP ignores
-    the problem's volatility; the disagreement is not refused; a NetworkMFGProblem reads its 0.0."""
+def test_the_network_fp_reads_its_diffusion_from_the_owner_at_each_solve():
+    """Items 1-4 of plan v3's census amendment (7250203230) and M-2 of review 2 of #3015: `FPNetworkSolver` resolves D at
+    each solve through `network_diffusion`, the owner the HJB solvers read: a volatility handed to the solve, else the
+    problem's, which its coefficient, when given, must agree with. `diffusion_coefficient` is that D, and read-only. A
+    `Model`'s volatility defaults to 0.1, so a coefficient with a default `Model` is refused unless it is the 0.005 that
+    volatility gives, and the advice names where the volatility came from. Mutants: FP ignores the problem's volatility;
+    the disagreement is not refused; FP keeps the D it read when built; it keeps the caller's coefficient over the
+    owner's value; its solve converts a volatility handed to it itself."""
     pytest.importorskip("igraph")
     from mfgarchon import Conditions, MFGProblem, Model
-    from mfgarchon.extensions.topology import NetworkHamiltonian, NetworkMFGProblem
+    from mfgarchon.core.mfg_components import MFGComponents
+    from mfgarchon.extensions.topology import NetworkHamiltonian
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
     from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 
     FP = _solver("FPNetworkSolver")
-    assert FP(_model_form(GridNetwork(width=3, height=2), volatility=0.3)).diffusion_coefficient == float(
-        diffusion_from_volatility(0.3)
-    )
+    D = float(diffusion_from_volatility(0.3))
+    at_03 = _model_form(GridNetwork(width=3, height=2), volatility=0.3)
+    assert FP(at_03).diffusion_coefficient == D
+    # an agreeing coefficient: the owner's value is the one read
+    assert FP(at_03, diffusion_coefficient=D * (1 + 1e-13)).diffusion_coefficient == D
+    with pytest.raises(AttributeError):
+        FP(at_03).diffusion_coefficient = 0.5
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         default = MFGProblem(
@@ -607,15 +601,34 @@ def test_the_network_fp_reads_its_diffusion_from_the_owner_the_hjb_solvers_read(
             conditions=Conditions(m_initial=lambda x: 1.0 / 6, u_terminal=lambda x: 0.0, T=0.3),
             Nt=4,
         )
+        components_form = MFGProblem(
+            geometry=GridNetwork(width=3, height=2),
+            components=MFGComponents(
+                hamiltonian=NetworkHamiltonian(), m_initial=lambda x: 1.0 / 6, u_terminal=lambda x: 0.0
+            ),
+            T=0.3,
+            Nt=4,
+        )
     assert FP(default).diffusion_coefficient == float(diffusion_from_volatility(0.1))
-    with pytest.raises(ValueError, match=r"diffusion_coefficient=0\.05\) disagrees with the problem's volatility"):
+    with pytest.raises(
+        ValueError, match=r"diffusion_coefficient=0\.05\) disagrees .*the Model's volatility, which defaults to 0\.1"
+    ):
         FP(default, diffusion_coefficient=0.05)
-    assert FP(default, diffusion_coefficient=0.005).diffusion_coefficient == 0.005
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        network_problem = NetworkMFGProblem(geometry=GridNetwork(width=3, height=2), T=0.3, Nt=4)
-    assert FP(network_problem).diffusion_coefficient == 0.1
-    assert FP(network_problem, diffusion_coefficient=0.05).diffusion_coefficient == 0.05
+    assert FP(default, diffusion_coefficient=0.005).diffusion_coefficient == pytest.approx(0.005)
+    with pytest.raises(ValueError, match=r"MFGProblem\(volatility=\.\.\.\), which defaults to 0\.0"):
+        FP(components_form, diffusion_coefficient=0.05)
+    # at each solve: a volatility changed after the solver was built is the one its next solve reads, as the HJB's does
+    n = 6
+    m0, U = np.arange(1.0, n + 1) / 21.0, np.zeros((5, n))
+    fp = FP(at_03)
+    at_03._volatility = 0.5
+    at_05 = _model_form(GridNetwork(width=3, height=2), volatility=0.5)
+    np.testing.assert_array_equal(
+        fp.solve_fp_system(m0, U, show_progress=False), FP(at_05).solve_fp_system(m0, U, show_progress=False)
+    )
+    # a volatility handed to the solve is read by the owner, which refuses an array by name
+    with pytest.raises(NotImplementedError, match=r"FPNetworkSolver\.solve_fp_system takes a scalar volatility"):
+        FP(at_05).solve_fp_system(m0, U, volatility=np.full(n, 0.2), volatility_kind="field", show_progress=False)
 
 
 def test_a_components_bc_on_a_network_is_refused_when_the_problem_is_built():
@@ -643,30 +656,41 @@ def test_a_components_bc_on_a_network_is_refused_when_the_problem_is_built():
         )
 
 
-@pytest.mark.parametrize(
-    "method",
-    [
-        "hamiltonian",
-        "hamiltonian_dm",
-        "lagrangian",
-        "node_potential",
-        "density_coupling",
-        "get_initial_density",
-        "get_terminal_value",
-        "terminal_value",
-        "get_initial_m",
-        "get_final_u",
-        "apply_boundary_conditions",
-    ],
-)
-def test_a_network_problem_subclass_overriding_a_method_no_solver_reads_is_refused(method):
-    """Item 8 (ruling B2 of review 1 of #3015): no network solver reads these through a `NetworkMFGProblem` subclass, or,
-    for the two terminal ones, a subclass's would be a second terminal source; a subclass overriding one is refused at
-    class creation. Mutant: one method left off the list."""
-    from mfgarchon.extensions.topology import NetworkMFGProblem
+@pytest.mark.parametrize("route", ["the model form", "the components form", "a subclass composed by a mixin"])
+def test_a_network_hamiltonian_subclass_on_a_network_is_refused_by_name(route):
+    """BL2 of review 2 of #3015: the network solvers read some of a `NetworkHamiltonian`'s methods and not others, and
+    which is not yet stated (#2901), so a problem on a network refuses a subclass of it when it is built, however the
+    subclass is composed. Mutant: the refusal removed."""
+    pytest.importorskip("igraph")
+    from mfgarchon import MFGProblem
+    from mfgarchon.core.mfg_components import MFGComponents
+    from mfgarchon.extensions.topology import NetworkHamiltonian
+    from mfgarchon.geometry.graph.network_geometry import GridNetwork
 
-    with pytest.raises(TypeError, match=rf"overrides NetworkMFGProblem's {method}, which no network solver reads"):
-        type("Overriding", (NetworkMFGProblem,), {method: lambda self, *args, **kwargs: None})
+    class Overriding(NetworkHamiltonian):
+        def dm(self, t, x, p, m):
+            return 2.0
+
+    class ReadsMore:
+        def __call__(self, t, x, p, m):
+            return 5.0
+
+    class Composed(ReadsMore, NetworkHamiltonian):
+        pass
+
+    network = GridNetwork(width=3, height=2)
+    builds = {
+        "the model form": lambda: _model_form(network, hamiltonian=Overriding()),
+        "the components form": lambda: MFGProblem(
+            geometry=network,
+            components=MFGComponents(hamiltonian=Overriding(), m_initial=lambda x: 1 / 6, u_terminal=lambda x: 0.0),
+            T=0.3,
+            Nt=4,
+        ),
+        "a subclass composed by a mixin": lambda: _model_form(network, hamiltonian=Composed()),
+    }
+    with pytest.raises(TypeError, match=r"was given (Overriding|Composed), a subclass of it.*#2901"):
+        builds[route]()
 
 
 @pytest.mark.parametrize(
@@ -719,36 +743,25 @@ def test_a_network_condition_raising_past_node_0_names_the_node():
 
 
 def test_a_network_problems_messages_and_info_name_its_own_inputs():
-    """SF2, SF3 and SF8 of review 1 of #3015: `get_problem_info` reads the problem's conditions source; a refusal of the
-    initial density names the input it came from; and a network problem given no Hamiltonian is told so. Mutants:
-    get_problem_info reads the components; the message names MFGComponents; the refusal says NoneType."""
+    """SF2 and SF3 of review 1 of #3015: `get_problem_info` reads the problem's conditions source, and a refusal of the
+    initial density names the input it came from, on each form. Mutants: get_problem_info reads the components; the
+    message names MFGComponents on the model form."""
     pytest.importorskip("igraph")
     from mfgarchon import MFGProblem
-    from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
+    from mfgarchon.core.mfg_components import MFGComponents
+    from mfgarchon.extensions.topology import NetworkHamiltonian
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        given = NetworkMFGProblem(
-            geometry=GridNetwork(width=4, height=1),
-            T=0.3,
-            Nt=4,
-            components=NetworkMFGComponents(initial_node_density_func=lambda node: [0.4, 0.3, 0.2, 0.1][node]),
-        )
+    given = _model_form(GridNetwork(width=4, height=1), m_initial=lambda x: [0.4, 0.3, 0.2, 0.1][x])
     assert given.get_problem_info()["has_custom_initial"] is True
-    with pytest.raises(ValueError, match=r"Check NetworkMFGComponents\(initial_node_density_func=\.\.\.\)"):
-        NetworkMFGProblem(
-            geometry=GridNetwork(width=4, height=1),
-            T=0.3,
-            Nt=4,
-            components=NetworkMFGComponents(initial_node_density_func=lambda node: -1.0),
-        )
     with pytest.raises(ValueError, match=r"Check Conditions\(m_initial=\.\.\.\)"):
         _model_form(GridNetwork(width=4, height=1), m_initial=lambda x: -1.0)
-    with pytest.raises(TypeError, match=r"takes a NetworkHamiltonian, .* and was given none"):
+    with pytest.raises(ValueError, match=r"Check MFGComponents\(m_initial=\.\.\.\)"):
         MFGProblem(
             geometry=GridNetwork(width=4, height=1),
-            components=NetworkMFGComponents(m_initial=lambda x: 0.25, u_terminal=lambda x: 0.0),
+            components=MFGComponents(
+                hamiltonian=NetworkHamiltonian(), m_initial=lambda x: -1.0, u_terminal=lambda x: 0.0
+            ),
             T=0.3,
             Nt=4,
         )
@@ -765,26 +778,38 @@ def test_a_read_at_a_node_refuses_an_x_that_is_not_an_int():
         bound.at_a_node(x=2.0)
 
 
-@pytest.mark.xfail(strict=True, reason=STAGE_2B)
 @pytest.mark.parametrize(
     ("module", "name"),
     [
+        ("mfgarchon", "NetworkMFGProblem"),
+        ("mfgarchon", "NetworkMFGComponents"),
+        ("mfgarchon.extensions.topology", "NetworkMFGProblem"),
+        ("mfgarchon.extensions.topology", "NetworkMFGComponents"),
         ("mfgarchon.extensions.topology", "create_grid_mfg_problem"),
         ("mfgarchon.extensions.topology", "create_random_mfg_problem"),
         ("mfgarchon.extensions.topology", "create_scale_free_mfg_problem"),
-        ("mfgarchon.alg.numerical.coupling.network_mfg_solver", "create_network_mfg_solver"),
-        ("mfgarchon.alg.numerical.coupling.network_mfg_solver", "create_simple_network_solver"),
+        ("mfgarchon.alg.numerical.network_solvers.hjb_network", "create_network_hjb_solver"),
     ],
 )
-def test_no_factory_declares_a_network_beside_the_model_form(module, name):
-    """M4 of review 1 of #3015: the five factories that build a NetworkMFGProblem, or a solver typed on one, are remaining
-    members of the class line, removed by 2b."""
+def test_no_name_declares_a_network_beside_the_model_form(module, name):
+    """#1472 stage 2 (plan v3, 7240547794): the classes and factories that declared a network MFG beside the model form
+    are deleted, and with them the module of the two solver factories. Mutant: one of them restored."""
     import importlib
+    import importlib.util
 
     assert name not in vars(importlib.import_module(module))
+    assert importlib.util.find_spec("mfgarchon.alg.numerical.coupling.network_mfg_solver") is None
 
 
-@pytest.mark.xfail(strict=True, reason=STAGE_2B)
+def test_mfg_problem_takes_no_network_keyword():
+    """`MFGProblem(network=...)` is deleted with the classes (#1472 stage 2): a network is declared by its geometry."""
+    import inspect
+
+    from mfgarchon import MFGProblem
+
+    assert "network" not in inspect.signature(MFGProblem.__init__).parameters
+
+
 def test_no_class_declares_a_network_beside_the_model_form():
     sources = {str(p.relative_to(PACKAGE)): p.read_text() for p in sorted(PACKAGE.rglob("*.py"))}
     found = [
@@ -796,3 +821,19 @@ def test_no_class_declares_a_network_beside_the_model_form():
         and any(getattr(b, "id", "") in ("MFGProblem", "MFGComponents") for b in node.bases)
     ]
     assert found == [], "\n".join(found)
+
+
+def test_the_network_tutorial_runs():
+    """`docs/user/tutorial_network_mfg.md` teaches the model form on a network (#1472 plan v3, Q2): each of its python
+    blocks runs, in order, in one namespace. Mutant: a name the tutorial imports or calls removed or renamed."""
+    import re
+
+    pytest.importorskip("igraph")
+    text = (PACKAGE.parent / "docs" / "user" / "tutorial_network_mfg.md").read_text()
+    blocks = re.findall(r"^```python\n(.*?)^```", text, re.S | re.M)
+    assert len(blocks) >= 5, "the tutorial's python blocks were not found"
+    namespace: dict = {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for i, block in enumerate(blocks, 1):
+            exec(compile(block, f"tutorial_network_mfg.md, block {i}", "exec"), namespace)

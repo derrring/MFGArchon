@@ -31,19 +31,20 @@ from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
 from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkPolicyIterationHJBSolver
 from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.core.regime_switching import RegimeSwitchingConfig
-from mfgarchon.extensions.topology import NetworkMFGProblem
 from mfgarchon.geometry.boundary.applicator_graph import GraphBCConfig, GraphBCType, NodeBC
 from mfgarchon.geometry.graph.network_geometry import GridNetwork
+from tests.conftest import NETWORK_VOLATILITY, network_model_form
 
 _GEOMETRY = r"the problem's geometry must be a CartesianGrid"
-_DOORS = r"population\(s\) \[0, 1\] sit on a grid of dimension \['network', 'network'\]"
+# A problem on a 3x3 grid network has the geometry's dimension, 2, which the door reads before the geometry check
+_DOORS = r"population\(s\) \[0, 1\] sit on a grid of dimension \[2, 2\]"
 
 
-def _network_problem(with_node_bc: bool) -> NetworkMFGProblem:
+def _network_problem(with_node_bc: bool):
     bc = GraphBCConfig(node_bcs=[NodeBC(nodes=[0], bc_type=GraphBCType.ABSORBING, value=0.0)]) if with_node_bc else None
     net = GridNetwork(width=3, height=3, boundary_conditions=bc)
     net.create_network()
-    return NetworkMFGProblem(geometry=net, T=0.5, Nt=10)
+    return network_model_form(net, T=0.5, Nt=10, volatility=NETWORK_VOLATILITY)
 
 
 def _build_and_solve(route: str, with_node_bc: bool) -> None:

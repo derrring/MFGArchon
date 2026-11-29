@@ -106,8 +106,6 @@ Real-world applications:
 - `portfolio_optimization_2d_demo.py` - Financial portfolio optimization
 - `epidemic_modeling_2d_demo.py` - Epidemic spread dynamics
 - `predator_prey_mfg.py` - Predator-prey systems
-- `network_mfg_comparison_example.py` - Network MFG
-- `el_farol_bar_demo.py` - El Farol Bar problem
 - `santa_fe_bar_demo.py` - Santa Fe Bar problem
 - `towel_beach_demo.py` - Beach towel placement game
 
