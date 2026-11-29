@@ -422,7 +422,7 @@ The class line is checked when the plan is approved, and again at review (§ *Re
 
 How soon a class is searched follows its worst known member. Wrong with no error on `problem.solve()`'s default scheme, warned or not: class fix and census now. Off it: an issue and its own plan, unless *Before filing an issue* ledgers it as low priority. A raise: *Before filing an issue*.
 
-A census is written at plan, by script, and re-run at the head. A member present at the base sha that the census did not hold when the plan was first approved with the member's class line, every draw before that approval included, is a missed member, whatever finds it after that approval: the head's draw (item 3), a fresh draw, or a review (user rulings, 2026-11-29). A review tries one case on an axis the census held constant, one the plan names or another. A missed member goes to the approver. A second miss, or a second blocker in code the previous round added, returns to the plan.
+A census is written at plan, by script, and re-run at the head. A member present at the base sha that the census did not hold when this PR's plan was first approved with the member's class line, every draw before that approval included, is a missed member, whatever finds it after that approval: the head's draw (item 3), a fresh draw, or a review (user rulings, 2026-11-29). A review tries one case on an axis the census held constant, one the plan names or another. A missed member goes to the approver. A second miss, or a second blocker in code the previous round added, returns to the plan.
 
 ### A PR stays at its plan ⚠️ (user ruling, 2026-10-25)
 
