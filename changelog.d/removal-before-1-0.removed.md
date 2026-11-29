@@ -1,6 +1,6 @@
 - **Nothing is deprecated before 1.0: every name a decorator, a warning, a refusal or a stub marked as deprecated, retired or withdrawn is deleted, with the machinery that kept them.** A removed name now raises Python's own `TypeError`, `AttributeError` or `ImportError`; it is no longer kept behind a warning, an alias, a redirect or a stub that raises. One place refuses by name instead: `MFGProblem`, which raises `ValueError` for a key of the free-form `components.parameters` dict named after one of the 14 inputs it no longer reads. Not removed here: names deprecated only in a docstring; `WeakFormHJBSolver.solve_hjb_system`'s three undecorated pre-v0.12 names; `mixed_bc`, `TensorProductGrid(dimension=)` and `TensorProductGrid(num_points=)`, the components= form, `MFGComponents.boundary_conditions` and `_compute_sdf_gradient`, which stay without their warning or decorator, the deprecation withdrawn; and the refusal of `NumericalScheme.GFDM`, a configuration the factory cannot build rather than a retired name. What replaces each:
   - **Coupling iterators and solvers.**
-    - `damping_factor=` and `damping_factor_M=` on `BlockIterator`, `BlockJacobiIterator`, `BlockGaussSeidelIterator`, `MultiPopulationIterator`, `FixedPointSolver`, `create_network_mfg_solver` and `HJBFDMSolver`, `damping=` on `create_simple_network_solver`, and the `damping_factor`/`damping_factor_M` attributes: use `relaxation`/`relaxation_M`.
+    - `damping_factor=` and `damping_factor_M=` on `BlockIterator`, `BlockJacobiIterator`, `BlockGaussSeidelIterator`, `MultiPopulationIterator`, `FixedPointSolver` and `HJBFDMSolver`, and the `damping_factor`/`damping_factor_M` attributes: use `relaxation`/`relaxation_M`. `create_network_mfg_solver` and `create_simple_network_solver`, which took them too, are removed (#1472).
     - `PicardConfig`'s `damping_factor`, `damping_factor_M`, `damping_schedule`, `damping_schedule_M` and `adaptive_damping`, and `PicardConfig.LEGACY_FIELD_ALIASES`: use the `relaxation_*` fields.
     - `HJBFDMSolver(on_newton_failure=)`, its attribute and the `NewtonFailurePolicy` type alias: use `on_inner_failure`.
     - `NewtonMFGSolver(newton_tolerance=)`: use `solve(absolute_tolerance=)`.
@@ -21,7 +21,7 @@
     - `problem.sigma`, `problem.volatility_field` and `problem.diffusion_field`: use `problem.volatility` and `problem.diffusion`. `problem.spatial_discretization`: use `problem.geometry.Nx` or `Nx_points`.
     - `MFGComponents(u_final=)`: use `u_terminal=`. `MFGComponents(potential_func=)`: use the Hamiltonian's `potential=`. `MFGProblem.H` and `MFGProblem.dH_dm`'s `p_values=`: use `derivs=`.
     - `Model.sigma`, `Model(sigma=)` and `MFGGridConfig(sigma=)`: use `volatility`.
-    - `NetworkMFGProblem(network_geometry=)`: use `geometry=`.
+    - `NetworkMFGProblem(network_geometry=)`: `NetworkMFGProblem` is removed; declare the problem in the model form on a network geometry (#1472).
     - `VariationalMFGProblem.sigma`: use `volatility`. `VariationalMFGProblem` no longer takes `**kwargs`, and its `parameters` attribute is gone.
     - `HamiltonianValues.sigma`: use `volatility`.
     - `ControlCostBase.control_cost`: use `lambda_`. `ControlCostBase.hamiltonian()`: use `evaluate()`.

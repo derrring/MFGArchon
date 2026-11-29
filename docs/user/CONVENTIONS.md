@@ -388,8 +388,9 @@ comparison. With the built-in control, `__call__`, the rates `optimal_control` r
 formula. With a custom `hamiltonian_func`, `__call__` reads that function, and both readers of the rates,
 `FPNetworkSolver` and `NetworkPolicyIterationHJBSolver`, refuse it (#1545), so the two never meet in a solve. A problem
 on a network takes a `NetworkHamiltonian`, which it binds to its geometry, and refuses by name, when it is built, any
-other Hamiltonian, and a subclass of it until #2901 states which of its methods the network solvers read (#1472). No
-network solver reads `dm` or `dp`. Every other declared type keeps the probes (#2901, stage 1c-iii).
+other Hamiltonian, and a subclass of it until #2901 states which of its methods the network solvers read (#1472). A
+method replaced on a `NetworkHamiltonian` instance is not refused: replacing an attribute is outside the declared API,
+whose inputs are the constructor's fields. No network solver reads `dm` or `dp`. Every other declared type keeps the probes (#2901, stage 1c-iii).
 
 ### What construction refuses as non-finite
 
@@ -981,7 +982,7 @@ control $\alpha$ occupies the $Du$ slot, being its conjugate variable.
 | a measure field's `field_fn` / `gradient_fn` | `(t, x, mu)` |
 | a boundary value: `BCSegment.value`, `BoundaryConditions.default_value`, a meshfree `bc_value` | `(t, x)` |
 | a region: `sdf_region`, `domain_sdf`, `obstacle_sdf`, a `predicate`, meshless Galerkin's `domain`; `state_penalty`; `Mesh1D`'s `refinement_function` | `(x)` |
-| a network condition: `initial_node_density_func`, `terminal_node_value_func` | `(t, node)` |
+| `u_terminal`, `m_initial` on a network | `(t, x)`, `x` a node, an `int`, as below |
 | a graph condition's `NodeBC.nodes` | `(num_nodes)` |
 | a variational `state_constraints` / `velocity_constraints` entry | `(t, x)` / `(t, x, v)` |
 | Howard's `alpha_star` / `running_cost` | `(t_idx, x, p, m)` / `(t_idx)` |
@@ -1092,8 +1093,8 @@ covers its batch against its points (§ *What construction compares*).
   - **With the body, while it lives, for every door that binds it to the same `Slots`:** a problem's `u_terminal` and
     `m_initial`; a solver's `source_term`; the volatility a solver reads through a
     `CoefficientField` or FP-FDM's tensor path, the particle solver's drift and volatility, `resolve_diffusion_source`
-    and `composite_drift`; a region or signed distance, a boundary value, a graph's node value, rule and selector, and a
-    network's initial density and terminal value; `PotentialEnergy`'s `V`; Nitsche's `f` and `u_exact`, and a 1-D
+    and `composite_drift`; a region or signed distance, a boundary value, and a graph's node value, rule and selector;
+    `PotentialEnergy`'s `V`; Nitsche's `f` and `u_exact`, and a 1-D
     mesh's refinement function; the optimal-transport initial density and running cost, and the variational initial
     guess and constraints; a raw Hamiltonian at the validator. A body accepted at one of these is read with no
     comparison at the next, a new problem's included.

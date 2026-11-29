@@ -58,8 +58,9 @@ problem = MFGProblem(
   whole density and replaces the default congestion, and `hamiltonian_func(t, node, neighbors, p, m)`, the whole $H$,
   which only `NetworkHJBSolver` reads: the FP solver and policy iteration refuse it (#1545).
 - **Refused when the problem is built:** a Hamiltonian that is not a `NetworkHamiltonian`, a subclass of one (#2901),
-  `Model(coupling_cost=...)` and `Model(terminal_coupling=...)`. A network solver refuses, when it is built,
-  `hamiltonian_dm_func`, a `population_index` other than 0, and a source the problem was given that it does not read.
+  `Model(coupling_cost=...)` and `Model(terminal_coupling=...)`. A network solver refuses, when it is built, a
+  `MultiPopulationMFGProblem`, a `StochasticMFGProblem` given common noise, `hamiltonian_dm_func`, a `population_index`
+  other than 0, and a source the problem was given that it does not read.
 - The components form, `MFGProblem(geometry=network, components=MFGComponents(...), T=..., Nt=..., volatility=...)`,
   declares the same problem.
 
@@ -116,4 +117,6 @@ and is refused otherwise; a `Model`'s volatility defaults to 0.1.
 ## A coupled solve
 
 The coupling iterators, `FixedPointIterator` among them, take a problem on a grid or a mesh, and refuse one on a network
-(#2568). To solve the coupled system on a network, alternate the two solvers above yourself.
+(#2568). To solve the coupled system on a network, alternate the two solvers above yourself:
+`examples/applications/economics/el_farol_bar_demo.py` does so by fictitious play, and
+`examples/applications/networks/network_mfg_comparison_example.py` by a damped fixed point for each pair of solvers.
