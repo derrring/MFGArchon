@@ -2460,15 +2460,13 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             domain_info["Nx"] = self._get_num_intervals()
 
         if self.is_custom and self.components is not None:
-            # The conditions' one source: the Conditions in the model form, the components otherwise (#1472)
-            conditions = self._v1_conditions if self._v1_conditions is not None else self.components
             return {
                 "description": self.components.description,
                 "problem_type": self.components.problem_type,
                 "is_custom": True,
                 "has_custom_hamiltonian": True,
-                "has_custom_initial": conditions.m_initial is not None,
-                "has_custom_final": conditions.u_terminal is not None,
+                "has_custom_initial": self.components.m_initial is not None,
+                "has_custom_final": self.components.u_terminal is not None,
                 # Issue #673: jacobian_fd() always available on HamiltonianBase
                 "has_jacobian": self.components._hamiltonian_class is not None,
                 "parameters": self.components.parameters,

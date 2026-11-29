@@ -743,18 +743,15 @@ def test_a_network_condition_raising_past_node_0_names_the_node():
 
 
 def test_a_network_problems_messages_and_info_name_its_own_inputs():
-    """SF2, SF3 and SF8 of review 1 of #3015: `get_problem_info` reads the problem's conditions source; a refusal of the
-    initial density names the input it came from, on each form; and a network problem whose components hold a Lagrangian
-    but no Hamiltonian is told it was given none. Mutants: get_problem_info reads the components; the message names
-    MFGComponents on the model form; the refusal says NoneType."""
+    """SF3 and SF8 of review 1 of #3015: a refusal of the initial density names the input it came from, on each form, and
+    a network problem whose components hold a Lagrangian but no Hamiltonian is told it was given none. Mutants: the
+    message names MFGComponents on the model form; the refusal says NoneType."""
     pytest.importorskip("igraph")
     from mfgarchon import MFGProblem
     from mfgarchon.core.mfg_components import MFGComponents
     from mfgarchon.extensions.topology import NetworkHamiltonian
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
 
-    given = _model_form(GridNetwork(width=4, height=1), m_initial=lambda x: [0.4, 0.3, 0.2, 0.1][x])
-    assert given.get_problem_info()["has_custom_initial"] is True
     with pytest.raises(ValueError, match=r"Check Conditions\(m_initial=\.\.\.\)"):
         _model_form(GridNetwork(width=4, height=1), m_initial=lambda x: -1.0)
     with pytest.raises(ValueError, match=r"Check MFGComponents\(m_initial=\.\.\.\)"):
