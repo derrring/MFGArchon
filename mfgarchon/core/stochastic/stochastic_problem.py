@@ -51,6 +51,10 @@ if TYPE_CHECKING:
 
     from mfgarchon.core.stochastic.noise_processes import NoiseProcess
 
+# The route that reads a common-noise problem's noise inputs, by module and qualified name, as the refusal compares a
+# route's class and its bases (#3018); a name rather than the class, since this layer does not import `alg` (#2938)
+_COMMON_NOISE_SOLVER = "mfgarchon.alg.numerical.stochastic.common_noise_solver.CommonNoiseMFGSolver"
+
 
 class StochasticMFGProblem(MFGProblem):
     """
@@ -145,8 +149,8 @@ class StochasticMFGProblem(MFGProblem):
             given = [f"{name}=" for name, value in (("xmin", xmin), ("xmax", xmax), ("Nx", Nx)) if value is not None]
             if given:
                 raise ValueError(
-                    f"StochasticMFGProblem was given {', '.join(given)} beside geometry=, which sets the domain: they "
-                    "would be dropped. Give one or the other (#3018)."
+                    f"StochasticMFGProblem was given {', '.join(given)} beside geometry=, and with geometry= given "
+                    "they are not read: they would be dropped. Give one or the other (#3018)."
                 )
             super().__init__(
                 T=T,
@@ -184,6 +188,10 @@ class StochasticMFGProblem(MFGProblem):
             )
         self.conditional_terminal_cost = conditional_terminal_cost
         self.theta_initial = theta_initial
+        # The components' terminal condition as the problem was built, which `g_conditional` reads where the problem
+        # holds no other terminal source, as `problem.solve()` reads the terminal values built from it at construction
+        # (#3018). The attribute keeps the name it had before #3018, so a problem pickled then carries it.
+        self._terminal_cost_normalized = self.components.u_terminal if self.components is not None else None
 
         # Validate configuration
         if noise_process is not None and conditional_hamiltonian is None:
@@ -193,21 +201,22 @@ class StochasticMFGProblem(MFGProblem):
         self.problem_type = "stochastic_mfg"
 
     def _inputs_read_by_one_route(self) -> dict[str, ReadBy]:
-        """The noise inputs this problem holds now, and a terminal method of its own, each read by `CommonNoiseMFGSolver`
-        alone, and only when the problem has a noise process and is not on a network (#3018): without one that solver
-        refuses the problem, and on a network the network solvers refuse the Hamiltonian of each conditional problem it
-        builds. Read when a route is built, so an input set after construction, or carried through pickling, is the one
-        declared."""
+        """The noise inputs this problem holds now, and the terminal source `g_conditional` reads, each read by
+        `CommonNoiseMFGSolver` alone, and only when the problem has a noise process and is not on a network (#3018):
+        without one that solver refuses the problem, and on a network the network solvers refuse the Hamiltonian of each
+        conditional problem it builds. Each other terminal source the problem holds is read by no route, since
+        `g_conditional` reads only the first `_terminal_sources_held` gives. Read when a route is built, so an input set
+        after construction, or carried through pickling, is the one declared."""
         if self.is_network:
-            read_by = ReadBy(
+            reads = ReadBy(
                 None,
                 "Build it without them: on a network, the conditional problems CommonNoiseMFGSolver builds are refused, "
                 "since their Hamiltonian is not a NetworkHamiltonian",
             )
         elif self.has_common_noise():
-            read_by = ReadBy("CommonNoiseMFGSolver", "Solve it with CommonNoiseMFGSolver")
+            reads = ReadBy(_COMMON_NOISE_SOLVER, "Solve it with CommonNoiseMFGSolver")
         else:
-            read_by = ReadBy(
+            reads = ReadBy(
                 None,
                 "Build it with noise_process= and conditional_hamiltonian= and solve it with CommonNoiseMFGSolver, or "
                 "build it without them",
@@ -215,23 +224,34 @@ class StochasticMFGProblem(MFGProblem):
         held = {
             "noise_process=": self.noise_process,
             "conditional_hamiltonian=": self.conditional_hamiltonian,
-            "conditional_terminal_cost=": self.conditional_terminal_cost,
             "theta_initial=": self.theta_initial,
         }
-        declared = {name: read_by for name, value in held.items() if value is not None}
-        if self._own_terminal_method() is not None:
-            declared["a terminal_cost or g method of its own"] = read_by
+        declared = {name: reads for name, value in held.items() if value is not None}
+        terminal = list(self._terminal_sources_held())
+        shadowed = reads
+        if len(terminal) > 1 and not self.is_network:
+            shadowed = ReadBy(
+                None,
+                f"Give it one terminal source: with a noise process, CommonNoiseMFGSolver reads {terminal[0]} and not "
+                f"{' or '.join(terminal[1:])}",
+            )
+        for position, name in enumerate(terminal):
+            declared[name] = reads if position == 0 else shadowed
         return declared
 
-    def _own_terminal_method(self) -> Callable | None:
-        """The problem's own ``terminal_cost`` or ``g`` as it holds it now, a method of its class or one set on it after
-        construction, which `g_conditional` reads and the declaration names (#3018); None where it has neither, since
-        `MFGProblem` defines neither. A method of its class is read by the names it declares past ``self``, as its
-        class's methods are (#2875)."""
-        terminal = getattr(self, "terminal_cost", None) or getattr(self, "g", None)
-        if inspect.ismethod(terminal) and terminal.__self__ is self:
-            return functools.partial(terminal.__func__, self)
-        return terminal
+    def _terminal_sources_held(self) -> dict[str, Any]:
+        """Each terminal source this problem holds now, in the order `g_conditional` reads the first of them and no other
+        (#3018): ``conditional_terminal_cost=``, then a ``terminal_cost`` of the problem's own, then a ``g`` of its own,
+        each a method of its class or set on it after construction, and held where it is not None (`MFGProblem` defines
+        neither method). The declaration reads the same order. A method of its class is read by the names it declares
+        past ``self``, as its class's methods are (#2875)."""
+        held: dict[str, Any] = {"conditional_terminal_cost=": self.conditional_terminal_cost}
+        for name in ("terminal_cost", "g"):
+            own = getattr(self, name, None)
+            if inspect.ismethod(own) and own.__self__ is self:
+                own = functools.partial(own.__func__, self)
+            held[f"a {name} of its own"] = own
+        return {label: source for label, source in held.items() if source is not None}
 
     def has_common_noise(self) -> bool:
         """
@@ -311,34 +331,34 @@ class StochasticMFGProblem(MFGProblem):
             Terminal cost value g(x, θ_T)
         """
         x = coordinate_tuple(x, self.dimension)  # a point or a batch a caller passes as it holds it, or a tuple
-        if self.conditional_terminal_cost is None:
-            # Default: no dependence on terminal noise. The problem's own terminal method, read now (#3018), else its
-            # components' terminal condition.
-            #
-            # #2197 review: `terminal_cost` and `g` were the WHOLE chain, and `MFGProblem` defines
-            # NEITHER -- measured, `hasattr` is False for both -- so this was unconditionally None and
-            # every conditional solve fell through `g_conditional` to a literal 0.0. The parent's
-            # terminal condition was silently discarded: end-to-end, `u_mean` was bit-identical for
-            # `u_terminal = 0.5x^2` and for no terminal cost at all (0.000e+00), against an `m_initial`
-            # control on the same surface that moves it by 1.988e-03. That is the failure this whole
-            # class of bug is named for -- a broken fallback reaching for an attribute nobody defines,
-            # which reads as a deliberate default.
-            #
-            # `components.u_terminal` is where a terminal condition actually lives on this hierarchy,
-            # and it is the same place `create_conditional_problem` already reads `m_initial` from.
-            # a callable, or the components' array, which the binding refuses by name
-            terminal: Any = self._own_terminal_method()
-            if terminal is None and self.components is not None:
-                terminal = self.components.u_terminal
-            if terminal is None:
-                # No terminal cost defined - use zero
-                return 0.0
-            return bind_user_callable(terminal, CONDITION_SLOTS, role="u_terminal")(x=x, t=self.T)
-
-        bound = bound_attribute(
-            self, "conditional_terminal_cost", CONDITIONAL_TERMINAL_SLOTS, role="conditional_terminal_cost"
-        )
-        return bound(x=x, theta=theta_T)
+        held = self._terminal_sources_held()  # the declaration reads the same order (#3018)
+        first = next(iter(held), None)
+        if first == "conditional_terminal_cost=":
+            bound = bound_attribute(
+                self, "conditional_terminal_cost", CONDITIONAL_TERMINAL_SLOTS, role="conditional_terminal_cost"
+            )
+            return bound(x=x, theta=theta_T)
+        if first is not None:
+            # No dependence on terminal noise: the problem's own terminal source, read now (#3018)
+            return bind_user_callable(held[first], CONDITION_SLOTS, role="u_terminal")(x=x, t=self.T)
+        # Else the components' terminal condition as the problem was built.
+        #
+        # #2197 review: `terminal_cost` and `g` were the WHOLE chain, and `MFGProblem` defines
+        # NEITHER -- measured, `hasattr` is False for both -- so this was unconditionally None and
+        # every conditional solve fell through `g_conditional` to a literal 0.0. The parent's
+        # terminal condition was silently discarded: end-to-end, `u_mean` was bit-identical for
+        # `u_terminal = 0.5x^2` and for no terminal cost at all (0.000e+00), against an `m_initial`
+        # control on the same surface that moves it by 1.988e-03. That is the failure this whole
+        # class of bug is named for -- a broken fallback reaching for an attribute nobody defines,
+        # which reads as a deliberate default.
+        #
+        # `components.u_terminal` is where a terminal condition actually lives on this hierarchy,
+        # and it is the same place `create_conditional_problem` already reads `m_initial` from.
+        if self._terminal_cost_normalized is None:
+            # No terminal cost defined - use zero
+            return 0.0
+        bound = bound_attribute(self, "_terminal_cost_normalized", CONDITION_SLOTS, role="u_terminal")
+        return bound(x=x, t=self.T)
 
     def create_conditional_problem(self, noise_path: np.ndarray) -> MFGProblem:
         """

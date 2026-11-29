@@ -922,13 +922,15 @@ construction; an override's shape is checked by the solver that reads it.
 **Common noise is not a column of $\Sigma$.** A shared noise source does not average out in the
 mean-field limit and makes $m$ a random measure flow; it enters through `StochasticMFGProblem`'s
 `noise_process`, which samples realisations and solves a conditional MFG for each. Every column of
-$\Sigma$ is idiosyncratic. The problem names `CommonNoiseMFGSolver`, and a subclass of it, as the one
-route that reads its noise inputs and a `terminal_cost` or `g` of its own: `problem.solve()` and every other
-solver refuse by name a problem holding them, naming it. It names no route, and every route refuses them,
-`CommonNoiseMFGSolver` included, where the problem holds `conditional_hamiltonian=`,
-`conditional_terminal_cost=` or `theta_initial=` without a `noise_process`, and on a network, where the network
-solvers refuse the Hamiltonian of each conditional problem `CommonNoiseMFGSolver` builds. The problem declares
-these from its state when a route is built (#3018).
+$\Sigma$ is idiosyncratic. Off a network, the problem names `CommonNoiseMFGSolver`, and a subclass of it, as
+the one route that reads its noise inputs and one terminal source: the first it holds of
+`conditional_terminal_cost=`, a `terminal_cost` of its own and a `g` of its own, in that order, and where it holds
+none, the components' `u_terminal` as the problem was built. `problem.solve()` and every other solver refuse by
+name a problem holding them, naming it. It names no route for each other terminal source it holds, and every
+route refuses those, `CommonNoiseMFGSolver` included. It names no route, and every route refuses them all, where
+the problem holds `conditional_hamiltonian=`, `conditional_terminal_cost=` or `theta_initial=` without a
+`noise_process`, and on a network, where the network solvers refuse the Hamiltonian of each conditional problem
+`CommonNoiseMFGSolver` builds. The problem declares these from its state when a route is built (#3018).
 
 ### The reverse direction is the symmetric square root
 

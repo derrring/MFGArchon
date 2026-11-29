@@ -286,8 +286,9 @@ def test_problem_solve_refuses_common_noise_by_name_naming_the_route_that_reads_
 def test_a_subclass_of_the_reading_route_and_the_class_meta_builds_from_it_read_what_it_reads():
     """B-1 of review 1 of #3020: the reader is compared with the route's class and its bases, so a subclass of
     `CommonNoiseMFGSolver` solves the problem it solves, and `meta.create_optimized_solver` builds its class from it; a
-    subclass of a route that does not read the noise still refuses it. Mutant: the route compared by its own name alone,
-    as at 5685b53f."""
+    subclass of a route that does not read the noise still refuses it, and so does one whose base only shares the
+    reader's name (S-1 of review 2), since the classes are compared by module and qualified name. Mutants: the route
+    compared by its own name alone, as at 5685b53f; its bases compared by name alone, as at 888a49a1."""
     from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
     from mfgarchon.alg.numerical.stochastic import CommonNoiseMFGSolver
     from mfgarchon.meta import create_optimized_solver
@@ -307,6 +308,14 @@ def test_a_subclass_of_the_reading_route_and_the_class_meta_builds_from_it_read_
         NotImplementedError, match=r"OwnFDM does not read noise_process= \(read by CommonNoiseMFGSolver\)"
     ):
         OwnFDM(_with_noise())
+
+    class NamedLikeIt(type("CommonNoiseMFGSolver", (), {}), HJBFDMSolver):
+        pass
+
+    with pytest.raises(
+        NotImplementedError, match=r"NamedLikeIt does not read noise_process= \(read by CommonNoiseMFGSolver\)"
+    ):
+        NamedLikeIt(_with_noise())
 
 
 @pytest.mark.parametrize(
@@ -373,10 +382,10 @@ def test_the_declaration_is_read_again_by_each_route_built_on_one_problem():
 
 def test_a_stochastic_problems_own_terminal_method_is_read_by_the_common_noise_route_alone():
     """Item 8 of #3018's census amendment, with M-3 and M-6 of review 1 of #3020: a `terminal_cost` or `g` of the
-    problem's own, a method of its class or one set on it after construction, is read when a route is built, by
-    `CommonNoiseMFGSolver` alone. With noise, that solver solves to the method's terminal value, and every other route
-    refuses the method naming it; without noise, every route refuses it. Mutants: the method read at construction; its
-    entry declared read by no route where the problem has noise."""
+    problem's own, held alone, a method of its class or one set on it after construction, is read when a route is
+    built, by `CommonNoiseMFGSolver` alone. With noise, that solver solves to the method's terminal value, and every
+    other route refuses the method naming it; without noise, every route refuses it. Mutants: the method read at
+    construction; its entry declared read by no route where the problem has noise."""
     from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
     from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
 
@@ -386,19 +395,118 @@ def test_a_stochastic_problems_own_terminal_method_is_read_by_the_common_noise_r
 
     late, late_without_noise = _with_noise(), _stochastic()
     late.g = late_without_noise.g = lambda x: 7.0
-    for problem in (_with_noise(cls=OwnTerminal), late):
+    for problem, held in ((_with_noise(cls=OwnTerminal), "a terminal_cost"), (late, "a g")):
         with pytest.raises(
             NotImplementedError,
-            match=r"HJBFDMSolver does not read .*a terminal_cost or g method of its own \(read by CommonNoiseMFGSolver\)",
+            match=rf"HJBFDMSolver does not read .*{held} of its own \(read by CommonNoiseMFGSolver\)",
         ):
             HJBFDMSolver(problem)
         assert np.allclose(_common_noise(problem).solve().u_mean[-1], 7.0)
-    for problem in (_stochastic(cls=OwnTerminal), late_without_noise):
+    for problem, held in ((_stochastic(cls=OwnTerminal), "a terminal_cost"), (late_without_noise, "a g")):
         with pytest.raises(
             NotImplementedError,
-            match=r"problem\.solve\(\) does not read a terminal_cost or g method of its own \(no route #3018 ran reads it\)",
+            match=rf"problem\.solve\(\) does not read {held} of its own \(no route #3018 ran reads it\)",
         ):
             _solve(problem)
+
+
+def _terminal_cost_method(self, x):
+    return 7.0
+
+
+def _g_method(self, x):
+    return 3.0
+
+
+def _conditional_terminal_cost(x, theta):
+    return 5.0 + theta
+
+
+# Each terminal source, in the order `g_conditional` reads the first held, with its value at theta = 0
+TERMINAL = {"conditional_terminal_cost=": 5.0, "a terminal_cost of its own": 7.0, "a g of its own": 3.0}
+METHOD = {"a terminal_cost of its own": ("terminal_cost", _terminal_cost_method), "a g of its own": ("g", _g_method)}
+
+
+def _holding(sources, of_class=(), noise=True):
+    """A problem holding each terminal source in ``sources``: ``conditional_terminal_cost=`` given when it is built, a
+    method of its class where named in ``of_class``, and otherwise set on it after it is built."""
+    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+
+    methods = dict(METHOD[held] for held in sources if held in of_class)
+    cls = type("OwnTerminals", (StochasticMFGProblem,), methods) if methods else None
+    given = {"conditional_terminal_cost": _conditional_terminal_cost} if "conditional_terminal_cost=" in sources else {}
+    if noise:
+        given.update(noise_process=_noise(), conditional_hamiltonian=_conditional_hamiltonian)
+    problem = _stochastic(cls=cls, **given)
+    for held in sources:
+        if held in METHOD and held not in of_class:
+            name, method = METHOD[held]
+            setattr(problem, name, method.__get__(problem))
+    return problem
+
+
+@pytest.mark.parametrize(
+    ("sources", "of_class"),
+    [
+        (("conditional_terminal_cost=", "a terminal_cost of its own"), ()),
+        (("conditional_terminal_cost=", "a g of its own"), ("a g of its own",)),
+        (("a terminal_cost of its own", "a g of its own"), ("a terminal_cost of its own",)),
+        (("a terminal_cost of its own", "a g of its own"), ("a g of its own",)),
+        (("conditional_terminal_cost=", "a terminal_cost of its own", "a g of its own"), ()),
+    ],
+    ids=[
+        "conditional, late terminal_cost",
+        "conditional, class g",
+        "class terminal_cost, late g",
+        "late terminal_cost, class g",
+        "all three, late",
+    ],
+)
+def test_common_noise_reads_one_terminal_source_and_the_declaration_names_that_one(sources, of_class):
+    """R2-B1 of review 2 of #3020: `g_conditional` reads the first terminal source the problem holds of
+    `conditional_terminal_cost=`, a `terminal_cost` of its own and a `g` of its own, and the declaration names
+    `CommonNoiseMFGSolver` the reader of that one and no route the reader of each other, from the one owner,
+    `_terminal_sources_held`. So every route refuses the others by name, `CommonNoiseMFGSolver` included, and without
+    noise every route refuses them all. The advice, run as worded: the problem given one terminal source, either one,
+    and a noise process, `CommonNoiseMFGSolver` solves it, to that source's value where it is a method. Mutants: the
+    declaration names every terminal source read by `CommonNoiseMFGSolver`; `g_conditional` reads `g` before
+    `terminal_cost`; it reads a method of the problem's own before `conditional_terminal_cost=`."""
+    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+
+    first, others = sources[0], sources[1:]
+    problem = _holding(sources, of_class)
+    read = [held for held, by in problem._inputs_read_by_one_route().items() if held in TERMINAL and by.route]
+    assert read == [first]
+    assert float(problem.g_conditional((0.5,), 0.0)) == TERMINAL[first]
+    unread = ", ".join(rf"{re.escape(held)} \(no route #3018 ran reads it\)" for held in others)
+    advice = re.escape(
+        f"Give it one terminal source: with a noise process, CommonNoiseMFGSolver reads {first} and not "
+        f"{' or '.join(others)} (#3018)."
+    )
+    with pytest.raises(NotImplementedError, match=rf"CommonNoiseMFGSolver does not read {unread}, which .*{advice}"):
+        _common_noise(problem)
+    with pytest.raises(
+        NotImplementedError,
+        match=rf"HJBFDMSolver does not read .*{re.escape(first)} \(read by CommonNoiseMFGSolver\).*{unread}.*{advice}",
+    ):
+        HJBFDMSolver(problem)
+    with pytest.raises(NotImplementedError, match=rf"problem\.solve\(\) does not read .*{unread}.*{advice}"):
+        _solve(_holding(sources, of_class, noise=False))
+    for kept in (first, sources[-1]):
+        solved = _common_noise(_holding((kept,), of_class)).solve().u_mean[-1]
+        assert np.allclose(solved, TERMINAL[kept]) if kept in METHOD else np.all(np.isfinite(solved))
+
+
+def test_the_components_terminal_condition_is_read_as_the_problem_was_built():
+    """R2-M1 of review 2 of #3020: where the problem holds no other terminal source, `CommonNoiseMFGSolver` reads the
+    components' terminal condition as the problem was built, as `problem.solve()` reads the terminal values built from
+    it then, so one put on the components afterwards is read by neither. Mutant: `g_conditional` reads the components'
+    terminal condition at the call, as at 888a49a1."""
+    with_noise, without = _with_noise(), _stochastic()
+    for problem in (with_noise, without):
+        problem.components.u_terminal = lambda x: 7.0
+    assert np.allclose(_common_noise(with_noise).solve().u_mean[-1], 0.0)
+    assert np.allclose(np.asarray(_solve(without).U)[-1], 0.0)
 
 
 def test_a_multi_population_problem_is_refused_on_every_route():
@@ -526,8 +634,11 @@ def test_a_stochastic_problem_refuses_its_grid_parameters_beside_a_geometry():
     where none is given (Rec S4 of review 1 of #3020). Mutant: the refusal removed; each default changed."""
     from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
 
-    with pytest.raises(ValueError, match=r"given xmin=, Nx= beside geometry=, which sets the domain"):
+    refused = r"given xmin=, Nx= beside geometry=, and with geometry= given they are not read"
+    with pytest.raises(ValueError, match=refused):
         _stochastic(xmin=5.0, Nx=99)
+    with pytest.raises(ValueError, match=refused):  # S-3 of review 2 of #3020
+        StochasticMFGProblem(geometry=None, xmin=5.0, Nx=99, components=_components(), T=0.3, Nt=NT, volatility=0.3)
 
     def grid(**given):
         with warnings.catch_warnings():

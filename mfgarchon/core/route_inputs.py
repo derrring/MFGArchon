@@ -12,9 +12,9 @@ from typing import Any, NamedTuple
 
 
 class ReadBy(NamedTuple):
-    """Which route reads one input a problem holds (#3018): ``route``, the class name of the one route that reads it, or
-    None where no route #3018 ran reads it as the problem stands; and ``advice``, what a route that does not read it
-    tells the user to do."""
+    """Which route reads one input a problem holds (#3018): ``route``, the module and qualified name of the class of the
+    one route that reads it, or None where no route #3018 ran reads it as the problem stands; and ``advice``, what a
+    route that does not read it tells the user to do."""
 
     route: str | None
     advice: str
@@ -24,8 +24,9 @@ def refuse_what_this_route_does_not_read(problem: Any, route: str | type) -> Non
     """Refuse by name each input ``problem`` holds that ``route`` does not read (#3018).
 
     ``route`` is the route's class, or the name of a route that is not a class, ``"problem.solve()"``. A class reads an
-    input declared read by it or by one of its bases, so a subclass of the reading route, and the class
-    `meta.create_optimized_solver` builds from it, read what it reads. The problem's declaration is read now, so an input
+    input declared read by it or by one of its bases, compared by module and qualified name, so a subclass of the
+    reading route, and the class `meta.create_optimized_solver` builds from it, read what it reads, and a class that only
+    shares the reading route's name does not. The problem's declaration is read now, so an input
     set after the problem was built, or carried through pickling, is seen. An object that is not an `MFGProblem`, such
     as a test's stand-in, declares nothing.
     """
@@ -34,7 +35,7 @@ def refuse_what_this_route_does_not_read(problem: Any, route: str | type) -> Non
     if not isinstance(problem, MFGProblem):
         return
     if isinstance(route, type):
-        name, reads_as = route.__name__, {cls.__name__ for cls in route.__mro__}
+        name, reads_as = route.__name__, {f"{cls.__module__}.{cls.__qualname__}" for cls in route.__mro__}
     else:
         name, reads_as = route, {route}
     unread = {
@@ -43,7 +44,9 @@ def refuse_what_this_route_does_not_read(problem: Any, route: str | type) -> Non
     if not unread:
         return
     named = ", ".join(
-        f"{held} (read by {read_by.route})" if read_by.route else f"{held} (no route #3018 ran reads it)"
+        f"{held} (read by {read_by.route.rpartition('.')[2]})"
+        if read_by.route
+        else f"{held} (no route #3018 ran reads it)"
         for held, read_by in unread.items()
     )
     advice = "; ".join(dict.fromkeys(read_by.advice for read_by in unread.values()))
