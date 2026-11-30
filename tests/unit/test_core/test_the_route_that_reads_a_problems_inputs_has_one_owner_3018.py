@@ -1249,75 +1249,76 @@ def test_the_draw_flags_a_planted_name_the_constructor_assigns():
 
 
 def _cache_writers(sources):
-    """Each function in ``sources`` that writes a name of the `_<name>_binding` family on a problem, other than
-    `bound_attribute`, its one writer: by assignment to an attribute of ``self`` in a problem class or of a name holding
-    "prob", by ``setattr``/``object.__setattr__`` with a literal name, or by ``__dict__[...] =``."""
+    """Each function in ``sources`` that writes a name of the `_<name>_binding` family on any receiver, other than
+    `bound_attribute`, its one writer, as (path, qualified name): by assignment to an attribute of that name, a tuple's
+    element included, by ``setattr``/``object.__setattr__`` with a literal name, or by ``__dict__[...] =`` or
+    ``vars(...)[...] =``. It cannot read a name computed at run time (review 3's MF-2)."""
     pattern = re.compile(r"_\w+_binding")
-    problem_classes = {
-        "MFGProblem",
-        "StochasticMFGProblem",
-        "MultiPopulationMFGProblem",
-        "HamiltonianMixin",
-        "ConditionsMixin",
-    }
+
+    def literal(arg):
+        return arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else ""
+
     found = set()
-    for src in sources.values():
+    for path, src in sources.items():
         tree = ast.parse(src)
-        for cls in [None, *[n for n in tree.body if isinstance(n, ast.ClassDef)]]:
+        for cls in [None, *[n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]]:
             body = tree.body if cls is None else cls.body
-            on_self = cls is not None and cls.name in problem_classes
             for fn in (n for n in body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
                 if fn.name == "bound_attribute":
                     continue
                 for n in ast.walk(fn):
-                    holders = []
-                    if isinstance(n, (ast.Assign, ast.AnnAssign)):
+                    writes = False
+                    if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
                         for t in n.targets if isinstance(n, ast.Assign) else [n.target]:
-                            if (
-                                isinstance(t, ast.Attribute)
-                                and pattern.fullmatch(t.attr)
-                                and isinstance(t.value, ast.Name)
-                            ):
-                                holders.append(t.value.id)
-                            if (
-                                isinstance(t, ast.Subscript)
-                                and isinstance(t.slice, ast.Constant)
-                                and isinstance(t.slice.value, str)
-                                and pattern.fullmatch(t.slice.value)
-                                and isinstance(t.value, ast.Attribute)
-                                and isinstance(t.value.value, ast.Name)
-                            ):
-                                holders.append(t.value.value.id)
-                    if (
-                        isinstance(n, ast.Call)
-                        and len(n.args) > 1
-                        and isinstance(n.args[1], ast.Constant)
-                        and isinstance(n.args[1].value, str)
-                        and pattern.fullmatch(n.args[1].value)
-                        and isinstance(n.args[0], ast.Name)
-                    ):
-                        holders.append(n.args[0].id)
-                    if any((on_self and h == "self") or "prob" in h for h in holders):
-                        found.add(f"{'' if cls is None else cls.name + '.'}{fn.name}")
+                            for el in t.elts if isinstance(t, ast.Tuple) else [t]:
+                                writes |= isinstance(el, ast.Attribute) and bool(pattern.fullmatch(el.attr))
+                                writes |= isinstance(el, ast.Subscript) and bool(pattern.fullmatch(literal(el.slice)))
+                    if isinstance(n, ast.Call) and len(n.args) > 1:
+                        writes |= bool(pattern.fullmatch(literal(n.args[1])))
+                    if writes:
+                        found.add((path, fn.name if cls is None else f"{cls.name}.{fn.name}"))
     return found
 
 
+# The functions that write a name of the family on an object that is no problem, each with its reason: the family is
+# the problems' caches, and these objects hold their own bindings under the same pattern of name
+NOT_ON_A_PROBLEM = {
+    ("alg/numerical/coupling/base_mfg.py", "BaseCouplingIterator.__init__"): "the iterator's own bindings",
+    ("alg/numerical/coupling/base_mfg.py", "BaseCouplingIterator._init_solver_signatures"): "the iterator's own",
+    ("alg/numerical/weak_form_hjb_solver.py", "WeakFormHJBSolver.__init__"): "the solver's own bindings",
+    ("geometry/boundary/types.py", "BCSegment.value_binding"): "a boundary segment's own binding of its value",
+}
+
+
 def test_the_caches_have_one_writer():
-    """Line 66, and the approver's ruling 2 (7282101610): the `_<name>_binding` caches are the family their one writer,
-    `types.callable_protocols.bound_attribute`, defines; no other function under mfgarchon/ writes one on a problem.
-    Mutant: a cache written by hand in MFGProblem.__init__ (the `_volatility_binding` write at 6d7ac116)."""
-    assert _cache_writers(_package_sources()) == set()
+    """Line 66, the approver's ruling 2 (7282101610) and review 3's MF-2: the `_<name>_binding` caches are the family
+    their one writer, `types.callable_protocols.bound_attribute`, defines. No other function under mfgarchon/ writes a
+    name of the family on any receiver, but the objects that are no problem `NOT_ON_A_PROBLEM` names, each of which
+    still writes one. Mutant: a cache written by hand in MFGProblem.__init__ (the `_volatility_binding` write at
+    6d7ac116)."""
+    found = _cache_writers(_package_sources())
+    assert found - set(NOT_ON_A_PROBLEM) == set()
+    assert set(NOT_ON_A_PROBLEM) - found == set()
 
 
 def test_the_cache_check_flags_a_planted_writer():
-    """The check above fails on a cache written on a problem other than by `bound_attribute`: by assignment on self in
-    a problem class, by setattr on a problem, and by its ``__dict__``."""
+    """The check above fails on a cache written other than by `bound_attribute`, on any receiver: by assignment on self
+    in a problem class, through a solver's problem, by setattr on it, through an alias of it, and by its ``__dict__``
+    (review 3's three planted writers among them)."""
     planted = {
         "planted.py": "class MFGProblem:\n    def __init__(self):\n        self._volatility_binding = None\n\n"
-        "def route(problem):\n    setattr(problem, '_source_term_fp_binding', None)\n\n"
-        "def other(problem):\n    problem.__dict__['_x_binding'] = None\n"
+        "class Solver:\n    def a(self, solver):\n        solver.problem._volatility_binding = None\n\n"
+        "    def b(self):\n        setattr(self.problem, '_source_term_fp_binding', None)\n\n"
+        "    def c(self):\n        p = self.problem\n        p._x_binding, p.other = None, None\n\n"
+        "def other(problem):\n    vars(problem)['_x_binding'] = None\n"
     }
-    assert _cache_writers(planted) == {"MFGProblem.__init__", "route", "other"}
+    assert {fn for _, fn in _cache_writers(planted)} == {
+        "MFGProblem.__init__",
+        "Solver.a",
+        "Solver.b",
+        "Solver.c",
+        "other",
+    }
 
 
 # What each name's advice must name, written here and not drawn from the tables (lines 66 and 68): a parameter its
@@ -1370,8 +1371,20 @@ def _may_write():
 
 def _writers(sources):
     """Each function in ``sources`` that calls the writer, `._hold(...)`, or writes a table name by
-    `object.__setattr__` or `__dict__[...] =`, as (path, qualified name)."""
+    `object.__setattr__` or ``setattr`` with a literal name, by ``x.__dict__[...] =`` or ``vars(x)[...] =``, or by
+    ``x.__dict__.update(...)`` with a table name among its literal keys or its keywords, as (path, qualified name). It
+    cannot read a name computed at run time, nor a writer reached by ``getattr`` (the PR body's Known pin gaps)."""
     table = _own_table(MFGProblem) | _own_table(StochasticMFGProblem) | _own_table(MultiPopulationMFGProblem)
+
+    def literal(arg):
+        return arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else None
+
+    def a_dict_of(node):
+        """Whether ``node`` is ``x.__dict__`` or ``vars(x)``."""
+        return (isinstance(node, ast.Attribute) and node.attr == "__dict__") or (
+            isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "vars"
+        )
+
     found = set()
     for path, src in sources.items():
         tree = ast.parse(src)
@@ -1380,51 +1393,59 @@ def _writers(sources):
             for fn in (n for n in body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
                 qualified = fn.name if cls is None else f"{cls.name}.{fn.name}"
                 for n in ast.walk(fn):
-                    writes = (
-                        isinstance(n, ast.Call)
-                        and isinstance(n.func, ast.Attribute)
-                        and (
-                            (n.func.attr == "_hold" and fn.name != "_hold")
-                            or (
-                                n.func.attr == "__setattr__"
-                                and getattr(n.func.value, "id", "") == "object"
-                                and len(n.args) > 1
-                                and isinstance(n.args[1], ast.Constant)
-                                and n.args[1].value in table
-                            )
+                    writes = False
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
+                        writes |= n.func.attr == "_hold" and fn.name != "_hold"
+                        writes |= (
+                            n.func.attr == "__setattr__"
+                            and getattr(n.func.value, "id", "") == "object"
+                            and len(n.args) > 1
+                            and literal(n.args[1]) in table
                         )
-                    ) or (
-                        isinstance(n, ast.Assign)
-                        and any(
-                            isinstance(t, ast.Subscript)
-                            and isinstance(t.value, ast.Attribute)
-                            and t.value.attr == "__dict__"
-                            and isinstance(t.slice, ast.Constant)
-                            and t.slice.value in table
+                        if n.func.attr == "update" and a_dict_of(n.func.value):
+                            keys = [literal(k) for arg in n.args if isinstance(arg, ast.Dict) for k in arg.keys if k]
+                            keys += [k.arg for k in n.keywords]
+                            writes |= any(k in table for k in keys)
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "setattr":
+                        writes |= len(n.args) > 1 and literal(n.args[1]) in table
+                    if isinstance(n, ast.Assign):
+                        writes |= any(
+                            isinstance(t, ast.Subscript) and a_dict_of(t.value) and literal(t.slice) in table
                             for t in n.targets
                         )
-                    )
                     if writes:
                         found.add((path, qualified))
     return found
 
 
 def test_only_the_constructors_call_the_writer():
-    """Line 66: a table name is written only through the writer, `MFGProblem._hold`, and only by MFGProblem.__init__,
-    the functions it calls and the library subclasses' constructors: no other function under mfgarchon/ calls it, or
-    writes a table name by `object.__setattr__` or `__dict__`. Mutant: a call of the writer planted in a route."""
+    """Line 66 and review 3's MF-3: a table name is written only through the writer, `MFGProblem._hold`, and only by
+    MFGProblem.__init__, the functions it calls and the library subclasses' constructors: no other function under
+    mfgarchon/ calls it, or writes a table name by `object.__setattr__`, ``setattr``, ``__dict__``, ``vars()`` or
+    ``__dict__.update``. Mutant: a call of the writer planted in a route."""
     outside = {(path, fn) for path, fn in _writers(_package_sources()) if fn not in _may_write()}
     assert outside == set()
 
 
 def test_the_writer_check_flags_a_planted_writer():
-    """The check above fails on a function outside the constructors that calls the writer, and on one that writes a
-    table name through `object.__setattr__`."""
+    """The check above fails on a function outside the constructors that calls the writer, or writes a table name
+    through `object.__setattr__`, through ``vars(self)[...]``, through ``__dict__[...]`` or through
+    ``__dict__.update(...)`` (review 3's planted writers among them)."""
     planted = {
         "planted.py": "def a_route(problem):\n    problem._hold('T', 0.6)\n\n"
-        "class Solver:\n    def solve(self):\n        object.__setattr__(self.problem, 'dt', 1.0)\n"
+        "class Solver:\n    def solve(self):\n        object.__setattr__(self.problem, 'dt', 1.0)\n\n"
+        "    def by_vars(self):\n        vars(self.problem)['T'] = 0.6\n\n"
+        "    def by_dict(self):\n        self.problem.__dict__['Nt'] = 8\n\n"
+        "    def by_update(self):\n        self.problem.__dict__.update({'T': 0.6})\n\n"
+        "    def an_own_name(self):\n        self.__dict__.update({'mine': 1})\n"
     }
-    assert {fn for _, fn in _writers(planted)} == {"a_route", "Solver.solve"}
+    assert {fn for _, fn in _writers(planted)} == {
+        "a_route",
+        "Solver.solve",
+        "Solver.by_vars",
+        "Solver.by_dict",
+        "Solver.by_update",
+    }
 
 
 def _refused_as_a_table_name(holder, owner, name, advice):
@@ -1880,6 +1901,14 @@ class _BuildsAStaleOne(MFGProblem):
         super().__init__(**kwargs)
 
 
+class _HookSetsALabel(MFGProblem):
+    """A method MFGProblem.__init__ calls, overridden to set a new public name while it runs (review 3's MF-1)."""
+
+    def _detect_solver_compatibility(self):
+        MFGProblem._detect_solver_compatibility(self)
+        self.label = "mine"
+
+
 class _EqualT(MFGProblem):
     def __init__(self, value, **kwargs):
         super().__init__(**kwargs)
@@ -2212,6 +2241,7 @@ SHAPES = {
     "K: a mixin, label": (lambda: _plain(cls=type("WithALabel", (_LabelsIt, MFGProblem), {})), _assigned_after("WithALabel", "label", _NEW)),
     "K: a mixin, T": (lambda: _plain(cls=type("WithANewT", (_ChangesT, MFGProblem), {})), _refused_as_a_table_name("WithANewT", "MFGProblem", "T", _T_ADVICE)),
     "L: label before super()": (lambda: _plain(cls=_LabelBeforeTheBase), None),
+    "MF-1: a hook MFGProblem.__init__ calls sets a new public name": (lambda: _plain(cls=_HookSetsALabel), None),
     "L: T before super()": (
         lambda: _plain(cls=_TBeforeTheBase), _refused_as_a_table_name("_TBeforeTheBase", "MFGProblem", "T", _T_ADVICE)
     ),
@@ -2294,6 +2324,9 @@ def test_the_shapes_whose_outcome_is_more_than_a_build():
         with pytest.raises(NotImplementedError, match=r"^MFGComponents\.u_terminal assigned on a problem's own"):
             carried.components.u_terminal = _seven
     assert _plain(cls=_OwnNew).created
+    assert (
+        _plain(cls=_HookSetsALabel).label == "mine"
+    )  # review 3's MF-1: the mark is set as MFGProblem.__init__ returns
     twice = _plain(cls=_BuiltTwice)
     assert (twice.T, twice.dt) == (pytest.approx(0.6), pytest.approx(0.6 / NT))
     np.testing.assert_array_equal(np.asarray(_solve(twice).U), np.asarray(_solve(_plain(T=0.6)).U))
@@ -2305,6 +2338,29 @@ def test_the_shapes_whose_outcome_is_more_than_a_build():
     assert SOLVED == []
     assert _plain(cls=_Cached).spread == pytest.approx(0.6)
     assert _set(_plain(cls=_PrivateSetter), "label", "mine").label == "mine"
+
+
+def test_a_problem_pickled_before_stage_2_loads_built():
+    """Line 57's pickle sentence, and review 3: a problem pickled before #3018's stage 2 holds neither the built mark
+    nor the boundary conditions as built, and its components no mark. `MFGProblem.__setstate__`, which unpickling calls
+    on a new instance, sets the three: the loaded problem refuses `T`, a new public name and a field of its
+    components, and solves. Mutant: the built mark not set on such a load (`old-pickle-not-built`)."""
+    from mfgarchon.core.mfg_problem import _BOUNDARY_CONDITIONS_AS_BUILT, _BUILT
+
+    problem = _plain()
+    state = problem.__getstate__()
+    for mark in (_BUILT, _BOUNDARY_CONDITIONS_AS_BUILT):
+        del state[mark]
+    state["components"] = copy.copy(problem.components)  # a copy carries no mark, as a pickle written then did not
+    loaded = MFGProblem.__new__(MFGProblem)
+    loaded.__setstate__(state)
+    with pytest.raises(NotImplementedError, match=r"^MFGProblem\.T assigned: MFGProblem\.__init__ writes it"):
+        loaded.T = 0.6
+    with pytest.raises(NotImplementedError, match=r"^MFGProblem\.label assigned after MFGProblem\.__init__ returned"):
+        loaded.label = "mine"
+    with pytest.raises(NotImplementedError, match=r"^MFGComponents\.u_terminal assigned on a problem's own components"):
+        loaded.components.u_terminal = _seven
+    assert _finite(_solve(loaded))
 
 
 @MASS_IS_NOT_THE_SUBJECT
@@ -2367,6 +2423,25 @@ class _GivesH:
 
     def H(self, *args, **kwargs):
         return 0.0
+
+
+@pytest.mark.parametrize("first", ["LoggingMixin", "MFGProblemProtocol", "CartesianGridMFGProtocol"])
+def test_a_library_class_listed_before_mfgproblem_leaves_the_problem_its_inputs(first):
+    """Line 49, and review 3's B-1: the library class an input is compared with is the nearest class of the MRO that is
+    an MFGProblem and that the library defines. A class that lists a library mixin or Protocol before MFGProblem, and
+    defines nothing of its own, holds no input of its own: `problem.solve()` solves as MFGProblem's does, and
+    `HJBFDMSolver` builds. At 3b7b74a3 every route refused every input as its own. Beside it, a subclass's own `H` is
+    still refused. Mutant: the library class taken by its module alone."""
+    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+    from mfgarchon.core import base_problem
+    from mfgarchon.utils.mfg_logging import decorators
+
+    base = getattr(base_problem, first, None) or getattr(decorators, first)
+    listed = _plain(cls=type("Listed", (base, MFGProblem), {}))
+    np.testing.assert_array_equal(np.asarray(_solve(listed).U), np.asarray(_solve(_plain()).U))
+    HJBFDMSolver(listed)
+    with pytest.raises(NotImplementedError, match=r"problem\.solve\(\) refuses its own H, which this Own_H holds"):
+        _solve(_plain(cls=_overriding("H", MFGProblem)))
 
 
 def test_a_mixin_is_compared_with_the_library_class_behind_it():

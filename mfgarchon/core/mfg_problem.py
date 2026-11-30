@@ -2690,9 +2690,14 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         return components.boundary_conditions if components is not None else None
 
     def _library_class(self) -> type:
-        """The nearest class of this problem's MRO that the library defines, decided by its module: what an input
-        resolves to there is the library's own, and anything else is the problem's own (#3018 stage 2, line 49)."""
-        return next(cls for cls in type(self).__mro__ if cls.__module__.split(".")[0] == "mfgarchon")
+        """The nearest class of this problem's MRO that is an MFGProblem and that the library defines, decided by its
+        module: what an input resolves to there is the library's own, and anything else is the problem's own (#3018
+        stage 2, line 49). A library mixin or Protocol listed before MFGProblem is not one (review 3's B-1)."""
+        return next(
+            cls
+            for cls in type(self).__mro__
+            if issubclass(cls, MFGProblem) and cls.__module__.split(".")[0] == "mfgarchon"
+        )
 
     def _holds_its_own(self, name: str) -> bool:
         """Whether this problem holds its own ``name``, a subclass's or an instance's (#3018 stage 2, line 49): where

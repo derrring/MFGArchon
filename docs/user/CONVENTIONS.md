@@ -1710,7 +1710,12 @@ holds.
   Not decided by it: a private name outside what a constructor writes, the `_<name>_binding` caches among them; an
   object changed in place, so `problem.m_initial *= 2` doubles the array before its refusal; a deliberate
   `object.__setattr__` or `__dict__` write; a private method called on a built problem; state
-  `MFGProblem.__setstate__` restores. *Not yet met (#3021):* an assignment to another
+  `MFGProblem.__setstate__` restores. Two consequences of the deliberate write: a class's own `__setattr__` that writes
+  by `object.__setattr__` without calling `super().__setattr__` assigns any name, `T` among them, unrefused; and a
+  subclass's `__setstate__` that restores by `self.__dict__.update(state)` without calling `super().__setstate__(state)`
+  leaves the problem's components unmarked, so a later write to a field of them is not refused: one to their
+  `hamiltonian` is not read by the solve (#3026's review 3).
+  `super().__setattr__` and `super().__setstate__(state)` keep the refusals. *Not yet met (#3021):* an assignment to another
   object the problem holds, its geometry or a Hamiltonian, or to what a route holds, a solver's `problem` among them,
   is not refused, and a route built before it does not read it again.
 - **A problem's own of an input**, a subclass's or one set on the problem before `MFGProblem.__init__` runs: of each
