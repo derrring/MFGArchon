@@ -2823,19 +2823,33 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         """
         if self._v1_model is None:
             raise ValueError("with_model() requires a problem created with model/domain/conditions")
+        self._refuse_a_rebuild_that_drops("with_model", "model")
         return self._rebuilt(model=model)
 
     def with_domain(self, domain: Any) -> MFGProblem:
         """Return new problem with different domain (spatial geometry)."""
         if self._v1_model is None:
             raise ValueError("with_domain() requires a problem created with model/domain/conditions")
+        self._refuse_a_rebuild_that_drops("with_domain", "domain")
         return self._rebuilt(domain=domain)
 
     def with_conditions(self, conditions: Any) -> MFGProblem:
         """Return new problem with different conditions (time + IC/TC)."""
         if self._v1_model is None:
             raise ValueError("with_conditions() requires a problem created with model/domain/conditions")
+        self._refuse_a_rebuild_that_drops("with_conditions", "conditions")
         return self._rebuilt(conditions=conditions)
+
+    def _refuse_a_rebuild_that_drops(self, method: str, changed: str) -> None:
+        """Refuse by name what this problem's declaration lists (#3018): ``method`` builds an `MFGProblem`, which holds
+        none of it, so each would be dropped from the problem it returns."""
+        declared = self._inputs_read_by_one_route()
+        if declared:
+            raise NotImplementedError(
+                f"{method}() builds an MFGProblem, which does not hold {', '.join(declared)}, held by this "
+                f"{type(self).__name__}: each would be dropped. Build the {type(self).__name__} again with the new "
+                f"{changed} (#3018)."
+            )
 
     def _rebuilt(self, **changes: Any) -> MFGProblem:
         """This problem built again from the inputs it was built from, with ``changes`` in their place (#2667).

@@ -208,21 +208,47 @@ def hamiltonian(x, p, m, theta):
 ```python
 import numpy as np
 
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.core.mfg_components import MFGComponents
+from mfgarchon.core.stochastic import OrnsteinUhlenbeckProcess, StochasticMFGProblem
+
+
 # Initial density (Gaussian)
 def initial_density(x):
     return np.exp(-x[0] ** 2 / 0.5) / np.sqrt(np.pi * 0.5)
 
-# Terminal cost (may depend on noise)
+
+# Terminal cost that reads the noise's final value θ_T
 def terminal_cost(x, theta):
     """g(x, θ_T) - terminal cost at final time."""
-    base_cost = 0.5 * x[0] ** 2
-    noise_adjustment = 0.1 * theta * x[0]
-    return base_cost + noise_adjustment
+    return 0.5 * x[0] ** 2 + 0.1 * theta * x[0]
 
-# Set in problem
-problem.rho0 = initial_density(x_grid)
-problem.terminal_cost = terminal_cost
+
+# Conditional Hamiltonian, summing over the momentum's last axis so that it reads a batch of points
+def hamiltonian(x, p, m, theta):
+    return 0.5 * (1.0 + 0.1 * theta) * np.sum(np.asarray(p) ** 2, axis=-1) + 0.2 * m
+
+
+# The components hold the problem without the noise: they need a Hamiltonian and a terminal condition
+components = MFGComponents(
+    hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)),
+    m_initial=initial_density,
+    u_terminal=lambda x: 0.5 * x[0] ** 2,
+)
+problem = StochasticMFGProblem(
+    xmin=-2.0, xmax=2.0, Nx=51, T=1.0, Nt=26,
+    components=components,
+    noise_process=OrnsteinUhlenbeckProcess(kappa=2.0, mu=0.0, sigma=0.2),
+    conditional_hamiltonian=hamiltonian,
+    conditional_terminal_cost=terminal_cost,
+)
 ```
+
+With the noise process, `CommonNoiseMFGSolver` solves each conditional problem with `conditional_hamiltonian=` in
+place of the components' Hamiltonian, and with `conditional_terminal_cost=` in place of their `u_terminal`; where
+`conditional_terminal_cost=` is not given, it solves with that `u_terminal`. The constructor's inputs are the one way
+to give these: every route refuses by name a `terminal_cost` or `g` set on the problem, and a subclass's own
+`H_conditional` or `g_conditional` (#3018).
 
 ---
 

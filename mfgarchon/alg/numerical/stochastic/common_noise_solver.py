@@ -188,6 +188,12 @@ class CommonNoiseMFGSolver:
     deterministic methods. The aggregate mean is the right quantity for
     risk-neutral applications but not the Master Equation value.
 
+    Each conditional problem is the problem's own MFGProblem, built from its inputs, with the problem's
+    ``conditional_hamiltonian`` in place of the components' Hamiltonian or Lagrangian, and its
+    ``conditional_terminal_cost`` in place of their ``u_terminal``, or, where that is not given, with the components'
+    ``u_terminal`` as the problem was built (#3018). It reads the problem's ``source_term_hjb``, ``source_term_fp``
+    and ``nonlocal_operator`` where the problem holds them when the conditional problem is built.
+
     Example:
         >>> from mfgarchon.core.stochastic import (
         ...     StochasticMFGProblem,

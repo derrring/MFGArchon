@@ -28,6 +28,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from mfgarchon.alg.numerical.stochastic import CommonNoiseMFGSolver
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.stochastic import OrnsteinUhlenbeckProcess, StochasticMFGProblem
 from mfgarchon.utils.mfg_logging import configure_research_logging, get_logger
 
@@ -82,6 +84,11 @@ def terminal_cost(x):
     return 0.5 * (x[0] - X_REF) ** 2
 
 
+def initial_density(x):
+    """Gaussian centred at x = 1, of unit mass on the line."""
+    return np.exp(-((x[0] - 1.0) ** 2) / 0.5) / np.sqrt(0.5 * np.pi)
+
+
 def create_market_volatility_problem():
     """
     Create LQ-MFG problem with market volatility as common noise.
@@ -104,7 +111,14 @@ def create_market_volatility_problem():
     # Create OU process for market volatility
     market_volatility = OrnsteinUhlenbeckProcess(kappa=kappa, mu=mu_theta, sigma=sigma_theta)
 
-    # Create stochastic problem (simplified API, no MFGComponents needed)
+    # The components hold the initial density and the terminal cost, which reads no noise. They need a Hamiltonian
+    # too, which a solve without the noise reads; with it, CommonNoiseMFGSolver solves with conditional_hamiltonian
+    # in its place (#3018).
+    components = MFGComponents(
+        hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=LAMBDA_0)),
+        m_initial=initial_density,
+        u_terminal=terminal_cost,
+    )
     problem = StochasticMFGProblem(
         xmin=xmin,
         xmax=xmax,
@@ -112,19 +126,11 @@ def create_market_volatility_problem():
         T=T,
         Nt=Nt,
         volatility=sigma,
+        components=components,
         noise_process=market_volatility,
         conditional_hamiltonian=conditional_hamiltonian,
         theta_initial=0.0,  # Start at mean volatility
     )
-
-    # Set initial density: Gaussian centered at x=1
-    x = np.linspace(xmin, xmax, Nx)
-    rho0 = np.exp(-((x - 1.0) ** 2) / 0.5)
-    rho0 /= np.trapezoid(rho0, x)  # Normalize
-    problem.rho0 = rho0
-
-    # Set terminal cost (using module-level function)
-    problem.terminal_cost = terminal_cost
 
     logger.info("Created LQ-MFG problem with market volatility")
     logger.info(f"  Domain: [{xmin}, {xmax}] with {Nx} points")

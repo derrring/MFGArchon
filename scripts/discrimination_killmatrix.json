@@ -10929,7 +10929,7 @@
     "tests/unit/test_core/test_callable_contract_2875.py::test_a_solvers_coordinates_on_a_square_grid_are_its_axes_in_order": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_callable_contract_2875.py::test_a_stochastic_problems_own_terminal_cost_method_is_read_by_its_names": [
+    "tests/unit/test_core/test_callable_contract_2875.py::test_a_stochastic_problems_own_terminal_cost_method_is_refused_and_its_advice_read_by_its_names": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_callable_contract_2875.py::test_a_volatility_is_compared_once_in_a_solve": [
@@ -18009,7 +18009,7 @@
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_problem_source_returning_no_entry_per_point_is_refused[shape3-source_term_hjb]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_problems_diffusion_reads_the_volatility_the_problem_holds",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_solvers_coordinates_on_a_square_grid_are_its_axes_in_order",
-        "tests/unit/test_core/test_callable_contract_2875.py::test_a_stochastic_problems_own_terminal_cost_method_is_read_by_its_names",
+        "tests/unit/test_core/test_callable_contract_2875.py::test_a_stochastic_problems_own_terminal_cost_method_is_refused_and_its_advice_read_by_its_names",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_volatility_is_compared_once_in_a_solve",
         "tests/unit/test_core/test_callable_contract_2875.py::test_each_door_that_compares_at_its_first_batch_refuses_a_misread[state_penalty]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_each_door_that_compares_at_its_first_batch_refuses_a_misread[volatility]",

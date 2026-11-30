@@ -202,13 +202,15 @@ def _zero(x):
     return 0.0
 
 
-def _components():
+def _components(cost=1.0, u_terminal=_zero):
     from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
     from mfgarchon.core.mfg_components import MFGComponents
 
     # module-level conditions, so a problem can be pickled
     return MFGComponents(
-        hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), m_initial=_uniform, u_terminal=_zero
+        hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=cost)),
+        m_initial=_uniform,
+        u_terminal=u_terminal,
     )
 
 
@@ -222,14 +224,17 @@ def _conditional_hamiltonian(x, p, m, theta):
     return 0.5 * np.sum(np.asarray(p) ** 2, axis=-1) + theta * m
 
 
-def _stochastic(cls=None, **kw):
+def _stochastic(cls=None, components=None, **kw):
     from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
 
-    return (cls or StochasticMFGProblem)(geometry=_grid(), components=_components(), T=0.3, Nt=NT, volatility=0.3, **kw)
+    kw = {"geometry": _grid(), "T": 0.3, "Nt": NT, "volatility": 0.3, **kw}
+    return (cls or StochasticMFGProblem)(components=components or _components(), **kw)
 
 
-def _with_noise(cls=None):
-    return _stochastic(cls=cls, noise_process=_noise(), conditional_hamiltonian=_conditional_hamiltonian)
+def _with_noise(cls=None, **kw):
+    return _stochastic(
+        cls=cls, **{"noise_process": _noise(), "conditional_hamiltonian": _conditional_hamiltonian, **kw}
+    )
 
 
 def _plain():
@@ -380,133 +385,401 @@ def test_the_declaration_is_read_again_by_each_route_built_on_one_problem():
     HJBFDMSolver(problem)
 
 
-def test_a_stochastic_problems_own_terminal_method_is_read_by_the_common_noise_route_alone():
-    """Item 8 of #3018's census amendment, with M-3 and M-6 of review 1 of #3020: a `terminal_cost` or `g` of the
-    problem's own, held alone, a method of its class or one set on it after construction, is read when a route is
-    built, by `CommonNoiseMFGSolver` alone. With noise, that solver solves to the method's terminal value, and every
-    other route refuses the method naming it; without noise, every route refuses it. Mutants: the method read at
-    construction; its entry declared read by no route where the problem has noise."""
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
-    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
-
-    class OwnTerminal(StochasticMFGProblem):
-        def terminal_cost(self, x):
-            return 7.0
-
-    late, late_without_noise = _with_noise(), _stochastic()
-    late.g = late_without_noise.g = lambda x: 7.0
-    for problem, held in ((_with_noise(cls=OwnTerminal), "a terminal_cost"), (late, "a g")):
-        with pytest.raises(
-            NotImplementedError,
-            match=rf"HJBFDMSolver does not read .*{held} of its own \(read by CommonNoiseMFGSolver\)",
-        ):
-            HJBFDMSolver(problem)
-        assert np.allclose(_common_noise(problem).solve().u_mean[-1], 7.0)
-    for problem, held in ((_stochastic(cls=OwnTerminal), "a terminal_cost"), (late_without_noise, "a g")):
-        with pytest.raises(
-            NotImplementedError,
-            match=rf"problem\.solve\(\) does not read {held} of its own \(no route #3018 ran reads it\)",
-        ):
-            _solve(problem)
+def _half_square(x):
+    return 0.5 * np.asarray(x[0], dtype=float) ** 2
 
 
-def _terminal_cost_method(self, x):
+def _linear(x):
+    return np.asarray(x[0], dtype=float)
+
+
+def _two(x):
+    return 2.0
+
+
+def _seven(x):
     return 7.0
-
-
-def _g_method(self, x):
-    return 3.0
 
 
 def _conditional_terminal_cost(x, theta):
     return 5.0 + theta
 
 
-# Each terminal source, in the order `g_conditional` reads the first held, with its value at theta = 0
-TERMINAL = {"conditional_terminal_cost=": 5.0, "a terminal_cost of its own": 7.0, "a g of its own": 3.0}
-METHOD = {"a terminal_cost of its own": ("terminal_cost", _terminal_cost_method), "a g of its own": ("g", _g_method)}
+class _ZeroPath:
+    """A noise process whose sample_path draws the path 0 at every time, so a terminal cost reading theta_T reads 0."""
+
+    def sample_path(self, T, Nt, theta0=None, seed=None):
+        return np.zeros(Nt + 1)
 
 
-def _holding(sources, of_class=(), noise=True):
-    """A problem holding each terminal source in ``sources``: ``conditional_terminal_cost=`` given when it is built, a
-    method of its class where named in ``of_class``, and otherwise set on it after it is built."""
+def test_with_noise_the_conditional_inputs_replace_the_components_hamiltonian_and_terminal_condition():
+    """Ruling (A) of 2026-11-30 (#3018, line 34): with a noise process, `CommonNoiseMFGSolver` solves each conditional
+    problem with `conditional_hamiltonian=` in place of the components' Hamiltonian, and with
+    `conditional_terminal_cost=` in place of their `u_terminal`, or, where that is not given, with that `u_terminal`. So
+    the components' Hamiltonian (control cost 5 against 1) moves `problem.solve()` without noise and not
+    `CommonNoiseMFGSolver`, and their `u_terminal` (x^2/2 against x) moves `CommonNoiseMFGSolver` where
+    `conditional_terminal_cost=` is not given and not where it is. Mutants: the conditional problem keeps the components'
+    Hamiltonian; `g_conditional` reads the components' `u_terminal` before `conditional_terminal_cost=`; it reads none
+    where `conditional_terminal_cost=` is not given."""
+
+    def u_mean(cost=1.0, u_terminal=_zero, **kw):
+        return _common_noise(_with_noise(components=_components(cost, u_terminal), **kw)).solve().u_mean
+
+    def plain_u(cost):
+        return np.asarray(_solve(_stochastic(components=_components(cost, _half_square))).U)
+
+    # u_T = x^2/2, so that the gradient the control cost scales is not zero
+    assert not np.array_equal(plain_u(5.0), plain_u(1.0))
+    np.testing.assert_array_equal(u_mean(5.0, _half_square), u_mean(1.0, _half_square))
+    assert not np.array_equal(u_mean(u_terminal=_half_square), u_mean(u_terminal=_linear))
+    conditional = {"conditional_terminal_cost": _conditional_terminal_cost}
+    np.testing.assert_array_equal(
+        u_mean(u_terminal=_half_square, **conditional), u_mean(u_terminal=_linear, **conditional)
+    )
+
+
+def _own_terminal_cost(self, x):
+    return 7.0
+
+
+def _own_g(self, x):
+    return 3.0
+
+
+def _own_method(self, *args, **kwargs):
+    raise AssertionError("a retired hook was called")
+
+
+# Each retired hook (#3018, line 35), with a definition of it the problem's class or the problem itself can hold
+RETIRED = {
+    "terminal_cost": _own_terminal_cost,
+    "g": _own_g,
+    **dict.fromkeys(
+        ("H_conditional", "g_conditional", "sample_noise_path", "create_conditional_problem", "has_common_noise"),
+        _own_method,
+    ),
+}
+
+
+@pytest.mark.parametrize("how", ["of its class", "set on it", "set on it, pickled"])
+@pytest.mark.parametrize("name", list(RETIRED))
+def test_each_retired_hook_is_refused_by_name_on_every_route(name, how):
+    """The user's ruling of 2026-11-30 (#3018, line 35): a `terminal_cost` or `g` of the problem's own, and its own
+    `H_conditional`, `g_conditional`, `sample_noise_path`, `create_conditional_problem` or `has_common_noise`, a method
+    of its class or one set on it, kept through pickling, are refused by name by `problem.solve()`, `HJBFDMSolver` and
+    `CommonNoiseMFGSolver`, with and without noise, each with the input that gives it as advice. Mutants: the terminal
+    sources not declared; the overrides not declared; an override looked up on the class alone."""
+    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+    from mfgarchon.core.stochastic.stochastic_problem import (
+        _RETIRED_OVERRIDES,
+        _RETIRED_TERMINAL_ADVICE,
+        StochasticMFGProblem,
+    )
+
+    advice = re.escape(_RETIRED_OVERRIDES.get(name, _RETIRED_TERMINAL_ADVICE))
+    cls = type("OwnHook", (StochasticMFGProblem,), {name: RETIRED[name]}) if how == "of its class" else None
+    for problem in (_with_noise(cls=cls), _stochastic(cls=cls)):
+        if how != "of its class":
+            setattr(problem, name, RETIRED[name])
+        if how == "set on it, pickled":
+            problem = pickle.loads(pickle.dumps(problem))
+        held = rf"its own {name} \(no route #3018 ran reads it\)"
+        with pytest.raises(NotImplementedError, match=rf"problem\.solve\(\) does not read .*{held}.*{advice}"):
+            _solve(problem)
+        with pytest.raises(NotImplementedError, match=rf"HJBFDMSolver does not read .*{held}.*{advice}"):
+            HJBFDMSolver(problem)
+        with pytest.raises(NotImplementedError, match=rf"CommonNoiseMFGSolver does not read .*{held}.*{advice}"):
+            _common_noise(problem)
+
+
+def test_a_retired_hook_is_refused_on_a_network():
+    """The user's ruling of 2026-11-30 (#3018, line 35): on a network too, a `g` of the problem's own is refused by
+    name. Mutant: the retired terminal sources not declared."""
+    pytest.importorskip("igraph")
+    from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver
+
+    problem = _on_a_network()
+    problem.g = _own_g
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(NotImplementedError, match=r"NetworkHJBSolver does not read its own g \(no route #3018"):
+            NetworkHJBSolver(problem)
+
+
+@pytest.mark.parametrize("value", [0.0, np.poly1d([7.0])], ids=["0.0", "poly1d"])
+def test_a_terminal_source_of_its_own_is_held_where_it_is_not_none(value):
+    """MF-2 of review 3 of #3020: held means not None. A `terminal_cost` set to 0.0, which is falsy, or to
+    `np.poly1d([7.0])`, callable and of length 0, is refused by name; `conditional_terminal_cost=` given and then set to
+    None is not held, and `CommonNoiseMFGSolver` then reads the components' `u_terminal`, 2 here. Mutant: held read as
+    truthy."""
+    problem = _with_noise()
+    problem.terminal_cost = value
+    with pytest.raises(NotImplementedError, match=r"CommonNoiseMFGSolver does not read its own terminal_cost \(no"):
+        _common_noise(problem)
+    cleared = _with_noise(components=_components(u_terminal=_two), conditional_terminal_cost=_conditional_terminal_cost)
+    cleared.conditional_terminal_cost = None
+    assert np.allclose(_common_noise(cleared).solve().u_mean[-1], 2.0)
+
+
+class _SolveOnce:
+    """A conditional solver factory: the conditional problem's own solve, in two iterations."""
+
+    def __init__(self, problem):
+        self.problem = problem
+
+    def solve(self):
+        return _solve(self.problem)
+
+
+def test_the_advice_for_each_retired_hook_run_as_worded():
+    """The advice, run (#3018, line 35). Each retired hook's advice, followed, builds a problem a route solves: a
+    terminal cost that reads no noise given as the components' `u_terminal` solves to it, 7; one that reads the noise
+    given as `conditional_terminal_cost=` solves to 5 + theta_T, 5 on a path of zeros; `H_conditional` given as
+    `conditional_hamiltonian=`, and `create_conditional_problem`'s inputs given to the constructor, solve; a path given as
+    `noise_process=`, an object whose `sample_path(T, Nt, theta0, seed)` draws it, solves; and for `has_common_noise`, the
+    problem built without a noise process solves with `problem.solve()`."""
+    seven = _with_noise(components=_components(u_terminal=_seven))
+    assert np.allclose(_common_noise(seven).solve().u_mean[-1], 7.0)
+    on_zeros = _with_noise(noise_process=_ZeroPath(), conditional_terminal_cost=_conditional_terminal_cost)
+    assert np.allclose(_common_noise(on_zeros).solve().u_mean[-1], 5.0)
+    assert np.all(np.isfinite(_common_noise(_with_noise()).solve().u_mean))
+    assert np.all(np.isfinite(_common_noise(_with_noise(noise_process=_ZeroPath())).solve().u_mean))
+    assert np.all(np.isfinite(np.asarray(_solve(_stochastic()).U)))
+
+
+def _overriding(name):
+    """A StochasticMFGProblem subclass with its own ``name``: a method or property that defers to the class's, or, for a
+    name no class on its MRO defines, a value."""
+    import inspect
+
     from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
 
-    methods = dict(METHOD[held] for held in sources if held in of_class)
-    cls = type("OwnTerminals", (StochasticMFGProblem,), methods) if methods else None
-    given = {"conditional_terminal_cost": _conditional_terminal_cost} if "conditional_terminal_cost=" in sources else {}
-    if noise:
-        given.update(noise_process=_noise(), conditional_hamiltonian=_conditional_hamiltonian)
-    problem = _stochastic(cls=cls, **given)
-    for held in sources:
-        if held in METHOD and held not in of_class:
-            name, method = METHOD[held]
-            setattr(problem, name, method.__get__(problem))
-    return problem
+    static = inspect.getattr_static(StochasticMFGProblem, name, None)
+    if static is None:
+        own = 0.1
+    elif isinstance(static, property):
+        own = property(static.fget, static.fset)
+    else:
+
+        def own(self, *args, **kwargs):
+            return static(self, *args, **kwargs)
+
+    return type(f"Own_{name}", (StochasticMFGProblem,), {name: own})
 
 
-@pytest.mark.parametrize(
-    ("sources", "of_class"),
-    [
-        (("conditional_terminal_cost=", "a terminal_cost of its own"), ()),
-        (("conditional_terminal_cost=", "a g of its own"), ("a g of its own",)),
-        (("a terminal_cost of its own", "a g of its own"), ("a terminal_cost of its own",)),
-        (("a terminal_cost of its own", "a g of its own"), ("a g of its own",)),
-        (("conditional_terminal_cost=", "a terminal_cost of its own", "a g of its own"), ()),
-    ],
-    ids=[
-        "conditional, late terminal_cost",
-        "conditional, class g",
-        "class terminal_cost, late g",
-        "late terminal_cost, class g",
-        "all three, late",
-    ],
-)
-def test_common_noise_reads_one_terminal_source_and_the_declaration_names_that_one(sources, of_class):
-    """R2-B1 of review 2 of #3020: `g_conditional` reads the first terminal source the problem holds of
-    `conditional_terminal_cost=`, a `terminal_cost` of its own and a `g` of its own, and the declaration names
-    `CommonNoiseMFGSolver` the reader of that one and no route the reader of each other, from the one owner,
-    `_terminal_sources_held`. So every route refuses the others by name, `CommonNoiseMFGSolver` included, and without
-    noise every route refuses them all. The advice, run as worded: the problem given one terminal source, either one,
-    and a noise process, `CommonNoiseMFGSolver` solves it, to that source's value where it is a method. Mutants: the
-    declaration names every terminal source read by `CommonNoiseMFGSolver`; `g_conditional` reads `g` before
-    `terminal_cost`; it reads a method of the problem's own before `conditional_terminal_cost=`."""
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+def _read_off_a_problem():
+    from mfgarchon.core.route_inputs import READ_OFF_A_PROBLEM
 
-    first, others = sources[0], sources[1:]
-    problem = _holding(sources, of_class)
-    read = [held for held, by in problem._inputs_read_by_one_route().items() if held in TERMINAL and by.route]
-    assert read == [first]
-    assert float(problem.g_conditional((0.5,), 0.0)) == TERMINAL[first]
-    unread = ", ".join(rf"{re.escape(held)} \(no route #3018 ran reads it\)" for held in others)
-    advice = re.escape(
-        f"Give it one terminal source: with a noise process, CommonNoiseMFGSolver reads {first} and not "
-        f"{' or '.join(others)} (#3018)."
-    )
-    with pytest.raises(NotImplementedError, match=rf"CommonNoiseMFGSolver does not read {unread}, which .*{advice}"):
-        _common_noise(problem)
+    return READ_OFF_A_PROBLEM
+
+
+@pytest.mark.parametrize("name", sorted(_read_off_a_problem()))
+def test_with_noise_an_override_of_what_a_route_reads_is_refused_by_name(name):
+    """Items 24 and 30 (#3018, line 36): with a noise process, `CommonNoiseMFGSolver` solves each conditional problem as
+    an MFGProblem built from the problem's inputs and reaches none of the names `READ_OFF_A_PROBLEM` lists on it, so a
+    subclass's own of each is refused by name, with the input that gives what it gives as advice. Without a noise process
+    the declaration lists none of them: an MFGProblem's, stage 2's (#3019). Mutants: the overrides not declared with
+    noise; declared without it."""
+    from mfgarchon.core.stochastic.stochastic_problem import _UNDER_NOISE_GIVE
+
+    gives = _read_off_a_problem()[name]
+    cls = _overriding(name)
+    advice = re.escape(f"reads no override of what gives {gives}: {_UNDER_NOISE_GIVE[gives]}")
     with pytest.raises(
         NotImplementedError,
-        match=rf"HJBFDMSolver does not read .*{re.escape(first)} \(read by CommonNoiseMFGSolver\).*{unread}.*{advice}",
+        match=rf"CommonNoiseMFGSolver does not read its own {name} \(no route #3018 ran reads it\).*{advice}",
     ):
-        HJBFDMSolver(problem)
-    with pytest.raises(NotImplementedError, match=rf"problem\.solve\(\) does not read .*{unread}.*{advice}"):
-        _solve(_holding(sources, of_class, noise=False))
-    for kept in (first, sources[-1]):
-        solved = _common_noise(_holding((kept,), of_class)).solve().u_mean[-1]
-        assert np.allclose(solved, TERMINAL[kept]) if kept in METHOD else np.all(np.isfinite(solved))
+        _common_noise(_with_noise(cls=cls))
+    assert list(_stochastic(cls=cls)._inputs_read_by_one_route()) == []
+
+
+def test_the_advice_for_each_kind_of_override_run_as_worded():
+    """The advice, run (#3018, line 36): for each kind of name `READ_OFF_A_PROBLEM` lists, the input the advice names,
+    given, builds a problem `CommonNoiseMFGSolver` solves: `conditional_hamiltonian=`; the components' `m_initial`;
+    `conditional_terminal_cost=`, or the components' `u_terminal`; `geometry=`; `volatility=` with `volatility_kind=`;
+    and `conditional_solver_factory=`."""
+    from mfgarchon.alg.numerical.stochastic import CommonNoiseMFGSolver
+
+    given = [
+        _with_noise(components=_components(u_terminal=_two)),
+        _with_noise(conditional_terminal_cost=_conditional_terminal_cost),
+        _with_noise(volatility=np.full(11, 0.3), volatility_kind="field"),
+    ]
+    for problem in given:
+        assert np.all(np.isfinite(_common_noise(problem).solve().u_mean))
+    factory = CommonNoiseMFGSolver(
+        _with_noise(), num_noise_samples=2, parallel=False, seed=1, conditional_solver_factory=_SolveOnce
+    )
+    assert np.all(np.isfinite(factory.solve(verbose=False).u_mean))
+
+
+def _package_sources() -> dict[str, str]:
+    return {str(p.relative_to(PACKAGE)): p.read_text() for p in sorted(PACKAGE.rglob("*.py"))}
+
+
+# Stage 2's (#3019): each name on MFGProblem's MRO, or read by getattr off a problem, that no route #3018's census ran
+# reaches (7266038817, parts H2 and H3). Which routes read each, and what a route does with an override of one, is
+# stage 2's to decide, for every MFGProblem.
+NO_ROUTE_RAN_READS = frozenset(
+    {
+        "Nt_points", "coupling_energy", "dH_dm", "dH_dp", "declared_terminal_coupling", "diffusion",
+        "get_computational_cost_estimate", "get_final_u", "get_hjb_hamiltonian_jacobian_contrib",
+        "get_hjb_residual_m_coupling_term", "get_initial_m", "get_m_init", "get_problem_info", "get_solver_info",
+        "has_state_dependent_coefficients", "is_cartesian", "is_implicit", "terminal_energy", "with_conditions",
+        "with_domain", "with_model", "hamiltonian", "running_cost", "initial_density", "Nx", "periodic", "x_max",
+        "x_min", "xmax", "xmin", "y_max", "y_min", "z_max", "z_min",
+    }
+)  # fmt: skip
+
+
+def _names_a_route_could_read() -> set[str]:
+    """Each public name a class of MFGProblem's MRO defines, and each name read by getattr off a variable whose name
+    holds "prob" under mfgarchon/, less what a built MFGProblem holds as its own attributes, whose assignment after
+    construction is stage 2's (#3019), and StochasticMFGProblem's own methods, which line 35 retires."""
+    from mfgarchon import MFGProblem
+    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+
+    on_mro = {n for c in MFGProblem.__mro__ if c is not object for n in vars(c) if not n.startswith("_")}
+    read = re.compile(r'getattr\(\s*(?:self\.)?_?[a-z_]*prob[a-z_]*,\s*"([A-Za-z_0-9]+)"')
+    by_getattr = {name for source in _package_sources().values() for name in read.findall(source)}
+    own = set(vars(StochasticMFGProblem)) - set(vars(MFGProblem))
+    return (on_mro | by_getattr) - set(vars(_plain())) - own
+
+
+def test_each_name_a_route_could_read_off_a_problem_is_classified():
+    """Item 4's check for line 36's owner (#3018): each name a route could read off a problem is in `READ_OFF_A_PROBLEM`,
+    in stage 2's allowances, or `solve`, the route itself; the two sets are disjoint, and each allowance is a name still
+    found. Known pin gap: an allowance a route starts reading is not seen (stage 2's)."""
+    from mfgarchon.core.route_inputs import READ_OFF_A_PROBLEM
+
+    assert _names_a_route_could_read() == set(READ_OFF_A_PROBLEM) | NO_ROUTE_RAN_READS | {"solve"}
+    assert not set(READ_OFF_A_PROBLEM) & NO_ROUTE_RAN_READS
+
+
+def test_the_classification_flags_a_planted_name(monkeypatch):
+    """The check above fails on a name nothing classifies: a public method planted on MFGProblem."""
+    from mfgarchon import MFGProblem
+    from mfgarchon.core.route_inputs import READ_OFF_A_PROBLEM
+
+    monkeypatch.setattr(MFGProblem, "planted_reader", lambda self: None, raising=False)
+    assert _names_a_route_could_read() - set(READ_OFF_A_PROBLEM) - NO_ROUTE_RAN_READS - {"solve"} == {"planted_reader"}
+
+
+def _source_hjb(t, x, m):
+    return np.full(np.shape(m), 1.0)
+
+
+def _source_fp(t, x, m):
+    return np.full(np.shape(m), 0.1)
+
+
+def _ones(v):
+    return np.full(np.shape(v), 1.0)
+
+
+@pytest.mark.parametrize("name", ["source_term_hjb", "source_term_fp", "nonlocal_operator"])
+def test_common_noise_reads_a_source_or_operator_set_after_construction(name):
+    """Line 37 (#3018): `CommonNoiseMFGSolver` reads `source_term_hjb`, `source_term_fp` and `nonlocal_operator` where the
+    problem holds them when it builds each conditional problem, as `problem.solve()` reads them at the solve, so one set
+    after construction solves as one given at it, and moves the solve. Mutant: the conditional problem built from them
+    as given at construction, as at e2409a65."""
+    from scipy.sparse.linalg import LinearOperator
+
+    value = {"source_term_hjb": _source_hjb, "source_term_fp": _source_fp}.get(name) or LinearOperator(
+        (11, 11), matvec=_ones, dtype=float
+    )
+    late = _with_noise()
+    setattr(late, name, value)
+    given = _common_noise(_with_noise(**{name: value})).solve().u_mean
+    np.testing.assert_array_equal(_common_noise(late).solve().u_mean, given)
+    assert not np.array_equal(given, _common_noise(_with_noise()).solve().u_mean)
+
+
+def test_common_noise_reads_a_conditional_terminal_cost_set_after_construction():
+    """MF-1 of review 3 of #3020: `conditional_terminal_cost=` set after construction is read, by the declaration and by
+    `g_conditional`, so `CommonNoiseMFGSolver` solves to it: 5 + theta_T, 5 on a path of zeros. Mutant: `g_conditional`
+    reads a copy taken at construction."""
+    problem = _with_noise(noise_process=_ZeroPath())
+    problem.conditional_terminal_cost = _conditional_terminal_cost
+    assert np.allclose(_common_noise(problem).solve().u_mean[-1], 5.0)
 
 
 def test_the_components_terminal_condition_is_read_as_the_problem_was_built():
-    """R2-M1 of review 2 of #3020: where the problem holds no other terminal source, `CommonNoiseMFGSolver` reads the
-    components' terminal condition as the problem was built, as `problem.solve()` reads the terminal values built from
-    it then, so one put on the components afterwards is read by neither. Mutant: `g_conditional` reads the components'
-    terminal condition at the call, as at 888a49a1."""
-    with_noise, without = _with_noise(), _stochastic()
+    """R2-M1 of review 2 of #3020, built nonzero by SF-4 of review 3: where `conditional_terminal_cost=` is not given,
+    `CommonNoiseMFGSolver` reads the components' terminal condition as the problem was built, 2 here, as
+    `problem.solve()` reads the terminal values built from it then, so one put on the components afterwards, 7, is read
+    by neither. Mutant: `g_conditional` reads the components' terminal condition at the call, as at 888a49a1."""
+    with_noise, without = (
+        _with_noise(components=_components(u_terminal=_two)),
+        _stochastic(components=_components(u_terminal=_two)),
+    )
     for problem in (with_noise, without):
-        problem.components.u_terminal = lambda x: 7.0
-    assert np.allclose(_common_noise(with_noise).solve().u_mean[-1], 0.0)
-    assert np.allclose(np.asarray(_solve(without).U)[-1], 0.0)
+        problem.components.u_terminal = _seven
+    assert np.allclose(_common_noise(with_noise).solve().u_mean[-1], 2.0)
+    assert np.allclose(np.asarray(_solve(without).U)[-1], 2.0)
+
+
+def _in_the_model_form(noise=True, cost=1.0):
+    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+    from mfgarchon.core.model import Conditions, Model
+    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+
+    model = Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=cost)), volatility=0.3)
+    conditions = Conditions(m_initial=_uniform, u_terminal=_zero, T=0.3)
+    given = {"noise_process": _noise(), "conditional_hamiltonian": _conditional_hamiltonian} if noise else {}
+    # the subclass's own defaults for geometry, volatility and T set aside, as the form needs (#2573, 7263244963)
+    return StochasticMFGProblem(
+        model=model, domain=_grid(), conditions=conditions, Nt=NT, geometry=None, volatility=None, T=None, **given
+    )
+
+
+def test_in_the_model_form_no_route_reads_the_noise_inputs():
+    """Line 38 (#3018): `CommonNoiseMFGSolver` builds its conditional problems from the components, not from a model,
+    domain and conditions, so in that form the declaration names no route for the noise inputs and every route refuses
+    them, `CommonNoiseMFGSolver` included, with the advice to build the problem in the components= form or without them.
+    The advice, run: built in the components= form, `CommonNoiseMFGSolver` solves it; built without them, the problem
+    solves. Mutant: the form's branch removed, so the declaration names `CommonNoiseMFGSolver`, which then fails to build
+    a conditional problem."""
+    pattern = (
+        r"does not read noise_process= \(no route #3018 ran reads it\), conditional_hamiltonian= \(no route #3018 ran "
+        r"reads it\).*Build it in the components= form with noise_process= and conditional_hamiltonian=, and solve it "
+        r"with CommonNoiseMFGSolver, which builds its conditional problems from the components and not from a model, "
+        r"domain and conditions; or build it without them \(#3018\)"
+    )
+    with pytest.raises(NotImplementedError, match=r"problem\.solve\(\) " + pattern):
+        _solve(_in_the_model_form())
+    with pytest.raises(NotImplementedError, match=r"CommonNoiseMFGSolver " + pattern):
+        _common_noise(_in_the_model_form())
+    assert np.all(np.isfinite(_common_noise(_with_noise()).solve().u_mean))
+    assert np.all(np.isfinite(np.asarray(_solve(_in_the_model_form(noise=False)).U)))
+
+
+def test_with_model_conditions_and_domain_refuse_what_the_declaration_lists():
+    """Line 38 (#3018): `with_model`, `with_conditions` and `with_domain` build an MFGProblem, so on a problem whose
+    declaration lists an input each refuses by name what the problem it returns would drop. The advice, run: the
+    StochasticMFGProblem built again with the new model holds its noise inputs. Without them, `with_model` returns an
+    MFGProblem. Mutant: the refusal removed, as at e2409a65."""
+    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+    from mfgarchon.core.model import Conditions, Model
+
+    problem = _in_the_model_form()
+    new = {
+        "model": Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=2.0)), volatility=0.3),
+        "conditions": Conditions(m_initial=_uniform, u_terminal=_two, T=0.3),
+        "domain": _grid(),
+    }
+    for changed, value in new.items():
+        with pytest.raises(
+            NotImplementedError,
+            match=rf"with_{changed}\(\) builds an MFGProblem, which does not hold noise_process=, "
+            rf"conditional_hamiltonian=, held by this StochasticMFGProblem: each would be dropped\. Build the "
+            rf"StochasticMFGProblem again with the new {changed} \(#3018\)",
+        ):
+            getattr(problem, f"with_{changed}")(value)
+    again = _in_the_model_form(cost=2.0)
+    assert again.noise_process is not None
+    assert again.conditional_hamiltonian is not None
+    assert type(_in_the_model_form(noise=False).with_model(new["model"])).__name__ == "MFGProblem"
 
 
 def test_a_multi_population_problem_is_refused_on_every_route():

@@ -1355,9 +1355,10 @@ def test_a_domain_subclass_that_overrides_contains_is_solved_on():
     np.testing.assert_array_equal(solve(Pierced(box, hole)), solve(DifferenceDomain(box, hole)))
 
 
-def test_a_stochastic_problems_own_terminal_cost_method_is_read_by_its_names():
-    """A subclass's ``terminal_cost`` is read before the components' ``u_terminal``, by the names it declares past ``self``;
-    a bound method was refused as not a plain function (review 1)."""
+def test_a_stochastic_problems_own_terminal_cost_method_is_refused_and_its_advice_read_by_its_names():
+    """A subclass's ``terminal_cost`` was read before the components' ``u_terminal``, by the names it declares past
+    ``self`` (review 1). #3018 retired it (the user's ruling of 2026-11-30): every route refuses it by name, advising the
+    components' ``u_terminal``, which ``g_conditional`` reads by the names it declares, on a batch of points."""
     from mfgarchon.core.mfg_components import MFGComponents
     from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
 
@@ -1367,6 +1368,14 @@ def test_a_stochastic_problems_own_terminal_cost_method_is_read_by_its_names():
 
     components = MFGComponents(hamiltonian=_hamiltonian(), u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0)
     problem = Quadratic(geometry=_grid(), T=0.2, Nt=4, volatility=0.3, components=components)
+    with pytest.raises(
+        NotImplementedError, match=r"its own terminal_cost \(no route #3018 ran reads it\).*the components' u_terminal"
+    ):
+        problem.solve(max_iterations=2, tolerance=1e-6, verbose=False)
+    components = MFGComponents(
+        hamiltonian=_hamiltonian(), u_terminal=lambda x: 0.5 * x[0] ** 2, m_initial=lambda x: 1.0
+    )
+    problem = StochasticMFGProblem(geometry=_grid(), T=0.2, Nt=4, volatility=0.3, components=components)
     np.testing.assert_allclose(problem.g_conditional(np.array([[0.2], [0.6]]), 0.0), [0.02, 0.18], rtol=0, atol=1e-15)
 
 

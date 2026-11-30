@@ -20,6 +20,33 @@ class ReadBy(NamedTuple):
     advice: str
 
 
+# Each name an MFGProblem route reads off the problem it solves, with what it gives the solve (#3018). Drawn at 8e355244
+# (#3018, 7266038817, parts H2 and H3): each public name a class of MFGProblem's MRO defines, and each name route code
+# reads off a problem by getattr, overridden in a subclass to raise once the problem is built, and reached by one of
+# problem.solve(), scheme=SL_LINEAR, scheme=FVM_UPWIND, GFDM with FP-FDM, or WENO with FP-FDM. `solve` is the route
+# itself. A subclass's override of one of these is read where an MFGProblem's would be; with a noise process, a
+# StochasticMFGProblem declares it read by no route, since CommonNoiseMFGSolver reaches none of them on it.
+READ_OFF_A_PROBLEM: dict[str, str] = {
+    "H": "the Hamiltonian",
+    "hamiltonian_class": "the Hamiltonian",
+    "lagrangian_class": "the Hamiltonian",
+    "declared_coupling_cost": "the Hamiltonian",
+    "get_m_initial": "the initial density",
+    "get_u_terminal": "the terminal condition",
+    "terminal_value": "the terminal condition",
+    "get_boundary_conditions": "the domain",
+    "spatial_measure": "the domain",
+    "domain_type": "the domain",
+    "is_network": "the domain",
+    "Dx": "the domain",
+    "get_diffusion_coefficient_field": "the volatility",
+    "volatility": "the volatility",
+    "volatility_kind": "the volatility",
+    "nu": "the volatility",
+    "validate_solver_type": "the choice of solver",
+}
+
+
 def refuse_what_this_route_does_not_read(problem: Any, route: str | type) -> None:
     """Refuse by name each input ``problem`` holds that ``route`` does not read (#3018).
 
