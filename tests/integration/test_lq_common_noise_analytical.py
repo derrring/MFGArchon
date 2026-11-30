@@ -81,20 +81,21 @@ class TestLQCommonNoiseAnalytical:
             u_terminal=lambda x: 0.5 * x[0] ** 2,
             m_initial=lambda x: np.exp(-(x[0] ** 2) / 0.5),
         )
+
+        # The noise-dependent terminal cost, which CommonNoiseMFGSolver solves with in place of the components'
+        # u_terminal (#3018); set on the problem after construction it was dropped, and is now refused by name
+        def terminal_cost(x, theta):
+            return 0.5 * x[0] ** 2
+
         problem = StochasticMFGProblem(
             geometry=geometry,
             T=0.5,
             Nt=21,
             noise_process=noise_process,
             conditional_hamiltonian=lq_hamiltonian,
+            conditional_terminal_cost=terminal_cost,
             components=components,
         )
-
-        # Set noise-dependent terminal cost (extends base u_terminal)
-        def terminal_cost(x, theta):
-            return 0.5 * x**2
-
-        problem.terminal_cost = terminal_cost
 
         # Set initial density from components (normalized)
         bounds = problem.geometry.get_bounds()

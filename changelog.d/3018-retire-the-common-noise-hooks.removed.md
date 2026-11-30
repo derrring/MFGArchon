@@ -1,0 +1,8 @@
+- **A `StochasticMFGProblem`'s own terminal source and its own conditional-problem methods are retired** (#3018; the user's ruling of 2026-11-30). With a noise process, `CommonNoiseMFGSolver` solves each conditional problem with `conditional_hamiltonian=` in place of the components' Hamiltonian or Lagrangian, and with `conditional_terminal_cost=` in place of their `u_terminal`, or with that `u_terminal` where it is not given; the constructor's inputs are the one way to give the conditional problem. An override is not an error Python raises, so every route refuses each of these by name, naming what replaces it:
+  - a `terminal_cost` or `g` of the problem's own, a method of its class or set on it: the components' `u_terminal`, or `conditional_terminal_cost=` for one that reads the noise's final value;
+  - its own `H_conditional`: `conditional_hamiltonian=`;
+  - its own `g_conditional`: `conditional_terminal_cost=`;
+  - its own `sample_noise_path`: `noise_process=`, an object whose `sample_path(T, Nt, theta0, seed)` draws the path;
+  - its own `create_conditional_problem`: the constructor's inputs, from which `CommonNoiseMFGSolver` builds each conditional problem;
+  - its own `has_common_noise`: `noise_process=`, or the problem built without one.
+- **`StochasticMFGProblem._ruling8_methods`** (#3018), which checked the argument order of a subclass's `H_conditional` at class creation, is deleted with the override it checked.

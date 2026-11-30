@@ -12,6 +12,7 @@ from mfgarchon.core.mfg_components import (
     MFGComponents,
     own_copy_for_a_problem,
 )
+from mfgarchon.core.route_inputs import ReadBy, advice_for, refuse_what_this_route_does_not_read
 
 # Issue #543: Runtime import for isinstance() checks
 from mfgarchon.geometry.grids.tensor_grid import points_are_grid_nodes
@@ -2393,6 +2394,13 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         """The input the problem's initial density came from, as a message names it (#1472)."""
         return "Conditions(m_initial=...)" if self._v1_model is not None else "MFGComponents(m_initial=...)"
 
+    def _inputs_read_by_one_route(self) -> dict[str, ReadBy]:
+        """The inputs this problem holds that the default routes do not read, each mapped to the one route that reads it,
+        or to None where none does, with the advice a route that does not read it gives, from the problem's state now
+        (#3018). `refuse_what_this_route_does_not_read` reads it at every route's entry. An `MFGProblem` holds none: a
+        subclass that adds inputs read by one route, or by none, declares them."""
+        return {}
+
     def _how_to_set_the_diffusion(self, diffusion: str) -> str:
         """Advice that sets the problem's diffusion to ``diffusion``, through the input its volatility came from: the
         Model's volatility, or the ``diffusion=`` or ``volatility=`` of the problem's own class, whose default is that
@@ -2615,6 +2623,8 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             Cannot mix modes: specify either `scheme` OR (`hjb_solver` + `fp_solver`),
             not both. Omit all to use Auto Mode.
         """
+        # An input only a dedicated route reads, or none, is refused here, naming that route (#3018)
+        refuse_what_this_route_does_not_read(self, "problem.solve()")
         from mfgarchon.alg.numerical.coupling import FixedPointIterator
         from mfgarchon.config import MFGSolverConfig
         from mfgarchon.factory import create_paired_solvers, get_recommended_scheme
@@ -2813,19 +2823,33 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         """
         if self._v1_model is None:
             raise ValueError("with_model() requires a problem created with model/domain/conditions")
+        self._refuse_a_rebuild_that_drops("with_model")
         return self._rebuilt(model=model)
 
     def with_domain(self, domain: Any) -> MFGProblem:
         """Return new problem with different domain (spatial geometry)."""
         if self._v1_model is None:
             raise ValueError("with_domain() requires a problem created with model/domain/conditions")
+        self._refuse_a_rebuild_that_drops("with_domain")
         return self._rebuilt(domain=domain)
 
     def with_conditions(self, conditions: Any) -> MFGProblem:
         """Return new problem with different conditions (time + IC/TC)."""
         if self._v1_model is None:
             raise ValueError("with_conditions() requires a problem created with model/domain/conditions")
+        self._refuse_a_rebuild_that_drops("with_conditions")
         return self._rebuilt(conditions=conditions)
+
+    def _refuse_a_rebuild_that_drops(self, method: str) -> None:
+        """Refuse by name what this problem's declaration lists (#3018): ``method`` builds an `MFGProblem`, which holds
+        none of it, so each would be dropped from the problem it returns. The advice is each input's own, as a route's
+        refusal gives it."""
+        declared = self._inputs_read_by_one_route()
+        if declared:
+            raise NotImplementedError(
+                f"{method}() builds an MFGProblem, which does not hold {', '.join(declared)}, held by this "
+                f"{type(self).__name__}: each would be dropped. {advice_for(declared)} (#3018)."
+            )
 
     def _rebuilt(self, **changes: Any) -> MFGProblem:
         """This problem built again from the inputs it was built from, with ``changes`` in their place (#2667).

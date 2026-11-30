@@ -20,6 +20,7 @@ import numpy as np
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import verdict_reads_inner_failures
 from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.hamiltonian import _terms_reading_every_population, _why_not_as_it_ships
+from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.utils.mfg_logging import get_logger
 
 from .base_mfg import (
@@ -152,6 +153,8 @@ class MultiPopulationIterator:
         fp_solvers: list[BaseFPSolver],
         damping: DampingPolicy | None = None,
     ):
+        for population in multi_problem.populations:  # it reaches no base (#3018)
+            refuse_what_this_route_does_not_read(population, type(self))
         self.multi_problem = multi_problem
         self.hjb_solvers = hjb_solvers
         self.fp_solvers = fp_solvers

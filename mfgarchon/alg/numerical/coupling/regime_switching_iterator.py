@@ -52,6 +52,7 @@ from mfgarchon.alg.numerical.coupling.fixed_point_utils import (
 )
 from mfgarchon.alg.numerical.coupling.source_composition import compose_fp_source, compose_hjb_source
 from mfgarchon.config.damping import DampingPolicy
+from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.utils.convergence import sweep_change, worst_sweep_change
 from mfgarchon.utils.mfg_logging import get_logger
 
@@ -181,6 +182,8 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
     ):
         # Use first problem as representative for base class
         super().__init__(problems[0])
+        for other in problems[1:]:  # the base reads problems[0] alone (#3018)
+            refuse_what_this_route_does_not_read(other, type(self))
         self._problems = problems
         self._regime = regime_config
         self._hjb = hjb_solvers

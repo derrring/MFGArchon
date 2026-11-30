@@ -88,8 +88,8 @@ def test_a_problem_subclass_defining_an_old_order_hamiltonian_is_refused_at_clas
 
 
 def test_the_extensions_register_their_own_method_orders():
-    """Each problem class declares the methods it owns; the tables merge along the MRO."""
-    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+    """Each problem class declares the methods it owns; the tables merge along the MRO. `StochasticMFGProblem` declares
+    none since #3018 retired a subclass's own `H_conditional`, which every route now refuses by name."""
     from mfgarchon.extensions.multi_population import MultiPopulationMFGProblem
 
     with pytest.raises(TypeError, match=r"hamiltonian_k takes \(k, x, m_all, p, t\)"):
@@ -102,12 +102,6 @@ def test_the_extensions_register_their_own_method_orders():
 
         class _OldTerminal(MultiPopulationMFGProblem):
             def terminal_cost_k(self, k, x):
-                return 0.0
-
-    with pytest.raises(TypeError, match=r"H_conditional takes \(x, p, m, theta, t\)"):
-
-        class _OldConditional(StochasticMFGProblem):
-            def H_conditional(self, x, p, m, theta, t):
                 return 0.0
 
 

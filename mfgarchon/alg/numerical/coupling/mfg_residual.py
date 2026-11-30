@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.utils.mfg_logging import get_logger
 
 from .base_mfg import (
@@ -137,6 +138,7 @@ class MFGResidual:
             volatility_kind: 'field' or 'tensor' for an array override (#2378 part 2a)
             drift_field: Optional drift override for non-MFG problems
         """
+        refuse_what_this_route_does_not_read(problem, type(self))  # it reaches no base (#3018)
         self.problem = problem
         self.hjb_solver = hjb_solver
         self.fp_solver = fp_solver

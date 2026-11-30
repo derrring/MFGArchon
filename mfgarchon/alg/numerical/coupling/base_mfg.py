@@ -11,6 +11,7 @@ import numpy as np
 # so this module is the single consumer of the #1361 composition owner for every
 # BaseCouplingIterator subclass. Runtime, not TYPE_CHECKING -- it is called, not annotated.
 from mfgarchon.config.damping import DampingPolicy
+from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 
 from .source_composition import compose_fp_source, compose_hjb_source
 
@@ -669,6 +670,7 @@ class BaseCouplingIterator(ABC):
         Args:
             problem: The MFG problem to solve
         """
+        refuse_what_this_route_does_not_read(problem, type(self))  # #3018
         self.problem = problem
         self.warm_start_data: dict[str, Any] | None = None
         self._solution_computed: bool = False

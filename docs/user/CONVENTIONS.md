@@ -922,7 +922,22 @@ construction; an override's shape is checked by the solver that reads it.
 **Common noise is not a column of $\Sigma$.** A shared noise source does not average out in the
 mean-field limit and makes $m$ a random measure flow; it enters through `StochasticMFGProblem`'s
 `noise_process`, which samples realisations and solves a conditional MFG for each. Every column of
-$\Sigma$ is idiosyncratic.
+$\Sigma$ is idiosyncratic. With a `noise_process`, `CommonNoiseMFGSolver` solves each conditional problem with
+`conditional_hamiltonian=` in place of the components' Hamiltonian or Lagrangian, and with
+`conditional_terminal_cost=` in place of their `u_terminal`, or, where that is not given, with the components'
+`u_terminal` as the problem was built. The components still need both, and every route reads them without a
+`noise_process`. Off a network, in the components= form, the problem names `CommonNoiseMFGSolver`, and a subclass
+of it, as the one route that reads its noise inputs; `problem.solve()` and every other solver refuse by name a
+problem holding them, naming it. It names no route, and every route refuses them all, where the problem holds
+`conditional_hamiltonian=`, `conditional_terminal_cost=` or `theta_initial=` without a `noise_process`; in the
+model/domain/conditions form, from which `CommonNoiseMFGSolver` does not build its conditional problems; and on a
+network, where the network solvers refuse the Hamiltonian of each conditional problem `CommonNoiseMFGSolver`
+builds. The constructor's inputs are the one way to give the conditional problem: every route refuses by name a
+`terminal_cost` or `g` of the problem's own, and a subclass's or an instance's own `H_conditional`,
+`g_conditional`, `sample_noise_path`, `create_conditional_problem` or `has_common_noise`. With a `noise_process`,
+every route also refuses by name an override of a name an MFGProblem route reads off a problem
+(`route_inputs.READ_OFF_A_PROBLEM`), since `CommonNoiseMFGSolver` reaches none of them on it. The problem declares
+these from its state when a route is built (#3018).
 
 ### The reverse direction is the symmetric square root
 
