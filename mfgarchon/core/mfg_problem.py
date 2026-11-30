@@ -16,6 +16,7 @@ from mfgarchon.core.mfg_components import (
     own_copy_for_a_problem,
 )
 from mfgarchon.core.route_inputs import (
+    ADVICE_BY_NAME,
     INPUT_ADVICE,
     INPUTS,
     LATE_BOUNDARY_CONDITION_ADVICE,
@@ -252,11 +253,16 @@ def _callable_output_kind(value: Any, declared: str | None, dimension: Any, poin
 
 
 _CONSTRUCTING = "_constructing"
+_CONSUMED = "_consumed_record"
 _RECORD = "_construction_record"
 _ABSENT = object()
 _SET_AFTER_CONSTRUCTION = (
-    "Give it to the constructor (with_model, with_domain or with_conditions in the model/domain/conditions form), and "
-    "keep data of your own in the components' parameters"
+    "Build the problem again with its constructor, giving the value there, and keep data of your own in the "
+    "components' parameters"
+)
+_CHANGED_BEFORE_THE_BUILD_RETURNED = (
+    "Pass it to super().__init__(), which builds the problem from what it is given: MFGProblem.__init__ had built this "
+    "problem before the value was changed"
 )
 
 
@@ -276,8 +282,12 @@ def _unchanged(now: Any, then: Any) -> bool:
 
 
 def _records_when_built(init: Callable[..., None]) -> Callable[..., None]:
-    """A subclass's own ``init``, taking the problem's construction record when the outermost constructor returns
-    (#3018 stage 2). `MFGProblem.__init__` takes it at its own end when it is the outermost."""
+    """``init``, a constructor a problem class runs, taking the problem's construction record when the outermost
+    constructor returns (#3018 stage 2, line 51, and review 1's B1): a subclass's own ``__init__``, a mixin's that the
+    class resolves to, or a dataclass's ``__post_init__``, which its generated ``__init__`` runs last.
+    `MFGProblem.__init__` takes the record at its own end when it is the outermost. A wrapper, not a metaclass's
+    ``__call__``, so a warning ``MFGProblem.__init__`` raises still names its caller's line, and a class listing a
+    protocol beside MFGProblem is still created."""
 
     @functools.wraps(init)
     def constructor(self: MFGProblem, *args: Any, **kwargs: Any) -> None:
@@ -292,6 +302,7 @@ def _records_when_built(init: Callable[..., None]) -> Callable[..., None]:
         if outermost:
             self._record_construction()
 
+    constructor.__dict__[_CONSTRUCTING] = True  # marks a wrapper, so a subclass inheriting it is not wrapped again
     return constructor
 
 
@@ -343,10 +354,15 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         for base in reversed(cls.__mro__):
             table.update(vars(base).get("_ruling8_methods", {}))
         refuse_methods_out_of_order(cls, table)
-        # The construction record is taken when the outermost constructor returns, so a subclass's own attributes,
-        # set after super().__init__() returns, are in it (#3018 stage 2, line 51)
-        if "__init__" in vars(cls):
-            cls.__init__ = _records_when_built(vars(cls)["__init__"])  # type: ignore[method-assign]
+        # The construction record is taken when the outermost constructor returns, whatever the class's shape (#3018
+        # stage 2, line 51, and review 1's B1): the __init__ the class resolves to, its own or a mixin's, unless it is
+        # MFGProblem's or already wraps one, and a dataclass's __post_init__
+        init = cls.__init__
+        if init is not MFGProblem.__init__ and not getattr(init, _CONSTRUCTING, False):
+            cls.__init__ = _records_when_built(init)  # type: ignore[method-assign]
+        post_init = vars(cls).get("__post_init__")
+        if callable(post_init):
+            cls.__post_init__ = _records_when_built(post_init)  # type: ignore[attr-defined]
 
     # Type annotations for geometry attributes (Phase 6 of Issue #435)
     # These are always non-None after __init__ completes
@@ -936,9 +952,10 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         # Detect solver compatibility
         self._detect_solver_compatibility()
 
-        # The construction record, taken here where no subclass's constructor is still running; a subclass's own
-        # __init__ takes it when it returns (`_records_when_built`), and this frame adds none to a warning's
-        # stacklevel (#3018 stage 2, line 51)
+        # What this constructor built the problem from, which a subclass's constructor must not change once it
+        # returns (#3018 stage 2, review 1's H1), and the construction record where no wrapped constructor of a
+        # subclass is still running (`_records_when_built`)
+        self.__dict__[_CONSUMED] = self._inputs_as_held()
         if _CONSTRUCTING not in self.__dict__:
             self._record_construction()
 
@@ -2472,7 +2489,9 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         - each public attribute, and each public field of its components, that is not the object it held when the
           outermost constructor returned, and each public attribute it did not hold then (Q-3, and the ruling on line
           51): the construction record, `_record_construction`, compared by `_unchanged`. An object changed in place
-          keeps its identity, so it is not seen. A late `components.boundary_conditions` is the one exception: a route
+          keeps its identity, so it is not seen. What MFGProblem.__init__ built the problem from (`_CONSUMED`) and a
+          subclass's constructor changed before the outermost constructor returned is refused as well (review 1's
+          H1), advising super().__init__(). A late `components.boundary_conditions` is the one exception: a route
           that reads it is not refused it, and the routes `route_inputs.NOT_READING_A_LATE_BOUNDARY_CONDITION` names,
           which #3018's census found do not, refuse it, until #2684 and the "BC data in Conditions" plan give it an
           input.
@@ -2481,7 +2500,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         declared: dict[str, ReadBy] = {}
         for name, kind in INPUTS.items():
             if self._holds_its_own(name):
-                advice = INPUT_ADVICE[kind]
+                advice = ADVICE_BY_NAME.get(name, INPUT_ADVICE[kind])
                 declared[f"its own {name}"] = ReadBy(None, advice[0].upper() + advice[1:], outside_the_constructor=True)
         for name, kind in RETIRED_NAMES.items():
             # held where not None, as StochasticMFGProblem's terminal sources are (#3018, MF-2 of review 3 of #3020)
@@ -2494,11 +2513,15 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         late = ReadBy(None, _SET_AFTER_CONSTRUCTION, outside_the_constructor=True)
         # The allowance the approver ruled on line 51 (2026-11-30): refused by the routes that do not read it
         late_boundary = ReadBy(None, LATE_BOUNDARY_CONDITION_ADVICE, NOT_READING_A_LATE_BOUNDARY_CONDITION)
+        consumed = self.__dict__.get(_CONSUMED, {})
+        changed = ReadBy(None, _CHANGED_BEFORE_THE_BUILD_RETURNED, outside_the_constructor=True)
         now = self._inputs_as_held()
         for name in sorted(set(now) | set(record)):
             if f"its own {name}" in declared:
                 continue
-            if name not in record or not _unchanged(now.get(name, _ABSENT), record[name]):
+            if name in consumed and not _unchanged(record.get(name, _ABSENT), consumed[name]):
+                declared[f"{name} changed after MFGProblem.__init__ returned"] = changed
+            elif name not in record or not _unchanged(now.get(name, _ABSENT), record[name]):
                 declared[f"{name} set after construction"] = (
                     late_boundary if name == "components.boundary_conditions" else late
                 )
@@ -2517,7 +2540,8 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
 
     def _record_construction(self) -> None:
         """Take the construction record: the object each public attribute and each public components field holds when
-        the outermost constructor returns, or when a problem pickled without one loads (#3018 stage 2, line 51)."""
+        the outermost constructor returns (`_records_when_built`), or when a problem pickled without one loads (#3018
+        stage 2, line 51)."""
         self.__dict__[_RECORD] = self._inputs_as_held()
 
     def _library_class(self) -> type:

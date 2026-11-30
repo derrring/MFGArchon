@@ -326,28 +326,32 @@ SOLVER_NAMES = ["FPNetworkSolver", "NetworkHJBSolver", "NetworkPolicyIterationHJ
 
 @pytest.mark.parametrize("solver", SOLVER_NAMES)
 def test_a_network_solver_refuses_a_problem_it_cannot_read_at_construction(solver):
-    """#2045's refusal, for a problem built otherwise than as the library builds one on a network geometry: here, a
-    subclass that replaces its geometry with a grid in its own ``__init__``, which its construction record holds, so no
-    route refuses it as set after construction (#3018 stage 2). Before that stage the case was a subclass's own
-    ``hamiltonian_class``, an override every route now refuses by name. Mutant: the refusal at construction removed, so
-    the solve fails later on a missing attribute."""
-    pytest.importorskip("igraph")
-    from mfgarchon import MFGProblem
+    """#2045's refusal, for a problem built otherwise than as the library builds one on a network geometry. The HJB
+    solvers are handed a problem on a grid, which holds no network. The FP solver refuses a problem on a grid earlier,
+    by its solver type, so it is handed an object standing in for a problem, the grid problem's attributes without a
+    network, which no MFGProblem refusal reads (#3018). Before #3018's stage 2 the case was a subclass's own
+    ``hamiltonian_class``, and then one that replaced its geometry in its own ``__init__``; every route now refuses
+    both by name. Mutant: the refusal at construction removed, so the solve fails later on a missing attribute."""
+    import types
+
+    from mfgarchon import Conditions, MFGProblem, Model
+    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
     from mfgarchon.geometry import TensorProductGrid
     from mfgarchon.geometry.boundary import no_flux_bc
-    from mfgarchon.geometry.graph.network_geometry import GridNetwork
 
-    class ReplacesItsGeometry(MFGProblem):
-        def __init__(self, **kwargs):
-            super().__init__(**kwargs)
-            self.geometry = TensorProductGrid(
-                bounds=[(0.0, 1.0)], Nx_points=[6], boundary_conditions=no_flux_bc(dimension=1)
-            )
-
-    problem = _model_form(GridNetwork(width=3, height=2), cls=ReplacesItsGeometry)
-    with pytest.raises(
-        NotImplementedError, match=r"reads geometry\.network_data.* which this ReplacesItsGeometry on a"
-    ):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        problem = MFGProblem(
+            model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0))),
+            domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[6], boundary_conditions=no_flux_bc(dimension=1)),
+            conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.3),
+            Nt=4,
+        )
+    holder = "MFGProblem"
+    if solver == "FPNetworkSolver":
+        problem = types.SimpleNamespace(**{k: v for k, v in vars(problem).items() if not k.startswith("_")})
+        holder = "SimpleNamespace"
+    with pytest.raises(NotImplementedError, match=rf"reads geometry\.network_data.* which this {holder} on a Tens"):
         _solver(solver)(problem)
 
 

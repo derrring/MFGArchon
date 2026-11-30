@@ -57,9 +57,8 @@ def _make_problem(
 
 
 class _AssignsTAfterItsBuild(MFGProblem):
-    """Assigns ``T`` in its own ``__init__``, after ``super().__init__()``: the problem's construction record, taken
-    when the outermost constructor returns, holds it, so no route refuses it (#3018 stage 2), and ``dt`` does not
-    follow."""
+    """Assigns ``T`` in its own ``__init__``, after ``super().__init__()`` has built the time grid from the ``T`` it
+    was given, so ``dt`` does not follow: every route refuses it by name (#3018 stage 2, review 1's H1)."""
 
     def __init__(self, *, assigned_T: float, **kwargs):
         super().__init__(**kwargs)
@@ -732,8 +731,9 @@ class TestHorizonGuardMeasuresTheGridNotTheAttribute:
     observable.
 
     ``_undo_integrating_factor`` builds ``np.arange(Nt+1) * dt``, and the FP time-steppers
-    top out at the same ``Nt*dt``. ``T`` assigned after construction is refused by every route (#3018 stage 2), so the
-    disagreement is built by a subclass that assigns it in its own ``__init__``.
+    top out at the same ``Nt*dt``. Since #3018's stage 2 no route is built on a problem whose ``T`` disagrees with its
+    grid: ``T`` set after construction, or by a subclass after ``super().__init__()``, is refused by name. So the guard
+    is pinned on the grid's horizon, and the stale ``T`` on its refusal.
     """
 
     def _problems(self, *, built_T, Nt, assigned_T):
@@ -754,15 +754,22 @@ class TestHorizonGuardMeasuresTheGridNotTheAttribute:
             max_iterations=1,
         )
 
-    def test_a_stale_T_does_not_refuse_a_horizon_the_transform_never_spans(self):
-        """q_k*T = 100 would refuse; the grid only spans q_k*Nt*dt = 10, so this must build."""
+    def test_a_stale_T_is_refused_before_a_horizon_is_measured(self):
+        """A subclass that sets T = 100 after building the grid from T = 10 is refused by name when the first route is
+        built, before the guard measures a horizon; built with T = 10 and q_k = 1, the grid's 10 builds. Mutant: the
+        record compared with what MFGProblem.__init__ consumed removed (the stale T then reaches the guard)."""
         problems = self._problems(built_T=10.0, Nt=10, assigned_T=100.0)
         assert problems[0].Nt * problems[0].dt == pytest.approx(10.0)
         assert pytest.approx(100.0) == problems[0].T, "the fixture must actually disagree"
-        self._build(problems, np.array([[-1.0, 1.0], [1.0, -1.0]]))  # q_k = 1.0
+        with pytest.raises(NotImplementedError, match=r"refuses T changed after MFGProblem\.__init__ returned"):
+            self._build(problems, np.array([[-1.0, 1.0], [1.0, -1.0]]))  # q_k = 1.0
+        self._build(self._plain_problems(T=10.0, Nt=10), np.array([[-1.0, 1.0], [1.0, -1.0]]))
 
     def test_the_real_grid_horizon_is_still_refused_past_the_limit(self):
-        """Same stale T, but q_k*Nt*dt = 80 > 50 -- the guard must fire on the grid quantity."""
-        problems = self._problems(built_T=10.0, Nt=10, assigned_T=100.0)
+        """q_k*Nt*dt = 80 > 50 on a grid built with T = 10 -- the guard must fire on the grid quantity."""
+        problems = self._plain_problems(T=10.0, Nt=10)
         with pytest.raises(ValueError, match=r"q_k\*Nt\*dt"):
             self._build(problems, np.array([[-8.0, 8.0], [1.0, -1.0]]))
+
+    def _plain_problems(self, *, T, Nt):
+        return [_make_problem(coupling_strength=c, sigma=0.1, T=T, Nt=Nt) for c in (1.0, 0.5)]

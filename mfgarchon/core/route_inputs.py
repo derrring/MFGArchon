@@ -107,6 +107,15 @@ INPUT_ADVICE: dict[str, str] = {
     "conditions=",
 }
 
+# The advice for one name of a kind where the kind's does not reach it: the boundary conditions, which an implicit
+# domain or a point cloud does not take (#3018 stage 2, review 1's M1)
+ADVICE_BY_NAME: dict[str, str] = {
+    "get_boundary_conditions": "give the boundary conditions on a domain that takes them, as "
+    "TensorProductGrid(boundary_conditions=) or a mesh's boundary_conditions, or as the components' boundary_conditions "
+    "in the components= form; on an implicit domain or a point cloud in the model/domain/conditions form, set the "
+    "components' boundary_conditions after construction, which #2684 and the 'BC data in Conditions' plan retire",
+}
+
 # The names a library subclass of MFGProblem defined, or the library taught a problem to define, at 6d7ac116, and that
 # no route reads, each with the kind of what it gave (#3018 stage 2, amendment line 55, the approver's ruling of
 # 2026-11-30). A problem's own of one that is not None, a subclass's or an instance's, is retired: every route refuses

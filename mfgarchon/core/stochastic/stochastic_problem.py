@@ -33,7 +33,7 @@ import numpy as np
 
 from mfgarchon.core.hamiltonian import HamiltonianBase
 from mfgarchon.core.mfg_problem import MFGComponents, MFGProblem
-from mfgarchon.core.route_inputs import INPUTS, ReadBy
+from mfgarchon.core.route_inputs import INPUTS, RETIRED_NAMES, ReadBy
 from mfgarchon.types.callable_protocols import (
     CONDITION_SLOTS,
     CONDITIONAL_HAMILTONIAN_SLOTS,
@@ -70,6 +70,13 @@ _RETIRED_TERMINAL_ADVICE = (
 )
 # With a noise process, the input that gives what each kind of input in `route_inputs.INPUTS` gives the solve, where
 # `CommonNoiseMFGSolver` builds the conditional problems from this problem's inputs (#3018)
+# The terminal coupling's names: with a noise process no input takes one (#3018 stage 2, review 1's B3)
+_TERMINAL_COUPLING = ("declared_terminal_coupling", "terminal_energy")
+_NO_TERMINAL_COUPLING_UNDER_NOISE = (
+    "With a noise process, no input takes a terminal coupling: CommonNoiseMFGSolver solves each conditional problem "
+    "with conditional_terminal_cost=, or the components' u_terminal, as its terminal condition. Build the problem "
+    "without the noise process, or give a terminal cost in (x, theta) through conditional_terminal_cost="
+)
 _UNDER_NOISE_GIVE: dict[str, str] = {
     "the Hamiltonian": "give it in conditional_hamiltonian=",
     "the coupling costs": "give it in conditional_hamiltonian=",
@@ -78,6 +85,8 @@ _UNDER_NOISE_GIVE: dict[str, str] = {
     "the domain": "give it through geometry=",
     "the volatility": "give it as volatility= and volatility_kind=",
     "the choice of solver": "choose the conditional solver with CommonNoiseMFGSolver's conditional_solver_factory=",
+    "the running cost": "give it in conditional_hamiltonian=",
+    "the components": "give them to the constructor as components=",
 }
 
 
@@ -292,15 +301,20 @@ class StochasticMFGProblem(MFGProblem):
                 continue  # a retired hook set on the problem, named once
             declared.setdefault(held_name, read_by)
         if noisy:
-            for name, gives in INPUTS.items():
-                if f"its own {name}" in declared and gives in _UNDER_NOISE_GIVE and name not in _RETIRED_OVERRIDES:
-                    declared[f"its own {name}"] = ReadBy(
-                        None,
+            for name, gives in {**INPUTS, **RETIRED_NAMES}.items():
+                if f"its own {name}" not in declared or name in _RETIRED_OVERRIDES or name in _RETIRED_TERMINAL_SOURCES:
+                    continue
+                if name in _TERMINAL_COUPLING:
+                    advice = _NO_TERMINAL_COUPLING_UNDER_NOISE
+                elif gives in _UNDER_NOISE_GIVE:
+                    advice = (
                         "With a noise process, CommonNoiseMFGSolver solves each conditional problem as an MFGProblem "
                         f"built from this problem's inputs, and reads no override of what gives {gives}: "
-                        f"{_UNDER_NOISE_GIVE[gives]}",
-                        outside_the_constructor=True,
+                        f"{_UNDER_NOISE_GIVE[gives]}"
                     )
+                else:
+                    continue
+                declared[f"its own {name}"] = ReadBy(None, advice, outside_the_constructor=True)
         return declared
 
     def has_common_noise(self) -> bool:

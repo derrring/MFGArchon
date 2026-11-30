@@ -278,21 +278,9 @@ class SinkhornMFGSolver(BaseOptimizationSolver):
         return result
 
     def _initialize_densities(self) -> NDArray:
-        """Initialize density evolution."""
-        densities = np.zeros((len(self.time_grid), len(self.spatial_grid)))
-
-        bounds = self.problem.geometry.get_bounds()
-        xmin, xmax = bounds[0][0], bounds[1][0]
-
-        # Initial condition: the problem's `initial_density`, a name no MFGProblem holds, is retired (#3018 stage 2)
-        center = (xmin + xmax) / 2
-        width = (xmax - xmin) / 4
-        densities[0, :] = np.exp(-((self.spatial_grid - center) ** 2) / (2 * width**2))
-
-        # Normalize
-        densities[0, :] /= np.trapezoid(densities[0, :], self.spatial_grid)
-
-        return densities
+        """The initial density this solve would start from: not read from the problem's m_initial in this release, so
+        refused by name (#3018 stage 2 retired the problem's `initial_density` this read; Issue #1342)."""
+        raise _experimental_unavailable("its initial density is not read from the problem's m_initial")
 
     def _solve_transport_sequence(self, densities: NDArray) -> tuple[list[NDArray], list[int]]:
         """Solve optimal transport for each consecutive time pair."""

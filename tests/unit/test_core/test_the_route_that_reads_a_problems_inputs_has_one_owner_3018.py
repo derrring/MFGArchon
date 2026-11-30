@@ -24,6 +24,7 @@ neither table classifies.
 from __future__ import annotations
 
 import ast
+import dataclasses
 import pickle
 import re
 import warnings
@@ -34,6 +35,7 @@ import pytest
 import numpy as np
 
 import mfgarchon
+from mfgarchon import MFGProblem
 
 PACKAGE = Path(mfgarchon.__file__).resolve().parent
 REFUSAL = "refuse_what_this_route_does_not_read"
@@ -635,9 +637,9 @@ def _inputs():
 
 
 def _input_advice(name):
-    from mfgarchon.core.route_inputs import INPUT_ADVICE
+    from mfgarchon.core.route_inputs import ADVICE_BY_NAME, INPUT_ADVICE
 
-    advice = INPUT_ADVICE[_inputs()[name]]
+    advice = ADVICE_BY_NAME.get(name, INPUT_ADVICE[_inputs()[name]])
     return advice[0].upper() + advice[1:]
 
 
@@ -708,12 +710,21 @@ def test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_n
     an MFGProblem built from the problem's inputs and reaches none of the names `INPUTS` lists on it, so a subclass's own
     of each is refused by name, with the input `CommonNoiseMFGSolver` reads as advice. Without a noise process it is
     refused with an MFGProblem's advice (Q-1). The three hooks `CommonNoiseMFGSolver` called on the problem are retired
-    hooks, pinned above. Mutants: the overrides not declared with noise; the noise advice given without noise."""
-    from mfgarchon.core.stochastic.stochastic_problem import _UNDER_NOISE_GIVE
+    hooks, pinned above. A terminal coupling's names are refused saying that no input takes one with a noise process
+    (review 1's B3). Mutants: the overrides not declared with noise; the noise advice given without noise; the terminal
+    coupling advised into conditional_hamiltonian=."""
+    from mfgarchon.core.stochastic.stochastic_problem import (
+        _NO_TERMINAL_COUPLING_UNDER_NOISE,
+        _TERMINAL_COUPLING,
+        _UNDER_NOISE_GIVE,
+    )
 
     gives = _inputs()[name]
     cls = _overriding(name)
-    advice = re.escape(f"reads no override of what gives {gives}: {_UNDER_NOISE_GIVE[gives]}")
+    if name in _TERMINAL_COUPLING:
+        advice = re.escape(_NO_TERMINAL_COUPLING_UNDER_NOISE)
+    else:
+        advice = re.escape(f"reads no override of what gives {gives}: {_UNDER_NOISE_GIVE[gives]}")
     with pytest.raises(NotImplementedError, match=rf"CommonNoiseMFGSolver refuses its own {name}, which.*{advice}"):
         _common_noise(_with_noise(cls=cls))
     with pytest.raises(NotImplementedError, match=rf"refuses its own {name}, which.*{re.escape(_input_advice(name))}"):
@@ -885,9 +896,11 @@ def test_each_input_and_retired_name_has_its_ruled_kind():
     """Each name `INPUTS` and `RETIRED_NAMES` list has the kind design lines 50 and 55 rule, so its refusal advises the
     input that gives it, and each kind's advice names that input. Mutants: a name given another kind; two kinds' advice
     exchanged."""
-    from mfgarchon.core.route_inputs import INPUT_ADVICE, INPUTS, RETIRED_NAMES
+    from mfgarchon.core.route_inputs import ADVICE_BY_NAME, INPUT_ADVICE, INPUTS, RETIRED_NAMES
 
     assert {name: kind for kind, names in RULED_KINDS.items() for name in names} == INPUTS
+    assert set(ADVICE_BY_NAME) == {"get_boundary_conditions"}
+    assert "the components' boundary_conditions" in ADVICE_BY_NAME["get_boundary_conditions"]
     assert RETIRED_NAMES == RULED_RETIRED
     assert set(INPUT_ADVICE) == set(ADVICE_NAMES)
     for kind, named in ADVICE_NAMES.items():
@@ -970,6 +983,61 @@ def test_a_retired_name_is_refused_by_name_on_every_route(name):
     with pytest.raises(NotImplementedError, match=rf"problem\.solve\(\) refuses its own {name}, which") as refused:
         _solve(on_it)
     assert f"{name} set after construction" not in str(refused.value)
+
+
+def _with_a_running_cost(x, p, m, theta):
+    return 0.5 * np.sum(np.asarray(p) ** 2, axis=-1) + theta * m + x[0]  # x, a tuple of coordinates (#2875)
+
+
+def test_with_noise_a_retired_running_cost_is_advised_into_the_conditional_hamiltonian():
+    """Review 1's B2: with a noise process, `CommonNoiseMFGSolver` solves each conditional problem with
+    `conditional_hamiltonian=` in place of the components' Hamiltonian, so a retired `f` of the problem's own is refused
+    advising `conditional_hamiltonian=`, not the Hamiltonian's potential=. The advice, run: a running cost given in
+    `conditional_hamiltonian=` moves the solve. Mutant: the noise advice covering `INPUTS` alone."""
+    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+
+    own_f = type("Own_f", (StochasticMFGProblem,), {"f": _own_method})
+    with pytest.raises(
+        NotImplementedError,
+        match=r"CommonNoiseMFGSolver refuses its own f, which.*reads no override of what gives the running cost: give "
+        r"it in conditional_hamiltonian=",
+    ):
+        _common_noise(_with_noise(cls=own_f))
+    given = _common_noise(_with_noise(conditional_hamiltonian=_with_a_running_cost)).solve().u_mean
+    assert np.all(np.isfinite(given))
+    assert not np.array_equal(given, _common_noise(_with_noise()).solve().u_mean)
+
+
+@MASS_IS_NOT_THE_SUBJECT
+def test_the_advice_review_1_corrects_run_as_worded():
+    """The advice, run, of review 1's corrections. M1, the boundary conditions: on a domain that takes them, a mesh's
+    boundary_conditions set before the problem is built solves; on a point cloud, the components' boundary_conditions
+    in the components= form solve (the model form's allowance is pinned below). B3, a terminal coupling with a noise
+    process: the problem built without the noise, with Model(terminal_coupling=), solves; a terminal cost in (x, theta)
+    through conditional_terminal_cost= solves, to 5 + theta_T, 5 on a path of zeros."""
+    from mfgarchon.core.coupling_costs import PotentialCost
+    from mfgarchon.core.mfg_components import MFGComponents
+    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+    from mfgarchon.geometry.boundary import no_flux_bc
+
+    mesh = _mesh()
+    mesh.boundary_conditions = no_flux_bc(dimension=1)
+    assert _finite(_solve(_on_a_domain_that_holds_none(mesh)))
+    components = MFGComponents(
+        hamiltonian=_components().hamiltonian,
+        m_initial=_bump,
+        u_terminal=_away,
+        boundary_conditions=no_flux_bc(dimension=1),
+    )
+    on_a_cloud = _plain(geometry=_cloud(), components=components)
+    assert np.all(np.isfinite(_fp_meshless(on_a_cloud)))
+    without_noise = StochasticMFGProblem(
+        model=_model(terminal_coupling=PotentialCost(_half_square)), domain=_grid(), conditions=_conditions(), Nt=NT,
+        geometry=None, volatility=None, T=None,
+    )  # fmt: skip
+    assert _finite(_solve(without_noise))
+    on_zeros = _with_noise(noise_process=_ZeroPath(), conditional_terminal_cost=_conditional_terminal_cost)
+    assert np.allclose(_common_noise(on_zeros).solve().u_mean[-1], 5.0)
 
 
 def test_a_retired_name_is_held_where_it_is_not_none():
@@ -1139,11 +1207,18 @@ def test_a_value_equal_to_the_recorded_one_is_not_refused(built, equal):
 
 
 def test_the_advice_for_a_value_set_after_construction_run_as_worded():
-    """The advice, run (line 51): given to the constructor, by `with_conditions` in the model/domain/conditions form, a
-    new horizon solves with it, T 0.6 over the same Nt; given to the constructor, a source solves; and data of your own,
-    kept in the components' parameters, is given with them and read back, and a key added to that dict afterwards is
-    not refused, since the dict is the one the constructor was given (an object changed in place is not seen)."""
-    problem = _in_the_model_form_plain().with_conditions(_conditions(T=0.6))
+    """The advice, run (line 51, and review 1's S1): the problem built again with its constructor, the value given
+    there, a new horizon in the model/domain/conditions form, solves with it, T 0.6 over the same Nt; given to the
+    constructor, a source solves; and data of your own, kept in the components' parameters, is given with them and read
+    back, and a key added to that dict afterwards is not refused, since the dict is the one the constructor was given
+    (an object changed in place is not seen)."""
+    late = _in_the_model_form_plain()
+    late.T = 0.6
+    with pytest.raises(
+        NotImplementedError, match=r"refuses T set after construction.*Build the problem again with its"
+    ):
+        _solve(late)
+    problem = _in_the_model_form_plain(conditions=_conditions(T=0.6))
     assert pytest.approx(0.6) == problem.T
     assert problem.dt == pytest.approx(0.6 / NT)
     assert _finite(_solve(problem))
@@ -1198,6 +1273,116 @@ def test_a_subclass_that_sets_an_attribute_in_its_own_init_holds_it_as_built():
     plain.data_of_my_own = 3
     with pytest.raises(NotImplementedError, match=r"refuses data_of_my_own set after construction"):
         _solve(plain)
+
+
+class _LabelsIt:
+    """A mixin whose constructor sets an attribute of its own after super().__init__()."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.label = "mine"
+
+
+class _ChangesT:
+    """A mixin whose constructor changes T after super().__init__(), which MFGProblem.__init__ has built the time grid
+    from by then."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.T = 0.6
+
+
+@dataclasses.dataclass(eq=False)
+class _DataclassProblem(MFGProblem):
+    """A dataclass problem whose __post_init__ builds the base and then sets an attribute of its own."""
+
+    label: str = "mine"
+
+    def __post_init__(self):
+        MFGProblem.__init__(self, geometry=_grid(), components=_components(), T=0.3, Nt=NT, volatility=0.3)
+        self.extra = 1
+
+
+@dataclasses.dataclass(eq=False)
+class _DataclassChangesT(MFGProblem):
+    """A dataclass problem whose __post_init__ builds the base and then changes T."""
+
+    def __post_init__(self):
+        MFGProblem.__init__(self, geometry=_grid(), components=_components(), T=0.3, Nt=NT, volatility=0.3)
+        self.T = 0.6
+
+
+class _SubclassChangesT(MFGProblem):
+    """A subclass whose own __init__ changes T after super().__init__() (review 1's H1)."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.T = 0.6
+
+
+class _SubclassPassesT(MFGProblem):
+    """The base case of the subclass above: T passed to super().__init__()."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**{**kwargs, "T": 0.6})
+
+
+_CHANGED_T = r"refuses T changed after MFGProblem\.__init__ returned, which this {holder} holds"
+
+
+@MASS_IS_NOT_THE_SUBJECT
+def test_the_record_is_taken_when_the_outermost_constructor_returns_whatever_the_mro():
+    """Review 1's B1: the record is taken when the outermost constructor returns, the __init__ a class resolves to, its
+    own or a mixin's, and a dataclass's __post_init__ each wrapped, so an attribute a mixin's constructor or a
+    dataclass's __post_init__ sets after the base is built is the problem's as built, and it solves, as one a
+    subclass's own __init__ sets does. Mutants: a mixin's __init__ not wrapped; a __post_init__ not wrapped."""
+
+    class OwnLabel(MFGProblem):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.label = "mine"
+
+    assert _finite(_solve(_plain(cls=OwnLabel)))
+    assert _finite(_solve(_plain(cls=type("WithALabel", (_LabelsIt, MFGProblem), {}))))
+    assert _finite(_solve(_DataclassProblem()))
+
+
+def test_a_class_listing_a_protocol_beside_mfgproblem_is_still_created():
+    """The record is taken by a wrapper on the constructors a class runs, not by a metaclass, so a class that lists a
+    protocol beside MFGProblem, `MFGProblemProtocol` among them, or an ABC, is created and solves, as at 6d7ac116.
+    Mutant: MFGProblem given a metaclass of its own (a metaclass conflict then refuses the protocol's class)."""
+    import abc
+
+    from mfgarchon.core.base_problem import MFGProblemProtocol
+
+    class AnABC(abc.ABC):  # noqa: B024
+        pass
+
+    for bases in ((MFGProblem, MFGProblemProtocol), (AnABC, MFGProblem)):
+        assert _finite(_solve(_plain(cls=type("Listed", bases, {}))))
+
+
+def test_an_input_the_base_was_built_from_changed_before_the_outermost_return_is_refused():
+    """Review 1's H1, #3026's first missed member: a subclass's, a mixin's or a dataclass's constructor that changes T
+    after MFGProblem.__init__ has built the time grid from it was solved at the T it passed, with no error, at
+    6d7ac116; every route refuses it by name, advising passing it to super().__init__(). Base case, the advice run as
+    worded: T passed to super().__init__() solves at T 0.6. Mutant: the record compared with what MFGProblem.__init__
+    consumed removed."""
+    from mfgarchon.core.mfg_problem import _CHANGED_BEFORE_THE_BUILD_RETURNED
+
+    advice = re.escape(_CHANGED_BEFORE_THE_BUILD_RETURNED)
+    for problem in (
+        _plain(cls=_SubclassChangesT),
+        _plain(cls=type("WithANewT", (_ChangesT, MFGProblem), {})),
+        _DataclassChangesT(),
+    ):
+        holder = type(problem).__name__
+        with pytest.raises(NotImplementedError, match=_CHANGED_T.format(holder=holder) + rf".*{advice}"):
+            _solve(problem)
+    passed = _plain(cls=_SubclassPassesT)
+    assert pytest.approx(0.6) == passed.T
+    assert passed.dt == pytest.approx(0.6 / NT)
+    assert _finite(_solve(passed))
 
 
 def test_a_rebuilt_problem_records_what_it_was_built_with():

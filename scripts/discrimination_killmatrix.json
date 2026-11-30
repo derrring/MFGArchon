@@ -8514,7 +8514,7 @@
     "tests/unit/test_alg/test_regime_switching_iterator.py::TestGuardsAreRecheckedAtSolveTime::test_transition_matrix_filled_in_place_after_construction_is_refused": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_regime_switching_iterator.py::TestHorizonGuardMeasuresTheGridNotTheAttribute::test_a_stale_T_does_not_refuse_a_horizon_the_transform_never_spans": [
+    "tests/unit/test_alg/test_regime_switching_iterator.py::TestHorizonGuardMeasuresTheGridNotTheAttribute::test_a_stale_T_is_refused_before_a_horizon_is_measured": [
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_regime_switching_iterator.py::TestHorizonGuardMeasuresTheGridNotTheAttribute::test_the_real_grid_horizon_is_still_refused_past_the_limit": [
@@ -17362,7 +17362,7 @@
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestGuardsAreRecheckedAtSolveTime::test_boundary_conditions_swapped_after_construction_are_refused",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestGuardsAreRecheckedAtSolveTime::test_horizon_guard_is_also_rechecked_when_Q_is_filled_in_place",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestGuardsAreRecheckedAtSolveTime::test_transition_matrix_filled_in_place_after_construction_is_refused",
-        "tests/unit/test_alg/test_regime_switching_iterator.py::TestHorizonGuardMeasuresTheGridNotTheAttribute::test_a_stale_T_does_not_refuse_a_horizon_the_transform_never_spans",
+        "tests/unit/test_alg/test_regime_switching_iterator.py::TestHorizonGuardMeasuresTheGridNotTheAttribute::test_a_stale_T_is_refused_before_a_horizon_is_measured",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestHorizonGuardMeasuresTheGridNotTheAttribute::test_the_real_grid_horizon_is_still_refused_past_the_limit",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeFPDriftConvention::test_fp_receives_U_via_potential_field_not_drift",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingCrossTermSign::test_fp_inflow_enters_the_source_with_a_positive_sign",
