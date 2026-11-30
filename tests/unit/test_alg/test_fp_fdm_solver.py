@@ -340,13 +340,16 @@ class TestFPFDMSolverWithDrift:
 class TestFPFDMSolverEdgeCases:
     """Test edge cases and boundary conditions."""
 
-    def test_zero_diffusion_timestep(self, standard_problem):
-        """Test behavior when Dt is extremely small."""
-        standard_problem.dt = 1e-20  # Very small timestep
-        solver = FPFDMSolver(standard_problem)
+    def test_zero_diffusion_timestep(self):
+        """Test behavior when Dt is extremely small: the standard problem's horizon shrunk to Nt * 1e-20, given to the
+        constructor (#3018 stage 2: a dt set after construction is refused)."""
+        domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[51], boundary_conditions=no_flux_bc(dimension=1))
+        problem = MFGProblem(geometry=domain, T=51 * 1e-20, Nt=51, volatility=1.0, components=_default_components())
+        assert problem.dt == pytest.approx(1e-20)
+        solver = FPFDMSolver(problem)
 
-        (Nx_points,) = standard_problem.geometry.get_grid_shape()
-        Nt_points = standard_problem.Nt + 1
+        (Nx_points,) = problem.geometry.get_grid_shape()
+        Nt_points = problem.Nt + 1
 
         m_initial = np.ones(Nx_points) / Nx_points
         U_solution = np.zeros((Nt_points, Nx_points))

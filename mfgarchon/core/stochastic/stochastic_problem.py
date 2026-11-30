@@ -27,14 +27,13 @@ References:
 from __future__ import annotations
 
 import dataclasses
-import inspect
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
 from mfgarchon.core.hamiltonian import HamiltonianBase
 from mfgarchon.core.mfg_problem import MFGComponents, MFGProblem
-from mfgarchon.core.route_inputs import READ_OFF_A_PROBLEM, ReadBy
+from mfgarchon.core.route_inputs import INPUTS, ReadBy
 from mfgarchon.types.callable_protocols import (
     CONDITION_SLOTS,
     CONDITIONAL_HAMILTONIAN_SLOTS,
@@ -69,16 +68,17 @@ _RETIRED_TERMINAL_SOURCES = ("terminal_cost", "g")
 _RETIRED_TERMINAL_ADVICE = (
     "Give it as the components' u_terminal, or as conditional_terminal_cost= where it reads the noise's final value"
 )
-# With a noise process, the input that gives what each kind of name in `READ_OFF_A_PROBLEM` gives the solve (#3018)
+# With a noise process, the input that gives what each kind of input in `route_inputs.INPUTS` gives the solve, where
+# `CommonNoiseMFGSolver` builds the conditional problems from this problem's inputs (#3018)
 _UNDER_NOISE_GIVE: dict[str, str] = {
     "the Hamiltonian": "give it in conditional_hamiltonian=",
+    "the coupling costs": "give it in conditional_hamiltonian=",
     "the initial density": "give it as the components' m_initial",
     "the terminal condition": "give it as conditional_terminal_cost=, or as the components' u_terminal",
     "the domain": "give it through geometry=",
     "the volatility": "give it as volatility= and volatility_kind=",
     "the choice of solver": "choose the conditional solver with CommonNoiseMFGSolver's conditional_solver_factory=",
 }
-_ABSENT = object()
 
 
 class StochasticMFGProblem(MFGProblem):
@@ -102,8 +102,8 @@ class StochasticMFGProblem(MFGProblem):
     The components still need both, which every route reads without a noise process. The constructor's inputs are the
     one way to give the conditional problem: a ``terminal_cost`` or ``g`` of the problem's own, and a subclass's or an
     instance's own `H_conditional`, `g_conditional`, `sample_noise_path`, `create_conditional_problem` or
-    `has_common_noise`, are refused by name by every route, and so, with a noise process, is an override of a name an
-    MFGProblem route reads off a problem (`READ_OFF_A_PROBLEM`), which `CommonNoiseMFGSolver` does not reach.
+    `has_common_noise`, are refused by name by every route, as an MFGProblem's own of any input is
+    (`route_inputs.INPUTS`); with a noise process the advice names the input `CommonNoiseMFGSolver` reads instead.
 
     Attributes:
         noise_process: Common noise process θ_t
@@ -247,9 +247,9 @@ class StochasticMFGProblem(MFGProblem):
         - A ``terminal_cost`` or ``g`` of the problem's own, and its own `H_conditional`, `g_conditional`,
           `sample_noise_path`, `create_conditional_problem` or `has_common_noise`, are read by no route: they are
           retired, and the constructor's inputs are the one way to give what they gave.
-        - With a noise process, its own of each name in `READ_OFF_A_PROBLEM` is read by no route:
-          `CommonNoiseMFGSolver` solves each conditional problem as an MFGProblem built from this problem's inputs, and
-          reaches none of them on it (#3018, 7266038817, part H).
+        - What an MFGProblem declares (#3018 stage 2): its own of each input, and what was set after construction. With
+          a noise process, the advice for its own of an input names the input `CommonNoiseMFGSolver` reads, since it
+          solves each conditional problem as an MFGProblem built from this problem's inputs.
         """
         noisy = self.noise_process is not None
         if self.is_network:
@@ -282,30 +282,26 @@ class StochasticMFGProblem(MFGProblem):
         declared = {name: reads for name, value in held.items() if value is not None}
         for name in _RETIRED_TERMINAL_SOURCES:
             if getattr(self, name, None) is not None:
-                declared[f"its own {name}"] = ReadBy(None, _RETIRED_TERMINAL_ADVICE)
+                declared[f"its own {name}"] = ReadBy(None, _RETIRED_TERMINAL_ADVICE, outside_the_constructor=True)
         for name, advice in _RETIRED_OVERRIDES.items():
             if self._holds_its_own(name):
-                declared[f"its own {name}"] = ReadBy(None, advice)
+                declared[f"its own {name}"] = ReadBy(None, advice, outside_the_constructor=True)
+        for held_name, read_by in super()._inputs_read_by_one_route().items():
+            late = held_name.removesuffix(" set after construction")
+            if late != held_name and f"its own {late}" in declared:
+                continue  # a retired hook set on the problem, named once
+            declared.setdefault(held_name, read_by)
         if noisy:
-            for name, gives in READ_OFF_A_PROBLEM.items():
-                if self._holds_its_own(name):
+            for name, gives in INPUTS.items():
+                if f"its own {name}" in declared and gives in _UNDER_NOISE_GIVE and name not in _RETIRED_OVERRIDES:
                     declared[f"its own {name}"] = ReadBy(
                         None,
                         "With a noise process, CommonNoiseMFGSolver solves each conditional problem as an MFGProblem "
                         f"built from this problem's inputs, and reads no override of what gives {gives}: "
                         f"{_UNDER_NOISE_GIVE[gives]}",
+                        outside_the_constructor=True,
                     )
         return declared
-
-    def _holds_its_own(self, name: str) -> bool:
-        """Whether ``name`` resolves on this problem, through its instance or its class, to something other than what
-        it resolves to on `StochasticMFGProblem`: a subclass's or an instance's own (#3018). A name that class does not
-        define, such as ``nu``, is the problem's own wherever the problem has it at all, a ``__getattr__`` among the
-        ways, as a route that reads it by getattr finds it."""
-        base = inspect.getattr_static(StochasticMFGProblem, name, _ABSENT)
-        if base is _ABSENT:
-            return getattr(self, name, _ABSENT) is not _ABSENT
-        return inspect.getattr_static(self, name, _ABSENT) is not base
 
     def has_common_noise(self) -> bool:
         """

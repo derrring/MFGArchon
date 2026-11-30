@@ -64,32 +64,10 @@ def test_a_measure_field_reads_x_as_a_tuple_from_a_query_of_points():
 # ---------------------------------------------------------------------------
 
 
-def test_a_problem_subclass_defining_an_old_order_hamiltonian_is_refused_at_class_creation():
-    from mfgarchon.core.mfg_problem import MFGProblem
-
-    with pytest.raises(TypeError, match=r"_OldProblem\.hamiltonian takes \(x, m, p, t\), which is out of order"):
-
-        class _OldProblem(MFGProblem):
-            def hamiltonian(self, x, m, p, t):
-                return 0.0
-
-    with pytest.raises(TypeError, match=r"_OldCost\.running_cost takes \(x, m, t\), which is out of order"):
-
-        class _OldCost(MFGProblem):
-            def running_cost(self, x, m, t):
-                return 0.0
-
-    class _NewProblem(MFGProblem):
-        def hamiltonian(self, t, x, p, m):
-            return 0.0
-
-        def running_cost(self, t, x, m):
-            return 0.0
-
-
 def test_the_extensions_register_their_own_method_orders():
-    """Each problem class declares the methods it owns; the tables merge along the MRO. `StochasticMFGProblem` declares
-    none since #3018 retired a subclass's own `H_conditional`, which every route now refuses by name."""
+    """Each problem class declares the methods it owns; the tables merge along the MRO. `MFGProblem` and
+    `StochasticMFGProblem` declare none since #3018 retired a subclass's own `hamiltonian`, `running_cost` and
+    `H_conditional`, which every route now refuses by name."""
     from mfgarchon.extensions.multi_population import MultiPopulationMFGProblem
 
     with pytest.raises(TypeError, match=r"hamiltonian_k takes \(k, x, m_all, p, t\)"):

@@ -3,11 +3,22 @@
 `MFGProblem._inputs_read_by_one_route` maps each input a problem holds that only one route reads, or none, to that
 route or to None, with the advice a route that does not read it gives, from the problem's state when a route is built.
 `refuse_what_this_route_does_not_read` reads it at every route's entry and compares the reader with the route's class
-and its bases. Before, an input a `StochasticMFGProblem` or a `MultiPopulationMFGProblem` accepts and no solver on the
-route reads was dropped with no error: common noise, a conditional input given without noise, a second population.
+and its bases. Stage 1 (#3020) declared what a `StochasticMFGProblem` or a `MultiPopulationMFGProblem` accepts and no
+solver on the route read: common noise, a conditional input given without noise, a second population.
 
-Admission (AGENTS.md § Admission): class 1, the mutants in #3018's PR body. The structural test is item 4's check: it
-fails on a planted class that takes a problem and does not refuse it.
+Stage 2 (#3019) declares, for every problem, what its constructor was not given: an override of its own of each input
+`route_inputs.INPUTS` lists (the user's rulings Q-1 and Q-2 of 2026-11-30), and each public attribute, or public field of
+its components, that is not what it held when the outermost constructor returned, or that it did not hold then (Q-3,
+and the user's ruling on line 51). Every route refuses each by name.
+
+Allowances (item 4): a `components.boundary_conditions` set after construction is read by the routes that read the
+problem's boundary conditions, and refused by the network solvers, `with_*` and `solve(Nt=)` (the approver's ruling of
+2026-11-30 on line 51). On a domain that holds none, in the model/domain/conditions form, it is the one way to give them
+(#2684); #2684 and the "BC data in Conditions" plan retire the allowance.
+
+Admission (AGENTS.md § Admission): class 1, the mutants in the PR body. The structural tests are item 4's check: one
+fails on a planted class that takes a problem and does not refuse it, and one on a planted public name of a problem that
+neither table classifies.
 """
 
 from __future__ import annotations
@@ -185,6 +196,9 @@ def test_the_structural_check_flags_a_planted_route(planted):
 # ---- the pins -------------------------------------------------------------------------------------------------------
 
 NT = 4
+# A problem on a mesh or a point cloud, or with a density of mass 2, warns of the density's mass, which is not these pins'
+# subject
+MASS_IS_NOT_THE_SUBJECT = pytest.mark.filterwarnings("ignore:initial density mass:UserWarning")
 
 
 def _grid():
@@ -202,7 +216,7 @@ def _zero(x):
     return 0.0
 
 
-def _components(cost=1.0, u_terminal=_zero):
+def _components(cost=1.0, u_terminal=_zero, **kw):
     from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
     from mfgarchon.core.mfg_components import MFGComponents
 
@@ -211,6 +225,7 @@ def _components(cost=1.0, u_terminal=_zero):
         hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=cost)),
         m_initial=_uniform,
         u_terminal=u_terminal,
+        **kw,
     )
 
 
@@ -237,10 +252,32 @@ def _with_noise(cls=None, **kw):
     )
 
 
-def _plain():
+def _plain(cls=None, components=None, **kw):
     from mfgarchon import MFGProblem
 
-    return MFGProblem(geometry=_grid(), components=_components(), T=0.3, Nt=NT, volatility=0.3)
+    kw = {"geometry": _grid(), "T": 0.3, "Nt": NT, "volatility": 0.3, **kw}
+    return (cls or MFGProblem)(components=components or _components(), **kw)
+
+
+def _model(cost=1.0, **kw):
+    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+    from mfgarchon.core.model import Model
+
+    return Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=cost)), **{"volatility": 0.3, **kw})
+
+
+def _conditions(**kw):
+    from mfgarchon.core.model import Conditions
+
+    return Conditions(**{"m_initial": _uniform, "u_terminal": _zero, "T": 0.3, **kw})
+
+
+def _in_the_model_form_plain(cls=None, model=None, domain=None, conditions=None):
+    from mfgarchon import MFGProblem
+
+    return (cls or MFGProblem)(
+        model=model or _model(), domain=domain or _grid(), conditions=conditions or _conditions(), Nt=NT
+    )
 
 
 def _multi():
@@ -263,15 +300,19 @@ def _on_a_network(**kw):
     )
 
 
-def _solve(problem):
+def _solve(problem, **kw):
     # the Picard tolerance equal to the HJB's Newton default, 1e-6, which a tighter one warns about (#1081)
-    return problem.solve(max_iterations=2, tolerance=1e-6, verbose=False)
+    return problem.solve(max_iterations=2, tolerance=1e-6, verbose=False, **kw)
 
 
 def _common_noise(problem, cls=None):
     from mfgarchon.alg.numerical.stochastic import CommonNoiseMFGSolver
 
     return (cls or CommonNoiseMFGSolver)(problem, num_noise_samples=2, parallel=False, seed=1)
+
+
+def _finite(result):
+    return bool(np.all(np.isfinite(np.asarray(result.U))))
 
 
 def test_problem_solve_refuses_common_noise_by_name_naming_the_route_that_reads_it():
@@ -353,27 +394,36 @@ def test_a_conditional_input_without_noise_is_refused_on_every_route_as_read_by_
         **{"noise_process": _noise(), "conditional_hamiltonian": _conditional_hamiltonian, **given}
     )
     assert np.all(np.isfinite(_common_noise(with_noise).solve().u_mean))
-    assert np.all(np.isfinite(np.asarray(_solve(_stochastic()).U)))
+    assert _finite(_solve(_stochastic()))
 
 
 def test_the_declaration_is_read_when_the_route_is_built():
-    """Items 11-12 of #3018's census amendment: the refusal reads the problem's state when a route is built. Noise set
-    after construction is refused; a problem built with noise and then cleared solves; a pickled problem keeps its noise
-    and is refused. Mutant: the declaration read from the constructor's arguments."""
+    """Items 11-12 of #3018's census amendment, with stage 2's construction record: the refusal reads the problem's
+    state when a route is built. Noise set after construction is refused by every route, `CommonNoiseMFGSolver`
+    included, as set after construction; so is noise cleared after construction; a pickled problem keeps its noise and
+    its record, so `problem.solve()` refuses its noise and `CommonNoiseMFGSolver` solves it. Mutants: the declaration
+    read from the constructor's arguments; the record not carried through pickling."""
     later = _stochastic()
     later.noise_process, later.conditional_hamiltonian = _noise(), _conditional_hamiltonian
     with pytest.raises(NotImplementedError, match=r"noise_process= \(read by CommonNoiseMFGSolver\)"):
         _solve(later)
+    set_late = r"CommonNoiseMFGSolver refuses conditional_hamiltonian set after construction, noise_process set after"
+    with pytest.raises(NotImplementedError, match=set_late):
+        _common_noise(later)
     cleared = _with_noise()
     cleared.noise_process = cleared.conditional_hamiltonian = None
-    assert np.all(np.isfinite(np.asarray(_solve(cleared).U)))
+    with pytest.raises(NotImplementedError, match=r"problem\.solve\(\) refuses conditional_hamiltonian set after"):
+        _solve(cleared)
+    pickled = pickle.loads(pickle.dumps(_with_noise()))
     with pytest.raises(NotImplementedError, match=r"noise_process= \(read by CommonNoiseMFGSolver\)"):
-        _solve(pickle.loads(pickle.dumps(_with_noise())))
+        _solve(pickled)
+    assert np.all(np.isfinite(_common_noise(pickled).solve().u_mean))
 
 
 def test_the_declaration_is_read_again_by_each_route_built_on_one_problem():
     """Rec S3 of review 1 of #3020: two routes built on one problem, its state changed between them, each read the
-    state at its own build. Mutant: the declaration kept from the first route built."""
+    state at its own build; the state put back to what the constructor gave builds again. Mutant: the declaration kept
+    from the first route built."""
     from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
 
     problem = _stochastic()
@@ -460,6 +510,9 @@ RETIRED = {
     ),
 }
 
+# What a route says of an input its problem was not given by the constructor (#3018 stage 2)
+GIVEN_OUTSIDE = r", which this {holder} holds: a problem's inputs are given to its constructor\."
+
 
 @pytest.mark.parametrize("how", ["of its class", "set on it", "set on it, pickled"])
 @pytest.mark.parametrize("name", list(RETIRED))
@@ -467,8 +520,9 @@ def test_each_retired_hook_is_refused_by_name_on_every_route(name, how):
     """The user's ruling of 2026-11-30 (#3018, line 35): a `terminal_cost` or `g` of the problem's own, and its own
     `H_conditional`, `g_conditional`, `sample_noise_path`, `create_conditional_problem` or `has_common_noise`, a method
     of its class or one set on it, kept through pickling, are refused by name by `problem.solve()`, `HJBFDMSolver` and
-    `CommonNoiseMFGSolver`, with and without noise, each with the input that gives it as advice. Mutants: the terminal
-    sources not declared; the overrides not declared; an override looked up on the class alone."""
+    `CommonNoiseMFGSolver`, with and without noise, each with the input that gives it as advice, and named once, not
+    again as set after construction. Mutants: the terminal sources not declared; the overrides not declared; an
+    override looked up on the class alone."""
     from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
     from mfgarchon.core.stochastic.stochastic_problem import (
         _RETIRED_OVERRIDES,
@@ -483,12 +537,12 @@ def test_each_retired_hook_is_refused_by_name_on_every_route(name, how):
             setattr(problem, name, RETIRED[name])
         if how == "set on it, pickled":
             problem = pickle.loads(pickle.dumps(problem))
-        held = rf"its own {name} \(no route #3018 ran reads it\)"
-        with pytest.raises(NotImplementedError, match=rf"problem\.solve\(\) does not read .*{held}.*{advice}"):
-            _solve(problem)
-        with pytest.raises(NotImplementedError, match=rf"HJBFDMSolver does not read .*{held}.*{advice}"):
-            HJBFDMSolver(problem)
-        with pytest.raises(NotImplementedError, match=rf"CommonNoiseMFGSolver does not read .*{held}.*{advice}"):
+        held = rf"its own {name}" + GIVEN_OUTSIDE.format(holder=type(problem).__name__)
+        for route, build in (("problem\\.solve\\(\\)", _solve), ("HJBFDMSolver", HJBFDMSolver)):
+            with pytest.raises(NotImplementedError, match=rf"{route} .*refuses {held} {advice}") as refused:
+                build(problem)
+            assert f"{name} set after construction" not in str(refused.value)
+        with pytest.raises(NotImplementedError, match=rf"CommonNoiseMFGSolver .*refuses {held} {advice}"):
             _common_noise(problem)
 
 
@@ -502,23 +556,26 @@ def test_a_retired_hook_is_refused_on_a_network():
     problem.g = _own_g
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        with pytest.raises(NotImplementedError, match=r"NetworkHJBSolver does not read its own g \(no route #3018"):
+        with pytest.raises(NotImplementedError, match=r"NetworkHJBSolver refuses its own g, which this"):
             NetworkHJBSolver(problem)
 
 
 @pytest.mark.parametrize("value", [0.0, np.poly1d([7.0])], ids=["0.0", "poly1d"])
 def test_a_terminal_source_of_its_own_is_held_where_it_is_not_none(value):
     """MF-2 of review 3 of #3020: held means not None. A `terminal_cost` set to 0.0, which is falsy, or to
-    `np.poly1d([7.0])`, callable and of length 0, is refused by name; `conditional_terminal_cost=` given and then set to
-    None is not held, and `CommonNoiseMFGSolver` then reads the components' `u_terminal`, 2 here. Mutant: held read as
-    truthy."""
+    `np.poly1d([7.0])`, callable and of length 0, is refused by name as the problem's own; a class whose `terminal_cost`
+    is None holds none, and `CommonNoiseMFGSolver` then reads the components' `u_terminal`, 2 here. Mutant: held read as
+    truthy (the refusal then names it as set after construction instead)."""
+    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+
     problem = _with_noise()
     problem.terminal_cost = value
-    with pytest.raises(NotImplementedError, match=r"CommonNoiseMFGSolver does not read its own terminal_cost \(no"):
+    with pytest.raises(NotImplementedError, match=r"CommonNoiseMFGSolver refuses its own terminal_cost, which"):
         _common_noise(problem)
-    cleared = _with_noise(components=_components(u_terminal=_two), conditional_terminal_cost=_conditional_terminal_cost)
-    cleared.conditional_terminal_cost = None
-    assert np.allclose(_common_noise(cleared).solve().u_mean[-1], 2.0)
+    none = type("NoTerminalCost", (StochasticMFGProblem,), {"terminal_cost": None})
+    assert np.allclose(
+        _common_noise(_with_noise(cls=none, components=_components(u_terminal=_two))).solve().u_mean[-1], 2.0
+    )
 
 
 class _SolveOnce:
@@ -544,17 +601,21 @@ def test_the_advice_for_each_retired_hook_run_as_worded():
     assert np.allclose(_common_noise(on_zeros).solve().u_mean[-1], 5.0)
     assert np.all(np.isfinite(_common_noise(_with_noise()).solve().u_mean))
     assert np.all(np.isfinite(_common_noise(_with_noise(noise_process=_ZeroPath())).solve().u_mean))
-    assert np.all(np.isfinite(np.asarray(_solve(_stochastic()).U)))
+    assert _finite(_solve(_stochastic()))
 
 
-def _overriding(name):
-    """A StochasticMFGProblem subclass with its own ``name``: a method or property that defers to the class's, or, for a
-    name no class on its MRO defines, a value."""
+# ---- stage 2: an override of an input (Q-1, Q-2) ----------------------------------------------------------------------
+
+
+def _overriding(name, base=None):
+    """A subclass of ``base`` (StochasticMFGProblem by default) with its own ``name``: a method or property that defers
+    to the class's, or, for a name no class on its MRO defines, a value."""
     import inspect
 
     from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
 
-    static = inspect.getattr_static(StochasticMFGProblem, name, None)
+    base = base or StochasticMFGProblem
+    static = inspect.getattr_static(base, name, None)
     if static is None:
         own = 0.1
     elif isinstance(static, property):
@@ -564,37 +625,103 @@ def _overriding(name):
         def own(self, *args, **kwargs):
             return static(self, *args, **kwargs)
 
-    return type(f"Own_{name}", (StochasticMFGProblem,), {name: own})
+    return type(f"Own_{name}", (base,), {name: own})
 
 
-def _read_off_a_problem():
-    from mfgarchon.core.route_inputs import READ_OFF_A_PROBLEM
+def _inputs():
+    from mfgarchon.core.route_inputs import INPUTS
 
-    return READ_OFF_A_PROBLEM
+    return INPUTS
 
 
-@pytest.mark.parametrize("name", sorted(_read_off_a_problem()))
-def test_with_noise_an_override_of_what_a_route_reads_is_refused_by_name(name):
+def _input_advice(name):
+    from mfgarchon.core.route_inputs import INPUT_ADVICE
+
+    advice = INPUT_ADVICE[_inputs()[name]]
+    return advice[0].upper() + advice[1:]
+
+
+@pytest.mark.parametrize("name", sorted(_inputs()))
+def test_an_override_of_each_input_is_refused_by_name_on_every_route(name):
+    """Q-1 (the user's ruling of 2026-11-30): a subclass's own of each name `INPUTS` lists is refused by name, on a
+    plain MFGProblem, by a route of each family: `problem.solve()`, `HJBFDMSolver`, `FPFDMSolver` and
+    `FixedPointIterator` over solvers built on another problem, with the advice of the input that gives what it gives.
+    Mutants: an override not declared; the advice of another kind."""
+    from mfgarchon import MFGProblem
+    from mfgarchon.alg.numerical.coupling import FixedPointIterator
+    from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
+    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+
+    cls = _overriding(name, MFGProblem)
+    pattern = (
+        rf"refuses its own {name}" + GIVEN_OUTSIDE.format(holder=cls.__name__) + " " + re.escape(_input_advice(name))
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        problem = _plain(cls=cls)
+    with pytest.raises(NotImplementedError, match=r"problem\.solve\(\) " + pattern):
+        _solve(problem)
+    with pytest.raises(NotImplementedError, match=r"HJBFDMSolver " + pattern):
+        HJBFDMSolver(problem)
+    with pytest.raises(NotImplementedError, match=r"FPFDMSolver " + pattern):
+        FPFDMSolver(problem)
+    plain = _plain()
+    with pytest.raises(NotImplementedError, match=r"FixedPointIterator " + pattern):
+        FixedPointIterator(problem, HJBFDMSolver(plain), FPFDMSolver(plain))
+
+
+@MASS_IS_NOT_THE_SUBJECT
+def test_an_override_is_refused_on_a_mesh_and_on_a_network():
+    """Line 49: an override of an input is refused on a mesh and on a network as on a grid: an instance's own `H` by
+    `problem.solve()` on a Mesh1D, and by `NetworkHJBSolver` on a network. Mutant: an override not declared."""
+    pytest.importorskip("igraph")
+    from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver
+
+    on_a_mesh = _on_a_domain_that_holds_none(_mesh())
+    on_a_mesh.H = _own_method
+    with pytest.raises(NotImplementedError, match=r"problem\.solve\(\) refuses its own H, which this MFGProblem"):
+        _solve(on_a_mesh)
+    on_a_network = _on_a_network()
+    on_a_network.H = _own_method
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(NotImplementedError, match=r"NetworkHJBSolver refuses its own H, which this"):
+            NetworkHJBSolver(on_a_network)
+
+
+@pytest.mark.parametrize("name", ["H", "get_m_initial", "Dx"])
+def test_an_input_set_on_the_problem_is_its_own(name):
+    """Q-1: an input set on the problem, not on its class, is the problem's own as well, and named once, not again as set
+    after construction. Mutant: an override looked up on the class alone."""
+    problem = _plain()
+    setattr(problem, name, 0.1 if name == "Dx" else _own_method)
+    with pytest.raises(NotImplementedError, match=rf"problem\.solve\(\) refuses its own {name}, which") as refused:
+        _solve(problem)
+    assert f"{name} set after construction" not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "name", sorted(set(_inputs()) - {"sample_noise_path", "create_conditional_problem", "has_common_noise"})
+)
+def test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads(name):
     """Items 24 and 30 (#3018, line 36): with a noise process, `CommonNoiseMFGSolver` solves each conditional problem as
-    an MFGProblem built from the problem's inputs and reaches none of the names `READ_OFF_A_PROBLEM` lists on it, so a
-    subclass's own of each is refused by name, with the input that gives what it gives as advice. Without a noise process
-    the declaration lists none of them: an MFGProblem's, stage 2's (#3019). Mutants: the overrides not declared with
-    noise; declared without it."""
+    an MFGProblem built from the problem's inputs and reaches none of the names `INPUTS` lists on it, so a subclass's own
+    of each is refused by name, with the input `CommonNoiseMFGSolver` reads as advice. Without a noise process it is
+    refused with an MFGProblem's advice (Q-1). The three hooks `CommonNoiseMFGSolver` called on the problem are retired
+    hooks, pinned above. Mutants: the overrides not declared with noise; the noise advice given without noise."""
     from mfgarchon.core.stochastic.stochastic_problem import _UNDER_NOISE_GIVE
 
-    gives = _read_off_a_problem()[name]
+    gives = _inputs()[name]
     cls = _overriding(name)
     advice = re.escape(f"reads no override of what gives {gives}: {_UNDER_NOISE_GIVE[gives]}")
-    with pytest.raises(
-        NotImplementedError,
-        match=rf"CommonNoiseMFGSolver does not read its own {name} \(no route #3018 ran reads it\).*{advice}",
-    ):
+    with pytest.raises(NotImplementedError, match=rf"CommonNoiseMFGSolver refuses its own {name}, which.*{advice}"):
         _common_noise(_with_noise(cls=cls))
-    assert list(_stochastic(cls=cls)._inputs_read_by_one_route()) == []
+    with pytest.raises(NotImplementedError, match=rf"refuses its own {name}, which.*{re.escape(_input_advice(name))}"):
+        _solve(_stochastic(cls=cls))
 
 
-def _supplying(name):
-    """A StochasticMFGProblem subclass whose ``__getattr__`` supplies ``name``, which no class on its MRO defines."""
+def _supplying(name, base=None):
+    """A subclass of ``base`` whose ``__getattr__`` supplies ``name``, which no class on its MRO defines."""
     from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
 
     def supplies(self, attribute):
@@ -602,21 +729,21 @@ def _supplying(name):
             return 0.1
         raise AttributeError(attribute)
 
-    return type(f"Supplies_{name}", (StochasticMFGProblem,), {"__getattr__": supplies})
+    return type(f"Supplies_{name}", (base or StochasticMFGProblem,), {"__getattr__": supplies})
 
 
 @pytest.mark.parametrize("name", ["Dx", "nu"])
-def test_with_noise_a_name_the_class_does_not_define_is_refused_wherever_the_problem_has_it(name):
-    """Item 36 (#3018, line 36): `StochasticMFGProblem` defines no `Dx` or `nu`, so a problem's own is held wherever
-    the problem has the name at all, as a route that reads it by getattr finds it: through a ``__getattr__`` as well as
-    on the instance or its class. Without noise the declaration lists it not. Mutant: the comparison through
+def test_a_name_no_library_class_defines_is_refused_wherever_the_problem_has_it(name):
+    """Item 36 (#3018, line 36), and line 49 for every problem: no library class defines `Dx` or `nu`, so a problem's
+    own is held wherever the problem has the name at all, as a route that reads it by getattr finds it: through a
+    ``__getattr__`` as well as on the instance or its class, with noise and without. Mutant: the comparison through
     `inspect.getattr_static` alone, as at 662c5d8a, which does not see a ``__getattr__``."""
-    cls = _supplying(name)
-    with pytest.raises(
-        NotImplementedError, match=rf"CommonNoiseMFGSolver does not read its own {name} \(no route #3018 ran reads it\)"
-    ):
-        _common_noise(_with_noise(cls=cls))
-    assert list(_stochastic(cls=cls)._inputs_read_by_one_route()) == []
+    from mfgarchon import MFGProblem
+
+    with pytest.raises(NotImplementedError, match=rf"CommonNoiseMFGSolver refuses its own {name}, which"):
+        _common_noise(_with_noise(cls=_supplying(name)))
+    with pytest.raises(NotImplementedError, match=rf"problem\.solve\(\) refuses its own {name}, which"):
+        _solve(_plain(cls=_supplying(name, MFGProblem)))
 
 
 def test_each_public_method_of_a_stochastic_problem_is_a_retired_hook():
@@ -629,9 +756,9 @@ def test_each_public_method_of_a_stochastic_problem_is_a_retired_hook():
     assert {name for name in vars(StochasticMFGProblem) if not name.startswith("_")} == set(_RETIRED_OVERRIDES)
 
 
-def test_the_advice_for_each_kind_of_override_run_as_worded():
-    """The advice, run (#3018, line 36): for each kind of name `READ_OFF_A_PROBLEM` lists, the input the advice names,
-    given, builds a problem `CommonNoiseMFGSolver` solves: `conditional_hamiltonian=`; the components' `m_initial`;
+def test_the_advice_for_each_kind_of_override_with_noise_run_as_worded():
+    """The advice, run (#3018, line 36): for each kind of name `INPUTS` lists, the input the noise advice names, given,
+    builds a problem `CommonNoiseMFGSolver` solves: `conditional_hamiltonian=`; the components' `m_initial`;
     `conditional_terminal_cost=`, or the components' `u_terminal`; `geometry=`; `volatility=` with `volatility_kind=`;
     and `conditional_solver_factory=`."""
     from mfgarchon.alg.numerical.stochastic import CommonNoiseMFGSolver
@@ -649,56 +776,256 @@ def test_the_advice_for_each_kind_of_override_run_as_worded():
     assert np.all(np.isfinite(factory.solve(verbose=False).u_mean))
 
 
+@MASS_IS_NOT_THE_SUBJECT
+def test_the_advice_for_each_kind_of_input_run_as_worded():
+    """The advice, run (Q-1): for each kind `INPUT_ADVICE` holds, the input it names, given as it words it, builds an
+    MFGProblem that solves. The Hamiltonian: in Model(hamiltonian=), and in the components' hamiltonian or lagrangian.
+    The coupling costs: Model(coupling_cost=) and Model(terminal_coupling=). The initial density and the terminal
+    condition: in Conditions and in the components. The domain: domain= and geometry=, with boundary conditions. The
+    volatility: Model(volatility=, volatility_kind=), and volatility= with volatility_kind=. The choice of solver:
+    solve(scheme=), and solve(hjb_solver=, fp_solver=). The common noise: a StochasticMFGProblem with noise_process= and
+    conditional_hamiltonian=, which CommonNoiseMFGSolver solves."""
+    from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
+    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+    from mfgarchon.core.coupling_costs import PotentialCost
+    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableLagrangian
+    from mfgarchon.core.mfg_components import MFGComponents
+    from mfgarchon.types import NumericalScheme
+
+    lagrangian = MFGComponents(
+        lagrangian=SeparableLagrangian(QuadraticControlCost(control_cost=1.0)), m_initial=_uniform, u_terminal=_zero
+    )
+    field = np.full(11, 0.3)
+    built = [
+        _in_the_model_form_plain(),
+        _plain(),
+        _plain(components=lagrangian),
+        _in_the_model_form_plain(model=_model(coupling_cost=PotentialCost(_linear))),
+        _in_the_model_form_plain(model=_model(terminal_coupling=PotentialCost(_half_square))),
+        _in_the_model_form_plain(conditions=_conditions(m_initial=_two, u_terminal=_half_square)),
+        _plain(components=_components(u_terminal=_half_square)),
+        _in_the_model_form_plain(model=_model(volatility=field, volatility_kind="field")),
+        _plain(volatility=field, volatility_kind="field"),
+    ]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # the density's mass is not this pin's subject
+        for problem in built:
+            assert _finite(_solve(problem))
+        problem = _plain()
+        assert _finite(_solve(problem, scheme=NumericalScheme.FDM_UPWIND))
+        assert _finite(_solve(problem, hjb_solver=HJBFDMSolver(problem), fp_solver=FPFDMSolver(problem)))
+    assert np.all(np.isfinite(_common_noise(_with_noise()).solve().u_mean))
+
+
 def _package_sources() -> dict[str, str]:
     return {str(p.relative_to(PACKAGE)): p.read_text() for p in sorted(PACKAGE.rglob("*.py"))}
 
 
-# Stage 2's (#3019): each name on MFGProblem's MRO, or read by getattr off a problem, that no route #3018's census ran
-# reaches (7266038817, parts H2 and H3). Which routes read each, and what a route does with an override of one, is
-# stage 2's to decide, for every MFGProblem.
-NO_ROUTE_RAN_READS = frozenset(
-    {
-        "Nt_points", "coupling_energy", "dH_dm", "dH_dp", "declared_terminal_coupling", "diffusion",
-        "get_computational_cost_estimate", "get_final_u", "get_hjb_hamiltonian_jacobian_contrib",
-        "get_hjb_residual_m_coupling_term", "get_initial_m", "get_m_init", "get_problem_info", "get_solver_info",
-        "has_state_dependent_coefficients", "is_cartesian", "is_implicit", "terminal_energy", "with_conditions",
-        "with_domain", "with_model", "hamiltonian", "running_cost", "initial_density", "Nx", "periodic", "x_max",
-        "x_min", "xmax", "xmin", "y_max", "y_min", "z_max", "z_min",
-    }
-)  # fmt: skip
-
-
 def _names_a_route_could_read() -> set[str]:
-    """Each public name a class of MFGProblem's MRO defines, and each name read by getattr off a variable whose name
-    holds "prob" under mfgarchon/, less what a built MFGProblem holds as its own attributes, whose assignment after
-    construction is stage 2's (#3019), and StochasticMFGProblem's own methods, which line 35 retires."""
+    """Each public name a class of MFGProblem's MRO defines, each name read by getattr off a variable whose name holds
+    "prob" under mfgarchon/, and each method `CommonNoiseMFGSolver` calls on its problem, less what a built MFGProblem
+    holds as its own attributes, which its construction record holds (Q-3)."""
     from mfgarchon import MFGProblem
-    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
 
     on_mro = {n for c in MFGProblem.__mro__ if c is not object for n in vars(c) if not n.startswith("_")}
     read = re.compile(r'getattr\(\s*(?:self\.)?_?[a-z_]*prob[a-z_]*,\s*"([A-Za-z_0-9]+)"')
-    by_getattr = {name for source in _package_sources().values() for name in read.findall(source)}
-    own = set(vars(StochasticMFGProblem)) - set(vars(MFGProblem))
-    return (on_mro | by_getattr) - set(vars(_plain())) - own
+    sources = _package_sources()
+    by_getattr = {name for source in sources.values() for name in read.findall(source)}
+    called = set(
+        re.findall(r"self\.problem\.([A-Za-z_]\w*)\(", sources["alg/numerical/stochastic/common_noise_solver.py"])
+    )
+    return (on_mro | by_getattr | called) - set(vars(_plain()))
 
 
-def test_each_name_a_route_could_read_off_a_problem_is_classified():
-    """Item 4's check for line 36's owner (#3018): each name a route could read off a problem is in `READ_OFF_A_PROBLEM`,
-    in stage 2's allowances, or `solve`, the route itself; the two sets are disjoint, and each allowance is a name still
-    found. Known pin gap: an allowance a route starts reading is not seen (stage 2's)."""
-    from mfgarchon.core.route_inputs import READ_OFF_A_PROBLEM
+def test_each_public_name_a_route_could_read_off_a_problem_is_an_input_or_an_accessor():
+    """Item 4's check for Q-2 (#3018 stage 2): each name a route could read off a problem is an input, in `INPUTS`, or
+    an accessor, in `ACCESSORS`, and not both; and each retired name, in `RETIRED_NAMES` (amendment line 55), is
+    neither, since no class of the library defines one and no route reads one. The population holds a known input of
+    each source: `H` on the MRO, `volatility` by getattr, `sample_noise_path` called by `CommonNoiseMFGSolver`. Known
+    pin gap: whether an accessor is read by a route is classified by reading, not run here."""
+    from mfgarchon.core.route_inputs import ACCESSORS, INPUTS, RETIRED_NAMES
 
-    assert _names_a_route_could_read() == set(READ_OFF_A_PROBLEM) | NO_ROUTE_RAN_READS | {"solve"}
-    assert not set(READ_OFF_A_PROBLEM) & NO_ROUTE_RAN_READS
+    population = _names_a_route_could_read()
+    assert {"H", "volatility", "sample_noise_path", "solve"} <= population
+    assert population == set(INPUTS) | ACCESSORS
+    assert not set(INPUTS) & ACCESSORS
+    assert not set(RETIRED_NAMES) & population
+
+
+# Each input's kind as design line 50 rules it, and each retired name's as line 55 does (#3018 7271460870, line 55's
+# record): what the refusal of a problem's own advises
+RULED_KINDS = {
+    "the Hamiltonian": (
+        "H", "hamiltonian_class", "lagrangian_class", "dH_dp", "dH_dm", "get_hjb_residual_m_coupling_term",
+        "get_hjb_hamiltonian_jacobian_contrib", "hamiltonian", "running_cost",
+    ),
+    "the coupling costs": ("declared_coupling_cost", "coupling_energy", "declared_terminal_coupling", "terminal_energy"),
+    "the initial density": ("get_m_initial",),
+    "the terminal condition": ("get_u_terminal", "terminal_value"),
+    "the domain": ("get_boundary_conditions", "spatial_measure", "domain_type", "is_network", "Dx"),
+    "the volatility": ("get_diffusion_coefficient_field", "volatility", "volatility_kind", "nu", "diffusion"),
+    "the choice of solver": ("validate_solver_type",),
+    "the common noise": ("has_common_noise", "sample_noise_path", "create_conditional_problem"),
+}  # fmt: skip
+RULED_RETIRED = {
+    "terminal_cost": "the terminal condition", "g": "the terminal condition", "rho0": "the initial density",
+    "initial_density": "the initial density", "f": "the running cost", "sigma": "the volatility",
+    "setup_components": "the components",
+}  # fmt: skip
+# The input each kind's advice must name
+ADVICE_NAMES = {
+    "the Hamiltonian": "Model(hamiltonian=)", "the coupling costs": "Model(coupling_cost=)",
+    "the initial density": "m_initial", "the terminal condition": "u_terminal", "the domain": "domain=",
+    "the volatility": "volatility=", "the choice of solver": "scheme=", "the common noise": "noise_process=",
+    "the running cost": "potential=", "the components": "components=",
+}  # fmt: skip
+
+
+def test_each_input_and_retired_name_has_its_ruled_kind():
+    """Each name `INPUTS` and `RETIRED_NAMES` list has the kind design lines 50 and 55 rule, so its refusal advises the
+    input that gives it, and each kind's advice names that input. Mutants: a name given another kind; two kinds' advice
+    exchanged."""
+    from mfgarchon.core.route_inputs import INPUT_ADVICE, INPUTS, RETIRED_NAMES
+
+    assert {name: kind for kind, names in RULED_KINDS.items() for name in names} == INPUTS
+    assert RETIRED_NAMES == RULED_RETIRED
+    assert set(INPUT_ADVICE) == set(ADVICE_NAMES)
+    for kind, named in ADVICE_NAMES.items():
+        assert named in INPUT_ADVICE[kind], (kind, INPUT_ADVICE[kind])
 
 
 def test_the_classification_flags_a_planted_name(monkeypatch):
-    """The check above fails on a name nothing classifies: a public method planted on MFGProblem."""
+    """The check above fails on a name neither table holds: a public method planted on MFGProblem."""
     from mfgarchon import MFGProblem
-    from mfgarchon.core.route_inputs import READ_OFF_A_PROBLEM
+    from mfgarchon.core.route_inputs import ACCESSORS, INPUTS
 
     monkeypatch.setattr(MFGProblem, "planted_reader", lambda self: None, raising=False)
-    assert _names_a_route_could_read() - set(READ_OFF_A_PROBLEM) - NO_ROUTE_RAN_READS - {"solve"} == {"planted_reader"}
+    assert _names_a_route_could_read() - set(INPUTS) - ACCESSORS == {"planted_reader"}
+
+
+def test_the_classification_flags_a_retired_name_the_library_defines_again(monkeypatch):
+    """The check above fails on a retired name a class of the library defines again: `terminal_cost` planted on
+    MFGProblem, which would make the library's own read as the problem's."""
+    from mfgarchon import MFGProblem
+    from mfgarchon.core.route_inputs import RETIRED_NAMES
+
+    monkeypatch.setattr(MFGProblem, "terminal_cost", lambda self, x: 0.0, raising=False)
+    assert set(RETIRED_NAMES) & _names_a_route_could_read() == {"terminal_cost"}
+
+
+# ---- stage 2: a retired name (amendment line 55) ----------------------------------------------------------------------
+
+
+def _retired(name):
+    from mfgarchon.core.route_inputs import RETIRED_NAMES
+
+    return RETIRED_NAMES[name]
+
+
+def _retired_names():
+    from mfgarchon.core.route_inputs import RETIRED_NAMES
+
+    return sorted(RETIRED_NAMES)
+
+
+def _retired_advice(name):
+    from mfgarchon.core.route_inputs import INPUT_ADVICE
+
+    advice = INPUT_ADVICE[_retired(name)]
+    return advice[0].upper() + advice[1:]
+
+
+@pytest.mark.parametrize("name", _retired_names())
+def test_a_retired_name_is_refused_by_name_on_every_route(name):
+    """Amendment line 55 (the approver's ruling of 2026-11-30): a subclass's own of each name `RETIRED_NAMES` lists,
+    which no route reads, was dropped with no error; it is refused by name, on a plain MFGProblem and on a
+    StochasticMFGProblem without noise, by a route of each family, `problem.solve()`, `HJBFDMSolver`, `FPFDMSolver` and
+    `FixedPointIterator` over solvers built on another problem, with its kind's advice; set on the problem, it is
+    refused too. Mutant: the retired names not declared."""
+    from mfgarchon import MFGProblem
+    from mfgarchon.alg.numerical.coupling import FixedPointIterator
+    from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
+    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+
+    cls = type(f"Own_{name}", (MFGProblem,), {name: _own_method})
+    advice = re.escape(_retired_advice(name))
+    pattern = rf"refuses its own {name}" + GIVEN_OUTSIDE.format(holder=cls.__name__) + f" {advice}"
+    problem, plain = _plain(cls=cls), _plain()
+    with pytest.raises(NotImplementedError, match=r"problem\.solve\(\) " + pattern):
+        _solve(problem)
+    for route, build in (
+        ("HJBFDMSolver", HJBFDMSolver),
+        ("FPFDMSolver", FPFDMSolver),
+        ("FixedPointIterator", lambda q: FixedPointIterator(q, HJBFDMSolver(plain), FPFDMSolver(plain))),
+    ):
+        with pytest.raises(NotImplementedError, match=rf"{route} " + pattern):
+            build(problem)
+    if name not in ("terminal_cost", "g"):  # a StochasticMFGProblem's own of those two is stage 1's, advising its own
+        from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+
+        with pytest.raises(NotImplementedError, match=rf"refuses its own {name}, which.*{advice}"):
+            _solve(_stochastic(cls=type(f"Own_{name}", (StochasticMFGProblem,), {name: _own_method})))
+    on_it = _plain()
+    setattr(on_it, name, _own_method)
+    with pytest.raises(NotImplementedError, match=rf"problem\.solve\(\) refuses its own {name}, which") as refused:
+        _solve(on_it)
+    assert f"{name} set after construction" not in str(refused.value)
+
+
+def test_a_retired_name_is_held_where_it_is_not_none():
+    """Line 55 holds a retired name as stage 1 holds a terminal source (MF-2 of review 3 of #3020): a class whose
+    `terminal_cost` and `setup_components` are None holds neither, and solves. Mutant: held read as present."""
+    from mfgarchon import MFGProblem
+
+    assert _finite(
+        _solve(_plain(cls=type("NoneOfThem", (MFGProblem,), {"terminal_cost": None, "setup_components": None})))
+    )
+
+
+def test_a_method_of_another_name_stays_the_users_own():
+    """Line 55's list is closed: a subclass's helper method of another name, here one its constructor calls to build
+    its components, is the user's own and solves. Mutant: every public method a subclass defines declared."""
+    from mfgarchon import MFGProblem
+
+    class WithAHelper(MFGProblem):
+        def __init__(self, **kwargs):
+            super().__init__(components=self.my_components(), **kwargs)
+
+        def my_components(self):
+            return _components(u_terminal=_half_square)
+
+        def describe(self):
+            return "mine"
+
+    assert _finite(_solve(WithAHelper(geometry=_grid(), T=0.3, Nt=NT, volatility=0.3)))
+
+
+def test_the_advice_for_each_retired_name_run_as_worded():
+    """The advice, run (line 55), for the two kinds only the retired names have; the terminal condition, the initial
+    density and the volatility are run above. The running cost, given in the Hamiltonian as its potential= for a cost in
+    (t, x) and its coupling= for one in m, in Model(hamiltonian=) and in the components' hamiltonian, solves. The
+    components, given to the constructor as components= and as model=, domain= and conditions=, solve."""
+    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+    from mfgarchon.core.mfg_components import MFGComponents
+    from mfgarchon.core.model import Model
+
+    def with_a_running_cost():
+        return SeparableHamiltonian(
+            QuadraticControlCost(control_cost=1.0), potential=lambda t, x: x[0], coupling=lambda m: 0.1 * m,
+            coupling_dm=lambda m: 0.1,
+        )  # fmt: skip
+
+    in_the_components = MFGComponents(hamiltonian=with_a_running_cost(), m_initial=_uniform, u_terminal=_zero)
+    for problem in (
+        _in_the_model_form_plain(model=Model(hamiltonian=with_a_running_cost(), volatility=0.3)),
+        _plain(components=in_the_components),
+        _plain(),
+        _in_the_model_form_plain(),
+    ):
+        assert _finite(_solve(problem))
+
+
+# ---- stage 2: a value set after construction (Q-3, line 51) -----------------------------------------------------------
 
 
 def _source_hjb(t, x, m):
@@ -713,296 +1040,436 @@ def _ones(v):
     return np.full(np.shape(v), 1.0)
 
 
-@pytest.mark.parametrize("name", ["source_term_hjb", "source_term_fp", "nonlocal_operator"])
-def test_common_noise_reads_a_source_or_operator_set_after_construction(name):
-    """Line 37 (#3018): `CommonNoiseMFGSolver` reads `source_term_hjb`, `source_term_fp` and `nonlocal_operator` where the
-    problem holds them when it builds each conditional problem, as `problem.solve()` reads them at the solve, so one set
-    after construction solves as one given at it, and moves the solve. Mutant: the conditional problem built from them
-    as given at construction, as at e2409a65."""
+def _operator():
     from scipy.sparse.linalg import LinearOperator
 
-    value = {"source_term_hjb": _source_hjb, "source_term_fp": _source_fp}.get(name) or LinearOperator(
-        (11, 11), matvec=_ones, dtype=float
-    )
-    late = _with_noise()
-    setattr(late, name, value)
-    given = _common_noise(_with_noise(**{name: value})).solve().u_mean
-    np.testing.assert_array_equal(_common_noise(late).solve().u_mean, given)
-    assert not np.array_equal(given, _common_noise(_with_noise()).solve().u_mean)
+    return LinearOperator((11, 11), matvec=_ones, dtype=float)
 
 
-def test_common_noise_reads_a_conditional_terminal_cost_set_after_construction():
-    """MF-1 of review 3 of #3020: `conditional_terminal_cost=` set after construction is read, by the declaration and by
-    `g_conditional`, so `CommonNoiseMFGSolver` solves to it: 5 + theta_T, 5 on a path of zeros. Mutant: `g_conditional`
-    reads a copy taken at construction."""
+def _set(problem, path, value):
+    held = problem
+    *on, name = path.split(".")
+    for part in on:
+        held = getattr(held, part)
+    setattr(held, name, value)
+
+
+# Each value set after construction a pin sets, beside where it sits on the problem
+LATE = {
+    "T": lambda: 0.6,
+    "source_term_hjb": lambda: _source_hjb,
+    "source_term_fp": lambda: _source_fp,
+    "nonlocal_operator": _operator,
+    "components.u_terminal": lambda: _seven,
+    "components.m_initial": lambda: _two,
+    "components.parameters": lambda: {"mine": 3},
+    "data_of_my_own": lambda: 3,
+}
+
+
+def _set_late():
+    from mfgarchon.core.mfg_problem import _SET_AFTER_CONSTRUCTION
+
+    return re.escape(_SET_AFTER_CONSTRUCTION)
+
+
+@pytest.mark.parametrize("path", list(LATE))
+def test_a_value_set_after_construction_is_refused_by_name_on_every_route(path):
+    """Q-3 and the user's ruling on line 51 (2026-11-30): a public attribute, or a public field of the components, set
+    after construction to what the problem did not hold when its constructor returned, or one it did not hold then, is
+    refused by name by `problem.solve()`, `HJBFDMSolver` and, with noise, `CommonNoiseMFGSolver`, advising the
+    constructor and, for data of your own, the components' parameters. Stage 1's line 37, under which
+    `CommonNoiseMFGSolver` read a source, an operator or `conditional_terminal_cost=` set after construction, is
+    replaced. Mutants: the record not compared; the components' fields not recorded; an attribute the record does not
+    hold not declared."""
+    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+
+    for problem, routes in (
+        (_plain(), (("problem\\.solve\\(\\)", _solve), ("HJBFDMSolver", HJBFDMSolver))),
+        (_with_noise(), (("CommonNoiseMFGSolver", _common_noise),)),
+    ):
+        _set(problem, path, LATE[path]())
+        held = rf"{re.escape(path)} set after construction" + GIVEN_OUTSIDE.format(holder=type(problem).__name__)
+        for route, build in routes:
+            with pytest.raises(NotImplementedError, match=rf"{route} .*refuses {held} {_set_late()} \(#3018\)\."):
+                build(problem)
+
+
+def test_a_conditional_terminal_cost_set_after_construction_is_refused():
+    """MF-1 of review 3 of #3020 read `conditional_terminal_cost=` set after construction; under Q-3 it is refused by
+    name, and given to the constructor it solves to 5 + theta_T, 5 on a path of zeros. Mutant: the record not
+    compared."""
     problem = _with_noise(noise_process=_ZeroPath())
     problem.conditional_terminal_cost = _conditional_terminal_cost
-    assert np.allclose(_common_noise(problem).solve().u_mean[-1], 5.0)
-
-
-def test_the_components_terminal_condition_is_read_as_the_problem_was_built():
-    """R2-M1 of review 2 of #3020, built nonzero by SF-4 of review 3: where `conditional_terminal_cost=` is not given,
-    `CommonNoiseMFGSolver` reads the components' terminal condition as the problem was built, 2 here, as
-    `problem.solve()` reads the terminal values built from it then, so one put on the components afterwards, 7, is read
-    by neither. Mutant: `g_conditional` reads the components' terminal condition at the call, as at 888a49a1."""
-    with_noise, without = (
-        _with_noise(components=_components(u_terminal=_two)),
-        _stochastic(components=_components(u_terminal=_two)),
-    )
-    for problem in (with_noise, without):
-        problem.components.u_terminal = _seven
-    assert np.allclose(_common_noise(with_noise).solve().u_mean[-1], 2.0)
-    assert np.allclose(np.asarray(_solve(without).U)[-1], 2.0)
-
-
-def _in_the_model_form(noise=True, cost=1.0, cls=None, **kw):
-    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-    from mfgarchon.core.model import Conditions, Model
-    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
-
-    model = Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=cost)), volatility=0.3)
-    conditions = Conditions(m_initial=_uniform, u_terminal=_zero, T=0.3)
-    given = {"noise_process": _noise(), "conditional_hamiltonian": _conditional_hamiltonian} if noise else {}
-    # the subclass's own defaults for geometry, volatility and T set aside, as the form needs (#2573, 7263244963)
-    return (cls or StochasticMFGProblem)(
-        model=model, domain=_grid(), conditions=conditions, Nt=NT, geometry=None, volatility=None, T=None, **given, **kw
-    )
-
-
-def test_in_the_model_form_no_route_reads_the_noise_inputs():
-    """Line 38 (#3018): `CommonNoiseMFGSolver` builds its conditional problems from the components, not from a model,
-    domain and conditions, so in that form the declaration names no route for the noise inputs and every route refuses
-    them, `CommonNoiseMFGSolver` included, with the advice to build the problem in the components= form or without them.
-    The advice, run: built in the components= form, `CommonNoiseMFGSolver` solves it; built without them, the problem
-    solves. Mutant: the form's branch removed, so the declaration names `CommonNoiseMFGSolver`, which then fails to build
-    a conditional problem."""
-    pattern = (
-        r"does not read noise_process= \(no route #3018 ran reads it\), conditional_hamiltonian= \(no route #3018 ran "
-        r"reads it\).*Build it in the components= form with noise_process= and conditional_hamiltonian=, and solve it "
-        r"with CommonNoiseMFGSolver, which builds its conditional problems from the components and not from a model, "
-        r"domain and conditions; or build it without them \(#3018\)"
-    )
-    with pytest.raises(NotImplementedError, match=r"problem\.solve\(\) " + pattern):
-        _solve(_in_the_model_form())
-    with pytest.raises(NotImplementedError, match=r"CommonNoiseMFGSolver " + pattern):
-        _common_noise(_in_the_model_form())
-    assert np.all(np.isfinite(_common_noise(_with_noise()).solve().u_mean))
-    assert np.all(np.isfinite(np.asarray(_solve(_in_the_model_form(noise=False)).U)))
-
-
-def _new_components():
-    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-    from mfgarchon.core.model import Conditions, Model
-
-    return {
-        "model": Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=2.0)), volatility=0.3),
-        "conditions": Conditions(m_initial=_uniform, u_terminal=_two, T=0.3),
-        "domain": _grid(),
-    }
-
-
-def _own_g_in_the_model_form():
-    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
-
-    return _in_the_model_form(noise=False, cls=type("OwnG", (StochasticMFGProblem,), {"g": _own_g}))
-
-
-# The advice the declaration gives in the model/domain/conditions form for the noise inputs and theta_initial=, and for a
-# terminal source of the problem's own (#3018)
-_IN_THE_COMPONENTS_FORM = (
-    "Build it in the components= form with noise_process= and conditional_hamiltonian=, and solve it with "
-    "CommonNoiseMFGSolver, which builds its conditional problems from the components and not from a model, domain and "
-    "conditions; or build it without them"
-)
-_AS_U_TERMINAL = (
-    "Give it as the components' u_terminal, or as conditional_terminal_cost= where it reads the noise's final value"
-)
+    with pytest.raises(NotImplementedError, match=r"refuses conditional_terminal_cost set after construction"):
+        _common_noise(problem)
+    given = _with_noise(noise_process=_ZeroPath(), conditional_terminal_cost=_conditional_terminal_cost)
+    assert np.allclose(_common_noise(given).solve().u_mean[-1], 5.0)
 
 
 @pytest.mark.parametrize(
-    ("build", "held", "advice"),
+    ("built", "equal"),
     [
-        (_in_the_model_form, "noise_process=, conditional_hamiltonian=", _IN_THE_COMPONENTS_FORM),
-        (lambda: _in_the_model_form(noise=False, theta_initial=0.2), "theta_initial=", _IN_THE_COMPONENTS_FORM),
-        (_own_g_in_the_model_form, "its own g", _AS_U_TERMINAL),
+        (lambda: 0.3, lambda: float("0.3")),
+        (lambda: "fdm", lambda: "".join(["f", "dm"])),
+        (lambda: True, lambda: bool(1)),
+        (lambda: (0.0, (1, "a")), lambda: (float("0"), (int("1"), "a"))),
+        (lambda: None, lambda: None),
     ],
-    ids=["noise", "theta_initial", "its own g"],
+    ids=["float", "str", "bool", "nested tuple", "None"],
 )
-def test_with_model_conditions_and_domain_refuse_what_the_declaration_lists(build, held, advice):
-    """Line 38 (#3018): `with_model`, `with_conditions` and `with_domain` build an MFGProblem, so on a problem whose
-    declaration lists an input each refuses by name what the problem it returns would drop, with each input's own
-    advice, as a route's refusal gives it: the noise inputs, `theta_initial=` without noise, and a `g` of the problem's
-    class, each in the model/domain/conditions form, which these methods need. Mutants: the refusal removed, as at
-    e2409a65; its advice as at 662c5d8a, "Build the StochasticMFGProblem again with the new model", which a problem
-    built again that way does not follow, since it still holds them."""
-    problem = build()
-    for changed, value in _new_components().items():
-        with pytest.raises(NotImplementedError) as refused:
-            getattr(problem, f"with_{changed}")(value)
-        assert str(refused.value) == (
-            f"with_{changed}() builds an MFGProblem, which does not hold {held}, held by this "
-            f"{type(problem).__name__}: each would be dropped. {advice} (#3018)."
-        )
+def test_a_value_equal_to_the_recorded_one_is_not_refused(built, equal):
+    """The record compares a number, a string, a bool, None or a tuple of them by value, since a pickle carries those by
+    value, and anything else by identity: an attribute a subclass set in its own `__init__`, set after construction to
+    an equal value held in another object, is not refused, and set to another value is. Mutant: every value compared by
+    identity."""
+    from mfgarchon import MFGProblem
+
+    class HoldsData(MFGProblem):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.data_of_my_own = built()
+
+    problem = _plain(cls=HoldsData)
+    problem.data_of_my_own = equal()
+    assert _finite(_solve(problem))
+    problem.data_of_my_own = "another"
+    with pytest.raises(NotImplementedError, match=r"refuses data_of_my_own set after construction"):
+        _solve(problem)
 
 
-def test_the_advice_with_model_conditions_and_domain_give_run_as_worded():
-    """The advice, run (#3018, line 38), as the test above words it. For the noise inputs and `theta_initial=`: built
-    in the components= form with `noise_process=` and `conditional_hamiltonian=`, `theta_initial=` kept, the problem
-    `CommonNoiseMFGSolver` solves; built without them, `with_model` returns an MFGProblem, which solves. For a `g` of
-    the problem's own: given as the components' `u_terminal`, `problem.solve()` solves to it, 7; given as
-    `conditional_terminal_cost=`, which reads the noise's final value, `CommonNoiseMFGSolver` solves to 5 + theta_T, 5
-    on a path of zeros."""
-    for kw in ({}, {"theta_initial": 0.2}):
-        assert np.all(np.isfinite(_common_noise(_with_noise(**kw)).solve().u_mean))
-    without = _in_the_model_form(noise=False).with_model(_new_components()["model"])
-    assert type(without).__name__ == "MFGProblem"
-    assert np.all(np.isfinite(np.asarray(_solve(without).U)))
-    as_u_terminal = _stochastic(components=_components(u_terminal=_seven))
-    assert np.allclose(np.asarray(_solve(as_u_terminal).U)[-1], 7.0)
-    on_zeros = _with_noise(noise_process=_ZeroPath(), conditional_terminal_cost=_conditional_terminal_cost)
-    assert np.allclose(_common_noise(on_zeros).solve().u_mean[-1], 5.0)
+def test_the_advice_for_a_value_set_after_construction_run_as_worded():
+    """The advice, run (line 51): given to the constructor, by `with_conditions` in the model/domain/conditions form, a
+    new horizon solves with it, T 0.6 over the same Nt; given to the constructor, a source solves; and data of your own,
+    kept in the components' parameters, is given with them and read back, and a key added to that dict afterwards is
+    not refused, since the dict is the one the constructor was given (an object changed in place is not seen)."""
+    problem = _in_the_model_form_plain().with_conditions(_conditions(T=0.6))
+    assert pytest.approx(0.6) == problem.T
+    assert problem.dt == pytest.approx(0.6 / NT)
+    assert _finite(_solve(problem))
+    assert _finite(_solve(_plain(source_term_hjb=_source_hjb)))
+    mine = _plain(components=_components(parameters={"mine": 3}))
+    assert mine.components.parameters["mine"] == 3
+    mine.components.parameters["more"] = 4
+    assert _finite(_solve(mine))
 
 
-def test_a_multi_population_problem_is_refused_on_every_route():
-    """Q2 (the user's ruling of 2026-11-29): no route reads a `MultiPopulationMFGProblem`'s populations, so each refuses
-    it by name, advising an `MFGProblem` for the population to solve, which solves (M-1 of review 1 of #3020). Mutant:
-    its declaration empty."""
-    from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
-
-    pattern = (
-        r"does not read num_populations=2, with its coupling_matrix, population_labels and per-population methods "
-        r"\(no route #3018 ran reads it\).*Build an MFGProblem for the population to solve \(#3018\)"
-    )
-    with pytest.raises(NotImplementedError, match=r"problem\.solve\(\) " + pattern):
-        _solve(_multi())
-    with pytest.raises(NotImplementedError, match=r"FPFDMSolver " + pattern):
-        FPFDMSolver(_multi())
-    with pytest.raises(NotImplementedError, match=r"CommonNoiseMFGSolver " + pattern):
-        _common_noise(_multi())
-    assert np.all(np.isfinite(np.asarray(_solve(_plain()).U)))
-
-
-def test_on_a_network_no_route_reads_the_noise_inputs():
-    """M-2 of review 1 of #3020: on a network, the network solvers refuse the Hamiltonian of each conditional problem
-    `CommonNoiseMFGSolver` builds, so the declaration names no reader there. Every route refuses the noise inputs,
-    `CommonNoiseMFGSolver` included, and the problem built without them, as the advice says, is built. Mutant: the
-    network's branch removed, so the declaration names `CommonNoiseMFGSolver` there."""
-    pytest.importorskip("igraph")
-    from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver
-
-    pattern = (
-        r"does not read noise_process= \(no route #3018 ran reads it\), conditional_hamiltonian= \(no route #3018 ran "
-        r"reads it\).*Build it without them: on a network, the conditional problems CommonNoiseMFGSolver builds are "
-        r"refused, since their Hamiltonian is not a NetworkHamiltonian \(#3018\)"
-    )
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        for route in (NetworkHJBSolver, _common_noise):
-            name = "NetworkHJBSolver" if route is NetworkHJBSolver else "CommonNoiseMFGSolver"
-            with pytest.raises(NotImplementedError, match=rf"{name} " + pattern):
-                route(_on_a_network(noise_process=_noise(), conditional_hamiltonian=_conditional_hamiltonian))
-        NetworkHJBSolver(_on_a_network())
+def test_with_conditions_and_solve_nt_refuse_a_value_set_after_construction():
+    """Line 51: `with_model`, `with_domain` and `with_conditions` build an MFGProblem from the inputs the constructor
+    was given, so each refuses by name a value set after construction, which it would drop; `solve(Nt=)` refuses it at
+    `solve()`'s entry, before its rebuild. On a problem without one, each builds and solves. Mutant: the rebuild's
+    refusal removed (`solve(Nt=)`'s own, reached by a value `solve()` reads, is pinned with the allowance below)."""
+    problem = _in_the_model_form_plain()
+    assert _finite(_solve(problem.with_conditions(_conditions())))
+    assert _finite(_solve(problem.with_model(_model())))
+    assert _finite(_solve(problem.with_domain(_grid())))
+    assert _finite(_solve(problem, Nt=2 * NT))
+    problem.T = 0.6
+    for method, call in (
+        ("with_conditions()", lambda: problem.with_conditions(_conditions())),
+        ("with_model()", lambda: problem.with_model(_model())),
+        ("with_domain()", lambda: problem.with_domain(_grid())),
+    ):
+        with pytest.raises(
+            NotImplementedError, match=rf"{re.escape(method)} builds an MFGProblem, which does not hold T set"
+        ):
+            call()
+    with pytest.raises(NotImplementedError, match=r"problem\.solve\(\) refuses T set after construction"):
+        _solve(problem, Nt=2 * NT)
 
 
-ROUTES = [
-    "HJBHowardSolver",
-    "MultiPopulationIterator",
-    "MFGResidual",
-    "CPUParticleStrategy",
-    "GraphMFGSolver, its second problem",
-    "RegimeSwitchingIterator, its second problem",
-    "FixedPointIterator over pairs on another problem",
-]
+# The record is taken when the outermost constructor returns (the approver's notes on line 51), each beside its base case
 
 
-def _build(route: str, problem):
-    """``route`` built over ``problem`` as the problem it is handed, its other solvers on a plain problem."""
-    from mfgarchon.alg.numerical.coupling import FixedPointIterator
-    from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
-    from mfgarchon.alg.numerical.coupling.graph_mfg_solver import GraphMFGSolver
-    from mfgarchon.alg.numerical.coupling.mfg_residual import MFGResidual
-    from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
-    from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
-    from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
-    from mfgarchon.backends.strategies.particle_strategies import CPUParticleStrategy
-    from mfgarchon.core.multi_population import MultiPopulationProblem
-    from mfgarchon.core.regime_switching import RegimeSwitchingConfig
+def test_a_subclass_that_sets_an_attribute_in_its_own_init_holds_it_as_built():
+    """A subclass that sets an attribute after `super().__init__()`, in its own `__init__`, holds it as built: the record
+    is taken when the outermost constructor returns, so the problem solves. Base case: the same attribute set on a plain
+    MFGProblem after construction is refused. Mutant: the record taken when `MFGProblem.__init__` returns."""
+    from mfgarchon import MFGProblem
 
+    class SetsItsOwn(MFGProblem):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.data_of_my_own = 3
+            self.T = 0.3
+
+    assert _finite(_solve(_plain(cls=SetsItsOwn)))
     plain = _plain()
-    hjb, fp = HJBFDMSolver(plain), FPFDMSolver(plain)
-    if route == "HJBHowardSolver":
-        # a build that solves on a plain problem (Rec S1 of review 1 of #3020), its stencils from a solver on another
-        points = np.linspace(0.0, 1.0, 11)[:, None]
-        stencils = HJBGFDMSolver(plain, collocation_points=points, boundary_indices=np.array([0, 10]), delta=0.25)
-        return HJBHowardSolver(problem, stencil_provider=stencils, alpha_star=lambda t_idx, x, p, m: -p, max_iter=5)
-    if route == "MultiPopulationIterator":
-        return MultiPopulationIterator(MultiPopulationProblem(populations=[plain, problem]), [hjb, hjb], [fp, fp])
-    if route == "MFGResidual":
-        return MFGResidual(problem, hjb, fp)
-    if route == "CPUParticleStrategy":
-        return CPUParticleStrategy().solve(np.ones(11), np.zeros((NT + 1, 11)), problem, 100, 0.1, False, None, None)
-    if route.startswith("GraphMFGSolver"):
-        coupling = AdjacencyCoupling(np.array([[0.0, 1.0], [1.0, 0.0]]))
-        return GraphMFGSolver([plain, problem], coupling, [hjb, hjb], [fp, fp])
-    if route.startswith("RegimeSwitchingIterator"):
-        config = RegimeSwitchingConfig(transition_matrix=np.array([[-0.5, 0.5], [0.5, -0.5]]))
-        return RegimeSwitchingIterator([plain, problem], config, [hjb, hjb], [fp, fp])
-    return FixedPointIterator(problem, hjb, fp)
+    plain.data_of_my_own = 3
+    with pytest.raises(NotImplementedError, match=r"refuses data_of_my_own set after construction"):
+        _solve(plain)
 
 
-@pytest.mark.parametrize("route", ROUTES)
-def test_each_route_reaching_no_base_reads_the_declaration_of_the_problem_it_is_handed(route):
-    """Items 1, 2, 4 and 5 of #3018's census amendment: a route whose constructor reaches no base, a particle strategy,
-    the problems past the first that a multi-problem coupler holds, and a coupler handed solvers built on another
-    problem, each refuse the problem they are handed. Each build but the particle strategy's is built on a plain problem
-    first; that strategy's `solve` raises on every call before reading its problem (#1919), and its refusal sits in
-    front of it. Mutants: each route's call removed."""
-    pattern = rf"{route.split(',')[0].split(' over')[0]} does not read noise_process= \(read by CommonNoiseMFGSolver\)"
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        if route != "CPUParticleStrategy":
-            _build(route, _plain())
-        with pytest.raises(NotImplementedError, match=pattern):
-            _build(route, _with_noise())
+def test_a_rebuilt_problem_records_what_it_was_built_with():
+    """`_rebuilt`, which `with_*` and `solve(Nt=)` call, builds an MFGProblem whose record is its own: the rebuild solves,
+    and a value then set on it is refused. Base case: the problem it was rebuilt from solves. Mutant: the record not
+    taken on a rebuild (a rebuild then holds no record, and nothing set on it is refused)."""
+    problem = _in_the_model_form_plain()
+    rebuilt = problem.with_conditions(_conditions(u_terminal=_half_square))
+    assert _finite(_solve(problem))
+    assert _finite(_solve(rebuilt))
+    rebuilt.data_of_my_own = 3
+    with pytest.raises(NotImplementedError, match=r"refuses data_of_my_own set after construction"):
+        _solve(rebuilt)
 
 
-def test_a_coupler_on_one_problem_is_handed_no_solver_built_on_a_problem_it_refuses():
-    """The reverse pairing of item 5 of #3018's census amendment (Rec S6 of review 1 of #3020): each solver refuses the
-    problem it is built on, so a coupler on a plain problem is never handed one built on a common-noise problem. Mutant:
-    `BaseMFGSolver`'s call removed."""
-    from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+def test_a_pickle_written_before_stage_2_records_its_problem_as_it_loads():
+    """A pickle written before #3018's stage 2 carries no record: the problem records what it holds as it loads, so a
+    value set after construction before the pickle was written loads and solves. Base case: the same problem pickled
+    with its record is refused as it loads. Mutant: no record taken on load (nothing is then refused); the record not
+    carried through pickling."""
+    from mfgarchon.core.mfg_problem import _RECORD
 
-    with pytest.raises(NotImplementedError, match=r"HJBFDMSolver does not read noise_process="):
-        HJBFDMSolver(_with_noise())
-    with pytest.raises(NotImplementedError, match=r"FPFDMSolver does not read noise_process="):
-        FPFDMSolver(_with_noise())
+    problem = _plain()
+    problem.data_of_my_own = 3
+    with_record = pickle.loads(pickle.dumps(problem))
+    with pytest.raises(NotImplementedError, match=r"refuses data_of_my_own set after construction"):
+        _solve(with_record)
+    del problem.__dict__[_RECORD]
+    before = pickle.loads(pickle.dumps(problem))
+    assert _finite(_solve(before))
+    before.T = 0.6
+    with pytest.raises(NotImplementedError, match=r"refuses T set after construction"):
+        _solve(before)
 
 
-def test_a_stochastic_problem_refuses_its_grid_parameters_beside_a_geometry():
-    """Item 7 of #3018's census amendment: `xmin=`, `xmax=` and `Nx=` set the domain only where no geometry is given, so
-    beside `geometry=` they are refused; alone, each given or left out, they build the grid, [0, 1] with 51 intervals
-    where none is given (Rec S4 of review 1 of #3020). Mutant: the refusal removed; each default changed."""
+def test_a_user_subclass_of_a_library_problem_is_compared_with_that_library_class():
+    """Line 49 (the approver's notes): a problem's own of an input is decided against the nearest class of its MRO
+    whose module is the library's. A user subclass of StochasticMFGProblem that defines nothing holds nothing of its
+    own, so `CommonNoiseMFGSolver` solves it, as it solves StochasticMFGProblem itself; one that defines its own `H` is
+    refused. Mutant: the comparison against MFGProblem, under which StochasticMFGProblem's own `sample_noise_path`
+    and `create_conditional_problem` read as the user's."""
     from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
 
-    refused = r"given xmin=, Nx= beside geometry=, and with geometry= given they are not read"
-    with pytest.raises(ValueError, match=refused):
-        _stochastic(xmin=5.0, Nx=99)
-    with pytest.raises(ValueError, match=refused):  # S-3 of review 2 of #3020
-        StochasticMFGProblem(geometry=None, xmin=5.0, Nx=99, components=_components(), T=0.3, Nt=NT, volatility=0.3)
+    class UserNoise(StochasticMFGProblem):
+        pass
 
-    def grid(**given):
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")  # the uniform density's mass is the domain's length, here not 1
-            geometry = StochasticMFGProblem(components=_components(), T=0.3, Nt=NT, volatility=0.3, **given).geometry
-        (lo,), (hi,) = geometry.get_bounds()
-        return float(lo), float(hi), geometry.get_grid_shape()[0]
+    class UserNoiseWithH(StochasticMFGProblem):
+        def H(self, *args, **kwargs):
+            return StochasticMFGProblem.H(self, *args, **kwargs)
 
-    assert grid() == (0.0, 1.0, 52)
-    assert grid(Nx=10) == (0.0, 1.0, 11)
-    assert grid(xmin=0.5) == (0.5, 1.0, 52)
-    assert grid(xmax=3.0) == (0.0, 3.0, 52)
-    assert grid(xmin=2.0, xmax=3.0, Nx=10) == (2.0, 3.0, 11)
+    assert np.all(np.isfinite(_common_noise(_with_noise()).solve().u_mean))
+    assert np.all(np.isfinite(_common_noise(_with_noise(cls=UserNoise)).solve().u_mean))
+    with pytest.raises(NotImplementedError, match=r"CommonNoiseMFGSolver refuses its own H, which this UserNoiseWithH"):
+        _common_noise(_with_noise(cls=UserNoiseWithH))
+
+
+class _Describes:
+    """A mixin that defines no input."""
+
+    def describe(self):
+        return "mine"
+
+
+class _GivesH:
+    """A mixin that defines an input."""
+
+    def H(self, *args, **kwargs):
+        return 0.0
+
+
+def test_a_mixin_is_compared_with_the_library_class_behind_it():
+    """Line 49: a mixin's module is not the library's, so the nearest library class of a problem built with one is
+    MFGProblem: a mixin that defines no input leaves the problem solving, and one that defines `H` makes it the
+    problem's own, refused. Base case: MFGProblem itself solves. Mutant: the comparison against the next class of the
+    MRO, the mixin, under which the mixin's `H` reads as the library's."""
+    from mfgarchon import MFGProblem
+
+    assert _finite(_solve(_plain()))
+    assert _finite(_solve(_plain(cls=type("WithDescribes", (_Describes, MFGProblem), {}))))
+    with pytest.raises(NotImplementedError, match=r"refuses its own H, which this WithGivesH holds"):
+        _solve(_plain(cls=type("WithGivesH", (_GivesH, MFGProblem), {})))
+
+
+# ---- the allowance: a late components.boundary_conditions (the approver's ruling of 2026-11-30 on line 51) -------------
+
+
+def _mesh():
+    from mfgarchon.geometry.meshes import Mesh1D
+
+    mesh = Mesh1D(bounds=(0.0, 1.0), num_elements=10)
+    mesh.generate_mesh()
+    return mesh
+
+
+_CLOUD = np.linspace(0.0, 1.0, 21)[:, None]
+
+
+def _on_a_domain_that_holds_none(domain):
+    """The model/domain/conditions form on a domain built without boundary conditions, which #2684 gives no input."""
+    return _in_the_model_form_plain(domain=domain, conditions=_conditions(m_initial=_bump, u_terminal=_away))
+
+
+def _bump(x):
+    return np.exp(-10 * (np.asarray(x[0]) - 0.3) ** 2)
+
+
+def _away(x):
+    return (np.asarray(x[0]) - 0.7) ** 2
+
+
+def _fem_pair(problem):
+    from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver
+    from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
+
+    return HJBFEMSolver(problem), FPFEMSolver(problem)
+
+
+def _nodes(problem):
+    return np.asarray(problem.geometry.mesh_data.vertices)[:, 0]
+
+
+def _hjb_fem(problem):
+    x = _nodes(problem)
+    terminal = (x - 0.7) ** 2
+    return _fem_pair(problem)[0].solve_hjb_system(
+        M_density=np.ones((NT + 1, x.size)), U_terminal=terminal, U_coupling_prev=np.tile(terminal, (NT + 1, 1))
+    )
+
+
+def _fp_fem(problem):
+    x = _nodes(problem)
+    return _fem_pair(problem)[1].solve_fp_system(np.exp(-10 * (x - 0.3) ** 2), np.zeros((NT + 1, x.size)))
+
+
+def _coupler(problem):
+    from mfgarchon.alg.numerical.coupling import BlockGaussSeidelIterator
+
+    return BlockGaussSeidelIterator(problem, *_fem_pair(problem)).solve(max_iterations=2, verbose=False).U
+
+
+def _fp_meshless(problem):
+    from mfgarchon.alg.numerical.meshless_galerkin.fp_solver import MeshlessGalerkinFPSolver
+
+    return MeshlessGalerkinFPSolver(problem, _CLOUD, delta=0.3).solve_fp_system(
+        np.exp(-10 * (_CLOUD[:, 0] - 0.3) ** 2), np.zeros((NT + 1, 21))
+    )
+
+
+def _cloud():
+    from mfgarchon.geometry import PointCloudGeometry
+
+    return PointCloudGeometry(_CLOUD.copy())
+
+
+# One route of each family that reads the problem's boundary conditions, on a domain that holds none
+READING_A_LATE_BOUNDARY_CONDITION = {
+    "problem.solve()": (_mesh, lambda q: _solve(q).U),
+    "BlockGaussSeidelIterator(HJBFEMSolver, FPFEMSolver)": (_mesh, _coupler),
+    "HJBFEMSolver.solve_hjb_system": (_mesh, _hjb_fem),
+    "FPFEMSolver.solve_fp_system": (_mesh, _fp_fem),
+    "MeshlessGalerkinFPSolver.solve_fp_system, on a point cloud": (_cloud, _fp_meshless),
+}
+
+
+@MASS_IS_NOT_THE_SUBJECT
+@pytest.mark.parametrize("route", list(READING_A_LATE_BOUNDARY_CONDITION))
+def test_a_late_boundary_condition_is_read_by_one_route_of_each_family(route):
+    """The allowance's reading half: on a domain that holds no boundary conditions, a `components.boundary_conditions`
+    set after construction is not refused by a route that reads it, and moves its solve, so it is read: a Dirichlet value
+    of 0.5 against no flux. Mutant: the allowance removed, so each route refuses it."""
+    from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
+
+    domain, run = READING_A_LATE_BOUNDARY_CONDITION[route]
+    solved = {}
+    for name, bc in (("no flux", no_flux_bc(dimension=1)), ("dirichlet", dirichlet_bc(dimension=1, value=0.5))):
+        problem = _on_a_domain_that_holds_none(domain())
+        problem.components.boundary_conditions = bc
+        solved[name] = np.asarray(run(problem))
+    assert np.all(np.isfinite(solved["no flux"]))
+    assert np.all(np.isfinite(solved["dirichlet"]))
+    assert not np.allclose(solved["no flux"], solved["dirichlet"])
+
+
+@MASS_IS_NOT_THE_SUBJECT
+def test_common_noise_builds_its_conditional_problem_with_a_late_boundary_condition():
+    """The allowance's reading half for `CommonNoiseMFGSolver`: the conditional problem it builds for a path holds a
+    `components.boundary_conditions` set after construction, and returns it as its boundary conditions. Known pin gap:
+    on a domain that holds none, the solve itself raises at the base sha and here, for a reason outside #3018 (its FP
+    solver refuses the conditional Hamiltonian's drift), so its use is not measured. Mutant: the allowance removed, so
+    the solver refuses it."""
+    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+    from mfgarchon.geometry.boundary import dirichlet_bc
+
+    problem = StochasticMFGProblem(
+        geometry=_mesh(), components=_components(), T=0.3, Nt=NT, volatility=0.3, noise_process=_noise(),
+        conditional_hamiltonian=_conditional_hamiltonian,
+    )  # fmt: skip
+    late = dirichlet_bc(dimension=1, value=0.5)
+    problem.components.boundary_conditions = late
+    _common_noise(problem)
+    assert problem.create_conditional_problem(np.zeros(NT + 1)).get_boundary_conditions() is late
+
+
+# The routes #3018's census found do not read a problem's components.boundary_conditions (7270339907, part C)
+NETWORK_SOLVERS = (
+    "mfgarchon.alg.numerical.network_solvers.fp_network.FPNetworkSolver",
+    "mfgarchon.alg.numerical.network_solvers.hjb_network.NetworkHJBSolver",
+    "mfgarchon.alg.numerical.network_solvers.hjb_network.NetworkPolicyIterationHJBSolver",
+)
+
+
+def test_the_routes_that_refuse_a_late_boundary_condition_are_the_census_s():
+    """The allowance's refusing set is the census's part C, the three network solvers, each a class that resolves, so an
+    allowance that covers nothing, or a solver dropped from it, fails here. Mutant: a network solver dropped from
+    `NOT_READING_A_LATE_BOUNDARY_CONDITION`."""
+    import importlib
+
+    from mfgarchon.core.route_inputs import NOT_READING_A_LATE_BOUNDARY_CONDITION
+
+    assert frozenset(NETWORK_SOLVERS) == NOT_READING_A_LATE_BOUNDARY_CONDITION
+    for path in NETWORK_SOLVERS:
+        module, _, name = path.rpartition(".")
+        assert isinstance(getattr(importlib.import_module(module), name), type)
+
+
+@pytest.mark.parametrize("path", NETWORK_SOLVERS)
+def test_a_late_boundary_condition_is_refused_by_each_route_that_does_not_read_it(path):
+    """The allowance's refusing half, each of its routes run: a network solver refuses a `components.boundary_conditions`
+    set after construction by name, naming the routes that do not read it and the advice that names #2684 and the plan
+    that retires the allowance. Mutant: a network solver dropped from `NOT_READING_A_LATE_BOUNDARY_CONDITION`."""
+    import importlib
+
+    pytest.importorskip("igraph")
+    from mfgarchon.core.mfg_components import MFGComponents
+    from mfgarchon.core.route_inputs import LATE_BOUNDARY_CONDITION_ADVICE
+    from mfgarchon.extensions.topology import NetworkHamiltonian
+    from mfgarchon.geometry.boundary import no_flux_bc
+    from mfgarchon.geometry.graph.network_geometry import GridNetwork
+
+    module, _, name = path.rpartition(".")
+    solver = getattr(importlib.import_module(module), name)
+    components = MFGComponents(hamiltonian=NetworkHamiltonian(), m_initial=lambda x: 1 / 9, u_terminal=_zero)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        problem = _plain(geometry=GridNetwork(width=3, height=3), components=components)
+        problem.components.boundary_conditions = no_flux_bc(dimension=1)
+        named = ", ".join(sorted(p.rpartition(".")[2] for p in NETWORK_SOLVERS))
+        with pytest.raises(
+            NotImplementedError,
+            match=rf"{name} does not read components\.boundary_conditions set after construction \(read by the routes "
+            rf"#3018 ran but {named}\).*{re.escape(LATE_BOUNDARY_CONDITION_ADVICE)} \(#3018\)",
+        ):
+            solver(problem)
+    assert "#2684" in LATE_BOUNDARY_CONDITION_ADVICE
+    assert "BC data in Conditions" in LATE_BOUNDARY_CONDITION_ADVICE
+
+
+@MASS_IS_NOT_THE_SUBJECT
+def test_a_late_boundary_condition_is_refused_by_a_rebuild():
+    """The allowance's refusing half for a rebuild: `with_model`, `with_domain`, `with_conditions` and `solve(Nt=)`
+    build an MFGProblem from what the constructor was given, which drops it, so each refuses it by name. Mutant: the
+    late boundary conditions left out of what a rebuild refuses."""
+    from mfgarchon.geometry.boundary import no_flux_bc
+
+    problem = _on_a_domain_that_holds_none(_mesh())
+    problem.components.boundary_conditions = no_flux_bc(dimension=1)
+    held = r"does not hold components\.boundary_conditions set after construction"
+    for method, call in (
+        ("with_conditions()", lambda: problem.with_conditions(_conditions())),
+        ("with_model()", lambda: problem.with_model(_model())),
+        ("with_domain()", lambda: problem.with_domain(problem.geometry)),
+        ("solve(Nt=)", lambda: _solve(problem, Nt=2 * NT)),
+    ):
+        with pytest.raises(NotImplementedError, match=rf"{re.escape(method)} builds an MFGProblem, which {held}"):
+            call()

@@ -28,6 +28,29 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
+def _benchmark_problem(spatial_bounds, grid_resolution, T=1.0, Nt=21):
+    """The suite's test problem, given through its inputs (#3018 stage 2): H = |p|^2/2, m0 a Gaussian of width 0.2 at
+    the centre 0.5, u_T = |x - 0.8|^2 / 2 and volatility 0.1, with grid_resolution points per axis and no flux. The
+    density-weighted control cost the suite's earlier Hamiltonian wrote, 0.1 m |p|^2, is not separable, and is not
+    carried."""
+    from mfgarchon import MFGComponents, MFGProblem
+    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+    from mfgarchon.geometry import TensorProductGrid
+    from mfgarchon.geometry.boundary import no_flux_bc
+
+    components = MFGComponents(
+        hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)),
+        m_initial=lambda x: np.exp(-sum((xi - 0.5) ** 2 for xi in x) / (2 * 0.2**2)),
+        u_terminal=lambda x: 0.5 * sum((xi - 0.8) ** 2 for xi in x),
+    )
+    geometry = TensorProductGrid(
+        bounds=spatial_bounds,
+        Nx_points=list(grid_resolution),
+        boundary_conditions=no_flux_bc(dimension=len(spatial_bounds)),
+    )
+    return MFGProblem(geometry=geometry, components=components, T=T, Nt=Nt, volatility=0.1)
+
+
 @dataclass
 class BenchmarkResult:
     """Container for individual benchmark results."""
@@ -276,209 +299,11 @@ class HighDimMFGBenchmark:
 
     def _create_2d_test_problem(self, grid_size: tuple[int, int]):
         """Create standardized 2D test problem."""
-        from mfgarchon import MFGComponents, MFGProblem
-
-        class SimpleBenchmarkProblem(MFGProblem):
-            def __init__(self, spatial_bounds, grid_resolution, T, Nt):
-                super().__init__(
-                    spatial_bounds=spatial_bounds,
-                    spatial_discretization=list(grid_resolution),
-                    T=T,
-                    Nt=Nt,
-                    volatility=0.1,
-                )
-                self.grid_resolution = grid_resolution
-
-            def setup_components(self):
-                # Modern derivs format: gradient keys are tuples like (1,) for 1D, (1,0) for x in 2D
-                def simple_hamiltonian(x_idx, x_position, m_at_x, derivs, t_idx, current_time, problem, **kwargs):
-                    try:
-                        # For 1D: gradient is derivs.get((1,), 0.0)
-                        p = derivs.get((1,), 0.0) if isinstance(derivs, dict) else 0.0
-                        return 0.5 * p**2 + 0.1 * m_at_x * p**2
-                    except (KeyError, TypeError, ValueError, IndexError, FloatingPointError):
-                        return 0.0
-
-                def hamiltonian_dm(x_idx, x_position, m_at_x, derivs, t_idx, current_time, problem, **kwargs):
-                    try:
-                        p = derivs.get((1,), 0.0) if isinstance(derivs, dict) else 0.0
-                        return 0.1 * p**2
-                    except (KeyError, TypeError, ValueError, IndexError, FloatingPointError):
-                        return 0.0
-
-                def initial_density_grid(x):
-                    try:
-                        x_idx = int(x[0])
-                        if x_idx >= self.num_spatial_points:
-                            return 1e-10
-                        coords = self.mesh_data.vertices[x_idx]
-                        center = np.array([0.5] * self.dimension)
-                        distance = np.linalg.norm(coords - center)
-                        return max(np.exp(-(distance**2) / (2 * 0.2**2)), 1e-10)
-                    except (ValueError, IndexError, AttributeError):
-                        return 1e-10
-
-                def terminal_cost_grid(x):
-                    try:
-                        x_idx = int(x[0])
-                        if x_idx >= self.num_spatial_points:
-                            return 0.0
-                        coords = self.mesh_data.vertices[x_idx]
-                        target = np.array([0.8] * self.dimension)
-                        distance = np.linalg.norm(coords - target)
-                        return 0.5 * distance**2
-                    except (ValueError, IndexError, AttributeError):
-                        return 0.0
-
-                def running_cost_grid(x_idx, x_position, m_at_x, t_idx, current_time, problem, **kwargs):
-                    return 0.01
-
-                return MFGComponents(
-                    hamiltonian_func=simple_hamiltonian,
-                    hamiltonian_dm_func=hamiltonian_dm,
-                    m_initial=initial_density_grid,
-                    u_terminal=terminal_cost_grid,
-                )
-
-            def hamiltonian(self, x_idx, x_position, m_at_x, derivs, t_idx, current_time, problem, **kwargs):
-                try:
-                    p = derivs.get((1,), 0.0) if isinstance(derivs, dict) else 0.0
-                    return 0.5 * p**2 + 0.1 * m_at_x * p**2
-                except (KeyError, TypeError, ValueError, IndexError, FloatingPointError):
-                    return 0.0
-
-            def initial_density(self, x_position):
-                try:
-                    x_idx = int(x_position)
-                    if x_idx >= self.num_spatial_points:
-                        return 1e-10
-                    coords = self.mesh_data.vertices[x_idx]
-                    center = np.array([0.5] * self.dimension)
-                    distance = np.linalg.norm(coords - center)
-                    return max(np.exp(-(distance**2) / (2 * 0.2**2)), 1e-10)
-                except (ValueError, IndexError, AttributeError):
-                    return 1e-10
-
-            def terminal_cost(self, x_position):
-                try:
-                    x_idx = int(x_position)
-                    if x_idx >= self.num_spatial_points:
-                        return 0.0
-                    coords = self.mesh_data.vertices[x_idx]
-                    target = np.array([0.8] * self.dimension)
-                    distance = np.linalg.norm(coords - target)
-                    return 0.5 * distance**2
-                except (ValueError, IndexError, AttributeError):
-                    return 0.0
-
-            def running_cost(self, x_idx, x_position, m_at_x, t_idx, current_time, problem, **kwargs):
-                return 0.01
-
-        return SimpleBenchmarkProblem(spatial_bounds=[(0.0, 1.0), (0.0, 1.0)], grid_resolution=grid_size, T=1.0, Nt=21)
+        return _benchmark_problem(spatial_bounds=[(0.0, 1.0), (0.0, 1.0)], grid_resolution=grid_size)
 
     def _create_3d_test_problem(self, grid_size: tuple[int, int, int]):
         """Create standardized 3D test problem."""
-        from mfgarchon import MFGComponents, MFGProblem
-
-        class SimpleBenchmarkProblem(MFGProblem):
-            def __init__(self, spatial_bounds, grid_resolution, T, Nt):
-                super().__init__(
-                    spatial_bounds=spatial_bounds,
-                    spatial_discretization=list(grid_resolution),
-                    T=T,
-                    Nt=Nt,
-                    volatility=0.1,
-                )
-                self.grid_resolution = grid_resolution
-
-            def setup_components(self):
-                # Modern derivs format: gradient keys are tuples like (1,) for 1D, (1,0) for x in 2D
-                def simple_hamiltonian(x_idx, x_position, m_at_x, derivs, t_idx, current_time, problem, **kwargs):
-                    try:
-                        # For 1D: gradient is derivs.get((1,), 0.0)
-                        p = derivs.get((1,), 0.0) if isinstance(derivs, dict) else 0.0
-                        return 0.5 * p**2 + 0.1 * m_at_x * p**2
-                    except (KeyError, TypeError, ValueError, IndexError, FloatingPointError):
-                        return 0.0
-
-                def hamiltonian_dm(x_idx, x_position, m_at_x, derivs, t_idx, current_time, problem, **kwargs):
-                    try:
-                        p = derivs.get((1,), 0.0) if isinstance(derivs, dict) else 0.0
-                        return 0.1 * p**2
-                    except (KeyError, TypeError, ValueError, IndexError, FloatingPointError):
-                        return 0.0
-
-                def initial_density_grid(x):
-                    try:
-                        x_idx = int(x[0])
-                        if x_idx >= self.num_spatial_points:
-                            return 1e-10
-                        coords = self.mesh_data.vertices[x_idx]
-                        center = np.array([0.5] * self.dimension)
-                        distance = np.linalg.norm(coords - center)
-                        return max(np.exp(-(distance**2) / (2 * 0.2**2)), 1e-10)
-                    except (ValueError, IndexError, AttributeError):
-                        return 1e-10
-
-                def terminal_cost_grid(x):
-                    try:
-                        x_idx = int(x[0])
-                        if x_idx >= self.num_spatial_points:
-                            return 0.0
-                        coords = self.mesh_data.vertices[x_idx]
-                        target = np.array([0.8] * self.dimension)
-                        distance = np.linalg.norm(coords - target)
-                        return 0.5 * distance**2
-                    except (ValueError, IndexError, AttributeError):
-                        return 0.0
-
-                def running_cost_grid(x_idx, x_position, m_at_x, t_idx, current_time, problem, **kwargs):
-                    return 0.01
-
-                return MFGComponents(
-                    hamiltonian_func=simple_hamiltonian,
-                    hamiltonian_dm_func=hamiltonian_dm,
-                    m_initial=initial_density_grid,
-                    u_terminal=terminal_cost_grid,
-                )
-
-            def hamiltonian(self, x_idx, x_position, m_at_x, derivs, t_idx, current_time, problem, **kwargs):
-                try:
-                    p = derivs.get((1,), 0.0) if isinstance(derivs, dict) else 0.0
-                    return 0.5 * p**2 + 0.1 * m_at_x * p**2
-                except (KeyError, TypeError, ValueError, IndexError, FloatingPointError):
-                    return 0.0
-
-            def initial_density(self, x_position):
-                try:
-                    x_idx = int(x_position)
-                    if x_idx >= self.num_spatial_points:
-                        return 1e-10
-                    coords = self.mesh_data.vertices[x_idx]
-                    center = np.array([0.5] * self.dimension)
-                    distance = np.linalg.norm(coords - center)
-                    return max(np.exp(-(distance**2) / (2 * 0.2**2)), 1e-10)
-                except (ValueError, IndexError, AttributeError):
-                    return 1e-10
-
-            def terminal_cost(self, x_position):
-                try:
-                    x_idx = int(x_position)
-                    if x_idx >= self.num_spatial_points:
-                        return 0.0
-                    coords = self.mesh_data.vertices[x_idx]
-                    target = np.array([0.8] * self.dimension)
-                    distance = np.linalg.norm(coords - target)
-                    return 0.5 * distance**2
-                except (ValueError, IndexError, AttributeError):
-                    return 0.0
-
-            def running_cost(self, x_idx, x_position, m_at_x, t_idx, current_time, problem, **kwargs):
-                return 0.01
-
-        return SimpleBenchmarkProblem(
-            spatial_bounds=[(0.0, 1.0), (0.0, 1.0), (0.0, 1.0)], grid_resolution=grid_size, T=1.0, Nt=21
-        )
+        return _benchmark_problem(spatial_bounds=[(0.0, 1.0), (0.0, 1.0), (0.0, 1.0)], grid_resolution=grid_size)
 
     def _run_single_benchmark(
         self,

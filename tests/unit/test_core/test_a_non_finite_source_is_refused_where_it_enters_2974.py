@@ -1563,10 +1563,10 @@ def test_every_state_the_owner_reads_is_one_each_scheme_hands(domain, steps, gro
 
 
 def _first_terminal_value(problem):
-    """The v every row of the iterator's cold start holds: ``terminal_value(get_m_init())``, or u_terminal where G is
+    """The v every row of the iterator's cold start holds: ``terminal_value(get_m_initial())``, or u_terminal where G is
     bound by the solver and not the problem (off a grid), where what takes v is not read at all."""
     try:
-        return np.asarray(problem.terminal_value(problem.get_m_init()), dtype=float).ravel()
+        return np.asarray(problem.terminal_value(problem.get_m_initial()), dtype=float).ravel()
     except (NotImplementedError, ValueError):
         return np.asarray(problem.u_terminal, dtype=float).ravel()
 

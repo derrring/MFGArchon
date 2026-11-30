@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import dataclasses
+import functools
+import inspect
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
 
@@ -12,7 +15,16 @@ from mfgarchon.core.mfg_components import (
     MFGComponents,
     own_copy_for_a_problem,
 )
-from mfgarchon.core.route_inputs import ReadBy, advice_for, refuse_what_this_route_does_not_read
+from mfgarchon.core.route_inputs import (
+    INPUT_ADVICE,
+    INPUTS,
+    LATE_BOUNDARY_CONDITION_ADVICE,
+    NOT_READING_A_LATE_BOUNDARY_CONDITION,
+    RETIRED_NAMES,
+    ReadBy,
+    advice_for,
+    refuse_what_this_route_does_not_read,
+)
 
 # Issue #543: Runtime import for isinstance() checks
 from mfgarchon.geometry.grids.tensor_grid import points_are_grid_nodes
@@ -20,7 +32,6 @@ from mfgarchon.geometry.protocol import GeometryProtocol  # noqa: TC001
 
 # Deprecation utilities (Issue #616, #666)
 from mfgarchon.types.callable_protocols import (
-    HAMILTONIAN_SLOTS,
     POTENTIAL_SLOTS,
     REGION_SLOTS,
     SOURCE_TERM_SLOTS,
@@ -240,6 +251,50 @@ def _callable_output_kind(value: Any, declared: str | None, dimension: Any, poin
     )
 
 
+_CONSTRUCTING = "_constructing"
+_RECORD = "_construction_record"
+_ABSENT = object()
+_SET_AFTER_CONSTRUCTION = (
+    "Give it to the constructor (with_model, with_domain or with_conditions in the model/domain/conditions form), and "
+    "keep data of your own in the components' parameters"
+)
+
+
+def _unchanged(now: Any, then: Any) -> bool:
+    """Whether an input holds what the construction record holds (#3018 stage 2): the same object, or, for a number, a
+    string, a bool, None or a tuple of them, an equal value, since a pickle carries those by value and not by
+    identity."""
+    if now is then:
+        return True
+    if type(now) is not type(then):
+        return False
+    if isinstance(then, tuple):
+        return len(now) == len(then) and all(_unchanged(a, b) for a, b in zip(now, then, strict=True))
+    if isinstance(then, (int, float, complex, str, bytes, bool)):
+        return bool(now == then) or (now != now and then != then)  # NaN equals NaN here
+    return False
+
+
+def _records_when_built(init: Callable[..., None]) -> Callable[..., None]:
+    """A subclass's own ``init``, taking the problem's construction record when the outermost constructor returns
+    (#3018 stage 2). `MFGProblem.__init__` takes it at its own end when it is the outermost."""
+
+    @functools.wraps(init)
+    def constructor(self: MFGProblem, *args: Any, **kwargs: Any) -> None:
+        outermost = _CONSTRUCTING not in self.__dict__
+        if outermost:
+            self.__dict__[_CONSTRUCTING] = True
+        try:
+            init(self, *args, **kwargs)
+        finally:
+            if outermost:
+                del self.__dict__[_CONSTRUCTING]
+        if outermost:
+            self._record_construction()
+
+    return constructor
+
+
 class MFGProblem(HamiltonianMixin, ConditionsMixin):
     """
     Unified MFG problem class that can handle both predefined and custom formulations.
@@ -277,12 +332,10 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
     So the same effect through either channel takes an input of the SAME sign.
     """
 
-    # Methods a subclass may define that take #2375 ruling 8's order, checked at class creation.
-    # A subclass that adds such methods declares them here too; the tables are merged along the MRO.
-    _ruling8_methods: ClassVar[dict[str, Slots | None]] = {
-        "hamiltonian": HAMILTONIAN_SLOTS,
-        "running_cost": Slots(("t", "x", "m")),
-    }
+    # Methods a subclass may define that take #2375 ruling 8's order, checked at class creation. A subclass that adds
+    # such methods declares them here too; the tables are merged along the MRO. An MFGProblem declares none: a
+    # subclass's `hamiltonian` and `running_cost` are retired inputs, refused at every route (#3018 stage 2).
+    _ruling8_methods: ClassVar[dict[str, Slots | None]] = {}
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -290,6 +343,10 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         for base in reversed(cls.__mro__):
             table.update(vars(base).get("_ruling8_methods", {}))
         refuse_methods_out_of_order(cls, table)
+        # The construction record is taken when the outermost constructor returns, so a subclass's own attributes,
+        # set after super().__init__() returns, are in it (#3018 stage 2, line 51)
+        if "__init__" in vars(cls):
+            cls.__init__ = _records_when_built(vars(cls)["__init__"])  # type: ignore[method-assign]
 
     # Type annotations for geometry attributes (Phase 6 of Issue #435)
     # These are always non-None after __init__ completes
@@ -878,6 +935,12 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
 
         # Detect solver compatibility
         self._detect_solver_compatibility()
+
+        # The construction record, taken here where no subclass's constructor is still running; a subclass's own
+        # __init__ takes it when it returns (`_records_when_built`), and this frame adds none to a warning's
+        # stacklevel (#3018 stage 2, line 51)
+        if _CONSTRUCTING not in self.__dict__:
+            self._record_construction()
 
     def _init_grid(
         self,
@@ -1566,6 +1629,9 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                 )
 
         self.__dict__.update(state)
+        # A problem pickled before #3018 stage 2 carries no construction record: it is taken as the problem loads
+        if _RECORD not in self.__dict__:
+            self._record_construction()
 
     def _detect_solver_compatibility(self) -> None:
         """
@@ -2397,9 +2463,77 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
     def _inputs_read_by_one_route(self) -> dict[str, ReadBy]:
         """The inputs this problem holds that the default routes do not read, each mapped to the one route that reads it,
         or to None where none does, with the advice a route that does not read it gives, from the problem's state now
-        (#3018). `refuse_what_this_route_does_not_read` reads it at every route's entry. An `MFGProblem` holds none: a
-        subclass that adds inputs read by one route, or by none, declares them."""
-        return {}
+        (#3018). `refuse_what_this_route_does_not_read` reads it at every route's entry.
+
+        An `MFGProblem` declares, each read by no route (#3018 stage 2, the user's rulings of 2026-11-30):
+        - its own of each name `route_inputs.INPUTS` lists, a subclass's or an instance's (`_holds_its_own`), with the
+          input that gives it as advice (Q-1, Q-2), and its own of each name `route_inputs.RETIRED_NAMES` lists that is
+          not None, which no route reads (amendment line 55);
+        - each public attribute, and each public field of its components, that is not the object it held when the
+          outermost constructor returned, and each public attribute it did not hold then (Q-3, and the ruling on line
+          51): the construction record, `_record_construction`, compared by `_unchanged`. An object changed in place
+          keeps its identity, so it is not seen. A late `components.boundary_conditions` is the one exception: a route
+          that reads it is not refused it, and the routes `route_inputs.NOT_READING_A_LATE_BOUNDARY_CONDITION` names,
+          which #3018's census found do not, refuse it, until #2684 and the "BC data in Conditions" plan give it an
+          input.
+        A subclass that adds inputs read by one route, or by none, declares them beside these.
+        """
+        declared: dict[str, ReadBy] = {}
+        for name, kind in INPUTS.items():
+            if self._holds_its_own(name):
+                advice = INPUT_ADVICE[kind]
+                declared[f"its own {name}"] = ReadBy(None, advice[0].upper() + advice[1:], outside_the_constructor=True)
+        for name, kind in RETIRED_NAMES.items():
+            # held where not None, as StochasticMFGProblem's terminal sources are (#3018, MF-2 of review 3 of #3020)
+            if getattr(self, name, None) is not None:
+                advice = INPUT_ADVICE[kind]
+                declared[f"its own {name}"] = ReadBy(None, advice[0].upper() + advice[1:], outside_the_constructor=True)
+        record = self.__dict__.get(_RECORD)
+        if record is None:
+            return declared
+        late = ReadBy(None, _SET_AFTER_CONSTRUCTION, outside_the_constructor=True)
+        # The allowance the approver ruled on line 51 (2026-11-30): refused by the routes that do not read it
+        late_boundary = ReadBy(None, LATE_BOUNDARY_CONDITION_ADVICE, NOT_READING_A_LATE_BOUNDARY_CONDITION)
+        now = self._inputs_as_held()
+        for name in sorted(set(now) | set(record)):
+            if f"its own {name}" in declared:
+                continue
+            if name not in record or not _unchanged(now.get(name, _ABSENT), record[name]):
+                declared[f"{name} set after construction"] = (
+                    late_boundary if name == "components.boundary_conditions" else late
+                )
+        return declared
+
+    def _inputs_as_held(self) -> dict[str, Any]:
+        """Each public attribute this problem holds, and each public field of its components as `components.<field>`,
+        with the object it holds: what the construction record compares (#3018 stage 2)."""
+        held = {name: value for name, value in vars(self).items() if not name.startswith("_")}
+        components = self.__dict__.get("components")
+        if dataclasses.is_dataclass(components):
+            for field in dataclasses.fields(components):
+                if not field.name.startswith("_"):
+                    held[f"components.{field.name}"] = getattr(components, field.name)
+        return held
+
+    def _record_construction(self) -> None:
+        """Take the construction record: the object each public attribute and each public components field holds when
+        the outermost constructor returns, or when a problem pickled without one loads (#3018 stage 2, line 51)."""
+        self.__dict__[_RECORD] = self._inputs_as_held()
+
+    def _library_class(self) -> type:
+        """The nearest class of this problem's MRO that the library defines, decided by its module: what an input
+        resolves to there is the library's own, and anything else is the problem's own (#3018 stage 2, line 49)."""
+        return next(cls for cls in type(self).__mro__ if cls.__module__.split(".")[0] == "mfgarchon")
+
+    def _holds_its_own(self, name: str) -> bool:
+        """Whether this problem holds its own ``name``, a subclass's or an instance's (#3018 stage 2, line 49): where
+        the library class (`_library_class`) defines it, whether it resolves on this problem, through its instance or
+        its class, to something else; where no class of the library defines it, whether the problem has it at all, a
+        ``__getattr__`` among the ways, as a route that reads it by getattr finds it."""
+        base = inspect.getattr_static(self._library_class(), name, _ABSENT)
+        if base is _ABSENT:
+            return getattr(self, name, _ABSENT) is not _ABSENT
+        return inspect.getattr_static(self, name, _ABSENT) is not base
 
     def _how_to_set_the_diffusion(self, diffusion: str) -> str:
         """Advice that sets the problem's diffusion to ``diffusion``, through the input its volatility came from: the
@@ -2449,19 +2583,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
     def get_m_initial(self) -> np.ndarray:
         """Get initial density m(0, x). Issue #670: unified naming."""
         return self.m_initial.copy()
-
-    # Legacy aliases for backward compatibility
-    def get_m_init(self) -> np.ndarray:
-        """Legacy alias for get_m_initial()."""
-        return self.get_m_initial()
-
-    def get_final_u(self) -> np.ndarray:
-        """Legacy alias for get_u_terminal()."""
-        return self.get_u_terminal()
-
-    def get_initial_m(self) -> np.ndarray:
-        """Legacy alias for get_m_initial()."""
-        return self.get_m_initial()
 
     def get_problem_info(self) -> dict[str, Any]:
         """Get information about the problem."""
@@ -2635,6 +2756,8 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             # Nt deeply affects solver setup. For the model/domain/conditions form, reconstruct
             # with the correct Nt and delegate solve to the new problem.
             if self._v1_model is not None:
+                # The rebuild carries only what the constructor was given (#3018 stage 2)
+                self._refuse_a_rebuild_that_drops("solve(Nt=)")
                 new_problem = self._rebuilt(Nt=Nt)
                 return new_problem.solve(
                     max_iterations=max_iterations,
@@ -2823,31 +2946,31 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         """
         if self._v1_model is None:
             raise ValueError("with_model() requires a problem created with model/domain/conditions")
-        self._refuse_a_rebuild_that_drops("with_model")
+        self._refuse_a_rebuild_that_drops("with_model()")
         return self._rebuilt(model=model)
 
     def with_domain(self, domain: Any) -> MFGProblem:
         """Return new problem with different domain (spatial geometry)."""
         if self._v1_model is None:
             raise ValueError("with_domain() requires a problem created with model/domain/conditions")
-        self._refuse_a_rebuild_that_drops("with_domain")
+        self._refuse_a_rebuild_that_drops("with_domain()")
         return self._rebuilt(domain=domain)
 
     def with_conditions(self, conditions: Any) -> MFGProblem:
         """Return new problem with different conditions (time + IC/TC)."""
         if self._v1_model is None:
             raise ValueError("with_conditions() requires a problem created with model/domain/conditions")
-        self._refuse_a_rebuild_that_drops("with_conditions")
+        self._refuse_a_rebuild_that_drops("with_conditions()")
         return self._rebuilt(conditions=conditions)
 
     def _refuse_a_rebuild_that_drops(self, method: str) -> None:
-        """Refuse by name what this problem's declaration lists (#3018): ``method`` builds an `MFGProblem`, which holds
-        none of it, so each would be dropped from the problem it returns. The advice is each input's own, as a route's
-        refusal gives it."""
+        """Refuse by name what this problem's declaration lists (#3018): ``method``, the call as a message names it,
+        builds an `MFGProblem`, which holds none of it, so each would be dropped from the problem it returns. The
+        advice is each input's own, as a route's refusal gives it."""
         declared = self._inputs_read_by_one_route()
         if declared:
             raise NotImplementedError(
-                f"{method}() builds an MFGProblem, which does not hold {', '.join(declared)}, held by this "
+                f"{method} builds an MFGProblem, which does not hold {', '.join(declared)}, held by this "
                 f"{type(self).__name__}: each would be dropped. {advice_for(declared)} (#3018)."
             )
 

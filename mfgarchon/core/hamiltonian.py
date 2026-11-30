@@ -3100,6 +3100,11 @@ class CongestionHamiltonian(HamiltonianBase):
     SeparableHamiltonian where the kinetic term |p|^2/(2*lambda) is independent
     of density, here c(m) couples density into the velocity cost.
 
+    Congestion as Gomes, Pimentel and Voskanyan state it (*Regularity Theory for Mean-Field Game Systems*, p. 116),
+    H = (m^alpha / gamma) * (|p| / m^alpha)^gamma with 1 <= gamma < 2 and 0 < alpha < 1, is this family at gamma = 2:
+    ``congestion_factor=lambda m: m**alpha`` with a control cost of 1 gives |p|^2 / (2 m^alpha). gamma = 2 sits outside
+    the hypotheses of the section cited.
+
     Parameters
     ----------
     control_cost : ControlCostBase

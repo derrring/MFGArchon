@@ -77,7 +77,8 @@ costs, in the same sense as the terminal condition $g$.
 
 **Three cost channels enter $H$.** `potential` is $V$; `state_penalty` is a cost-signed soft wall
 composed into $V$ (`V + state_penalty_scale * state_penalty`); `coupling` is $f$. `state_penalty` and
-`state_penalty_scale` are read **once, at construction** — assigning either afterwards does nothing.
+`state_penalty_scale` are read **once, at construction**; every route refuses either set afterwards, by name
+(#3018, § *A problem's inputs are given to its constructor*).
 
 The library's `SeparableHamiltonian` takes the coupling as $f(m)$, a function of the density alone.
 An $x$-dependent interaction goes through $V$ or through `source_term_hjb`.
@@ -422,7 +423,7 @@ these states, and a test holds the reads inside them for every member. A solver 
   callable value is read at the boundary probe nodes it governs, where its type reads its value (`FIELDS_READ`): a
   NO_FLUX or REFLECTING segment's is not read, as its constant is not;
 - **$m$ and $v$**: the first Picard iteration hands the HJB the initial density at every $t_n$, and $v$ the terminal
-  value at it, `terminal_value(get_m_init())`: `u_terminal`, plus the terminal coupling's derivative where one is
+  value at it, `terminal_value(get_m_initial())`: `u_terminal`, plus the terminal coupling's derivative where one is
   declared. From $t_1$ on, a node the FP solver's step prescribes holds that value instead
   (`BaseFPSolver.prescribed_density`, #2991); under `problem.solve` that is a node of a Dirichlet face, which the FP
   reads as an exit, so 0. There the owner reads the initial density where the first iteration hands 0: in
@@ -934,10 +935,10 @@ model/domain/conditions form, from which `CommonNoiseMFGSolver` does not build i
 network, where the network solvers refuse the Hamiltonian of each conditional problem `CommonNoiseMFGSolver`
 builds. The constructor's inputs are the one way to give the conditional problem: every route refuses by name a
 `terminal_cost` or `g` of the problem's own, and a subclass's or an instance's own `H_conditional`,
-`g_conditional`, `sample_noise_path`, `create_conditional_problem` or `has_common_noise`. With a `noise_process`,
-every route also refuses by name an override of a name an MFGProblem route reads off a problem
-(`route_inputs.READ_OFF_A_PROBLEM`), since `CommonNoiseMFGSolver` reaches none of them on it. The problem declares
-these from its state when a route is built (#3018).
+`g_conditional`, `sample_noise_path`, `create_conditional_problem` or `has_common_noise`. Every route also refuses
+a problem's own of any input, as for every MFGProblem (§ *A problem's inputs are given to its constructor*); with a
+`noise_process` the advice names the input `CommonNoiseMFGSolver` reads instead, since it builds each conditional
+problem from this problem's inputs. The problem declares these from its state when a route is built (#3018).
 
 ### The reverse direction is the symmetric square root
 
@@ -1169,9 +1170,10 @@ covers its batch against its points (§ *What construction compares*).
 
 ### The library refuses the old order on a class
 
-A class is not read by name when it is called by its own methods, so a Hamiltonian or Lagrangian subclass, or an
-`MFGProblem` subclass's `hamiltonian` / `running_cost`, is refused when the class is created if its methods are out of
-order.
+A class is not read by name when it is called by its own methods, so a Hamiltonian or Lagrangian subclass is refused
+when the class is created if its methods are out of order. An `MFGProblem` subclass's own `hamiltonian` or
+`running_cost` is an input given outside the constructor, which every route refuses by name (#3018, § *A problem's
+inputs are given to its constructor*).
 
 *Not yet met (#2429): the per-point adapter `problem.H` / `problem.dH_dm` is not time-first and
 defaults its time to 0, and some per-point solver paths call it without one.
@@ -1674,6 +1676,38 @@ physics and belongs to `Conditions`; $N_t$ is discretisation and belongs to the 
 
 Composition is by whole component — `with_model`, `with_domain`, `with_conditions` — and single fields
 change through `dataclasses.replace`. There are no per-field shortcuts.
+
+### A problem's inputs are given to its constructor
+
+Every route refuses by name, at its entry, what a problem holds that the constructor did not give it (#3018):
+
+- **A problem's own of an input**, a subclass's or an instance's: of each name `route_inputs.INPUTS` lists, the
+  names that give a solve what it computes (the Hamiltonian's methods and properties, a subclass's `hamiltonian` and
+  `running_cost`, the coupling costs, the initial density and terminal condition, the domain, the volatility, the
+  choice of solver, and the hooks `CommonNoiseMFGSolver` calls on a plain MFGProblem). The refusal names the input
+  that gives it. A name resolves to the problem's own where it differs from what it resolves to on the nearest class
+  of the problem's MRO whose module is the library's; a name no library class defines is the problem's own wherever
+  the problem has it.
+- **A retired name**: a subclass's or an instance's own `terminal_cost`, `g`, `rho0`, `initial_density`, `f`, `sigma`
+  or `setup_components` that is not None (`route_inputs.RETIRED_NAMES`), names the library defined on a subclass or
+  taught a problem to define, and which no route reads. The refusal names the input that gives it: the terminal
+  condition, the initial density, the volatility, the Hamiltonian's `potential=` or `coupling=` for a running cost, and
+  the constructor for the components. A method of another name is the user's own.
+- **A value set after construction**: each public attribute, and each public field of its components, that is not
+  what it held when the outermost constructor returned, and each public attribute it did not hold then. The refusal
+  advises giving it to the constructor (`with_model`, `with_domain` or `with_conditions` in the
+  model/domain/conditions form), and keeping data of your own in the components' `parameters`. A number, a string, a
+  bool, None or a tuple of them compares by value, anything else by identity, so an object changed in place is not
+  seen. A pickle carries what the problem held when it was built; one written before #3018's stage 2 records it as it
+  loads.
+- *Not yet met (#2684): the boundary conditions of a domain that holds none.* In the model/domain/conditions form
+  such a domain (an implicit domain, a point cloud, a mesh without them) has no input for its boundary conditions,
+  so `problem.components.boundary_conditions` set after construction is allowed: a route that reads it is not refused
+  it, while the network solvers, which #3018's census found do not read it, refuse it, and so do `with_model`,
+  `with_domain`, `with_conditions` and `solve(Nt=)`, since their rebuild drops it. The allowance goes when #2684 and the "BC data in Conditions" plan give it an input.
+
+An accessor, each other public name (`route_inputs.ACCESSORS`), gives no solve anything, and an override of one is
+the user's own.
 
 *Not yet met (#2429): `Model(lagrangian=...)` cannot yet be assembled; `coupling_cost` and
 `terminal_coupling` bind only on a `TensorProductGrid` and through HJB-FEM P1 on a simplex mesh

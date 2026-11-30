@@ -89,8 +89,8 @@ class GradientDescentMFGSolver:
         self.sigma = problem.volatility
 
         # Get initial/final conditions
-        self.m_initial = problem.get_initial_m()
-        self.g_final = problem.get_final_u()
+        self.m_initial = problem.get_m_initial()
+        self.g_final = problem.get_u_terminal()
 
         # Initialize solution arrays
         self.U = np.zeros((Nt_points, Nx_points))

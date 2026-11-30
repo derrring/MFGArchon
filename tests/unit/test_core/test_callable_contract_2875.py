@@ -1369,7 +1369,7 @@ def test_a_stochastic_problems_own_terminal_cost_method_is_refused_and_its_advic
     components = MFGComponents(hamiltonian=_hamiltonian(), u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0)
     problem = Quadratic(geometry=_grid(), T=0.2, Nt=4, volatility=0.3, components=components)
     with pytest.raises(
-        NotImplementedError, match=r"its own terminal_cost \(no route #3018 ran reads it\).*the components' u_terminal"
+        NotImplementedError, match=r"refuses its own terminal_cost, which this .*the components' u_terminal"
     ):
         problem.solve(max_iterations=2, tolerance=1e-6, verbose=False)
     components = MFGComponents(

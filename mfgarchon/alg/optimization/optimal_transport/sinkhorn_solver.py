@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from mfgarchon.alg.base_solver import BaseOptimizationSolver
-from mfgarchon.types.callable_protocols import REGION_SLOTS, _remembered, line_coordinates
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.numerical.flux_diagnostics import compute_mass_conservation_error
 
@@ -285,18 +284,10 @@ class SinkhornMFGSolver(BaseOptimizationSolver):
         bounds = self.problem.geometry.get_bounds()
         xmin, xmax = bounds[0][0], bounds[1][0]
 
-        # Initial condition
-        # Problem API: use getattr instead of hasattr (Issue #543 fix)
-        initial_density = getattr(self.problem, "initial_density", None)
-        if initial_density is not None:
-            initial_density = _remembered(initial_density, REGION_SLOTS, "initial_density")
-            for i, x in enumerate(self.spatial_grid):
-                densities[0, i] = initial_density(x=line_coordinates(x))
-        else:
-            # Default Gaussian
-            center = (xmin + xmax) / 2
-            width = (xmax - xmin) / 4
-            densities[0, :] = np.exp(-((self.spatial_grid - center) ** 2) / (2 * width**2))
+        # Initial condition: the problem's `initial_density`, a name no MFGProblem holds, is retired (#3018 stage 2)
+        center = (xmin + xmax) / 2
+        width = (xmax - xmin) / 4
+        densities[0, :] = np.exp(-((self.spatial_grid - center) ** 2) / (2 * width**2))
 
         # Normalize
         densities[0, :] /= np.trapezoid(densities[0, :], self.spatial_grid)

@@ -24,8 +24,10 @@ from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.utils.solver_result import SolverResult
 
 
-def _make_problem(coupling_strength: float = 1.0, sigma: float = 0.3, T: float = 0.5, Nt: int = 10) -> MFGProblem:
-    """Create a simple 1D MFG problem for one regime.
+def _make_problem(
+    coupling_strength: float = 1.0, sigma: float = 0.3, T: float = 0.5, Nt: int = 10, cls: type = MFGProblem, **kwargs
+) -> MFGProblem:
+    """Create a simple 1D MFG problem for one regime, as ``cls`` with ``kwargs``.
 
     ``T``/``Nt`` are constructor parameters because ``dt`` is a plain attribute computed
     once in ``__init__``: assigning ``problem.T`` afterwards leaves ``dt`` at its old value
@@ -42,7 +44,7 @@ def _make_problem(coupling_strength: float = 1.0, sigma: float = 0.3, T: float =
         u_terminal=lambda x: 0.0,
         m_initial=lambda x: 1.0,
     )
-    return MFGProblem(
+    return cls(
         geometry=TensorProductGrid(
             bounds=[(0.0, 1.0)], Nx_points=[31 + 1], boundary_conditions=no_flux_bc(dimension=1)
         ),
@@ -50,7 +52,18 @@ def _make_problem(coupling_strength: float = 1.0, sigma: float = 0.3, T: float =
         Nt=Nt,
         volatility=sigma,
         components=components,
+        **kwargs,
     )
+
+
+class _AssignsTAfterItsBuild(MFGProblem):
+    """Assigns ``T`` in its own ``__init__``, after ``super().__init__()``: the problem's construction record, taken
+    when the outermost constructor returns, holds it, so no route refuses it (#3018 stage 2), and ``dt`` does not
+    follow."""
+
+    def __init__(self, *, assigned_T: float, **kwargs):
+        super().__init__(**kwargs)
+        self.T = assigned_T
 
 
 def _make_2regime_system():
@@ -719,14 +732,18 @@ class TestHorizonGuardMeasuresTheGridNotTheAttribute:
     observable.
 
     ``_undo_integrating_factor`` builds ``np.arange(Nt+1) * dt``, and the FP time-steppers
-    top out at the same ``Nt*dt``; ``T`` is a plain attribute that stays assignable.
+    top out at the same ``Nt*dt``. ``T`` assigned after construction is refused by every route (#3018 stage 2), so the
+    disagreement is built by a subclass that assigns it in its own ``__init__``.
     """
 
     def _problems(self, *, built_T, Nt, assigned_T):
-        problems = [_make_problem(coupling_strength=c, sigma=0.1, T=built_T, Nt=Nt) for c in (1.0, 0.5)]
-        for p in problems:
-            p.T = assigned_T  # dt does not follow; the time grid still spans built_T
-        return problems
+        # dt does not follow; the time grid still spans built_T
+        return [
+            _make_problem(
+                coupling_strength=c, sigma=0.1, T=built_T, Nt=Nt, cls=_AssignsTAfterItsBuild, assigned_T=assigned_T
+            )
+            for c in (1.0, 0.5)
+        ]
 
     def _build(self, problems, Q):
         return RegimeSwitchingIterator(

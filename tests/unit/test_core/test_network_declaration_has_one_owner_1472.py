@@ -326,20 +326,28 @@ SOLVER_NAMES = ["FPNetworkSolver", "NetworkHJBSolver", "NetworkPolicyIterationHJ
 
 @pytest.mark.parametrize("solver", SOLVER_NAMES)
 def test_a_network_solver_refuses_a_problem_it_cannot_read_at_construction(solver):
-    """#2045's refusal, for a problem built otherwise than as the library builds one on a network geometry: here, one
-    whose Hamiltonian cannot be read. Mutant: the refusal at construction removed, so the solve fails later on a missing
-    attribute."""
+    """#2045's refusal, for a problem built otherwise than as the library builds one on a network geometry: here, a
+    subclass that replaces its geometry with a grid in its own ``__init__``, which its construction record holds, so no
+    route refuses it as set after construction (#3018 stage 2). Before that stage the case was a subclass's own
+    ``hamiltonian_class``, an override every route now refuses by name. Mutant: the refusal at construction removed, so
+    the solve fails later on a missing attribute."""
     pytest.importorskip("igraph")
     from mfgarchon import MFGProblem
+    from mfgarchon.geometry import TensorProductGrid
+    from mfgarchon.geometry.boundary import no_flux_bc
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
 
-    class WithoutAHamiltonian(MFGProblem):
-        @property
-        def hamiltonian_class(self):
-            raise AttributeError("hamiltonian_class")
+    class ReplacesItsGeometry(MFGProblem):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.geometry = TensorProductGrid(
+                bounds=[(0.0, 1.0)], Nx_points=[6], boundary_conditions=no_flux_bc(dimension=1)
+            )
 
-    problem = _model_form(GridNetwork(width=3, height=2), cls=WithoutAHamiltonian)
-    with pytest.raises(NotImplementedError, match=r"reads .*hamiltonian_class.* which this WithoutAHamiltonian on a"):
+    problem = _model_form(GridNetwork(width=3, height=2), cls=ReplacesItsGeometry)
+    with pytest.raises(
+        NotImplementedError, match=r"reads geometry\.network_data.* which this ReplacesItsGeometry on a"
+    ):
         _solver(solver)(problem)
 
 
