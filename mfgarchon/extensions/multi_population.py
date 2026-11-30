@@ -344,6 +344,19 @@ class MultiPopulationMFGProblem(MFGProblem):
 
     # #2375 ruling 8's order for the population-indexed methods: the index k is a further parameter,
     # after the measure. A subclass overriding one out of order is refused at class creation.
+    # The names its constructor writes, and only there, each with its advice (#3018 stage 2, line 66)
+    _assigned_by_the_constructor: ClassVar[dict[str, str]] = {
+        "num_populations": "Give it as MultiPopulationMFGProblem(num_populations=)",
+        "population_labels": "Give it as MultiPopulationMFGProblem(population_labels=)",
+        "coupling_matrix": "Give it as MultiPopulationMFGProblem(coupling_matrix=)",
+        "volatility_vec": "It is derived from volatility=: give MultiPopulationMFGProblem(volatility=)",
+    }
+    # Written through `_hold`, which a type checker does not read as an assignment: each declared with the type it was
+    # inferred to have at 6d7ac116
+    num_populations: int
+    population_labels: list[str]
+    coupling_matrix: NDArray
+    volatility_vec: NDArray
     _ruling8_methods: ClassVar[dict[str, Slots]] = {
         "hamiltonian_k": Slots(("t", "x", "p", "m_all", "k")),
         "running_cost_k": Slots(("t", "x", "m_all", "k")),
@@ -368,9 +381,9 @@ class MultiPopulationMFGProblem(MFGProblem):
         # population 0's volatility with no warning. Distinct entries are refused until a solver
         # reads them.
         if isinstance(volatility, (int, float)):
-            self.volatility_vec = np.full(num_populations, float(volatility))
+            self._hold("volatility_vec", np.full(num_populations, float(volatility)))
         else:
-            self.volatility_vec = np.array(volatility, dtype=float)
+            self._hold("volatility_vec", np.array(volatility, dtype=float))
             if self.volatility_vec.shape != (num_populations,):
                 raise ValueError(
                     f"volatility has shape {self.volatility_vec.shape}; a per-population list needs "
@@ -384,12 +397,10 @@ class MultiPopulationMFGProblem(MFGProblem):
                     "Pass one scalar volatility shared by all populations."
                 )
 
-        # Initialize base MFG problem
-        super().__init__(volatility=float(self.volatility_vec[0]), **kwargs)
-
-        # Multi-population attributes
-        self.num_populations = num_populations
-        self.population_labels = population_labels or [f"Pop{k}" for k in range(num_populations)]
+        # Multi-population attributes, set before MFGProblem.__init__ runs, which refuses a public attribute set once
+        # it has returned (#3018 stage 2, line 61)
+        self._hold("num_populations", num_populations)
+        self._hold("population_labels", population_labels or [f"Pop{k}" for k in range(num_populations)])
 
         # Validate population labels
         if len(self.population_labels) != num_populations:
@@ -400,14 +411,17 @@ class MultiPopulationMFGProblem(MFGProblem):
 
         # Coupling matrix αₖⱼ
         if coupling_matrix is not None:
-            self.coupling_matrix = np.array(coupling_matrix)
+            self._hold("coupling_matrix", np.array(coupling_matrix))
             if self.coupling_matrix.shape != (num_populations, num_populations):
                 raise ValueError(
                     f"coupling_matrix shape {self.coupling_matrix.shape} must be ({num_populations}, {num_populations})"
                 )
         else:
             # Default: self-congestion only (diagonal matrix)
-            self.coupling_matrix = np.eye(num_populations) * 0.1
+            self._hold("coupling_matrix", np.eye(num_populations) * 0.1)
+
+        # Initialize base MFG problem
+        super().__init__(volatility=float(self.volatility_vec[0]), **kwargs)
 
     def _inputs_read_by_one_route(self) -> dict[str, ReadBy]:
         """Its populations, read by no route #3018 ran: none reads a second population, the coupling matrix, the labels

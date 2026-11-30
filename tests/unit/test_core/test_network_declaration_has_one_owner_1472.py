@@ -370,8 +370,8 @@ def test_each_hjb_solver_refuses_only_what_it_reads():
 
     network = GridNetwork(width=3, height=2)
     problem = _model_form(network)
-    # Planted after the build, past its refusal of a NetworkHamiltonian subclass (#2901), as a caller cannot
-    problem.components._hamiltonian_class = WithoutTheFlag().bind(network)
+    # Planted after the build, past its refusal of a NetworkHamiltonian subclass (#2901), as a caller cannot: a deliberate write, which #3018's stage 2 excludes (line 65)
+    object.__setattr__(problem.components, "_hamiltonian_class", WithoutTheFlag().bind(network))
     _solver("NetworkHJBSolver")(problem)
     with pytest.raises(
         NotImplementedError, match=r"NetworkPolicyIterationHJBSolver reads hamiltonian_class\.has_custom"
@@ -684,11 +684,12 @@ def test_the_network_fp_reads_its_diffusion_from_the_owner_at_each_solve():
     with pytest.raises(ValueError, match=r"or set MFGProblem\(diffusion=\.\.\.\) to diffusion_coefficient \(#1472\)"):
         FP(given_diffusion(0.05), diffusion_coefficient=0.1)
     assert FP(given_diffusion(0.1), diffusion_coefficient=0.1).diffusion_coefficient == pytest.approx(0.1)
-    # at each solve: a volatility changed after the solver was built is the one its next solve reads, as the HJB's does
+    # at each solve: a volatility changed after the solver was built is the one its next solve reads, as the HJB's does;
+    # the change is a deliberate write, which #3018's stage 2 excludes (line 65)
     n = 6
     m0, U = np.arange(1.0, n + 1) / 21.0, np.zeros((5, n))
     fp = FP(at_03)
-    at_03._volatility = 0.5
+    object.__setattr__(at_03, "_volatility", 0.5)
     at_05 = _model_form(GridNetwork(width=3, height=2), volatility=0.5)
     np.testing.assert_array_equal(
         fp.solve_fp_system(m0, U, show_progress=False), FP(at_05).solve_fp_system(m0, U, show_progress=False)

@@ -45,6 +45,8 @@ from mfgarchon.types.callable_protocols import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from numpy.typing import NDArray
+
     from mfgarchon.core.stochastic.noise_processes import NoiseProcess
 
 # The route that reads a common-noise problem's noise inputs, by module and qualified name, as the refusal compares a
@@ -68,8 +70,6 @@ _RETIRED_TERMINAL_SOURCES = ("terminal_cost", "g")
 _RETIRED_TERMINAL_ADVICE = (
     "Give it as the components' u_terminal, or as conditional_terminal_cost= where it reads the noise's final value"
 )
-# With a noise process, the input that gives what each kind of input in `route_inputs.INPUTS` gives the solve, where
-# `CommonNoiseMFGSolver` builds the conditional problems from this problem's inputs (#3018)
 # The terminal coupling's names: with a noise process no input takes one (#3018 stage 2, review 1's B3)
 _TERMINAL_COUPLING = ("declared_terminal_coupling", "terminal_energy")
 _NO_TERMINAL_COUPLING_UNDER_NOISE = (
@@ -77,6 +77,8 @@ _NO_TERMINAL_COUPLING_UNDER_NOISE = (
     "with conditional_terminal_cost=, or the components' u_terminal, as its terminal condition. Build the problem "
     "without the noise process, or give a terminal cost in (x, theta) through conditional_terminal_cost="
 )
+# With a noise process, the input that gives what each kind of input in `route_inputs.INPUTS` gives the solve, where
+# `CommonNoiseMFGSolver` builds the conditional problems from this problem's inputs (#3018)
 _UNDER_NOISE_GIVE: dict[str, str] = {
     "the Hamiltonian": "give it in conditional_hamiltonian=",
     "the coupling costs": "give it in conditional_hamiltonian=",
@@ -147,6 +149,27 @@ class StochasticMFGProblem(MFGProblem):
         ... )
     """
 
+    # The names its constructor writes, and only there, each with its advice (#3018 stage 2, line 66)
+    _assigned_by_the_constructor: ClassVar[dict[str, str]] = {
+        "xmin": "Give it as StochasticMFGProblem(xmin=), or give the geometry as geometry=",
+        "xmax": "Give it as StochasticMFGProblem(xmax=), or give the geometry as geometry=",
+        "Nx": "Give it as StochasticMFGProblem(Nx=), or give the geometry as geometry=",
+        "noise_process": "Give it as StochasticMFGProblem(noise_process=)",
+        "conditional_hamiltonian": "Give it as StochasticMFGProblem(conditional_hamiltonian=)",
+        "conditional_terminal_cost": "Give it as StochasticMFGProblem(conditional_terminal_cost=)",
+        "theta_initial": "Give it as StochasticMFGProblem(theta_initial=)",
+        "problem_type": "It is the class's own, 'stochastic_mfg', which StochasticMFGProblem.__init__ sets",
+        "_terminal_cost_normalized": "It is the components' u_terminal as built: give it as the components' u_terminal",
+    }
+    # Written through `_hold`, which a type checker does not read as an assignment: each declared with the type it was
+    # inferred to have at 6d7ac116
+    noise_process: NoiseProcess
+    conditional_hamiltonian: Callable[..., Any]
+    conditional_terminal_cost: Callable[..., Any]
+    theta_initial: float
+    problem_type: str
+    _terminal_cost_normalized: Callable[..., Any] | NDArray
+
     def __init__(
         self,
         xmin: float | None = None,
@@ -186,6 +209,20 @@ class StochasticMFGProblem(MFGProblem):
         Raises:
             ValueError: If noise_process provided but conditional_hamiltonian is None
         """
+        # Its own attributes, set before MFGProblem.__init__ runs, which refuses a public attribute set once it has
+        # returned (#3018 stage 2, line 61)
+        if noise_process is not None and conditional_hamiltonian is None:
+            raise ValueError("If noise_process is provided, conditional_hamiltonian must also be specified")
+        self._hold("noise_process", noise_process)
+        self._hold("conditional_hamiltonian", conditional_hamiltonian)
+        if conditional_hamiltonian is not None:  # bound at acceptance (#2375 ruling 8)
+            bound_attribute(
+                self, "conditional_hamiltonian", CONDITIONAL_HAMILTONIAN_SLOTS, role="conditional_hamiltonian"
+            )
+        self._hold("conditional_terminal_cost", conditional_terminal_cost)
+        self._hold("theta_initial", theta_initial)
+        self._hold("problem_type", "stochastic_mfg")
+
         # Initialize base MFG problem.
         # Issue #1363: MFGProblem no longer accepts legacy xmin/xmax/Nx kwargs;
         # translate this subclass's 1D domain spec to the geometry-first API.
@@ -223,31 +260,14 @@ class StochasticMFGProblem(MFGProblem):
                 **kwargs,
             )
 
-        # Stochastic-specific attributes
-        self.noise_process = noise_process
-        self.conditional_hamiltonian = conditional_hamiltonian
-        if conditional_hamiltonian is not None:  # bound at acceptance (#2375 ruling 8)
-            bound_attribute(
-                self, "conditional_hamiltonian", CONDITIONAL_HAMILTONIAN_SLOTS, role="conditional_hamiltonian"
-            )
-        self.conditional_terminal_cost = conditional_terminal_cost
-        self.theta_initial = theta_initial
         # The components' terminal condition as the problem was built, which `g_conditional` reads where no
         # conditional_terminal_cost= is given, as `problem.solve()` reads the terminal values built from it at
         # construction (#3018). The attribute keeps the name it had before #3018, so a problem pickled then carries it.
-        self._terminal_cost_normalized = self.components.u_terminal if self.components is not None else None
-
-        # Validate configuration
-        if noise_process is not None and conditional_hamiltonian is None:
-            raise ValueError("If noise_process is provided, conditional_hamiltonian must also be specified")
-
-        # Store stochastic problem type
-        self.problem_type = "stochastic_mfg"
+        self._hold("_terminal_cost_normalized", self.components.u_terminal if self.components is not None else None)
 
     def _inputs_read_by_one_route(self) -> dict[str, ReadBy]:
         """What this problem holds now that one route reads, or none, with the advice a route that does not read it
-        gives (#3018). Read when a route is built, so an input set after construction, or carried through pickling, is
-        the one declared.
+        gives (#3018). Read when a route is built, so an input carried through pickling is the one declared.
 
         - Its noise inputs are read by `CommonNoiseMFGSolver` alone, and only with a noise process, in the components=
           form, off a network: without a noise process that solver refuses the problem; it builds its conditional
@@ -256,7 +276,7 @@ class StochasticMFGProblem(MFGProblem):
         - A ``terminal_cost`` or ``g`` of the problem's own, and its own `H_conditional`, `g_conditional`,
           `sample_noise_path`, `create_conditional_problem` or `has_common_noise`, are read by no route: they are
           retired, and the constructor's inputs are the one way to give what they gave.
-        - What an MFGProblem declares (#3018 stage 2): its own of each input, and what was set after construction. With
+        - What an MFGProblem declares (#3018 stage 2): its own of each input, and line 51's late boundary conditions. With
           a noise process, the advice for its own of an input names the input `CommonNoiseMFGSolver` reads, since it
           solves each conditional problem as an MFGProblem built from this problem's inputs.
         """
@@ -296,9 +316,6 @@ class StochasticMFGProblem(MFGProblem):
             if self._holds_its_own(name):
                 declared[f"its own {name}"] = ReadBy(None, advice, outside_the_constructor=True)
         for held_name, read_by in super()._inputs_read_by_one_route().items():
-            late = held_name.removesuffix(" set after construction")
-            if late != held_name and f"its own {late}" in declared:
-                continue  # a retired hook set on the problem, named once
             declared.setdefault(held_name, read_by)
         if noisy:
             for name, gives in {**INPUTS, **RETIRED_NAMES}.items():

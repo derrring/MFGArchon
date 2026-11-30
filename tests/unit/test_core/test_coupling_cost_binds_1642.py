@@ -445,8 +445,8 @@ def test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs():
       ``potential(t, x)``, reads V at each time, at an array of points, so the 1-D V reads ``x[..., 0]`` as the
       message says: with ``5 x (1 + 10 t)`` it solves 0.57 away from ``5 x``. A V the reader cannot take, ``V(x, t)``,
       is refused naming the same route.
-    - A ``terminal_coupling`` that is not a coupling cost, a plain ``G(x, m)``, is refused, at the ``Model`` and again where
-      a problem binds it, so one set after the ``Model`` was built is refused there too.
+    - A ``terminal_coupling`` that is not a coupling cost, a plain ``G(x, m)``, is refused at the ``Model``, which is
+      frozen, so no other can be set on it afterwards (#3018 stage 2).
     - On a network a coupling cost is refused, naming the route that reaches its HJB's source, the ``Model``'s
       ``NetworkHamiltonian(node_potential_func=...)``, which this pin runs (#1472)."""
     from mfgarchon.alg.numerical.coupling.lions_correction import create_lions_source
@@ -542,15 +542,6 @@ def test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs():
 
     with pytest.raises(TypeError, match=r"Model\(terminal_coupling=\.\.\.\) takes a coupling cost.*not function"):
         Model(hamiltonian=_hamiltonian(), terminal_coupling=lambda x, m: 0.0)
-    mutated = Model(hamiltonian=_hamiltonian(), volatility=0.3, coupling_cost=PotentialCost(lambda x: _V(x[0])))
-    mutated.terminal_coupling = lambda x, m: 0.0
-    with pytest.raises(TypeError, match=r"Model\(terminal_coupling=\.\.\.\) takes a coupling cost.*not function"):
-        MFGProblem(
-            model=mutated,
-            domain=grid,
-            conditions=Conditions(u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0, T=0.2),
-            Nt=2,
-        )
 
     from scipy.sparse import csr_matrix
 

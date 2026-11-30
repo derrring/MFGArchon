@@ -50,6 +50,35 @@ VALUE_BEFORE_SQUARE_LIMIT = 1e150
 # ============================================================================
 
 
+_HELD_BY_A_PROBLEM = "_held_by_a_problem"
+# Where each field of a problem's own components is given, in both forms, as the refusal of an assignment of it after
+# construction advises (#3018 stage 2, line 68)
+_FIELD_ADVICE: dict[str, str] = {
+    "hamiltonian": "Give it as MFGComponents(hamiltonian=) in the components= form, or as Model(hamiltonian=) in the "
+    "model/domain/conditions form",
+    "lagrangian": "Give it as MFGComponents(lagrangian=) in the components= form; in the model/domain/conditions form "
+    "Model(lagrangian=) cannot yet be assembled (#2429)",
+    "m_initial": "Give it as MFGComponents(m_initial=) in the components= form, or as Conditions(m_initial=) in the "
+    "model/domain/conditions form",
+    "u_terminal": "Give it as MFGComponents(u_terminal=) in the components= form, or as Conditions(u_terminal=) in the "
+    "model/domain/conditions form",
+    "parameters": "Give it as MFGComponents(parameters=) in the components= form, or update it in place, "
+    "problem.components.parameters[...] =, in either form",
+    "description": "Give it as MFGComponents(description=) in the components= form; the model/domain/conditions form "
+    "takes none (#2623)",
+    "problem_type": "Give it as MFGComponents(problem_type=) in the components= form; the model/domain/conditions form "
+    "takes none (#2623)",
+    "_hamiltonian_class": "It is derived from the hamiltonian or the lagrangian: give them to MFGComponents, or the "
+    "Hamiltonian to Model(hamiltonian=)",
+    "_lagrangian_class": "It is derived from the hamiltonian or the lagrangian: give them to MFGComponents, or the "
+    "Hamiltonian to Model(hamiltonian=)",
+}
+_OWN_DATA_ADVICE = (
+    "Keep it in the components' parameters: MFGComponents(parameters=) in the components= form, or "
+    "problem.components.parameters[...] = in either form"
+)
+
+
 @dataclass
 class MFGComponents:
     """
@@ -124,6 +153,26 @@ class MFGComponents:
     # Internal: stores validated Hamiltonian and Lagrangian classes
     _hamiltonian_class: Any = field(default=None, init=False, repr=False)
     _lagrangian_class: Any = field(default=None, init=False, repr=False)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Assign ``name``, refused where these are a problem's own copy and the problem is built, private names included
+        (#3018 stage 2, line 66): `hold_for_a_problem` marks them. The boundary conditions are not judged, line 51's
+        allowance (the approver's ruling of 2026-11-30)."""
+        if name != "boundary_conditions" and self.__dict__.get(_HELD_BY_A_PROBLEM):
+            advice = _FIELD_ADVICE.get(name, _OWN_DATA_ADVICE)
+            raise NotImplementedError(
+                f"{type(self).__name__}.{name} assigned on a problem's own components after MFGProblem.__init__ "
+                f"returned: the problem was built from them, and they are assigned only before it returns. {advice} "
+                "(#3018)."
+            )
+        object.__setattr__(self, name, value)
+
+    def __getstate__(self) -> dict[str, Any]:
+        """The state a copy or a pickle carries: not the mark of a problem's own copy, so a copy of them is the
+        caller's to change (#3018 stage 2); a problem marks its own again as it loads."""
+        state = self.__dict__.copy()
+        state.pop(_HELD_BY_A_PROBLEM, None)
+        return state
 
     def __post_init__(self):
         """Validate and setup Hamiltonian/Lagrangian from class-based specification."""
@@ -203,6 +252,12 @@ class MFGComponents:
                     f"hamiltonian must be a HamiltonianBase instance, got {type(self.hamiltonian).__name__}."
                 )
             self._hamiltonian_class = self.hamiltonian
+
+
+def hold_for_a_problem(components: MFGComponents | None) -> None:
+    """Mark ``components`` as a built problem's own copy, whose fields are then refused (#3018 stage 2, line 66)."""
+    if components is not None:
+        components.__dict__[_HELD_BY_A_PROBLEM] = True
 
 
 def own_copy_for_a_problem(components: MFGComponents | None) -> MFGComponents | None:

@@ -171,8 +171,8 @@ def refuse_what_this_route_does_not_read(problem: Any, route: str | type) -> Non
     ``route`` is the route's class, or the name of a route that is not a class, ``"problem.solve()"``. A class reads an
     input declared read by it or by one of its bases, compared by module and qualified name, so a subclass of the
     reading route, and the class `meta.create_optimized_solver` builds from it, read what it reads, and a class that only
-    shares the reading route's name does not. The problem's declaration is read now, so an input
-    set after the problem was built, or carried through pickling, is seen. An object that is not an `MFGProblem`, such
+    shares the reading route's name does not. The problem's declaration is read now, so an input carried through
+    pickling, or line 51's late boundary conditions, is seen. An object that is not an `MFGProblem`, such
     as a test's stand-in, declares nothing.
     """
     from mfgarchon.core.mfg_problem import MFGProblem  # mfg_problem imports this module

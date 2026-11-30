@@ -54,6 +54,9 @@ class SimpleLQMFG2D(MFGProblem):
     """Simple 2D LQ-MFG problem for integration testing."""
 
     def __init__(self):
+        # GFDM solver expects problem.d for spatial dimension; set before MFGProblem.__init__ runs, which refuses it
+        # once it has returned (#3018)
+        self.d = 2
         super().__init__(
             geometry=TensorProductGrid(
                 bounds=[(0.0, 1.0)], Nx_points=[31], boundary_conditions=no_flux_bc(dimension=1)
@@ -63,8 +66,6 @@ class SimpleLQMFG2D(MFGProblem):
             volatility=0.2,
             components=_default_components_2d(),
         )
-        # GFDM solver expects problem.d for spatial dimension
-        self.d = 2
 
 
 class TestHJBGFDMWithParticleFP:

@@ -163,7 +163,8 @@ def _network_problem(form):
         def __getattr__(self, name):
             return getattr(inner, name)
 
-    problem.components._hamiltonian_class = Formed()  # the backing field of MFGProblem.hamiltonian_class
+    # the backing field of MFGProblem.hamiltonian_class, planted after the build: a deliberate write, which #3018's stage 2 excludes (line 65)
+    object.__setattr__(problem.components, "_hamiltonian_class", Formed())
     return problem
 
 

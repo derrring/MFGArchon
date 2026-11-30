@@ -59,7 +59,7 @@ class CouplingCost(Protocol):
     def bind(self, problem: MFGProblem) -> EnergyFunctional: ...
 
 
-@dataclass
+@dataclass(frozen=True)
 class Model:
     """The game rules -- agent dynamics and cost structure.
 
@@ -127,9 +127,9 @@ class Model:
         refuse_two_descriptions(self.hamiltonian, self.lagrangian)
 
     def refuse_what_is_not_bound(self) -> None:
-        """The refusals of what a problem cannot bind, read at construction and again where a problem binds this model,
-        since a ``Model`` is a mutable dataclass (#1642): a ``coupling_cost`` or ``terminal_coupling`` that is not a
-        `CouplingCost`, and a ``drift_field``, which no solver reads (#2678)."""
+        """The refusals of what a problem cannot bind, read at construction (#1642): a ``coupling_cost`` or
+        ``terminal_coupling`` that is not a `CouplingCost`, and a ``drift_field``, which no solver reads (#2678). A
+        ``Model`` is frozen, so a problem binds the fields these refusals read (#3018 stage 2, line 67)."""
         if self.drift_field is not None:
             raise ValueError(f"Model(drift_field=...) is refused. {UNREAD_DRIFT}")
         for field in ("coupling_cost", "terminal_coupling"):
@@ -149,7 +149,7 @@ class Model:
         raise ValueError("No hamiltonian or lagrangian defined")
 
 
-@dataclass
+@dataclass(frozen=True)
 class Conditions:
     """Problem data: time horizon + initial/terminal conditions.
 

@@ -6,10 +6,11 @@ route or to None, with the advice a route that does not read it gives, from the 
 and its bases. Stage 1 (#3020) declared what a `StochasticMFGProblem` or a `MultiPopulationMFGProblem` accepts and no
 solver on the route read: common noise, a conditional input given without noise, a second population.
 
-Stage 2 (#3019) declares, for every problem, what its constructor was not given: an override of its own of each input
-`route_inputs.INPUTS` lists (the user's rulings Q-1 and Q-2 of 2026-11-30), and each public attribute, or public field of
-its components, that is not what it held when the outermost constructor returned, or that it did not hold then (Q-3,
-and the user's ruling on line 51). Every route refuses each by name.
+Stage 2 (#3019) declares, for every problem, an override of its own of each input `route_inputs.INPUTS` lists (the
+user's rulings Q-1 and Q-2 of 2026-11-30), and refuses at its own line an assignment the problem's constructor did not
+make (the user's revised Q-3 of 2026-11-30, plan lines 65 to 75): a name a constructor writes, at any time; any other
+public name once MFGProblem.__init__ has returned; and a field of the problem's own components once it has returned.
+`Model` and `Conditions` are frozen (#2745).
 
 Allowances (item 4): a `components.boundary_conditions` set after construction is read by the routes that read the
 problem's boundary conditions, and refused by the network solvers, `with_*` and `solve(Nt=)` (the approver's ruling of
@@ -17,16 +18,23 @@ problem's boundary conditions, and refused by the network solvers, `with_*` and 
 (#2684); #2684 and the "BC data in Conditions" plan retire the allowance.
 
 Admission (AGENTS.md § Admission): class 1, the mutants in the PR body. The structural tests are item 4's check: one
-fails on a planted class that takes a problem and does not refuse it, and one on a planted public name of a problem that
-neither table classifies.
+fails on a planted class that takes a problem and does not refuse it, one on a planted public name of a problem that
+neither table classifies, and one on a planted name the constructor assigns that the assignment tables do not hold.
 """
 
 from __future__ import annotations
 
+import abc
 import ast
+import copy
 import dataclasses
+import functools
+import importlib
+import inspect
 import pickle
 import re
+import textwrap
+import typing
 import warnings
 from pathlib import Path
 
@@ -36,6 +44,17 @@ import numpy as np
 
 import mfgarchon
 from mfgarchon import MFGProblem
+from mfgarchon.core.mfg_components import _FIELD_ADVICE, _OWN_DATA_ADVICE
+from mfgarchon.core.mfg_problem import (
+    _ABSENT,
+    _DERIVED_ADVICE,
+    _NEW_NAME_ADVICE,
+    _PARAMETER_ADVICE,
+    _PRIVATE_ADVICE,
+    _READ_ONLY_ADVICE,
+)
+from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+from mfgarchon.extensions.multi_population import MultiPopulationMFGProblem
 
 PACKAGE = Path(mfgarchon.__file__).resolve().parent
 REFUSAL = "refuse_what_this_route_does_not_read"
@@ -274,12 +293,31 @@ def _conditions(**kw):
     return Conditions(**{"m_initial": _uniform, "u_terminal": _zero, "T": 0.3, **kw})
 
 
-def _in_the_model_form_plain(cls=None, model=None, domain=None, conditions=None):
+def _in_the_model_form_plain(cls=None, model=None, domain=None, conditions=None, **kw):
     from mfgarchon import MFGProblem
 
     return (cls or MFGProblem)(
-        model=model or _model(), domain=domain or _grid(), conditions=conditions or _conditions(), Nt=NT
+        model=model or _model(), domain=domain or _grid(), conditions=conditions or _conditions(), Nt=NT, **kw
     )
+
+
+class _OwnFirst(StochasticMFGProblem):
+    """A StochasticMFGProblem that sets names of its own before MFGProblem.__init__ runs, which line 57 allows; defined
+    here, so a problem of it can be pickled."""
+
+    def __init__(self, own, **kwargs):
+        for name, value in own.items():
+            setattr(self, name, value)
+        super().__init__(**kwargs)
+
+
+class _PlainOwnFirst(MFGProblem):
+    """An MFGProblem that sets names of its own before MFGProblem.__init__ runs."""
+
+    def __init__(self, own, **kwargs):
+        for name, value in own.items():
+            setattr(self, name, value)
+        super().__init__(**kwargs)
 
 
 def _multi():
@@ -290,14 +328,13 @@ def _multi():
     )
 
 
-def _on_a_network(**kw):
+def _on_a_network(cls=None, **kw):
     from mfgarchon.core.mfg_components import MFGComponents
-    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
     from mfgarchon.extensions.topology import NetworkHamiltonian
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
 
     components = MFGComponents(hamiltonian=NetworkHamiltonian(), m_initial=lambda x: 1 / 9, u_terminal=_zero)
-    return StochasticMFGProblem(
+    return (cls or StochasticMFGProblem)(
         geometry=GridNetwork(width=3, height=3), components=components, T=0.3, Nt=NT, volatility=0.3, **kw
     )
 
@@ -400,22 +437,20 @@ def test_a_conditional_input_without_noise_is_refused_on_every_route_as_read_by_
 
 
 def test_the_declaration_is_read_when_the_route_is_built():
-    """Items 11-12 of #3018's census amendment, with stage 2's construction record: the refusal reads the problem's
-    state when a route is built. Noise set after construction is refused by every route, `CommonNoiseMFGSolver`
-    included, as set after construction; so is noise cleared after construction; a pickled problem keeps its noise and
-    its record, so `problem.solve()` refuses its noise and `CommonNoiseMFGSolver` solves it. Mutants: the declaration
-    read from the constructor's arguments; the record not carried through pickling."""
+    """Items 11-12 of #3018's census amendment, under stage 2's line 57: noise set or cleared on a built problem is
+    refused at its own line, so the two cases of #3021 that set noise after a route is built cannot arise; a pickled
+    problem keeps its noise, so `problem.solve()` refuses it and `CommonNoiseMFGSolver` solves it. Mutants: the
+    assignment's refusal removed; the noise not carried through pickling."""
     later = _stochastic()
-    later.noise_process, later.conditional_hamiltonian = _noise(), _conditional_hamiltonian
-    with pytest.raises(NotImplementedError, match=r"noise_process= \(read by CommonNoiseMFGSolver\)"):
-        _solve(later)
-    set_late = r"CommonNoiseMFGSolver refuses conditional_hamiltonian set after construction, noise_process set after"
-    with pytest.raises(NotImplementedError, match=set_late):
-        _common_noise(later)
+    with pytest.raises(
+        NotImplementedError, match=r"StochasticMFGProblem\.noise_process assigned: StochasticMFGProblem"
+    ):
+        later.noise_process = _noise()
     cleared = _with_noise()
-    cleared.noise_process = cleared.conditional_hamiltonian = None
-    with pytest.raises(NotImplementedError, match=r"problem\.solve\(\) refuses conditional_hamiltonian set after"):
-        _solve(cleared)
+    with pytest.raises(
+        NotImplementedError, match=r"StochasticMFGProblem\.conditional_hamiltonian assigned: Stochastic"
+    ):
+        cleared.conditional_hamiltonian = None
     pickled = pickle.loads(pickle.dumps(_with_noise()))
     with pytest.raises(NotImplementedError, match=r"noise_process= \(read by CommonNoiseMFGSolver\)"):
         _solve(pickled)
@@ -424,17 +459,22 @@ def test_the_declaration_is_read_when_the_route_is_built():
 
 def test_the_declaration_is_read_again_by_each_route_built_on_one_problem():
     """Rec S3 of review 1 of #3020: two routes built on one problem, its state changed between them, each read the
-    state at its own build; the state put back to what the constructor gave builds again. Mutant: the declaration kept
-    from the first route built."""
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+    state at its own build. Under line 57 the one change a built problem takes is line 51's allowance: a network solver
+    built before its components' boundary_conditions are set builds, and one built after refuses them. Mutant: the
+    declaration kept from the first route built."""
+    pytest.importorskip("igraph")
+    from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver
+    from mfgarchon.geometry.boundary import no_flux_bc
 
-    problem = _stochastic()
-    HJBFDMSolver(problem)
-    problem.noise_process, problem.conditional_hamiltonian = _noise(), _conditional_hamiltonian
-    with pytest.raises(NotImplementedError, match=r"HJBFDMSolver does not read noise_process="):
-        HJBFDMSolver(problem)
-    problem.noise_process = problem.conditional_hamiltonian = None
-    HJBFDMSolver(problem)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        problem = _on_a_network()
+        NetworkHJBSolver(problem)
+        problem.components.boundary_conditions = no_flux_bc(dimension=1)
+        with pytest.raises(
+            NotImplementedError, match=r"NetworkHJBSolver does not read components\.boundary_conditions"
+        ):
+            NetworkHJBSolver(problem)
 
 
 def _half_square(x):
@@ -516,36 +556,35 @@ RETIRED = {
 GIVEN_OUTSIDE = r", which this {holder} holds: a problem's inputs are given to its constructor\."
 
 
-@pytest.mark.parametrize("how", ["of its class", "set on it", "set on it, pickled"])
+@pytest.mark.parametrize("how", ["of its class", "set before MFGProblem.__init__", "set before it, pickled"])
 @pytest.mark.parametrize("name", list(RETIRED))
 def test_each_retired_hook_is_refused_by_name_on_every_route(name, how):
     """The user's ruling of 2026-11-30 (#3018, line 35): a `terminal_cost` or `g` of the problem's own, and its own
     `H_conditional`, `g_conditional`, `sample_noise_path`, `create_conditional_problem` or `has_common_noise`, a method
-    of its class or one set on it, kept through pickling, are refused by name by `problem.solve()`, `HJBFDMSolver` and
-    `CommonNoiseMFGSolver`, with and without noise, each with the input that gives it as advice, and named once, not
-    again as set after construction. Mutants: the terminal sources not declared; the overrides not declared; an
-    override looked up on the class alone."""
+    of its class or one set on it before MFGProblem.__init__ runs, kept through pickling, are refused by name by
+    `problem.solve()`, `HJBFDMSolver` and `CommonNoiseMFGSolver`, with and without noise, each with the input that gives
+    it as advice. Set on a built problem, each is refused at its own line (line 57). Mutants: the terminal sources not
+    declared; the overrides not declared; an override looked up on the class alone."""
     from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
-    from mfgarchon.core.stochastic.stochastic_problem import (
-        _RETIRED_OVERRIDES,
-        _RETIRED_TERMINAL_ADVICE,
-        StochasticMFGProblem,
-    )
+    from mfgarchon.core.stochastic.stochastic_problem import _RETIRED_OVERRIDES, _RETIRED_TERMINAL_ADVICE
 
     advice = re.escape(_RETIRED_OVERRIDES.get(name, _RETIRED_TERMINAL_ADVICE))
-    cls = type("OwnHook", (StochasticMFGProblem,), {name: RETIRED[name]}) if how == "of its class" else None
-    for problem in (_with_noise(cls=cls), _stochastic(cls=cls)):
-        if how != "of its class":
-            setattr(problem, name, RETIRED[name])
-        if how == "set on it, pickled":
+    if how == "of its class":
+        cls, own = type("OwnHook", (StochasticMFGProblem,), {name: RETIRED[name]}), {}
+    else:
+        cls, own = _OwnFirst, {"own": {name: RETIRED[name]}}
+    for problem in (_with_noise(cls=cls, **own), _stochastic(cls=cls, **own)):
+        if how == "set before it, pickled":
             problem = pickle.loads(pickle.dumps(problem))
         held = rf"its own {name}" + GIVEN_OUTSIDE.format(holder=type(problem).__name__)
         for route, build in (("problem\\.solve\\(\\)", _solve), ("HJBFDMSolver", HJBFDMSolver)):
-            with pytest.raises(NotImplementedError, match=rf"{route} .*refuses {held} {advice}") as refused:
+            with pytest.raises(NotImplementedError, match=rf"{route} .*refuses {held} {advice}"):
                 build(problem)
-            assert f"{name} set after construction" not in str(refused.value)
         with pytest.raises(NotImplementedError, match=rf"CommonNoiseMFGSolver .*refuses {held} {advice}"):
             _common_noise(problem)
+    built = _with_noise()
+    with pytest.raises(NotImplementedError, match=rf"StochasticMFGProblem\.{name} assigned after MFGProblem"):
+        setattr(built, name, RETIRED[name])
 
 
 def test_a_retired_hook_is_refused_on_a_network():
@@ -554,10 +593,9 @@ def test_a_retired_hook_is_refused_on_a_network():
     pytest.importorskip("igraph")
     from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver
 
-    problem = _on_a_network()
-    problem.g = _own_g
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
+        problem = _on_a_network(cls=_OwnFirst, own={"g": _own_g})
         with pytest.raises(NotImplementedError, match=r"NetworkHJBSolver refuses its own g, which this"):
             NetworkHJBSolver(problem)
 
@@ -565,13 +603,10 @@ def test_a_retired_hook_is_refused_on_a_network():
 @pytest.mark.parametrize("value", [0.0, np.poly1d([7.0])], ids=["0.0", "poly1d"])
 def test_a_terminal_source_of_its_own_is_held_where_it_is_not_none(value):
     """MF-2 of review 3 of #3020: held means not None. A `terminal_cost` set to 0.0, which is falsy, or to
-    `np.poly1d([7.0])`, callable and of length 0, is refused by name as the problem's own; a class whose `terminal_cost`
-    is None holds none, and `CommonNoiseMFGSolver` then reads the components' `u_terminal`, 2 here. Mutant: held read as
-    truthy (the refusal then names it as set after construction instead)."""
-    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
-
-    problem = _with_noise()
-    problem.terminal_cost = value
+    `np.poly1d([7.0])`, callable and of length 0, before MFGProblem.__init__ runs, is refused by name as the problem's
+    own; a class whose `terminal_cost` is None holds none, and `CommonNoiseMFGSolver` then reads the components'
+    `u_terminal`, 2 here. Mutant: held read as truthy."""
+    problem = _with_noise(cls=_OwnFirst, own={"terminal_cost": value})
     with pytest.raises(NotImplementedError, match=r"CommonNoiseMFGSolver refuses its own terminal_cost, which"):
         _common_noise(problem)
     none = type("NoTerminalCost", (StochasticMFGProblem,), {"terminal_cost": None})
@@ -674,32 +709,32 @@ def test_an_override_of_each_input_is_refused_by_name_on_every_route(name):
 
 @MASS_IS_NOT_THE_SUBJECT
 def test_an_override_is_refused_on_a_mesh_and_on_a_network():
-    """Line 49: an override of an input is refused on a mesh and on a network as on a grid: an instance's own `H` by
+    """Line 49: an override of an input is refused on a mesh and on a network as on a grid: a subclass's own `H` by
     `problem.solve()` on a Mesh1D, and by `NetworkHJBSolver` on a network. Mutant: an override not declared."""
     pytest.importorskip("igraph")
     from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver
 
-    on_a_mesh = _on_a_domain_that_holds_none(_mesh())
-    on_a_mesh.H = _own_method
-    with pytest.raises(NotImplementedError, match=r"problem\.solve\(\) refuses its own H, which this MFGProblem"):
+    on_a_mesh = _on_a_domain_that_holds_none(_mesh(), cls=_overriding("H", MFGProblem))
+    with pytest.raises(NotImplementedError, match=r"problem\.solve\(\) refuses its own H, which this Own_H"):
         _solve(on_a_mesh)
-    on_a_network = _on_a_network()
-    on_a_network.H = _own_method
+    on_a_network = _on_a_network(cls=_overriding("H"))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         with pytest.raises(NotImplementedError, match=r"NetworkHJBSolver refuses its own H, which this"):
             NetworkHJBSolver(on_a_network)
 
 
-@pytest.mark.parametrize("name", ["H", "get_m_initial", "Dx"])
+@pytest.mark.parametrize("name", ["H", "get_u_terminal", "Dx"])
 def test_an_input_set_on_the_problem_is_its_own(name):
-    """Q-1: an input set on the problem, not on its class, is the problem's own as well, and named once, not again as set
-    after construction. Mutant: an override looked up on the class alone."""
-    problem = _plain()
-    setattr(problem, name, 0.1 if name == "Dx" else _own_method)
-    with pytest.raises(NotImplementedError, match=rf"problem\.solve\(\) refuses its own {name}, which") as refused:
+    """Q-1: an input set on the problem before MFGProblem.__init__ runs, not on its class, is the problem's own as well,
+    refused by name by a route. Set on a built problem, it is refused at its own line (line 57). Mutant: an override
+    looked up on the class alone."""
+    value = 0.1 if name == "Dx" else _own_method
+    problem = _plain(cls=_PlainOwnFirst, own={name: value})
+    with pytest.raises(NotImplementedError, match=rf"problem\.solve\(\) refuses its own {name}, which"):
         _solve(problem)
-    assert f"{name} set after construction" not in str(refused.value)
+    with pytest.raises(NotImplementedError, match=rf"MFGProblem\.{name} assigned after MFGProblem\.__init__ returned"):
+        setattr(_plain(), name, value)
 
 
 @pytest.mark.parametrize(
@@ -953,8 +988,9 @@ def test_a_retired_name_is_refused_by_name_on_every_route(name):
     """Amendment line 55 (the approver's ruling of 2026-11-30): a subclass's own of each name `RETIRED_NAMES` lists,
     which no route reads, was dropped with no error; it is refused by name, on a plain MFGProblem and on a
     StochasticMFGProblem without noise, by a route of each family, `problem.solve()`, `HJBFDMSolver`, `FPFDMSolver` and
-    `FixedPointIterator` over solvers built on another problem, with its kind's advice; set on the problem, it is
-    refused too. Mutant: the retired names not declared."""
+    `FixedPointIterator` over solvers built on another problem, with its kind's advice; set on the problem before
+    MFGProblem.__init__ runs, it is refused too, and set on a built problem, it is refused at its own line (line 57).
+    Mutant: the retired names not declared."""
     from mfgarchon import MFGProblem
     from mfgarchon.alg.numerical.coupling import FixedPointIterator
     from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
@@ -978,11 +1014,11 @@ def test_a_retired_name_is_refused_by_name_on_every_route(name):
 
         with pytest.raises(NotImplementedError, match=rf"refuses its own {name}, which.*{advice}"):
             _solve(_stochastic(cls=type(f"Own_{name}", (StochasticMFGProblem,), {name: _own_method})))
-    on_it = _plain()
-    setattr(on_it, name, _own_method)
-    with pytest.raises(NotImplementedError, match=rf"problem\.solve\(\) refuses its own {name}, which") as refused:
-        _solve(on_it)
-    assert f"{name} set after construction" not in str(refused.value)
+    first = _plain(cls=_PlainOwnFirst, own={name: _own_method})
+    with pytest.raises(NotImplementedError, match=rf"problem\.solve\(\) refuses its own {name}, which"):
+        _solve(first)
+    with pytest.raises(NotImplementedError, match=rf"MFGProblem\.{name} assigned after MFGProblem\.__init__ returned"):
+        setattr(_plain(), name, _own_method)
 
 
 def _with_a_running_cost(x, p, m, theta):
@@ -1093,15 +1129,525 @@ def test_the_advice_for_each_retired_name_run_as_worded():
         assert _finite(_solve(problem))
 
 
-# ---- stage 2: a value set after construction (Q-3, line 51) -----------------------------------------------------------
+# ---- stage 2: an assignment, refused at its own line (lines 65 to 68; 7280183547) ------------------------------------
 
 
-def _source_hjb(t, x, m):
-    return np.full(np.shape(m), 1.0)
+def _drawn(cls, start="__init__"):
+    """The names ``cls.<start>``, and each method it calls on the instance and each function given the instance, in
+    turn, assign on the instance, drawn from their AST: by ``<p>.<name> = ...`` (annotated or augmented), by
+    ``setattr``/``object.__setattr__(<p>, "<name>", ...)``, and by the writer, ``<p>._hold(<name>, ...)``, with a literal
+    name or a module constant; a name the AST cannot read is ``<dynamic>``. Also the functions visited. It cannot follow
+    a method reached by ``getattr`` or through another object."""
+    seen, assigned, todo = set(), set(), [(getattr(cls, start), "self")]
+    while todo:
+        fn, holder = todo.pop()
+        fn = inspect.unwrap(fn)
+        key = (getattr(fn, "__module__", ""), getattr(fn, "__qualname__", ""), holder)
+        if key in seen or not inspect.isfunction(fn):
+            continue
+        seen.add(key)
+        try:
+            node = ast.parse(textwrap.dedent(inspect.getsource(fn))).body[0]
+        except (OSError, TypeError):
+            continue
+        glob = fn.__globals__
+
+        def literal(arg, glob=glob):
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                return arg.value
+            value = glob.get(arg.id) if isinstance(arg, ast.Name) else None
+            return value if isinstance(value, str) else "<dynamic>"
+
+        for n in ast.walk(node):
+            targets = []
+            if isinstance(n, ast.Assign):
+                targets = n.targets
+            elif isinstance(n, (ast.AnnAssign, ast.AugAssign)) and n.value is not None:
+                targets = [n.target]
+            for t in targets:
+                for el in t.elts if isinstance(t, ast.Tuple) else [t]:
+                    if isinstance(el, ast.Attribute) and isinstance(el.value, ast.Name) and el.value.id == holder:
+                        assigned.add(el.attr)
+            if not isinstance(n, ast.Call):
+                continue
+            f, args = n.func, n.args
+            on_holder = args and isinstance(args[0], ast.Name) and args[0].id == holder
+            if isinstance(f, ast.Name) and f.id == "setattr" and on_holder:
+                assigned.add(literal(args[1]))
+            if isinstance(f, ast.Attribute) and f.attr == "__setattr__" and getattr(f.value, "id", "") == "object":
+                if on_holder:
+                    assigned.add(literal(args[1]))
+            if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == holder:
+                if f.attr == "_hold":
+                    assigned.add(literal(args[0]))
+                target = inspect.getattr_static(cls, f.attr, None)
+                target = getattr(target, "fget", None) or getattr(target, "__func__", None) or target
+                if inspect.isfunction(target):
+                    todo.append((target, "self"))
+            if (
+                isinstance(f, ast.Attribute)
+                and isinstance(f.value, ast.Call)
+                and getattr(f.value.func, "id", "") == "super"
+            ):
+                for base in cls.__mro__[1:]:
+                    if f.attr in vars(base):
+                        todo.append((vars(base)[f.attr], "self"))
+                        break
+            for i, a in enumerate(list(args) + [k.value for k in n.keywords]):
+                if isinstance(a, ast.Name) and a.id == holder and isinstance(f, ast.Name):
+                    callee = glob.get(f.id)
+                    if callee is None:
+                        for imp in (m for m in ast.walk(node) if isinstance(m, ast.ImportFrom) and m.module):
+                            for alias in imp.names:
+                                if (alias.asname or alias.name) == f.id:
+                                    callee = getattr(importlib.import_module(imp.module), alias.name, None)
+                    if inspect.isfunction(callee):
+                        params = list(inspect.signature(callee).parameters)
+                        name = params[i] if i < len(args) else n.keywords[i - len(args)].arg
+                        if name in params:
+                            todo.append((callee, name))
+    return assigned, {k[1] for k in seen}
 
 
-def _source_fp(t, x, m):
-    return np.full(np.shape(m), 0.1)
+def _own_table(cls):
+    return set(vars(cls).get("_assigned_by_the_constructor", {}))
+
+
+def _caches(names):
+    """The declared caches among ``names``: the `_<name>_binding` family `bound_attribute` writes (line 66)."""
+    return {name for name in names if re.fullmatch(r"_\w+_binding", name)}
+
+
+def test_the_constructor_tables_hold_what_each_constructor_assigns():
+    """Line 66, and the approver's rulings 8 and 6 (7280183547) and 1 and 2 (7282101610): MFGProblem's table holds the
+    parameters of MFGProblem.__init__ and every other name MFGProblem.__init__, and what it calls, assigns on the
+    instance, public and private, drawn from their AST, less the `_<name>_binding` caches; each library subclass's table
+    holds its own constructor's parameters and what that constructor assigns, beyond MFGProblem's. Mutants: a derived
+    name dropped from its table; a private name dropped from it; a subclass's name dropped from its."""
+    parameters = set(inspect.signature(MFGProblem.__init__).parameters) - {"self"}
+    drawn, _ = _drawn(MFGProblem)
+    assert set(_PARAMETER_ADVICE) == parameters
+    assert drawn - {"<dynamic>"} - parameters - _caches(drawn) == set(_DERIVED_ADVICE) | set(_PRIVATE_ADVICE)
+    assert _own_table(MFGProblem) == parameters | set(_DERIVED_ADVICE) | set(_PRIVATE_ADVICE)
+    for cls in (StochasticMFGProblem, MultiPopulationMFGProblem):
+        own, _ = _drawn(cls)
+        given = set(inspect.signature(cls.__init__).parameters) - {"self", "kwargs"} - parameters
+        assert (own - drawn - {"<dynamic>"} - _caches(own)) | given == _own_table(cls), cls.__name__
+
+
+def test_the_draw_flags_a_planted_name_the_constructor_assigns():
+    """The check above fails on a name the constructor assigns that no table holds: a public and a private one, which an
+    override of a method MFGProblem.__init__ calls assigns."""
+
+    class Planted(MFGProblem):
+        def _detect_solver_compatibility(self):
+            self._hold("_planted_private", 1)
+            self.planted_public = 2
+
+    drawn, _ = _drawn(Planted)
+    assert drawn - _own_table(MFGProblem) - {"<dynamic>"} - _caches(drawn) == {"_planted_private", "planted_public"}
+
+
+def _cache_writers(sources):
+    """Each function in ``sources`` that writes a name of the `_<name>_binding` family on a problem, other than
+    `bound_attribute`, its one writer: by assignment to an attribute of ``self`` in a problem class or of a name holding
+    "prob", by ``setattr``/``object.__setattr__`` with a literal name, or by ``__dict__[...] =``."""
+    pattern = re.compile(r"_\w+_binding")
+    problem_classes = {
+        "MFGProblem",
+        "StochasticMFGProblem",
+        "MultiPopulationMFGProblem",
+        "HamiltonianMixin",
+        "ConditionsMixin",
+    }
+    found = set()
+    for src in sources.values():
+        tree = ast.parse(src)
+        for cls in [None, *[n for n in tree.body if isinstance(n, ast.ClassDef)]]:
+            body = tree.body if cls is None else cls.body
+            on_self = cls is not None and cls.name in problem_classes
+            for fn in (n for n in body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
+                if fn.name == "bound_attribute":
+                    continue
+                for n in ast.walk(fn):
+                    holders = []
+                    if isinstance(n, (ast.Assign, ast.AnnAssign)):
+                        for t in n.targets if isinstance(n, ast.Assign) else [n.target]:
+                            if (
+                                isinstance(t, ast.Attribute)
+                                and pattern.fullmatch(t.attr)
+                                and isinstance(t.value, ast.Name)
+                            ):
+                                holders.append(t.value.id)
+                            if (
+                                isinstance(t, ast.Subscript)
+                                and isinstance(t.slice, ast.Constant)
+                                and isinstance(t.slice.value, str)
+                                and pattern.fullmatch(t.slice.value)
+                                and isinstance(t.value, ast.Attribute)
+                                and isinstance(t.value.value, ast.Name)
+                            ):
+                                holders.append(t.value.value.id)
+                    if (
+                        isinstance(n, ast.Call)
+                        and len(n.args) > 1
+                        and isinstance(n.args[1], ast.Constant)
+                        and isinstance(n.args[1].value, str)
+                        and pattern.fullmatch(n.args[1].value)
+                        and isinstance(n.args[0], ast.Name)
+                    ):
+                        holders.append(n.args[0].id)
+                    if any((on_self and h == "self") or "prob" in h for h in holders):
+                        found.add(f"{'' if cls is None else cls.name + '.'}{fn.name}")
+    return found
+
+
+def test_the_caches_have_one_writer():
+    """Line 66, and the approver's ruling 2 (7282101610): the `_<name>_binding` caches are the family their one writer,
+    `types.callable_protocols.bound_attribute`, defines; no other function under mfgarchon/ writes one on a problem.
+    Mutant: a cache written by hand in MFGProblem.__init__ (the `_volatility_binding` write at 6d7ac116)."""
+    assert _cache_writers(_package_sources()) == set()
+
+
+def test_the_cache_check_flags_a_planted_writer():
+    """The check above fails on a cache written on a problem other than by `bound_attribute`: by assignment on self in
+    a problem class, by setattr on a problem, and by its ``__dict__``."""
+    planted = {
+        "planted.py": "class MFGProblem:\n    def __init__(self):\n        self._volatility_binding = None\n\n"
+        "def route(problem):\n    setattr(problem, '_source_term_fp_binding', None)\n\n"
+        "def other(problem):\n    problem.__dict__['_x_binding'] = None\n"
+    }
+    assert _cache_writers(planted) == {"MFGProblem.__init__", "route", "other"}
+
+
+# The functions that may call the writer: MFGProblem.__init__ and what it calls, and the library subclasses' constructors
+def _may_write():
+    return _drawn(MFGProblem)[1] | {"StochasticMFGProblem.__init__", "MultiPopulationMFGProblem.__init__"}
+
+
+def _writers(sources):
+    """Each function in ``sources`` that calls the writer, `._hold(...)`, or writes a table name by
+    `object.__setattr__` or `__dict__[...] =`, as (path, qualified name)."""
+    table = _own_table(MFGProblem) | _own_table(StochasticMFGProblem) | _own_table(MultiPopulationMFGProblem)
+    found = set()
+    for path, src in sources.items():
+        tree = ast.parse(src)
+        for cls in [None, *[n for n in tree.body if isinstance(n, ast.ClassDef)]]:
+            body = tree.body if cls is None else cls.body
+            for fn in (n for n in body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
+                qualified = fn.name if cls is None else f"{cls.name}.{fn.name}"
+                for n in ast.walk(fn):
+                    writes = (
+                        isinstance(n, ast.Call)
+                        and isinstance(n.func, ast.Attribute)
+                        and (
+                            (n.func.attr == "_hold" and fn.name != "_hold")
+                            or (
+                                n.func.attr == "__setattr__"
+                                and getattr(n.func.value, "id", "") == "object"
+                                and len(n.args) > 1
+                                and isinstance(n.args[1], ast.Constant)
+                                and n.args[1].value in table
+                            )
+                        )
+                    ) or (
+                        isinstance(n, ast.Assign)
+                        and any(
+                            isinstance(t, ast.Subscript)
+                            and isinstance(t.value, ast.Attribute)
+                            and t.value.attr == "__dict__"
+                            and isinstance(t.slice, ast.Constant)
+                            and t.slice.value in table
+                            for t in n.targets
+                        )
+                    )
+                    if writes:
+                        found.add((path, qualified))
+    return found
+
+
+def test_only_the_constructors_call_the_writer():
+    """Line 66: a table name is written only through the writer, `MFGProblem._hold`, and only by MFGProblem.__init__,
+    the functions it calls and the library subclasses' constructors: no other function under mfgarchon/ calls it, or
+    writes a table name by `object.__setattr__` or `__dict__`. Mutant: a call of the writer planted in a route."""
+    outside = {(path, fn) for path, fn in _writers(_package_sources()) if fn not in _may_write()}
+    assert outside == set()
+
+
+def test_the_writer_check_flags_a_planted_writer():
+    """The check above fails on a function outside the constructors that calls the writer, and on one that writes a
+    table name through `object.__setattr__`."""
+    planted = {
+        "planted.py": "def a_route(problem):\n    problem._hold('T', 0.6)\n\n"
+        "class Solver:\n    def solve(self):\n        object.__setattr__(self.problem, 'dt', 1.0)\n"
+    }
+    assert {fn for _, fn in _writers(planted)} == {"a_route", "Solver.solve"}
+
+
+def _refused_as_a_table_name(holder, owner, name, advice):
+    return (
+        rf"^{holder}\.{name} assigned: {owner}\.__init__ writes it, and only there, since the problem is built from it "
+        rf"there\. {re.escape(advice)} \(#3018\)\.$"
+    )
+
+
+def _assigned_after(holder, name, advice):
+    advice = advice[0].upper() + advice[1:]
+    return (
+        rf"^{holder}\.{name} assigned after MFGProblem\.__init__ returned: a public name is assigned on a problem only "
+        rf"before MFGProblem\.__init__ returns\. {re.escape(advice)} \(#3018\)\.$"
+    )
+
+
+def _sets_it_first(name):
+    def init(self, **kwargs):
+        setattr(self, name, 0.6)
+        MFGProblem.__init__(self, **kwargs)
+
+    return type("SetsItFirst", (MFGProblem,), {"__init__": init})
+
+
+def _sets_it_in_a_hook(name):
+    def _detect_solver_compatibility(self):
+        MFGProblem._detect_solver_compatibility(self)
+        setattr(self, name, 0.6)
+
+    return type("SetsItInAHook", (MFGProblem,), {"_detect_solver_compatibility": _detect_solver_compatibility})
+
+
+@pytest.mark.parametrize("name", sorted(MFGProblem._assigned_by_the_constructor))
+def test_a_name_the_constructor_writes_is_refused_at_any_time(name):
+    """Line 66, and the approver's ruling 15: each name of MFGProblem's table, public or private, assigned on a built
+    problem in either form, in a subclass's constructor before super().__init__(), or in a hook MFGProblem.__init__
+    calls while it runs, is refused at its own line with its advice (line 68), and the problem keeps what its
+    constructor wrote. Mutants: the owner's check removed; a private table name passed as private."""
+    advice = MFGProblem._assigned_by_the_constructor[name]
+    for problem in (_plain(), _in_the_model_form_plain()):
+        held = problem.__dict__.get(name, _ABSENT)
+        with pytest.raises(
+            NotImplementedError, match=_refused_as_a_table_name("MFGProblem", "MFGProblem", name, advice)
+        ):
+            setattr(problem, name, 0.6)
+        assert problem.__dict__.get(name, _ABSENT) is held
+    for cls in (_sets_it_first(name), _sets_it_in_a_hook(name)):
+        with pytest.raises(
+            NotImplementedError, match=_refused_as_a_table_name(cls.__name__, "MFGProblem", name, advice)
+        ):
+            _plain(cls=cls)
+
+
+@pytest.mark.parametrize(
+    ("cls", "name"),
+    [(StochasticMFGProblem, name) for name in sorted(_own_table(StochasticMFGProblem))]
+    + [(MultiPopulationMFGProblem, name) for name in sorted(_own_table(MultiPopulationMFGProblem))],
+)
+def test_a_name_a_library_subclass_writes_is_refused_at_any_time(cls, name):
+    """Line 66, and the approver's ruling 6: a name a library subclass's constructor writes, on a built problem or in a
+    user subclass before super().__init__(), is refused at its own line with that class's advice, rather than
+    overwritten. Mutant: a subclass's table dropped."""
+    advice = cls._assigned_by_the_constructor[name]
+    built = _stochastic() if cls is StochasticMFGProblem else _multi()
+    with pytest.raises(NotImplementedError, match=_refused_as_a_table_name(cls.__name__, cls.__name__, name, advice)):
+        setattr(built, name, 0.6)
+
+    def init(self, **kwargs):
+        setattr(self, name, 0.6)
+        cls.__init__(self, **kwargs)
+
+    first = type(f"My{cls.__name__}", (cls,), {"__init__": init})
+    with pytest.raises(NotImplementedError, match=_refused_as_a_table_name(first.__name__, cls.__name__, name, advice)):
+        _stochastic(cls=first) if cls is StochasticMFGProblem else first(
+            num_populations=2, volatility=0.3, geometry=_grid(), components=_components(), T=0.3, Nt=NT
+        )
+
+
+@MASS_IS_NOT_THE_SUBJECT
+def test_the_advice_for_a_library_subclass_s_names_run_as_worded():
+    """Line 68, run: each library subclass's advice, given as it words it, builds a problem holding it:
+    StochasticMFGProblem(xmin=, xmax=, Nx=), its grid on [0, 2] with 30 intervals, and StochasticMFGProblem(
+    noise_process=, conditional_hamiltonian=, conditional_terminal_cost=, theta_initial=), its own
+    problem_type, and its _terminal_cost_normalized from the components' u_terminal; MultiPopulationMFGProblem(
+    num_populations=, population_labels=, coupling_matrix=) and its volatility_vec from volatility=."""
+    on_its_grid = StochasticMFGProblem(xmin=0.0, xmax=2.0, Nx=30, T=0.3, Nt=NT, components=_components())
+    assert on_its_grid.geometry.get_grid_shape() == (31,)
+    assert on_its_grid.spatial_bounds[0][1] == pytest.approx(2.0)
+    noise = _noise()
+    given = _stochastic(
+        noise_process=noise,
+        conditional_hamiltonian=_conditional_hamiltonian,
+        conditional_terminal_cost=_conditional_terminal_cost,
+        theta_initial=0.5,
+        components=_components(u_terminal=_seven),
+    )
+    assert given.noise_process is noise
+    assert given.conditional_terminal_cost is _conditional_terminal_cost
+    assert (given.theta_initial, given.problem_type) == (0.5, "stochastic_mfg")
+    assert given._terminal_cost_normalized is _seven
+    multi = MultiPopulationMFGProblem(
+        num_populations=2, population_labels=["a", "b"], coupling_matrix=[[0.2, 0.0], [0.0, 0.2]], volatility=0.4,
+        geometry=_grid(), components=_components(), T=0.3, Nt=NT,
+    )  # fmt: skip
+    assert (multi.num_populations, multi.population_labels) == (2, ["a", "b"])
+    np.testing.assert_array_equal(multi.coupling_matrix, [[0.2, 0.0], [0.0, 0.2]])
+    np.testing.assert_array_equal(multi.volatility_vec, [0.4, 0.4])
+
+
+def test_a_declared_cache_is_written_and_another_private_name_is_not_judged():
+    """Line 66: a cache `bound_attribute` writes, `_<name>_binding`, is written after construction: `g_conditional`
+    binds `_terminal_cost_normalized_binding` at a common-noise solve, which the problem did not hold when built. A
+    private name outside the table is not judged (line 65's exclusion); `_volatility`, a private table name, is refused
+    (item 8). Mutant: every private name judged."""
+    problem = _plain()
+    problem._volatility_binding = None
+    problem._mine = 1
+    with pytest.raises(NotImplementedError, match=r"^MFGProblem\._volatility assigned: MFGProblem\.__init__ writes it"):
+        problem._volatility = 0.5
+    with_noise = _with_noise()
+    assert "_terminal_cost_normalized_binding" not in vars(with_noise)
+    assert np.all(np.isfinite(_common_noise(with_noise).solve(verbose=False).u_mean))
+    assert "_terminal_cost_normalized_binding" in vars(with_noise)
+
+
+class _LabelBeforeTheBase(MFGProblem):
+    def __init__(self, **kwargs):
+        self.label = "mine"
+        super().__init__(**kwargs)
+
+
+class _LabelAfterTheBase(MFGProblem):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.label = "mine"
+
+
+class _OwnInfo(MFGProblem):
+    def get_problem_info(self):
+        return {"mine": True}
+
+
+def test_a_public_name_outside_the_table_is_allowed_until_the_constructor_returns():
+    """Line 66: a public name outside the table, set before MFGProblem.__init__ returns, in a subclass's constructor
+    ahead of super().__init__(), is held, and the problem solves; set once it has returned, by a subclass's constructor
+    or on a built problem in either form, it is refused at its own line, with the advice for what the class defines it
+    as (line 68): a name nothing defines, the new-name advice; an input, its kind's; a retired name, its kind's; an
+    accessor, to define it on a subclass; a read-only property, what it derives from. Mutant: the built mark not
+    read."""
+    first = _plain(cls=_LabelBeforeTheBase)
+    assert first.label == "mine"
+    assert _finite(_solve(first))
+    with pytest.raises(NotImplementedError, match=_assigned_after("_LabelAfterTheBase", "label", _NEW_NAME_ADVICE)):
+        _plain(cls=_LabelAfterTheBase)
+    for problem in (_plain(), _in_the_model_form_plain()):
+        for name, advice in (
+            ("label", _NEW_NAME_ADVICE),
+            ("H", _input_advice("H")),
+            ("sigma", _retired_advice("sigma")),
+            ("get_problem_info", "Define it on a subclass"),
+            ("Nt_points", _READ_ONLY_ADVICE["Nt_points"]),
+        ):
+            with pytest.raises(NotImplementedError, match=_assigned_after("MFGProblem", name, advice)):
+                setattr(problem, name, 0.6)
+
+
+def test_the_advice_for_a_public_name_run_as_worded():
+    """Line 68, run: data of your own set before super().__init__() is held, and solves (above); given as
+    MFGComponents(parameters=) in the components= form it is read back; updated in place,
+    `problem.components.parameters[...] =`, in either form, it is held and the problem solves, since an object changed in
+    place is no assignment (line 65). An accessor defined on a subclass is the subclass's, and the problem solves (the
+    approver's S2). A read-only property follows what it derives from: Nt_points is Nt + 1."""
+    mine = _plain(components=_components(parameters={"mine": 3}))
+    assert mine.components.parameters["mine"] == 3
+    for problem in (mine, _in_the_model_form_plain()):
+        problem.components.parameters["more"] = 4
+        assert problem.components.parameters["more"] == 4
+        assert _finite(_solve(problem))
+    own = _plain(cls=_OwnInfo)
+    assert own.get_problem_info() == {"mine": True}
+    assert _finite(_solve(own))
+    assert _plain(Nt=8).Nt_points == 9
+
+
+def test_an_augmented_assignment_changes_a_mutable_value_before_its_refusal():
+    """Line 65, item 11: an augmented assignment of a table name holding a mutable value changes the value in place,
+    which no assignment is, and then is refused at its own line: `problem.m_initial *= 2` leaves the array doubled."""
+    problem = _plain()
+    before = np.array(problem.m_initial, copy=True)
+    with pytest.raises(NotImplementedError, match=r"^MFGProblem\.m_initial assigned: MFGProblem\.__init__ writes it"):
+        problem.m_initial *= 2
+    np.testing.assert_array_equal(problem.m_initial, 2 * before)
+
+
+def _with_density(m_initial):
+    from mfgarchon.core.mfg_components import MFGComponents
+
+    return MFGComponents(hamiltonian=_components().hamiltonian, m_initial=m_initial, u_terminal=_zero)
+
+
+@pytest.mark.parametrize("field", sorted({**_FIELD_ADVICE, "data_of_my_own": None}))
+def test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned(field):
+    """Line 66, and the approver's rulings 1 and 14: a field of a built problem's own components, private ones included,
+    or a name of one's own on them, assigned in either form, is refused at its own line, with the field's advice (line
+    68). The components the caller gave, and a copy of the problem's (`copy.copy`, `copy.deepcopy`,
+    `dataclasses.replace`), are ordinary components objects. Mutants: the components' check removed; a private field
+    passed; the mark carried by a copy."""
+    advice = re.escape(_FIELD_ADVICE.get(field, _OWN_DATA_ADVICE))
+    given = _components()
+    for problem in (_plain(components=given), _in_the_model_form_plain()):
+        with pytest.raises(
+            NotImplementedError,
+            match=rf"^MFGComponents\.{field} assigned on a problem's own components after MFGProblem\.__init__ "
+            rf"returned: .* {advice} \(#3018\)\.$",
+        ):
+            setattr(problem.components, field, None)
+        for copied in (copy.copy(problem.components), copy.deepcopy(problem.components)):
+            setattr(copied, field, None)
+        setattr(dataclasses.replace(problem.components), field, None)
+    setattr(given, field, None)
+
+
+@MASS_IS_NOT_THE_SUBJECT
+def test_the_advice_for_each_field_of_the_components_run_as_worded():
+    """Line 58, run: each field's advice, given as it words it in each form it names, builds a problem whose own
+    components hold it: MFGComponents(hamiltonian=, lagrangian=, m_initial=, u_terminal=, parameters=, description=,
+    problem_type=) in the components= form, and Model(hamiltonian=), Conditions(m_initial=) and Conditions(u_terminal=)
+    in the model/domain/conditions form, each problem solving; and Model(lagrangian=), which the advice says cannot
+    yet be assembled, is refused (#2429)."""
+    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian, SeparableLagrangian
+    from mfgarchon.core.mfg_components import MFGComponents
+    from mfgarchon.core.model import Model
+
+    def hamiltonian():
+        return SeparableHamiltonian(QuadraticControlCost(control_cost=2.0))
+
+    H, L = hamiltonian(), SeparableLagrangian(QuadraticControlCost(control_cost=2.0))
+    components_form = {
+        "hamiltonian": (_plain(components=MFGComponents(hamiltonian=H, m_initial=_uniform, u_terminal=_zero)), H),
+        "lagrangian": (_plain(components=MFGComponents(lagrangian=L, m_initial=_uniform, u_terminal=_zero)), L),
+        "m_initial": (_plain(components=_with_density(_two)), _two),
+        "u_terminal": (_plain(components=_components(u_terminal=_half_square)), _half_square),
+        "description": (_plain(components=_components(description="mine")), "mine"),
+        "problem_type": (_plain(components=_components(problem_type="mine")), "mine"),
+    }
+    H2 = hamiltonian()
+    model_form = {
+        "hamiltonian": (_in_the_model_form_plain(model=Model(hamiltonian=H2, volatility=0.3)), H2),
+        "m_initial": (_in_the_model_form_plain(conditions=_conditions(m_initial=_two)), _two),
+        "u_terminal": (_in_the_model_form_plain(conditions=_conditions(u_terminal=_half_square)), _half_square),
+    }
+    for field, (problem, value) in {**components_form, **{f"model: {k}": v for k, v in model_form.items()}}.items():
+        assert getattr(problem.components, field.removeprefix("model: ")) is value, field
+        assert _finite(_solve(problem)), field
+    with pytest.raises(NotImplementedError, match=r"Automatic Legendre transform from Lagrangian to Hamiltonian"):
+        _in_the_model_form_plain(model=Model(lagrangian=L, volatility=0.3))
+    assert _plain(components=_components(parameters={"mine": 3})).components.parameters == {"mine": 3}
+
+
+def _model_form(model=None, domain=None, conditions=None, **kw):
+    return _in_the_model_form_plain(model=model, domain=domain, conditions=conditions, **kw)
+
+
+def _zeros_source(t, x, m):
+    return np.zeros(np.shape(m))
 
 
 def _ones(v):
@@ -1114,165 +1660,193 @@ def _operator():
     return LinearOperator((11, 11), matvec=_ones, dtype=float)
 
 
-def _set(problem, path, value):
-    held = problem
-    *on, name = path.split(".")
-    for part in on:
-        held = getattr(held, part)
-    setattr(held, name, value)
+def _soft_wall(x):
+    return 0.0 * np.asarray(x[0], dtype=float)
 
 
-# Each value set after construction a pin sets, beside where it sits on the problem
-LATE = {
-    "T": lambda: 0.6,
-    "source_term_hjb": lambda: _source_hjb,
-    "source_term_fp": lambda: _source_fp,
-    "nonlocal_operator": _operator,
-    "components.u_terminal": lambda: _seven,
-    "components.m_initial": lambda: _two,
-    "components.parameters": lambda: {"mine": 3},
-    "data_of_my_own": lambda: 3,
-}
-
-
-def _set_late():
-    from mfgarchon.core.mfg_problem import _SET_AFTER_CONSTRUCTION
-
-    return re.escape(_SET_AFTER_CONSTRUCTION)
-
-
-@pytest.mark.parametrize("path", list(LATE))
-def test_a_value_set_after_construction_is_refused_by_name_on_every_route(path):
-    """Q-3 and the user's ruling on line 51 (2026-11-30): a public attribute, or a public field of the components, set
-    after construction to what the problem did not hold when its constructor returned, or one it did not hold then, is
-    refused by name by `problem.solve()`, `HJBFDMSolver` and, with noise, `CommonNoiseMFGSolver`, advising the
-    constructor and, for data of your own, the components' parameters. Stage 1's line 37, under which
-    `CommonNoiseMFGSolver` read a source, an operator or `conditional_terminal_cost=` set after construction, is
-    replaced. Mutants: the record not compared; the components' fields not recorded; an attribute the record does not
-    hold not declared."""
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
-
-    for problem, routes in (
-        (_plain(), (("problem\\.solve\\(\\)", _solve), ("HJBFDMSolver", HJBFDMSolver))),
-        (_with_noise(), (("CommonNoiseMFGSolver", _common_noise),)),
+@MASS_IS_NOT_THE_SUBJECT
+def test_the_advice_for_each_parameter_run_as_worded():
+    """Line 58, run: each parameter's advice, given as it words it in each form it names, builds a problem holding what
+    it was given, or is refused where the advice says the constructor refuses it. The model/domain/conditions form is
+    given model=, domain=, conditions= and Nt=; the components= form geometry=, spatial_bounds= with
+    spatial_discretization=, hjb_geometry= with fp_geometry=, T=, Nt=, time_domain=, diffusion=, volatility=,
+    volatility_kind= and components=; either form the sources, the operator and the state penalty."""
+    # model=, and in the components= form the Hamiltonian in components= and the volatility in volatility=
+    model = _model(cost=2.0, volatility=0.2)
+    assert _model_form(model=model)._v1_model is model
+    by_components = _plain(components=_components(cost=2.0), volatility=0.2)
+    assert by_components.volatility == pytest.approx(0.2)
+    # domain= or geometry=; conditions=, or T= with the components' densities
+    domain = _grid()
+    assert _model_form(domain=domain).geometry is domain
+    assert _plain(geometry=domain).geometry is domain
+    conditions = _conditions(T=0.6, u_terminal=_half_square)
+    assert _model_form(conditions=conditions)._v1_conditions is conditions
+    assert pytest.approx(0.6) == _plain(T=0.6, components=_components(u_terminal=_half_square)).T
+    # refused in either form
+    for name, value, refusal in (
+        ("constraints", [_soft_wall], r"MFGProblem\(constraints=\.\.\.\) is refused"),
+        ("drift", _zeros_source, r"MFGProblem\(drift=\.\.\.\) is refused"),
     ):
-        _set(problem, path, LATE[path]())
-        held = rf"{re.escape(path)} set after construction" + GIVEN_OUTSIDE.format(holder=type(problem).__name__)
-        for route, build in routes:
-            with pytest.raises(NotImplementedError, match=rf"{route} .*refuses {held} {_set_late()} \(#3018\)\."):
-                build(problem)
+        for build in (_plain, _model_form):
+            with pytest.raises(ValueError, match=refusal):
+                build(**{name: value})
+    # spatial_bounds= with spatial_discretization=, and suppress_warnings= with them; domain= in the other form
+    on_bounds = _plain(geometry=None, spatial_bounds=[(0.0, 1.0)], spatial_discretization=[10])
+    assert on_bounds.spatial_shape == (11,)
+    _plain(geometry=None, spatial_bounds=[(0.0, 1.0)], spatial_discretization=[10], suppress_warnings=True)
+    for build in (_plain, _model_form):
+        with pytest.raises(ValueError, match=r"MFGProblem\(suppress_warnings=True\) is refused on a geometry"):
+            build(suppress_warnings=True)
+    # hjb_geometry= with fp_geometry= the same object, in place of geometry=; the other form takes neither
+    shared = _grid()
+    dual = _plain(geometry=None, hjb_geometry=shared, fp_geometry=shared)
+    assert dual.hjb_geometry is shared
+    assert dual.fp_geometry is shared
+    with pytest.raises(ValueError, match=r"not both"):
+        _model_form(hjb_geometry=shared, fp_geometry=shared)
+    # T=, or Conditions(T=); Nt=; time_domain=, or Conditions(T=) and Nt=
+    for problem in (_plain(T=0.6), _model_form(conditions=_conditions(T=0.6))):
+        assert (problem.T, problem.dt) == (pytest.approx(0.6), pytest.approx(0.6 / NT))
+    for problem in (_plain(Nt=8), _in_the_model_form_plain_nt(8)):
+        assert problem.Nt == 8
+    timed = _plain(T=None, Nt=None, time_domain=(0.6, 8))
+    assert (timed.T, timed.Nt) == (pytest.approx(0.6), 8)
+    # diffusion=, or Model(volatility=) at sqrt(2 * diffusion); volatility= and volatility_kind=, or in Model
+    by_diffusion = _plain(volatility=None, diffusion=0.045)
+    by_volatility = _model_form(model=_model(volatility=0.3))
+    assert by_diffusion.diffusion == pytest.approx(by_volatility.diffusion)
+    for problem in (_plain(volatility=0.2), _model_form(model=_model(volatility=0.2))):
+        assert problem.volatility == pytest.approx(0.2)
+    field = np.full(11, 0.3)
+    for problem in (
+        _plain(volatility=field, volatility_kind="field"),
+        _model_form(model=_model(volatility=field, volatility_kind="field")),
+    ):
+        assert problem.volatility_kind == "field"
+    # components=, or model=, domain= and conditions=
+    assert _finite(_solve(_plain(components=_components())))
+    assert _finite(_solve(_model_form()))
+    # the sources, the operator and the state penalty, in either form
+    operator = _operator()
+    for name, value in (
+        ("source_term_hjb", _zeros_source),
+        ("source_term_fp", _zeros_source),
+        ("nonlocal_operator", operator),
+        ("state_penalty", _soft_wall),
+    ):
+        for build in (_plain, _model_form):
+            assert getattr(build(**{name: value}), name) is value, name
+    for build in (_plain, _model_form):
+        assert build(state_penalty=_soft_wall, state_penalty_scale=2.0).state_penalty_scale == 2.0
 
 
-def test_a_conditional_terminal_cost_set_after_construction_is_refused():
-    """MF-1 of review 3 of #3020 read `conditional_terminal_cost=` set after construction; under Q-3 it is refused by
-    name, and given to the constructor it solves to 5 + theta_T, 5 on a path of zeros. Mutant: the record not
-    compared."""
-    problem = _with_noise(noise_process=_ZeroPath())
-    problem.conditional_terminal_cost = _conditional_terminal_cost
-    with pytest.raises(NotImplementedError, match=r"refuses conditional_terminal_cost set after construction"):
-        _common_noise(problem)
-    given = _with_noise(noise_process=_ZeroPath(), conditional_terminal_cost=_conditional_terminal_cost)
-    assert np.allclose(_common_noise(given).solve().u_mean[-1], 5.0)
-
-
-@pytest.mark.parametrize(
-    ("built", "equal"),
-    [
-        (lambda: 0.3, lambda: float("0.3")),
-        (lambda: "fdm", lambda: "".join(["f", "dm"])),
-        (lambda: True, lambda: bool(1)),
-        (lambda: (0.0, (1, "a")), lambda: (float("0"), (int("1"), "a"))),
-        (lambda: None, lambda: None),
-    ],
-    ids=["float", "str", "bool", "nested tuple", "None"],
-)
-def test_a_value_equal_to_the_recorded_one_is_not_refused(built, equal):
-    """The record compares a number, a string, a bool, None or a tuple of them by value, since a pickle carries those by
-    value, and anything else by identity: an attribute a subclass set in its own `__init__`, set after construction to
-    an equal value held in another object, is not refused, and set to another value is. Mutant: every value compared by
-    identity."""
+def _in_the_model_form_plain_nt(Nt):
     from mfgarchon import MFGProblem
 
-    class HoldsData(MFGProblem):
-        def __init__(self, **kwargs):
-            super().__init__(**kwargs)
-            self.data_of_my_own = built()
-
-    problem = _plain(cls=HoldsData)
-    problem.data_of_my_own = equal()
-    assert _finite(_solve(problem))
-    problem.data_of_my_own = "another"
-    with pytest.raises(NotImplementedError, match=r"refuses data_of_my_own set after construction"):
-        _solve(problem)
+    return MFGProblem(model=_model(), domain=_grid(), conditions=_conditions(), Nt=Nt)
 
 
-def test_the_advice_for_a_value_set_after_construction_run_as_worded():
-    """The advice, run (line 51, and review 1's S1): the problem built again with its constructor, the value given
-    there, a new horizon in the model/domain/conditions form, solves with it, T 0.6 over the same Nt; given to the
-    constructor, a source solves; and data of your own, kept in the components' parameters, is given with them and read
-    back, and a key added to that dict afterwards is not refused, since the dict is the one the constructor was given
-    (an object changed in place is not seen)."""
-    late = _in_the_model_form_plain()
-    late.T = 0.6
-    with pytest.raises(
-        NotImplementedError, match=r"refuses T set after construction.*Build the problem again with its"
+@MASS_IS_NOT_THE_SUBJECT
+def test_the_advice_for_each_derived_value_run_as_worded():
+    """Line 58, run: each derived value's advice names the inputs it derives from, and each moves with them as
+    MFGProblem.__init__ derives it: `dt` and `tSpace` with T and Nt; `m_initial` and `initial_mass` with the initial
+    density, in either form; `u_terminal` with the terminal condition, in either form; `initial_mass_measure`,
+    `dimension`, `spatial_shape`, `num_spatial_points`, `solver_compatible` and `solver_recommendations` with the
+    geometry; `mesh_data` on a mesh, `collocation_points` off a grid and `graph_data` on a maze; `geometry_projector`
+    with hjb_geometry= and fp_geometry=; `is_custom` in either form."""
+    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+    from mfgarchon.core.mfg_components import MFGComponents
+    from mfgarchon.geometry import TensorProductGrid
+    from mfgarchon.geometry.boundary import no_flux_bc
+    from mfgarchon.geometry.graph.maze_generator import MazeGeometry
+
+    timed = _plain(T=0.6, Nt=8)
+    assert timed.dt == pytest.approx(0.075)
+    np.testing.assert_allclose(timed.tSpace, np.linspace(0.0, 0.6, 9))
+    for problem in (_plain(components=_with_density(_two)), _model_form(conditions=_conditions(m_initial=_two))):
+        np.testing.assert_allclose(problem.m_initial, 2.0)
+        assert problem.initial_mass == pytest.approx(2.0)
+    for problem in (
+        _plain(components=_components(u_terminal=_half_square)),
+        _model_form(conditions=_conditions(u_terminal=_half_square)),
     ):
-        _solve(late)
-    problem = _in_the_model_form_plain(conditions=_conditions(T=0.6))
-    assert pytest.approx(0.6) == problem.T
-    assert problem.dt == pytest.approx(0.6 / NT)
-    assert _finite(_solve(problem))
-    assert _finite(_solve(_plain(source_term_hjb=_source_hjb)))
-    mine = _plain(components=_components(parameters={"mine": 3}))
-    assert mine.components.parameters["mine"] == 3
-    mine.components.parameters["more"] = 4
-    assert _finite(_solve(mine))
+        np.testing.assert_allclose(problem.u_terminal, 0.5 * np.linspace(0.0, 1.0, 11) ** 2)
+    on_a_grid, on_a_cloud, on_a_mesh = _plain(), _model_form(domain=_cloud()), _model_form(domain=_mesh())
+    assert (on_a_grid.initial_mass_measure, on_a_cloud.initial_mass_measure) == ("grid", "uniform-cell")
+    assert on_a_grid.solver_compatible != on_a_cloud.solver_compatible
+    assert on_a_grid.solver_recommendations != on_a_cloud.solver_recommendations
+    assert np.shape(on_a_cloud.collocation_points) == (21, 1)
+    assert on_a_mesh.mesh_data is not None
+    plane = TensorProductGrid(
+        bounds=[(0.0, 1.0), (0.0, 2.0)], Nx_points=[5, 7], boundary_conditions=no_flux_bc(dimension=2)
+    )
+    in_the_plane = _model_form(domain=plane, conditions=_conditions(m_initial=_uniform, u_terminal=_zero))
+    assert (in_the_plane.dimension, in_the_plane.spatial_shape, in_the_plane.num_spatial_points) == (2, (5, 7), 35)
+    maze = _plain(
+        geometry=MazeGeometry(rows=3, cols=3, seed=1),
+        components=MFGComponents(
+            hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)),
+            m_initial=_uniform,
+            u_terminal=_zero,
+        ),
+    )
+    assert set(maze.graph_data) >= {"adjacency_matrix", "node_positions"}
+    shared = _grid()
+    assert _plain(geometry=None, hjb_geometry=shared, fp_geometry=shared).geometry_projector is not None
+    assert on_a_grid.geometry_projector is None
+    assert on_a_grid.is_custom
+    assert _model_form().is_custom
 
 
-def test_with_conditions_and_solve_nt_refuse_a_value_set_after_construction():
-    """Line 51: `with_model`, `with_domain` and `with_conditions` build an MFGProblem from the inputs the constructor
-    was given, so each refuses by name a value set after construction, which it would drop; `solve(Nt=)` refuses it at
-    `solve()`'s entry, before its rebuild. On a problem without one, each builds and solves. Mutant: the rebuild's
-    refusal removed (`solve(Nt=)`'s own, reached by a value `solve()` reads, is pinned with the allowance below)."""
-    problem = _in_the_model_form_plain()
-    assert _finite(_solve(problem.with_conditions(_conditions())))
-    assert _finite(_solve(problem.with_model(_model())))
-    assert _finite(_solve(problem.with_domain(_grid())))
-    assert _finite(_solve(problem, Nt=2 * NT))
-    problem.T = 0.6
-    for method, call in (
-        ("with_conditions()", lambda: problem.with_conditions(_conditions())),
-        ("with_model()", lambda: problem.with_model(_model())),
-        ("with_domain()", lambda: problem.with_domain(_grid())),
-    ):
-        with pytest.raises(
-            NotImplementedError, match=rf"{re.escape(method)} builds an MFGProblem, which does not hold T set"
-        ):
-            call()
-    with pytest.raises(NotImplementedError, match=r"problem\.solve\(\) refuses T set after construction"):
-        _solve(problem, Nt=2 * NT)
+# ---- stage 2: each class shape beside its base case (line 60; the census's part 3, 7278491963) -----------------------
 
 
-# The record is taken when the outermost constructor returns (the approver's notes on line 51), each beside its base case
+class _SetsT(MFGProblem):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.T = 0.6
 
 
-def test_a_subclass_that_sets_an_attribute_in_its_own_init_holds_it_as_built():
-    """A subclass that sets an attribute after `super().__init__()`, in its own `__init__`, holds it as built: the record
-    is taken when the outermost constructor returns, so the problem solves. Base case: the same attribute set on a plain
-    MFGProblem after construction is refused. Mutant: the record taken when `MFGProblem.__init__` returns."""
-    from mfgarchon import MFGProblem
+class _QuietParent(MFGProblem):
+    def __init_subclass__(cls, **kwargs):  # does not call super().__init_subclass__()
+        pass
 
-    class SetsItsOwn(MFGProblem):
-        def __init__(self, **kwargs):
-            super().__init__(**kwargs)
-            self.data_of_my_own = 3
-            self.T = 0.3
 
-    assert _finite(_solve(_plain(cls=SetsItsOwn)))
-    plain = _plain()
-    plain.data_of_my_own = 3
-    with pytest.raises(NotImplementedError, match=r"refuses data_of_my_own set after construction"):
-        _solve(plain)
+class _QuietLabel(_QuietParent):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.label = "mine"
+
+
+class _QuietT(_QuietParent):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.T = 0.6
+
+
+class _BuildsOneFirst(MFGProblem):
+    def __init__(self, **kwargs):
+        self.inner = _plain()
+        super().__init__(**kwargs)
+
+
+class _BuildsAStaleOne(MFGProblem):
+    def __init__(self, **kwargs):
+        self.inner = _plain(cls=_SetsT)
+        super().__init__(**kwargs)
+
+
+class _EqualT(MFGProblem):
+    def __init__(self, value, **kwargs):
+        super().__init__(**kwargs)
+        self.T = value
+
+
+class _KeepsComponents(MFGProblem):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.components = kwargs["components"]
 
 
 class _LabelsIt:
@@ -1284,138 +1858,437 @@ class _LabelsIt:
 
 
 class _ChangesT:
-    """A mixin whose constructor changes T after super().__init__(), which MFGProblem.__init__ has built the time grid
-    from by then."""
+    """A mixin whose constructor changes T after super().__init__()."""
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.T = 0.6
 
 
-@dataclasses.dataclass(eq=False)
-class _DataclassProblem(MFGProblem):
-    """A dataclass problem whose __post_init__ builds the base and then sets an attribute of its own."""
-
-    label: str = "mine"
-
-    def __post_init__(self):
-        MFGProblem.__init__(self, geometry=_grid(), components=_components(), T=0.3, Nt=NT, volatility=0.3)
-        self.extra = 1
-
-
-@dataclasses.dataclass(eq=False)
-class _DataclassChangesT(MFGProblem):
-    """A dataclass problem whose __post_init__ builds the base and then changes T."""
-
-    def __post_init__(self):
-        MFGProblem.__init__(self, geometry=_grid(), components=_components(), T=0.3, Nt=NT, volatility=0.3)
+class _TBeforeTheBase(MFGProblem):
+    def __init__(self, **kwargs):
         self.T = 0.6
+        super().__init__(**kwargs)
 
 
-class _SubclassChangesT(MFGProblem):
-    """A subclass whose own __init__ changes T after super().__init__() (review 1's H1)."""
-
+class _SubA(MFGProblem):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.T = 0.6
+        self.a = 1
 
 
-class _SubclassPassesT(MFGProblem):
-    """The base case of the subclass above: T passed to super().__init__()."""
-
+class _SubB(MFGProblem):
     def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.b = 2
+
+
+class _Diamond(_SubA, _SubB):
+    pass
+
+
+class _FirstA(MFGProblem):
+    def __init__(self, **kwargs):
+        self.a = 1
+        super().__init__(**kwargs)
+
+
+class _FirstB(MFGProblem):
+    def __init__(self, **kwargs):
+        self.b = 2
+        super().__init__(**kwargs)
+
+
+class _DiamondFirst(_FirstA, _FirstB):
+    pass
+
+
+class _Meta(type):
+    pass
+
+
+class _MetaMixin(metaclass=_Meta):
+    pass
+
+
+class _OwnNew(MFGProblem):
+    def __new__(cls, *args, **kwargs):
+        obj = super().__new__(cls)
+        obj.created = True
+        return obj
+
+
+class _ByName(MFGProblem):
+    def __init__(self, **kwargs):
+        MFGProblem.__init__(self, **kwargs)
+        self.label = "mine"
+
+
+class _BuiltTwice(MFGProblem):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
         super().__init__(**{**kwargs, "T": 0.6})
 
 
-_CHANGED_T = r"refuses T changed after MFGProblem\.__init__ returned, which this {holder} holds"
+SOLVED: list = []
+
+
+class _SolvesInside(MFGProblem):
+    def __init__(self, change_first, keep, **kwargs):
+        super().__init__(**kwargs)
+        if change_first:
+            self.T = 0.6
+        SOLVED.append(self)
+        result = _solve(self)
+        if keep == "attribute":
+            self.result = result
+        else:
+            self.components.parameters["result"] = result
+
+
+class _Cached(MFGProblem):
+    @functools.cached_property
+    def spread(self):
+        return float(self.T) * 2
+
+
+class _PrivateSetter(MFGProblem):
+    @property
+    def label(self):
+        return self._label
+
+    @label.setter
+    def label(self, value):
+        self._label = value
+
+
+class _ParameterSetter(MFGProblem):
+    @property
+    def horizon(self):
+        return self.T
+
+    @horizon.setter
+    def horizon(self, value):
+        self.T = value
+
+
+class _MultiPopT(MultiPopulationMFGProblem):
+    def __init__(self, **kwargs):
+        super().__init__(num_populations=2, **kwargs)
+        self.T = 0.6
+
+
+RAISED: list = []
+
+
+class _RaisesAfter(MFGProblem):
+    def __init__(self, **kwargs):
+        RAISED.append(self)
+        super().__init__(**kwargs)
+        raise RuntimeError("the subclass's constructor fails after the base is built")
+
+
+class _RaisesInside(MFGProblem):
+    def __init__(self, **kwargs):
+        RAISED.append(self)
+        super().__init__(**{**kwargs, "constraints": [_soft_wall]})
+
+
+@dataclasses.dataclass(eq=False)
+class _DataclassFieldT(MFGProblem):
+    T: float = 0.6
+
+    def __post_init__(self):
+        super().__init__(geometry=_grid(), components=_components(), Nt=NT, volatility=0.3)
+
+
+@dataclasses.dataclass(eq=False)
+class _DataclassRenamed(MFGProblem):
+    """Ruling 4's advice, run as worded: the field renamed, and its value passed to super().__init__()."""
+
+    horizon: float = 0.6
+
+    def __post_init__(self):
+        super().__init__(geometry=_grid(), components=_components(), T=self.horizon, Nt=NT, volatility=0.3)
+
+
+class _PropertyT(MFGProblem):
+    @property
+    def T(self):
+        return self.__dict__.get("_t", 0.3)
+
+    @T.setter
+    def T(self, value):
+        self.__dict__["_t"] = value
+
+
+class _ReadOnlyT(MFGProblem):
+    @property
+    def T(self):
+        return 0.3
+
+
+class _RestoresBySetattr(MFGProblem):
+    def __setstate__(self, state):
+        for name, value in state.items():
+            setattr(self, name, value)
+
+
+class _KeepsTheBasesState(MFGProblem):
+    def __setstate__(self, state):
+        super().__setstate__(state)
+
+
+_DESCRIPTOR = (
+    r"^{holder} defines T as a property or another data descriptor, and the problem's constructor writes T, since it "
+    r"builds the problem from it\. Remove it from the class, and pass the value to the constructor \(#3018\)\.$"
+)
+
+
+def _dataclass_problem(then):
+    @dataclasses.dataclass(eq=False)
+    class DataclassProblem(MFGProblem):
+        label: str = "mine"
+
+        def __post_init__(self):
+            MFGProblem.__init__(self, geometry=_grid(), components=_components(), T=0.3, Nt=NT, volatility=0.3)
+            then(self)
+
+    return DataclassProblem()
+
+
+def _decorated(name, value):
+    def decorate(cls):
+        inner = cls.__init__
+
+        def init(self, **kwargs):
+            inner(self, **kwargs)
+            setattr(self, name, value)
+
+        cls.__init__ = init
+        return cls
+
+    @decorate
+    class Decorated(MFGProblem):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+
+    return _plain(cls=Decorated)
+
+
+def _label_init(self, **kwargs):
+    MFGProblem.__init__(self, **kwargs)
+    self.label = "mine"
+
+
+def _set(problem, name, value):
+    setattr(problem, name, value)
+    return problem
+
+
+def _via_new():
+    problem = MFGProblem.__new__(MFGProblem)
+    MFGProblem.__init__(problem, geometry=_grid(), components=_components(), T=0.3, Nt=NT, volatility=0.3)
+    return problem
+
+
+class _NoiseFirst(StochasticMFGProblem):
+    def __init__(self, **kwargs):
+        self.noise_process = None
+        super().__init__(**kwargs)
+
+
+class _Declares(typing.Protocol):
+    def label(self) -> str: ...
+
+
+class _AnABC(abc.ABC):  # noqa: B024
+    pass
+
+
+_NEW = _NEW_NAME_ADVICE
+_T_ADVICE = _PARAMETER_ADVICE["T"]
+_COMPONENTS_ADVICE = _PARAMETER_ADVICE["components"]
+
+# Each class shape lines 60 and 70 name, with the outcome line 66 owes: None where the problem builds, and solves at the T
+# it holds, else the refusal it raises at its own line
+SHAPES = {
+    "base: MFGProblem": (lambda: _plain(), None),
+    "base: a subclass's own attribute after super()": (lambda: _plain(cls=_LabelAfterTheBase), _assigned_after("_LabelAfterTheBase", "label", _NEW)),
+    "base: a subclass's T after super()": (lambda: _plain(cls=_SetsT), _refused_as_a_table_name("_SetsT", "MFGProblem", "T", _T_ADVICE)),
+    "A: an __init_subclass__ without super, label": (lambda: _plain(cls=_QuietLabel), _assigned_after("_QuietLabel", "label", _NEW)),
+    "A: an __init_subclass__ without super, T": (lambda: _plain(cls=_QuietT), _refused_as_a_table_name("_QuietT", "MFGProblem", "T", _T_ADVICE)),
+    "B: a problem built in another's constructor": (lambda: _plain(cls=_BuildsOneFirst), None),
+    "B: a stale one built in another's constructor": (lambda: _plain(cls=_BuildsAStaleOne), _refused_as_a_table_name("_SetsT", "MFGProblem", "T", _T_ADVICE)),
+    "D: a pickle": (lambda: pickle.loads(pickle.dumps(_plain())), None),
+    "D: a copy": (lambda: copy.copy(_plain()), None),
+    "D: a deep copy": (lambda: copy.deepcopy(_plain()), None),
+    "D: a pickle, then T": (lambda: _set(pickle.loads(pickle.dumps(_plain())), "T", 0.6), _refused_as_a_table_name("MFGProblem", "MFGProblem", "T", _T_ADVICE)),
+    "D: a copy, then T": (lambda: _set(copy.copy(_plain()), "T", 0.6), _refused_as_a_table_name("MFGProblem", "MFGProblem", "T", _T_ADVICE)),
+    "D: a deep copy, then T": (lambda: _set(copy.deepcopy(_plain()), "T", 0.6), _refused_as_a_table_name("MFGProblem", "MFGProblem", "T", _T_ADVICE)),
+    "E: __new__, MFGProblem.__init__, then T": (lambda: _set(_via_new(), "T", 0.6), _refused_as_a_table_name("MFGProblem", "MFGProblem", "T", _T_ADVICE)),
+    "F: a user subclass of StochasticMFGProblem, T after super()": (
+        lambda: _stochastic(cls=type("MyStochastic", (_ChangesT, StochasticMFGProblem), {})),
+        _refused_as_a_table_name("MyStochastic", "MFGProblem", "T", _T_ADVICE),
+    ),
+    "F: StochasticMFGProblem": (lambda: _stochastic(), None),
+    "G: T again, an equal np.float64": (lambda: _plain(cls=_EqualT, value=np.float64(0.3)), _refused_as_a_table_name("_EqualT", "MFGProblem", "T", _T_ADVICE)),
+    "G: T again, the same float": (lambda: _plain(cls=_EqualT, value=0.3), _refused_as_a_table_name("_EqualT", "MFGProblem", "T", _T_ADVICE)),
+    "G: components again, the object passed": (
+        lambda: _plain(cls=_KeepsComponents), _refused_as_a_table_name("_KeepsComponents", "MFGProblem", "components", _COMPONENTS_ADVICE)
+    ),
+    "H: a dataclass field whose name is not a table name": (lambda: _dataclass_problem(lambda self: None), None),
+    "H: a dataclass field named T": (
+        lambda: _DataclassFieldT(),
+        _refused_as_a_table_name(
+            "_DataclassFieldT", "MFGProblem", "T",
+            "It is a field of the dataclass _DataclassFieldT: rename the field, and pass the value to super().__init__()",
+        ),
+    ),
+    "H: the advice, a renamed field passed to super().__init__()": (lambda: _DataclassRenamed(), None),
+    "5: a property T with a setter": (lambda: _plain(cls=_PropertyT), _DESCRIPTOR.format(holder="_PropertyT")),
+    "5: a property T without one": (lambda: _plain(cls=_ReadOnlyT), _DESCRIPTOR.format(holder="_ReadOnlyT")),
+    "6: a __setstate__ that restores by setattr": (
+        lambda: pickle.loads(pickle.dumps(_plain(cls=_RestoresBySetattr))),
+        r"^_RestoresBySetattr\.\w+ assigned: MFGProblem\.__init__ writes it, and only there, since the problem is built from "
+        r"it there\. Restore the state with super\(\)\.__setstate__\(state\), which restores it without assignment "
+        r"\(#3018\)\.$",
+    ),
+    "6: a __setstate__ that keeps the base's": (lambda: pickle.loads(pickle.dumps(_plain(cls=_KeepsTheBasesState))), None),
+    "H: a dataclass's __post_init__, an attribute of its own": (
+        lambda: _dataclass_problem(lambda self: setattr(self, "extra", 1)), _assigned_after("DataclassProblem", "extra", _NEW)
+    ),
+    "H: a dataclass's __post_init__, T": (
+        lambda: _dataclass_problem(lambda self: setattr(self, "T", 0.6)), _refused_as_a_table_name("DataclassProblem", "MFGProblem", "T", _T_ADVICE)
+    ),
+    "I: a protocol listed last": (lambda: _plain(cls=type("Last", (MFGProblem, _Declares), {})), None),
+    "I: a protocol listed first": (lambda: _plain(cls=type("First", (_Declares, MFGProblem), {})), None),
+    "I: an ABC listed first": (lambda: _plain(cls=type("AfterAnABC", (_AnABC, MFGProblem), {})), None),
+    "J: a class decorator, label": (lambda: _decorated("label", "mine"), _assigned_after("Decorated", "label", _NEW)),
+    "J: a class decorator, T": (lambda: _decorated("T", 0.6), _refused_as_a_table_name("Decorated", "MFGProblem", "T", _T_ADVICE)),
+    "K: a mixin, label": (lambda: _plain(cls=type("WithALabel", (_LabelsIt, MFGProblem), {})), _assigned_after("WithALabel", "label", _NEW)),
+    "K: a mixin, T": (lambda: _plain(cls=type("WithANewT", (_ChangesT, MFGProblem), {})), _refused_as_a_table_name("WithANewT", "MFGProblem", "T", _T_ADVICE)),
+    "L: label before super()": (lambda: _plain(cls=_LabelBeforeTheBase), None),
+    "L: T before super()": (
+        lambda: _plain(cls=_TBeforeTheBase), _refused_as_a_table_name("_TBeforeTheBase", "MFGProblem", "T", _T_ADVICE)
+    ),
+    "15: a hook MFGProblem.__init__ calls, writing T": (
+        lambda: _plain(cls=_sets_it_in_a_hook("T")), _refused_as_a_table_name("SetsItInAHook", "MFGProblem", "T", _T_ADVICE)
+    ),
+    "6: a user subclass of StochasticMFGProblem, noise_process before super()": (
+        lambda: _stochastic(cls=_NoiseFirst),
+        _refused_as_a_table_name(
+            "_NoiseFirst", "StochasticMFGProblem", "noise_process",
+            StochasticMFGProblem._assigned_by_the_constructor["noise_process"],
+        ),
+    ),
+    "M: a diamond, its own attributes after super()": (lambda: _plain(cls=_Diamond), _assigned_after("_Diamond", "b", _NEW)),
+    "M: a diamond, its own attributes before super()": (lambda: _plain(cls=_DiamondFirst), None),
+    "N: a mixin with a metaclass of its own": (lambda: _plain(cls=type("WithAMeta", (_MetaMixin, MFGProblem), {})), None),
+    "O: a __new__ that sets an attribute": (lambda: _plain(cls=_OwnNew), None),
+    "P: MFGProblem.__init__ by name, then label": (lambda: _plain(cls=_ByName), _assigned_after("_ByName", "label", _NEW)),
+    "R: a solve inside the constructor, its result in the components' parameters": (
+        lambda: _plain(cls=_SolvesInside, change_first=False, keep="parameters"), None
+    ),
+    "R: a solve inside the constructor, its result kept as an attribute": (
+        lambda: _plain(cls=_SolvesInside, change_first=False, keep="attribute"), _assigned_after("_SolvesInside", "result", _NEW)
+    ),
+    "S: a functools.cached_property": (lambda: _plain(cls=_Cached), None),
+    "T: a property setter that writes a private name": (lambda: _set(_plain(cls=_PrivateSetter), "label", "mine"), None),
+    "T: a property setter that writes a parameter's name": (
+        lambda: _set(_plain(cls=_ParameterSetter), "horizon", 0.6), _refused_as_a_table_name("_ParameterSetter", "MFGProblem", "T", _T_ADVICE)
+    ),
+    "U: a user subclass of MultiPopulationMFGProblem, T after super()": (
+        lambda: _plain(cls=_MultiPopT), _refused_as_a_table_name("_MultiPopT", "MFGProblem", "T", _T_ADVICE)
+    ),
+    "V: a class built with type(), label": (
+        lambda: _plain(cls=type("Typed", (MFGProblem,), {"__init__": _label_init})), _assigned_after("Typed", "label", _NEW)
+    ),
+}  # fmt: skip
 
 
 @MASS_IS_NOT_THE_SUBJECT
-def test_the_record_is_taken_when_the_outermost_constructor_returns_whatever_the_mro():
-    """Review 1's B1: the record is taken when the outermost constructor returns, the __init__ a class resolves to, its
-    own or a mixin's, and a dataclass's __post_init__ each wrapped, so an attribute a mixin's constructor or a
-    dataclass's __post_init__ sets after the base is built is the problem's as built, and it solves, as one a
-    subclass's own __init__ sets does. Mutants: a mixin's __init__ not wrapped; a __post_init__ not wrapped."""
-
-    class OwnLabel(MFGProblem):
-        def __init__(self, **kwargs):
-            super().__init__(**kwargs)
-            self.label = "mine"
-
-    assert _finite(_solve(_plain(cls=OwnLabel)))
-    assert _finite(_solve(_plain(cls=type("WithALabel", (_LabelsIt, MFGProblem), {}))))
-    assert _finite(_solve(_DataclassProblem()))
-
-
-def test_a_class_listing_a_protocol_beside_mfgproblem_is_still_created():
-    """The record is taken by a wrapper on the constructors a class runs, not by a metaclass, so a class that lists a
-    protocol beside MFGProblem, `MFGProblemProtocol` among them, or an ABC, is created and solves, as at 6d7ac116.
-    Mutant: MFGProblem given a metaclass of its own (a metaclass conflict then refuses the protocol's class)."""
-    import abc
-
-    from mfgarchon.core.base_problem import MFGProblemProtocol
-
-    class AnABC(abc.ABC):  # noqa: B024
-        pass
-
-    for bases in ((MFGProblem, MFGProblemProtocol), (AnABC, MFGProblem)):
-        assert _finite(_solve(_plain(cls=type("Listed", bases, {}))))
+@pytest.mark.parametrize("shape", list(SHAPES))
+def test_each_class_shape_is_judged_at_the_assignment(shape):
+    """Lines 60 and 70: each class shape the censuses drew (7278491963, part 3; 7280183547), beside its base case, with
+    the outcome line 66 owes. A problem that builds holds the T and the time grid it was built with, and solves to what a
+    plain problem of that T solves to; a refused assignment raises at its own line, naming its holder, its name and its
+    advice (R2-B3's re-set cases, G, among them). At 6d7ac116 each shape that changes T after MFGProblem.__init__
+    returned solved at the T it had passed, and so did a hook MFGProblem.__init__ calls that changes it. Mutants: the
+    owner's check removed; the built mark not read; a property setter's own assignments not judged."""
+    build, refused = SHAPES[shape]
+    if refused is None:
+        problem = build()
+        assert problem.Nt * problem.dt == pytest.approx(problem.T)
+        np.testing.assert_array_equal(np.asarray(_solve(problem).U), np.asarray(_solve(_plain(T=problem.T)).U))
+        return
+    with pytest.raises(NotImplementedError, match=refused):
+        build()
 
 
-def test_an_input_the_base_was_built_from_changed_before_the_outermost_return_is_refused():
-    """Review 1's H1, #3026's first missed member: a subclass's, a mixin's or a dataclass's constructor that changes T
-    after MFGProblem.__init__ has built the time grid from it was solved at the T it passed, with no error, at
-    6d7ac116; every route refuses it by name, advising passing it to super().__init__(). Base case, the advice run as
-    worded: T passed to super().__init__() solves at T 0.6. Mutant: the record compared with what MFGProblem.__init__
-    consumed removed."""
-    from mfgarchon.core.mfg_problem import _CHANGED_BEFORE_THE_BUILD_RETURNED
-
-    advice = re.escape(_CHANGED_BEFORE_THE_BUILD_RETURNED)
-    for problem in (
-        _plain(cls=_SubclassChangesT),
-        _plain(cls=type("WithANewT", (_ChangesT, MFGProblem), {})),
-        _DataclassChangesT(),
+@MASS_IS_NOT_THE_SUBJECT
+def test_the_shapes_whose_outcome_is_more_than_a_build():
+    """Line 70's shapes whose outcome a build does not show. C: a constructor that raises after MFGProblem.__init__
+    returned, or inside it, leaves an object that refuses T. D: a pickle, a copy and a deep copy keep their components
+    held (item 14). O: an attribute a __new__ sets is held. Q: MFGProblem.__init__ run a second time rebuilds at the T it
+    is given. R: T changed before a solve inside the constructor is refused before the solve runs. S: the cached
+    property reads the T the problem was built with. T: the setter's private write is held. Mutants: the components'
+    mark dropped from a pickle; T judged only after MFGProblem.__init__ returned."""
+    RAISED.clear()
+    with pytest.raises(RuntimeError, match=r"fails after the base is built"):
+        _plain(cls=_RaisesAfter)
+    with pytest.raises(
+        NotImplementedError, match=_refused_as_a_table_name("_RaisesAfter", "MFGProblem", "T", _T_ADVICE)
     ):
-        holder = type(problem).__name__
-        with pytest.raises(NotImplementedError, match=_CHANGED_T.format(holder=holder) + rf".*{advice}"):
-            _solve(problem)
-    passed = _plain(cls=_SubclassPassesT)
-    assert pytest.approx(0.6) == passed.T
-    assert passed.dt == pytest.approx(0.6 / NT)
-    assert _finite(_solve(passed))
+        RAISED[-1].T = 0.6
+    with pytest.raises(ValueError, match=r"MFGProblem\(constraints=\.\.\.\) is refused"):
+        _plain(cls=_RaisesInside)
+    with pytest.raises(
+        NotImplementedError, match=_refused_as_a_table_name("_RaisesInside", "MFGProblem", "T", _T_ADVICE)
+    ):
+        RAISED[-1].T = 0.6
+    for carried in (pickle.loads(pickle.dumps(_plain())), copy.copy(_plain()), copy.deepcopy(_plain())):
+        with pytest.raises(NotImplementedError, match=r"^MFGComponents\.u_terminal assigned on a problem's own"):
+            carried.components.u_terminal = _seven
+    assert _plain(cls=_OwnNew).created
+    twice = _plain(cls=_BuiltTwice)
+    assert (twice.T, twice.dt) == (pytest.approx(0.6), pytest.approx(0.6 / NT))
+    np.testing.assert_array_equal(np.asarray(_solve(twice).U), np.asarray(_solve(_plain(T=0.6)).U))
+    SOLVED.clear()
+    with pytest.raises(
+        NotImplementedError, match=_refused_as_a_table_name("_SolvesInside", "MFGProblem", "T", _T_ADVICE)
+    ):
+        _plain(cls=_SolvesInside, change_first=True, keep="parameters")
+    assert SOLVED == []
+    assert _plain(cls=_Cached).spread == pytest.approx(0.6)
+    assert _set(_plain(cls=_PrivateSetter), "label", "mine").label == "mine"
 
 
-def test_a_rebuilt_problem_records_what_it_was_built_with():
-    """`_rebuilt`, which `with_*` and `solve(Nt=)` call, builds an MFGProblem whose record is its own: the rebuild solves,
-    and a value then set on it is refused. Base case: the problem it was rebuilt from solves. Mutant: the record not
-    taken on a rebuild (a rebuild then holds no record, and nothing set on it is refused)."""
-    problem = _in_the_model_form_plain()
-    rebuilt = problem.with_conditions(_conditions(u_terminal=_half_square))
-    assert _finite(_solve(problem))
-    assert _finite(_solve(rebuilt))
-    rebuilt.data_of_my_own = 3
-    with pytest.raises(NotImplementedError, match=r"refuses data_of_my_own set after construction"):
-        _solve(rebuilt)
+@MASS_IS_NOT_THE_SUBJECT
+def test_a_model_and_its_conditions_are_frozen():
+    """Line 67, item 9 and the user's ruling of 2026-11-30 (#2745): a field write to a `Model` or a `Conditions` raises
+    at its own line. `dataclasses.replace` gives a varied copy, and `with_model` and `with_conditions` build from it a
+    problem that solves as one built from it directly; `solve(Nt=)` solves as a problem built with that Nt. At 6d7ac116
+    a write after construction was dropped by `solve()` and read by `solve(Nt=20)` (7280183547). Mutants: `Model` not
+    frozen; `Conditions` not frozen."""
+    from mfgarchon import MFGProblem
+
+    model, conditions = _model(), _conditions()
+    for obj, field, value in ((model, "volatility", 0.5), (model, "terminal_coupling", None), (conditions, "T", 2.0)):
+        with pytest.raises(dataclasses.FrozenInstanceError, match=rf"cannot assign to field '{field}'"):
+            setattr(obj, field, value)
+    problem = _in_the_model_form_plain(model=model, conditions=conditions)
+    louder, longer = dataclasses.replace(model, volatility=0.5), dataclasses.replace(conditions, T=0.6)
+    for varied, direct in (
+        (problem.with_model(louder), _in_the_model_form_plain(model=louder, conditions=conditions)),
+        (problem.with_conditions(longer), _in_the_model_form_plain(model=model, conditions=longer)),
+    ):
+        np.testing.assert_array_equal(np.asarray(_solve(varied).U), np.asarray(_solve(direct).U))
+    finer = MFGProblem(model=model, domain=_grid(), conditions=conditions, Nt=2 * NT)
+    np.testing.assert_array_equal(np.asarray(_solve(problem, Nt=2 * NT).U), np.asarray(_solve(finer).U))
 
 
-def test_a_pickle_written_before_stage_2_records_its_problem_as_it_loads():
-    """A pickle written before #3018's stage 2 carries no record: the problem records what it holds as it loads, so a
-    value set after construction before the pickle was written loads and solves. Base case: the same problem pickled
-    with its record is refused as it loads. Mutant: no record taken on load (nothing is then refused); the record not
-    carried through pickling."""
-    from mfgarchon.core.mfg_problem import _RECORD
-
-    problem = _plain()
-    problem.data_of_my_own = 3
-    with_record = pickle.loads(pickle.dumps(problem))
-    with pytest.raises(NotImplementedError, match=r"refuses data_of_my_own set after construction"):
-        _solve(with_record)
-    del problem.__dict__[_RECORD]
-    before = pickle.loads(pickle.dumps(problem))
-    assert _finite(_solve(before))
-    before.T = 0.6
-    with pytest.raises(NotImplementedError, match=r"refuses T set after construction"):
-        _solve(before)
+# ---- line 49: a problem's own is decided against the nearest library class --------------------------------------------
 
 
 def test_a_user_subclass_of_a_library_problem_is_compared_with_that_library_class():
@@ -1480,9 +2353,9 @@ def _mesh():
 _CLOUD = np.linspace(0.0, 1.0, 21)[:, None]
 
 
-def _on_a_domain_that_holds_none(domain):
+def _on_a_domain_that_holds_none(domain, cls=None):
     """The model/domain/conditions form on a domain built without boundary conditions, which #2684 gives no input."""
-    return _in_the_model_form_plain(domain=domain, conditions=_conditions(m_initial=_bump, u_terminal=_away))
+    return _in_the_model_form_plain(cls=cls, domain=domain, conditions=_conditions(m_initial=_bump, u_terminal=_away))
 
 
 def _bump(x):

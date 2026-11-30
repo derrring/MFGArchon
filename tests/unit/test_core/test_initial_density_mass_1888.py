@@ -167,6 +167,23 @@ class TestTheReportedMass:
             assert np.asarray(via_bounds.m_initial).shape == expected_shape
             assert via_geometry.initial_mass == pytest.approx(via_bounds.initial_mass, rel=1e-12)
 
+    def test_a_problems_own_components_build_another_problem_and_both_stay_held(self):
+        """#3018 stage 2, item 14 (7280183547), beside the shape above, which hands a built problem's own components to
+        a second constructor: the second builds from its own copy of them, and each problem's own copy refuses a field
+        once it is built. Mutant: the mark carried into the second problem's copy (its construction then refuses its own
+        writes)."""
+        first = _problem(2, 11)
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="initial density mass")
+            second = MFGProblem(
+                spatial_bounds=[(0.0, 1.0)] * 2, spatial_discretization=[10] * 2, Nt=4, T=0.2, volatility=0.4,
+                components=first.components,
+            )  # fmt: skip
+        assert second.components is not first.components
+        for problem in (first, second):
+            with pytest.raises(NotImplementedError, match=r"assigned on a problem's own components after MFGProblem"):
+                problem.components.description = "mine"
+
 
 class TestTheThreeTiers:
     """#1887's decision. Only tier 3 presumes a target of 1, and only tier 3 is new.

@@ -289,7 +289,8 @@ def _network(kind, time_scaled=False):
     net.create_network()
     problem = network_model_form(net, T=T, Nt=NT, volatility=NETWORK_VOLATILITY)
     h = _NetworkControl(problem.hamiltonian_class, kind, to_p=lambda m, p: m)  # a node's control is one value per node
-    problem.components._hamiltonian_class = h  # the backing field of MFGProblem.hamiltonian_class
+    # the backing field of MFGProblem.hamiltonian_class, planted after the build: a deliberate write, which #3018's stage 2 excludes (line 65)
+    object.__setattr__(problem.components, "_hamiltonian_class", h)
     assert problem.hamiltonian_class is h
     n = problem.geometry.num_nodes
     m0 = np.random.default_rng(3).uniform(0.5, 1.5, n)

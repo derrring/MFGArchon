@@ -56,6 +56,7 @@ class QuadraticHamiltonian2D(MFGProblem):
     `hamiltonian`, `terminal_cost`, `initial_density` and `running_cost`, which no route read, are retired)."""
 
     def __init__(self, N=20, T=1.0, Nt=20, nu=0.01):
+        self.grid_resolution = N  # set before MFGProblem.__init__ runs, which refuses it once it has returned (#3018)
         super().__init__(
             spatial_bounds=[(-1, 1), (-1, 1)],
             spatial_discretization=[N, N],
@@ -64,7 +65,6 @@ class QuadraticHamiltonian2D(MFGProblem):
             volatility=nu,
             components=_default_components_2d(),
         )
-        self.grid_resolution = N
 
 
 class TestHJBFDM2DBasic:

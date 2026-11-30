@@ -24,15 +24,11 @@ from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.utils.solver_result import SolverResult
 
 
-def _make_problem(
-    coupling_strength: float = 1.0, sigma: float = 0.3, T: float = 0.5, Nt: int = 10, cls: type = MFGProblem, **kwargs
-) -> MFGProblem:
-    """Create a simple 1D MFG problem for one regime, as ``cls`` with ``kwargs``.
+def _make_problem(coupling_strength: float = 1.0, sigma: float = 0.3, T: float = 0.5, Nt: int = 10) -> MFGProblem:
+    """Create a simple 1D MFG problem for one regime.
 
-    ``T``/``Nt`` are constructor parameters because ``dt`` is a plain attribute computed
-    once in ``__init__``: assigning ``problem.T`` afterwards leaves ``dt`` at its old value
-    and the problem then reports a horizon its own time grid does not span. Measured:
-    ``T=0.5, Nt=10`` gives ``dt=0.05``, and ``p.T = 1.0`` leaves ``dt=0.05``.
+    ``T``/``Nt`` are constructor parameters because ``dt`` is computed from them once in
+    ``__init__`` (#1797), and ``T`` is assigned only while ``__init__`` runs (#3018 stage 2).
     """
     H = SeparableHamiltonian(
         control_cost=QuadraticControlCost(control_cost=1.0),
@@ -44,7 +40,7 @@ def _make_problem(
         u_terminal=lambda x: 0.0,
         m_initial=lambda x: 1.0,
     )
-    return cls(
+    return MFGProblem(
         geometry=TensorProductGrid(
             bounds=[(0.0, 1.0)], Nx_points=[31 + 1], boundary_conditions=no_flux_bc(dimension=1)
         ),
@@ -52,17 +48,7 @@ def _make_problem(
         Nt=Nt,
         volatility=sigma,
         components=components,
-        **kwargs,
     )
-
-
-class _AssignsTAfterItsBuild(MFGProblem):
-    """Assigns ``T`` in its own ``__init__``, after ``super().__init__()`` has built the time grid from the ``T`` it
-    was given, so ``dt`` does not follow: every route refuses it by name (#3018 stage 2, review 1's H1)."""
-
-    def __init__(self, *, assigned_T: float, **kwargs):
-        super().__init__(**kwargs)
-        self.T = assigned_T
 
 
 def _make_2regime_system():
@@ -516,11 +502,8 @@ class TestDiagonalOutflowIsNotALaggedSource:
     def test_outflow_horizon_beyond_float64_accuracy_is_refused(self):
         """The integrating factor spans exp(q_k T); past the limit it must stop, not degrade.
 
-        The horizon comes from the CONSTRUCTOR, not from assigning ``p.T`` afterwards: ``dt`` is
-        computed once in ``__init__`` (#1797), so a post-hoc ``p.T = 100.0`` on a problem built at
-        ``T=0.5`` leaves the real time grid spanning 0.5 and the trigger would be a fiction the
-        guard happens to read off the stale attribute. An earlier version of this test did exactly
-        that -- the same trap this class's closed-form fixture was repaired for.
+        The horizon comes from the CONSTRUCTOR: ``dt`` is computed once in ``__init__`` (#1797),
+        so the trigger is the time grid the problem was built with.
         """
         problems = [_make_problem(coupling_strength=c, sigma=0.1, T=10.0, Nt=10) for c in (1.0, 0.5)]
         assert problems[0].Nt * problems[0].dt == pytest.approx(problems[0].T), "fixture horizon is inconsistent"
@@ -731,19 +714,16 @@ class TestHorizonGuardMeasuresTheGridNotTheAttribute:
     observable.
 
     ``_undo_integrating_factor`` builds ``np.arange(Nt+1) * dt``, and the FP time-steppers
-    top out at the same ``Nt*dt``. Since #3018's stage 2 no route is built on a problem whose ``T`` disagrees with its
-    grid: ``T`` set after construction, or by a subclass after ``super().__init__()``, is refused by name. So the guard
-    is pinned on the grid's horizon, and the stale ``T`` on its refusal.
+    top out at the same ``Nt*dt``. Since #3018's stage 2 ``T`` is assigned only while ``MFGProblem.__init__`` runs, so
+    a stale ``T`` is held only through a deliberate write, which the stage's statement excludes (#3018, line 56); the
+    fixture makes one, so the guard is reached and must measure the grid.
     """
 
     def _problems(self, *, built_T, Nt, assigned_T):
-        # dt does not follow; the time grid still spans built_T
-        return [
-            _make_problem(
-                coupling_strength=c, sigma=0.1, T=built_T, Nt=Nt, cls=_AssignsTAfterItsBuild, assigned_T=assigned_T
-            )
-            for c in (1.0, 0.5)
-        ]
+        problems = [_make_problem(coupling_strength=c, sigma=0.1, T=built_T, Nt=Nt) for c in (1.0, 0.5)]
+        for p in problems:
+            object.__setattr__(p, "T", assigned_T)  # dt does not follow; the time grid still spans built_T
+        return problems
 
     def _build(self, problems, Q):
         return RegimeSwitchingIterator(
@@ -754,22 +734,15 @@ class TestHorizonGuardMeasuresTheGridNotTheAttribute:
             max_iterations=1,
         )
 
-    def test_a_stale_T_is_refused_before_a_horizon_is_measured(self):
-        """A subclass that sets T = 100 after building the grid from T = 10 is refused by name when the first route is
-        built, before the guard measures a horizon; built with T = 10 and q_k = 1, the grid's 10 builds. Mutant: the
-        record compared with what MFGProblem.__init__ consumed removed (the stale T then reaches the guard)."""
+    def test_a_stale_T_does_not_refuse_a_horizon_the_transform_never_spans(self):
+        """q_k*T = 100 would refuse; the grid only spans q_k*Nt*dt = 10, so this must build."""
         problems = self._problems(built_T=10.0, Nt=10, assigned_T=100.0)
         assert problems[0].Nt * problems[0].dt == pytest.approx(10.0)
         assert pytest.approx(100.0) == problems[0].T, "the fixture must actually disagree"
-        with pytest.raises(NotImplementedError, match=r"refuses T changed after MFGProblem\.__init__ returned"):
-            self._build(problems, np.array([[-1.0, 1.0], [1.0, -1.0]]))  # q_k = 1.0
-        self._build(self._plain_problems(T=10.0, Nt=10), np.array([[-1.0, 1.0], [1.0, -1.0]]))
+        self._build(problems, np.array([[-1.0, 1.0], [1.0, -1.0]]))  # q_k = 1.0
 
     def test_the_real_grid_horizon_is_still_refused_past_the_limit(self):
-        """q_k*Nt*dt = 80 > 50 on a grid built with T = 10 -- the guard must fire on the grid quantity."""
-        problems = self._plain_problems(T=10.0, Nt=10)
+        """Same stale T, but q_k*Nt*dt = 80 > 50 -- the guard must fire on the grid quantity."""
+        problems = self._problems(built_T=10.0, Nt=10, assigned_T=100.0)
         with pytest.raises(ValueError, match=r"q_k\*Nt\*dt"):
             self._build(problems, np.array([[-8.0, 8.0], [1.0, -1.0]]))
-
-    def _plain_problems(self, *, T, Nt):
-        return [_make_problem(coupling_strength=c, sigma=0.1, T=T, Nt=Nt) for c in (1.0, 0.5)]

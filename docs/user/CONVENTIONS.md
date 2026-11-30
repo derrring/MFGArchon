@@ -1681,43 +1681,62 @@ change through `dataclasses.replace`. There are no per-field shortcuts.
 
 ### A problem's inputs are given to its constructor
 
-Every route refuses by name, when it is built, what a problem holds then that the constructor did not give it
-(#3018). A route reads the problem when it is built: a value set after that is not seen by it (*not yet met*,
-#3021).
+A problem holds what its constructor built from what it was given (#3018). An assignment the constructor does not make
+is refused at its own line, and every route refuses by name, when it is built, an override of an input the problem
+holds.
 
-- **A problem's own of an input**, a subclass's or an instance's: of each name `route_inputs.INPUTS` lists, the
-  names that give a solve what it computes (the Hamiltonian's methods and properties, a subclass's `hamiltonian` and
-  `running_cost`, the coupling costs, the initial density and terminal condition, the domain, the volatility, the
-  choice of solver, and the hooks `CommonNoiseMFGSolver` calls on a plain MFGProblem). The refusal names the input
-  that gives it; for `get_boundary_conditions`, the inputs that take boundary conditions where the problem's domain
-  does not, the components' in the components= form and, in the model/domain/conditions form, the allowance below. A name resolves to the problem's own where it differs from what it resolves to on the nearest class
-  of the problem's MRO whose module is the library's; a name no library class defines is the problem's own wherever
-  the problem has it.
-- **A retired name**: a subclass's or an instance's own `terminal_cost`, `g`, `rho0`, `initial_density`, `f`, `sigma`
-  or `setup_components` that is not None (`route_inputs.RETIRED_NAMES`), names the library defined on a subclass or
-  taught a problem to define, and which no route reads. The refusal names the input that gives it: the terminal
-  condition, the initial density, the volatility, the Hamiltonian's `potential=` or `coupling=` for a running cost
-  (`conditional_hamiltonian=` with a noise process), and the constructor for the components. A method of another name
-  is the user's own.
-- **A value set after construction**: each public attribute, and each public field of its components, that is not
-  what it held when the outermost constructor returned, whatever the class's shape (a subclass's own `__init__`, a
-  mixin's, a dataclass's `__post_init__`), and each public attribute it did not hold then. The refusal advises
-  building the problem again with its constructor, giving the value there, and keeping data of your own in the
-  components' `parameters`. A number, a string, a bool, None or a tuple of them compares by value, anything else by
-  identity, so an object changed in place is not seen. A pickle carries what the problem held when it was built; one
-  written before #3018's stage 2 records it as it loads.
-- **A value changed before the outermost constructor returned**: each public attribute or components field
-  `MFGProblem.__init__` built the problem from, that a subclass's or a mixin's constructor changes after
-  `super().__init__()` returns, such as `T`, which `MFGProblem.__init__` has turned into the time grid by then. The
-  refusal advises passing it to `super().__init__()`.
+- **An assignment** is decided where it is made (`MFGProblem.__setattr__`):
+  - a name its constructor writes is written only there: a parameter of `MFGProblem.__init__`, a value it derives
+    from them (`dt`, `tSpace`, `m_initial`, `u_terminal`, the geometry's `dimension`, ...), a private name that stores
+    one (`_volatility`, ...), and a library subclass's own (`StochasticMFGProblem`'s `noise_process`, ...). Assigned
+    at any time, before `super().__init__()`, in a method `MFGProblem.__init__` calls, after it, or on a built problem,
+    it is refused, naming where the input is given in each form. A dataclass field of that name is refused too, advising
+    renaming the field and passing the value to `super().__init__()`; so is a class that defines the name as a
+    property, at construction, and a subclass's `__setstate__` that restores it by assignment, advising
+    `super().__setstate__(state)`;
+  - any other public name is assigned before `MFGProblem.__init__` has returned on the problem, in a subclass's
+    constructor ahead of `super().__init__()`, and refused after. The refusal advises, for a name nothing defines,
+    setting it there or keeping data of your own in the components' `parameters`: `MFGComponents(parameters=)` in the
+    components= form, or `problem.components.parameters[...] =` in either form; for an input, the input that gives it;
+    for an accessor, defining it on a subclass;
+  - where the class defines the name as a property with a setter, the setter runs, and each assignment it makes is
+    decided in turn;
+  - a field of the problem's own components, private ones included, is refused once `MFGProblem.__init__` has
+    returned, except `boundary_conditions` (below). The components a caller gave, and a copy of the problem's, stay
+    the caller's;
+  - `Model` and `Conditions` are frozen: a field write raises at its own line, and `dataclasses.replace` gives a
+    varied copy, from which `with_model` and `with_conditions` build a problem.
+
+  Not decided by it: a private name outside what a constructor writes, the `_<name>_binding` caches among them; an
+  object changed in place, so `problem.m_initial *= 2` doubles the array before its refusal; a deliberate
+  `object.__setattr__` or `__dict__` write; a private method called on a built problem; state
+  `MFGProblem.__setstate__` restores. *Not yet met (#3021):* an assignment to another
+  object the problem holds, its geometry or a Hamiltonian, or to what a route holds, a solver's `problem` among them,
+  is not refused, and a route built before it does not read it again.
+- **A problem's own of an input**, a subclass's or one set on the problem before `MFGProblem.__init__` runs: of each
+  name `route_inputs.INPUTS` lists, the names that give a solve what it computes (the Hamiltonian's methods and
+  properties, a subclass's `hamiltonian` and `running_cost`, the coupling costs, the initial density and terminal
+  condition, the domain, the volatility, the choice of solver, and the hooks `CommonNoiseMFGSolver` calls on a plain
+  MFGProblem). The refusal names the input that gives it; for `get_boundary_conditions`, the inputs that take boundary
+  conditions where the problem's domain does not, the components' in the components= form and, in the
+  model/domain/conditions form, the allowance below. A name resolves to the problem's own where it differs from what
+  it resolves to on the nearest class of the problem's MRO whose module is the library's; a name no library class
+  defines is the problem's own wherever the problem has it.
+- **A retired name**: a subclass's own `terminal_cost`, `g`, `rho0`, `initial_density`, `f`, `sigma` or
+  `setup_components`, or one set on the problem before `MFGProblem.__init__` runs, that is not None
+  (`route_inputs.RETIRED_NAMES`), names the library defined on a subclass or taught a problem to define, and which no
+  route reads. The refusal names the input that gives it: the terminal condition, the initial density, the
+  volatility, the Hamiltonian's `potential=` or `coupling=` for a running cost (`conditional_hamiltonian=` with a
+  noise process), and the constructor for the components. A method of another name is the user's own.
 - *Not yet met (#2684): the boundary conditions of a domain that holds none.* In the model/domain/conditions form
   such a domain (an implicit domain, a point cloud, a mesh without them) has no input for its boundary conditions,
-  so `problem.components.boundary_conditions` set after construction is allowed: a route that reads it is not refused
-  it, while the network solvers, which #3018's census found do not read it, refuse it, and so do `with_model`,
-  `with_domain`, `with_conditions` and `solve(Nt=)`, since their rebuild drops it. The allowance goes when #2684 and the "BC data in Conditions" plan give it an input.
+  so `problem.components.boundary_conditions` may be assigned after construction: a route that reads it is not
+  refused it, while the network solvers, which #3018's census found do not read it, refuse it, and so do
+  `with_model`, `with_domain`, `with_conditions` and `solve(Nt=)`, since their rebuild drops it. The allowance goes
+  when #2684 and the "BC data in Conditions" plan give it an input.
 
 An accessor, each other public name (`route_inputs.ACCESSORS`), gives no solve anything, and a subclass's override of
-one is the user's own; set on the problem after construction it is refused as any public attribute is.
+one is the user's own; assigned on a built problem it is refused as any public name is.
 
 *Not yet met (#2429): `Model(lagrangian=...)` cannot yet be assembled; `coupling_cost` and
 `terminal_coupling` bind only on a `TensorProductGrid` and through HJB-FEM P1 on a simplex mesh
