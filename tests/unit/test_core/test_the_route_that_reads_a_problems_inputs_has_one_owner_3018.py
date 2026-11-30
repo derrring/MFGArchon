@@ -1320,6 +1320,49 @@ def test_the_cache_check_flags_a_planted_writer():
     assert _cache_writers(planted) == {"MFGProblem.__init__", "route", "other"}
 
 
+# What each name's advice must name, written here and not drawn from the tables (lines 66 and 68): a parameter its
+# keyword, a derived or private name an input it derives from, a library subclass's name that class's keyword
+ADVICE_MUST_NAME = {
+    "model": "model=", "domain": "domain=", "conditions": "conditions=", "constraints": "constraints=",
+    "spatial_bounds": "spatial_bounds=", "spatial_discretization": "spatial_discretization=", "geometry": "geometry=",
+    "hjb_geometry": "hjb_geometry=", "fp_geometry": "fp_geometry=", "T": "T=", "Nt": "Nt=",
+    "time_domain": "time_domain=", "diffusion": "diffusion=", "volatility": "volatility=",
+    "volatility_kind": "volatility_kind=", "drift": "drift=", "components": "components=",
+    "suppress_warnings": "suppress_warnings=", "source_term_hjb": "source_term_hjb=", "source_term_fp": "source_term_fp=",
+    "nonlocal_operator": "nonlocal_operator=", "state_penalty": "state_penalty=",
+    "state_penalty_scale": "state_penalty_scale=",
+    "dt": "T=", "tSpace": "T=", "m_initial": "m_initial", "initial_mass": "m_initial", "initial_mass_measure": "geometry=",
+    "u_terminal": "u_terminal", "dimension": "geometry=", "spatial_shape": "geometry=", "num_spatial_points": "geometry=",
+    "mesh_data": "geometry=", "collocation_points": "geometry=", "graph_data": "geometry=",
+    "geometry_projector": "hjb_geometry=", "is_custom": "components=", "solver_compatible": "constructor",
+    "solver_recommendations": "constructor",
+    "_components_inputs": "constructor", "_v1_inputs": "constructor", "_v1_model": "model=",
+    "_v1_conditions": "conditions=", "_volatility": "volatility=", "_volatility_kind": "volatility_kind=",
+    "_given_diffusion": "diffusion=", "_declared_coupling_cost": "coupling_cost=", "_coupling_energy": "coupling_cost=",
+    "_declared_terminal_coupling": "terminal_coupling=", "_terminal_energy": "terminal_coupling=",
+    "_graph_generation": "geometry=", "_boundary_conditions_as_built": "constructor", "_init_returned": "MFGProblem.__init__",
+    "xmin": "xmin=", "xmax": "xmax=", "Nx": "Nx=", "noise_process": "noise_process=",
+    "conditional_hamiltonian": "conditional_hamiltonian=", "conditional_terminal_cost": "conditional_terminal_cost=",
+    "theta_initial": "theta_initial=", "problem_type": "'stochastic_mfg'", "_terminal_cost_normalized": "u_terminal",
+    "num_populations": "num_populations=", "population_labels": "population_labels=",
+    "coupling_matrix": "coupling_matrix=", "volatility_vec": "volatility=",
+}  # fmt: skip
+
+
+def test_each_name_s_advice_names_what_gives_it():
+    """Line 68: each name a constructor writes has advice naming what gives it, against a literal written here, not
+    drawn from the tables: every name of the three tables is covered, and each advice holds its literal. Mutants: one
+    name's advice exchanged for another's; a name left out of the literal."""
+    tables = {
+        name: advice
+        for cls in (MFGProblem, StochasticMFGProblem, MultiPopulationMFGProblem)
+        for name, advice in vars(cls)["_assigned_by_the_constructor"].items()
+    }
+    assert set(tables) == set(ADVICE_MUST_NAME)
+    for name, named in ADVICE_MUST_NAME.items():
+        assert named in tables[name], (name, tables[name])
+
+
 # The functions that may call the writer: MFGProblem.__init__ and what it calls, and the library subclasses' constructors
 def _may_write():
     return _drawn(MFGProblem)[1] | {"StochasticMFGProblem.__init__", "MultiPopulationMFGProblem.__init__"}
