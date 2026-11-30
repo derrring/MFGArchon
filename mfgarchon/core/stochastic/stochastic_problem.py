@@ -223,9 +223,9 @@ class StochasticMFGProblem(MFGProblem):
             )
         self.conditional_terminal_cost = conditional_terminal_cost
         self.theta_initial = theta_initial
-        # The components' terminal condition as the problem was built, which `g_conditional` reads where the problem
-        # holds no other terminal source, as `problem.solve()` reads the terminal values built from it at construction
-        # (#3018). The attribute keeps the name it had before #3018, so a problem pickled then carries it.
+        # The components' terminal condition as the problem was built, which `g_conditional` reads where no
+        # conditional_terminal_cost= is given, as `problem.solve()` reads the terminal values built from it at
+        # construction (#3018). The attribute keeps the name it had before #3018, so a problem pickled then carries it.
         self._terminal_cost_normalized = self.components.u_terminal if self.components is not None else None
 
         # Validate configuration
@@ -299,10 +299,13 @@ class StochasticMFGProblem(MFGProblem):
 
     def _holds_its_own(self, name: str) -> bool:
         """Whether ``name`` resolves on this problem, through its instance or its class, to something other than what
-        it resolves to on `StochasticMFGProblem`: a subclass's or an instance's own (#3018)."""
-        return inspect.getattr_static(self, name, _ABSENT) is not inspect.getattr_static(
-            StochasticMFGProblem, name, _ABSENT
-        )
+        it resolves to on `StochasticMFGProblem`: a subclass's or an instance's own (#3018). A name that class does not
+        define, such as ``nu``, is the problem's own wherever the problem has it at all, a ``__getattr__`` among the
+        ways, as a route that reads it by getattr finds it."""
+        base = inspect.getattr_static(StochasticMFGProblem, name, _ABSENT)
+        if base is _ABSENT:
+            return getattr(self, name, _ABSENT) is not _ABSENT
+        return inspect.getattr_static(self, name, _ABSENT) is not base
 
     def has_common_noise(self) -> bool:
         """

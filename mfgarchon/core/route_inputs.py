@@ -47,6 +47,12 @@ READ_OFF_A_PROBLEM: dict[str, str] = {
 }
 
 
+def advice_for(declared: dict[str, ReadBy]) -> str:
+    """The advice for the inputs ``declared`` lists, each input's own, each distinct advice once and in order (#3018):
+    what a refusal of them tells the user to do."""
+    return "; ".join(dict.fromkeys(read_by.advice for read_by in declared.values()))
+
+
 def refuse_what_this_route_does_not_read(problem: Any, route: str | type) -> None:
     """Refuse by name each input ``problem`` holds that ``route`` does not read (#3018).
 
@@ -76,8 +82,7 @@ def refuse_what_this_route_does_not_read(problem: Any, route: str | type) -> Non
         else f"{held} (no route #3018 ran reads it)"
         for held, read_by in unread.items()
     )
-    advice = "; ".join(dict.fromkeys(read_by.advice for read_by in unread.values()))
     raise NotImplementedError(
         f"{name} does not read {named}, which this {type(problem).__name__} holds: each would be dropped from the "
-        f"solve. {advice} (#3018)."
+        f"solve. {advice_for(unread)} (#3018)."
     )

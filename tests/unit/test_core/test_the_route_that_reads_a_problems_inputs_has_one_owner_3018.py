@@ -593,6 +593,42 @@ def test_with_noise_an_override_of_what_a_route_reads_is_refused_by_name(name):
     assert list(_stochastic(cls=cls)._inputs_read_by_one_route()) == []
 
 
+def _supplying(name):
+    """A StochasticMFGProblem subclass whose ``__getattr__`` supplies ``name``, which no class on its MRO defines."""
+    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+
+    def supplies(self, attribute):
+        if attribute == name:
+            return 0.1
+        raise AttributeError(attribute)
+
+    return type(f"Supplies_{name}", (StochasticMFGProblem,), {"__getattr__": supplies})
+
+
+@pytest.mark.parametrize("name", ["Dx", "nu"])
+def test_with_noise_a_name_the_class_does_not_define_is_refused_wherever_the_problem_has_it(name):
+    """Item 36 (#3018, line 36): `StochasticMFGProblem` defines no `Dx` or `nu`, so a problem's own is held wherever
+    the problem has the name at all, as a route that reads it by getattr finds it: through a ``__getattr__`` as well as
+    on the instance or its class. Without noise the declaration lists it not. Mutant: the comparison through
+    `inspect.getattr_static` alone, as at 662c5d8a, which does not see a ``__getattr__``."""
+    cls = _supplying(name)
+    with pytest.raises(
+        NotImplementedError, match=rf"CommonNoiseMFGSolver does not read its own {name} \(no route #3018 ran reads it\)"
+    ):
+        _common_noise(_with_noise(cls=cls))
+    assert list(_stochastic(cls=cls)._inputs_read_by_one_route()) == []
+
+
+def test_each_public_method_of_a_stochastic_problem_is_a_retired_hook():
+    """Line 35 (#3018): each public method `StochasticMFGProblem` defines is one `CommonNoiseMFGSolver` called on the
+    problem before #3018 (7266038817, part H) and the declaration now retires, so a method added to the class is
+    classified here: retired with its advice, or read by a route and declared. The class's inputs are attributes the
+    constructor sets, not methods. Mutant: a public method planted on the class."""
+    from mfgarchon.core.stochastic.stochastic_problem import _RETIRED_OVERRIDES, StochasticMFGProblem
+
+    assert {name for name in vars(StochasticMFGProblem) if not name.startswith("_")} == set(_RETIRED_OVERRIDES)
+
+
 def test_the_advice_for_each_kind_of_override_run_as_worded():
     """The advice, run (#3018, line 36): for each kind of name `READ_OFF_A_PROBLEM` lists, the input the advice names,
     given, builds a problem `CommonNoiseMFGSolver` solves: `conditional_hamiltonian=`; the components' `m_initial`;
@@ -719,7 +755,7 @@ def test_the_components_terminal_condition_is_read_as_the_problem_was_built():
     assert np.allclose(np.asarray(_solve(without).U)[-1], 2.0)
 
 
-def _in_the_model_form(noise=True, cost=1.0):
+def _in_the_model_form(noise=True, cost=1.0, cls=None, **kw):
     from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
     from mfgarchon.core.model import Conditions, Model
     from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
@@ -728,8 +764,8 @@ def _in_the_model_form(noise=True, cost=1.0):
     conditions = Conditions(m_initial=_uniform, u_terminal=_zero, T=0.3)
     given = {"noise_process": _noise(), "conditional_hamiltonian": _conditional_hamiltonian} if noise else {}
     # the subclass's own defaults for geometry, volatility and T set aside, as the form needs (#2573, 7263244963)
-    return StochasticMFGProblem(
-        model=model, domain=_grid(), conditions=conditions, Nt=NT, geometry=None, volatility=None, T=None, **given
+    return (cls or StochasticMFGProblem)(
+        model=model, domain=_grid(), conditions=conditions, Nt=NT, geometry=None, volatility=None, T=None, **given, **kw
     )
 
 
@@ -754,32 +790,77 @@ def test_in_the_model_form_no_route_reads_the_noise_inputs():
     assert np.all(np.isfinite(np.asarray(_solve(_in_the_model_form(noise=False)).U)))
 
 
-def test_with_model_conditions_and_domain_refuse_what_the_declaration_lists():
-    """Line 38 (#3018): `with_model`, `with_conditions` and `with_domain` build an MFGProblem, so on a problem whose
-    declaration lists an input each refuses by name what the problem it returns would drop. The advice, run: the
-    StochasticMFGProblem built again with the new model holds its noise inputs. Without them, `with_model` returns an
-    MFGProblem. Mutant: the refusal removed, as at e2409a65."""
+def _new_components():
     from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
     from mfgarchon.core.model import Conditions, Model
 
-    problem = _in_the_model_form()
-    new = {
+    return {
         "model": Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=2.0)), volatility=0.3),
         "conditions": Conditions(m_initial=_uniform, u_terminal=_two, T=0.3),
         "domain": _grid(),
     }
-    for changed, value in new.items():
-        with pytest.raises(
-            NotImplementedError,
-            match=rf"with_{changed}\(\) builds an MFGProblem, which does not hold noise_process=, "
-            rf"conditional_hamiltonian=, held by this StochasticMFGProblem: each would be dropped\. Build the "
-            rf"StochasticMFGProblem again with the new {changed} \(#3018\)",
-        ):
+
+
+def _own_g_in_the_model_form():
+    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+
+    return _in_the_model_form(noise=False, cls=type("OwnG", (StochasticMFGProblem,), {"g": _own_g}))
+
+
+# The advice the declaration gives in the model/domain/conditions form for the noise inputs and theta_initial=, and for a
+# terminal source of the problem's own (#3018)
+_IN_THE_COMPONENTS_FORM = (
+    "Build it in the components= form with noise_process= and conditional_hamiltonian=, and solve it with "
+    "CommonNoiseMFGSolver, which builds its conditional problems from the components and not from a model, domain and "
+    "conditions; or build it without them"
+)
+_AS_U_TERMINAL = (
+    "Give it as the components' u_terminal, or as conditional_terminal_cost= where it reads the noise's final value"
+)
+
+
+@pytest.mark.parametrize(
+    ("build", "held", "advice"),
+    [
+        (_in_the_model_form, "noise_process=, conditional_hamiltonian=", _IN_THE_COMPONENTS_FORM),
+        (lambda: _in_the_model_form(noise=False, theta_initial=0.2), "theta_initial=", _IN_THE_COMPONENTS_FORM),
+        (_own_g_in_the_model_form, "its own g", _AS_U_TERMINAL),
+    ],
+    ids=["noise", "theta_initial", "its own g"],
+)
+def test_with_model_conditions_and_domain_refuse_what_the_declaration_lists(build, held, advice):
+    """Line 38 (#3018): `with_model`, `with_conditions` and `with_domain` build an MFGProblem, so on a problem whose
+    declaration lists an input each refuses by name what the problem it returns would drop, with each input's own
+    advice, as a route's refusal gives it: the noise inputs, `theta_initial=` without noise, and a `g` of the problem's
+    class, each in the model/domain/conditions form, which these methods need. Mutants: the refusal removed, as at
+    e2409a65; its advice as at 662c5d8a, "Build the StochasticMFGProblem again with the new model", which a problem
+    built again that way does not follow, since it still holds them."""
+    problem = build()
+    for changed, value in _new_components().items():
+        with pytest.raises(NotImplementedError) as refused:
             getattr(problem, f"with_{changed}")(value)
-    again = _in_the_model_form(cost=2.0)
-    assert again.noise_process is not None
-    assert again.conditional_hamiltonian is not None
-    assert type(_in_the_model_form(noise=False).with_model(new["model"])).__name__ == "MFGProblem"
+        assert str(refused.value) == (
+            f"with_{changed}() builds an MFGProblem, which does not hold {held}, held by this "
+            f"{type(problem).__name__}: each would be dropped. {advice} (#3018)."
+        )
+
+
+def test_the_advice_with_model_conditions_and_domain_give_run_as_worded():
+    """The advice, run (#3018, line 38), as the test above words it. For the noise inputs and `theta_initial=`: built
+    in the components= form with `noise_process=` and `conditional_hamiltonian=`, `theta_initial=` kept, the problem
+    `CommonNoiseMFGSolver` solves; built without them, `with_model` returns an MFGProblem, which solves. For a `g` of
+    the problem's own: given as the components' `u_terminal`, `problem.solve()` solves to it, 7; given as
+    `conditional_terminal_cost=`, which reads the noise's final value, `CommonNoiseMFGSolver` solves to 5 + theta_T, 5
+    on a path of zeros."""
+    for kw in ({}, {"theta_initial": 0.2}):
+        assert np.all(np.isfinite(_common_noise(_with_noise(**kw)).solve().u_mean))
+    without = _in_the_model_form(noise=False).with_model(_new_components()["model"])
+    assert type(without).__name__ == "MFGProblem"
+    assert np.all(np.isfinite(np.asarray(_solve(without).U)))
+    as_u_terminal = _stochastic(components=_components(u_terminal=_seven))
+    assert np.allclose(np.asarray(_solve(as_u_terminal).U)[-1], 7.0)
+    on_zeros = _with_noise(noise_process=_ZeroPath(), conditional_terminal_cost=_conditional_terminal_cost)
+    assert np.allclose(_common_noise(on_zeros).solve().u_mean[-1], 5.0)
 
 
 def test_a_multi_population_problem_is_refused_on_every_route():

@@ -12,7 +12,7 @@ from mfgarchon.core.mfg_components import (
     MFGComponents,
     own_copy_for_a_problem,
 )
-from mfgarchon.core.route_inputs import ReadBy, refuse_what_this_route_does_not_read
+from mfgarchon.core.route_inputs import ReadBy, advice_for, refuse_what_this_route_does_not_read
 
 # Issue #543: Runtime import for isinstance() checks
 from mfgarchon.geometry.grids.tensor_grid import points_are_grid_nodes
@@ -2823,32 +2823,32 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         """
         if self._v1_model is None:
             raise ValueError("with_model() requires a problem created with model/domain/conditions")
-        self._refuse_a_rebuild_that_drops("with_model", "model")
+        self._refuse_a_rebuild_that_drops("with_model")
         return self._rebuilt(model=model)
 
     def with_domain(self, domain: Any) -> MFGProblem:
         """Return new problem with different domain (spatial geometry)."""
         if self._v1_model is None:
             raise ValueError("with_domain() requires a problem created with model/domain/conditions")
-        self._refuse_a_rebuild_that_drops("with_domain", "domain")
+        self._refuse_a_rebuild_that_drops("with_domain")
         return self._rebuilt(domain=domain)
 
     def with_conditions(self, conditions: Any) -> MFGProblem:
         """Return new problem with different conditions (time + IC/TC)."""
         if self._v1_model is None:
             raise ValueError("with_conditions() requires a problem created with model/domain/conditions")
-        self._refuse_a_rebuild_that_drops("with_conditions", "conditions")
+        self._refuse_a_rebuild_that_drops("with_conditions")
         return self._rebuilt(conditions=conditions)
 
-    def _refuse_a_rebuild_that_drops(self, method: str, changed: str) -> None:
+    def _refuse_a_rebuild_that_drops(self, method: str) -> None:
         """Refuse by name what this problem's declaration lists (#3018): ``method`` builds an `MFGProblem`, which holds
-        none of it, so each would be dropped from the problem it returns."""
+        none of it, so each would be dropped from the problem it returns. The advice is each input's own, as a route's
+        refusal gives it."""
         declared = self._inputs_read_by_one_route()
         if declared:
             raise NotImplementedError(
                 f"{method}() builds an MFGProblem, which does not hold {', '.join(declared)}, held by this "
-                f"{type(self).__name__}: each would be dropped. Build the {type(self).__name__} again with the new "
-                f"{changed} (#3018)."
+                f"{type(self).__name__}: each would be dropped. {advice_for(declared)} (#3018)."
             )
 
     def _rebuilt(self, **changes: Any) -> MFGProblem:
