@@ -14,7 +14,7 @@ use names defined in a neighbouring docstring. `doctest`'s unit of isolation is 
 under any runner, and turning execution on package-wide is a documentation rewrite rather than a check. The 21 modules
 below are the ones whose examples already pass, all 161 of them.
 
-**So this covers 21 of 162 modules with examples, and nothing else.** The number is in `test_the_allowlist_states_its_own_coverage`
+**So this covers 21 of 161 modules with examples, and nothing else.** The number is in `test_the_allowlist_states_its_own_coverage`
 so that it cannot quietly be read as "the package's examples are checked". The complement is covered differently and
 statically, by `scripts/check_docstring_kwargs.py`, which needs no executability and analyses every docstring
 block that parses as Python; running it prints how many.
@@ -170,7 +170,7 @@ def test_every_example_in_this_module_still_runs(module_name):
 
 
 def test_the_allowlist_states_its_own_coverage():
-    """A list of 21 modules must not read as a claim about the package's 162.
+    """A list of 21 modules must not read as a claim about the package's 161.
 
     This is the positive control on the file's honesty rather than on the code: it fails if the package grows modules
     with examples and the list stays put without the docstring above being updated to say so. The ratio is the thing a
@@ -211,8 +211,9 @@ def test_the_allowlist_states_its_own_coverage():
     # `density_estimation`'s only examples. #2997's stage 1a took it to 165 by deleting `utils.iteration.schedules`, the
     # old schedule registry, which the damping policy's schedules replace. #2424 took it to 163 by deleting
     # `geometry.boundary.providers`, and `using_resolved_bc`, whose example was `core.mfg_components`' only one.
-    # #1472's stage 2 took it to 162 by deleting `alg.numerical.coupling.network_mfg_solver`.
-    assert with_examples == 162, (
-        f"modules carrying examples moved {162} -> {with_examples}. This file's docstring states the ratio "
-        f"21 of 162; update it and this number together, or the coverage claim overstates itself silently."
+    # #1472's stage 2 took it to 162 by deleting `alg.numerical.coupling.network_mfg_solver`. #2922 took it to 161 by
+    # deleting `enhanced_solver_method`, whose docstring held `utils.solver_decorators`' only examples.
+    assert with_examples == 161, (
+        f"modules carrying examples moved {161} -> {with_examples}. This file's docstring states the ratio "
+        f"21 of 161; update it and this number together, or the coverage claim overstates itself silently."
     )

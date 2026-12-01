@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from mfgarchon.config.core import validate_budget, validate_tolerance
 from mfgarchon.utils.convergence import sweep_change
 from mfgarchon.utils.mfg_logging import get_logger
 
@@ -50,7 +51,6 @@ from .fixed_point_utils import (
     refuse_convergence_over_failed_inner_solves,
     resolve_fp_drift_kwargs,
     updated_iterate_stop,
-    validate_budget,
 )
 
 if TYPE_CHECKING:
@@ -241,8 +241,9 @@ class CoupledDriver:
         self.route = route
         self.state = state
         self.hjb_solver = hjb_solver
-        self.tolerance = tolerance
-        self.absolute_tolerance = absolute_tolerance
+        # The tolerances' one rule, for every route this driver runs (#2922)
+        self.tolerance = validate_tolerance(tolerance, reader)
+        self.absolute_tolerance = validate_tolerance(absolute_tolerance, reader, "absolute_tolerance", optional=True)
         self.iteration_callback = iteration_callback
         self.verbose = verbose
         self.record = SweepRecord(1)

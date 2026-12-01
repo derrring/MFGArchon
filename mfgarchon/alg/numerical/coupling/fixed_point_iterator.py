@@ -16,15 +16,14 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import SOLVE_CALLER_STACKLEVEL, verdict_reads_inner_failures
-from mfgarchon.config.damping import DampingPolicy
+from mfgarchon.config.core import setting_given_once
+from mfgarchon.config.damping import DampingPolicy, damping_argument
 from mfgarchon.utils.mfg_logging import get_logger
 
 from .base_mfg import (
     BaseCouplingIterator,
     assert_paired_solver_geometry,
     assert_paired_solver_sigma,
-    damping_argument,
-    damping_for_the_solve,
     refuse_a_capped_exit_in_a_coupled_solve,
     resolve_backend,
 )
@@ -196,8 +195,10 @@ class FixedPointIterator(BaseCouplingIterator):
         Solve coupled MFG system using fixed-point iteration.
 
         Args:
-            config: Solver configuration (overrides instance config)
-            max_iterations: The sweeps the solve may run (legacy parameter); None is 100, and 0 runs none (#3002)
+            config: A config this solve reads beside the one held since construction. Each setting comes from its one
+                statement: an explicit argument, or a ``picard`` field set in either config, the same object counted
+                once; a setting given twice is refused by name, equal or not (#2922)
+            max_iterations: The sweeps the solve may run; unstated, 100, and 0 runs none (#3002)
             tolerance: Bound on the relative L2 change of one sweep (legacy parameter; CONVENTIONS.md § 9)
             iteration_callback: Optional callback called after each Picard iteration.
                 Signature: callback(iteration, U, M, error_U, error_M) -> bool | None
@@ -210,10 +211,8 @@ class FixedPointIterator(BaseCouplingIterator):
             track_rate_history: If True, record each sweep's M damping rate in
                 SolverResult.metadata["learning_rate_history"]. Default False.
             absolute_tolerance: If given, the absolute L2 change must also fall below it (#2555)
-            verbose: Show the progress display; None decides by the terminal (``should_show_progress``). A config in
-                force governs progress instead, through its ``picard.verbose``, as its ``picard`` fields decide the budget
-                and the tolerances (#2922). ``problem.solve()`` always solves from a config, into whose ``picard.verbose``
-                it writes its own ``verbose=``, so there that is what governs.
+            verbose: Show the progress display; unstated, the terminal decides (``should_show_progress``). A config's
+                ``picard.verbose``, set, states it instead (#2922)
 
         Returns:
             SolverResult object
@@ -228,22 +227,30 @@ class FixedPointIterator(BaseCouplingIterator):
             >>> result = solver.solve(iteration_callback=monitor)
         """
         refuse_a_capped_exit_in_a_coupled_solve([self.fp_solver], "FixedPointIterator.solve")
-        # Use provided config or fall back to instance config
-        solve_config = config or self.config
+        from mfgarchon.utils.progress import should_show_progress
 
-        # Parameter resolution (config > explicit args > instance defaults)
-        if solve_config is not None:
-            final_max_iterations = solve_config.picard.max_iterations
-            final_tolerance = solve_config.picard.tolerance
-            final_absolute_tolerance = solve_config.picard.absolute_tolerance
-            verbose = solve_config.picard.verbose
-        else:
-            final_max_iterations = 100 if max_iterations is None else max_iterations
-            final_tolerance = tolerance or 1e-6
-            final_absolute_tolerance = absolute_tolerance
-            from mfgarchon.utils.progress import should_show_progress
+        # Each setting from its one statement: an explicit argument, or a field set in the config held since
+        # construction or in the one passed here, the same object counted once; else this route's default (#2922)
+        sections = (
+            ("the constructor's config.picard", None if self.config is None else self.config.picard),
+            ("solve(config=).picard", None if config is None else config.picard),
+        )
 
-            verbose = should_show_progress(verbose)
+        def setting(name: str, given: Any, default: Any, given_as: str | None = None) -> Any:
+            return setting_given_once(
+                "FixedPointIterator.solve",
+                name,
+                default,
+                given=given,
+                given_as=given_as or f"solve({name}=)",
+                sections=sections,
+            )
+
+        final_max_iterations = setting("max_iterations", max_iterations, 100)
+        final_tolerance = setting("tolerance", tolerance, 1e-6)
+        final_absolute_tolerance = setting("absolute_tolerance", absolute_tolerance, None)
+        verbose = setting("verbose", verbose, should_show_progress(None))
+        policy = setting("damping", self.damping, DampingPolicy.constant(0.5), "the constructor's damping=")
 
         # Issue #1081: Picard cannot converge below the inner Newton-solve floor. When the
         # HJB Newton tolerance is looser than the Picard tolerance, each inner solve injects
@@ -275,7 +282,6 @@ class FixedPointIterator(BaseCouplingIterator):
         self.U, self.M = state.start(self.backend)
 
         # The damping this solve applies, with its own adapted bases, histories and Anderson memory (#2997)
-        policy = damping_for_the_solve("FixedPointIterator", self.damping, DampingPolicy.constant(0.5), solve_config)
         run = DampingRun(policy)
 
         # One driver loop for every coupled route (#3002 stage 2a): the Gauss-Seidel sweep map, then the damping

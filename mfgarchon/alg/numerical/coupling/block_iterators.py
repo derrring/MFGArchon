@@ -37,7 +37,7 @@ import numpy as np
 import scipy.sparse as sparse
 
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import verdict_reads_inner_failures
-from mfgarchon.config.damping import DampingPolicy
+from mfgarchon.config.damping import DampingPolicy, damping_argument
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import NonFiniteReadError
 from mfgarchon.utils.pde_coefficients import resolve_volatility_override
@@ -47,7 +47,6 @@ from .base_mfg import (
     assert_paired_solver_geometry,
     assert_paired_solver_sigma,
     call_handed,
-    damping_argument,
     refuse_a_capped_exit_in_a_coupled_solve,
 )
 from .coupled_driver import CoupledDriver, FixedPointStep
@@ -148,7 +147,8 @@ class BlockIterator(BaseCouplingIterator):
             method = BlockMethod(method.lower())
         self.method = method
 
-        self.damping = damping_argument(damping, type(self).__name__) or DampingPolicy.constant(1.0)
+        given = damping_argument(damping, type(self).__name__)
+        self.damping = DampingPolicy.constant(1.0) if given is None else given
 
         # PDE coefficient overrides
         self.volatility = volatility
