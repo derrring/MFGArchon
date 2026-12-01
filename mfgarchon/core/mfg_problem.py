@@ -1842,6 +1842,10 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             slots = {} if components is None else components.__dict__
             state["_hamiltonian"] = slots.pop("_hamiltonian_class", None)
             state["_lagrangian"] = slots.pop("_lagrangian_class", None)
+            # The components-form record holds the caller's components, pickled with the same slots (#3028)
+            recorded = (state.get("_components_inputs") or {}).get("components")
+            for slot in ("_hamiltonian_class", "_lagrangian_class"):
+                getattr(recorded, "__dict__", {}).pop(slot, None)
 
         self.__dict__.update(state)
         # A problem pickled before #3018 stage 2 is built, and its boundary conditions are the ones it was built with;
@@ -2215,6 +2219,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                 wall = _np.reshape(wall, _np.shape(base))
             return base + wall
 
+        mark_as_composed_by_a_problem(composed_potential)
         composed = _copy.copy(hamiltonian)
         composed._potential = composed_potential
         mark_as_composed_by_a_problem(composed)

@@ -317,9 +317,10 @@ CARRIERS = {
 @pytest.mark.parametrize("carrier", list(CARRIERS))
 @pytest.mark.parametrize("form", ["components form, H", "components form, L", "model form, H"])
 def test_a_problem_built_from_a_walled_problems_components_solves_as_a_fresh_one(form, carrier, walled):
-    """M1: the components carry no composed wall, so a second problem holds its own wall or none. At 8be0c154 the
-    default solve was off by 3.386e-01 for an unwalled second and 1.674e-01 for a walled one; `dataclasses.replace`
-    gave 0, and stays here as the control row."""
+    """M1: the components carry no composed wall, so a second problem holds its own wall or none. At 8be0c154, with
+    this file's fixture, the default solve was off by 5.4255e-01 for an unwalled second and 2.1962e-01 for a walled
+    one, on every components-form and model-form row; `dataclasses.replace` gave 0, and stays here as the control
+    row."""
     second = _problem(CARRIERS[carrier](_walled(form).components), walled=walled)
     np.testing.assert_array_equal(_U(second), _U(_fresh(form, walled)))
 
@@ -362,25 +363,63 @@ DOORS = {
 
 @pytest.mark.parametrize("door", list(DOORS))
 def test_an_operator_a_problem_composed_is_refused_as_an_input(door):
-    """M2: the accessors hand out the composed operator, which a second problem would compose again. At 8be0c154
-    each door built, off by 3.3855e-01 unwalled and 1.6741e-01 walled. Control: an unwalled problem's operators are
-    the ones it was given, and each door takes them."""
+    """M2: the accessors hand out the composed operator, which carries the first problem's wall into a second. At
+    8be0c154, with this file's fixture, each door built, off by 5.4255e-01 unwalled and 2.1962e-01 walled. Control: an
+    unwalled problem's operators carry no composition, and each door takes them."""
     walled = _problem(_components(hamiltonian=_H(V)), walled=True)
-    with pytest.raises(ValueError, match=r"that a problem composed with its soft wall, as problem\.\w+_class hands it"):
+    with pytest.raises(ValueError, match=r"carries what a problem composed with its soft wall"):
         DOORS[door](walled)
     DOORS[door](_problem(_components(hamiltonian=_H(V))))
 
 
-def test_the_composed_operators_refusal_advice_run_as_worded():
-    """M2's advice: give the operator that problem was given, problem.components.hamiltonian (Model(...).hamiltonian in
-    the model form), and its wall as state_penalty=. Built so, the second problem solves as the first."""
-    first = _problem(_components(hamiltonian=_H(V)), walled=True)
-    second = _problem(_components(hamiltonian=first.components.hamiltonian), walled=True)
+def _l1_walled():
+    return _problem(_components(hamiltonian=_H(V, hm.L1ControlCost(control_cost=1.0))), walled=True)
+
+
+CARRIERS_OF_THE_WALL = {
+    "L.as_hamiltonian()": lambda q: ("hamiltonian", q.lagrangian_class.as_hamiltonian()),
+    "H.regularize(0.05), an L1 cost": lambda q: ("hamiltonian", _l1_walled().hamiltonian_class.regularize(0.05)),
+    "H.legendre_transform()": lambda q: ("lagrangian", q.hamiltonian_class.legendre_transform()),
+    "L.legendre_transform()": lambda q: ("hamiltonian", q.lagrangian_class.legendre_transform()),
+    "H.legendre_transform().legendre_transform(), two levels": lambda q: (
+        "hamiltonian",
+        q.hamiltonian_class.legendre_transform().legendre_transform(),
+    ),
+}
+
+
+@pytest.mark.parametrize("carrier", list(CARRIERS_OF_THE_WALL))
+def test_an_operator_built_from_a_composed_one_is_refused_as_an_input(carrier):
+    """M2's carriers (review 1, the approver's ruling (a)): a method applied to what the accessors hand out builds a new
+    operator around the composed potential, a dual holds the composed operator, and a chain holds it two levels down.
+    The composition marks the potential too, and the refusal walks every operator held, transitively. At 8be0c154 and
+    at b216c445 each was accepted, carrying the first problem's wall: 5.4255e-01 for `as_hamiltonian` and 8.3306e-01
+    for an L1 `regularize`, unwalled, on the default solve (the review's probe)."""
+    field, operator = CARRIERS_OF_THE_WALL[carrier](_problem(_components(hamiltonian=_H(V)), walled=True))
+    with pytest.raises(ValueError, match=r"carries what a problem composed with its soft wall"):
+        _components(**{field: operator})
+
+
+@pytest.mark.parametrize("given", ["hamiltonian", "lagrangian"])
+@pytest.mark.parametrize("handed", ["hamiltonian", "lagrangian"])
+def test_the_composed_operators_refusal_advice_run_as_worded(given, handed):
+    """M2's advice: give the description that problem was given, problem.components.hamiltonian or
+    problem.components.lagrangian, whichever is not None, and its wall as state_penalty=. Built so, the second problem
+    solves as the first, whichever operator was handed out and whichever description the first was given (review 1:
+    the advice once named the handed-out kind, which is None for a derived operator). The model form holds its
+    Hamiltonian in its components too."""
+    first = _problem(_components(**{given: _H(V) if given == "hamiltonian" else _L(V)}), walled=True)
+    with pytest.raises(ValueError, match=r"whichever is not None"):
+        _components(**{handed: getattr(first, f"{handed}_class")})
+    description = (
+        first.components.hamiltonian if first.components.hamiltonian is not None else first.components.lagrangian
+    )
+    second = _problem(_components(**{given: description}), walled=True)
     np.testing.assert_array_equal(_U(second), _U(first))
-    model = Model(hamiltonian=_H(V), volatility=0.3)
-    first = _model_problem(model.hamiltonian, walled=True)
-    second = _model_problem(model.hamiltonian, walled=True)
-    np.testing.assert_array_equal(_U(second), _U(first))
+    if given == "hamiltonian":
+        model_first = _model_problem(_H(V), walled=True)
+        model_second = _model_problem(model_first.components.hamiltonian, walled=True)
+        np.testing.assert_array_equal(_U(model_second), _U(model_first))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -414,7 +453,7 @@ def test_a_second_problem_on_another_network_reads_its_own_graph(handed):
 
 def test_the_record_a_rebuild_replays_holds_the_problems_own_components():
     """M4: a rebuild replays the problem's own copy, so a change the caller makes to their object afterwards does not
-    reach it. At 8be0c154 the record held the caller's object: 2.500e-01."""
+    reach it. At 8be0c154 the record held the caller's object: the rebuilt initial density differed by 9.4387e-01."""
     given = _components(hamiltonian=_H(V))
     problem = _problem(given)
     assert problem._components_inputs["components"] is problem.components
@@ -445,7 +484,7 @@ class _KeepsItsFirstBinding:
 @pytest.mark.parametrize("field", ["coupling_cost", "terminal_coupling"])
 def test_a_kept_binding_is_refused_on_another_domain(field, bounds):
     """M6 at `_bind_cost`: before #3028 it compared the weights' count alone, and a kept binding solved with another
-    domain's weights (8.1221e-02 through [0, 2], at 8be0c154)."""
+    domain's weights (through [0, 2], 7.7098e-01 from a fresh cost's on that domain, at 8be0c154)."""
     problem = _model_problem(_H(), **{field: _KeepsItsFirstBinding()})
     domain = TensorProductGrid(bounds=[bounds], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1))
     with pytest.raises(
@@ -674,8 +713,9 @@ def test_a_problem_pickled_before_this_change_holds_its_derived_operators():
         t.PICKLED_AT_8BE0C154.write_bytes(pickle.dumps(problem))
     """
     problem = pickle.loads(PICKLED_AT_8BE0C154.read_bytes())
-    assert "_hamiltonian_class" not in vars(problem.components)
-    assert "_lagrangian_class" not in vars(problem.components)
+    for components in (problem.components, problem._components_inputs["components"]):
+        assert "_hamiltonian_class" not in vars(components)
+        assert "_lagrangian_class" not in vars(components)
     assert problem.hamiltonian_class is problem.components.hamiltonian
     assert isinstance(problem.lagrangian_class, hm.SeparableLagrangian)
     np.testing.assert_array_equal(_U(problem), _U(_problem(_components(hamiltonian=_H(V)))))

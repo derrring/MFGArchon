@@ -47,10 +47,35 @@ _ONE_DESCRIPTION_EXAMPLE = {
 
 
 def mark_as_composed_by_a_problem(operator: object) -> None:
-    """Mark a Hamiltonian or Lagrangian that a problem's construction composed with its soft wall, which
-    `refuse_what_does_not_describe_one_game` refuses as an input (#3028): a problem built from it would add a wall to
-    the one it already holds."""
+    """Mark what a problem's construction composed with its soft wall: the Hamiltonian, the Lagrangian, and the composed
+    potential function they hold, which `refuse_what_does_not_describe_one_game` refuses as an input (#3028). The
+    potential is marked as well, so an operator another method builds around it (``as_hamiltonian``, ``regularize``)
+    is found."""
     operator.__dict__[_COMPOSED_BY_A_PROBLEM] = True
+
+
+def _composed_by_a_problem(given: object) -> bool:
+    """Whether ``given`` carries a problem's composition: it is marked, or an operator it holds is, transitively, or a
+    callable one of them holds, a composed potential among them (`mark_as_composed_by_a_problem`). The walk descends into
+    every Hamiltonian and Lagrangian held as an attribute (a dual's ``lagrangian`` or ``hamiltonian``), with a cycle
+    guard, and reads the mark on each callable they hold, without descending into it."""
+    from mfgarchon.core.hamiltonian import MFGOperatorBase
+
+    seen: set[int] = set()
+    stack = [given]
+    while stack:
+        item = stack.pop()
+        if id(item) in seen:
+            continue
+        seen.add(id(item))
+        if getattr(item, "__dict__", {}).get(_COMPOSED_BY_A_PROBLEM):
+            return True
+        if not isinstance(item, MFGOperatorBase):
+            continue
+        for value in vars(item).values():
+            if isinstance(value, MFGOperatorBase) or (callable(value) and not isinstance(value, type)):
+                stack.append(value)
+    return False
 
 
 def refuse_what_does_not_describe_one_game(hamiltonian: object, lagrangian: object, door: str) -> None:
@@ -81,13 +106,15 @@ def refuse_what_does_not_describe_one_game(hamiltonian: object, lagrangian: obje
             "Provide hamiltonian OR lagrangian, not both. They are dual descriptions of the same game; supply one."
         )
     for name, given in (("hamiltonian", hamiltonian), ("lagrangian", lagrangian)):
-        if getattr(given, "__dict__", {}).get(_COMPOSED_BY_A_PROBLEM):
+        if given is not None and _composed_by_a_problem(given):
             raise ValueError(
-                f"{door}({name}=...) was given a {type(given).__name__} that a problem composed with its soft wall, as "
-                f"problem.{name}_class hands it out: the {name} that problem was given, with the wall's potential "
-                f"added. A problem built from it would add its own wall to that one (#3028). Give the {name} that "
-                f"problem was given, problem.components.{name} (Model(...).{name} in the model/domain/conditions form), "
-                "and its wall as state_penalty=: built so, a second problem with the same inputs solves as the first."
+                f"{door}({name}=...) was given a {type(given).__name__} that carries what a problem composed with its "
+                "soft wall: an operator problem.hamiltonian_class or problem.lagrangian_class hands out, or one built "
+                "from it (as_hamiltonian, regularize, legendre_transform). A problem built from it carries that "
+                "problem's wall, and composes its own on top where it is given one (#3028). Give the description that "
+                "problem was given, problem.components.hamiltonian or problem.components.lagrangian, whichever is not "
+                "None, and its wall as state_penalty=: built so, a second problem with the same inputs solves as the "
+                "first."
             )
     if hamiltonian is not None and not isinstance(hamiltonian, HamiltonianBase):
         raise TypeError(f"hamiltonian must be a HamiltonianBase instance, got {type(hamiltonian).__name__}.")
