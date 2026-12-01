@@ -150,3 +150,15 @@ class DampingPolicy:
         best response taken whole, or averaged the same way when ``damp_value_function``."""
         belief = FieldDamping(theta=alpha0, schedule=schedule, floor=floor)
         return cls(U=belief if damp_value_function else FieldDamping(schedule="none"), M=belief)
+
+
+def damping_argument(damping: Any, route: str, name: str = "damping=") -> DampingPolicy | None:
+    """A damping as given: a `DampingPolicy`, or None for the route's own default; anything else refused, naming
+    ``route`` and ``name``, where it was given (#2997). The validation owner of the damping, read by every route's
+    constructor and by the owner of a solve's settings (#2922)."""
+    if damping is not None and not isinstance(damping, DampingPolicy):
+        raise TypeError(
+            f"{route}: {name} takes a DampingPolicy (mfgarchon.config), such as DampingPolicy.constant(0.5), "
+            f"got {type(damping).__name__} {damping!r} (#2997)"
+        )
+    return damping

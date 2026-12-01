@@ -416,6 +416,22 @@ def _assignment_refused(problem: MFGProblem, name: str) -> str | None:
     )
 
 
+def _set_leaves(section: Any, where: str) -> list[tuple[str, Any, str]]:
+    """Each field the caller set in a config section and in the sub-models it holds, as (where, the model holding it, its
+    name): the statements a hand-built solver's side meets (#2922). A sub-model is read whether or not it was itself set,
+    since a field assigned on it is set there (`model_fields_set`)."""
+    from mfgarchon.config.core import BaseConfig
+
+    leaves: list[tuple[str, Any, str]] = []
+    for name in type(section).model_fields:
+        value = getattr(section, name)
+        if isinstance(value, BaseConfig):
+            leaves.extend(_set_leaves(value, f"{where}.{name}"))
+        elif name in section.model_fields_set:
+            leaves.append((where, section, name))
+    return leaves
+
+
 class MFGProblem(HamiltonianMixin, ConditionsMixin):
     """
     Unified MFG problem class that can handle both predefined and custom formulations.
@@ -2922,6 +2938,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         refuse_what_this_route_does_not_read(self, "problem.solve()")
         from mfgarchon.alg.numerical.coupling import FixedPointIterator
         from mfgarchon.config import MFGSolverConfig
+        from mfgarchon.config.core import setting_given_once
         from mfgarchon.factory import create_paired_solvers, get_recommended_scheme
         from mfgarchon.utils.adjoint_validation import check_solver_duality
 
@@ -2951,20 +2968,29 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                     "reconstruct with the desired Nt."
                 )
 
-        # Create or update config
+        # Each setting from its one statement, an explicit argument or a field set in the caller's config, which is not
+        # written into (#2922, #3032). Unstated, the budget, the tolerances and the damping reach the iterator as None
+        # and take its defaults; `verbose` takes this route's, True.
+        picard = None if config is None else config.picard
+
+        def setting(name: str, given: Any, default: Any) -> Any:
+            return setting_given_once(
+                "problem.solve()",
+                name,
+                default,
+                given=given,
+                given_as=f"problem.solve({name}=)",
+                sections=(("config.picard", picard),),
+            )
+
+        max_iterations = setting("max_iterations", max_iterations, None)
+        tolerance = setting("tolerance", tolerance, None)
+        absolute_tolerance = setting("absolute_tolerance", absolute_tolerance, None)
+        verbose = setting("verbose", verbose, True)
+        damping = setting("damping", None, None)
+        # The sections this route reads itself: hjb, fp, backend and logging
         if config is None:
             config = MFGSolverConfig()
-
-        # Override config only with explicitly passed parameters (not None)
-        # This allows config values to be used when parameters are not specified
-        if max_iterations is not None:
-            config.picard.max_iterations = max_iterations
-        if tolerance is not None:
-            config.picard.tolerance = tolerance
-        if absolute_tolerance is not None:
-            config.picard.absolute_tolerance = absolute_tolerance
-        if verbose is not None:
-            config.picard.verbose = verbose
 
         # ═══════════════════════════════════════════════════════════════════════
         # Phase 3: Three-Mode API (Issue #580)
@@ -3037,6 +3063,19 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                 )
 
             # Validate duality (educational warnings if mismatched)
+            # A hand-built solver states every setting of its side, so a field the caller set in config.hjb or config.fp
+            # beside it is a second statement, refused by name (#2922, the user's ruling of 2026-12-01)
+            for section, side, solver in ((config.hjb, "hjb", hjb_solver), (config.fp, "fp", fp_solver)):
+                for where, leaf, name in _set_leaves(section, f"config.{side}"):
+                    setting_given_once(
+                        "problem.solve()",
+                        name,
+                        None,
+                        given=solver,
+                        given_as=f"problem.solve({side}_solver=), a hand-built solver",
+                        sections=((where, leaf),),
+                    )
+
             result = check_solver_duality(hjb_solver, fp_solver, warn_on_mismatch=True)
 
             if verbose and not result.is_valid_pairing():
@@ -3098,7 +3137,9 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             problem=self,
             hjb_solver=hjb_solver,
             fp_solver=fp_solver,
-            config=config,
+            # The iterator reads only `picard` from a config, which this route has read: it holds none, and meets one
+            # statement of each setting (#2922)
+            damping=damping,
             # No volatility= override: each solver reads this problem's own volatility, with its
             # declared kind, so both the HJB and FP solvers see the full volatility, as supplied
             # (#1248, #2376). Until #2378 part 2a this forwarded self._volatility without the kind,
@@ -3107,7 +3148,9 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             **_backend_kw,
         )
 
-        return solver.solve(verbose=verbose)
+        return solver.solve(
+            max_iterations=max_iterations, tolerance=tolerance, absolute_tolerance=absolute_tolerance, verbose=verbose
+        )
 
     # ==========================================================================
     # Parameter Variation Helpers for the model/domain/conditions form (Issue #875)

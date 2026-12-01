@@ -525,11 +525,10 @@ def test_adaptive_convergence_wrapper_initialization():
             self.x_grid = np.linspace(0, 1, 10)
 
     mock_solver = MockSolver()
-    wrapper = ConvergenceWrapper(mock_solver, classical_tol=1e-4, verbose=False)
+    wrapper = ConvergenceWrapper(mock_solver, verbose=False)
 
     # Wrapper wraps the solver internally
     assert wrapper._wrapped_solver is mock_solver
-    assert wrapper.classical_tol == 1e-4
 
 
 @pytest.mark.unit
@@ -963,7 +962,7 @@ def test_adaptive_convergence_wrapper_classical_mode():
     solver.__class__.__name__ = "GridBasedSolver"
     solver.solve = Mock(return_value=(np.ones((10, 10)), np.ones((10, 10)), {}))
 
-    wrapper = ConvergenceWrapper(solver, classical_tol=1e-3, force_particle_mode=False, verbose=False)
+    wrapper = ConvergenceWrapper(solver, force_particle_mode=False, verbose=False)
 
     assert wrapper.get_convergence_mode() == "classical"
     assert wrapper._particle_mode is False
@@ -1010,7 +1009,7 @@ def test_adaptive_convergence_decorator_usage():
 
     from mfgarchon.utils.convergence import adaptive_convergence
 
-    @adaptive_convergence(classical_tol=1e-4, verbose=False)
+    @adaptive_convergence(verbose=False)
     class TestSolver:
         def __init__(self):
             self.problem = None
@@ -1023,7 +1022,6 @@ def test_adaptive_convergence_decorator_usage():
     assert hasattr(solver, "_convergence_wrapper")
 
     wrapper = solver._convergence_wrapper
-    assert wrapper.classical_tol == 1e-4
 
     # This decorated class defines `solve`, so it is the only test in this file that reaches
     # the solve-wrapping branch of ConvergenceWrapper._wrap_solver (the CustomSolver in
@@ -1088,7 +1086,6 @@ def test_adaptive_convergence_decorator_with_parameters():
     from mfgarchon.utils.convergence import adaptive_convergence
 
     @adaptive_convergence(
-        classical_tol=1e-5,
         wasserstein_tol=5e-5,
         force_particle_mode=True,
         verbose=False,
@@ -1101,7 +1098,6 @@ def test_adaptive_convergence_decorator_with_parameters():
 
     assert hasattr(solver, "_convergence_wrapper")
     wrapper = solver._convergence_wrapper
-    assert wrapper.classical_tol == 1e-5
     assert wrapper.force_particle_mode is True
 
 

@@ -34,7 +34,6 @@ from mfgarchon.alg.numerical.coupling.base_mfg import (
     assert_paired_solver_geometry,
     assert_paired_solver_sigma,
     call_handed,
-    damping_argument,
     hjb_terminal_binding,
     refuse_a_capped_exit_in_a_coupled_solve,
     resolve_source_kwarg,
@@ -47,11 +46,11 @@ from mfgarchon.alg.numerical.coupling.fixed_point_utils import (
     diverged_value_function,
     resolve_fp_drift_kwargs,
     updated_iterate_stop,
-    validate_budget,
     verdict_reads_inner_failures,
 )
 from mfgarchon.alg.numerical.coupling.source_composition import compose_fp_source, compose_hjb_source
-from mfgarchon.config.damping import DampingPolicy
+from mfgarchon.config.core import validate_budget, validate_tolerance
+from mfgarchon.config.damping import DampingPolicy, damping_argument
 from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.utils.convergence import sweep_change, worst_sweep_change
 from mfgarchon.utils.mfg_logging import get_logger
@@ -201,9 +200,10 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
         # resolve_fp_drift_kwargs routes each regime by convention rather than param presence.
         self._fp_drift_convention_k = [getattr(fp, "_drift_convention", None) for fp in fp_solvers]
         self._max_iter = validate_budget(max_iterations, type(self).__name__)  # #3002 class line 2
-        self._tol = tolerance
-        self._abs_tol = absolute_tolerance
-        self.damping = damping_argument(damping, "RegimeSwitchingIterator") or DampingPolicy.constant(0.5)
+        self._tol = validate_tolerance(tolerance, type(self).__name__)  # #2922
+        self._abs_tol = validate_tolerance(absolute_tolerance, type(self).__name__, "absolute_tolerance", optional=True)
+        given = damping_argument(damping, "RegimeSwitchingIterator")
+        self.damping = DampingPolicy.constant(0.5) if given is None else given
         self._update_scheme = update_scheme
 
         # Validate dimensions

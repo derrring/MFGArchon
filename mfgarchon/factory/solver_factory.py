@@ -20,7 +20,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Literal
 
 from mfgarchon.alg.numerical.coupling import FixedPointIterator
-from mfgarchon.config import MFGSolverConfig
+from mfgarchon.config import MFGSolverConfig, PicardConfig
+from mfgarchon.config.core import setting_given_once
 from mfgarchon.utils.mfg_logging.logger import get_logger
 
 logger = get_logger(__name__)
@@ -31,6 +32,10 @@ if TYPE_CHECKING:
     from mfgarchon.core.mfg_problem import MFGProblem
 
 SolverType = Literal["fixed_point"]
+
+
+#: The factory's keywords that state a picard field, and the field each states (#2922)
+_PICARD_KEYWORDS = {"max_picard_iterations": "max_iterations", "picard_tolerance": "tolerance"}
 
 
 class SolverFactory:
@@ -53,17 +58,16 @@ class SolverFactory:
             solver_type: Type of solver to create
             hjb_solver: HJB solver instance
             fp_solver: FP solver instance
-            config: Solver configuration (uses defaults if None)
-            **kwargs: Additional solver-specific parameters
+            config: Solver configuration the iterator holds, not written into; None holds none, and the iterator's
+                solve reads its own defaults for what nothing states (#2922)
+            **kwargs: ``max_picard_iterations=`` and ``picard_tolerance=``, explicit statements of ``config.picard``'s
+                ``max_iterations`` and ``tolerance``, each refused by name beside a field the config sets (#2922); any
+                other keyword is handed to ``FixedPointIterator``'s constructor
 
         Returns:
             Configured solver instance
         """
-        # Get configuration
-        if config is None:
-            config = MFGSolverConfig()
-
-        # Update config with any kwargs
+        # The config the iterator holds: the caller's, or the factory's own when a keyword states a picard field
         config = SolverFactory._update_config_with_kwargs(config, **kwargs)
 
         # Validate problem first
@@ -89,59 +93,32 @@ class SolverFactory:
         return base_solver
 
     @staticmethod
-    def _update_config_with_kwargs(config: MFGSolverConfig, **kwargs: Any) -> MFGSolverConfig:
-        """Update configuration with keyword arguments."""
-        # Create a copy to avoid modifying original
-        import copy
-
-        updated_config = copy.deepcopy(config)
-
-        # Common config updates
-        if "max_picard_iterations" in kwargs:
-            updated_config.picard.max_iterations = kwargs["max_picard_iterations"]
-        if "picard_tolerance" in kwargs:
-            updated_config.picard.tolerance = kwargs["picard_tolerance"]
-        if "max_newton_iterations" in kwargs:
-            updated_config.hjb.newton.max_iterations = kwargs["max_newton_iterations"]
-        if "newton_tolerance" in kwargs:
-            updated_config.hjb.newton.tolerance = kwargs["newton_tolerance"]
-        # Note: return_structured and warm_start were deprecated and removed from MFGSolverConfig
-
-        # Particle-specific updates
-        if "num_particles" in kwargs:
-            # Issue #1317: guard the particle sub-config.
-            # When fp.method != 'particle' (e.g. 'fdm'/'fem'/'network'),
-            # particle is None and accessing .num_particles raises
-            # AttributeError.  Only set num_particles when the particle
-            # sub-config is present.
-            if updated_config.fp.particle is not None:
-                updated_config.fp.particle.num_particles = kwargs["num_particles"]
-            else:
-                logger.warning(
-                    "Ignoring 'num_particles' kwarg: fp.particle sub-config is None "
-                    "(fp.method=%r is not 'particle'). Set fp.method='particle' first.",
-                    updated_config.fp.method,
-                )
-        if "delta" in kwargs:
-            # Issue #1284 / 2026-06-11 survey: guard the gfdm sub-config.
-            # When hjb.method == 'fdm' (the default), gfdm is None and
-            # accessing .delta raises AttributeError.  Only set delta when
-            # the GFDM sub-config is present.
-            if updated_config.hjb.gfdm is not None:
-                updated_config.hjb.gfdm.delta = kwargs["delta"]
-            else:
-                logger.warning(
-                    "Ignoring 'delta' kwarg: hjb.gfdm sub-config is None "
-                    "(hjb.method=%r is not 'gfdm'). Set hjb.method='gfdm' first.",
-                    updated_config.hjb.method,
-                )
-
-        return updated_config
+    def _update_config_with_kwargs(config: MFGSolverConfig | None, **kwargs: Any) -> MFGSolverConfig | None:
+        """The config the iterator holds (#2922). With no keyword stating a picard field, the caller's, as passed, or none.
+        Otherwise a config of the factory's own: the caller's, with a ``picard`` built by `PicardConfig`'s constructor
+        from the caller's set fields and the keywords, so each is validated and set; a keyword beside a field the
+        caller's config sets is refused by name. It writes into no config the caller passed."""
+        stated = {keyword: kwargs[keyword] for keyword in _PICARD_KEYWORDS if kwargs.get(keyword) is not None}
+        if not stated:
+            return config
+        picard = None if config is None else config.picard
+        for keyword, value in stated.items():
+            setting_given_once(
+                "SolverFactory.create_solver",
+                _PICARD_KEYWORDS[keyword],
+                None,
+                given=value,
+                given_as=f"create_solver({keyword}=)",
+                sections=(("config.picard", picard),),
+            )
+        fields = {} if picard is None else {name: getattr(picard, name) for name in picard.model_fields_set}
+        fields.update({_PICARD_KEYWORDS[keyword]: value for keyword, value in stated.items()})
+        return (MFGSolverConfig() if config is None else config).model_copy(update={"picard": PicardConfig(**fields)})
 
     @staticmethod
     def _create_fixed_point_solver(
         problem: MFGProblem,
-        config: MFGSolverConfig,
+        config: MFGSolverConfig | None,
         hjb_solver: BaseHJBSolver | None,
         fp_solver: BaseFPSolver | None,
         **kwargs: Any,
@@ -150,17 +127,9 @@ class SolverFactory:
         if hjb_solver is None or fp_solver is None:
             raise ValueError("Fixed point solver requires both hjb_solver and fp_solver")
 
-        # Filter out config-related kwargs that shouldn't be passed to constructor
-        config_keys = {
-            "max_picard_iterations",
-            "picard_tolerance",
-            "max_newton_iterations",
-            "newton_tolerance",
-            # return_structured and warm_start were deprecated and removed
-            "num_particles",
-            "delta",
-        }
-        constructor_kwargs = {k: v for k, v in kwargs.items() if k not in config_keys}
+        # The picard keywords are in the config; every other keyword goes to the constructor, which names one it does
+        # not take
+        constructor_kwargs = {k: v for k, v in kwargs.items() if k not in _PICARD_KEYWORDS}
 
         return FixedPointIterator(
             problem=problem,

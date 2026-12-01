@@ -183,5 +183,5 @@ def test_a_config_damping_decides_and_one_given_twice_is_refused(route):
     from_constructor = solve(policy, None)
     assert np.array_equal(solve(None, policy), from_constructor)
     assert not np.array_equal(solve(None, None), from_constructor)
-    with pytest.raises(ValueError, match="damping is given twice"):
+    with pytest.raises(ValueError, match="damping is given more than once"):
         solve(policy, DampingPolicy.constant(0.4))
