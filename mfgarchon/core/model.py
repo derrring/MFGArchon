@@ -329,7 +329,7 @@ def _refuse_unbindable_cost(field: str, cost: object) -> None:
     elif bound and field == "coupling_cost":
         what = (
             f"{type(cost).__name__}, an EnergyFunctional -- F already bound to a grid. Give the specification "
-            "it was bound from, or pass create_lions_source(energy) as source_term_hjb"
+            "it was bound from, or, on the grid it was bound on, pass create_lions_source(energy) as source_term_hjb"
         )
     elif bound:
         what = f"{type(cost).__name__}, an EnergyFunctional -- G already bound to a grid. Give the specification it was bound from"

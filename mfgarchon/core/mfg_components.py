@@ -153,7 +153,7 @@ class MFGComponents:
         if name != "boundary_conditions" and self.__dict__.get(_HELD_BY_A_PROBLEM):
             advice = _FIELD_ADVICE.get(name, _OWN_DATA_ADVICE)
             raise NotImplementedError(
-                f"{type(self).__name__}.{name} assigned on a problem's own components after MFGProblem.__init__ "
+                f"{_shown_name(self)}.{name} assigned on a problem's own components after MFGProblem.__init__ "
                 f"returned: the problem was built from them, and they are assigned only before it returns. {advice} "
                 "(#3018)."
             )
@@ -189,6 +189,20 @@ def own_copy_for_a_problem(components: MFGComponents | None) -> MFGComponents | 
     into them (#2702's census). ``MFGProblem`` reads this.
     """
     return None if components is None else copy.copy(components)
+
+
+def _shown_name(components: MFGComponents) -> str:
+    """The class a message names: ``MFGComponents`` for the model form's, whose class is a private mark, else the
+    caller's own class."""
+    return "MFGComponents" if isinstance(components, _ComponentsBuiltFromAModel) else type(components).__name__
+
+
+class _ComponentsBuiltFromAModel(MFGComponents):
+    """The components a model/domain/conditions problem's construction builds from its ``Model`` and ``Conditions``:
+    derived, and a description of part of the game, since they hold no field for the Model's ``coupling_cost``,
+    ``terminal_coupling``, ``volatility`` or ``volatility_kind`` (#3028 plan v3, § 4.7). The class adds no field and is
+    the mark: ``copy.copy``, ``copy.deepcopy``, pickle and ``dataclasses.replace`` all keep an object's class, where
+    ``dataclasses.replace`` would drop an attribute set on the instance. ``MFGProblem``'s components form refuses it."""
 
 
 # ============================================================================

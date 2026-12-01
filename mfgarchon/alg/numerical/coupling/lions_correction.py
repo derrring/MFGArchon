@@ -194,6 +194,7 @@ def create_lions_source(
     # Analytic path: EnergyFunctional carries its own exact flat derivative.
     from mfgarchon.operators.interaction.energy_functionals import (
         EnergyFunctional,
+        a_source_reading,
         energy_functional_members,
         flat_derivative_from_energy_gradient,
         missing_energy_functional_members,
@@ -220,7 +221,8 @@ def create_lions_source(
             m_flat = _spatial_density(m, np.size(analytic.weights))
             return np.asarray(analytic.flat_derivative(m_flat, t=t)).ravel()
 
-        return source_term_hjb_analytic
+        # Holding the energy, so the problem given this source decides whether it is its own (#3028 plan v3.1)
+        return a_source_reading(analytic, source_term_hjb_analytic)
 
     # Not an EnergyFunctional. Distinguish "almost one" from "not one at all":
     # a near-miss that happens to be callable would otherwise take the FD path

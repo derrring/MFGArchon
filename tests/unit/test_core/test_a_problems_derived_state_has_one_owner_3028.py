@@ -30,6 +30,7 @@ import copy
 import dataclasses
 import logging
 import pickle
+import types
 import warnings
 from pathlib import Path
 
@@ -41,7 +42,7 @@ from mfgarchon import MFGProblem
 from mfgarchon.core import hamiltonian as hm
 from mfgarchon.core.coupling_costs import InteractionCost, PotentialCost
 from mfgarchon.core.mfg_components import MFGComponents
-from mfgarchon.core.model import Conditions, Model
+from mfgarchon.core.model import _COMPOSED_BY_A_PROBLEM, Conditions, Model
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
 from mfgarchon.operators.interaction import GaussianKernel
@@ -60,6 +61,11 @@ def g(x):
 
 
 def V(t, x):
+    return 0.4 * np.asarray(x[0], dtype=float)
+
+
+def cost_potential(x):
+    """An autonomous potential for the coupling costs M8 and M9 bind."""
     return 0.4 * np.asarray(x[0], dtype=float)
 
 
@@ -229,10 +235,17 @@ def test_no_library_function_reads_the_components_derived_slots_but_the_old_pick
     )
 
 
-def test_the_derivations_one_caller_is_the_problems_construction():
+def test_the_derivation_runs_from_the_construction_and_on_load():
+    """The derivation's one caller is `_derive_what_the_routes_read`, which the construction calls, and which a problem
+    unpickled or copied calls from `__setstate__`, from the inputs it holds (#3028 plan v3, § 4.5)."""
     assert _callers([("planted.py", _PLANTED)], "derive_the_hamiltonian_and_lagrangian") == {("planted.py", "plant")}
     sites = _callers(_library(), "derive_the_hamiltonian_and_lagrangian")
-    assert sites == {("mfgarchon/core/mfg_problem.py", "MFGProblem.__init__")}, sites
+    assert sites == {("mfgarchon/core/mfg_problem.py", "MFGProblem._derive_what_the_routes_read")}, sites
+    sites = _callers(_library(), "_derive_what_the_routes_read")
+    assert sites == {
+        ("mfgarchon/core/mfg_problem.py", "MFGProblem.__init__"),
+        ("mfgarchon/core/mfg_problem.py", "MFGProblem.__setstate__"),
+    }, sites
 
 
 def test_the_three_binding_places_call_the_one_check_and_nothing_else_compares_a_binding():
@@ -320,9 +333,14 @@ def test_a_problem_built_from_a_walled_problems_components_solves_as_a_fresh_one
     """M1: the components carry no composed wall, so a second problem holds its own wall or none. At 8be0c154, with
     this file's fixture, the default solve was off by 5.4255e-01 for an unwalled second and 2.1962e-01 for a walled
     one, on every components-form and model-form row; `dataclasses.replace` gave 0, and stays here as the control
-    row."""
-    second = _problem(CARRIERS[carrier](_walled(form).components), walled=walled)
-    np.testing.assert_array_equal(_U(second), _U(_fresh(form, walled)))
+    row. The model form's components are the construction's, so the components form now refuses them (M8, plan v3
+    § 4.7); its rows assert that refusal."""
+    handed = CARRIERS[carrier](_walled(form).components)
+    if form.startswith("model form"):
+        with pytest.raises(ValueError, match=r"the components a model/domain/conditions problem's construction built"):
+            _problem(handed, walled=walled)
+        return
+    np.testing.assert_array_equal(_U(_problem(handed, walled=walled)), _U(_fresh(form, walled)))
 
 
 def _dpp_backward(problem):
@@ -384,6 +402,12 @@ CARRIERS_OF_THE_WALL = {
     "H.legendre_transform().legendre_transform(), two levels": lambda q: (
         "hamiltonian",
         q.hamiltonian_class.legendre_transform().legendre_transform(),
+    ),
+    # The composed potential handed in directly carries its own mark (plan v3, exclusion (c)); a closure or a partial
+    # over it is the user's own object, which the walk does not enter
+    "SeparableHamiltonian(cost, potential=H._potential)": lambda q: (
+        "hamiltonian",
+        hm.SeparableHamiltonian(q.hamiltonian_class.control_cost, potential=q.hamiltonian_class._potential),
     ),
 }
 
@@ -699,6 +723,47 @@ def test_a_hamiltonian_that_is_not_one_is_refused_where_it_is_given(door):
 # ---------------------------------------------------------------------------------------------------------------------
 
 
+def _in_the_8be0c154_layout(problem):
+    """``problem``'s state as 8be0c154 pickled it: no ``_hamiltonian`` or ``_lagrangian`` on the problem, and the derived
+    operators, carrying no mark, in its components' private slots. Built here, since the standard pickle refuses a walled
+    problem's composed potential, a local function (#3031), and cloudpickle, which pickles it, is not declared."""
+    state = problem.__getstate__()
+    components = copy.copy(state["components"])
+    for slot, held in (
+        ("_hamiltonian_class", state.pop("_hamiltonian")),
+        ("_lagrangian_class", state.pop("_lagrangian")),
+    ):
+        unmarked = copy.copy(held)
+        vars(unmarked).pop(_COMPOSED_BY_A_PROBLEM, None)
+        if "_potential" in vars(unmarked):
+            # The composed potential as 8be0c154 held it: the same function, with no mark, which did not exist then
+            f = vars(unmarked)["_potential"]
+            vars(unmarked)["_potential"] = types.FunctionType(
+                f.__code__, f.__globals__, f.__name__, f.__defaults__, f.__closure__
+            )
+        vars(components)[slot] = unmarked
+    state["components"] = components
+    return state
+
+
+@pytest.mark.parametrize("load", ["the 8be0c154 layout", "copy.copy", "copy.deepcopy"])
+def test_a_walled_problem_derives_what_its_routes_read_when_it_loads(load):
+    """§ 4.5 (draw 3's row 5): a problem unpickled or copied derives its Hamiltonian and Lagrangian again, by the
+    construction's own steps, from the inputs it holds. The composed operator carries the composition's mark, so it is
+    refused as an input, and the wall is composed once. At b216c445 a walled problem cloudpickled at 8be0c154 loaded its
+    composed H unmarked, and a walled second problem given it ran the wall twice: 1.6397e-01 (#3028 comment
+    7310259689, `walled_pickle_3028.py`)."""
+    first = _problem(_components(hamiltonian=_H(V)), walled=True)
+    if load == "the 8be0c154 layout":
+        loaded = MFGProblem.__new__(MFGProblem)
+        loaded.__setstate__(_in_the_8be0c154_layout(first))
+    else:
+        loaded = getattr(copy, load.split(".")[1])(first)
+    with pytest.raises(ValueError, match=r"carries what a problem composed with its soft wall"):
+        _components(hamiltonian=loaded.hamiltonian_class)
+    np.testing.assert_array_equal(_U(loaded), _U(first))
+
+
 def test_a_problem_pickled_before_this_change_holds_its_derived_operators():
     """A problem pickled at 8be0c154, when its derived Hamiltonian and Lagrangian sat in its components' private slots,
     holds them as its own when it loads, and its components carry nothing derived. It solves as a fresh build.
@@ -719,3 +784,117 @@ def test_a_problem_pickled_before_this_change_holds_its_derived_operators():
     assert problem.hamiltonian_class is problem.components.hamiltonian
     assert isinstance(problem.lagrangian_class, hm.SeparableLagrangian)
     np.testing.assert_array_equal(_U(problem), _U(_problem(_components(hamiltonian=_H(V)))))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# M8 (plan v3, § 4.7): the model form's components, refused at the components form's door
+# ---------------------------------------------------------------------------------------------------------------------
+
+M8_MODEL = Model(hamiltonian=_H(V), volatility=0.3, coupling_cost=PotentialCost(cost_potential))
+HANDED_ON = {
+    "problem.components": lambda c: c,
+    "copy.copy": copy.copy,
+    "copy.deepcopy": copy.deepcopy,
+    "dataclasses.replace": dataclasses.replace,
+    "pickle": lambda c: pickle.loads(pickle.dumps(c)),
+}
+
+
+def _m8_model_form():
+    return _quiet(
+        lambda: MFGProblem(
+            model=M8_MODEL, domain=_grid(), conditions=Conditions(m_initial=m0, u_terminal=g, T=0.5), Nt=10
+        )
+    )
+
+
+@pytest.mark.parametrize("handed", list(HANDED_ON))
+def test_a_model_form_problems_components_are_refused_at_the_components_door(handed):
+    """The construction builds a model-form problem's components from its Model and Conditions, and they hold no field
+    for the Model's coupling cost, terminal coupling or volatility: a components-form problem built from them, or from a
+    copy, a replace or a pickle of them, dropped the Model's coupling cost with no error, 1.2373e-01 at 8be0c154 and
+    b216c445 (#3028 comment 7310259689, `model_components_3028.py`). The class is the mark, which each of these keeps.
+    The refusal's advice, run as worded: the Model, domain and Conditions that problem was given."""
+    first = _m8_model_form()
+    with pytest.raises(
+        ValueError, match=r"the components a model/domain/conditions problem's construction built"
+    ) as refused:
+        _problem(HANDED_ON[handed](first.components))
+    for name in ("coupling_cost", "terminal_coupling", "volatility", "volatility_kind"):
+        assert name in str(refused.value)
+    np.testing.assert_array_equal(_U(_m8_model_form()), _U(first))
+
+
+def test_a_components_form_problems_components_are_handed_on():
+    """The control: a components-form problem's components are the caller's description, copied, and a second problem
+    built from them, or from a copy of them, solves as the first."""
+    first = _problem(_components(hamiltonian=_H(V)))
+    for handed in ("problem.components", "copy.copy"):
+        np.testing.assert_array_equal(_U(_problem(HANDED_ON[handed](first.components))), _U(first))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# M9 (plan v3.1): create_lions_source(energy) of an energy that is not the problem's
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def _bound_energy(upper):
+    return _quiet(
+        lambda: MFGProblem(
+            model=Model(hamiltonian=_H(), volatility=0.3, coupling_cost=PotentialCost(cost_potential)),
+            domain=TensorProductGrid(
+                bounds=[(0.0, upper)], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1)
+            ),
+            conditions=Conditions(m_initial=m0, u_terminal=g, T=0.5),
+            Nt=10,
+        )
+    ).coupling_energy
+
+
+def _sourced(upper, energy):
+    from mfgarchon.alg.numerical.coupling.lions_correction import create_lions_source
+
+    return _quiet(
+        lambda: MFGProblem(
+            geometry=TensorProductGrid(
+                bounds=[(0.0, upper)], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1)
+            ),
+            T=0.5,
+            Nt=10,
+            volatility=0.3,
+            components=_components(hamiltonian=_H()),
+            source_term_hjb=create_lions_source(energy),
+        )
+    )
+
+
+def test_a_lions_source_of_another_grids_energy_is_refused():
+    """`create_lions_source(energy)` reads a bound energy's flat derivative, and nothing decided whether the energy was the
+    problem's: a problem on [0, 2] given an energy bound on [0, 1], with the same node count, solved off by 1.8318e-01
+    with no error at 8be0c154 and b216c445 (#3028 comment 7311626723, `lions_source_3028.py`). The construction compares
+    the energy's weights with its measure, the one check's comparison. The control: on its own grid, accepted."""
+    with pytest.raises(
+        ValueError, match=r"create_lions_source\(energy\)\): an energy whose weights are not this problem's"
+    ):
+        _sourced(2.0, _bound_energy(1.0))
+    np.testing.assert_array_equal(_U(_sourced(1.0, _bound_energy(1.0))), _U(_sourced(1.0, _bound_energy(1.0))))
+
+
+def test_models_advice_for_a_bound_energy_is_run_as_worded():
+    """`Model(coupling_cost=<a bound energy>)` is refused, advising the specification it was bound from or, on the grid
+    it was bound on, `create_lions_source(energy)` as `source_term_hjb`. Both advised constructions are run: the
+    specification builds, and the source on its own grid solves as the specification does."""
+    energy = _bound_energy(1.0)
+    with pytest.raises(
+        TypeError, match=r"on the grid it was bound on, pass create_lions_source\(energy\) as source_term_hjb"
+    ):
+        Model(hamiltonian=_H(), volatility=0.3, coupling_cost=energy)
+    specified = _quiet(
+        lambda: MFGProblem(
+            model=Model(hamiltonian=_H(), volatility=0.3, coupling_cost=PotentialCost(cost_potential)),
+            domain=_grid(),
+            conditions=Conditions(m_initial=m0, u_terminal=g, T=0.5),
+            Nt=10,
+        )
+    )
+    np.testing.assert_allclose(_U(_sourced(1.0, energy)), _U(specified), rtol=0, atol=1e-12)

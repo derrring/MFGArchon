@@ -135,6 +135,24 @@ class EnergyFunctional(Protocol):
         return None
 
 
+#: The attribute under which a source built from a bound energy holds that energy (#3028 plan v3.1)
+_ENERGY_A_SOURCE_READS = "_energy_this_source_reads"
+
+
+def a_source_reading(energy: EnergyFunctional, read: Callable[..., NDArray]) -> Callable[..., NDArray]:
+    """``read``, an HJB or FP source that reads ``energy``'s flat derivative ``delta F / delta m``, marked with that energy:
+    what ``create_lions_source(energy)`` returns for an `EnergyFunctional` (#3028 plan v3.1). A source is a plain
+    function (#2875), so the mark is an attribute of it. A problem given it reads the mark (`energy_a_source_reads`) and
+    compares the energy's weights with its measure, as it does for a binding."""
+    vars(read)[_ENERGY_A_SOURCE_READS] = energy
+    return read
+
+
+def energy_a_source_reads(source: object) -> EnergyFunctional | None:
+    """The energy ``source`` reads, when `a_source_reading` built it; None for any other source."""
+    return getattr(source, "__dict__", {}).get(_ENERGY_A_SOURCE_READS)
+
+
 @runtime_checkable
 class PointwiseFlatDerivative(Protocol):
     """An energy whose flat derivative evaluates at points other than the nodes it was bound on (#1642 stage 1b-1).
