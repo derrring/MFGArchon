@@ -135,6 +135,57 @@ class EnergyFunctional(Protocol):
         return None
 
 
+#: The attribute under which a source built from a bound energy holds that energy (#3028 plan v3.1)
+_ENERGY_A_SOURCE_READS = "_energy_this_source_reads"
+
+
+def a_source_reading(energy: EnergyFunctional, read: Callable[..., NDArray]) -> Callable[..., NDArray]:
+    """``read``, an HJB or FP source that reads ``energy``'s flat derivative ``delta F / delta m``, marked with that energy:
+    what ``create_lions_source(energy)`` returns for an `EnergyFunctional` (#3028 plan v3.1). A source is a plain
+    function (#2875), so the mark is an attribute of it. A problem given it reads the mark (`energy_a_source_reads`) and
+    compares the energy's weights with its measure, as it does for a binding."""
+    vars(read)[_ENERGY_A_SOURCE_READS] = energy
+    return read
+
+
+#: The attribute under which an energy holds the grid nodes a library cost built it on (#3028 plan v5)
+_NODES_AN_ENERGY_WAS_BOUND_ON = "_nodes_it_was_bound_on"
+
+
+def stamp_the_nodes_an_energy_is_bound_on(energy: object, nodes: NDArray) -> None:
+    """Record on ``energy`` the grid nodes a library cost built it on (#3028 plan v5): `PotentialCost` and
+    `InteractionCost` write it where they build the energy from a problem's grid measure, so an energy kept and handed
+    to another problem carries the nodes it was built on, which that problem compares with its own. An energy a user's
+    cost builds is not stamped, and neither is one that holds no ``__dict__``: only its weights are compared."""
+    held = getattr(energy, "__dict__", None)
+    if held is not None:
+        held[_NODES_AN_ENERGY_WAS_BOUND_ON] = np.array(nodes, dtype=float, copy=True)
+
+
+def nodes_an_energy_was_bound_on(energy: object) -> NDArray | None:
+    """The grid nodes a library cost built ``energy`` on (`stamp_the_nodes_an_energy_is_bound_on`), or None: an energy
+    built outside a library cost's grid binding, such as one a user builds, carries none (#3035)."""
+    return getattr(energy, "__dict__", {}).get(_NODES_AN_ENERGY_WAS_BOUND_ON)
+
+
+def every_energy_summed_in(energy: Any) -> list[Any]:
+    """``energy`` and, transitively, every energy a `CombinedEnergy` sums, each compared with the problem's nodes and
+    measure by the one check (#3028 plan v5): a part a cost kept is read through the sum."""
+    found: list[Any] = []
+    pending: list[Any] = [energy]
+    while pending:
+        current = pending.pop(0)
+        found.append(current)
+        if isinstance(current, CombinedEnergy):
+            pending.extend(current.components)
+    return found
+
+
+def energy_a_source_reads(source: object) -> EnergyFunctional | None:
+    """The energy ``source`` reads, when `a_source_reading` built it; None for any other source."""
+    return getattr(source, "__dict__", {}).get(_ENERGY_A_SOURCE_READS)
+
+
 @runtime_checkable
 class PointwiseFlatDerivative(Protocol):
     """An energy whose flat derivative evaluates at points other than the nodes it was bound on (#1642 stage 1b-1).
@@ -511,6 +562,11 @@ class CombinedEnergy:
     def weights(self) -> NDArray:
         """Quadrature weights shared by all components, shape ``(N,)``."""
         return self._w
+
+    @property
+    def components(self) -> tuple[EnergyFunctional, ...]:
+        """The summed energies, in order."""
+        return tuple(self._components)
 
     def energy(self, m: NDArray, *, t: float = 0.0) -> float:
         """Sum of component energies (``t`` forwarded to each component)."""

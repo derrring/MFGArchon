@@ -154,7 +154,7 @@ def _recording_problem():
     # Planted after the build, past its refusal of a NetworkHamiltonian subclass (#2901): the instrument reads only x.
     # The backing field of MFGProblem.hamiltonian_class, set by a deliberate write, which #3018's stage 2 excludes (line 65)
     H = Recording().bind(network)
-    object.__setattr__(problem.components, "_hamiltonian_class", H)
+    object.__setattr__(problem, "_hamiltonian", H)
     assert problem.hamiltonian_class is H
     return problem, H
 

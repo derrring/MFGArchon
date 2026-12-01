@@ -44,6 +44,7 @@ from mfgarchon.operators.interaction.energy_functionals import (
     PotentialEnergy,
     QuadraticInteractionEnergy,
     missing_energy_functional_members,
+    stamp_the_nodes_an_energy_is_bound_on,
 )
 from mfgarchon.operators.interaction.point_measure import bind_on_measure
 
@@ -175,7 +176,10 @@ class InteractionCost(_SummableCost):
                 cell_volume=np.asarray(measure.weights).astype(np.float64),
                 use_fft=self.use_fft,
             )
-        return cast("EnergyFunctional", QuadraticInteractionEnergy(conv, nodes=measure.points))
+        energy = QuadraticInteractionEnergy(conv, nodes=measure.points)
+        if type(measure) is GridPointMeasure:
+            stamp_the_nodes_an_energy_is_bound_on(energy, measure.points)
+        return cast("EnergyFunctional", energy)
 
     def __repr__(self) -> str:
         return f"InteractionCost({self.kernel!r}, use_fft={self.use_fft!r})"
@@ -206,6 +210,8 @@ class PotentialCost(_SummableCost):
         energy = PotentialEnergy.sampled_from(
             self.V, nodes, np.asarray(measure.weights, dtype=float).ravel(), owner="PotentialCost"
         )
+        if type(measure) is GridPointMeasure:
+            stamp_the_nodes_an_energy_is_bound_on(energy, measure.points)
         return cast("EnergyFunctional", energy)
 
     def __repr__(self) -> str:

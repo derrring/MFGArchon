@@ -13,9 +13,12 @@ from mfgarchon.core.mfg_components import (
     ConditionsMixin,
     HamiltonianMixin,
     MFGComponents,
+    _ComponentsBuiltFromAModel,
     hold_for_a_problem,
+    mark_as_built_from_a_model,
     own_copy_for_a_problem,
 )
+from mfgarchon.core.model import derive_the_hamiltonian_and_lagrangian, mark_as_composed_by_a_problem
 from mfgarchon.core.route_inputs import (
     ADVICE_BY_NAME,
     INPUT_ADVICE,
@@ -31,6 +34,11 @@ from mfgarchon.core.route_inputs import (
 # Issue #543: Runtime import for isinstance() checks
 from mfgarchon.geometry.grids.tensor_grid import points_are_grid_nodes
 from mfgarchon.geometry.protocol import GeometryProtocol  # noqa: TC001
+from mfgarchon.operators.interaction.energy_functionals import (
+    energy_a_source_reads,
+    every_energy_summed_in,
+    nodes_an_energy_was_bound_on,
+)
 
 # Deprecation utilities (Issue #616, #666)
 from mfgarchon.types.callable_protocols import (
@@ -340,6 +348,10 @@ _PRIVATE_ADVICE: dict[str, str] = {
     "_terminal_energy": "Give the terminal coupling as Model(terminal_coupling=)",
     "_graph_generation": "It is the network's graph generation the problem was built on: give the geometry as geometry= "
     "or domain=",
+    "_hamiltonian": "It is derived from the Hamiltonian or Lagrangian the problem was given, with its soft wall or its "
+    "network: give those to the constructor",
+    "_lagrangian": "It is derived from the Hamiltonian or Lagrangian the problem was given, with its soft wall or its "
+    "network: give those to the constructor",
     _BOUNDARY_CONDITIONS_AS_BUILT: "It is the components' boundary_conditions as built: give them to the constructor",
     _BUILT: "MFGProblem.__init__ sets it as it returns",
 }
@@ -414,6 +426,24 @@ def _assignment_refused(problem: MFGProblem, name: str) -> str | None:
         f"{holder}.{name} assigned after MFGProblem.__init__ returned: a public name is assigned on a problem only before "
         f"MFGProblem.__init__ returns. {advice[0].upper() + advice[1:]} (#3018)."
     )
+
+
+#: Within this relative tolerance of the largest magnitude, an energy's weights and nodes, and a binding's nodes, count as
+#: this problem's (#3028 plan v4). A grid's weights built from its spacing differ from ``spatial_measure().weights`` by
+#: rounding alone; distinct grids differ by their spacing or their nodes.
+SAME_MEASURE_RTOL = 1e-12
+
+
+def _apart(given: Any, own: Any) -> str | None:
+    """How ``given`` differs from ``own`` beyond ``SAME_MEASURE_RTOL`` of own's largest magnitude, or None (#3028)."""
+    given, own = np.asarray(given, dtype=float), np.asarray(own, dtype=float)
+    if given.shape != own.shape:
+        return f"{np.shape(given)[0]} against {np.shape(own)[0]}"
+    scale = float(np.max(np.abs(own))) if own.size else 0.0
+    gap = float(np.max(np.abs(given - own))) if own.size else 0.0
+    if gap <= SAME_MEASURE_RTOL * scale:
+        return None
+    return f"max |difference| {gap:.4e}, beyond {SAME_MEASURE_RTOL:g} of the largest, {scale:.4e}"
 
 
 def _set_leaves(section: Any, where: str) -> list[tuple[str, Any, str]]:
@@ -549,6 +579,8 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
     _declared_coupling_cost: CouplingCost
     _declared_terminal_coupling: CouplingCost
     _graph_generation: int
+    _hamiltonian: Any
+    _lagrangian: Any
 
     # The volatility is the read-only property `volatility`, and the diffusion `A = 1/2 Sigma Sigma^T` is derived from
     # it (#2375 ruling 6).
@@ -768,12 +800,18 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                     "Pass Nt= to MFGProblem() or use problem.solve(Nt=...).\n"
                     "  MFGProblem(model=..., domain=..., conditions=..., Nt=50)"
                 )
-            # Build MFGComponents from Model + Conditions
-            _h = (
-                model.effective_hamiltonian if (model.hamiltonian is not None or model.lagrangian is not None) else None
-            )
+            # A Model given a Lagrangian is not assembled in this form (#2429). The components form derives a Hamiltonian
+            # from a SeparableLagrangian through the one derivation every problem's construction calls (#3028, M7).
+            if model.lagrangian is not None:
+                raise NotImplementedError(
+                    "Automatic Legendre transform from Lagrangian to Hamiltonian is not yet implemented in the "
+                    "model/domain/conditions form (#2429): give Model(hamiltonian=...), or give a SeparableLagrangian "
+                    "to MFGComponents(lagrangian=...), which derives H from it."
+                )
+            # Build MFGComponents from Model + Conditions: built here, so they are the problem's own. The one deriver marks
+            # them as built from a Model, whose coupling costs and volatility they hold no field for (#3028 plan v3 § 4.7)
             components = MFGComponents(
-                hamiltonian=_h,
+                hamiltonian=model.hamiltonian,
                 u_terminal=conditions.u_terminal,
                 m_initial=conditions.m_initial,
             )
@@ -789,7 +827,17 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             # operator, ... -- StochasticMFGProblem.create_conditional_problem built its conditional problem by hand
             # from five fields and dropped them all (#2666). By reference is "as given" for `components` too: the
             # constructor writes into its own copy of them, never the caller's object, so a replay of this record
-            # composes a soft wall once (#2702).
+            # composes a soft wall once (#2702). It holds the problem's own copy, so a later change to the caller's object
+            # does not reach a rebuild (#3028, M4).
+            if isinstance(components, _ComponentsBuiltFromAModel):
+                raise ValueError(
+                    "MFGProblem(components=...) was given the components a model/domain/conditions problem's construction "
+                    "built from its Model and Conditions (#3028). They hold no field for that Model's coupling_cost, "
+                    "terminal_coupling, volatility or volatility_kind, and a problem built from them reads none of these "
+                    "from them. Build it from the inputs that problem was given: MFGProblem(model=..., domain=..., "
+                    "conditions=...) with its Model, domain and Conditions."
+                )
+            components = own_copy_for_a_problem(components)
             self._hold(
                 "_components_inputs",
                 {
@@ -1083,10 +1131,10 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             self._hold("hjb_geometry", getattr(self, "geometry", None))
             self._hold("fp_geometry", getattr(self, "geometry", None))
 
-        # Store custom components if provided: the problem's own copy, which the construction writes into (#2702)
-        self._hold("components", own_copy_for_a_problem(components))
+        # Store custom components if provided: the problem's own copy, made above in the components= form, and built by
+        # the model/domain/conditions form (#2702, #3028)
+        self._hold("components", components)
         self._hold("is_custom", components is not None)
-
         if self.is_custom and self.components is not None:
             self._refuse_retired_parameter_keys(self.components.parameters)
 
@@ -1094,9 +1142,11 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         self.u_terminal: NDArray  # Terminal condition u(T, x)
         self.m_initialial: NDArray  # Initial density m(0, x)
 
-        # On a network, the Hamiltonian the problem is given, bound to its network geometry, before anything reads it;
-        # and a components BC, which no network solver reads, refused by its owner now rather than dropped (#1472)
-        self._bind_a_network_hamiltonian()
+        # Every piece of state the construction derives from its inputs, by the one deriver an unpickled or copied problem
+        # calls too (#3028 plan v4): the model form's components' mark, the Hamiltonian and Lagrangian, a network's
+        # binding, before anything reads it, and the soft wall's composition. A components BC on a network, which no
+        # network solver reads, is refused by its owner below rather than dropped (#1472).
+        unwalled = self._derive_what_the_routes_read()
         if self.is_network:
             self.get_boundary_conditions()
             # The graph this problem's sizes and conditions were built on, which a network solver checks (#1472)
@@ -1105,24 +1155,28 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         # Initialize functions
         self._initialize_functions()
 
-        # A soft wall is a POTENTIAL, so it is composed into H here rather than handed to a
-        # solver as a source (#2002). Done after _initialize_functions because that is where the
-        # Hamiltonian becomes available. The composed H is what the solvers read, so it is checked
-        # after the wall, against the H before it (#2901).
-        unwalled = None
-        if self.state_penalty is not None:
-            unwalled = self._compose_state_penalty_into_potential()
-
+        # The composed H is what the solvers read, so it is checked against the H before the wall (#2901)
         self._refuse_a_hamiltonian_whose_reads_disagree(unwalled)
 
+        # Off a grid the HJB solver binds F and G as declared (stage 1b-2, stage 1b's G line), read with the binding
+        # (#2745); a Model is frozen (#3018 stage 2, line 67). Held first: the one binding check reads them (#3028).
+        self._hold("_declared_coupling_cost", None if self._v1_model is None else self._v1_model.coupling_cost)
+        self._hold("_declared_terminal_coupling", None if self._v1_model is None else self._v1_model.terminal_coupling)
         # The coupling cost F and the terminal coupling G, each bound once to this problem's nodes and measure (#1642
         # stages 1 and 2). A rebuild binds them again: `_rebuilt` rebuilds from the Model.
         self._hold("_coupling_energy", self._bind_cost("coupling_cost"))
         self._hold("_terminal_energy", self._bind_cost("terminal_coupling"))
-        # Off a grid the HJB solver binds F and G as declared (stage 1b-2, stage 1b's G line), read with the binding
-        # (#2745); a Model is frozen (#3018 stage 2, line 67).
-        self._hold("_declared_coupling_cost", None if self._v1_model is None else self._v1_model.coupling_cost)
-        self._hold("_declared_terminal_coupling", None if self._v1_model is None else self._v1_model.terminal_coupling)
+        # An energy handed in as a source, as create_lions_source returns it, is compared with this problem's measure as
+        # a binding is, once the problem holds its geometry (#3028 plan v3.1)
+        for name in ("source_term_hjb", "source_term_fp"):
+            energy = energy_a_source_reads(getattr(self, name))
+            if energy is not None:
+                self._refuse_an_energy_not_on_this_measure(
+                    energy,
+                    f"MFGProblem({name}=create_lions_source(energy))",
+                    "the energy",
+                    "build the energy on this problem's grid, or give its specification as Model(coupling_cost=...)",
+                )
 
         # The owner's reads that need F and G bound: the costs, and what takes v, at the terminal value the first
         # iteration hands (#2974).
@@ -1598,9 +1652,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             >>> problem = MFGProblem(model=Model(hamiltonian=H), ...)
             >>> problem.hamiltonian_class.dp(t, x, p, m)  # Direct access
         """
-        if self.components is not None:
-            return getattr(self.components, "_hamiltonian_class", None)
-        return None
+        return self._hamiltonian
 
     @property
     def lagrangian_class(self) -> Any | None:
@@ -1618,9 +1670,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         Returns:
             LagrangianBase instance, or None
         """
-        if self.components is not None:
-            return getattr(self.components, "_lagrangian_class", None)
-        return None
+        return self._lagrangian
 
     # =========================================================================
     # Time Grid Properties
@@ -1830,7 +1880,17 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                     stacklevel=2,
                 )
 
+        # The derived Hamiltonian and Lagrangian are not restored: they are derived again below, from the inputs the
+        # pickle holds, by the construction's own steps (#3028). Pickled before #3028 they sat in the components' private
+        # slots, and in those of the components-form record's components, which are dropped.
+        state.pop("_hamiltonian", None)
+        state.pop("_lagrangian", None)
+        for held in (state.get("components"), (state.get("_components_inputs") or {}).get("components")):
+            for slot in ("_hamiltonian_class", "_lagrangian_class"):
+                getattr(held, "__dict__", {}).pop(slot, None)
+
         self.__dict__.update(state)
+        self._derive_what_the_routes_read()
         # A problem pickled before #3018 stage 2 is built, and its boundary conditions are the ones it was built with;
         # its components are held again, since a copy of them is not (#3018 stage 2, line 66)
         self.__dict__.setdefault(_BUILT, True)
@@ -2107,7 +2167,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         from mfgarchon.utils.validation import ValidationError
         from mfgarchon.utils.validation.functions import _has_a_grid_probe, validate_composed_wall
 
-        hamiltonian = getattr(self.components, "_hamiltonian_class", None) if self.components is not None else None
+        hamiltonian = self._hamiltonian
         if not isinstance(hamiltonian, HamiltonianBase) or self.geometry is None:
             return
         grid = self.geometry.get_spatial_grid()
@@ -2144,12 +2204,14 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         dropped ``population_index`` and downgraded a ``QuadraticMFGHamiltonian`` to its base
         class.
         ``copy.copy`` preserves the type and every attribute, and leaves the caller's own object
-        unmutated. The components written into are the problem's own copy (#2702).
+        unmutated.
 
-        The PUBLIC field is left as given (user ruling, 2026-11-12, #2702): the composed Hamiltonian
-        goes to ``_hamiltonian_class`` alone, as a Lagrangian's derived one does (#2901). A copy of
-        ``problem.components`` then carries the Hamiltonian the user gave, and a problem built from it
-        composes its own wall once.
+        The problem holds the composed Hamiltonian, as ``_hamiltonian`` (#3028); the components' PUBLIC
+        field is left as given (user ruling, 2026-11-12, #2702), and nothing is written into them. A copy
+        of ``problem.components`` then carries the Hamiltonian the user gave, and a problem built from it
+        composes its own wall once. The composed Hamiltonian and Lagrangian are marked as a problem's
+        composition (`mark_as_composed_by_a_problem`), so a door given one, as ``hamiltonian_class`` and
+        ``lagrangian_class`` hand them out, refuses it (#3028, M2).
 
         SHAPE. The composed closure returns exactly what the base potential returns, so a
         vectorised base stays vectorised -- ``SeparableHamiltonian`` probes the potential on a
@@ -2158,8 +2220,8 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         alone is squeezed: the per-point call sites wrap it in ``float()``, and in 1-D ``x``
         arrives as ``array([0.3])``.
 
-        The LAGRANGIAN is kept in step. ``MFGComponents`` snapshots the potential into
-        ``_lagrangian_class`` at construction, before this runs, and
+        The LAGRANGIAN is kept in step. The derivation snapshots the potential into the problem's
+        ``_lagrangian`` at construction, before this runs, and
         ``HJBSemiLagrangianSolver`` reads that copy whenever the control cost is non-smooth --
         so composing into the Hamiltonian alone left a solver silently unwalled, which is the
         defect #2002 is about, in a second channel.
@@ -2170,7 +2232,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
 
         from mfgarchon.core.hamiltonian import SeparableHamiltonian, SeparableLagrangian
 
-        hamiltonian = getattr(self.components, "_hamiltonian_class", None)
+        hamiltonian = self._hamiltonian
         if not isinstance(hamiltonian, SeparableHamiltonian):
             raise NotImplementedError(
                 f"state_penalty needs a Hamiltonian that carries a potential; this problem has "
@@ -2200,9 +2262,11 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                 wall = _np.reshape(wall, _np.shape(base))
             return base + wall
 
+        mark_as_composed_by_a_problem(composed_potential)
         composed = _copy.copy(hamiltonian)
         composed._potential = composed_potential
-        self.components._hamiltonian_class = composed
+        mark_as_composed_by_a_problem(composed)
+        self._hold("_hamiltonian", composed)
 
         # Keep every other holder of the potential in step, or a solver reads the unwalled copy.
         # `isinstance`, not `hasattr`: a Lagrangian that carries no potential is a case this does
@@ -2210,11 +2274,12 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         # `HJBSemiLagrangianSolver` would then read an unwalled copy and report a clean answer to
         # a different problem. `SeparableLagrangian` always sets `_potential`; anything else says
         # so out loud.
-        lagrangian = getattr(self.components, "_lagrangian_class", None)
+        lagrangian = self._lagrangian
         if isinstance(lagrangian, SeparableLagrangian):
             walled_lagrangian = _copy.copy(lagrangian)
             walled_lagrangian._potential = composed_potential
-            self.components._lagrangian_class = walled_lagrangian
+            mark_as_composed_by_a_problem(walled_lagrangian)
+            self._hold("_lagrangian", walled_lagrangian)
         elif lagrangian is not None:
             raise NotImplementedError(
                 f"state_penalty composed into the Hamiltonian's potential, but this problem's "
@@ -2339,7 +2404,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         if has_components and self.geometry is not None:
             from mfgarchon.utils.validation import ValidationError, validate_custom_functions
 
-            h_class = self.components._hamiltonian_class
+            h_class = self._hamiltonian
             if h_class is not None:
                 T = float(self.tSpace[-1])
                 func_result = validate_custom_functions(
@@ -2463,6 +2528,98 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         built from a ``Model``, or with no G."""
         return self._declared_terminal_coupling
 
+    def _refuse_a_binding_not_this_problems(self, field: str, binding: CouplingBinding, who: str) -> None:
+        """Refuse ``binding`` of ``Model.<field>`` where it is not this problem's: the one decision of whether a binding is
+        this problem's (#3028, M6). `_bind_cost` asks it of the energy a cost's ``bind`` returns, `terminal_value` and
+        `coupling_binding_for` of a binding a solver hands in.
+
+        Compared, each named in the refusal, which names ``who`` and the field:
+
+        - the binding's cost, as an object, with the cost this problem declares for ``field``;
+        - its nodes with the rows of ``geometry.get_spatial_grid()`` in their order, within ``SAME_MEASURE_RTOL``;
+        - its energy, and each part of a sum, by `_refuse_an_energy_not_on_this_measure`: the grid nodes a library cost
+          built it on, and on a ``TensorProductGrid`` its weights.
+
+        **What it cannot see** (#3035). An energy that carries no nodes, such as one a user's cost builds, whose weights
+        equal this problem's within the tolerance, is accepted on a grid with other nodes. Another problem's energy, on
+        an identical grid with another V, is accepted. Off a grid the problem holds no weights a solver's binding
+        carries (an HJB-FEM P1 binding's lumped mass differs from ``spatial_measure()`` on the plain mesh), so the
+        weights are not compared there, and a binding from a mesh with the same vertices and the other diagonals is
+        accepted.
+        """
+
+        declared = self._declared_coupling_cost if field == "coupling_cost" else self._declared_terminal_coupling
+        noun = "coupling cost" if field == "coupling_cost" else "terminal coupling"
+        if binding.cost is not declared:
+            raise NotImplementedError(
+                f"{who} was handed a binding of another problem's {noun}: the HJB solver was built from a problem whose "
+                f"Model({field}=...), a {type(binding.cost).__name__}, is not the same object as the "
+                f"{type(declared).__name__} the problem solved declares (#1642). The costs are compared as objects, so "
+                f"an equal cost built again, or a copy, is another. A solver binds the {noun} of the problem it was "
+                "built from, so build the HJB solver from the problem it solves."
+            )
+        points = np.asarray(self.geometry.get_spatial_grid(), dtype=float)
+        nodes = np.asarray(binding.nodes, dtype=float)
+        apart = _apart(nodes, points)
+        if apart is not None:
+            raise ValueError(
+                f"{who} was handed a binding of Model({field}=...) on {np.shape(nodes)[0]} points that are not this "
+                f"problem's {points.shape[0]}, in their order, compared within a relative tolerance of "
+                f"{SAME_MEASURE_RTOL:g} of the largest coordinate: {apart} (#1642, #3028). The {noun} is read at this "
+                "problem's points, so its binding is on those points."
+            )
+        self._refuse_an_energy_not_on_this_measure(
+            binding.energy,
+            who,
+            f"a binding of Model({field}=...)'s energy",
+            "bind the cost to this problem",
+        )
+
+    def _refuse_an_energy_not_on_this_measure(self, energy: Any, who: str, what: str, advice: str) -> None:
+        """Refuse ``energy`` where it, or a part of it, is not on this problem's nodes and measure (#3028): the one
+        comparison, read by `_refuse_a_binding_not_this_problems` and by the construction for an energy handed in as a
+        source (`energy_a_source_reads`, plan v3.1). For the energy and, transitively, each energy a `CombinedEnergy`
+        sums (`every_energy_summed_in`, plan v5), each within ``SAME_MEASURE_RTOL`` of the largest magnitude (plan v4):
+
+        - the grid nodes a library cost built it on, where it carries them (`nodes_an_energy_was_bound_on`), with this
+          problem's points in their order, on any geometry;
+        - on a ``TensorProductGrid``, its weights with ``spatial_measure().weights`` in C order.
+
+        **What it cannot see** (#3035): an energy that carries no nodes, such as one a user builds, whose weights equal
+        this problem's within the tolerance, on a grid with other nodes, a shifted one among them; and off a grid, its
+        weights."""
+        from mfgarchon.geometry import TensorProductGrid
+
+        points = np.asarray(self.geometry.get_spatial_grid(), dtype=float) if self.geometry is not None else None
+        on_a_grid = isinstance(self.geometry, TensorProductGrid)
+        weights = np.asarray(self.spatial_measure().weights, dtype=float).ravel(order="C") if on_a_grid else None
+        for index, part in enumerate(every_energy_summed_in(energy)):
+            named = (
+                what
+                if index == 0
+                else f"{what}'s summed {type(part).__name__} (number {index} of the energies it sums, nested sums included)"
+            )
+            stamped = nodes_an_energy_was_bound_on(part)
+            if stamped is not None and points is not None:
+                apart = _apart(stamped, points)
+                if apart is not None:
+                    raise ValueError(
+                        f"{who}: {named} was built on grid nodes that are not this problem's points, in their order, "
+                        f"compared within a relative tolerance of {SAME_MEASURE_RTOL:g} of the largest coordinate: "
+                        f"{apart} (#3028). An energy is this problem's when it was bound on this problem's grid and "
+                        f"measure: {advice}."
+                    )
+            if weights is None:
+                continue
+            apart = _apart(np.asarray(part.weights, dtype=float).ravel(), weights)
+            if apart is not None:
+                raise ValueError(
+                    f"{who}: {named}'s weights are not this problem's measure, spatial_measure().weights in C order, "
+                    f"compared within a relative tolerance of {SAME_MEASURE_RTOL:g} of the largest weight: {apart} "
+                    f"(#3028). An energy is this problem's when it was bound on this problem's grid and measure: "
+                    f"{advice}."
+                )
+
     def terminal_value(
         self, m_terminal: NDArray | None, binding: CouplingBinding | None = None, reader: str | None = None
     ) -> NDArray:
@@ -2477,29 +2634,18 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
 
         On a grid G is the problem's own binding (``terminal_energy``). Off a grid the problem binds none, and G is
         read through ``binding``, the HJB solver's (``BaseHJBSolver.terminal_binding``), bound from this problem's G
-        on its own points, which must be this problem's. Refused by name, naming ``reader``: a binding where the
-        problem binds G itself, one G with two bindings; a binding of another problem's G; and no binding for a G
-        declared off a grid. Where the problem declares no G, u(T) is g and a binding is not read, as a coupling
-        cost's binding is not read where the problem declares none.
+        on its own points. A binding handed in is judged by the one check, `_refuse_a_binding_not_this_problems`, on a
+        grid as off it, and on a grid the problem's own is read after it (#3028). Refused by name, naming ``reader``:
+        a binding that is not this problem's, and no binding for a G declared off a grid. Where the problem declares no
+        G, u(T) is g and a binding is not read, as a coupling cost's binding is not read where the problem declares
+        none.
         """
         g = self.get_u_terminal()
         who = reader or "MFGProblem.terminal_value"
-        declared = self._declared_terminal_coupling
-        if self._terminal_energy is not None and binding is not None:
-            raise ValueError(
-                f"{who} was handed a binding of Model(terminal_coupling=...) for a problem that binds its own on its "
-                f"grid: one G with two bindings (#1642). On a grid G is read through the problem's binding; pass none."
-            )
-        if binding is not None and declared is not None and binding.cost is not declared:
-            raise NotImplementedError(
-                f"{who} was handed a binding of another problem's terminal coupling: the HJB solver was built from a "
-                f"problem whose Model(terminal_coupling=...), a {type(binding.cost).__name__}, is not the "
-                f"{type(declared).__name__} the problem solved declares (#1642). The costs are compared as objects, so "
-                "an equal G built again, or a copy, is another. A solver binds the G of the problem it was built from, "
-                "so build the HJB solver from the problem it solves."
-            )
-        if declared is None:
+        if self._declared_terminal_coupling is None:
             return g
+        if binding is not None:
+            self._refuse_a_binding_not_this_problems("terminal_coupling", binding, who)
         energy = self._terminal_energy
         if energy is None:
             if binding is None:
@@ -2509,13 +2655,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                     "HJB solver that evaluates it, on its own points and weights, and a solver binds the G of the "
                     "problem it was built from (#1642). HJB-FEM P1 on a mesh binds it, built from this problem, "
                     "through a coupler that passes its binding: problem.solve(), FixedPointIterator or a BlockIterator."
-                )
-            points = np.asarray(self.geometry.get_spatial_grid(), dtype=float)
-            if not np.array_equal(np.asarray(binding.nodes, dtype=float), points):
-                raise ValueError(
-                    f"{who} was handed a binding of Model(terminal_coupling=...) on {np.shape(binding.nodes)[0]} "
-                    f"points that are not this problem's {points.shape[0]}, in their order, compared bitwise (#1642). "
-                    "u(T) is one value per point of the problem, so G's binding is on those points."
                 )
             energy = binding.energy
         if m_terminal is None:
@@ -2531,16 +2670,38 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             )
         return g + np.asarray(energy.flat_derivative(flat, t=self.T), dtype=float).reshape(g.shape)
 
+    def _derive_what_the_routes_read(self) -> Any:
+        """Every piece of state the construction derives from its inputs, in one place (#3028 plan v4): the model form's
+        components marked as built from its Model, the Hamiltonian and Lagrangian every route reads, from the fields
+        the problem's own components hold, a network's binding of the Hamiltonian, and the soft wall's composition with
+        the composition's marks. The construction calls it once, and so does a problem unpickled or copied, from the
+        inputs it holds (`__setstate__`). A soft wall is a potential, so it is composed into H rather than handed to a
+        solver as a source (#2002). Returns the Hamiltonian before the wall, which the construction checks the composed
+        one against (#2901), or None with no wall."""
+        if self._v1_model is not None:
+            mark_as_built_from_a_model(self.components)
+        components = self.components
+        hamiltonian, lagrangian = (
+            (None, None)
+            if components is None
+            else derive_the_hamiltonian_and_lagrangian(components.hamiltonian, components.lagrangian)
+        )
+        self._hold("_hamiltonian", hamiltonian)
+        self._hold("_lagrangian", lagrangian)
+        self._bind_a_network_hamiltonian()
+        return None if self.state_penalty is None else self._compose_state_penalty_into_potential()
+
     def _bind_a_network_hamiltonian(self) -> None:
         """On a network, the problem's Hamiltonian is the `NetworkHamiltonian` it is given, bound to its network geometry
         (#1472); a Hamiltonian that is not a network's is refused by name, since the network solvers read a
         `NetworkHamiltonian`'s methods, and so is a subclass of it, until #2901 states which of its methods they read.
-        The public field is left as given, as a composed Hamiltonian's is (#2702)."""
+        The problem holds the bound one, as ``_hamiltonian``, and the components' field is left as given, as with a
+        composed Hamiltonian (#2702, #3028)."""
         if not self.is_network or self.components is None:
             return
         from mfgarchon.extensions.topology import NetworkHamiltonian
 
-        given = self.components._hamiltonian_class
+        given = self._hamiltonian
         if not isinstance(given, NetworkHamiltonian):
             what = "none" if given is None else type(given).__name__
             raise TypeError(
@@ -2554,7 +2715,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                 "methods and not others, and which is not yet stated (#2901), so a method a subclass overrides would be "
                 "read by some solvers and not others. Pass a NetworkHamiltonian built from its fields (#1472)."
             )
-        self.components._hamiltonian_class = given.bind(cast("NetworkGeometry", self.geometry))
+        self._hold("_hamiltonian", given.bind(cast("NetworkGeometry", self.geometry)))
 
     def _bind_cost(self, field: str) -> EnergyFunctional | None:
         """``model.<field>.bind(self)`` for ``coupling_cost`` and ``terminal_coupling``, where this stage binds one; the
@@ -2586,12 +2747,12 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         from mfgarchon.core.coupling_costs import bound_energy_functional
 
         energy = bound_energy_functional(cost, self)
-        nodes = int(np.asarray(self.geometry.get_spatial_grid()).shape[0])
-        if np.shape(energy.weights) != (nodes,):
-            raise ValueError(
-                f"{type(cost).__name__}.bind(problem) returned an energy on {np.shape(energy.weights)} weights; this "
-                f"problem has {nodes} nodes, in the order of geometry.get_spatial_grid()'s rows (#1642)."
-            )
+        # The one check decides by the cost, the grid nodes a library cost built the energy and each part of a sum on, and
+        # their weights (#3028 plan v5)
+        nodes = np.asarray(self.geometry.get_spatial_grid(), dtype=float)
+        self._refuse_a_binding_not_this_problems(
+            field, CouplingBinding(energy, nodes, cost), f"{type(cost).__name__}.bind(problem)"
+        )
         return energy
 
     def spatial_measure(self) -> SpatialMeasure:
@@ -2796,7 +2957,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                 "has_custom_initial": self.components.m_initial is not None,
                 "has_custom_final": self.components.u_terminal is not None,
                 # Issue #673: jacobian_fd() always available on HamiltonianBase
-                "has_jacobian": self.components._hamiltonian_class is not None,
+                "has_jacobian": self._hamiltonian is not None,
                 "parameters": self.components.parameters,
                 "domain": domain_info,
                 "time": {"T": self.T, "Nt": self.Nt},

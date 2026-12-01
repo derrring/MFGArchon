@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from mfgarchon.core.derivatives import DerivativeTensors, to_multi_index_dict
-from mfgarchon.core.model import refuse_two_descriptions
+from mfgarchon.core.model import refuse_what_does_not_describe_one_game
 from mfgarchon.types.callable_protocols import (
     CONDITION_SLOTS,
     _remembered,
@@ -68,10 +68,6 @@ _FIELD_ADVICE: dict[str, str] = {
     "takes none (#2623)",
     "problem_type": "Give it as MFGComponents(problem_type=) in the components= form; the model/domain/conditions form "
     "takes none (#2623)",
-    "_hamiltonian_class": "It is derived from the hamiltonian or the lagrangian: give them to MFGComponents, or the "
-    "Hamiltonian to Model(hamiltonian=)",
-    "_lagrangian_class": "It is derived from the hamiltonian or the lagrangian: give them to MFGComponents, or the "
-    "Hamiltonian to Model(hamiltonian=)",
 }
 _OWN_DATA_ADVICE = (
     "Keep it in the components' parameters: MFGComponents(parameters=) in the components= form, or "
@@ -118,10 +114,10 @@ class MFGComponents:
     hamiltonian : HamiltonianBase, optional
         Class-based Hamiltonian H(t, x, p, m). Give it or ``lagrangian``, not both (#2901).
     lagrangian : LagrangianBase, optional
-        The alternative to ``hamiltonian``. Its Hamiltonian is derived (``as_hamiltonian()`` for a
-        ``SeparableLagrangian``, the Legendre transform otherwise) and held privately: ``hamiltonian`` stays
-        ``None``, as given, and the derived Hamiltonian is read through ``MFGProblem.hamiltonian_class``
-        (user ruling, 2026-11-11).
+        The alternative to ``hamiltonian``. The problem built from these components derives its Hamiltonian
+        (``as_hamiltonian()`` for a ``SeparableLagrangian``, the Legendre transform otherwise) and holds it:
+        ``hamiltonian`` stays ``None``, as given, and the derived Hamiltonian is read through
+        ``MFGProblem.hamiltonian_class`` (user ruling, 2026-11-11; #3028).
     m_initial : Callable | NDArray
         Initial density distribution m_0(x).
     u_terminal : Callable | NDArray
@@ -150,10 +146,6 @@ class MFGComponents:
     description: str = "MFG Problem"
     problem_type: str = "mfg"
 
-    # Internal: stores validated Hamiltonian and Lagrangian classes
-    _hamiltonian_class: Any = field(default=None, init=False, repr=False)
-    _lagrangian_class: Any = field(default=None, init=False, repr=False)
-
     def __setattr__(self, name: str, value: Any) -> None:
         """Assign ``name``, refused where these are a problem's own copy and the problem is built, private names included
         (#3018 stage 2, line 66): `hold_for_a_problem` marks them. The boundary conditions are not judged, line 51's
@@ -161,7 +153,7 @@ class MFGComponents:
         if name != "boundary_conditions" and self.__dict__.get(_HELD_BY_A_PROBLEM):
             advice = _FIELD_ADVICE.get(name, _OWN_DATA_ADVICE)
             raise NotImplementedError(
-                f"{type(self).__name__}.{name} assigned on a problem's own components after MFGProblem.__init__ "
+                f"{_shown_name(self)}.{name} assigned on a problem's own components after MFGProblem.__init__ "
                 f"returned: the problem was built from them, and they are assigned only before it returns. {advice} "
                 "(#3018)."
             )
@@ -175,83 +167,12 @@ class MFGComponents:
         return state
 
     def __post_init__(self):
-        """Validate and setup Hamiltonian/Lagrangian from class-based specification."""
-
-        from mfgarchon.core.hamiltonian import (
-            HamiltonianBase,
-            LagrangianBase,
-            SeparableHamiltonian,
-            SeparableLagrangian,
-        )
-
-        # Validate Lagrangian if provided
-        if self.lagrangian is not None and isinstance(self.lagrangian, LagrangianBase):
-            self._lagrangian_class = self.lagrangian
-
-        # Issue #899: accept H or L. If only L is provided, derive H for the PDE solvers; if only H is provided, derive L
-        # only where H is a SeparableHamiltonian whose cost stands for it as the library ships both (#2901, below). Both
-        # together are refused by the owner Model also reads (#2901): every reader but HJB-SL's DPP path read H, the DPP
-        # path read L, and nothing compared the two.
-        refuse_two_descriptions(self.hamiltonian, self.lagrangian)
-        if self.lagrangian is not None and self.hamiltonian is None:
-            # L only: derive H for PDE solvers
-            # The derived Hamiltonian is held in `_hamiltonian_class` (`MFGProblem.hamiltonian_class`), and the public
-            # field stays as the user gave it, so a copy (`dataclasses.replace`) carries one description (#2901).
-            if isinstance(self.lagrangian, LagrangianBase):
-                # Issue #1068: isinstance(SeparableLagrangian) replaces hasattr(, "as_hamiltonian").
-                # SeparableLagrangian is the only LagrangianBase subclass with as_hamiltonian().
-                if isinstance(self.lagrangian, SeparableLagrangian):
-                    # SeparableLagrangian: analytic conversion, no DualHamiltonian
-                    self._hamiltonian_class = self.lagrangian.as_hamiltonian()
-                else:
-                    # General: numerical Legendre transform (legacy path)
-                    self._hamiltonian_class = self.lagrangian.legendre_transform()
-                # Checked as a given Hamiltonian is, below: the derived one no longer passes through the public field.
-                if not isinstance(self._hamiltonian_class, HamiltonianBase):
-                    method = (
-                        "as_hamiltonian" if isinstance(self.lagrangian, SeparableLagrangian) else "legendre_transform"
-                    )
-                    raise TypeError(
-                        f"hamiltonian must be a HamiltonianBase instance, got {type(self._hamiltonian_class).__name__} "
-                        f"from {type(self.lagrangian).__name__}.{method}() (#2901)."
-                    )
-        elif self.hamiltonian is not None and self.lagrangian is None:
-            # H only: derive L if separable (for ADMM/variational)
-            # Issue #1068: isinstance(SeparableHamiltonian) replaces hasattr(, "control_cost")
-            # and hasattr(, "_potential"). Only SeparableHamiltonian carries both attributes.
-            # #2901 (user ruling, 2026-11-11): the cost stands for H only as the library ships both, so a Lagrangian
-            # is derived from it only there; a subclass, or a user's cost, would have HJB-SL's DPP path solve another H.
-            from mfgarchon.core.hamiltonian import why_the_cost_is_not_the_hamiltonians
-
-            if (
-                isinstance(self.hamiltonian, SeparableHamiltonian)
-                and why_the_cost_is_not_the_hamiltonians(self.hamiltonian) is None
-            ):
-                self._lagrangian_class = SeparableLagrangian(
-                    control_cost=self.hamiltonian.control_cost,
-                    potential=getattr(self.hamiltonian, "_potential", None),
-                    coupling=getattr(self.hamiltonian, "_coupling", None),
-                )
-
-        # Validate: at least one of H or L must be provided
-        if self.hamiltonian is None and self.lagrangian is None:
-            raise ValueError(
-                "MFGComponents requires a Hamiltonian or Lagrangian.\n\n"
-                "Example:\n"
-                "  from mfgarchon.core.hamiltonian import SeparableHamiltonian, QuadraticControlCost\n\n"
-                "  H = SeparableHamiltonian(\n"
-                "      control_cost=QuadraticControlCost(control_cost=1.0),\n"
-                "      coupling=lambda m: m**2,\n"
-                "  )\n"
-                "  components = MFGComponents(hamiltonian=H, m_initial=..., u_terminal=...)"
-            )
-
-        if self.hamiltonian is not None:
-            if not isinstance(self.hamiltonian, HamiltonianBase):
-                raise TypeError(
-                    f"hamiltonian must be a HamiltonianBase instance, got {type(self.hamiltonian).__name__}."
-                )
-            self._hamiltonian_class = self.hamiltonian
+        """Refuse what does not describe one game: neither a Hamiltonian nor a Lagrangian, both, one a problem composed
+        with its soft wall, or a Hamiltonian that is not a ``HamiltonianBase``. The components hold the fields as given:
+        the problem built from them derives its Hamiltonian and Lagrangian from these fields as they are then
+        (`derive_the_hamiltonian_and_lagrangian`, #3028). In the components= form nothing derived is written into
+        them; a model/domain/conditions problem marks its own (`mark_as_built_from_a_model`)."""
+        refuse_what_does_not_describe_one_game(self.hamiltonian, self.lagrangian, "MFGComponents")
 
 
 def hold_for_a_problem(components: MFGComponents | None) -> None:
@@ -261,14 +182,41 @@ def hold_for_a_problem(components: MFGComponents | None) -> None:
 
 
 def own_copy_for_a_problem(components: MFGComponents | None) -> MFGComponents | None:
-    """The copy of ``components`` a problem holds, so that constructing it does not change what it was given (#2702).
+    """The copy of ``components`` a problem holds, and its record of its inputs replays (#2702, #3028).
 
-    A construction writes into the components it holds: the soft wall's composed Hamiltonian and Lagrangian, and a
-    network's own Hamiltonian. Into a shallow copy, those writes leave the caller's object as given, so a second problem
-    built from it, or a replay of a problem's inputs, starts from what the caller gave. The fields' values are shared:
-    no construction writes into them (#2702's census). ``MFGProblem`` reads this.
+    A construction marks the components it holds as its own, which then refuse an assignment (`hold_for_a_problem`,
+    #3018 stage 2); into a shallow copy, the mark leaves the caller's object the caller's to change. Nothing derived is
+    written into them: the problem holds what it derives (#3028). The fields' values are shared: no construction writes
+    into them (#2702's census). ``MFGProblem`` reads this.
     """
     return None if components is None else copy.copy(components)
+
+
+def _shown_name(components: MFGComponents) -> str:
+    """The class a message names: ``MFGComponents`` for the model form's, whose class is a private mark, else the
+    caller's own class."""
+    return "MFGComponents" if isinstance(components, _ComponentsBuiltFromAModel) else type(components).__name__
+
+
+class _ComponentsBuiltFromAModel(MFGComponents):
+    """The components a model/domain/conditions problem's construction builds from its ``Model`` and ``Conditions``:
+    derived, and a description of part of the game, since they hold no field for the Model's ``coupling_cost``,
+    ``terminal_coupling``, ``volatility`` or ``volatility_kind`` (#3028 plan v3, § 4.7). The class adds no field and is
+    the mark: ``copy.copy``, ``copy.deepcopy``, pickle and ``dataclasses.replace`` all keep an object's class, where
+    ``dataclasses.replace`` would drop an attribute set on the instance. ``MFGProblem``'s components form refuses it."""
+
+    def __repr__(self) -> str:
+        """As ``MFGComponents``: the class is a private mark, not a name a caller builds."""
+        return "MFGComponents" + super().__repr__()[len(type(self).__qualname__) :]
+
+
+def mark_as_built_from_a_model(components: MFGComponents | None) -> None:
+    """Mark ``components`` as the ones a model/domain/conditions problem's construction builds from its Model: their
+    class becomes `_ComponentsBuiltFromAModel`, which adds no field (#3028 plan v3 § 4.7). The construction's one deriver
+    calls it, for a problem built and for one unpickled or copied, whose components a pickle written before the class
+    existed holds as plain ``MFGComponents`` (plan v4, review 2's B2)."""
+    if components is not None and type(components) is MFGComponents:
+        components.__class__ = _ComponentsBuiltFromAModel
 
 
 # ============================================================================
@@ -288,6 +236,7 @@ class HamiltonianMixin:
 
     Required attributes from the inheriting class:
     - components: MFGComponents | None
+    - _hamiltonian: the Hamiltonian the problem's construction derived (#3028)
     - is_custom: bool
     - tSpace: np.ndarray
     - spatial_shape: tuple
@@ -299,6 +248,7 @@ class HamiltonianMixin:
 
     # Type hints for attributes expected from MFGProblem
     components: MFGComponents | None
+    _hamiltonian: Any
     is_custom: bool
     tSpace: np.ndarray
     spatial_shape: tuple
@@ -325,9 +275,7 @@ class HamiltonianMixin:
             )
 
         # Issue #673: Class-based Hamiltonian required
-        has_hamiltonian_class = getattr(self.components, "_hamiltonian_class", None) is not None
-
-        if not has_hamiltonian_class:
+        if self._hamiltonian is None:
             raise ValueError(
                 "Class-based Hamiltonian must be provided in MFGComponents.\n\n"
                 "Example:\n"
@@ -370,7 +318,7 @@ class HamiltonianMixin:
             raise ValueError("Must provide 'derivs' to H()")
 
         # Get class-based Hamiltonian
-        H_class = getattr(self.components, "_hamiltonian_class", None) if self.components else None
+        H_class = self._hamiltonian
         if H_class is None:
             raise ValueError(
                 "Class-based Hamiltonian must be provided in MFGComponents.\n\n"
@@ -454,7 +402,7 @@ class HamiltonianMixin:
             raise ValueError("Must provide 'derivs' to dH_dm()")
 
         # Get class-based Hamiltonian
-        H_class = getattr(self.components, "_hamiltonian_class", None) if self.components else None
+        H_class = self._hamiltonian
         if H_class is None:
             raise ValueError(
                 "Class-based Hamiltonian must be provided in MFGComponents.\n\n"
@@ -534,7 +482,7 @@ class HamiltonianMixin:
             Array of shape (dimension,) containing dH/dp_i for each dimension.
         """
         # Get class-based Hamiltonian
-        H_class = getattr(self.components, "_hamiltonian_class", None) if self.components else None
+        H_class = self._hamiltonian
         if H_class is None:
             raise ValueError("Class-based Hamiltonian must be provided in MFGComponents.")
 
@@ -594,7 +542,7 @@ class HamiltonianMixin:
             or None if not applicable.
         """
         # Issue #673: Get Jacobian from class-based Hamiltonian
-        H_class = getattr(self.components, "_hamiltonian_class", None) if self.components else None
+        H_class = self._hamiltonian
         # Issue #1068: getattr with sentinel replaces hasattr() for optional-method check.
         # Body remains pass: solver reads H.jacobian_fd() directly when it needs it.
         if H_class is not None and getattr(H_class, "jacobian_fd", None) is not None:

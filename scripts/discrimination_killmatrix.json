@@ -13103,12 +13103,6 @@
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_declared_cache_is_written_and_another_private_name_is_not_judged": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[_hamiltonian_class]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[_lagrangian_class]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[data_of_my_own]": [
       "optimal_control_sign"
     ],
@@ -17435,7 +17429,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3828,
+      "kill_count": 3826,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -20844,8 +20838,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_conditional_input_without_noise_is_refused_on_every_route_as_read_by_none[given1-conditional_terminal_cost=]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_conditional_input_without_noise_is_refused_on_every_route_as_read_by_none[given2-theta_initial=]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_declared_cache_is_written_and_another_private_name_is_not_judged",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[_hamiltonian_class]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[_lagrangian_class]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[data_of_my_own]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[description]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[hamiltonian]",

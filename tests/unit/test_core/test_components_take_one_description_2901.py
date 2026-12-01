@@ -2,17 +2,17 @@
 
 User rulings, 2026-11-11: (a) a Hamiltonian and a Lagrangian given together are refused, as `Model` refuses them; (D)
 after `MFGComponents(lagrangian=L)` the public `hamiltonian` field holds what the user gave, `None`, and the derived
-Hamiltonian lives in `_hamiltonian_class`, read through `MFGProblem.hamiltonian_class`.
+Hamiltonian is the problem's, read through `MFGProblem.hamiltonian_class` (#3028).
 
 - **H and L together are refused**, by `MFGComponents` and by `Model`, through the one owner both read,
-  `refuse_two_descriptions` (a mutation-verified pin). Before, the components carried both, every reader but HJB-SL's
+  `refuse_what_does_not_describe_one_game` (a mutation-verified pin). Before, the components carried both, every reader but HJB-SL's
   DPP path read H, the DPP path read L, and nothing compared them.
 - **A copy of a Lagrangian-defined components carries one description** (a mutation-verified pin). With the derived
   Hamiltonian in the public field, `dataclasses.replace` handed `__post_init__` both, which (a) refuses.
 - **A Lagrangian-defined problem builds** (a necessary oracle): its Hamiltonian is derived, analytically for a
   `SeparableLagrangian` and as the Legendre dual of a user's `LagrangianBase`.
-- **A derived Hamiltonian that is not a `HamiltonianBase` is refused** (a mutation-verified pin), as a given one is.
-  The check read the public field, so (D) moved the derived Hamiltonian past it.
+- **A derived Hamiltonian that is not a `HamiltonianBase` is refused** (a mutation-verified pin), as a given one is,
+  where the problem derives it (#3028). The check read the public field, so (D) moved the derived Hamiltonian past it.
 """
 
 from __future__ import annotations
@@ -144,5 +144,7 @@ class _NotAHamiltonianSeparableLagrangian(hm.SeparableLagrangian):
     ids=["legendre_transform", "as_hamiltonian"],
 )
 def test_a_derived_hamiltonian_that_is_not_one_is_refused(lagrangian):
+    """Refused where the problem derives it, from the components' fields as they are when it is built (#3028)."""
+    components = _lagrangian_components(lagrangian())
     with pytest.raises(TypeError, match=r"hamiltonian must be a HamiltonianBase instance, got str"):
-        _lagrangian_components(lagrangian())
+        _problem(components)

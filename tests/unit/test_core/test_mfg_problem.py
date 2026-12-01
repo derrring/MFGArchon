@@ -17,6 +17,7 @@ import pytest
 import numpy as np
 
 from mfgarchon.core.mfg_problem import MFGComponents, MFGProblem
+from mfgarchon.core.model import derive_the_hamiltonian_and_lagrangian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BoundaryConditions, dirichlet_bc, no_flux_bc
 
@@ -92,8 +93,8 @@ def test_mfg_components_defaults():
     H = default_hamiltonian()
     components = MFGComponents(hamiltonian=H)
 
-    # Required: Hamiltonian must be set
-    assert components._hamiltonian_class is H
+    # Required: Hamiltonian must be set. A problem built from these derives it from the field as given (#3028)
+    assert derive_the_hamiltonian_and_lagrangian(components.hamiltonian, components.lagrangian)[0] is H
     assert components.hamiltonian is H
 
     # Optional fields have None/empty defaults
@@ -119,8 +120,8 @@ def test_mfg_components_custom_values():
         problem_type="custom",
     )
 
-    # Issue #673: Class-based Hamiltonian stored directly (no legacy func wrappers)
-    assert components._hamiltonian_class is H
+    # Issue #673: Class-based Hamiltonian stored directly (no legacy func wrappers), and derived as given (#3028)
+    assert derive_the_hamiltonian_and_lagrangian(components.hamiltonian, components.lagrangian)[0] is H
     assert components.parameters == {"param1": 1.0}
     assert components.description == "Custom Problem"
     assert components.problem_type == "custom"

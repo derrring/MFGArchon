@@ -14,6 +14,8 @@ import textwrap
 
 import numpy as np
 
+from mfgarchon.core.model import derive_the_hamiltonian_and_lagrangian
+
 # ---------------------------------------------------------------------------
 # Helper: extract source of a function and check for hasattr()
 # ---------------------------------------------------------------------------
@@ -144,7 +146,7 @@ class TestCapabilityDispatchBehavior:
         assert isinstance(derived, DualHamiltonian), f"Expected DualHamiltonian, got {type(derived).__name__}."
 
     def test_separable_hamiltonian_derives_lagrangian(self):
-        """MFGComponents with SeparableHamiltonian → _lagrangian_class set."""
+        """The derivation from a SeparableHamiltonian gives a SeparableLagrangian (#3028)."""
         from mfgarchon.core.hamiltonian import (
             QuadraticControlCost,
             SeparableHamiltonian,
@@ -162,12 +164,13 @@ class TestCapabilityDispatchBehavior:
             u_terminal=lambda x: np.zeros_like(x[0]),
         )
         # Must have derived a SeparableLagrangian from the separable hamiltonian
-        assert isinstance(comp._lagrangian_class, SeparableLagrangian), (
-            f"Expected _lagrangian_class to be SeparableLagrangian, got {type(comp._lagrangian_class).__name__}."
+        lagrangian = derive_the_hamiltonian_and_lagrangian(comp.hamiltonian, comp.lagrangian)[1]
+        assert isinstance(lagrangian, SeparableLagrangian), (
+            f"Expected the derived Lagrangian to be a SeparableLagrangian, got {type(lagrangian).__name__}."
         )
 
     def test_non_separable_hamiltonian_no_lagrangian_derived(self):
-        """MFGComponents with non-SeparableHamiltonian → _lagrangian_class stays None."""
+        """The derivation from a non-separable Hamiltonian gives no Lagrangian (#3028)."""
         from mfgarchon.core.hamiltonian import (
             HamiltonianBase,
         )
@@ -194,9 +197,8 @@ class TestCapabilityDispatchBehavior:
             m_initial=lambda x: np.ones_like(x[0]) / 10.0,
             u_terminal=lambda x: np.zeros_like(x[0]),
         )
-        assert comp._lagrangian_class is None, (
-            f"Expected _lagrangian_class=None for non-separable H, got {comp._lagrangian_class!r}."
-        )
+        lagrangian = derive_the_hamiltonian_and_lagrangian(comp.hamiltonian, comp.lagrangian)[1]
+        assert lagrangian is None, f"Expected no derived Lagrangian for a non-separable H, got {lagrangian!r}."
 
     def test_control_cost_regularize_smooth_no_base(self):
         """Smooth ControlCostBase with base=None → returns self (no re-wrap)."""

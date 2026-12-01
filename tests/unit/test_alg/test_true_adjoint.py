@@ -233,7 +233,7 @@ class TestRequiresHamiltonianClass:
         # Create a problem and then clear its hamiltonian_class to simulate missing H
         problem = _create_lq_problem_1d(Nx=21)
         object.__setattr__(
-            problem.components, "_hamiltonian_class", None
+            problem, "_hamiltonian", None
         )  # Force no Hamiltonian: a deliberate write, which #3018's stage 2 excludes (line 65)
 
         from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
