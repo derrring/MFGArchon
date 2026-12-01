@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING, ClassVar
 import numpy as np
 
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import verdict_reads_inner_failures
-from mfgarchon.config.damping import DampingPolicy
+from mfgarchon.config.core import validate_budget, validate_tolerance
+from mfgarchon.config.damping import DampingPolicy, damping_argument
 from mfgarchon.core.hamiltonian import _terms_reading_every_population, _why_not_as_it_ships
 from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.utils.mfg_logging import get_logger
@@ -27,7 +28,6 @@ from .base_mfg import (
     assert_paired_solver_geometry,
     assert_paired_solver_sigma,
     call_handed,
-    damping_argument,
     fp_solve_kwargs,
     hjb_coupling_binding,
     hjb_solve_kwargs,
@@ -42,7 +42,6 @@ from .fixed_point_utils import (
     FPOutputRule,
     diverged_value_function,
     updated_iterate_stop,
-    validate_budget,
 )
 from .iteration_state import IterationState
 
@@ -158,7 +157,8 @@ class MultiPopulationIterator:
         self.multi_problem = multi_problem
         self.hjb_solvers = hjb_solvers
         self.fp_solvers = fp_solvers
-        self.damping = damping_argument(damping, "MultiPopulationIterator") or DampingPolicy.constant(0.5)
+        given = damping_argument(damping, "MultiPopulationIterator")
+        self.damping = DampingPolicy.constant(0.5) if given is None else given
         K = multi_problem.K
 
         if len(hjb_solvers) != K:
@@ -272,6 +272,11 @@ class MultiPopulationIterator:
         # The FP-output rule every coupled route reads, on the mass the route conserves (#2997; #3002 class line 1, the
         # user's ruling of 2026-11-27 and review 3's B1). Stage 2b moves it into the coupled driver.
         fp_output_rule = FPOutputRule(integrates, self.MASS_INVARIANT)
+        # The tolerances' one rule (#2922), read before the first sweep
+        tolerance = validate_tolerance(tolerance, type(self).__name__)
+        absolute_tolerance = validate_tolerance(
+            absolute_tolerance, type(self).__name__, "absolute_tolerance", optional=True
+        )
         for iteration in range(validate_budget(max_iterations, type(self).__name__)):  # #3002 class line 2
             # The owner's refusals answer at every sweep, so a BC changed during the solve is refused at the next one
             # (#3005; #3002 stage 2a, ruling A). Stage 2b moves this call into the coupled driver.

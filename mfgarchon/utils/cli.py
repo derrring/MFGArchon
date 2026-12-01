@@ -60,19 +60,13 @@ def create_base_parser() -> argparse.ArgumentParser:
         "--max-iterations",
         type=int,
         default=None,
-        help="Maximum number of iterations (overrides preset)",
+        help="Maximum number of iterations; refused beside a config file that states it (#2922)",
     )
     solver_group.add_argument(
         "--tolerance",
         type=float,
         default=None,
-        help="Convergence tolerance (overrides preset)",
-    )
-    solver_group.add_argument(
-        "--num-particles",
-        type=int,
-        default=None,
-        help="Number of particles for particle methods",
+        help="Convergence tolerance; refused beside a config file that states it (#2922)",
     )
 
     # I/O options
@@ -246,13 +240,8 @@ def args_to_config(args: argparse.Namespace) -> dict[str, Any]:
         "return_structured": args.return_structured,
     }
 
-    # Override parameters if specified
-    if args.max_iterations is not None:
-        config["solver"]["max_iterations"] = args.max_iterations
-    if args.tolerance is not None:
-        config["solver"]["tolerance"] = args.tolerance
-    if args.num_particles is not None:
-        config["solver"]["num_particles"] = args.num_particles
+    # The command line's max_iterations and tolerance are the solve's explicit arguments, not merged into the
+    # configuration: run_solver_from_cli hands them to the solve beside the config file's (#2922)
 
     # Execution parameters
     config["execution"] = {
@@ -380,19 +369,27 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
         grid_shape = problem.geometry.get_grid_shape()
         collocation_points = np.linspace(bounds[0][0], bounds[1][0], grid_shape[0]).reshape(-1, 1)
 
+        # The config file's max_iterations and tolerance are the solve's config, set fields of its PicardConfig, and the
+        # command line's are its explicit arguments: the solve reads each from its one statement, and refuses one given
+        # both ways (#2922)
+        from mfgarchon.config import MFGSolverConfig, PicardConfig
+
+        stated = {name: solver_config[name] for name in ("max_iterations", "tolerance") if name in solver_config}
         solver = SolverFactory.create_solver(
             problem=problem,
             solver_type=solver_config["type"],
+            config=MFGSolverConfig(picard=PicardConfig(**stated)) if stated else None,
             preset=solver_config["preset"],
             collocation_points=collocation_points,
-            **{k: v for k, v in solver_config.items() if k not in ["type", "preset"]},
+            **{k: v for k, v in solver_config.items() if k not in ["type", "preset", "max_iterations", "tolerance"]},
         )
 
         # Solve with appropriate settings
         exec_config = config["execution"]
         solve_kwargs = {
             "verbose": exec_config["verbose"],
-            # Add other solver-specific parameters
+            "max_iterations": args.max_iterations,
+            "tolerance": args.tolerance,
         }
 
         # Add progress/timing control (optional solver features)
@@ -480,7 +477,6 @@ def main():
                     preset="balanced",
                     max_iterations=None,
                     tolerance=None,
-                    num_particles=None,
                     warm_start=False,
                     return_structured=True,
                     verbose=True,

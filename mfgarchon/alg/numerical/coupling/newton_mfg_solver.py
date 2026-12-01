@@ -28,7 +28,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from mfgarchon.config.damping import DampingPolicy
+from mfgarchon.config.core import validate_budget
+from mfgarchon.config.damping import DampingPolicy, damping_argument
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.numerical.nonlinear_solvers import NewtonSolver, SolverInfo
 
@@ -36,7 +37,6 @@ from .base_mfg import (
     BaseCouplingIterator,
     assert_paired_solver_geometry,
     assert_paired_solver_sigma,
-    damping_argument,
     refuse_a_capped_exit_in_a_coupled_solve,
 )
 from .coupled_driver import CoupledDriver, FixedPointStep, ResidualMap
@@ -45,7 +45,6 @@ from .damping_run import DampingRun
 from .fixed_point_utils import (
     BUDGET_SPENT,
     read_inner_solve_failures,
-    validate_budget,
     verdict_reads_inner_failures,
 )
 from .mfg_residual import MFGResidual
@@ -167,7 +166,8 @@ class NewtonMFGSolver(BaseCouplingIterator):
 
         # Picard warm-up parameters
         self.picard_warmup = picard_warmup
-        self.damping = damping_argument(damping, "NewtonMFGSolver") or DampingPolicy.constant(0.5)
+        given = damping_argument(damping, "NewtonMFGSolver")
+        self.damping = DampingPolicy.constant(0.5) if given is None else given
 
         # Newton parameters
         self.newton_max_iterations = newton_max_iterations

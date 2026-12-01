@@ -496,10 +496,12 @@ def test_a_budget_of_zero_runs_no_sweep_and_a_spent_budget_says_so(route):
 def test_a_negative_budget_is_refused(route):
     """The budget is a count of sweeps on every route (ruling 2; the text lane's N3 of review 2), and the refusal names
     the route's class (S1). Mutant: `validate_budget`'s refusal removed; Graph, RegimeSwitching and MultiPopulation
-    accepted -1 at 0247587c."""
+    accepted -1 at 0247587c. On the routes that take a config, the owner of a solve's settings refuses it first and
+    names where it was given, `solve(max_iterations=)` (#2922)."""
     problems = _problems(route)
     with pytest.raises(
-        ValueError, match=rf"{CLASSES[route]}: max_iterations is a count of sweeps, an int >= 0, not -1"
+        ValueError,
+        match=rf"{CLASSES[route]}(\.solve)?: (solve\()?max_iterations(=\))? is a count of sweeps, an int >= 0, not -1",
     ):
         _solve(route, problems, [HJBFDMSolver(p) for p in problems], [FPFDMSolver(p) for p in problems], sweeps=-1)
 

@@ -7,6 +7,5 @@
   accepted a keyword they did not name and read nothing of it: `relaxation=` and the other damping keywords #2997
   removed, `damping=`, `config=` on the Block iterators and Newton, and `return_structured=` among them. Each is now
   Python's own `TypeError`. `verbose=` is a named parameter of `FixedPointIterator.solve`, which ignored it, and of
-  `FictitiousPlayIterator.solve`, which read it from `**kwargs`. On both, a config in force governs progress through its
-  `picard.verbose` instead, as it decides the budget and the tolerances; `problem.solve()` writes its own `verbose=`
-  there.
+  `FictitiousPlayIterator.solve`, which read it from `**kwargs`. On both, `verbose=` and a config's `picard.verbose` are
+  read as every setting of the solve is, from its one statement (#2922).

@@ -456,16 +456,6 @@ def diverged_value_function(
 BUDGET_SPENT = "Maximum iterations reached"
 
 
-def validate_budget(budget: object, route: str, name: str = "max_iterations") -> int:
-    """``budget`` as a count of sweeps a coupled solve may run, or a refusal naming ``route``, the route's class, and
-    ``name``, the keyword that set it: one rule on every coupled route (#3002 class line 2). Every evaluation that is a
-    sweep of the solve counts, every phase's, and 0 runs none. Newton's ``newton_max_iterations``, which bounds its
-    phase within the budget, is read through it too (review 3's B2)."""
-    if not isinstance(budget, (int, np.integer)) or isinstance(budget, bool) or budget < 0:
-        raise ValueError(f"{route}: {name} is a count of sweeps, an int >= 0, not {budget!r}")
-    return int(budget)
-
-
 #: The growth of the FP output's largest level mass, against the same figure in its solve's first FP output, past which
 #: a coupled solve is diverging (#1489 S5; the user's ruling of 2026-11-27).
 FP_MASS_BLOWUP_FACTOR = 1e4
