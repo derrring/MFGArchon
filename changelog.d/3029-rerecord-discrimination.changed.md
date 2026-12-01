@@ -1,0 +1,7 @@
+- **The discrimination baseline and kill matrix are re-recorded from a full sweep at 8be0c154** (Issue #3029). 35 of 35 mutations live, on 9,254 tests.
+  - Five kills are lost. Each test still reaches its mutated line, and since #2991 or #2997 its assertion holds with or without that line.
+  - 900 kills are added.
+  - Sixteen kills that fired in the sweep are left out of both files, because the weekly runner cannot fire them:
+    - twelve need torch, which the runner does not install;
+    - four have a parametrize id over 100 characters, which the runner's pytest names by index instead (#2988).
+- **`test_a_network_condition_meets_the_condition_value_contract[raising at node 0]` matches CPython 3.14's wording**, "division by zero", beside 3.12's and 3.13's "float division by zero".
