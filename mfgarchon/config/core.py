@@ -54,6 +54,15 @@ def validate_tolerance(value: object, route: str, name: str = "tolerance", *, op
     return float(value)
 
 
+def validate_verbose(value: object, route: str, name: str = "verbose") -> object:
+    """``value`` as whether a solve shows its progress, or a refusal naming ``route`` and ``name``: None is refused, the
+    user's ruling of 2026-12-01 (#2922, 7313451735), since in ``PicardConfig.verbose``, whose type does not admit None, an
+    assigned None was read as False with no word."""
+    if value is None:
+        raise ValueError(f"{route}: {name} is whether the solve shows its progress, True or False, not None (#2922)")
+    return value
+
+
 def _validate_absolute_tolerance(value: object, route: str, name: str) -> float | None:
     """``absolute_tolerance``: None compares no absolute change (#2555), any other value as `validate_tolerance`."""
     return validate_tolerance(value, route, name, optional=True)
@@ -66,6 +75,7 @@ _VALIDATION_OWNERS: dict[str, Callable[[Any, str, str], Any]] = {
     "tolerance": validate_tolerance,
     "absolute_tolerance": _validate_absolute_tolerance,
     "damping": damping_argument,
+    "verbose": validate_verbose,
 }
 
 

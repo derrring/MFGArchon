@@ -322,8 +322,9 @@ def test_a_field_set_to_its_default_value_is_a_statement():
 def test_a_field_set_to_none_states_nothing_only_where_its_type_admits_none(driver, route):
     """None states nothing in a field whose type admits None, where it is the field's own "none given": a config that
     sets ``absolute_tolerance=None`` beside the argument reads the argument, and one that sets it to a value is refused
-    beside it (the plan approver's application of the user's rule, both ways). In a field whose type does not admit None,
-    an assigned None is a statement, refused by its validation owner, as at ba5186a8 (review 1's B2)."""
+    beside it, both ways. In a field whose type does not admit None, an assigned None is a statement, refused by its
+    validation owner: ``max_iterations`` as at ba5186a8, and ``verbose``, which ba5186a8 read as False (review 1's B2;
+    the user's ruling of 2026-12-01, 7313451735)."""
     _run(lambda: ROUTES[route](_config(absolute_tolerance=None), absolute_tolerance=1e-8, verbose=False))
     assert driver["absolute_tolerance"] == 1e-8
     with pytest.raises(ValueError, match=r"absolute_tolerance is given more than once"):
@@ -331,6 +332,11 @@ def test_a_field_set_to_none_states_nothing_only_where_its_type_admits_none(driv
     config = MFGSolverConfig()
     config.picard.max_iterations = None
     with pytest.raises(ValueError, match=r"max_iterations is a count of sweeps, an int >= 0, not None"):
+        ROUTES[route](config)
+    # The user's ruling of 2026-12-01 (7313451735): validation refuses None in max_iterations, tolerance and verbose
+    config = MFGSolverConfig()
+    config.picard.verbose = None
+    with pytest.raises(ValueError, match=r"verbose is whether the solve shows its progress, True or False, not None"):
         ROUTES[route](config)
 
 
