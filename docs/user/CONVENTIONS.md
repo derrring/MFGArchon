@@ -1725,8 +1725,8 @@ holds.
   MFGProblem). The refusal names the input that gives it; for `get_boundary_conditions`, the inputs that take boundary
   conditions where the problem's domain does not, the components' in the components= form and, in the
   model/domain/conditions form, the allowance below. A name resolves to the problem's own where it differs from what
-  it resolves to on the nearest class of the problem's MRO whose module is the library's; a name no library class
-  defines is the problem's own wherever the problem has it.
+  it resolves to on the nearest class of the problem's MRO that is an MFGProblem the library defines; a name no
+  library class defines is the problem's own wherever the problem has it.
 - **A retired name**: a subclass's own `terminal_cost`, `g`, `rho0`, `initial_density`, `f`, `sigma` or
   `setup_components`, or one set on the problem before `MFGProblem.__init__` runs, that is not None
   (`route_inputs.RETIRED_NAMES`), names the library defined on a subclass or taught a problem to define, and which no

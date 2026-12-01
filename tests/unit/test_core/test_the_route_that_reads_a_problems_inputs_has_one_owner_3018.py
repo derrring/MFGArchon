@@ -2387,15 +2387,15 @@ def test_a_model_and_its_conditions_are_frozen():
     np.testing.assert_array_equal(np.asarray(_solve(problem, Nt=2 * NT).U), np.asarray(_solve(finer).U))
 
 
-# ---- line 49: a problem's own is decided against the nearest library class --------------------------------------------
+# ---- line 49: a problem's own is decided against the nearest library MFGProblem class -------------------------------
 
 
 def test_a_user_subclass_of_a_library_problem_is_compared_with_that_library_class():
     """Line 49 (the approver's notes): a problem's own of an input is decided against the nearest class of its MRO
-    whose module is the library's. A user subclass of StochasticMFGProblem that defines nothing holds nothing of its
-    own, so `CommonNoiseMFGSolver` solves it, as it solves StochasticMFGProblem itself; one that defines its own `H` is
-    refused. Mutant: the comparison against MFGProblem, under which StochasticMFGProblem's own `sample_noise_path`
-    and `create_conditional_problem` read as the user's."""
+    that is an MFGProblem the library defines. A user subclass of StochasticMFGProblem that defines nothing holds
+    nothing of its own, so `CommonNoiseMFGSolver` solves it, as it solves StochasticMFGProblem itself; one that
+    defines its own `H` is refused. Mutant: the comparison against MFGProblem, under which StochasticMFGProblem's own
+    `sample_noise_path` and `create_conditional_problem` read as the user's."""
     from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
 
     class UserNoise(StochasticMFGProblem):
@@ -2428,10 +2428,12 @@ class _GivesH:
 @pytest.mark.parametrize("first", ["LoggingMixin", "MFGProblemProtocol", "CartesianGridMFGProtocol"])
 def test_a_library_class_listed_before_mfgproblem_leaves_the_problem_its_inputs(first):
     """Line 49, and review 3's B-1: the library class an input is compared with is the nearest class of the MRO that is
-    an MFGProblem and that the library defines. A class that lists a library mixin or Protocol before MFGProblem, and
-    defines nothing of its own, holds no input of its own: `problem.solve()` solves as MFGProblem's does, and
-    `HJBFDMSolver` builds. At 3b7b74a3 every route refused every input as its own. Beside it, a subclass's own `H` is
-    still refused. Mutant: the library class taken by its module alone."""
+    an MFGProblem and that the library defines. A class that lists before MFGProblem one of these three, a library
+    mixin or Protocol that defines none of the names a route asks about, and that defines nothing of its own, holds no
+    input of its own: `problem.solve()` solves as MFGProblem's does, and `HJBFDMSolver` builds. At 3b7b74a3 every
+    route refused every input as its own. A library base listed first that defines such a name gives it to the
+    problem, refused as its own (#3030). Beside it, a subclass's own `H` is still refused. Mutant: the library class
+    taken by its module alone."""
     from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
     from mfgarchon.core import base_problem
     from mfgarchon.utils.mfg_logging import decorators
