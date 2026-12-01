@@ -472,8 +472,8 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
 
     It reads only states that every `NumericalScheme` that solves the problem hands each callable, as #2974's
     recording census over the enum found them and its R1 test pins them, and each through the function the solve reads
-    it with, handed what the iterator's cold start hands: m from ``get_m_init``, v from ``terminal_value`` at it, but at
-    a node the FP prescribes from level 1 on (#2991).
+    it with, handed what the iterator's cold start hands: m from ``get_m_initial``, v from ``terminal_value`` at it,
+    but at a node the FP prescribes from level 1 on (#2991).
     Expert-mode solvers, which ``problem.solve`` is handed rather than builds, and the iterator's warm start
     (``set_warm_start_data``), which ``problem.solve`` does not offer, are outside that census.
 
@@ -497,7 +497,7 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
       boundary segment's callable value is read at the boundary probe nodes it governs (``segment_for_point``), where
       its type reads its value (``FIELDS_READ``): a NO_FLUX or REFLECTING segment's is not read, as its constant is not;
     - m and v: the first Picard iteration hands the HJB the initial density at every t_n, but from t_1 on the FP's value
-      at a node it prescribes (#2991), and v the terminal value at it, ``terminal_value(get_m_init())``, which is
+      at a node it prescribes (#2991), and v the terminal value at it, ``terminal_value(get_m_initial())``, which is
       ``u_terminal`` without a terminal coupling; the FP is handed the
       initial density, with v only at T. So a callable that takes them is handed those values at its nodes, and the
       FP's source, if it takes v, is not read: no finite-volume scheme reads it at T. Where a terminal coupling is
@@ -607,8 +607,8 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
     interior = [n * dt for n in interior_steps]
     hjb_steps = [0, *interior_steps]
     hjb_times = [n * dt for n in hjb_steps]
-    # m is the initial density the iterator's cold start reads (`get_m_init`).
-    m_all = np.asarray(problem.get_m_init(), dtype=float).reshape(-1)
+    # m is the initial density the iterator's cold start reads (`get_m_initial`).
+    m_all = np.asarray(problem.get_m_initial(), dtype=float).reshape(-1)
     volatility = problem.volatility
     if not after_binding:
         refuse("T", float(problem.T))

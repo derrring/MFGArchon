@@ -70,9 +70,10 @@ class CapacityConstrainedMFGProblem(MultiPopulationMFGProblem):
         **kwargs,
     ):
         """Initialize capacity-constrained problem."""
-        super().__init__(**kwargs)
+        # Before MFGProblem.__init__ runs, which refuses a public attribute set once it has returned (#3018)
         self.capacity_field = capacity_field
         self.capacity_weight = capacity_weight
+        super().__init__(**kwargs)
 
     def hamiltonian_k(self, t, x, p, m_all: list[float], k: int) -> float:
         """

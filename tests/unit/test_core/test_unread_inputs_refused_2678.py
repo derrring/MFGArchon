@@ -143,21 +143,6 @@ def test_a_model_refuses_a_drift_field_and_names_the_routes(given):
 
 
 @pytest.mark.unit
-def test_a_model_given_a_drift_field_after_construction_is_refused_where_a_problem_binds_it():
-    """A ``Model`` is mutable, so the refusal is read again where a problem binds it. ``drift = model.drift_field``
-    used to read it here, and store it for nothing."""
-    model = Model(hamiltonian=_hamiltonian(), volatility=0.4)
-    model.drift_field = _drift
-    with pytest.raises(ValueError, match=r"Model\(drift_field=\.\.\.\) is refused.*#2678"):
-        MFGProblem(
-            model=model,
-            domain=_grid(),
-            conditions=Conditions(m_initial=_m_initial, u_terminal=_u_terminal, T=0.5),
-            Nt=10,
-        )
-
-
-@pytest.mark.unit
 def test_a_model_still_needs_a_hamiltonian_or_a_lagrangian():
     with pytest.raises(ValueError, match="requires a hamiltonian or a lagrangian"):
         Model()

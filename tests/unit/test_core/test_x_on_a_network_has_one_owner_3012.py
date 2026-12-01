@@ -151,9 +151,10 @@ def _recording_problem():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         problem = network_model_form(network, T=0.2, Nt=4, volatility=0.0)
-    # Planted after the build, past its refusal of a NetworkHamiltonian subclass (#2901): the instrument reads only x
+    # Planted after the build, past its refusal of a NetworkHamiltonian subclass (#2901): the instrument reads only x.
+    # The backing field of MFGProblem.hamiltonian_class, set by a deliberate write, which #3018's stage 2 excludes (line 65)
     H = Recording().bind(network)
-    problem.components._hamiltonian_class = H  # the backing field of MFGProblem.hamiltonian_class
+    object.__setattr__(problem.components, "_hamiltonian_class", H)
     assert problem.hamiltonian_class is H
     return problem, H
 

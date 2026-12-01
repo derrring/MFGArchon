@@ -549,30 +549,6 @@ def test_get_boundary_conditions_custom():
 
 
 @pytest.mark.unit
-def test_get_final_u():
-    """Test get_final_u returns final value function (deprecated, calls get_u_terminal)."""
-    problem = create_test_problem()
-
-    u_final = problem.get_final_u()
-
-    assert isinstance(u_final, np.ndarray)
-    assert len(u_final) == problem.geometry.get_grid_shape()[0]  # Nx+1 points
-    assert np.allclose(u_final, problem.u_terminal)
-
-
-@pytest.mark.unit
-def test_get_initial_m():
-    """Test get_initial_m returns initial density."""
-    problem = create_test_problem()
-
-    m_initial = problem.get_initial_m()
-
-    assert isinstance(m_initial, np.ndarray)
-    assert len(m_initial) == problem.geometry.get_grid_shape()[0]  # Nx+1 points
-    assert np.allclose(m_initial, problem.m_initial)
-
-
-@pytest.mark.unit
 def test_get_problem_info():
     """Test get_problem_info returns comprehensive info dict."""
     geometry = default_geometry(bounds=[(0.0, 1.0)], Nx_points=[51])  # Nx=50 intervals

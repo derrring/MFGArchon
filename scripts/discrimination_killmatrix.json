@@ -11446,12 +11446,6 @@
     "tests/unit/test_core/test_mfg_problem.py::test_get_diffusion_coefficient_field_scalar_is_byte_identical": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_mfg_problem.py::test_get_final_u": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_mfg_problem.py::test_get_initial_m": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_mfg_problem.py::test_get_problem_info": [
       "optimal_control_sign"
     ],
@@ -11844,9 +11838,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_validate_solver_type_incompatible": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_a_model_given_a_drift_field_after_construction_is_refused_where_a_problem_binds_it": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_a_number_has_no_route[FPFDMSolver]": [
@@ -15189,7 +15180,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3227,
+      "kill_count": 3224,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -18150,8 +18141,6 @@
         "tests/unit/test_core/test_mfg_problem.py::test_get_diffusion_coefficient_field_name_and_dimension_params",
         "tests/unit/test_core/test_mfg_problem.py::test_get_diffusion_coefficient_field_override_precedence",
         "tests/unit/test_core/test_mfg_problem.py::test_get_diffusion_coefficient_field_scalar_is_byte_identical",
-        "tests/unit/test_core/test_mfg_problem.py::test_get_final_u",
-        "tests/unit/test_core/test_mfg_problem.py::test_get_initial_m",
         "tests/unit/test_core/test_mfg_problem.py::test_get_problem_info",
         "tests/unit/test_core/test_mfg_problem.py::test_hamiltonian_dh_dm_default",
         "tests/unit/test_core/test_mfg_problem.py::test_hamiltonian_h_default",
@@ -18279,7 +18268,6 @@
         "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_particle_compatibility",
         "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_validate_solver_type_compatible",
         "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_validate_solver_type_incompatible",
-        "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_a_model_given_a_drift_field_after_construction_is_refused_where_a_problem_binds_it",
         "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_a_number_has_no_route[FPFDMSolver]",
         "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_a_number_has_no_route[FPParticleSolver]",
         "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_a_state_penalty_scale_beside_a_state_penalty_stays_and_moves_the_solve",

@@ -54,6 +54,10 @@ ALLOWED = {
         2,
         "D2's hand-over: the components BC becomes the legacy grid's declaration; it picks nothing",
     ),
+    ("mfgarchon/core/mfg_problem.py", "_components_boundary_conditions"): (
+        1,
+        "the field line 51's allowance compares by identity with the field as built (#3018 stage 2); it picks nothing",
+    ),
     ("mfgarchon/geometry/boundary/applicator_graph.py", "of_the_geometry"): (
         1,
         "a graph's node BCs, which the graph geometry owns (#1471), read where they are applied (#1472 stage 2a)",

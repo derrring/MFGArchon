@@ -133,14 +133,15 @@ class CapacityConstrainedMFGProblem(MFGProblem):
         if congestion_weight < 0:
             raise ValueError(f"congestion_weight must be non-negative, got {congestion_weight}")
 
-        # Initialize base MFG problem
-        super().__init__(**kwargs)
-
-        # Store capacity-specific components
+        # Store capacity-specific components, before MFGProblem.__init__ runs, which refuses a public attribute set once
+        # it has returned (#3018)
         self.capacity_field = capacity_field
         self.congestion_model = congestion_model
         self.congestion_weight = congestion_weight
         self.coupling_strength = coupling_strength
+
+        # Initialize base MFG problem
+        super().__init__(**kwargs)
 
         # Validate dimension compatibility
         if hasattr(self, "dimension"):

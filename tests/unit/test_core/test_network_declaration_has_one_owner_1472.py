@@ -326,20 +326,32 @@ SOLVER_NAMES = ["FPNetworkSolver", "NetworkHJBSolver", "NetworkPolicyIterationHJ
 
 @pytest.mark.parametrize("solver", SOLVER_NAMES)
 def test_a_network_solver_refuses_a_problem_it_cannot_read_at_construction(solver):
-    """#2045's refusal, for a problem built otherwise than as the library builds one on a network geometry: here, one
-    whose Hamiltonian cannot be read. Mutant: the refusal at construction removed, so the solve fails later on a missing
-    attribute."""
-    pytest.importorskip("igraph")
-    from mfgarchon import MFGProblem
-    from mfgarchon.geometry.graph.network_geometry import GridNetwork
+    """#2045's refusal, for a problem built otherwise than as the library builds one on a network geometry. The HJB
+    solvers are handed a problem on a grid, which holds no network. The FP solver refuses a problem on a grid earlier,
+    by its solver type, so it is handed an object standing in for a problem, the grid problem's attributes without a
+    network, which no MFGProblem refusal reads (#3018). Before #3018's stage 2 the case was a subclass's own
+    ``hamiltonian_class``, and then one that replaced its geometry in its own ``__init__``; every route now refuses
+    both by name. Mutant: the refusal at construction removed, so the solve fails later on a missing attribute."""
+    import types
 
-    class WithoutAHamiltonian(MFGProblem):
-        @property
-        def hamiltonian_class(self):
-            raise AttributeError("hamiltonian_class")
+    from mfgarchon import Conditions, MFGProblem, Model
+    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+    from mfgarchon.geometry import TensorProductGrid
+    from mfgarchon.geometry.boundary import no_flux_bc
 
-    problem = _model_form(GridNetwork(width=3, height=2), cls=WithoutAHamiltonian)
-    with pytest.raises(NotImplementedError, match=r"reads .*hamiltonian_class.* which this WithoutAHamiltonian on a"):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        problem = MFGProblem(
+            model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0))),
+            domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[6], boundary_conditions=no_flux_bc(dimension=1)),
+            conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.3),
+            Nt=4,
+        )
+    holder = "MFGProblem"
+    if solver == "FPNetworkSolver":
+        problem = types.SimpleNamespace(**{k: v for k, v in vars(problem).items() if not k.startswith("_")})
+        holder = "SimpleNamespace"
+    with pytest.raises(NotImplementedError, match=rf"reads geometry\.network_data.* which this {holder} on a Tens"):
         _solver(solver)(problem)
 
 
@@ -358,8 +370,8 @@ def test_each_hjb_solver_refuses_only_what_it_reads():
 
     network = GridNetwork(width=3, height=2)
     problem = _model_form(network)
-    # Planted after the build, past its refusal of a NetworkHamiltonian subclass (#2901), as a caller cannot
-    problem.components._hamiltonian_class = WithoutTheFlag().bind(network)
+    # Planted after the build, past its refusal of a NetworkHamiltonian subclass (#2901), as a caller cannot: a deliberate write, which #3018's stage 2 excludes (line 65)
+    object.__setattr__(problem.components, "_hamiltonian_class", WithoutTheFlag().bind(network))
     _solver("NetworkHJBSolver")(problem)
     with pytest.raises(
         NotImplementedError, match=r"NetworkPolicyIterationHJBSolver reads hamiltonian_class\.has_custom"
@@ -672,11 +684,12 @@ def test_the_network_fp_reads_its_diffusion_from_the_owner_at_each_solve():
     with pytest.raises(ValueError, match=r"or set MFGProblem\(diffusion=\.\.\.\) to diffusion_coefficient \(#1472\)"):
         FP(given_diffusion(0.05), diffusion_coefficient=0.1)
     assert FP(given_diffusion(0.1), diffusion_coefficient=0.1).diffusion_coefficient == pytest.approx(0.1)
-    # at each solve: a volatility changed after the solver was built is the one its next solve reads, as the HJB's does
+    # at each solve: a volatility changed after the solver was built is the one its next solve reads, as the HJB's does;
+    # the change is a deliberate write, which #3018's stage 2 excludes (line 65)
     n = 6
     m0, U = np.arange(1.0, n + 1) / 21.0, np.zeros((5, n))
     fp = FP(at_03)
-    at_03._volatility = 0.5
+    object.__setattr__(at_03, "_volatility", 0.5)
     at_05 = _model_form(GridNetwork(width=3, height=2), volatility=0.5)
     np.testing.assert_array_equal(
         fp.solve_fp_system(m0, U, show_progress=False), FP(at_05).solve_fp_system(m0, U, show_progress=False)

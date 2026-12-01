@@ -327,13 +327,16 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
     FixedPointIterator(grid, hjb, fp)
     mesh = _problem(_mesh(moved=False))
     FixedPointIterator(mesh, HJBFEMSolver(mesh), FPParticleSolver(mesh, seed=7))
-    box = _box()
+    box = _problem(Hyperrectangle(np.array([[0.0, 1.0]])))
     points = np.linspace(0.0, 1.0, box.geometry.num_spatial_points)[:, None]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # the rebuild's density mass is not this pin's subject
         rebuild = box.with_conditions(
             Conditions(u_terminal=lambda x: 0.0, m_initial=lambda x: np.exp(-10 * (x[0] - 0.6) ** 2), T=0.3)
         )
+    # Each given its boundary conditions after the rebuild, which refuses ones set before it since it drops them
+    # (#3018 stage 2); on an implicit domain this is the one way to give them until #2684
+    box.components.boundary_conditions = no_flux_bc(dimension=1)
     rebuild.components.boundary_conditions = no_flux_bc(dimension=1)
     assert rebuild.geometry is box.geometry
     for built in (box, rebuild):

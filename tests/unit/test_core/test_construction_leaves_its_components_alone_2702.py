@@ -107,6 +107,29 @@ def test_a_copy_of_a_walled_problems_components_carries_the_hamiltonian_as_given
     assert _potential_in_the_wall(copied) == pytest.approx(expected, abs=1e-12)
 
 
+def test_a_copy_of_a_problems_own_components_is_ordinary_and_a_restored_problem_holds_its_own():
+    """#3018 stage 2, item 14 (7280183547), beside the shape above: a problem's own components refuse a field once it is
+    built, and a copy made by `copy.copy`, `copy.deepcopy` or `dataclasses.replace` is an ordinary components object,
+    whose fields assign and from which a problem builds, its construction writing into its own copy; a problem restored
+    by `copy.copy` or `copy.deepcopy` holds its own copy again. Mutants: the mark carried by a copy (the second
+    construction then refuses its own writes); the mark not set again as a problem is restored."""
+    import copy
+
+    problem = _problem(_components("H-defined"))
+    with pytest.raises(NotImplementedError, match=r"assigned on a problem's own components after MFGProblem"):
+        problem.components.description = "mine"
+    for copied in (
+        copy.copy(problem.components),
+        copy.deepcopy(problem.components),
+        dataclasses.replace(problem.components),
+    ):
+        copied.description = "mine"
+        assert _problem(copied).components.description == "mine"
+    for restored in (copy.copy(problem), copy.deepcopy(problem)):
+        with pytest.raises(NotImplementedError, match=r"assigned on a problem's own components after MFGProblem"):
+            restored.components.description = "mine"
+
+
 def _network(width, height):
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
 

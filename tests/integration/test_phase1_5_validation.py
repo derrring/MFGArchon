@@ -33,7 +33,7 @@ NT = 10
 T = 1.0
 
 
-def _make_lq_problem(coupling_coeff: float = 1.0, sigma: float = 0.1) -> MFGProblem:
+def _make_lq_problem(coupling_coeff: float = 1.0, sigma: float = 0.1, source_term_hjb=None) -> MFGProblem:
     """Minimal 1D LQ problem for integration testing."""
     hamiltonian = SeparableHamiltonian(
         control_cost=QuadraticControlCost(control_cost=1.0),
@@ -53,6 +53,7 @@ def _make_lq_problem(coupling_coeff: float = 1.0, sigma: float = 0.1) -> MFGProb
         T=T,
         volatility=sigma,
         components=components,
+        source_term_hjb=source_term_hjb,
     )
 
 
@@ -104,8 +105,8 @@ class TestMultiPopulationIntegration:
             t_idx = min(int(t / T * NT), NT)
             return -0.1 * m2_trajectory[t_idx]
 
-        prob1_coupled = _make_lq_problem(coupling_coeff=1.0)
-        prob1_coupled.source_term_hjb = cross_coupling_source
+        # given to the constructor: a source term set after construction is refused (#3018 stage 2)
+        prob1_coupled = _make_lq_problem(coupling_coeff=1.0, source_term_hjb=cross_coupling_source)
 
         r1_coupled = prob1_coupled.solve(max_iterations=3, verbose=False)
 

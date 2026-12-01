@@ -542,7 +542,16 @@ def _ring_problem(grid_only=False, amp=5.0, length_scale=0.15, bowl=4.0):
             problem
         )
         energy = CombinedEnergy([interaction, potential])
-    problem.source_term_hjb = create_lions_source(energy)
+    # Given to the constructor, since a source set after construction is refused (#3018 stage 2): the energy is bound
+    # on the first build's grid and measure, whose geometry the second build shares
+    problem = MFGProblem(
+        geometry=problem.geometry,
+        T=0.5,
+        Nt=4,
+        volatility=0.2,
+        components=components,
+        source_term_hjb=create_lions_source(energy),
+    )
     return problem, g
 
 

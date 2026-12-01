@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from mfgarchon.alg.base_solver import BaseOptimizationSolver
-from mfgarchon.types.callable_protocols import COEFFICIENT_SLOTS, REGION_SLOTS, _remembered, line_coordinates
+from mfgarchon.types.callable_protocols import COEFFICIENT_SLOTS, _remembered, line_coordinates
 from mfgarchon.utils.mfg_logging import get_logger
 
 if TYPE_CHECKING:
@@ -256,30 +256,9 @@ class WassersteinMFGSolver(BaseOptimizationSolver):
         return result
 
     def _initialize_densities(self) -> NDArray:
-        """Initialize density evolution with boundary conditions."""
-        densities = np.zeros((len(self.time_grid), len(self.spatial_grid)))
-
-        bounds = self.problem.geometry.get_bounds()
-        xmin, xmax = bounds[0][0], bounds[1][0]
-
-        # Initial density (t=0)
-        # Problem API: use getattr instead of hasattr (Issue #543 fix)
-        initial_density = getattr(self.problem, "initial_density", None)
-        if initial_density is not None:
-            # Use problem-specific initial density
-            initial_density = _remembered(initial_density, REGION_SLOTS, "initial_density")
-            for i, x in enumerate(self.spatial_grid):
-                densities[0, i] = initial_density(x=line_coordinates(x))
-        else:
-            # Default: Gaussian initial density
-            center = (xmin + xmax) / 2
-            width = (xmax - xmin) / 6
-            densities[0, :] = np.exp(-((self.spatial_grid - center) ** 2) / (2 * width**2))
-
-        # Normalize initial density
-        densities[0, :] /= np.trapezoid(densities[0, :], self.spatial_grid)
-
-        return densities
+        """The initial density this solve would start from: not read from the problem's m_initial in this release, so
+        refused by name (#3018 stage 2 retired the problem's `initial_density` this read; Issue #1342)."""
+        raise _experimental_unavailable("its initial density is not read from the problem's m_initial")
 
     def _compute_transport_sequence(self, densities: NDArray) -> list[NDArray]:
         """Compute optimal transport plans between consecutive time steps."""

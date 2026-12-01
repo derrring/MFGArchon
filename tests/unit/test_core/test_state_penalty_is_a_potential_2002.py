@@ -121,8 +121,10 @@ def test_a_hamiltonian_that_cannot_carry_a_potential_refuses():
             return 0.0
 
     problem = _problem()
-    problem.components._hamiltonian_class = _NoPotential()
-    problem.state_penalty = _wall
+    # Deliberate writes, which #3018's stage 2 excludes (line 65), to reach the composition's refusal directly: the
+    # problem's own components and its state_penalty are written only by MFGProblem.__init__
+    object.__setattr__(problem.components, "_hamiltonian_class", _NoPotential())
+    object.__setattr__(problem, "state_penalty", _wall)
 
     with pytest.raises(NotImplementedError, match="carries a potential"):
         problem._compose_state_penalty_into_potential()

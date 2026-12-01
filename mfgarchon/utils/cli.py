@@ -342,7 +342,11 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
 
     try:
         # Late import: CLI lazy-loads heavy modules only when actually invoked
+        import numpy as np
+
         from mfgarchon import MFGProblem
+        from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+        from mfgarchon.core.mfg_components import MFGComponents
         from mfgarchon.factory import SolverFactory
 
         # Create problem instance
@@ -351,33 +355,19 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
         from mfgarchon.geometry.boundary import no_flux_bc
 
         class CLIMFGProblem(MFGProblem):
+            """The CLI's sample problem, given through its inputs, as every MFGProblem is (#3018 stage 2): H = p^2/2,
+            m0 = exp(-10 (x - 0.3)^2), u_T = (x - 0.5)^2 / 2 and volatility 0.1, on [xmin, xmax] with Nx intervals."""
+
             def __init__(self, T, Nt, xmin, xmax, Nx):
-                # Convert legacy params to Geometry-First API
-                # Nx = intervals, so Nx_points = Nx + 1
                 geometry = TensorProductGrid(
                     bounds=[(xmin, xmax)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1)
                 )
-                super().__init__(geometry=geometry, T=T, Nt=Nt)
-
-            def g(self, x):
-                return 0.5 * (x - 0.5) ** 2
-
-            def rho0(self, x):
-                import numpy as np
-
-                return np.exp(-10 * (x - 0.3) ** 2)
-
-            def f(self, x, u, m):
-                return 0.1 * u**2 + 0.05 * m
-
-            def sigma(self, x):
-                return 0.1
-
-            def H(self, x, p, m):
-                return 0.5 * p**2
-
-            def dH_dm(self, x, p, m):
-                return 0.0
+                components = MFGComponents(
+                    hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)),
+                    m_initial=lambda x: np.exp(-10 * (x[0] - 0.3) ** 2),
+                    u_terminal=lambda x: 0.5 * (x[0] - 0.5) ** 2,
+                )
+                super().__init__(geometry=geometry, components=components, T=T, Nt=Nt, volatility=0.1)
 
         # Create problem
         problem_config = config["problem"]
@@ -385,7 +375,6 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
 
         # Create solver
         solver_config = config["solver"]
-        import numpy as np
 
         bounds = problem.geometry.get_bounds()
         grid_shape = problem.geometry.get_grid_shape()

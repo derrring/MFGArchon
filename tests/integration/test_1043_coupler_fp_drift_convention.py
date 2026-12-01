@@ -81,7 +81,7 @@ def _realistic_U(problem: MFGProblem, fp_solver: FPFDMSolver, hjb_solver: HJBFDM
     """One HJB pass from uniform M → non-trivial U with real gradients."""
     Nt = problem.Nt + 1
     grid_shape = tuple(problem.geometry.get_grid_shape())
-    M0 = problem.get_m_init()
+    M0 = problem.get_m_initial()
     M = np.tile(M0, (Nt, 1))
     U_terminal = problem.get_u_terminal()
     U_prev = np.zeros((Nt, *grid_shape))
@@ -120,7 +120,7 @@ class TestFictitiousPlayFPDriftConvention:
         """Return (M_initial, U, M) with a realistic non-zero U from one HJB pass."""
         fp_solver, hjb_solver = solvers
         U, M = _realistic_U(problem, fp_solver, hjb_solver)
-        M_initial = problem.get_m_init()
+        M_initial = problem.get_m_initial()
         return M_initial, U, M
 
     def test_post_fix_dispatch_produces_potential_field(self, problem, solvers, state):
@@ -256,7 +256,7 @@ class TestFictitiousPlayFPDriftConvention:
         #
         # Two things moved. The measure is the geometry's own (#2145) -- `sum*dx` is the
         # cell-centred integral and this grid is node-centred. And the TARGET is row 0, not 1:
-        # #1887 removed the constructor's rescale, so `get_m_init()` returns what the caller
+        # #1887 removed the constructor's rescale, so `get_m_initial()` returns what the caller
         # wrote and `== 1` would pin the fixture rather than the conservation law.
         mass = np.asarray(problem.geometry.integrate(result.M), dtype=float)
         assert np.max(np.abs(mass / mass[0] - 1.0)) < 1e-12, f"no-flux mass leak: masses {mass}"
@@ -292,7 +292,7 @@ class TestBlockIteratorFPDriftConvention:
         #
         # Two things moved. The measure is the geometry's own (#2145) -- `sum*dx` is the
         # cell-centred integral and this grid is node-centred. And the TARGET is row 0, not 1:
-        # #1887 removed the constructor's rescale, so `get_m_init()` returns what the caller
+        # #1887 removed the constructor's rescale, so `get_m_initial()` returns what the caller
         # wrote and `== 1` would pin the fixture rather than the conservation law.
         mass = np.asarray(problem.geometry.integrate(result.M), dtype=float)
         assert np.max(np.abs(mass / mass[0] - 1.0)) < 1e-12, f"no-flux mass leak: masses {mass}"

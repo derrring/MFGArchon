@@ -27,10 +27,8 @@ from mfgarchon.utils.solver_result import SolverResult
 def _make_problem(coupling_strength: float = 1.0, sigma: float = 0.3, T: float = 0.5, Nt: int = 10) -> MFGProblem:
     """Create a simple 1D MFG problem for one regime.
 
-    ``T``/``Nt`` are constructor parameters because ``dt`` is a plain attribute computed
-    once in ``__init__``: assigning ``problem.T`` afterwards leaves ``dt`` at its old value
-    and the problem then reports a horizon its own time grid does not span. Measured:
-    ``T=0.5, Nt=10`` gives ``dt=0.05``, and ``p.T = 1.0`` leaves ``dt=0.05``.
+    ``T``/``Nt`` are constructor parameters because ``dt`` is computed from them once in
+    ``__init__`` (#1797), and ``T`` is assigned only while ``__init__`` runs (#3018 stage 2).
     """
     H = SeparableHamiltonian(
         control_cost=QuadraticControlCost(control_cost=1.0),
@@ -504,11 +502,8 @@ class TestDiagonalOutflowIsNotALaggedSource:
     def test_outflow_horizon_beyond_float64_accuracy_is_refused(self):
         """The integrating factor spans exp(q_k T); past the limit it must stop, not degrade.
 
-        The horizon comes from the CONSTRUCTOR, not from assigning ``p.T`` afterwards: ``dt`` is
-        computed once in ``__init__`` (#1797), so a post-hoc ``p.T = 100.0`` on a problem built at
-        ``T=0.5`` leaves the real time grid spanning 0.5 and the trigger would be a fiction the
-        guard happens to read off the stale attribute. An earlier version of this test did exactly
-        that -- the same trap this class's closed-form fixture was repaired for.
+        The horizon comes from the CONSTRUCTOR: ``dt`` is computed once in ``__init__`` (#1797),
+        so the trigger is the time grid the problem was built with.
         """
         problems = [_make_problem(coupling_strength=c, sigma=0.1, T=10.0, Nt=10) for c in (1.0, 0.5)]
         assert problems[0].Nt * problems[0].dt == pytest.approx(problems[0].T), "fixture horizon is inconsistent"
@@ -719,13 +714,15 @@ class TestHorizonGuardMeasuresTheGridNotTheAttribute:
     observable.
 
     ``_undo_integrating_factor`` builds ``np.arange(Nt+1) * dt``, and the FP time-steppers
-    top out at the same ``Nt*dt``; ``T`` is a plain attribute that stays assignable.
+    top out at the same ``Nt*dt``. Since #3018's stage 2 ``T`` is assigned only while ``MFGProblem.__init__`` runs, so
+    a stale ``T`` is held only through a deliberate write, which the stage's statement excludes (#3018, line 56); the
+    fixture makes one, so the guard is reached and must measure the grid.
     """
 
     def _problems(self, *, built_T, Nt, assigned_T):
         problems = [_make_problem(coupling_strength=c, sigma=0.1, T=built_T, Nt=Nt) for c in (1.0, 0.5)]
         for p in problems:
-            p.T = assigned_T  # dt does not follow; the time grid still spans built_T
+            object.__setattr__(p, "T", assigned_T)  # dt does not follow; the time grid still spans built_T
         return problems
 
     def _build(self, problems, Q):

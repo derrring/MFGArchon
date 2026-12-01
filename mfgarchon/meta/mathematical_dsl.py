@@ -318,38 +318,6 @@ class CompiledMFGSystem:
 
         return expr._compiled_func
 
-    def to_mfg_problem(self):
-        """Convert to standard MFGProblem instance."""
-        from mfgarchon.core.mfg_problem import MFGProblem
-        from mfgarchon.geometry import TensorProductGrid
-        from mfgarchon.geometry.boundary import no_flux_bc
-
-        # Extract domain parameters
-        domain = self.domain_info
-
-        geometry = TensorProductGrid(
-            bounds=[(domain["xmin"], domain["xmax"])],
-            Nx_points=[domain["nx"] + 1],  # Nx intervals -> Nx + 1 grid points
-            boundary_conditions=no_flux_bc(dimension=1),
-        )
-        problem = MFGProblem(
-            geometry=geometry,
-            T=domain["tmax"],
-            Nt=domain["nt"],
-        )
-
-        # Attach compiled functions using setattr for dynamic attributes
-        if "hamiltonian" in self.expressions:
-            problem.hamiltonian = self.get_compiled_function("hamiltonian")
-
-        if "running_cost" in self.expressions:
-            problem.running_cost = self.get_compiled_function("running_cost")
-
-        if "terminal_cost" in self.expressions:
-            problem.terminal_cost = self.get_compiled_function("terminal_cost")
-
-        return problem
-
 
 # Convenience functions for common MFG systems
 

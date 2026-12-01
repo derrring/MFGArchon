@@ -95,10 +95,11 @@ def create_2d_crowd_navigation_problem(
     )
 
     problem = MFGProblem(model=model, domain=geometry, conditions=conditions, Nt=num_timesteps)
-    # Attach metadata for use in solve/visualization code
-    problem.coupling_strength = coupling_strength
-    problem.goal_position = goal_position
-    problem.initial_position = initial_position
+    # Metadata for use in solve/visualization code, in the components' parameters: a built problem refuses a public
+    # attribute of its own (#3018)
+    problem.components.parameters.update(
+        coupling_strength=coupling_strength, goal_position=goal_position, initial_position=initial_position
+    )
     return problem
 
 
@@ -192,8 +193,8 @@ def compare_configurations():
     print("  Domain: [0, 1] × [0, 1]")
     print(f"  Grid: {problem.geometry.grid.Nx_points}")
     print(f"  Time steps: {problem.geometry.time_grid.num_points}")
-    print(f"  Initial position: {problem.initial_position}")
-    print(f"  Goal position: {problem.goal_position}")
+    print(f"  Initial position: {problem.components.parameters['initial_position']}")
+    print(f"  Goal position: {problem.components.parameters['goal_position']}")
 
     # Configurations to compare
     configs = {
@@ -261,15 +262,15 @@ def visualize_results(results, problem):
 
         # Mark initial and goal positions
         ax.plot(
-            problem.initial_position[0],
-            problem.initial_position[1],
+            problem.components.parameters["initial_position"][0],
+            problem.components.parameters["initial_position"][1],
             "r*",
             markersize=15,
             label="Start",
         )
         ax.plot(
-            problem.goal_position[0],
-            problem.goal_position[1],
+            problem.components.parameters["goal_position"][0],
+            problem.components.parameters["goal_position"][1],
             "g*",
             markersize=15,
             label="Goal",

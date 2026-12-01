@@ -97,14 +97,6 @@ class TestLQCommonNoiseAnalytical:
             components=components,
         )
 
-        # Set initial density from components (normalized)
-        bounds = problem.geometry.get_bounds()
-        Nx_points = problem.geometry.get_grid_shape()[0]
-        x = np.linspace(bounds[0][0], bounds[1][0], Nx_points)
-        rho0 = np.exp(-(x**2) / 0.5)
-        rho0 /= np.trapezoid(rho0, x)
-        problem.rho0 = rho0
-
         return problem
 
     def analytical_solution_zero_noise(self, problem):

@@ -1302,14 +1302,14 @@ def test_a_volatility_is_compared_once_in_a_solve(monkeypatch):
 
 def test_a_problems_diffusion_reads_the_volatility_the_problem_holds():
     """``diffusion`` read a binding made at construction, so a volatility replaced afterwards left it stale: 0.005 for
-    0.045 (review 1). It reads the volatility the problem holds when it is called."""
+    0.045 (review 1). It reads the volatility the problem holds when it is called; the replacement is a deliberate write, which #3018's stage 2 excludes (line 65)."""
     problem = MFGProblem(
         model=Model(hamiltonian=_hamiltonian(), volatility=lambda t, x, m: 0.1 + 0.0 * x[0]),
         domain=_grid(),
         conditions=Conditions(u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0, T=0.2),
         Nt=4,
     )
-    problem._volatility = lambda t, x, m: 0.3 + 0.0 * x[0]
+    object.__setattr__(problem, "_volatility", lambda t, x, m: 0.3 + 0.0 * x[0])
     diffusion = problem.diffusion(t=0.0, x=(np.linspace(0.0, 1.0, 3),), m=np.ones(3))
     np.testing.assert_allclose(diffusion, np.full(3, 0.045), rtol=0, atol=1e-15)
 
@@ -1369,7 +1369,7 @@ def test_a_stochastic_problems_own_terminal_cost_method_is_refused_and_its_advic
     components = MFGComponents(hamiltonian=_hamiltonian(), u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0)
     problem = Quadratic(geometry=_grid(), T=0.2, Nt=4, volatility=0.3, components=components)
     with pytest.raises(
-        NotImplementedError, match=r"its own terminal_cost \(no route #3018 ran reads it\).*the components' u_terminal"
+        NotImplementedError, match=r"refuses its own terminal_cost, which this .*the components' u_terminal"
     ):
         problem.solve(max_iterations=2, tolerance=1e-6, verbose=False)
     components = MFGComponents(

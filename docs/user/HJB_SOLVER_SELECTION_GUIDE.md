@@ -398,38 +398,26 @@ print(f"Solved! Shape: {U_solution.shape}")
 ### Complete 2D Example
 
 ```python
-from mfgarchon import MFGProblem
+from mfgarchon import MFGComponents, MFGProblem
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.geometry import TensorProductGrid
+from mfgarchon.geometry.boundary import no_flux_bc
 import numpy as np
 
-# Define 2D problem using modern API
-class My2DProblem(MFGProblem):
-    def __init__(self):
-        super().__init__(
-            spatial_bounds=[(-1, 1), (-1, 1)],  # 2D domain
-            spatial_discretization=[20, 20],     # Grid resolution
-            T=1.0,
-            Nt=20,
-            volatility=0.01,
-        )
-
-    def hamiltonian(self, t, x, p, m):
-        return 0.5 * np.sum(p**2) + 0.5 * sum(xi**2 for xi in x)
-
-    def terminal_cost(self, x):
-        return 0.5 * sum(xi**2 for xi in x)
-
-    def initial_density(self, x):
-        return np.exp(-5 * sum(xi**2 for xi in x))
-
-    def running_cost(self, t, x, m):
-        return 0.5 * sum(xi**2 for xi in x)
-
-    def setup_components(self):
-        pass
+# The 2D problem, given through its inputs: H = |p|^2/2 with the cost V = |x|^2/2, u_T = |x|^2/2, m0 = exp(-5|x|^2)
+hamiltonian = SeparableHamiltonian(
+    QuadraticControlCost(control_cost=1.0), potential=lambda t, x: 0.5 * sum(xi**2 for xi in x)
+)
+components = MFGComponents(
+    hamiltonian=hamiltonian,
+    m_initial=lambda x: np.exp(-5 * sum(xi**2 for xi in x)),
+    u_terminal=lambda x: 0.5 * sum(xi**2 for xi in x),
+)
+geometry = TensorProductGrid(bounds=[(-1, 1), (-1, 1)], Nx_points=[20, 20], boundary_conditions=no_flux_bc(dimension=2))
 
 # Create problem and solver
-problem = My2DProblem()
+problem = MFGProblem(geometry=geometry, components=components, T=1.0, Nt=20, volatility=0.01)
 solver = HJBFDMSolver(
     problem,
     solver_type="fixed_point",  # Much faster for 2D!
