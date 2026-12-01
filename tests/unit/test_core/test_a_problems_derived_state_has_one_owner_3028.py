@@ -45,12 +45,13 @@ import numpy as np
 
 from mfgarchon import MFGProblem
 from mfgarchon.core import hamiltonian as hm
-from mfgarchon.core.coupling_costs import InteractionCost, PotentialCost
+from mfgarchon.core.coupling_costs import CombinedCost, InteractionCost, PotentialCost
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.model import _COMPOSED_BY_A_PROBLEM, Conditions, Model
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
 from mfgarchon.operators.interaction import GaussianKernel
+from mfgarchon.operators.interaction.energy_functionals import PotentialEnergy, nodes_an_energy_was_bound_on
 
 PACKAGE = Path(__file__).resolve().parents[3] / "mfgarchon"
 PICKLED_AT_8BE0C154 = Path(__file__).resolve().parent / "fixtures" / "problem_pickled_at_8be0c154_3028.pickle"
@@ -562,8 +563,8 @@ def test_the_record_a_rebuild_replays_holds_the_problems_own_components():
 class _KeepsItsFirstBinding:
     """A user's cost that binds once and hands that energy to every problem after."""
 
-    def __init__(self):
-        self.cost = PotentialCost(lambda x: np.sin(3.0 * np.asarray(x[0], dtype=float)))
+    def __init__(self, cost=None):
+        self.cost = PotentialCost(lambda x: np.sin(3.0 * np.asarray(x[0], dtype=float))) if cost is None else cost
         self.kept = None
 
     def bind(self, problem):
@@ -577,16 +578,72 @@ class _KeepsItsFirstBinding:
 def test_a_kept_binding_is_refused_on_another_domain(field, bounds):
     """M6 at `_bind_cost`: before #3028 it compared the weights' count alone, and a kept coupling_cost binding solved
     with another domain's weights (through [0, 2], 7.7098e-01 from a fresh cost's on that domain, at 8be0c154). Both
-    rows are refused through the nodes the energy was first bound on (plan v4): on the shifted grid, at the same
-    spacing, its weights differ from the problem's by rounding alone, within the comparison's tolerance."""
+    rows are refused through the grid nodes the library cost built the energy on (plan v4, moved in v5): on the shifted
+    grid, at the same spacing, its weights differ from the problem's by rounding alone, within the comparison's
+    tolerance."""
     problem = _model_problem(_H(), **{field: _KeepsItsFirstBinding()})
     domain = TensorProductGrid(bounds=[bounds], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1))
     with pytest.raises(
         ValueError,
-        match=rf"bind\(problem\): a binding of Model\({field}=\.\.\.\)'s energy was bound on nodes that are not this "
+        match=rf"bind\(problem\): a binding of Model\({field}=\.\.\.\)'s energy was built on grid nodes that are not this "
         r"problem's points",
     ):
         _quiet(lambda: problem.with_domain(domain))
+
+
+def test_an_interaction_costs_kept_binding_is_refused_on_a_shifted_domain():
+    """`InteractionCost` builds its energy from a problem's grid and records the nodes too (plan v5): one kept and moved
+    to a domain shifted at the same spacing is refused through them, where its weights, built from the spacing, differ
+    from the problem's by rounding alone."""
+    kept = _KeepsItsFirstBinding(InteractionCost(GaussianKernel(amplitude=1.0, length_scale=0.2)))
+    shifted = TensorProductGrid(bounds=[(1.0, 2.0)], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1))
+    with pytest.raises(ValueError, match=r"'s energy was built on grid nodes that are not this problem's points"):
+        _quiet(lambda: _model_problem(_H(), coupling_cost=kept).with_domain(shifted))
+
+
+@pytest.mark.parametrize("field", ["coupling_cost", "terminal_coupling"])
+def test_a_kept_part_of_a_sum_is_refused_on_another_domain(field):
+    """M6's binding read through a sum (plan v5, review 3's P-1): a part a cost kept, summed by `CombinedCost` with a
+    library cost, moved to a domain shifted at the same spacing. The one check compares each part a `CombinedEnergy`
+    sums. Before, it read the sum alone: accepted at 8be0c154 and 982178c4, the coupling cost 8.2503e-01 and the
+    terminal coupling 1.9949e+00 from a fresh build (review 3's `kept_in_a_sum.py`, #3028 plan v5's evidence). The
+    control: a sum of library costs, bound afresh on the shifted domain, is accepted."""
+    shifted = TensorProductGrid(bounds=[(1.0, 2.0)], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1))
+    kept = CombinedCost([_KeepsItsFirstBinding(), PotentialCost(lambda x: 0.2 * np.asarray(x[0], dtype=float))])
+    with pytest.raises(
+        ValueError, match=r"its summed PotentialEnergy \(part 1\), was built on grid nodes that are not"
+    ):
+        _quiet(lambda: _model_problem(_H(), **{field: kept}).with_domain(shifted))
+    library = CombinedCost(
+        [PotentialCost(cost_potential), PotentialCost(lambda x: 0.2 * np.asarray(x[0], dtype=float))]
+    )
+    _quiet(lambda: _model_problem(_H(), **{field: library}).with_domain(shifted))
+
+
+class _HandsAUserBuiltEnergy:
+    """A user's cost whose ``bind`` returns one energy the user built for [0, 1] at 21 nodes, whatever it binds to."""
+
+    def __init__(self):
+        nodes = np.linspace(0.0, 1.0, 21)
+        weights = np.full(21, 0.05)
+        weights[[0, -1]] = 0.025
+        self.energy = PotentialEnergy(np.sin(3.0 * nodes), weights)
+
+    def bind(self, problem):
+        return self.energy
+
+
+def test_a_refused_construction_stamps_nothing_and_the_energys_own_grid_accepts_it():
+    """Review 3's B-1: v4 stamped the energy `_bind_cost` was handed before the one check ran, so a construction on
+    [0, 2] that refused a user-built energy stamped [0, 2]'s nodes on it, and its own [0, 1] problem was then refused,
+    "was bound on nodes" it never was (at 982178c4; accepted at 8be0c154). Plan v5 stamps only where a library cost
+    builds the energy on a grid, so a user-built energy carries none and is compared on its weights (#3035)."""
+    cost = _HandsAUserBuiltEnergy()
+    wider = TensorProductGrid(bounds=[(0.0, 2.0)], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1))
+    with pytest.raises(ValueError, match=r"'s energy's weights are not this problem's measure"):
+        _quiet(lambda: _model_problem(_H(), coupling_cost=cost).with_domain(wider))
+    assert nodes_an_energy_was_bound_on(cost.energy) is None
+    assert _model_problem(_H(), coupling_cost=cost).coupling_energy is cost.energy
 
 
 GRIDS = {
@@ -885,9 +942,9 @@ def test_a_model_form_problems_components_are_refused_at_the_components_door(han
     """The construction builds a model-form problem's components from its Model and Conditions, and they hold no field
     for the Model's coupling cost, terminal coupling or volatility: a components-form problem built from them, or from a
     copy, a replace or a pickle of them, dropped the Model's coupling cost with no error: with this file's fixture,
-    1.5837e-01 on each carrier at 8be0c154 and b216c445 (`fixture_figures_3028.py`, #3028 plan v4's evidence). The class
-    is the mark, which each of these keeps.
-    The refusal's advice, run as worded: the Model, domain and Conditions that problem was given."""
+    1.5837e-01 on each carrier at 8be0c154 and b216c445 (`fixture_figures_3028.py` version 2, #3028 plan v5's
+    evidence). The class is the mark, which each of these keeps. The refusal's advice, run as worded: the Model, domain
+    and Conditions that problem was given."""
     first = _m8_model_form()
     with pytest.raises(
         ValueError, match=r"the components a model/domain/conditions problem's construction built"
@@ -945,10 +1002,11 @@ def test_a_lions_source_of_another_grids_energy_is_refused():
     """`create_lions_source(energy)` reads a bound energy's flat derivative, and nothing decided whether the energy was the
     problem's: a problem on [0, 2] given an energy bound on [0, 1], with the same node count, solved off by 1.6518e-01,
     with this file's fixture, with no error at 8be0c154 and b216c445 (`fixture_figures_3028.py`, #3028 plan v4's
-    evidence). The construction compares the nodes the energy was first bound on, and its weights, with the problem's,
+    evidence). The construction compares the grid nodes the library cost built the energy on, and its weights, with the problem's,
     the one check's comparison. The control: on its own grid, accepted, and solved as the specification is."""
     with pytest.raises(
-        ValueError, match=r"create_lions_source\(energy\)\): the energy was bound on nodes that are not this problem's"
+        ValueError,
+        match=r"create_lions_source\(energy\)\): the energy was built on grid nodes that are not this problem's",
     ):
         _sourced(2.0, _bound_energy(1.0))
     specified = _quiet(

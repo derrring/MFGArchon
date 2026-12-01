@@ -36,8 +36,8 @@ from mfgarchon.geometry.grids.tensor_grid import points_are_grid_nodes
 from mfgarchon.geometry.protocol import GeometryProtocol  # noqa: TC001
 from mfgarchon.operators.interaction.energy_functionals import (
     energy_a_source_reads,
+    every_energy_summed_in,
     nodes_an_energy_was_bound_on,
-    stamp_the_nodes_an_energy_is_bound_on,
 )
 
 # Deprecation utilities (Issue #616, #666)
@@ -1119,9 +1119,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         # the model/domain/conditions form (#2702, #3028)
         self._hold("components", components)
         self._hold("is_custom", components is not None)
-        # The Hamiltonian and Lagrangian every route reads, derived once from the fields the problem's own components hold
-        # now (#3028): the soft wall's composition and a network's binding write here, and nothing derived is written
-        # into the components
         if self.is_custom and self.components is not None:
             self._refuse_retired_parameter_keys(self.components.parameters)
 
@@ -2523,15 +2520,16 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         Compared, each named in the refusal, which names ``who`` and the field:
 
         - the binding's cost, as an object, with the cost this problem declares for ``field``;
-        - its nodes, bitwise, with the rows of ``geometry.get_spatial_grid()`` in their order;
-        - on a ``TensorProductGrid``, where the problem binds its own, its energy's weights, bitwise, with
-          ``spatial_measure().weights`` in C order.
+        - its nodes with the rows of ``geometry.get_spatial_grid()`` in their order, within ``SAME_MEASURE_RTOL``;
+        - its energy, and each part of a sum, by `_refuse_an_energy_not_on_this_measure`: the grid nodes a library cost
+          built it on, and on a ``TensorProductGrid`` its weights.
 
-        **What it cannot see.** An ``EnergyFunctional`` carries no points, so an energy whose weights equal this
-        problem's bitwise is accepted wherever it was bound: another problem's energy, on an identical grid with
-        another V, among them. Off a grid the problem holds no weights a solver's binding carries (an HJB-FEM P1
-        binding's lumped mass differs from ``spatial_measure()`` on the plain mesh), so the weights are not compared
-        there, and a binding from a mesh with the same vertices and the other diagonals is accepted.
+        **What it cannot see** (#3035). An energy that carries no nodes, such as one a user's cost builds, whose weights
+        equal this problem's within the tolerance, is accepted on a grid with other nodes. Another problem's energy, on
+        an identical grid with another V, is accepted. Off a grid the problem holds no weights a solver's binding
+        carries (an HJB-FEM P1 binding's lumped mass differs from ``spatial_measure()`` on the plain mesh), so the
+        weights are not compared there, and a binding from a mesh with the same vertices and the other diagonals is
+        accepted.
         """
 
         declared = self._declared_coupling_cost if field == "coupling_cost" else self._declared_terminal_coupling
@@ -2562,12 +2560,13 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         )
 
     def _refuse_an_energy_not_on_this_measure(self, energy: Any, who: str, what: str, advice: str) -> None:
-        """Refuse ``energy`` where it is not on this problem's nodes and measure (#3028): the one comparison, read by
-        `_refuse_a_binding_not_this_problems` and by the construction for an energy handed in as a source
-        (`energy_a_source_reads`, plan v3.1). Each within ``SAME_MEASURE_RTOL`` of the largest magnitude (plan v4):
+        """Refuse ``energy`` where it, or a part of it, is not on this problem's nodes and measure (#3028): the one
+        comparison, read by `_refuse_a_binding_not_this_problems` and by the construction for an energy handed in as a
+        source (`energy_a_source_reads`, plan v3.1). For the energy and, transitively, each energy a `CombinedEnergy`
+        sums (`every_energy_summed_in`, plan v5), each within ``SAME_MEASURE_RTOL`` of the largest magnitude (plan v4):
 
-        - the nodes a problem first bound the energy on, where it carries them (`nodes_an_energy_was_bound_on`), with
-          this problem's points in their order, on any geometry;
+        - the grid nodes a library cost built it on, where it carries them (`nodes_an_energy_was_bound_on`), with this
+          problem's points in their order, on any geometry;
         - on a ``TensorProductGrid``, its weights with ``spatial_measure().weights`` in C order.
 
         **What it cannot see** (#3035): an energy that carries no nodes, such as one a user builds, whose weights equal
@@ -2575,25 +2574,31 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         weights."""
         from mfgarchon.geometry import TensorProductGrid
 
-        stamped = nodes_an_energy_was_bound_on(energy)
-        if stamped is not None and self.geometry is not None:
-            apart = _apart(stamped, np.asarray(self.geometry.get_spatial_grid(), dtype=float))
+        points = np.asarray(self.geometry.get_spatial_grid(), dtype=float) if self.geometry is not None else None
+        on_a_grid = isinstance(self.geometry, TensorProductGrid)
+        weights = np.asarray(self.spatial_measure().weights, dtype=float).ravel(order="C") if on_a_grid else None
+        for index, part in enumerate(every_energy_summed_in(energy)):
+            named = what if index == 0 else f"{what}, its summed {type(part).__name__} (part {index}),"
+            stamped = nodes_an_energy_was_bound_on(part)
+            if stamped is not None and points is not None:
+                apart = _apart(stamped, points)
+                if apart is not None:
+                    raise ValueError(
+                        f"{who}: {named} was built on grid nodes that are not this problem's points, in their order, "
+                        f"compared within a relative tolerance of {SAME_MEASURE_RTOL:g} of the largest coordinate: "
+                        f"{apart} (#3028). An energy is this problem's when it was bound on this problem's grid and "
+                        f"measure: {advice}."
+                    )
+            if weights is None:
+                continue
+            apart = _apart(np.asarray(part.weights, dtype=float).ravel(), weights)
             if apart is not None:
                 raise ValueError(
-                    f"{who}: {what} was bound on nodes that are not this problem's points, in their order, compared "
-                    f"within a relative tolerance of {SAME_MEASURE_RTOL:g} of the largest coordinate: {apart} (#3028). "
-                    f"An energy is this problem's when it was bound on this problem's grid and measure: {advice}."
+                    f"{who}: {named}'s weights are not this problem's measure, spatial_measure().weights in C order, "
+                    f"compared within a relative tolerance of {SAME_MEASURE_RTOL:g} of the largest weight: {apart} "
+                    f"(#3028). An energy is this problem's when it was bound on this problem's grid and measure: "
+                    f"{advice}."
                 )
-        if not isinstance(self.geometry, TensorProductGrid):
-            return
-        weights = np.asarray(self.spatial_measure().weights, dtype=float).ravel(order="C")
-        apart = _apart(np.asarray(energy.weights, dtype=float).ravel(), weights)
-        if apart is not None:
-            raise ValueError(
-                f"{who}: {what}'s weights are not this problem's measure, spatial_measure().weights in C order, "
-                f"compared within a relative tolerance of {SAME_MEASURE_RTOL:g} of the largest weight: {apart} (#3028). "
-                f"An energy is this problem's when it was bound on this problem's grid and measure: {advice}."
-            )
 
     def terminal_value(
         self, m_terminal: NDArray | None, binding: CouplingBinding | None = None, reader: str | None = None
@@ -2722,11 +2727,9 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         from mfgarchon.core.coupling_costs import bound_energy_functional
 
         energy = bound_energy_functional(cost, self)
-        # Bound on this problem's nodes: the energy records them the first time a problem binds it, so one a cost keeps and
-        # hands to another problem carries the first problem's nodes (#3028 plan v4), and the one check decides by the
-        # cost, those nodes and the energy's weights
+        # The one check decides by the cost, the grid nodes a library cost built the energy and each part of a sum on, and
+        # their weights (#3028 plan v5)
         nodes = np.asarray(self.geometry.get_spatial_grid(), dtype=float)
-        stamp_the_nodes_an_energy_is_bound_on(energy, nodes)
         self._refuse_a_binding_not_this_problems(
             field, CouplingBinding(energy, nodes, cost), f"{type(cost).__name__}.bind(problem)"
         )
