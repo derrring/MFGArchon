@@ -2578,7 +2578,11 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         on_a_grid = isinstance(self.geometry, TensorProductGrid)
         weights = np.asarray(self.spatial_measure().weights, dtype=float).ravel(order="C") if on_a_grid else None
         for index, part in enumerate(every_energy_summed_in(energy)):
-            named = what if index == 0 else f"{what}, its summed {type(part).__name__} (part {index}),"
+            named = (
+                what
+                if index == 0
+                else f"{what}'s summed {type(part).__name__} (number {index} of the energies it sums, nested sums included)"
+            )
             stamped = nodes_an_energy_was_bound_on(part)
             if stamped is not None and points is not None:
                 apart = _apart(stamped, points)

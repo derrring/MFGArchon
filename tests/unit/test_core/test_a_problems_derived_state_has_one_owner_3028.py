@@ -24,8 +24,9 @@ build (M5); a second problem built from a walled problem's components, in both f
 Lagrangian, on the default scheme and on HJB-SL's DPP path (M1); a composed operator given as an input (M2); a network
 Hamiltonian handed to a problem on another network (M3); the components-form record (M4); a binding kept, handed or
 returned on a grid and off it (M6); a Lagrangian in each form (M7); a problem pickled before this change, or copied;
-operators built from a composed one (review 1); the model form's components (M8, plan v3); and an energy handed in as a
-source, from another grid or from its own within rounding (M9, plans v3.1 and v4).
+operators built from a composed one (review 1); the model form's components (M8, plan v3); an energy handed in as a
+source, from another grid or from its own within rounding (M9, plans v3.1 and v4); and, plan v5's, a part a cost kept
+inside a sum, an `InteractionCost`'s kept binding, and a construction that refuses a user-built energy.
 """
 
 from __future__ import annotations
@@ -611,7 +612,8 @@ def test_a_kept_part_of_a_sum_is_refused_on_another_domain(field):
     shifted = TensorProductGrid(bounds=[(1.0, 2.0)], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1))
     kept = CombinedCost([_KeepsItsFirstBinding(), PotentialCost(lambda x: 0.2 * np.asarray(x[0], dtype=float))])
     with pytest.raises(
-        ValueError, match=r"its summed PotentialEnergy \(part 1\), was built on grid nodes that are not"
+        ValueError,
+        match=r"'s summed PotentialEnergy \(number 1 of the energies it sums, nested sums included\) was built on grid nodes",
     ):
         _quiet(lambda: _model_problem(_H(), **{field: kept}).with_domain(shifted))
     library = CombinedCost(

@@ -168,9 +168,10 @@ class MFGComponents:
 
     def __post_init__(self):
         """Refuse what does not describe one game: neither a Hamiltonian nor a Lagrangian, both, one a problem composed
-        with its soft wall, or a Hamiltonian that is not a ``HamiltonianBase``. The components hold the fields as given
-        and nothing derived from them: the problem built from them derives its Hamiltonian and Lagrangian from these
-        fields as they are then (`derive_the_hamiltonian_and_lagrangian`, #3028)."""
+        with its soft wall, or a Hamiltonian that is not a ``HamiltonianBase``. The components hold the fields as given:
+        the problem built from them derives its Hamiltonian and Lagrangian from these fields as they are then
+        (`derive_the_hamiltonian_and_lagrangian`, #3028). In the components= form nothing derived is written into
+        them; a model/domain/conditions problem marks its own (`mark_as_built_from_a_model`)."""
         refuse_what_does_not_describe_one_game(self.hamiltonian, self.lagrangian, "MFGComponents")
 
 

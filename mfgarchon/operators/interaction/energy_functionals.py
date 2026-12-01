@@ -156,7 +156,7 @@ def stamp_the_nodes_an_energy_is_bound_on(energy: object, nodes: NDArray) -> Non
     """Record on ``energy`` the grid nodes a library cost built it on (#3028 plan v5): `PotentialCost` and
     `InteractionCost` write it where they build the energy from a problem's grid measure, so an energy kept and handed
     to another problem carries the nodes it was built on, which that problem compares with its own. An energy a user's
-    cost returns is not stamped, and neither is one that holds no ``__dict__``: only its weights are compared."""
+    cost builds is not stamped, and neither is one that holds no ``__dict__``: only its weights are compared."""
     held = getattr(energy, "__dict__", None)
     if held is not None:
         held[_NODES_AN_ENERGY_WAS_BOUND_ON] = np.array(nodes, dtype=float, copy=True)
