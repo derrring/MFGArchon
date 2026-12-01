@@ -884,8 +884,9 @@ def _m8_model_form():
 def test_a_model_form_problems_components_are_refused_at_the_components_door(handed):
     """The construction builds a model-form problem's components from its Model and Conditions, and they hold no field
     for the Model's coupling cost, terminal coupling or volatility: a components-form problem built from them, or from a
-    copy, a replace or a pickle of them, dropped the Model's coupling cost with no error, 1.2373e-01 at 8be0c154 and
-    b216c445 (#3028 comment 7310259689, `model_components_3028.py`). The class is the mark, which each of these keeps.
+    copy, a replace or a pickle of them, dropped the Model's coupling cost with no error: with this file's fixture,
+    1.5837e-01 on each carrier at 8be0c154 and b216c445 (`fixture_figures_3028.py`, #3028 plan v4's evidence). The class
+    is the mark, which each of these keeps.
     The refusal's advice, run as worded: the Model, domain and Conditions that problem was given."""
     first = _m8_model_form()
     with pytest.raises(
@@ -942,9 +943,10 @@ def _sourced(upper, energy):
 
 def test_a_lions_source_of_another_grids_energy_is_refused():
     """`create_lions_source(energy)` reads a bound energy's flat derivative, and nothing decided whether the energy was the
-    problem's: a problem on [0, 2] given an energy bound on [0, 1], with the same node count, solved off by 1.8318e-01
-    with no error at 8be0c154 and b216c445 (#3028 comment 7311626723, `lions_source_3028.py`). The construction compares
-    the energy's weights with its measure, the one check's comparison. The control: on its own grid, accepted."""
+    problem's: a problem on [0, 2] given an energy bound on [0, 1], with the same node count, solved off by 1.6518e-01,
+    with this file's fixture, with no error at 8be0c154 and b216c445 (`fixture_figures_3028.py`, #3028 plan v4's
+    evidence). The construction compares the nodes the energy was first bound on, and its weights, with the problem's,
+    the one check's comparison. The control: on its own grid, accepted, and solved as the specification is."""
     with pytest.raises(
         ValueError, match=r"create_lions_source\(energy\)\): the energy was bound on nodes that are not this problem's"
     ):
