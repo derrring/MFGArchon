@@ -3,14 +3,17 @@
 
 The owner is ``MFGProblem``'s construction. It derives the Hamiltonian and Lagrangian every route reads, once, from the
 fields its own components hold then (`derive_the_hamiltonian_and_lagrangian`, core/model.py), and holds them as
-``_hamiltonian`` and ``_lagrangian``. The soft wall's composition and a network's binding write there, and nothing
-derived is written into the components. Whether a coupling cost's binding is this problem's is decided by one check,
-`MFGProblem._refuse_a_binding_not_this_problems`.
+``_hamiltonian`` and ``_lagrangian``. One deriver, `_derive_what_the_routes_read`, derives every piece of that state:
+the model form's components' mark, H and L, a network's binding and the soft wall's composition, for a problem built
+and for one unpickled or copied. In the components= form nothing derived is written into the components; the model
+form's are the construction's own, refused at the components= form's door (M8). Whether a coupling cost's binding, or
+an energy handed in as a source (M9), is this problem's is decided by one comparison, of its nodes and weights within a
+stated tolerance.
 
 **Structural**, each shown to fail on a planted case, over ``mfgarchon/``:
 - no function reads or writes ``_hamiltonian_class`` or ``_lagrangian_class``, on any receiver, but the migration of a
   problem pickled before this change, in ``MFGProblem.__setstate__``;
-- the derivation's one caller is ``MFGProblem.__init__``;
+- every piece of derived state is written from the one deriver, which ``__init__`` and ``__setstate__`` alone call;
 - the three binding places call the one check, and no other function compares a binding's cost, or reads a binding's
   nodes beside the problem's points.
 The finder reads attribute accesses, string constants and calls by name. It cannot follow a ``getattr`` with a computed
@@ -20,7 +23,9 @@ name, a call through an alias, or a comparison written another way.
 build (M5); a second problem built from a walled problem's components, in both forms, given a Hamiltonian or a
 Lagrangian, on the default scheme and on HJB-SL's DPP path (M1); a composed operator given as an input (M2); a network
 Hamiltonian handed to a problem on another network (M3); the components-form record (M4); a binding kept, handed or
-returned on a grid and off it (M6); a Lagrangian in each form (M7); and a problem pickled before this change.
+returned on a grid and off it (M6); a Lagrangian in each form (M7); a problem pickled before this change, or copied;
+operators built from a composed one (review 1); the model form's components (M8, plan v3); and an energy handed in as a
+source, from another grid or from its own within rounding (M9, plans v3.1 and v4).
 """
 
 from __future__ import annotations
@@ -235,17 +240,53 @@ def test_no_library_function_reads_the_components_derived_slots_but_the_old_pick
     )
 
 
-def test_the_derivation_runs_from_the_construction_and_on_load():
-    """The derivation's one caller is `_derive_what_the_routes_read`, which the construction calls, and which a problem
-    unpickled or copied calls from `__setstate__`, from the inputs it holds (#3028 plan v3, § 4.5)."""
-    assert _callers([("planted.py", _PLANTED)], "derive_the_hamiltonian_and_lagrangian") == {("planted.py", "plant")}
-    sites = _callers(_library(), "derive_the_hamiltonian_and_lagrangian")
-    assert sites == {("mfgarchon/core/mfg_problem.py", "MFGProblem._derive_what_the_routes_read")}, sites
-    sites = _callers(_library(), "_derive_what_the_routes_read")
-    assert sites == {
-        ("mfgarchon/core/mfg_problem.py", "MFGProblem.__init__"),
-        ("mfgarchon/core/mfg_problem.py", "MFGProblem.__setstate__"),
-    }, sites
+_MP = "mfgarchon/core/mfg_problem.py"
+#: The calls that write a piece of the state the construction derives (plan v4 (b)), beside a hold of `_hamiltonian` or
+#: `_lagrangian`
+_DERIVING_CALLS = (
+    "derive_the_hamiltonian_and_lagrangian",
+    "mark_as_composed_by_a_problem",
+    "mark_as_built_from_a_model",
+)
+_ONE_DERIVER = {
+    (_MP, "MFGProblem._derive_what_the_routes_read"),
+    (_MP, "MFGProblem._bind_a_network_hamiltonian"),
+    (_MP, "MFGProblem._compose_state_penalty_into_potential"),
+}
+
+
+def _derivers(modules):
+    """Each function that writes a piece of the state the construction derives: it holds `_hamiltonian` or `_lagrangian`,
+    or calls one of `_DERIVING_CALLS`."""
+    sites = set()
+    for callee in _DERIVING_CALLS:
+        sites |= _callers(modules, callee)
+    for path, source in modules:
+        for node, owner in _owned(source)[0]:
+            if (
+                isinstance(node, ast.Call)
+                and getattr(node.func, "attr", None) == "_hold"
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and node.args[0].value in ("_hamiltonian", "_lagrangian")
+            ):
+                sites.add((path, owner))
+    return sites
+
+
+def test_every_piece_of_derived_state_is_written_from_the_one_deriver():
+    """Plan v4 (b): the one deriver, `_derive_what_the_routes_read`, and the two steps it alone calls write every piece of
+    the state the construction derives (H, L, the model form's components' mark, a network's binding, the wall and its
+    marks), and the construction and `__setstate__` alone call it, so a derivation added later reaches a problem
+    unpickled or copied too. A planted second deriver is found."""
+    planted = "class P:\n    def plant(self, h):\n        self._hold('_hamiltonian', h)\n        mark_as_built_from_a_model(h)\n"
+    assert _derivers([("planted.py", planted)]) == {("planted.py", "P.plant")}
+    sites = _derivers(_library())
+    assert sites == _ONE_DERIVER, sites
+    for step in ("_bind_a_network_hamiltonian", "_compose_state_penalty_into_potential"):
+        assert _callers(_library(), step) == {(_MP, "MFGProblem._derive_what_the_routes_read")}, step
+    callers = _callers(_library(), "_derive_what_the_routes_read")
+    assert callers == {(_MP, "MFGProblem.__init__"), (_MP, "MFGProblem.__setstate__")}, callers
 
 
 def test_the_three_binding_places_call_the_one_check_and_nothing_else_compares_a_binding():
@@ -446,6 +487,33 @@ def test_the_composed_operators_refusal_advice_run_as_worded(given, handed):
         np.testing.assert_array_equal(_U(model_second), _U(model_first))
 
 
+@pytest.mark.parametrize("given", ["hamiltonian", "lagrangian"])
+def test_the_composed_operators_refusal_advice_at_models_door_run_as_worded(given):
+    """M2's advice at `Model(hamiltonian=)`: the model form takes no Lagrangian (#2429), so for a problem given one it
+    advises the components= form, MFGComponents(lagrangian=problem.components.lagrangian), with the wall as
+    state_penalty=; for one given a Hamiltonian, problem.components.hamiltonian. Each is run as worded (review 2's F2)."""
+    first = _problem(_components(**{given: _H(V) if given == "hamiltonian" else _L(V)}), walled=True)
+    advice = {
+        "hamiltonian": r"problem\.components\.hamiltonian, or, for a problem given a Lagrangian",
+        "lagrangian": r"MFGComponents\(lagrangian=problem\.components\.lagrangian\) in the components= form",
+    }[given]
+    with pytest.raises(ValueError, match=advice):
+        Model(hamiltonian=first.hamiltonian_class, volatility=0.3)
+    if given == "hamiltonian":
+        second = _quiet(
+            lambda: MFGProblem(
+                model=Model(hamiltonian=first.components.hamiltonian, volatility=0.3),
+                domain=_grid(),
+                conditions=Conditions(m_initial=m0, u_terminal=g, T=0.5),
+                Nt=10,
+                **WALL,
+            )
+        )
+    else:
+        second = _problem(_components(lagrangian=first.components.lagrangian), walled=True)
+    np.testing.assert_allclose(_U(second), _U(first), rtol=0, atol=1e-12)
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # M3: a network Hamiltonian handed to a problem on another network
 # ---------------------------------------------------------------------------------------------------------------------
@@ -507,12 +575,16 @@ class _KeepsItsFirstBinding:
 @pytest.mark.parametrize("bounds", [(0.0, 2.0), (1.0, 2.0)], ids=["wider", "shifted, the same spacing"])
 @pytest.mark.parametrize("field", ["coupling_cost", "terminal_coupling"])
 def test_a_kept_binding_is_refused_on_another_domain(field, bounds):
-    """M6 at `_bind_cost`: before #3028 it compared the weights' count alone, and a kept binding solved with another
-    domain's weights (through [0, 2], 7.7098e-01 from a fresh cost's on that domain, at 8be0c154)."""
+    """M6 at `_bind_cost`: before #3028 it compared the weights' count alone, and a kept coupling_cost binding solved
+    with another domain's weights (through [0, 2], 7.7098e-01 from a fresh cost's on that domain, at 8be0c154). Both
+    rows are refused through the nodes the energy was first bound on (plan v4): on the shifted grid, at the same
+    spacing, its weights differ from the problem's by rounding alone, within the comparison's tolerance."""
     problem = _model_problem(_H(), **{field: _KeepsItsFirstBinding()})
     domain = TensorProductGrid(bounds=[bounds], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1))
     with pytest.raises(
-        ValueError, match=rf"bind\(problem\): a binding of Model\({field}=\.\.\.\) whose energy's weights"
+        ValueError,
+        match=rf"bind\(problem\): a binding of Model\({field}=\.\.\.\)'s energy was bound on nodes that are not this "
+        r"problem's points",
     ):
         _quiet(lambda: problem.with_domain(domain))
 
@@ -624,7 +696,7 @@ def test_a_solver_binding_on_other_nodes_is_refused_on_both_routes_off_a_grid():
     M = np.tile(m_T, (problem.Nt + 1, 1))
     problem.terminal_value(m_T, binding=own.terminal_binding())
     compose_hjb_source(problem, M, np.zeros_like(M), binding=own.coupling_binding())(0.0, x)
-    refused = r"on 49 points that are not this problem's 49, in their order, compared bitwise"
+    refused = r"on 49 points that are not this problem's 49, in their order, compared within a relative tolerance"
     with pytest.raises(ValueError, match=refused):
         problem.terminal_value(m_T, binding=other.terminal_binding())
     with pytest.raises(ValueError, match=refused):
@@ -874,10 +946,82 @@ def test_a_lions_source_of_another_grids_energy_is_refused():
     with no error at 8be0c154 and b216c445 (#3028 comment 7311626723, `lions_source_3028.py`). The construction compares
     the energy's weights with its measure, the one check's comparison. The control: on its own grid, accepted."""
     with pytest.raises(
-        ValueError, match=r"create_lions_source\(energy\)\): an energy whose weights are not this problem's"
+        ValueError, match=r"create_lions_source\(energy\)\): the energy was bound on nodes that are not this problem's"
     ):
         _sourced(2.0, _bound_energy(1.0))
-    np.testing.assert_array_equal(_U(_sourced(1.0, _bound_energy(1.0))), _U(_sourced(1.0, _bound_energy(1.0))))
+    specified = _quiet(
+        lambda: MFGProblem(
+            model=Model(hamiltonian=_H(), volatility=0.3, coupling_cost=PotentialCost(cost_potential)),
+            domain=_grid(),
+            conditions=Conditions(m_initial=m0, u_terminal=g, T=0.5),
+            Nt=10,
+        )
+    )
+    np.testing.assert_allclose(_U(_sourced(1.0, _bound_energy(1.0))), _U(specified), rtol=0, atol=1e-12)
+
+
+def test_an_energy_that_carries_no_nodes_is_refused_on_its_weights():
+    """An energy a user builds carries no nodes a problem bound it on, so only its weights are compared (plan v4): one
+    on [0, 1]'s measure, handed as a source to a problem on [0, 2] with the same node count, is refused on them."""
+    from mfgarchon.alg.numerical.coupling.lions_correction import create_lions_source
+    from mfgarchon.operators.interaction import PotentialEnergy
+
+    energy = PotentialEnergy(np.ones(21), _problem(_components(hamiltonian=_H())).spatial_measure().weights)
+    with pytest.raises(ValueError, match=r"the energy's weights are not this problem's measure"):
+        _quiet(
+            lambda: MFGProblem(
+                geometry=TensorProductGrid(
+                    bounds=[(0.0, 2.0)], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1)
+                ),
+                T=0.5,
+                Nt=10,
+                volatility=0.3,
+                components=_components(hamiltonian=_H()),
+                source_term_hjb=create_lions_source(energy),
+            )
+        )
+
+
+def test_an_energy_on_the_problems_own_grid_is_accepted_within_rounding():
+    """Plan v4 (a), review 2's B1: an energy built from the problem's own grid's spacing, whose weights differ from
+    `spatial_measure().weights` by rounding alone, is accepted, the comparison being within a relative tolerance of
+    1e-12 of the largest weight. Bitwise, 899a7212 refused it, on [0.1, 1.3] with 37 nodes."""
+    from mfgarchon.alg.numerical.coupling.lions_correction import create_lions_source
+    from mfgarchon.operators.interaction import ConvolutionCouplingOperator, QuadraticInteractionEnergy
+
+    grid = TensorProductGrid(bounds=[(0.1, 1.3)], Nx_points=[37], boundary_conditions=no_flux_bc(dimension=1))
+    energy = QuadraticInteractionEnergy(
+        ConvolutionCouplingOperator(
+            GaussianKernel(amplitude=1.3, length_scale=0.1), grid_shape=(37,), spacings=list(grid.spacing)
+        )
+    )
+    problem = _quiet(
+        lambda: MFGProblem(
+            geometry=grid,
+            T=0.5,
+            Nt=10,
+            volatility=0.3,
+            components=_components(hamiltonian=_H()),
+            source_term_hjb=create_lions_source(energy),
+        )
+    )
+    measure = np.asarray(problem.spatial_measure().weights, dtype=float).ravel()
+    assert not np.array_equal(np.asarray(energy.weights, dtype=float).ravel(), measure)
+
+
+def test_a_model_form_problem_loaded_from_the_old_layout_holds_marked_components():
+    """Plan v4 (b), review 2's B2: a model-form problem pickled at 8be0c154 held plain `MFGComponents`, and the one
+    deriver marks them as it loads, so the components= form refuses them. Built here in that layout: its components'
+    class plain."""
+    first = _m8_model_form()
+    state = first.__getstate__()
+    components = copy.copy(state["components"])
+    components.__class__ = MFGComponents
+    state["components"] = components
+    loaded = MFGProblem.__new__(MFGProblem)
+    loaded.__setstate__(state)
+    with pytest.raises(ValueError, match=r"the components a model/domain/conditions problem's construction built"):
+        _problem(loaded.components)
 
 
 def test_models_advice_for_a_bound_energy_is_run_as_worded():

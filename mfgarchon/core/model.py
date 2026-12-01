@@ -78,6 +78,17 @@ def _composed_by_a_problem(given: object) -> bool:
     return False
 
 
+#: Where each door's refusal of a composed operator advises the description that problem was given (#3028): the model form
+#: takes no Lagrangian (#2429), so a problem given one is built in the components= form
+_DESCRIPTION_GIVEN = {
+    "MFGComponents": "problem.components.hamiltonian or problem.components.lagrangian, whichever is not None",
+    "Model": (
+        "problem.components.hamiltonian, or, for a problem given a Lagrangian, which this form does not take (#2429), "
+        "MFGComponents(lagrangian=problem.components.lagrangian) in the components= form"
+    ),
+}
+
+
 def refuse_what_does_not_describe_one_game(hamiltonian: object, lagrangian: object, door: str) -> None:
     """The refusals of what does not describe one game, read by each door a Hamiltonian or Lagrangian is given at:
     ``Model``, ``MFGComponents``, and a problem's construction, which derives from its own components' fields as they
@@ -112,9 +123,8 @@ def refuse_what_does_not_describe_one_game(hamiltonian: object, lagrangian: obje
                 "soft wall: an operator problem.hamiltonian_class or problem.lagrangian_class hands out, or one built "
                 "from it (as_hamiltonian, regularize, legendre_transform). A problem built from it carries that "
                 "problem's wall, and composes its own on top where it is given one (#3028). Give the description that "
-                "problem was given, problem.components.hamiltonian or problem.components.lagrangian, whichever is not "
-                "None, and its wall as state_penalty=: built so, a second problem with the same inputs solves as the "
-                "first."
+                f"problem was given, {_DESCRIPTION_GIVEN.get(door, _DESCRIPTION_GIVEN['MFGComponents'])}, and its wall "
+                "as state_penalty=."
             )
     if hamiltonian is not None and not isinstance(hamiltonian, HamiltonianBase):
         raise TypeError(f"hamiltonian must be a HamiltonianBase instance, got {type(hamiltonian).__name__}.")
@@ -122,8 +132,9 @@ def refuse_what_does_not_describe_one_game(hamiltonian: object, lagrangian: obje
 
 def derive_the_hamiltonian_and_lagrangian(hamiltonian: Any, lagrangian: Any) -> tuple[Any, Any]:
     """The Hamiltonian and Lagrangian a problem's routes read, derived from the one description it was given: the one
-    derivation (#3028). ``MFGProblem``'s construction alone calls it, with the fields its own components hold then, and
-    holds the result as ``_hamiltonian`` and ``_lagrangian``. The fields are judged here first
+    derivation (#3028). ``MFGProblem``'s one deriver, `_derive_what_the_routes_read`, alone calls it, for a problem
+    built and for one unpickled or copied, with the fields its own components hold then, and holds the result as
+    ``_hamiltonian`` and ``_lagrangian``. The fields are judged here first
     (`refuse_what_does_not_describe_one_game`), so a field assigned after ``MFGComponents.__post_init__`` and before the
     problem is built is read, and judged, as it is then.
 

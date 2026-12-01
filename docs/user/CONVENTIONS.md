@@ -1729,7 +1729,8 @@ holds.
   composed with its soft wall, as `hamiltonian_class` and `lagrangian_class` hand it out or as an operator built from
   one holds it, is refused as an input, by `Model` and by `MFGComponents`: give the description that problem was given,
   `problem.components.hamiltonian` or `problem.components.lagrangian`, whichever is not None, and its wall as
-  `state_penalty=`.
+  `state_penalty=`. The model form takes no Lagrangian (#2429), so a problem given one is built again in the
+  components= form.
 - **A problem's own of an input**, a subclass's or one set on the problem before `MFGProblem.__init__` runs: of each
   name `route_inputs.INPUTS` lists, the names that give a solve what it computes (the Hamiltonian's methods and
   properties, a subclass's `hamiltonian` and `running_cost`, the coupling costs, the initial density and terminal

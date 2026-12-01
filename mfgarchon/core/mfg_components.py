@@ -204,6 +204,19 @@ class _ComponentsBuiltFromAModel(MFGComponents):
     the mark: ``copy.copy``, ``copy.deepcopy``, pickle and ``dataclasses.replace`` all keep an object's class, where
     ``dataclasses.replace`` would drop an attribute set on the instance. ``MFGProblem``'s components form refuses it."""
 
+    def __repr__(self) -> str:
+        """As ``MFGComponents``: the class is a private mark, not a name a caller builds."""
+        return "MFGComponents" + super().__repr__()[len(type(self).__qualname__) :]
+
+
+def mark_as_built_from_a_model(components: MFGComponents | None) -> None:
+    """Mark ``components`` as the ones a model/domain/conditions problem's construction builds from its Model: their
+    class becomes `_ComponentsBuiltFromAModel`, which adds no field (#3028 plan v3 § 4.7). The construction's one deriver
+    calls it, for a problem built and for one unpickled or copied, whose components a pickle written before the class
+    existed holds as plain ``MFGComponents`` (plan v4, review 2's B2)."""
+    if components is not None and type(components) is MFGComponents:
+        components.__class__ = _ComponentsBuiltFromAModel
+
 
 # ============================================================================
 # Hamiltonian Mixin - H, dH_dm, Jacobian, Coupling

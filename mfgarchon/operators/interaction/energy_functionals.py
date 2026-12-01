@@ -148,6 +148,25 @@ def a_source_reading(energy: EnergyFunctional, read: Callable[..., NDArray]) -> 
     return read
 
 
+#: The attribute under which an energy holds the nodes a problem first bound it on (#3028 plan v4)
+_NODES_AN_ENERGY_WAS_BOUND_ON = "_nodes_it_was_bound_on"
+
+
+def stamp_the_nodes_an_energy_is_bound_on(energy: object, nodes: NDArray) -> None:
+    """Record on ``energy`` the nodes a problem binds it on, the first time one does (#3028 plan v4): an energy kept and
+    handed to another problem carries the first problem's nodes, which that problem compares with its own. An energy
+    that holds no ``__dict__`` records nothing, and only its weights are compared."""
+    held = getattr(energy, "__dict__", None)
+    if held is not None:
+        held.setdefault(_NODES_AN_ENERGY_WAS_BOUND_ON, np.array(nodes, dtype=float, copy=True))
+
+
+def nodes_an_energy_was_bound_on(energy: object) -> NDArray | None:
+    """The nodes a problem first bound ``energy`` on (`stamp_the_nodes_an_energy_is_bound_on`), or None: an energy built
+    outside a problem's binding, such as one a user builds for ``create_lions_source``, carries none (#3035)."""
+    return getattr(energy, "__dict__", {}).get(_NODES_AN_ENERGY_WAS_BOUND_ON)
+
+
 def energy_a_source_reads(source: object) -> EnergyFunctional | None:
     """The energy ``source`` reads, when `a_source_reading` built it; None for any other source."""
     return getattr(source, "__dict__", {}).get(_ENERGY_A_SOURCE_READS)

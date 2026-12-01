@@ -653,9 +653,9 @@ _G_REFUSALS = {
     r"Model\(terminal_coupling=\.\.\.\)",
     "MultiPopulationIterator": r"population\(s\) \[0\] set Model\(terminal_coupling=\.\.\.\)",
     "no binding": r"MFGProblem.terminal_value has no binding of Model\(terminal_coupling=\.\.\.\) on this Mesh2D",
-    "a binding on other points": r"on 81 points that are not this problem's 81, in their order, compared bitwise",
+    "a binding on other points": r"on 81 points that are not this problem's 81, in their order, compared within",
     "another problem's G": r"a binding of another problem's terminal coupling",
-    "two bindings of one G": r"on 81 points that are not this problem's 81, in their order, compared bitwise",
+    "two bindings of one G": r"on 81 points that are not this problem's 81, in their order, compared within",
 }
 
 
