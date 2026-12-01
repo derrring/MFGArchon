@@ -323,8 +323,8 @@ def test_a_field_set_to_none_states_nothing_only_where_its_type_admits_none(driv
     """None states nothing in a field whose type admits None, where it is the field's own "none given": a config that
     sets ``absolute_tolerance=None`` beside the argument reads the argument, and one that sets it to a value is refused
     beside it, both ways. In a field whose type does not admit None, an assigned None is a statement, refused by its
-    validation owner: ``max_iterations`` as at ba5186a8, and ``verbose``, which ba5186a8 read as False (review 1's B2;
-    the user's ruling of 2026-12-01, 7313451735)."""
+    validation owner: ``max_iterations`` as at ba5186a8, ``tolerance``, which de43300e solved at 1e-6, and ``verbose``,
+    which ba5186a8 read as False (review 1's B2; the user's ruling of 2026-12-01, 7313451735)."""
     _run(lambda: ROUTES[route](_config(absolute_tolerance=None), absolute_tolerance=1e-8, verbose=False))
     assert driver["absolute_tolerance"] == 1e-8
     with pytest.raises(ValueError, match=r"absolute_tolerance is given more than once"):
