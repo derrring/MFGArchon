@@ -771,7 +771,8 @@ def test_a_network_hamiltonian_subclass_on_a_network_is_refused_by_name(route):
             r"must return a number at each node, and returned str at node 2",
         ),
         (lambda x: np.array([0.25, 0.25]), ValueError, r"one number at each node, and returned shape \(2,\) at node 0"),
-        (lambda x: 1.0 / x, ValueError, r"raised exception at node 0: float division by zero"),
+        # CPython 3.12 and 3.13 word this ZeroDivisionError "float division by zero", and 3.14 "division by zero"
+        (lambda x: 1.0 / x, ValueError, r"raised exception at node 0: (float )?division by zero"),
     ],
     ids=["a str", "a str past node 0", "two entries", "raising at node 0"],
 )
