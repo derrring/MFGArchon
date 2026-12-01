@@ -1,15 +1,15 @@
 """Constructing a problem does not change the components it was given (#2702).
 
-A construction writes into the components it holds: the soft wall's composed Hamiltonian and Lagrangian, and a
-network's own Hamiltonian. It writes into its own copy (`own_copy_for_a_problem`), so the caller's object stays as
-given. The composed Hamiltonian goes to `_hamiltonian_class` alone, and the public `hamiltonian` field holds the
-Hamiltonian as given (user ruling, 2026-11-12). The potential is read at x = 0.05, inside a wall of scale 5, through the
+A construction writes nothing it derives into the components it holds: the problem holds the soft wall's composed
+Hamiltonian and Lagrangian, and a network's own Hamiltonian (#3028). It holds its own copy of them
+(`own_copy_for_a_problem`), which it marks as its own, so the caller's object stays as given, and the public `hamiltonian`
+field holds the Hamiltonian as given (user ruling, 2026-11-12). The potential is read at x = 0.05, inside a wall of scale 5, through the
 Hamiltonian itself: with p = 0 and no coupling, H = -V, so one wall reads 5.
 
 - **One components given to two walled problems carries one wall in each** (a mutation-verified pin). Before, the
   second construction composed a second wall into the object both held, and the first problem read it too.
 - **A rebuild carries one wall and leaves the problem it rebuilt** (a mutation-verified pin). `_rebuilt` replays the
-  inputs, which hold the caller's object.
+  inputs, which hold the problem's own copy of the components (#3028).
 - **A copy of a walled problem's components carries the Hamiltonian as given** (a mutation-verified pin), into a problem
   with the same wall and into one with none. Before, an H-defined copy carried the composed Hamiltonian in its public
   field.
@@ -110,7 +110,7 @@ def test_a_copy_of_a_walled_problems_components_carries_the_hamiltonian_as_given
 def test_a_copy_of_a_problems_own_components_is_ordinary_and_a_restored_problem_holds_its_own():
     """#3018 stage 2, item 14 (7280183547), beside the shape above: a problem's own components refuse a field once it is
     built, and a copy made by `copy.copy`, `copy.deepcopy` or `dataclasses.replace` is an ordinary components object,
-    whose fields assign and from which a problem builds, its construction writing into its own copy; a problem restored
+    whose fields assign and from which a problem builds, its construction holding its own copy; a problem restored
     by `copy.copy` or `copy.deepcopy` holds its own copy again. Mutants: the mark carried by a copy (the second
     construction then refuses its own writes); the mark not set again as a problem is restored."""
     import copy

@@ -1718,6 +1718,12 @@ holds.
   `super().__setattr__` and `super().__setstate__(state)` keep the refusals. *Not yet met (#3021):* an assignment to another
   object the problem holds, its geometry or a Hamiltonian, or to what a route holds, a solver's `problem` among them,
   is not refused, and a route built before it does not read it again.
+- **What a problem derives from its inputs is the problem's** (#3028). Its constructor derives the Hamiltonian and
+  Lagrangian every route reads once, from its own components' fields as they are when it is built, and composes its
+  soft wall or binds its network into those. The components hold nothing derived, so a copy of them, or a second
+  problem built from them, starts from the inputs as given. A Hamiltonian or Lagrangian a problem composed with its
+  soft wall, as `hamiltonian_class` and `lagrangian_class` hand it out, is refused as an input, by `Model` and by
+  `MFGComponents`: give the one that problem was given, and its wall as `state_penalty=`.
 - **A problem's own of an input**, a subclass's or one set on the problem before `MFGProblem.__init__` runs: of each
   name `route_inputs.INPUTS` lists, the names that give a solve what it computes (the Hamiltonian's methods and
   properties, a subclass's `hamiltonian` and `running_cost`, the coupling costs, the initial density and terminal

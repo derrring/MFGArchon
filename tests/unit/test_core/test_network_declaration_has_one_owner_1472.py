@@ -371,7 +371,7 @@ def test_each_hjb_solver_refuses_only_what_it_reads():
     network = GridNetwork(width=3, height=2)
     problem = _model_form(network)
     # Planted after the build, past its refusal of a NetworkHamiltonian subclass (#2901), as a caller cannot: a deliberate write, which #3018's stage 2 excludes (line 65)
-    object.__setattr__(problem.components, "_hamiltonian_class", WithoutTheFlag().bind(network))
+    object.__setattr__(problem, "_hamiltonian", WithoutTheFlag().bind(network))
     _solver("NetworkHJBSolver")(problem)
     with pytest.raises(
         NotImplementedError, match=r"NetworkPolicyIterationHJBSolver reads hamiltonian_class\.has_custom"

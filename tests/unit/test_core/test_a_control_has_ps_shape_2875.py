@@ -164,7 +164,7 @@ def _network_problem(form):
             return getattr(inner, name)
 
     # the backing field of MFGProblem.hamiltonian_class, planted after the build: a deliberate write, which #3018's stage 2 excludes (line 65)
-    object.__setattr__(problem.components, "_hamiltonian_class", Formed())
+    object.__setattr__(problem, "_hamiltonian", Formed())
     return problem
 
 

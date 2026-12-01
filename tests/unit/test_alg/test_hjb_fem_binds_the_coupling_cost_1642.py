@@ -655,7 +655,7 @@ _G_REFUSALS = {
     "no binding": r"MFGProblem.terminal_value has no binding of Model\(terminal_coupling=\.\.\.\) on this Mesh2D",
     "a binding on other points": r"on 81 points that are not this problem's 81, in their order, compared bitwise",
     "another problem's G": r"a binding of another problem's terminal coupling",
-    "two bindings of one G": r"for a problem that binds its own on its grid: one G with two bindings",
+    "two bindings of one G": r"on 81 points that are not this problem's 81, in their order, compared bitwise",
 }
 
 
@@ -664,8 +664,9 @@ def test_a_terminal_coupling_that_cannot_be_read_is_refused_by_name(case):
     """Off a grid the problem declares G and binds none, and every reader that cannot read it refuses it by name (#1642,
     stage 1b's G line): a solver with no point measure, P2 and the meshless solver, at construction; the
     multi-population iterator, where G is single-population (the user's ruling 5); and ``terminal_value`` itself, for
-    no binding, a binding on other points, a binding of another problem's G, and a binding beside the problem's own on
-    a grid, one G with two bindings. The graph and regime-switching routes read it through each component's HJB
+    no binding, a binding on other points, a binding of another problem's G, and, on a grid, a binding of the same G
+    that is not the problem's own, refused at its nodes by the one check (#3028). The graph and regime-switching routes
+    read it through each component's HJB
     solver's binding since #2997's stage 1b (the next test)."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)

@@ -117,25 +117,21 @@ def coupling_binding_for(
 ) -> CouplingBinding:
     """The binding a declared ``Model.coupling_cost`` is read through (#1642 stage 1b-2).
 
-    On a grid, the problem's own (`problem_coupling_binding`), whatever HJB solver evaluates it. Off a grid the problem
-    binds none, and the binding is ``binding``, the HJB solver's (``BaseHJBSolver.coupling_binding``), when it was bound
-    from this problem's cost: a solver binds the cost of the problem it was built from, and a coupler may pair it with
-    another problem. Otherwise it is refused by name, naming ``reader``.
+    A binding handed in is judged first by the one check, `MFGProblem._refuse_a_binding_not_this_problems` (#3028): one
+    that is not this problem's is refused by name, naming ``reader``, on a grid as off it. On a grid the problem's own
+    is read (`problem_coupling_binding`), whatever HJB solver evaluates it; `compose_hjb_source` hands it back here at
+    each evaluation. Off a grid the problem binds none, and the binding is ``binding``, the HJB solver's
+    (``BaseHJBSolver.coupling_binding``): a solver binds the cost of the problem it was built from, and a coupler may
+    pair it with another problem.
     """
+    who = reader or "compose_hjb_source"
+    if binding is not None:
+        problem._refuse_a_binding_not_this_problems("coupling_cost", binding, who)
     own = problem_coupling_binding(problem)
     if own is not None:
         return own
-    who = reader or "compose_hjb_source"
-    if binding is not None and binding.cost is problem.declared_coupling_cost:
-        return binding
     if binding is not None:
-        raise NotImplementedError(
-            f"{who} was handed a binding of another problem's coupling cost: the HJB solver was built from a problem "
-            f"whose Model(coupling_cost=...), a {type(binding.cost).__name__}, is not the same object as the "
-            f"{type(problem.declared_coupling_cost).__name__} the problem solved declares (#1642). The costs are "
-            "compared as objects, so an equal cost built again, or a copy, is another. A solver binds the cost of the "
-            "problem it was built from, so build the HJB solver from the problem it solves."
-        )
+        return binding
     raise NotImplementedError(
         f"{who} has no binding of Model(coupling_cost=...) on this {type(problem.geometry).__name__}: off a grid the "
         "problem binds none, since a coupling cost is bound where it is put to use, by the HJB solver that evaluates "

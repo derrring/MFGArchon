@@ -628,8 +628,8 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
     for candidate in (
         getattr(components, "hamiltonian", None),
         getattr(components, "lagrangian", None),
-        getattr(components, "_hamiltonian_class", None),
-        getattr(components, "_lagrangian_class", None),
+        problem.hamiltonian_class,
+        problem.lagrangian_class,
     ):
         if isinstance(candidate, (HamiltonianBase, LagrangianBase)) and all(candidate is not o for o in operators):
             operators.append(candidate)
