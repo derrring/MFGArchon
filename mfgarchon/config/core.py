@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 import numbers
+import typing
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, InstanceOf, field_validator, model_validator
@@ -68,6 +69,13 @@ _VALIDATION_OWNERS: dict[str, Callable[[Any, str, str], Any]] = {
 }
 
 
+def _admits_none(section: BaseModel, name: str) -> bool:
+    """Whether ``name``'s type in ``section`` admits None: there None is the field's own "none given", such as
+    ``PicardConfig.damping``'s, which leaves the route's own damping (#2997)."""
+    annotation = type(section).model_fields[name].annotation
+    return annotation is None or type(None) in typing.get_args(annotation)
+
+
 def setting_given_once(
     route: str,
     name: str,
@@ -76,17 +84,21 @@ def setting_given_once(
     given: Any = None,
     given_as: str | None = None,
     sections: Sequence[tuple[str, BaseModel | None]] = (),
+    validate: bool = True,
 ) -> Any:
     """The value one solve reads for the setting ``name``: its one statement, or ``default`` when there is none (the
     user's ruling of 2026-12-01, #2922).
 
     A statement is ``given``, an explicit argument, when it is not None, named ``given_as``; and a field ``name`` of a
-    config section the caller set (``model_fields_set``). None states nothing, as an argument or as a field: a set field
-    holding None leaves the setting to the other sources, as ``PicardConfig.damping``'s None leaves the route's own
-    damping (#2997). ``sections`` are the sections the solve reads, each with where it came from, and one object read
-    from two places states it once. Two statements are refused by name, equal or not. The value returned from a
-    statement is validated by the setting's one validation owner, whichever source it came from, since a config does
-    not validate a field assigned after it was built. It writes nothing."""
+    config section the caller set (``model_fields_set``). None states nothing in an argument, and in a field whose type
+    admits None, where it is the field's own "none given": ``PicardConfig.damping``'s None leaves the route's own damping
+    (#2997), and ``absolute_tolerance``'s compares no absolute change. In a field whose type does not admit None, such as
+    an assigned ``max_iterations = None``, it is a statement, and its validation owner refuses it. ``sections`` are the
+    sections the solve reads, each with where it came from, and one object read from two places states it once. Two
+    statements are refused by name, equal or not. The value returned from a statement is validated by the setting's one
+    validation owner, whichever source it came from, since a config does not validate a field assigned after it was
+    built; ``validate=False`` skips that where ``given`` is not a value of the setting (the Expert route's hand-built
+    solver). It writes nothing."""
     statements: list[tuple[str, Any]] = []
     if given is not None:
         statements.append((given_as or f"{route}'s {name}=", given))
@@ -95,7 +107,7 @@ def setting_given_once(
         if section is None or id(section) in seen:
             continue
         seen.add(id(section))
-        if name in section.model_fields_set and getattr(section, name) is not None:
+        if name in section.model_fields_set and (getattr(section, name) is not None or not _admits_none(section, name)):
             statements.append((f"{where}.{name}", getattr(section, name)))
     if len(statements) > 1:
         places = " and ".join(where for where, _ in statements)
@@ -103,8 +115,8 @@ def setting_given_once(
     if not statements:
         return default
     where, value = statements[0]
-    validate = _VALIDATION_OWNERS.get(name)
-    return value if validate is None else validate(value, route, where)
+    owner = _VALIDATION_OWNERS.get(name) if validate else None
+    return value if owner is None else owner(value, route, where)
 
 
 class BaseConfig(BaseModel):
@@ -231,19 +243,19 @@ class PicardConfig(BaseConfig):
     damping: InstanceOf[DampingPolicy] | None = None
     verbose: bool = True
 
-    @field_validator("max_iterations", mode="before")
+    @field_validator("max_iterations", mode="after")
     @classmethod
     def _a_budget(cls, value: object) -> int:
         """The budget's one rule, every route's: an int >= 0, and 0 runs none (#3002, #2922)."""
         return validate_budget(value, "PicardConfig", "max_iterations")
 
-    @field_validator("tolerance", mode="before")
+    @field_validator("tolerance", mode="after")
     @classmethod
     def _a_tolerance(cls, value: object) -> float:
         """The tolerance's one rule, every route's (#2922)."""
         return validate_tolerance(value, "PicardConfig", "tolerance")
 
-    @field_validator("absolute_tolerance", mode="before")
+    @field_validator("absolute_tolerance", mode="after")
     @classmethod
     def _an_absolute_tolerance(cls, value: object) -> float | None:
         """None, or the tolerance's one rule (#2555, #2922)."""

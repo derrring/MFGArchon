@@ -50,6 +50,7 @@ from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwi
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPParticleSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.config import DampingPolicy, MFGSolverConfig, PicardConfig
+from mfgarchon.config.io import load_solver_config
 from mfgarchon.config.mfg_methods import HJBConfig, NewtonConfig
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.multi_population import MultiPopulationProblem
@@ -317,6 +318,32 @@ def test_a_field_set_to_its_default_value_is_a_statement():
         _problem().solve(config=_config(max_iterations=100), max_iterations=2)
 
 
+@pytest.mark.parametrize("route", ["problem.solve", "FixedPointIterator, passed", "FictitiousPlayIterator, passed"])
+def test_a_field_set_to_none_states_nothing_only_where_its_type_admits_none(driver, route):
+    """None states nothing in a field whose type admits None, where it is the field's own "none given": a config that
+    sets ``absolute_tolerance=None`` beside the argument reads the argument, and one that sets it to a value is refused
+    beside it (the plan approver's application of the user's rule, both ways). In a field whose type does not admit None,
+    an assigned None is a statement, refused by its validation owner, as at ba5186a8 (review 1's B2)."""
+    _run(lambda: ROUTES[route](_config(absolute_tolerance=None), absolute_tolerance=1e-8, verbose=False))
+    assert driver["absolute_tolerance"] == 1e-8
+    with pytest.raises(ValueError, match=r"absolute_tolerance is given more than once"):
+        ROUTES[route](_config(absolute_tolerance=1e-9), absolute_tolerance=1e-8)
+    config = MFGSolverConfig()
+    config.picard.max_iterations = None
+    with pytest.raises(ValueError, match=r"max_iterations is a count of sweeps, an int >= 0, not None"):
+        ROUTES[route](config)
+
+
+def test_picardconfig_takes_the_spellings_its_loader_and_guide_promise(tmp_path):
+    """`PicardConfig` validates after pydantic's coercion, so the YAML spellings `docs/user/configuration_system.md`
+    promises load: PyYAML reads ``1e-8`` as a string and ``1.0e+3`` as a float. Review 1's B1: validated before the
+    coercion, both were refused."""
+    path = tmp_path / "solver.yaml"
+    path.write_text("picard:\n  tolerance: 1e-8\n  max_iterations: 1.0e+3\n  absolute_tolerance: 1e-10\n")
+    picard = load_solver_config(path).picard
+    assert (picard.tolerance, picard.max_iterations, picard.absolute_tolerance) == (1e-8, 1000, 1e-10)
+
+
 def test_a_config_that_sets_no_field_yields_to_the_arguments_and_is_not_written(driver):
     """`MFGSolverConfig()` sets no field, so the arguments apply; and the caller's config is not written into (#3032).
     At ba5186a8 `problem.solve` wrote the caller's config from (7, 1e-14) to (2, 1e-3)."""
@@ -475,8 +502,21 @@ def test_the_expert_route_refuses_a_set_hjb_field_and_the_auto_route_reads_it(dr
     set value, the control. At ba5186a8 the Expert route dropped the field with no error."""
     config = MFGSolverConfig(hjb=HJBConfig(newton=NewtonConfig(tolerance=1e-3)))
     problem = _problem()
-    with pytest.raises(ValueError, match=r"tolerance is given more than once, as problem\.solve\(hjb_solver=\)"):
+    # The set sub-model `newton` is met first, then its set `tolerance`
+    with pytest.raises(ValueError, match=r"newton is given more than once, as problem\.solve\(hjb_solver=\)"):
         problem.solve(config=config, hjb_solver=HJBFDMSolver(problem), fp_solver=FPFDMSolver(problem))
+    # A sub-model the caller set is a statement too, and so is an assigned None, which NewtonConfig's tolerance does not
+    # admit (review 1's M3 and B3)
+    with pytest.raises(ValueError, match=r"newton is given more than once, as problem\.solve\(hjb_solver=\)"):
+        problem.solve(
+            config=MFGSolverConfig(hjb=HJBConfig(newton=NewtonConfig())),
+            hjb_solver=HJBFDMSolver(problem),
+            fp_solver=FPFDMSolver(problem),
+        )
+    assigned = MFGSolverConfig()
+    assigned.hjb.newton.tolerance = None
+    with pytest.raises(ValueError, match=r"tolerance is given more than once, as problem\.solve\(hjb_solver=\)"):
+        problem.solve(config=assigned, hjb_solver=HJBFDMSolver(problem), fp_solver=FPFDMSolver(problem))
     _run(lambda: _problem().solve(config=config, verbose=False))
     assert driver["hjb_solver"].newton_tolerance == 1e-3
 

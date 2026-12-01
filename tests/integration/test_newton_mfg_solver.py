@@ -351,7 +351,8 @@ def test_one_newton_step_reduces_the_mfg_residual():
     initial_u, initial_m = solver.mfg_residual.state.start()
     initial_residual = solver.mfg_residual.compute_residual_norm(initial_u, initial_m)
 
-    # A tolerance below any change the step makes, so the budget alone stops the solve; 0.0 is refused (#2922)
+    # A tolerance below any change the step makes, so the budget alone stops the solve, which holds while the change of
+    # each sweep it runs is nonzero (the one Newton step here moves the iterate); 0.0 is refused (#2922)
     newton_result = solver.solve(max_iterations=1, tolerance=1e-300, verbose=False)
     U, M, info = newton_result.U, newton_result.M, newton_result.metadata
     final_residual = solver.mfg_residual.compute_residual_norm(U, M)

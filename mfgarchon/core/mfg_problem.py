@@ -418,17 +418,17 @@ def _assignment_refused(problem: MFGProblem, name: str) -> str | None:
 
 def _set_leaves(section: Any, where: str) -> list[tuple[str, Any, str]]:
     """Each field the caller set in a config section and in the sub-models it holds, as (where, the model holding it, its
-    name): the statements a hand-built solver's side meets (#2922). A sub-model is read whether or not it was itself set,
-    since a field assigned on it is set there (`model_fields_set`)."""
+    name): the statements a hand-built solver's side meets (#2922). A sub-model the caller set is itself a statement, and
+    it is read whether or not it was set, since a field assigned on it is set there (`model_fields_set`)."""
     from mfgarchon.config.core import BaseConfig
 
     leaves: list[tuple[str, Any, str]] = []
     for name in type(section).model_fields:
         value = getattr(section, name)
+        if name in section.model_fields_set:
+            leaves.append((where, section, name))
         if isinstance(value, BaseConfig):
             leaves.extend(_set_leaves(value, f"{where}.{name}"))
-        elif name in section.model_fields_set:
-            leaves.append((where, section, name))
     return leaves
 
 
@@ -2897,19 +2897,20 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                 the Nt stored at construction time. This separates physics (T)
                 from numerics (Nt) — different solvers may want different Nt
                 for the same physical problem.
-            max_iterations: Maximum fixed-point iterations (default: from config or 100)
-            tolerance: Bound on the relative L2 change of one fixed-point sweep (default: from config
-                or 1e-6; docs/user/CONVENTIONS.md § 9)
-            absolute_tolerance: If given, the absolute L2 change must also fall below it (default:
-                from config, or None: no absolute criterion; #2555)
-            verbose: Show solver progress (default: from config or True)
-            config: Optional MFGSolverConfig for advanced configuration.
-                ``config.picard`` drives iteration parameters (max_iterations,
-                tolerance, damping).  ``config.hjb`` /
-                ``config.fp`` non-default fields are translated to solver
-                constructor kwargs (Issue #1155).  Fields with no mapping raise
-                NotImplementedError (fail-loud, Refs #1155).  Use Expert Mode
-                (hjb_solver/fp_solver) to bypass the translator entirely.
+            max_iterations: Maximum fixed-point iterations (unstated: 100)
+            tolerance: Bound on the relative L2 change of one fixed-point sweep (unstated: 1e-6;
+                docs/user/CONVENTIONS.md § 9)
+            absolute_tolerance: If given, the absolute L2 change must also fall below it (unstated:
+                None, no absolute criterion; #2555)
+            verbose: Show solver progress (unstated: True)
+            config: Optional MFGSolverConfig for advanced configuration. Each of the four settings
+                above, and ``damping``, comes from its one statement: the argument, or the field the
+                caller set in ``config.picard``; one given both ways is refused by name, equal or not,
+                and the config is not written into (#2922). ``config.hjb`` / ``config.fp`` fields the
+                caller set are translated to solver constructor kwargs (Issue #1155); fields with no
+                mapping raise NotImplementedError (fail-loud, Refs #1155). Beside a hand-built solver
+                (hjb_solver/fp_solver), which states its side's settings, each field the caller set
+                in that side's section is refused by name (#2922).
             scheme: NumericalScheme for Safe Mode (FDM_UPWIND, SL_LINEAR, GFDM, etc.)
             hjb_solver: Pre-initialized HJB solver for Expert Mode
             fp_solver: Pre-initialized FP solver for Expert Mode
@@ -3062,7 +3063,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                     "  • Use Auto Mode: problem.solve() [omit both]"
                 )
 
-            # Validate duality (educational warnings if mismatched)
             # A hand-built solver states every setting of its side, so a field the caller set in config.hjb or config.fp
             # beside it is a second statement, refused by name (#2922, the user's ruling of 2026-12-01)
             for section, side, solver in ((config.hjb, "hjb", hjb_solver), (config.fp, "fp", fp_solver)):
@@ -3074,8 +3074,10 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                         given=solver,
                         given_as=f"problem.solve({side}_solver=), a hand-built solver",
                         sections=((where, leaf),),
+                        validate=False,
                     )
 
+            # Validate duality (educational warnings if mismatched)
             result = check_solver_duality(hjb_solver, fp_solver, warn_on_mismatch=True)
 
             if verbose and not result.is_valid_pairing():
@@ -3123,8 +3125,8 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         # ─────────────────────────────────────────────────────────────────────
         # Create fixed-point iterator with selected/validated solvers
         # ─────────────────────────────────────────────────────────────────────
-        # Issue #1155: thread the backend from config to the iterator. Its damping, Anderson included, is config.picard's
-        # policy when the config sets one, else the iterator's own default; the iterator reads it from the config (#2997).
+        # Issue #1155: thread the backend from config to the iterator. Its damping, Anderson included, is the one this
+        # route read above through the settings' owner, handed as damping= (#2997, #2922).
         from mfgarchon.config.translator import (
             backend_config_to_kwargs,
             check_logging_config,
