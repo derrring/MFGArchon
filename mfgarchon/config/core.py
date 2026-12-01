@@ -13,12 +13,22 @@ Key Principle
 
 from __future__ import annotations
 
+import functools
 import math
 import numbers
-import typing
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, InstanceOf, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    InstanceOf,
+    TypeAdapter,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 import numpy as np
 
@@ -31,10 +41,11 @@ if TYPE_CHECKING:
 
 def validate_budget(budget: object, route: str, name: str = "max_iterations") -> int:
     """``budget`` as a count of sweeps a coupled solve may run, or a refusal naming ``route``, the route's class, and
-    ``name``, the keyword that set it: one rule on every coupled route (#3002 class line 2). Every evaluation that is a
-    sweep of the solve counts, every phase's, and 0 runs none. Newton's ``newton_max_iterations``, which bounds its
-    phase within the budget, is read through it too (review 3's B2). `PicardConfig` reads it, so it lives in the config
-    layer, below every route (#2922)."""
+    ``name``, the keyword that set it: the rule each coupled route applies to the budget it reads (#3002 class line 2).
+    Every evaluation that is a sweep of the solve counts, every phase's, and 0 runs none. Newton's
+    ``newton_max_iterations``, which bounds its phase within the budget, is read through it too (review 3's B2).
+    `PicardConfig` applies it to the value pydantic converted, so it lives in the config layer, below every route
+    (#2922)."""
     if not isinstance(budget, (int, np.integer)) or isinstance(budget, bool) or budget < 0:
         raise ValueError(f"{route}: {name} is a count of sweeps, an int >= 0, not {budget!r}")
     return int(budget)
@@ -81,9 +92,18 @@ _VALIDATION_OWNERS: dict[str, Callable[[Any, str, str], Any]] = {
 
 def _admits_none(section: BaseModel, name: str) -> bool:
     """Whether ``name``'s type in ``section`` admits None: there None is the field's own "none given", such as
-    ``PicardConfig.damping``'s, which leaves the route's own damping (#2997)."""
-    annotation = type(section).model_fields[name].annotation
-    return annotation is None or type(None) in typing.get_args(annotation)
+    ``PicardConfig.damping``'s, which leaves the route's own damping (#2997). Pydantic's validator for the field's
+    annotation answers, so ``Optional[X]``, ``X | None`` and ``Any`` admit None (#2922 plan v4, review 2's R1)."""
+    return _a_type_that_admits_none(type(section), name)
+
+
+@functools.cache
+def _a_type_that_admits_none(model: type[BaseModel], name: str) -> bool:
+    try:
+        TypeAdapter(cast("Any", model.model_fields[name].annotation)).validate_python(None)
+    except ValidationError:
+        return False
+    return True
 
 
 def setting_given_once(
@@ -94,7 +114,6 @@ def setting_given_once(
     given: Any = None,
     given_as: str | None = None,
     sections: Sequence[tuple[str, BaseModel | None]] = (),
-    validate: bool = True,
 ) -> Any:
     """The value one solve reads for the setting ``name``: its one statement, or ``default`` when there is none (the
     user's ruling of 2026-12-01, #2922).
@@ -103,12 +122,11 @@ def setting_given_once(
     config section the caller set (``model_fields_set``). None states nothing in an argument, and in a field whose type
     admits None, where it is the field's own "none given": ``PicardConfig.damping``'s None leaves the route's own damping
     (#2997), and ``absolute_tolerance``'s compares no absolute change. In a field whose type does not admit None, such as
-    an assigned ``max_iterations = None``, it is a statement, and its validation owner refuses it. ``sections`` are the
-    sections the solve reads, each with where it came from, and one object read from two places states it once. Two
-    statements are refused by name, equal or not. The value returned from a statement is validated by the setting's one
-    validation owner, whichever source it came from, since a config does not validate a field assigned after it was
-    built; ``validate=False`` skips that where ``given`` is not a value of the setting (the Expert route's hand-built
-    solver). It writes nothing."""
+    an assigned ``max_iterations = None``, it is a statement: the only one, its validation owner refuses it; beside
+    another, it is refused as a second. ``sections`` are the sections the solve reads, each with where it came from, and
+    one object read from two places states it once. Two statements are refused by name, equal or not. The value
+    returned from a statement is validated by the setting's one validation owner, whichever source it came from, since a
+    config does not validate a field assigned after it was built. It writes nothing."""
     statements: list[tuple[str, Any]] = []
     if given is not None:
         statements.append((given_as or f"{route}'s {name}=", given))
@@ -125,7 +143,7 @@ def setting_given_once(
     if not statements:
         return default
     where, value = statements[0]
-    owner = _VALIDATION_OWNERS.get(name) if validate else None
+    owner = _VALIDATION_OWNERS.get(name)
     return value if owner is None else owner(value, route, where)
 
 
@@ -253,22 +271,35 @@ class PicardConfig(BaseConfig):
     damping: InstanceOf[DampingPolicy] | None = None
     verbose: bool = True
 
+    @field_validator("max_iterations", "tolerance", "absolute_tolerance", mode="before")
+    @classmethod
+    def _not_a_bool(cls, value: object, info: ValidationInfo) -> object:
+        """A bool, Python's or numpy's, which pydantic would convert to 0, 1 or 1.0 and YAML's ``off``, ``no`` and ``on``
+        load as, is refused before conversion by the setting's validation owner, as an argument is (#2922 plan v4,
+        review 2's M-a)."""
+        if isinstance(value, (bool, np.bool_)):
+            name = str(info.field_name)
+            _VALIDATION_OWNERS[name](value, "PicardConfig", name)
+        return value
+
     @field_validator("max_iterations", mode="after")
     @classmethod
     def _a_budget(cls, value: object) -> int:
-        """The budget's one rule, every route's: an int >= 0, and 0 runs none (#3002, #2922)."""
+        """`validate_budget`, applied to the value pydantic converted, such as YAML's ``1.0e+3``: an int >= 0, and 0
+        runs none (#3002, #2922)."""
         return validate_budget(value, "PicardConfig", "max_iterations")
 
     @field_validator("tolerance", mode="after")
     @classmethod
     def _a_tolerance(cls, value: object) -> float:
-        """The tolerance's one rule, every route's (#2922)."""
+        """`validate_tolerance`, applied to the value pydantic converted, such as YAML's ``1e-8``, which PyYAML reads as a
+        string (#2922)."""
         return validate_tolerance(value, "PicardConfig", "tolerance")
 
     @field_validator("absolute_tolerance", mode="after")
     @classmethod
     def _an_absolute_tolerance(cls, value: object) -> float | None:
-        """None, or the tolerance's one rule (#2555, #2922)."""
+        """None, or `validate_tolerance` applied to the value pydantic converted (#2555, #2922)."""
         return _validate_absolute_tolerance(value, "PicardConfig", "absolute_tolerance")
 
     @field_validator("damping", mode="before")

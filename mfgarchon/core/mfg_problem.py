@@ -2909,8 +2909,10 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                 and the config is not written into (#2922). ``config.hjb`` / ``config.fp`` fields the
                 caller set are translated to solver constructor kwargs (Issue #1155); fields with no
                 mapping raise NotImplementedError (fail-loud, Refs #1155). Beside a hand-built solver
-                (hjb_solver/fp_solver), which states its side's settings, each field the caller set
-                in that side's section is refused by name (#2922).
+                (hjb_solver/fp_solver), which states its side's settings, a field the caller set in
+                that side's section, or in a sub-model it holds, is refused by name, a sub-model set
+                there among them; None set in a field whose type admits None states nothing
+                (#2922).
             scheme: NumericalScheme for Safe Mode (FDM_UPWIND, SL_LINEAR, GFDM, etc.)
             hjb_solver: Pre-initialized HJB solver for Expert Mode
             fp_solver: Pre-initialized FP solver for Expert Mode
@@ -3064,7 +3066,8 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                 )
 
             # A hand-built solver states every setting of its side, so a field the caller set in config.hjb or config.fp
-            # beside it is a second statement, refused by name (#2922, the user's ruling of 2026-12-01)
+            # beside it is a second statement, refused by name, unless it is None in a field whose type admits None (#2922,
+            # the user's rulings of 2026-12-01)
             for section, side, solver in ((config.hjb, "hjb", hjb_solver), (config.fp, "fp", fp_solver)):
                 for where, leaf, name in _set_leaves(section, f"config.{side}"):
                     setting_given_once(
@@ -3074,7 +3077,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
                         given=solver,
                         given_as=f"problem.solve({side}_solver=), a hand-built solver",
                         sections=((where, leaf),),
-                        validate=False,
                     )
 
             # Validate duality (educational warnings if mismatched)

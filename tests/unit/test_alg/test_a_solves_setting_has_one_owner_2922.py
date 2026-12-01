@@ -333,7 +333,12 @@ def test_a_field_set_to_none_states_nothing_only_where_its_type_admits_none(driv
     config.picard.max_iterations = None
     with pytest.raises(ValueError, match=r"max_iterations is a count of sweeps, an int >= 0, not None"):
         ROUTES[route](config)
-    # The user's ruling of 2026-12-01 (7313451735): validation refuses None in max_iterations, tolerance and verbose
+    # The user's ruling of 2026-12-01 (7313451735): validation refuses None in max_iterations, tolerance and verbose.
+    # At de43300e an assigned tolerance None solved at 1e-6 (review 2's R2)
+    config = MFGSolverConfig()
+    config.picard.tolerance = None
+    with pytest.raises(ValueError, match=r"tolerance is a bound on the change one sweep makes, .* not None"):
+        ROUTES[route](config)
     config = MFGSolverConfig()
     config.picard.verbose = None
     with pytest.raises(ValueError, match=r"verbose is whether the solve shows its progress, True or False, not None"):
@@ -348,6 +353,33 @@ def test_picardconfig_takes_the_spellings_its_loader_and_guide_promise(tmp_path)
     path.write_text("picard:\n  tolerance: 1e-8\n  max_iterations: 1.0e+3\n  absolute_tolerance: 1e-10\n")
     picard = load_solver_config(path).picard
     assert (picard.tolerance, picard.max_iterations, picard.absolute_tolerance) == (1e-8, 1000, 1e-10)
+
+
+@pytest.mark.parametrize("budget", [False, True])
+def test_a_bool_is_not_a_budget_on_any_route(tmp_path, budget):
+    """A bool is not a count of sweeps: `PicardConfig` refuses it before pydantic would convert it to 0 or 1, and so a
+    YAML ``off`` or ``on``; and the factory's config of its own refuses one assigned after the config was built, which its
+    constructor would convert, as every other route refuses it (review 2's M-a). At 50c54240 each was accepted, as a
+    budget of 0 or 1. numpy's bool is refused as Python's."""
+    with pytest.raises(ValueError, match=r"max_iterations is a count of sweeps, an int >= 0, not (False|True)"):
+        PicardConfig(max_iterations=budget)
+    with pytest.raises(ValueError, match=r"max_iterations is a count of sweeps, an int >= 0, not np\.(False|True)_"):
+        PicardConfig(max_iterations=np.bool_(budget))
+    path = tmp_path / "solver.yaml"
+    path.write_text(f"picard:\n  max_iterations: {'on' if budget else 'off'}\n")
+    with pytest.raises(ValueError, match=r"max_iterations is a count of sweeps, an int >= 0, not (False|True)"):
+        load_solver_config(path)
+    assigned = MFGSolverConfig()
+    assigned.picard.max_iterations = budget
+    problem = _problem()
+    with pytest.raises(ValueError, match=r"create_solver: config\.picard\.max_iterations is a count of sweeps"):
+        SolverFactory.create_solver(
+            problem,
+            hjb_solver=HJBFDMSolver(problem),
+            fp_solver=FPFDMSolver(problem),
+            config=assigned,
+            picard_tolerance=1e-3,
+        )
 
 
 def test_a_config_that_sets_no_field_yields_to_the_arguments_and_is_not_written(driver):
@@ -523,6 +555,15 @@ def test_the_expert_route_refuses_a_set_hjb_field_and_the_auto_route_reads_it(dr
     assigned.hjb.newton.tolerance = None
     with pytest.raises(ValueError, match=r"tolerance is given more than once, as problem\.solve\(hjb_solver=\)"):
         problem.solve(config=assigned, hjb_solver=HJBFDMSolver(problem), fp_solver=FPFDMSolver(problem))
+    # None in a field typed Any, whose own "none given" it is, states nothing; at 787cf8f6 it was refused as a second
+    # statement (review 2's R1)
+    assigned = MFGSolverConfig()
+    assigned.fp.particle.external_particles = None
+    _run(
+        lambda: problem.solve(
+            config=assigned, hjb_solver=HJBFDMSolver(problem), fp_solver=FPFDMSolver(problem), verbose=False
+        )
+    )
     _run(lambda: _problem().solve(config=config, verbose=False))
     assert driver["hjb_solver"].newton_tolerance == 1e-3
 

@@ -96,8 +96,10 @@ class SolverFactory:
     def _update_config_with_kwargs(config: MFGSolverConfig | None, **kwargs: Any) -> MFGSolverConfig | None:
         """The config the iterator holds (#2922). With no keyword stating a picard field, the caller's, as passed, or none.
         Otherwise a config of the factory's own: the caller's, with a ``picard`` built by `PicardConfig`'s constructor
-        from the caller's set fields and the keywords, so each is validated and set; a keyword beside a field the
-        caller's config sets is refused by name. It writes into no config the caller passed."""
+        from the caller's set fields and the keywords, so each is set; a keyword beside a field the caller's config sets
+        is refused by name. Each field kept from the caller's config first meets its validation owner, as where a solve
+        reads it, since the constructor would convert a value assigned after the config was built, such as True as a
+        budget of 1 (#2922 plan v4, review 2's M-a). It writes into no config the caller passed."""
         stated = {keyword: kwargs[keyword] for keyword in _PICARD_KEYWORDS if kwargs.get(keyword) is not None}
         if not stated:
             return config
@@ -112,6 +114,8 @@ class SolverFactory:
                 sections=(("config.picard", picard),),
             )
         fields = {} if picard is None else {name: getattr(picard, name) for name in picard.model_fields_set}
+        for name in fields:
+            setting_given_once("SolverFactory.create_solver", name, None, sections=(("config.picard", picard),))
         fields.update({_PICARD_KEYWORDS[keyword]: value for keyword, value in stated.items()})
         return (MFGSolverConfig() if config is None else config).model_copy(update={"picard": PicardConfig(**fields)})
 
