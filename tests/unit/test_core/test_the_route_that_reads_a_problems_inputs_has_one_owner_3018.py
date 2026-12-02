@@ -371,9 +371,9 @@ def test_problem_solve_refuses_common_noise_by_name_naming_the_route_that_reads_
 def test_a_subclass_of_the_reading_route_reads_what_it_reads():
     """B-1 of review 1 of #3020: the reader is compared with the route's class and its bases, so a subclass of
     `CommonNoiseMFGSolver` solves the problem it solves; a subclass of a route that does not read the noise still refuses
-    it, and so does one whose base only shares the
-    reader's name (S-1 of review 2), since the classes are compared by module and qualified name. Mutants: the route
-    compared by its own name alone, as at 5685b53f; its bases compared by name alone, as at 888a49a1."""
+    it, and so does one whose base only shares the reader's name (S-1 of review 2), since the classes are compared by
+    module and qualified name. Mutants: the route compared by its own name alone, as at 5685b53f; its bases compared by
+    name alone, as at 888a49a1."""
     from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
     from mfgarchon.alg.numerical.stochastic import CommonNoiseMFGSolver
 
@@ -1023,18 +1023,17 @@ def _with_a_running_cost(x, p, m, theta):
 
 def test_with_noise_a_retired_running_cost_is_advised_into_the_conditional_hamiltonian():
     """Review 1's B2: with a noise process, `CommonNoiseMFGSolver` solves each conditional problem with
-    `conditional_hamiltonian=` in place of the components' Hamiltonian, so a retired `f` of the problem's own is refused
-    advising `conditional_hamiltonian=`, not the Hamiltonian's potential=. The advice, run: a running cost given in
-    `conditional_hamiltonian=` moves the solve. Mutant: the noise advice covering `INPUTS` alone."""
-    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+    `conditional_hamiltonian=` in place of the components' Hamiltonian, so a retired `f` or `hamiltonian` of the problem's
+    own is refused advising `conditional_hamiltonian=`, not the components' Hamiltonian. The advice, run: a running cost
+    given in `conditional_hamiltonian=` moves the solve. Mutants: the noise advice covering `INPUTS` alone; covering all
+    but `hamiltonian`."""
+    from mfgarchon.core.stochastic.stochastic_problem import _UNDER_NOISE_GIVE, StochasticMFGProblem
 
-    own_f = type("Own_f", (StochasticMFGProblem,), {"f": _own_method})
-    with pytest.raises(
-        NotImplementedError,
-        match=r"CommonNoiseMFGSolver refuses its own f, which.*reads no override of what gives the running cost: give "
-        r"it in conditional_hamiltonian=",
-    ):
-        _common_noise(_with_noise(cls=own_f))
+    for name, gives in (("f", "the running cost"), ("hamiltonian", "the Hamiltonian")):
+        assert "conditional_hamiltonian=" in _UNDER_NOISE_GIVE[gives]
+        advice = re.escape(f"reads no override of what gives {gives}: {_UNDER_NOISE_GIVE[gives]}")
+        with pytest.raises(NotImplementedError, match=rf"CommonNoiseMFGSolver refuses its own {name}, which.*{advice}"):
+            _common_noise(_with_noise(cls=type(f"Own_{name}", (StochasticMFGProblem,), {name: _own_method})))
     given = _common_noise(_with_noise(conditional_hamiltonian=_with_a_running_cost)).solve().u_mean
     assert np.all(np.isfinite(given))
     assert not np.array_equal(given, _common_noise(_with_noise()).solve().u_mean)
@@ -1073,13 +1072,14 @@ def test_the_advice_review_1_corrects_run_as_worded():
 
 
 def test_a_retired_name_is_held_where_it_is_not_none():
-    """Line 55 holds a retired name as stage 1 holds a terminal source (MF-2 of review 3 of #3020): a class whose
-    `terminal_cost` and `setup_components` are None holds neither, and solves. Mutant: held read as present."""
+    """Line 55 holds a retired name as stage 1 holds a terminal source (MF-2 of review 3 of #3020): a class whose own of
+    each is None holds none of them, and solves as the plain problem. Mutants: held read as present; `hamiltonian` listed
+    in `INPUTS`, as before `mfgarchon.meta` was deleted (#1919)."""
     from mfgarchon import MFGProblem
 
-    assert _finite(
-        _solve(_plain(cls=type("NoneOfThem", (MFGProblem,), {"terminal_cost": None, "setup_components": None})))
-    )
+    assert "hamiltonian" in _retired_names()
+    none_of_them = type("NoneOfThem", (MFGProblem,), dict.fromkeys(_retired_names()))
+    np.testing.assert_array_equal(_solve(_plain(cls=none_of_them)).U, _solve(_plain()).U)
 
 
 def test_a_method_of_another_name_stays_the_users_own():

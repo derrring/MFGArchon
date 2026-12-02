@@ -953,9 +953,8 @@ user-supplied $(d, d)$ volatility should therefore be the symmetric standard-dev
 ### One converter
 
 Every solver derives $A$ through `diffusion_from_volatility`. The inline forms that remain are the
-CFL diagnostics, the code generator's emitted flux, the GBM noise process's own Itô correction (that
-process's $\sigma$, not the agents'), and `diffusion_from_volatility_torch`, the second owner for the
-torch substrate. No assembled operator computes its own $\tfrac12\Sigma\Sigma^{\mathsf{T}}$,
+CFL diagnostics, the GBM noise process's own Itô correction (that process's $\sigma$, not the agents'),
+and `diffusion_from_volatility_torch`, the second owner for the torch substrate. No assembled operator computes its own $\tfrac12\Sigma\Sigma^{\mathsf{T}}$,
 $\operatorname{diag}(\Sigma)^2/2$ or $\sigma^2/2$: an HJB solver dropping a cross term that its FP
 partner keeps is one system solving two different problems.
 
@@ -1733,18 +1732,18 @@ holds.
   components= form.
 - **A problem's own of an input**, a subclass's or one set on the problem before `MFGProblem.__init__` runs: of each
   name `route_inputs.INPUTS` lists, the names that give a solve what it computes (the Hamiltonian's methods and
-  properties, a subclass's `hamiltonian` and `running_cost`, the coupling costs, the initial density and terminal
-  condition, the domain, the volatility, the choice of solver, and the hooks `CommonNoiseMFGSolver` calls on a plain
-  MFGProblem). The refusal names the input that gives it; for `get_boundary_conditions`, the inputs that take boundary
-  conditions where the problem's domain does not, the components' in the components= form and, in the
-  model/domain/conditions form, the allowance below. A name resolves to the problem's own where it differs from what
-  it resolves to on the nearest class of the problem's MRO that is an MFGProblem the library defines; a name no
-  library class defines is the problem's own wherever the problem has it.
-- **A retired name**: a subclass's own `terminal_cost`, `g`, `rho0`, `initial_density`, `f`, `sigma` or
+  properties, a subclass's `running_cost`, the coupling costs, the initial density and terminal condition, the domain,
+  the volatility, the choice of solver, and the hooks `CommonNoiseMFGSolver` calls on a plain MFGProblem). The refusal
+  names the input that gives it; for `get_boundary_conditions`, the inputs that take boundary conditions where the
+  problem's domain does not, the components' in the components= form and, in the model/domain/conditions form, the
+  allowance below. A name resolves to the problem's own where it differs from what it resolves to on the nearest class
+  of the problem's MRO that is an MFGProblem the library defines; a name no library class defines is the problem's own
+  wherever the problem has it.
+- **A retired name**: a subclass's own `hamiltonian`, `terminal_cost`, `g`, `rho0`, `initial_density`, `f`, `sigma` or
   `setup_components`, or one set on the problem before `MFGProblem.__init__` runs, that is not None
   (`route_inputs.RETIRED_NAMES`), names the library defined on a subclass or taught a problem to define, and which no
-  route reads. The refusal names the input that gives it: the terminal condition, the initial density, the
-  volatility, the Hamiltonian's `potential=` or `coupling=` for a running cost (`conditional_hamiltonian=` with a
+  route reads. The refusal names the input that gives it: the Hamiltonian, the terminal condition, the initial density,
+  the volatility, the Hamiltonian's `potential=` or `coupling=` for a running cost (`conditional_hamiltonian=` with a
   noise process), and the constructor for the components. A method of another name is the user's own.
 - *Not yet met (#2684): the boundary conditions of a domain that holds none.* In the model/domain/conditions form
   such a domain (an implicit domain, a point cloud, a mesh without them) has no input for its boundary conditions,
