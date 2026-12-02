@@ -12,7 +12,7 @@ about, so none is stated here. The row whose disposition was already settled, a 
 under this repository's retraction convention (#2112), has left the population: the prose carrying
 it was deleted. So have a stale line number whose prose #2378 rewrote, a citation of a line #2583
 deleted, a citation whose claim #2648 removed with the restatement it described, and two citations
-in one sentence, about two log writers that #2058 fixed and of which #1919 deleted one.
+in one sentence, about two log writers that #2058 fixed and #1919 deleted.
 A prose line often carries a citation and a backticked name belonging to a DIFFERENT clause
 -- "`propagate = False` (logger.py, line 211), so whether `caplog` sees..." is a CORRECT citation
 whose target line really is `logger.propagate = False`, with `caplog` sitting in the consequence

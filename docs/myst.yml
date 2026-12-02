@@ -52,8 +52,6 @@ project:
     - title: Advanced Topics
       children:
         - file: user/guides/backend_usage.md
-        - file: user/guides/hooks.md
-        - file: user/advanced_hooks.md
         - file: user/guides/plugin_development.md
         - file: user/guides/phase2_features.md
         - file: user/notebook_execution_guide.md

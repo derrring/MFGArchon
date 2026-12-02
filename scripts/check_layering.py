@@ -128,7 +128,7 @@ if TYPE_CHECKING:
 PACKAGE = "mfgarchon"
 
 # Dotted prefix under `mfgarchon` -> layer; the longest prefix wins. "(root)" is the top-level package.
-# `extensions` and `hooks` are placed whole only so that edges can be counted (#2938).
+# `extensions` is placed whole only so that edges can be counted (#2938).
 LAYERS: dict[str, int] = {
     "types": 0,
     "config": 0,
@@ -160,7 +160,6 @@ LAYERS: dict[str, int] = {
     "utils.manufactured": 4,
     "utils.validation": 4,
     "alg": 5,
-    "hooks": 5,
     "backends.strategies": 5,
     "utils.numerical.hjb_policy_iteration": 5,
     "utils.adjoint_validation": 5,

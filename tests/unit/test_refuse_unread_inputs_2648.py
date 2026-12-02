@@ -28,7 +28,6 @@ from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.geometry.boundary.applicator_graph import GraphBCConfig, NodeBC
 from mfgarchon.geometry.graph.maze_hybrid import AlgorithmSpec, HybridMazeConfig, HybridStrategy
-from mfgarchon.hooks.debug import PerformanceHook
 from mfgarchon.utils.notebooks.reporting import MFGNotebookReporter
 from mfgarchon.utils.numerical.hjb_policy_iteration import LQPolicyIterationHelper, create_lq_policy_problem
 from mfgarchon.utils.numerical.particle.mcmc import MCMCConfig
@@ -85,7 +84,6 @@ REFUSED = [
     (GraphBCConfig, "GraphBCConfig.__init__", (), {"default_bc_type": None}, "default_bc_type"),
     (HybridMazeConfig, "HybridMazeConfig.__init__", (), {**_MAZE, "radial_center": (5, 5)}, "radial_center"),
     (HJBGFDMSolver, "HJBGFDMSolver.__init__", (None, None), {"qp_usage_target": 0.1}, "qp_usage_target"),
-    (PerformanceHook, "PerformanceHook.__init__", (), {"track_detailed_timing": True}, "track_detailed_timing"),
     (MFGNotebookReporter, "MFGNotebookReporter.__init__", (), {"enable_latex": False}, "enable_latex"),
     (MFGNotebookReporter, "MFGNotebookReporter.__init__", (), {"template_style": "minimal"}, "template_style"),
     (
@@ -115,7 +113,6 @@ POSITIONAL = [
     (VariationalMFGComponents, 5),
     (MultiPopulationProblem, 2),
     (HybridMazeConfig, 7),
-    (PerformanceHook, 1),
     (MFGNotebookReporter, 1),
     # The removal before 1.0's parameter sites (a deleted parameter, every later one keyword-only). An unbound method
     # counts `self`. The two iterators' `solve()` sit behind a wrapper that reads the instance first, so their
@@ -172,7 +169,6 @@ def test_each_class_constructs_and_replace_works(cls, kwargs, field, value):
 
 def test_the_callables_that_took_a_deleted_parameter_still_run_without_it():
     """Control: each still constructs, including `create_lq_policy_problem`, which built its helper with it."""
-    assert PerformanceHook(track_memory=True).track_memory is True
     assert not hasattr(LQPolicyIterationHelper(object()), "potential_func")
     assert create_lq_policy_problem(object()) is not None
     assert MFGNotebookReporter(output_dir="reports").output_dir is not None
