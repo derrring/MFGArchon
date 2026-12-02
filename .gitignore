@@ -18,11 +18,6 @@
 /benchmark_results/
 /demo_benchmark_results/
 
-# Workflow runtime data and workspace
-/.mfg_workflows/
-/.mfg_sweeps/
-/.mfg_cache/
-
 #===============CONTRIBUTOR WORKFLOW ISOLATION============
 # IDE-specific configuration (avoid forcing contributor preferences)
 .vscode/settings.json.local

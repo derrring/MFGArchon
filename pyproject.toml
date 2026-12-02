@@ -230,7 +230,6 @@ exclude = [
     ".venv/",
     "examples/experimental/",
     "mfgarchon/utils/",
-    "mfgarchon/workflow/",
     "mfgarchon/visualization/",
     "mfgarchon/backends/",
     "scripts/",

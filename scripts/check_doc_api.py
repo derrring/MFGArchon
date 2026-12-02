@@ -17,8 +17,7 @@ teaching a `NameError`. Run it with no arguments to see the current count and wh
 Importing the package makes the result depend on which optional dependencies happen to be
 installed -- a doc referencing a torch-only symbol would be "unknown" on a machine without
 torch and known on one with it, so the baseline would drift with the environment rather than
-with the docs. Importing also has side effects (`mfgarchon.workflow` creates a workspace
-directory on import). Everything here is read off the source tree.
+with the docs. Everything here is read off the source tree.
 
 The cost is that dynamically-created names are invisible. They are rare here, and a false
 positive is visible in the report rather than silent.

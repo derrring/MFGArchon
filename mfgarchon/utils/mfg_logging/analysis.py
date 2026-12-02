@@ -53,8 +53,7 @@ class LogAnalyzer:
             r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) - "  # timestamp
             # Bounded by the ` - ` separator the writer emits, NOT by "contains no dash" (#2062).
             # `([^-]+?)` could not match a hyphen at all, so every line whose logger name carried
-            # one was skipped with no diagnostic -- and EVERY workflow logger is named
-            # `mfg_workflow.<uuid>`, so a uuid's hyphens made those files parse to zero entries.
+            # one, such as `my-experiment`, was skipped with no diagnostic.
             # The writer pads with `%(name)-20s`, so this group also takes the padding; the caller
             # strips it.
             r"(.+?) - "  # logger name
