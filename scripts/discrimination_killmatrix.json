@@ -13397,7 +13397,7 @@
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_retired_name_is_refused_by_name_on_every_route[terminal_cost]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_subclass_of_the_reading_route_and_the_class_meta_builds_from_it_read_what_it_reads": [
+    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_subclass_of_the_reading_route_reads_what_it_reads": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_terminal_source_of_its_own_is_held_where_it_is_not_none[0.0]": [
@@ -13470,9 +13470,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[get_u_terminal]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[hamiltonian]": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[hamiltonian_class]": [
@@ -13818,9 +13815,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[get_u_terminal]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[hamiltonian]": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[hamiltonian_class]": [
@@ -17429,7 +17423,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3826,
+      "kill_count": 3824,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -20936,7 +20930,7 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_retired_name_is_refused_by_name_on_every_route[setup_components]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_retired_name_is_refused_by_name_on_every_route[sigma]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_retired_name_is_refused_by_name_on_every_route[terminal_cost]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_subclass_of_the_reading_route_and_the_class_meta_builds_from_it_read_what_it_reads",
+        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_subclass_of_the_reading_route_reads_what_it_reads",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_terminal_source_of_its_own_is_held_where_it_is_not_none[0.0]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_terminal_source_of_its_own_is_held_where_it_is_not_none[poly1d]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_user_subclass_of_a_library_problem_is_compared_with_that_library_class",
@@ -20961,7 +20955,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[get_hjb_residual_m_coupling_term]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[get_m_initial]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[get_u_terminal]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[hamiltonian]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[hamiltonian_class]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[has_common_noise]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[is_network]",
@@ -21076,7 +21069,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[get_hjb_residual_m_coupling_term]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[get_m_initial]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[get_u_terminal]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[hamiltonian]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[hamiltonian_class]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[is_network]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[lagrangian_class]",

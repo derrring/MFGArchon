@@ -55,7 +55,9 @@ LATE_BOUNDARY_CONDITION_ADVICE = (
 # refuses it by name, with its kind's advice in `INPUT_ADVICE` (Q-1). The names are drawn at 6d7ac116 (#3018,
 # 7270339907 and 7271433459): each public name a class of MFGProblem's MRO defines and each name route code reads off a
 # problem by getattr, run on each route in both construction forms; the names a route uses, the per-point methods, a
-# subclass's `hamiltonian` and `running_cost`, and the hooks `CommonNoiseMFGSolver` calls on a plain MFGProblem.
+# subclass's `running_cost`, and the hooks `CommonNoiseMFGSolver` calls on a plain MFGProblem. Drawn again at the head
+# that deletes `mfgarchon.meta`, whose code alone read `hamiltonian`: it is a retired name now (the approver's ruling,
+# #1919 7346783248).
 INPUTS: dict[str, str] = {
     "H": "the Hamiltonian",
     "hamiltonian_class": "the Hamiltonian",
@@ -64,7 +66,6 @@ INPUTS: dict[str, str] = {
     "dH_dm": "the Hamiltonian",
     "get_hjb_residual_m_coupling_term": "the Hamiltonian",
     "get_hjb_hamiltonian_jacobian_contrib": "the Hamiltonian",
-    "hamiltonian": "the Hamiltonian",
     "running_cost": "the Hamiltonian",
     "declared_coupling_cost": "the coupling costs",
     "coupling_energy": "the coupling costs",
@@ -119,9 +120,11 @@ ADVICE_BY_NAME: dict[str, str] = {
 # The names a library subclass of MFGProblem defined, or the library taught a problem to define, at 6d7ac116, and that
 # no route reads, each with the kind of what it gave (#3018 stage 2, amendment line 55, the approver's ruling of
 # 2026-11-30). A problem's own of one that is not None, a subclass's or an instance's, is retired: every route refuses
-# it by name, with its kind's advice. No class of the library defines one.
+# it by name, with its kind's advice. No class of the library defines one. `hamiltonian` joined it from `INPUTS` with
+# `mfgarchon.meta`'s deletion, whose code alone read it (the approver's ruling, #1919 7346783248).
 RETIRED_NAMES: dict[str, str] = {
     "terminal_cost": "the terminal condition",  # MFGProblemProtocol, the two benchmarks and the HJB solver guide
+    "hamiltonian": "the Hamiltonian",  # a subclass's, read by `mfgarchon.meta` alone, deleted (#1919)
     "g": "the terminal condition",  # CLIMFGProblem
     "rho0": "the initial density",  # CLIMFGProblem
     "initial_density": "the initial density",  # MFGProblemProtocol, the two benchmarks and the HJB solver guide
@@ -131,11 +134,13 @@ RETIRED_NAMES: dict[str, str] = {
 }
 
 # Each public name of an MFGProblem that is not an input: an accessor, whose override is the user's own and no route
-# reads (#3018 stage 2, Q-2). `solve` is the route itself (the approver's ruling 2, #3018 7266092263).
+# reads (#3018 stage 2, Q-2). `solve` is the route itself (the approver's ruling 2, #3018 7266092263). `xmin`, `xmax`
+# and `periodic` left it with `mfgarchon.meta`'s deletion, whose code alone read them (the approver's ruling, #1919
+# 7346783248).
 ACCESSORS: frozenset[str] = frozenset(
     {
         "get_problem_info", "get_solver_info", "get_computational_cost_estimate", "has_state_dependent_coefficients",
-        "is_cartesian", "is_implicit", "Nt_points", "Nx", "periodic", "x_min", "x_max", "xmin", "xmax", "y_min",
+        "is_cartesian", "is_implicit", "Nt_points", "Nx", "x_min", "x_max", "y_min",
         "y_max", "z_min", "z_max", "with_model", "with_domain", "with_conditions", "solve",
     }
 )  # fmt: skip
@@ -170,8 +175,7 @@ def refuse_what_this_route_does_not_read(problem: Any, route: str | type) -> Non
 
     ``route`` is the route's class, or the name of a route that is not a class, ``"problem.solve()"``. A class reads an
     input declared read by it or by one of its bases, compared by module and qualified name, so a subclass of the
-    reading route, and the class `meta.create_optimized_solver` builds from it, read what it reads, and a class that only
-    shares the reading route's name does not. The problem's declaration is read now, so an input carried through
+    reading route reads what it reads, and a class that only shares the reading route's name does not. The problem's declaration is read now, so an input carried through
     pickling, or line 51's late boundary conditions, is seen. An object that is not an `MFGProblem`, such
     as a test's stand-in, declares nothing.
     """
