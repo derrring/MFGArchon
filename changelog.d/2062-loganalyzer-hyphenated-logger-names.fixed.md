@@ -9,4 +9,5 @@
   previous regex over 540 lines (6 logger names × 5 levels × 9 message shapes × `include_location`):
   **0 regressions, 0 differing groups, 220 newly matched — 160 from the logger group, 60 from the
   `\s?`**, and 40 of the 220 fall on logger names with no hyphen at all.
-- **Still unreadable, and not fixed here**: multi-line messages, a structural limit of line-at-a-time reading.
+- **Still unreadable, and not fixed here**: a line whose timestamp carries milliseconds, which `LoggingHook(log_file=)` wrote before
+  #2058, and multi-line messages, a structural limit of line-at-a-time reading.

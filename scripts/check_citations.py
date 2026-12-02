@@ -12,7 +12,7 @@ about, so none is stated here. The row whose disposition was already settled, a 
 under this repository's retraction convention (#2112), has left the population: the prose carrying
 it was deleted. So have a stale line number whose prose #2378 rewrote, a citation of a line #2583
 deleted, a citation whose claim #2648 removed with the restatement it described, and two citations
-of one function, whose prose went with `mfgarchon.workflow` (#1919).
+in one sentence, about two log writers that #2058 fixed and of which #1919 deleted one.
 A prose line often carries a citation and a backticked name belonging to a DIFFERENT clause
 -- "`propagate = False` (logger.py, line 211), so whether `caplog` sees..." is a CORRECT citation
 whose target line really is `logger.propagate = False`, with `caplog` sitting in the consequence
@@ -789,7 +789,7 @@ def compare_to_baseline(result: dict, path: Path) -> int:
             + "\n        legitimate outcome, not a workaround."
             + "\n    Of the 6 rows in the standing backlog (six more left with the prose carrying"
             + "\n    them: #2112's withdrawn claim, a stale line #2378 rewrote, a line #2583"
-            + "\n    deleted, a claim #2648 removed, and two citations of a function #1919"
+            + "\n    deleted, a claim #2648 removed, and two citations in a sentence #1919"
             + "\n    deleted) two independent hand-reads disagreed"
             + "\n    about which fall in which kind -- so no proportion here is worth acting on."
             + "\n    Read the line."
@@ -815,7 +815,7 @@ def compare_to_baseline(result: dict, path: Path) -> int:
         #
         # The `ambiguous` route is not theoretical. 14 of the 18 recorded rows cite a BARE
         # BASENAME, so they resolve through the fallback and a second file with that name anywhere
-        # in the tree moves them. Measured: adding a two-line `mfgarchon/workflow/logger.py` -- one
+        # in the tree moves them. Measured: adding a second, two-line `logger.py` elsewhere in the package -- one
         # commit, touching no prose -- moved `AGENTS.md`'s citation of logger.py out of `drifted` and took
         # `ambiguous` from 5 to 7. Naming two of five causes as though they were all of them is the
         # same over-claim this branch was rewritten to stop making, in a smaller register.

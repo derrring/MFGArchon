@@ -11,9 +11,8 @@ the reader's level group to accept the single space an unpadded levelname leaves
 against the current reader: `datefmt` alone gives 5/5 at every level with or without padding, no
 `datefmt` gives 0/5 either way.
 
-**Latent, not live.** `LoggingHook` installs its formatter only when a caller passes `log_file`, and outside this
-change's own test nothing does. So no unreadable log is being written today; a rival string was standing ready to write
-one.
+**Latent, not live.** `LoggingHook` installs its formatter only when a caller passes `log_file`, and no code in the
+repository does. So no unreadable log is being written today; a rival string was standing ready to write one.
 
 Fixed as a single-source change rather than by adding `datefmt=` to each copy: one owner, every
 rival deleted in the same change, which is what stops the drift recurring.
