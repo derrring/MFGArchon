@@ -57,7 +57,7 @@ Keep changes minimal + focused; no legacy fallbacks (use mature utilities direct
 
 **Top-level**: `mfgarchon/` (package), `tests/`, `benchmarks/`, `examples/` (`basic/ advanced/ applications/ tutorials/ validation/ outputs/`), `scripts/`, `changelog.d/`, `docs/`. There is no `archive/`: git history is the archive (#1710).
 
-**Package** (`mfgarchon/`): `alg/ backends/ config/ core/ extensions/ factory/ geometry/ hooks/ meta/ operators/ types/ utils/ visualization/ workflow/`.
+**Package** (`mfgarchon/`): `alg/ backends/ config/ core/ extensions/ factory/ geometry/ hooks/ operators/ types/ utils/ visualization/ workflow/`.
 
 ### Layers ⚠️ (user ruling, 2026-11-10; #2938)
 
