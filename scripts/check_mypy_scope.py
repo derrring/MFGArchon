@@ -14,7 +14,7 @@ without being recorded, so the number stays true.
 
 THE CONTROL THIS EXISTS FOR, and it is not hypothetical -- it is the mistake that produced this
 script. `mypy mfgarchon/utils` prints "There are no .py[i] files in directory 'mfgarchon/utils'",
-because `[tool.mypy] exclude` in pyproject.toml drops four packages outright. A census that greps
+because `[tool.mypy] exclude` in pyproject.toml drops that package outright. A census that greps
 mypy's output for "Found N errors" gets nothing back for those, and a `default 0` turns "the
 instrument did not look" into "the package is clean". Measured 2026-09-10: that reading reported
 five clean packages where only one -- `mfgarchon/config`, 6 source files, 0 errors -- is actually

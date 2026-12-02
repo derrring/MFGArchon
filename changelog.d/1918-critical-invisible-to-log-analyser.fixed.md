@@ -14,10 +14,3 @@ eat whitespace belonging to the message — leading indentation, and on an empty
 `location=None`. The literal space is byte-identical to the previous behaviour by construction, not
 by sweep: `([^-]+?)` cannot contain a dash, so neither group can backtrack, and both forms consume
 exactly one space after the dash.
-
-This fixes one reader against one writer. Two other writers — `LoggingHook`
-(`hooks/visualization.py:328`) and `setup_workflow_logging` (`workflow/common.py:107`) — install
-formatters with no `datefmt`, so their `asctime` carries milliseconds and `LogAnalyzer` returns zero
-entries for every line they write, at every level. That is a larger instance of the same shape and
-is #2058, for which this change is a prerequisite: with `datefmt` added but this fix absent, their
-unpadded levelname leaves a single space at *every* level and none of the five parse.

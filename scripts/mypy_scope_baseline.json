@@ -18,8 +18,7 @@
     "operators": "measured",
     "types": "measured",
     "utils": "excluded",
-    "visualization": "excluded",
-    "workflow": "excluded"
+    "visualization": "excluded"
   },
   "counts": {
     "alg": 509,

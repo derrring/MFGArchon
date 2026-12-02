@@ -34,7 +34,6 @@ from mfgarchon.utils.numerical.hjb_policy_iteration import LQPolicyIterationHelp
 from mfgarchon.utils.numerical.particle.mcmc import MCMCConfig
 from mfgarchon.utils.numerical.particle.sampling import MCConfig
 from mfgarchon.utils.solver_result import SolverResult
-from mfgarchon.workflow.parameter_sweep import SweepConfiguration
 
 
 def _f(*_args):
@@ -85,7 +84,6 @@ REFUSED = [
     ),
     (GraphBCConfig, "GraphBCConfig.__init__", (), {"default_bc_type": None}, "default_bc_type"),
     (HybridMazeConfig, "HybridMazeConfig.__init__", (), {**_MAZE, "radial_center": (5, 5)}, "radial_center"),
-    (SweepConfiguration, "SweepConfiguration.__init__", (), {"parameters": {}, "batch_size": 4}, "batch_size"),
     (HJBGFDMSolver, "HJBGFDMSolver.__init__", (None, None), {"qp_usage_target": 0.1}, "qp_usage_target"),
     (PerformanceHook, "PerformanceHook.__init__", (), {"track_detailed_timing": True}, "track_detailed_timing"),
     (MFGNotebookReporter, "MFGNotebookReporter.__init__", (), {"enable_latex": False}, "enable_latex"),
@@ -117,7 +115,6 @@ POSITIONAL = [
     (VariationalMFGComponents, 5),
     (MultiPopulationProblem, 2),
     (HybridMazeConfig, 7),
-    (SweepConfiguration, 3),
     (PerformanceHook, 1),
     (MFGNotebookReporter, 1),
     # The removal before 1.0's parameter sites (a deleted parameter, every later one keyword-only). An unbound method
@@ -163,7 +160,6 @@ DATACLASSES = [
         "seed",
         7,
     ),
-    (SweepConfiguration, {"parameters": {}}, "max_workers", 7),
 ]
 
 

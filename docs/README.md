@@ -6,7 +6,7 @@ Production-ready infrastructure for Mean Field Games research and applications.
 
 ## What is MFGArchon?
 
-MFGArchon provides solvers, geometry primitives, boundary condition frameworks, and workflow tools for solving Mean Field Game systems. It supports:
+MFGArchon provides solvers, geometry primitives and boundary condition frameworks for solving Mean Field Game systems. It supports:
 
 - **HJB solvers**: FDM, GFDM, WENO, Semi-Lagrangian
 - **FP solvers**: FDM, GFDM, Particle, Semi-Lagrangian

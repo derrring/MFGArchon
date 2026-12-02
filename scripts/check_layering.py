@@ -167,7 +167,6 @@ LAYERS: dict[str, int] = {
     "utils.solver_decorators": 5,
     "utils.numerical.flux_diagnostics": 5,
     "factory": 6,
-    "workflow": 6,
     "visualization": 6,
     "utils.cli": 6,
     "utils.experiment_manager": 6,

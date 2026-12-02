@@ -10,8 +10,8 @@ caller's config. Plan v3 is #2922 comment 7309861395, approved in 7310079375.
   the sections it is handed;
 - over the modules that hold a coupled solve's settings (``SOLVE_MODULES``), no setting is read with ``or``
   (``tolerance or 1e-6``, ``config or self.config``, ``damping_argument(...) or ...``, ``given or DampingPolicy...``). Outside them the same shape
-  reads another object's own config (the optimal-transport solvers', the mesh manager's, the recorder's, MCMC's, the
-  parameter sweep's), or the result record's ``tolerance or 0.0``, which #2922 plan v1 § 2 counts as no solve's read;
+  reads another object's own config (the optimal-transport solvers', the mesh manager's, the recorder's, MCMC's), or
+  the result record's ``tolerance or 0.0``, which #2922 plan v1 § 2 counts as no solve's read;
 - ``damping_for_the_solve`` is gone, and the two moved validation owners are imported from their new modules.
 
 **Known blind spots:** a setting written or read through a computed ``getattr`` or ``setattr``, a holder named

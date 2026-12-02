@@ -275,7 +275,6 @@ CALLABLE_CALLS_ALLOWED = {
     ("mfgarchon/core/mfg_problem.py", "spatial_measure"): "non-boundary: get_spacing",
     ("mfgarchon/geometry/boundary/invariants.py", "mass_drift"): "non-boundary: integrate",
     ("mfgarchon/visualization/convergence_plots.py", "plot_from_monitor"): "non-boundary: get_plot_data",
-    ("mfgarchon/workflow/common.py", "serialize_value"): "non-boundary: to_dict",
 }
 
 

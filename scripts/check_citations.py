@@ -2,16 +2,17 @@
 """Measure `path.py:NNN` citations in durable prose that no longer point at what they name.
 
 A line number in a document is a claim with an expiry date, and nothing marks it when it stops
-being true. At `WINDOW = 12`: 8 of the 22 adjudicable citations in this repository's live prose
--- 36% -- name a symbol that is not near the cited line (Issue #2102).
+being true. At `WINDOW = 12`: 6 of the 18 adjudicable citations in this repository's live prose
+-- 33% -- name a symbol that is not near the cited line (Issue #2102).
 
 THIS IS A REVIEW QUEUE, NOT A DEFECT LIST, and the distinction is measured rather than modest.
-All 8 rows were read by hand, and they contain both kinds -- **genuinely wrong citations, and the
+All 6 rows were read by hand, and they contain both kinds -- **genuinely wrong citations, and the
 instrument mis-attributing a symbol** -- in a proportion two independent hand-reads disagreed
 about, so none is stated here. The row whose disposition was already settled, a claim withdrawn
 under this repository's retraction convention (#2112), has left the population: the prose carrying
 it was deleted. So have a stale line number whose prose #2378 rewrote, a citation of a line #2583
-deleted, and a citation whose claim #2648 removed with the restatement it described.
+deleted, a citation whose claim #2648 removed with the restatement it described, and two citations
+of one function, whose prose went with `mfgarchon.workflow` (#1919).
 A prose line often carries a citation and a backticked name belonging to a DIFFERENT clause
 -- "`propagate = False` (logger.py, line 211), so whether `caplog` sees..." is a CORRECT citation
 whose target line really is `logger.propagate = False`, with `caplog` sitting in the consequence
@@ -786,9 +787,10 @@ def compare_to_baseline(result: dict, path: Path) -> int:
             + "\n      - the citation is right and this line's backticked name belongs to a"
             + "\n        neighbouring clause. Then change nothing and record it -- a"
             + "\n        legitimate outcome, not a workaround."
-            + "\n    Of the 8 rows in the standing backlog (four more left with the prose carrying"
+            + "\n    Of the 6 rows in the standing backlog (six more left with the prose carrying"
             + "\n    them: #2112's withdrawn claim, a stale line #2378 rewrote, a line #2583"
-            + "\n    deleted, and a claim #2648 removed) two independent hand-reads disagreed"
+            + "\n    deleted, a claim #2648 removed, and two citations of a function #1919"
+            + "\n    deleted) two independent hand-reads disagreed"
             + "\n    about which fall in which kind -- so no proportion here is worth acting on."
             + "\n    Read the line."
         )
