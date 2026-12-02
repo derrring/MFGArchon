@@ -634,9 +634,9 @@ step "Layering check (a lower layer does not import an upper one)"
 "${PYS[@]}" scripts/check_layering.py --root .
 check $? "every upward import, unresolved owner and dynamic site is listed, and every listed one exists"
 
-# The mypy step above checks mfgarchon/config -- 1 of this package's 14 top-level subpackages,
-# scope copied from ci.yml, which states why (raw mypy pulls 1800+ transitive errors). The other
-# thirteen had no number at all, so nothing said whether they were getting worse. This records one
+# The mypy step above checks mfgarchon/config -- one of this package's top-level subpackages,
+# scope copied from ci.yml, which states why (raw mypy pulls 1800+ transitive errors). The
+# others had no number at all, so nothing said whether they were getting worse. This records one
 # per package and fails in BOTH directions; it does not widen what the gate step gates.
 # Cost, measured in this file's own order rather than estimated: 1.8 s warm. Cold it is 11.3 s ON
 # TOP of the config step's 22.1 s, so the gate's cold mypy cost goes 22 s -> 33 s. An earlier
@@ -647,7 +647,7 @@ check $? "every upward import, unresolved owner and dynamic site is listed, and 
 # reads its silence as 0 reports it clean. Measured while writing this -- that reading gave five
 # clean packages where one is clean and four are unmeasured. Status is stored beside every count and
 # a package leaving the scan fails rather than reporting zero.
-step "MyPy scope ratchet (the thirteen subpackages the gate step does not check)"
+step "MyPy scope ratchet (the subpackages the gate step does not check)"
 "${PYS[@]}" scripts/check_mypy_scope.py --check-baseline scripts/mypy_scope_baseline.json
 check $? "no package's type-error count moved, and none left the scan"
 
