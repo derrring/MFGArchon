@@ -1,59 +1,8 @@
-"""
-Internal State Representations
-
-These are the types used internally by solvers and accessible
-through the hooks system for advanced customization.
-"""
+"""What a caller may keep about a solve: how it converged, and what it cost."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, NamedTuple
-
-import numpy as np
-
-if TYPE_CHECKING:
-    from numpy.typing import NDArray
-
-
-class SpatialTemporalState(NamedTuple):
-    """
-    Internal state representation for iterative MFG solvers.
-
-    This type is used in the hooks system to provide access to
-    intermediate solution states during solving.
-
-    Attributes:
-        u: Value function array, shape (Nt+1, Nx) -- Nx is the POINT count (#2235)
-        m: Density function array, shape (Nt+1, Nx)
-        iteration: Current iteration number
-        residual: Current residual/error measure
-        metadata: Additional solver-specific data
-    """
-
-    u: NDArray  # Value function u(t,x)
-    m: NDArray  # Density function m(t,x)
-    iteration: int  # Current iteration number
-    residual: float  # Current residual/error
-    metadata: dict[str, Any]  # Additional solver-specific data
-
-    def copy_with_updates(self, **kwargs) -> SpatialTemporalState:
-        """Create a copy with updated fields."""
-        return self._replace(**kwargs)
-
-    def get_final_time_solution(self) -> tuple[NDArray, NDArray]:
-        """Get solution at final time T."""
-        return self.u[-1, :], self.m[-1, :]
-
-    def get_initial_time_solution(self) -> tuple[NDArray, NDArray]:
-        """Get solution at initial time t=0."""
-        return self.u[0, :], self.m[0, :]
-
-    def compute_l2_norm(self) -> float:
-        """Compute L2 norm of current solution."""
-        return float(np.sqrt(np.sum(self.u**2) + np.sum(self.m**2)))
-
-    def __str__(self) -> str:
-        return f"SpatialTemporalState(iteration={self.iteration}, residual={self.residual:.2e}, shape={self.u.shape})"
+from typing import NamedTuple
 
 
 class ConvergenceInfo(NamedTuple):

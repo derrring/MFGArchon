@@ -14,7 +14,7 @@ Basic Types (safe to use):
     from mfgarchon.types import SolutionArray, SpatialGrid, TimeGrid
 
 Internal Types (use with caution):
-    from mfgarchon.types import SpatialTemporalState, HamiltonianFunction
+    from mfgarchon.types.solver_types import HamiltonianFunction
 """
 
 # Re-export the most commonly needed types
@@ -40,7 +40,7 @@ from .protocols import (
 )
 from .schemes import NumericalScheme
 from .solver_types import HamiltonianJacobians, SolverReturnTuple
-from .state import ConvergenceInfo, SpatialTemporalState
+from .state import ConvergenceInfo
 
 __all__ = [
     # Core types
@@ -56,7 +56,6 @@ __all__ = [
     "SolverConfig",
     "SolverReturnTuple",
     "SpatialGrid",
-    "SpatialTemporalState",
     "TimeGrid",
     # Legacy coefficient types (kept for backward compatibility)
     "DiffusionCallable",
