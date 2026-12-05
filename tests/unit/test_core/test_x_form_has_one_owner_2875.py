@@ -4,8 +4,8 @@
 What this file reads, by AST over ``mfgarchon/`` outside the owner module. An *x position* is:
 - the ``x=`` argument of a call, the ``"x"`` entry of a dict a call unpacks with ``**`` (inline, bound to a name, or in
   an if-expression), and the ``"x"`` entry of a dict display handed by position to a binder's ``check_on``;
-- the first argument, by position, of `coordinate_tuple` and `point_at`, which take a tuple as it is, and of
-  `point_tuple`, which rebuilds a tuple's entries as floats;
+- the first argument, by position, of `coordinate_tuple`, `moving_points` and `point_at`, which take a tuple as it is,
+  and of `point_tuple`, which rebuilds a tuple's entries as floats;
 - an argument handed, by position or by name, to a parameter named ``x`` or to a parameter that carries an x on: one its
   function hands, as it is, to an x position. The carry is followed through calls, closures and the arguments a
   ``functools.partial`` is made with, to a fixpoint.
@@ -15,7 +15,7 @@ No x position holds a value built outside the owner: a tuple or list display, a 
 package function that returns one of these, a call of one that returns one of its own arguments (followed to that
 argument), or a name bound to any of these by a plain or an annotated assignment in the function or one enclosing it. At
 the owner's first arguments only a tuple counts, since the owner reads a list as an array. The first argument of
-`coordinate_tuple` and `point_at` is also the enclosing function's own parameter, or an allowance in ``OWNER_ARGUMENTS``
+`coordinate_tuple`, `moving_points` and `point_at` is also the enclosing function's own parameter, or an allowance in ``OWNER_ARGUMENTS``
 names its expression; a tuple built outside the owner fails there before any allowance is read, so an allowance that
 names a variable does not cover a tuple bound to it. A lambda's body is read as its function's.
 
@@ -48,7 +48,7 @@ import mfgarchon
 PACKAGE = Path(mfgarchon.__file__).resolve().parent
 OWNER = "types/callable_protocols.py"
 BUILT = (ast.Tuple, ast.List, ast.ListComp, ast.GeneratorExp)
-AS_IT_IS = {"coordinate_tuple", "point_at"}
+AS_IT_IS = {"coordinate_tuple", "moving_points", "point_at"}
 REBUILDS = {"point_tuple"}
 OWNER_FUNCTIONS = {*AS_IT_IS, *REBUILDS, "grid_coordinates", "line_coordinates"}
 TUPLE_ITERATORS = {"zip", "product"}
@@ -142,7 +142,7 @@ RELAY_FORMS = {
     },
 }
 
-# Arguments of coordinate_tuple and point_at that are not the enclosing function's own parameter, by expression: each an
+# Arguments of coordinate_tuple, moving_points and point_at that are not the enclosing function's own parameter, by expression: each an
 # array of the library's own points, the owner's own output (_call_problem_source), or the caller's own x on the line
 # that rebinds it to the owner's (g_conditional)
 OWNER_ARGUMENTS = {
@@ -318,7 +318,7 @@ class PackageIndex:
 
     def x_positions(self, call: ast.Call, chain: list[ast.AST]):
         """Each value ``call`` hands to an x position, with the kind of that position: "x", "owner" (`point_tuple`'s
-        first argument) or "as it is" (the first argument of `coordinate_tuple` or `point_at`)."""
+        first argument) or "as it is" (the first argument of `coordinate_tuple`, `moving_points` or `point_at`)."""
         name = _name(call)
         dicts = []
         for keyword in call.keywords:
@@ -523,6 +523,7 @@ def _package_sources() -> dict[str, str]:
         ),
         ("point_tuple(tuple(p))", "hands its owner a tuple it built"),
         ("coordinate_tuple(np.meshgrid(a, b), 2)", "hands its owner a tuple it built"),
+        ("moving_points(np.meshgrid(a, b), 2)", "hands its owner a tuple it built"),
         ("def door(s):\n    pts = tuple(s)\n    return coordinate_tuple(pts, 2)", "hands its owner a tuple it built"),
         ("def door(p):\n    q = p\n    return point_at(q, 0)", "hands its owner a value that is not its own parameter"),
         # The owner handed a tuple through a helper that returns its argument (review 1's mut_launder)

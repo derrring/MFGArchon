@@ -129,7 +129,7 @@ def compute_geodesic_distance(
     # k-NN connectivity. Query k+1 to skip self-edge at distance 0.
     effective_k = min(k_neighbors + 1, n)
     tree = cKDTree(pts)
-    distances, indices = tree.query(pts, k=effective_k)
+    distances, indices = tree.query(pts, k=np.arange(1, effective_k + 1))  # 2-D at a cloud of one point too
 
     if max_edge_length is None:
         # Index 1 is the closest non-self neighbour. Use 3× mean for headroom.
@@ -140,28 +140,18 @@ def compute_geodesic_distance(
 
     s_lin = np.linspace(0.05, 0.95, n_segment_samples)
 
-    rows: list[int] = []
-    cols: list[int] = []
-    data: list[float] = []
+    short = distances[:, 1:effective_k] <= max_edge_length
+    n_filtered_length = int(np.count_nonzero(~short))
+    rows, nearest = np.nonzero(short)
+    cols, data = indices[rows, nearest + 1], distances[rows, nearest + 1]
     n_filtered_obstacle = 0
-    n_filtered_length = 0
-
-    for i in range(n):
-        for k in range(1, effective_k):
-            j = int(indices[i, k])
-            d_ij = float(distances[i, k])
-            if d_ij > max_edge_length:
-                n_filtered_length += 1
-                continue
-            if obstacles_sdf is not None:
-                seg = pts[i][None, :] + s_lin[:, None] * (pts[j] - pts[i])[None, :]
-                sd = np.asarray(read_region(obstacles_sdf, seg, role="obstacles_sdf"))
-                if (sd <= 0.0).any():
-                    n_filtered_obstacle += 1
-                    continue
-            rows.append(i)
-            cols.append(j)
-            data.append(d_ij)
+    if obstacles_sdf is not None and rows.size:
+        # One batch of every edge's samples: a read per edge costs a comparison of its reads per edge (#3033).
+        samples = pts[rows][:, None, :] + s_lin[None, :, None] * (pts[cols] - pts[rows])[:, None, :]
+        signed = read_region(obstacles_sdf, samples.reshape(-1, pts.shape[1]), role="obstacles_sdf", moving=True)
+        crosses = (np.asarray(signed).reshape(rows.size, -1) <= 0.0).any(axis=1)
+        n_filtered_obstacle = int(np.count_nonzero(crosses))
+        rows, cols, data = rows[~crosses], cols[~crosses], data[~crosses]
 
     logger.info(
         "cloud_geodesic: %d edges kept (filtered %d for obstacle crossing, %d for length cap %.3f)",

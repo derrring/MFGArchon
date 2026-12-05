@@ -336,7 +336,7 @@ def test_points_with_no_coordinate_axis_are_refused(points, dimension):
 def test_a_door_that_hands_one_point_has_nothing_to_compare_and_the_first_batch_is_still_checked():
     bound = cp.bind_user_callable(lambda x: np.sum(x), cp.REGION_SLOTS, role="r")
     assert bound(x=(0.3, 0.6)) == pytest.approx(0.9)
-    assert not bound.checked
+    assert bound.state.compared == ()
     with pytest.raises(ValueError, match="on a batch of 5 points"):
         bound(x=(A, B))
 
@@ -351,12 +351,12 @@ def test_the_check_runs_once():
     bound = cp.bind_user_callable(counted, cp.REGION_SLOTS, role="r")
     bound(x=(A,))
     first = len(calls)
-    assert first > 1, "the first batch is read together and at its samples"
+    assert first > 1, "the first read of these points is read together and at each row"
     bound(x=(A,))
     assert len(calls) == first + 1
 
 
-# --------------------------------------------------------------------------------- a first batch can be a narrow probe
+# ------------------------------------------------------------------------- a first batch does not stand for later ones
 
 
 def _dead_zone():
@@ -372,23 +372,14 @@ def _particle_solve(drift, high):
     )
 
 
-def test_a_first_batch_inside_a_dead_zone_cannot_see_the_misread_and_that_is_the_limit():
-    """The check reads what the door's first batch holds. A particle drift's first batch is the initial cloud: inside the
-    dead zone a body reading the cloud's largest coordinate reads the same both ways, and it is accepted. Outside it the
-    same body, written again, is refused, so the limit is the first batch and not the body. The Hamiltonian does not have
-    this limit, since its doors are read at the consistency check's probes when a problem takes it (#2901)."""
-    _particle_solve(_dead_zone(), high=0.4)
+def test_a_drift_that_agrees_on_its_first_cloud_is_compared_again_as_the_cloud_moves():
+    """A particle drift's first batch is the initial cloud. Inside the dead zone a body that reads the cloud's largest
+    coordinate reads the same both ways, and that agreement stood for every later step, of that solve and of later ones.
+    The particles move, so each step's cloud is compared (#3033), and a step whose cloud has left the zone refuses the
+    body. The body that reads its own point is the control."""
     with pytest.raises(ValueError, match="reads differently"):
-        _particle_solve(_dead_zone(), high=0.95)
-
-
-def test_a_body_compared_in_one_solve_is_not_compared_in_the_next():
-    """What the comparison found is kept with the body, so the body accepted inside the dead zone is read with no
-    comparison in a second solve, whose first batch would refuse it: the limit holds past the first solve. A fresh binding
-    per solve would compare it again and refuse it."""
-    accepted = _dead_zone()
-    _particle_solve(accepted, high=0.4)
-    _particle_solve(accepted, high=0.95)
+        _particle_solve(_dead_zone(), high=0.4)
+    _particle_solve(lambda t, x, m: np.maximum(np.abs(x[0]) - 0.5, 0.0), high=0.4)
 
 
 # -------------------------------------------------------------------------------- bodies written to per-axis vectors
@@ -977,7 +968,12 @@ def test_a_potential_cost_binds_its_v_once_and_evaluates_it_elsewhere():
     energy = PotentialCost(V).bind(problem)
     points = np.array([[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]])
     np.testing.assert_allclose(energy.flat_derivative_at(np.ones(25) / 25, points), [0.5, 1.1, 1.7], rtol=0, atol=1e-14)
-    assert len([shape for shape in calls if shape == ()]) == 3  # one comparison, of three samples
+    # Every row once at each set of points: the problem's 25 nodes when it is bound, then the three points (#3033)
+    assert len([shape for shape in calls if shape == ()]) == 25 + 3
+    energy.flat_derivative_at(np.ones(25) / 25, points)
+    assert len([shape for shape in calls if shape == ()]) == 25 + 3, (
+        "points compared before are read with no comparison"
+    )
 
 
 def _howard_solve(control_lagrangian):
@@ -1068,10 +1064,11 @@ def _module_level_potential(t, x):
 def test_an_object_holding_a_binding_pickles_and_reads_the_same_after():
     bound = cp.bind_user_callable(_module_level_potential, cp.POTENTIAL_SLOTS, role="potential")
     before = bound(t=0.25, x=(A,))
-    assert bound.checked
-    again = pickle.loads(pickle.dumps(bound))
-    assert again.checked
-    np.testing.assert_array_equal(again(t=0.25, x=(A,)), before)
+    (kept,) = bound.state.compared
+    (carried,) = pickle.loads(pickle.dumps(bound)).state.compared
+    np.testing.assert_array_equal(carried.points[0], kept.points[0])
+    assert carried.times == kept.times == {np.float64(0.25).tobytes()}
+    np.testing.assert_array_equal(pickle.loads(pickle.dumps(bound))(t=0.25, x=(A,)), before)
 
 
 def test_a_hamiltonian_holding_a_user_potential_pickles_and_reads_the_same_after():
@@ -1124,7 +1121,7 @@ def test_a_refused_body_is_compared_again_at_its_next_read(door):
     """Run again in a notebook cell, or in a sweep's try/except, a refused body was read on its second batch: the body had
     been marked compared before the comparison ran (review 1). A refusal is not remembered, so the next read compares
     again: on the same batch it is refused again, and on a batch it reads the same both ways it is read (CONVENTIONS § 6,
-    "What this does not catch")."""
+    *The record*)."""
     read = _doors_that_keep_a_body()[door]
     for _ in range(2):
         with pytest.raises(ValueError, match="reads differently"):
@@ -1132,19 +1129,18 @@ def test_a_refused_body_is_compared_again_at_its_next_read(door):
     np.testing.assert_allclose(np.ravel(read(_SAME)), 0.5, rtol=0, atol=1e-15)
 
 
-def test_a_batch_whose_compared_rows_are_one_point_leaves_the_body_uncompared():
-    """The comparison reads a few rows of a batch. When every row it reads is the same point it has compared one point
-    with itself, so the body stays not yet compared, however many distinct points the rest of the batch holds, and the
-    next batch is compared (review 2)."""
+def test_a_batch_that_differs_at_one_row_of_many_is_refused_at_that_row():
+    """Three samples of this batch are all 0.5, where the body reads the same both ways, and one row of 21 differs: at the
+    first read of points that stay, every row is compared (#3033), and the refusal names that row."""
     bound = cp.bind_user_callable(
         lambda x: x[0] + (np.max(x[0]) - np.min(x[0])) * (x[0] > 0.7), cp.REGION_SLOTS, role="r"
     )
     first = np.r_[np.full(20, 0.5), 0.9]
-    assert set(first[cp.spread_samples(first.size, 3)]) == {0.5}, "the rows the comparison reads"
-    bound(x=(first,))
-    assert not bound.checked
-    with pytest.raises(ValueError, match="reads differently"):
-        bound(x=(np.linspace(0.1, 0.9, 6),))
+    assert set(first[cp.spread_samples(first.size, 3)]) == {0.5}, "the rows a sample would read"
+    with pytest.raises(
+        ValueError, match=re.escape("at 1 of 21 rows compared, by up to 0.4 where") + ".*at x=\\(0.9,\\)"
+    ):
+        bound(x=(first,))
 
 
 def test_the_comparison_reads_copies_of_every_array_it_hands():
@@ -1272,32 +1268,51 @@ def test_a_door_that_binds_at_every_read_compares_a_body_once(door):
 
     door(counted, _BATCH)
     first = len(calls)
-    assert first > 1, "the first batch is read together and at its samples"
+    assert first > 1, "the first read of these points is read together and at each row"
     door(counted, _BATCH)
     door(counted, _BATCH)
     assert len(calls) == first + 2
 
 
-def test_a_volatility_is_compared_once_in_a_solve(monkeypatch):
+@pytest.mark.parametrize("reads_the_time", [False, True], ids=["reads no time", "reads the time"])
+def test_a_volatility_is_compared_once_at_each_set_of_points_and_each_time_it_reads(monkeypatch, reads_the_time):
     """A solver reads its volatility at every step, and compared it at every step: 950 body calls against 190 (review 1).
-    What the comparison found is kept with the body, so it is compared once."""
-    compared = []
+    What the comparison found is kept with the body by its points, and by the time where the body reads it (#3033). So it
+    is compared once at each set of points the solve hands it, the probe nodes and the grid, and at each time there for a
+    body that reads the time; a second solve on the same grid compares nothing. The sets are counted from the batches the
+    doors hand, which hold distinct points: a comparison's re-reads repeat a point."""
+    compared, handed = [], set()
     original = cp._compare_reads
 
-    def counted(read, values, slots, name, guidance):
+    def counted(read, values, slots, name, guidance, **how):
         compared.append(name)
-        return original(read, values, slots, name, guidance)
+        return original(read, values, slots, name, guidance, **how)
+
+    def record(x, t=None):
+        entry = np.ravel(x[0])
+        if entry.size > 1 and np.unique(entry).size == entry.size:
+            handed.add((entry.tobytes(), t))
+        return 0.2 + 0.1 * x[0]
+
+    volatility = (lambda t, x, m: record(x, float(t))) if reads_the_time else (lambda x: record(x))
+
+    def solve():
+        MFGProblem(
+            model=Model(hamiltonian=_hamiltonian(), volatility=volatility),
+            domain=_grid(),
+            conditions=Conditions(u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0, T=0.2),
+            Nt=4,
+        ).solve(max_iterations=2, tolerance=1e-3, verbose=False)
 
     monkeypatch.setattr(cp, "_compare_reads", counted)
-    volatility = lambda t, x, m: 0.2 + 0.1 * x[0]  # noqa: E731
-    problem = MFGProblem(
-        model=Model(hamiltonian=_hamiltonian(), volatility=volatility),
-        domain=_grid(),
-        conditions=Conditions(u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0, T=0.2),
-        Nt=4,
-    )
-    problem.solve(max_iterations=2, tolerance=1e-3, verbose=False)
-    assert sum(name.startswith("volatility ") for name in compared) == 1, compared
+    solve()
+    sets = {points for points, _ in handed}
+    assert len(sets) == 2, "the probe nodes and the grid"
+    assert len(handed) > (2 if reads_the_time else 1)
+    assert sum(name.startswith("volatility ") for name in compared) == len(handed), compared
+    before = len(compared)
+    solve()  # a new problem, the same body
+    assert sum(name.startswith("volatility ") for name in compared[before:]) == 0
 
 
 def test_a_problems_diffusion_reads_the_volatility_the_problem_holds():
