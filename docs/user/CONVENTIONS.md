@@ -1192,11 +1192,11 @@ forms its readers hand it, which covers its batch against its points (§ *What c
   field is refused, every row compared.
 - A body that reads its own point can still be refused, where its batch and its rows round apart by more than the
   margin on a batch. An interpolant with large weights does: a cubic `RBFInterpolator` of 300 random points of
-  `[0, 1]`, its values a smooth field with 1 % noise, has weights a median $5.7 \times 10^{10}$ times its largest value
-  over 40 seeds, and each of the 40 is refused as a volatility on 101 nodes. With `smoothing=1e-3` none is, nor with
-  the linear kernel. A thin-plate spline of the same data is refused at 23 of 40, and none with `smoothing=1e-6`. In
-  2-D, a cubic one of 300 random values is refused at 15 of 40 on 31 × 31 nodes, and none with `smoothing=1e-3`
-  (#3033's evidence).
+  `[0, 1]`, its values a smooth field with 1 % noise, has a largest weight $5.7 \times 10^{10}$ times its largest value
+  at the median over 40 seeds, and each of the 40 is refused as a volatility on 101 nodes. With `smoothing=1e-3` none
+  is, nor with the linear kernel. A thin-plate spline of the same data is refused at 23 of 40, and none with
+  `smoothing=1e-6`. In 2-D, a cubic one of 300 random values is refused at 15 of 40 on 31 × 31 nodes, and none with
+  `smoothing=1e-3` (#3033's evidence).
 - A body handed no `x` is not compared: a coupling, a congestion factor and their derivatives, Howard's running cost and
   control Lagrangian, and a network's node terms.
 - A closure the library wrote is not compared, and the test is the module that defined it, or a mark the library sets

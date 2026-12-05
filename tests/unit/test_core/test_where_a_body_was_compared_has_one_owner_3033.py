@@ -471,9 +471,9 @@ def _node_14_in_a_batch(x):
 
 
 FIELD_DOORS = {
-    "a coefficient's m": (cp.COEFFICIENT_SLOTS, "m", np.ones(101)),
-    "a source's v": (cp.SOURCE_TERM_SLOTS, "v", np.ones(101)),
-    "a measure field's mu": (cp.MEASURE_FIELD_SLOTS, "mu", np.ones(3)),
+    "a coefficient's m": (cp.COEFFICIENT_SLOTS, "m", np.linspace(1.0, 2.0, 101)),
+    "a source's v": (cp.SOURCE_TERM_SLOTS, "v", np.linspace(1.0, 2.0, 101)),
+    "a measure field's mu": (cp.MEASURE_FIELD_SLOTS, "mu", np.array([1.0, 2.0, 1.5])),
 }
 
 
@@ -491,6 +491,8 @@ def test_a_field_body_that_differs_by_position_is_accepted_and_refused_at_a_door
 
 @pytest.mark.parametrize("door", list(FIELD_DOORS))
 def test_a_field_body_that_reads_the_field_and_its_own_point_is_accepted(door):
+    """A body that reads its own point and the whole field, which varies, reads the same in each of the eight parts: the
+    re-reads hand the field whole, and move the rows alone."""
     slots, name, value = FIELD_DOORS[door]
     taking = {
         "m": lambda t, x, m: x[0] / np.max(m),
@@ -498,7 +500,7 @@ def test_a_field_body_that_reads_the_field_and_its_own_point_is_accepted(door):
         "mu": lambda t, x, mu: x[0] / np.max(mu),
     }[name]
     bound = cp.bind_user_callable(taking, slots, role="field")
-    np.testing.assert_allclose(bound(t=0.0, x=(X101,), **{name: value}), X101, rtol=0, atol=0)
+    np.testing.assert_allclose(bound(t=0.0, x=(X101,), **{name: value}), X101 / 2.0, rtol=0, atol=0)
 
 
 # ------------------------------------------------------------------------------------------------ points that move
