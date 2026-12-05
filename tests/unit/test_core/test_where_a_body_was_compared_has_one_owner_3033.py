@@ -426,7 +426,7 @@ def test_the_rows_a_later_time_compares_are_a_function_of_the_time_alone():
 def test_a_time_index_is_a_time(door_time):
     """Howard's ``alpha_star`` reads the time index ``t_idx``: a later index on points already compared is compared. The
     record keeps the time the body reads, so a door that also hands a `t` the body does not read does not hide the index
-    (review 1's S2): the `t` was kept in its place, the same at every index."""
+    (review 1's S2). At 34f5cd55 the record kept no time for such a body, so a later index was not compared."""
     times = []
 
     def alpha_star(t_idx, x, p, m):
@@ -779,26 +779,38 @@ def test_the_refusal_states_the_largest_difference_and_what_was_allowed_there():
     assert "at 5 of 5 rows compared" in str(refused.value)
 
 
+_NOT_FINITE = "at a value not finite in at least one of the two reads"
+
+
 @pytest.mark.parametrize(
-    ("together", "alone"),
+    ("together", "alone", "says"),
     [
-        ([[1.0], [2.0], [np.inf]], [[1.0], [2.0], [3.0]]),
-        ([[1.0], [2.0], [np.nan]], [[1.0], [2.0], [3.0]]),
-        ([[1.0], [-np.inf]], [[1.0], [np.inf]]),
-        ([[1.0], [2.0]], [[np.inf], [np.nan]]),
+        ([[1.0], [2.0], [np.inf]], [[1.0], [2.0], [3.0]], _NOT_FINITE),
+        ([[1.0], [2.0], [np.nan]], [[1.0], [2.0], [3.0]], _NOT_FINITE),
+        ([[1.0], [-np.inf]], [[1.0], [np.inf]], _NOT_FINITE),
+        ([[1.0], [2.0]], [[np.inf], [np.nan]], _NOT_FINITE),
+        ([[1.0], [1e308]], [[1.0], [-1e308]], "by more than 1.8e+308 where 1.01e+300 is allowed"),
     ],
-    ids=["inf in the batch", "nan in the batch", "-inf against inf", "none finite alone"],
+    ids=[
+        "inf in the batch",
+        "nan in the batch",
+        "-inf against inf",
+        "none finite alone",
+        "finite, further apart than a float",
+    ],
 )
-def test_the_refusal_states_no_number_where_a_value_furthest_apart_is_not_finite(together, alone):
+def test_the_refusal_states_no_false_number_where_the_difference_is_not_finite(together, alone, says):
     """Review 1's M3: an infinite difference was stated as 1.8e+308, the largest float, and what is allowed at a value that
     is not finite as inf or nan. Where a value furthest apart is not finite in a read, the refusal says so, with no number;
-    the rows it shows hold the values."""
+    the rows it shows hold the values. Review 2's S-a: two finite values further apart than the largest float were stated
+    as differing by up to inf; the refusal says by more than the largest float."""
     with pytest.raises(ValueError) as refused:
         cp._refuse_unless_equal(np.array(together), np.array(alone), "d", "g", margin=cp.MARGIN_ON_A_BATCH)
     message = str(refused.value)
-    assert "at a value not finite in at least one of the two reads" in message, message
+    assert says in message, message
     assert "by up to" not in message, message
-    assert "is allowed" not in message, message
+    if says == _NOT_FINITE:
+        assert "is allowed" not in message, message
 
 
 # ------------------------------------------------------------------------------------------------- a jax tracer
@@ -828,14 +840,19 @@ def _capped_spike(x, *, of_its_batch):
 class _ClassHamiltonian(hm.HamiltonianBase):
     """H = |p|^2 / 2 + 0.3 m + V(x), written as a class. With ``of_its_batch`` its V reads the batch it is handed: a point
     read inside the core has nothing outside it, so its cap there is 0. The core holds none of the nodes a problem compares
-    a Hamiltonian at."""
+    a Hamiltonian at. ``misread`` counts the batch reads whose V differs from its reads of their rows one at a time."""
 
     def __init__(self, of_its_batch):
         super().__init__()
         self.of_its_batch = of_its_batch
+        self.misread = 0
 
     def __call__(self, t, x, p, m):
         V = _capped_spike(x, of_its_batch=self.of_its_batch)
+        xs = np.asarray(x[0], dtype=float)
+        if xs.size > 1:
+            rows = [_capped_spike((row,), of_its_batch=self.of_its_batch) for row in xs.ravel()]
+            self.misread += not np.allclose(V, np.reshape(rows, np.shape(V)))
         return 0.5 * np.sum(np.asarray(p) ** 2, axis=-1) + 0.3 * np.asarray(m) + V
 
     def dp(self, t, x, p, m):
@@ -864,15 +881,25 @@ def _solve_with(hamiltonian):
 def test_a_hamiltonian_class_whose_potential_reads_its_batch_is_refused():
     """The class line's remaining member (#3044). A Hamiltonian written as a class, whose V reads its batch, is solved with
     no refusal: #3044's script measures U 0.131 from the same class reading each row alone. Strict, so the day #3044
-    refuses it the XPASS is red. Only a refusal for reads that differ passes; any other error fails as itself."""
+    refuses it the XPASS is red. Only a refusal for reads that differ passes; any other error fails as itself, and so does
+    a solve that reads the class at no batch whose V differs from its rows, so the mark cannot hold on a case the
+    comparison could not see."""
     _solve_with(_ClassHamiltonian(of_its_batch=False))  # control: the class whose V reads no batch solves
+    hamiltonian = _ClassHamiltonian(of_its_batch=True)
     try:
-        _solve_with(_ClassHamiltonian(of_its_batch=True))
+        _solve_with(hamiltonian)
     except ValueError as refusal:
         if "reads differently" not in str(refusal):
             raise
         return
-    raise AssertionError("#3044: a Hamiltonian class whose V reads its batch was solved, not refused")
+    if not hamiltonian.misread:
+        raise RuntimeError(
+            "the solve read the class at no batch whose V differs from its rows: it does not reach #3044"
+        )
+    raise AssertionError(
+        f"#3044: a Hamiltonian class whose V reads its batch was solved, not refused, at {hamiltonian.misread} batch reads "
+        "that differ from their rows"
+    )
 
 
 # ------------------------------------------------------------------------------------- the remaining member, #3047
@@ -881,7 +908,8 @@ def test_a_hamiltonian_class_whose_potential_reads_its_batch_is_refused():
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="#3047: a read at points and a time the record holds is not compared again at another m, p, v or theta. "
+    reason="#3047: a read at points and a time the record holds is not compared again at another value of any other "
+    "slot its door hands: m, mu, p, theta or v. "
     "When this passes, #3047 compares it: remove this mark.",
 )
 def test_a_volatility_that_misreads_at_another_density_is_refused():

@@ -1095,10 +1095,11 @@ Each door states it, in `callable_protocols.py`'s `Slots`, and the check below r
 The library chooses when to loop and when to vectorize, so a body that reads differently comes back as a result and not
 as an error. So a callable's batch read is compared with its reads of those points one at a time, and a difference, or a
 raise of `TypeError`, `ValueError`, `IndexError`, `ArithmeticError`, `AttributeError` or `KeyError`, is refused: a
-difference names the rows where the reads differ, by how much at most and what was allowed there, and a raise names the
-read that raised. Any other raise reaches you as it is. `BoundCallable.check_on` makes the comparison for a callable at
-its door, and keeps where it agreed (#3033). A Hamiltonian's doors are compared with its methods instead, each in the
-forms its readers hand it, which covers its batch against its points (§ *What construction compares*).
+difference names the rows where the reads differ, and by how much at most and what was allowed there or, where a value
+furthest apart is not finite in a read, that it is not; a raise names the read that raised. Any other raise reaches
+you as it is. `BoundCallable.check_on` makes the comparison for a callable at its door, and keeps where it agreed
+(#3033). A Hamiltonian's doors are compared with its methods instead, each in the forms its readers hand it, which
+covers its batch against its points (§ *What construction compares*).
 
 - **Where.** A door with samples when it accepts the callable compares there: `MFGProblem` for its conditions, its
   potential, its `state_penalty` and its Hamiltonian, on its grid. Any other door compares each batch it reads, before
@@ -1152,8 +1153,9 @@ forms its readers hand it, which covers its batch against its points (§ *What c
   exactly $d$, is cycled up to a count that is neither, since a coordinate axis passes for a batch of $d$.
 - **The margins.** Two reads agree within `relative` of their value plus `of_the_largest` times the largest finite value
   among the rows compared, and never less than $10^{-12}$ absolute. The $10^{-12}$ governs below a largest value of
-  $10^{-2}$ on a batch and of 1 at a point, so there a smaller misread is accepted: on a batch, $10^{-4}$ of the
-  largest value at $10^{-8}$, and all of it at $10^{-12}$. The caller of each comparison names its margin:
+  $10^{-2}$ on a batch and of 1 at a point, so there a misread that is a larger share of the largest value is accepted:
+  on a batch, $10^{-4}$ of the largest value at $10^{-8}$, and all of it at $10^{-12}$. The caller of each comparison
+  names its margin:
   - `MARGIN_ON_A_BATCH`, $10^{-8}$ and $10^{-10}$: a batch against its rows, a batch against itself with rows moved, and
     a Hamiltonian's door on a batch against its method at each row. A batch runs other instructions than one row does,
     a BLAS product or a sum in another order: a cubic `RBFInterpolator` of 60 random values at random points of the
@@ -1208,12 +1210,13 @@ forms its readers hand it, which covers its batch against its points (§ *What c
 - A body whose reads change between two reads, through a parameter it holds or a value it reads from outside, is read
   on the record it made: at points and a time the record holds, it is not compared again. A fresh binding of it is.
 - The record keeps points and a time, and no other value a door hands, so at points and a time it holds, a read at
-  another density `m`, gradient `p`, velocity `v` or common noise `theta` is not compared again (#3047). Each of these
-  was accepted on the record: a volatility `(x, m)`, Howard's `alpha_star` and a variational problem's Lagrangian, each
-  refused by a fresh binding, and a stochastic problem's conditional terminal cost in a common-noise solve. On
-  `problem.solve()`'s default scheme, with `max_iterations=5` on 21 nodes of `[0, 1]`, a volatility `(x, m)` whose
-  batch read agrees at the density of its first read on the grid and is reversed at any other was read in 81 batches at
-  another density, none compared, and the solve returned.
+  another value of any other slot its door hands is not compared again (#3047). The doors hand five such slots: `m`,
+  `mu`, `p`, `theta` and `v`. Each of these was accepted on the record: a volatility `(x, m)`, Howard's `alpha_star`, a
+  variational problem's Lagrangian and a `MeasureField`'s `fn` at another `mu`, each refused by a fresh binding, and a
+  stochastic problem's conditional terminal cost in a common-noise solve. On
+  `problem.solve()`'s default scheme, with `T=0.5`, `Nt=10` and `max_iterations=5` on 21 nodes of `[0, 1]`, a volatility
+  `(x, m)` whose batch read agrees at the density of its first read on the grid and is reversed at any other was read in
+  81 batches at another density, none compared, and the solve returned.
 - A body handed no `x` is not compared: a coupling, a congestion factor and their derivatives, Howard's running cost and
   control Lagrangian, and a network's node terms.
 - A closure the library wrote is not compared, and the test is the module that defined it, or a mark the library sets

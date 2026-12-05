@@ -106,7 +106,8 @@ def compute_geodesic_distance(
     Complexity: `O(N · k_neighbors)` edge constructions + `O((N + E) log N)`
     Dijkstra. For `N = 1200`, `k = 25` (the validated regime), precompute
     is ~1 s on a typical workstation. `obstacles_sdf` is read on the edges'
-    samples, whole edges at a time, at most 65,536 rows per read.
+    samples, whole edges at a time, at most 65,536 rows per read, or one
+    edge's samples where an edge has more.
 
     Examples
     --------
