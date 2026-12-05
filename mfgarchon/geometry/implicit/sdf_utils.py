@@ -441,7 +441,7 @@ def sdf_gradient(
     def read(rows: NDArray) -> NDArray:
         if single_point:
             return read_region(sdf_func, rows[0], role="sdf_func", one_point=True)
-        return read_region(sdf_func, rows, role="sdf_func")
+        return read_region(sdf_func, rows, role="sdf_func", moving=True)
 
     for i in range(d):
         # Finite difference along axis i

@@ -104,7 +104,7 @@ class ManufacturedPair:
 
     Every field is a callable read by the names it declares, of ``(t, x)``, with ``x`` a coordinate tuple. Gradients
     return ``(N, d)``, Hessians ``(N, d, d)``, everything else ``(N,)``. A pair has no geometry, so a field's batch and
-    point reads are compared at its first batch (#2875).
+    point reads are compared on the batches its reader hands it (#2875, #3033).
 
     The derivatives are supplied rather than computed. Differentiating numerically would put the
     differentiation's own truncation error into a source that is supposed to be exact, and the

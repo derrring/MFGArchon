@@ -12139,9 +12139,6 @@
       "optimal_control_sign",
       "quadrature_wall_node_counting_measure"
     ],
-    "tests/unit/test_core/test_callable_contract_2875.py::test_a_body_compared_in_one_solve_is_not_compared_in_the_next": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_callable_contract_2875.py::test_a_body_written_to_per_axis_vectors_is_refused_at_fp_fdm[np.meshgrid(*x)]": [
       "optimal_control_sign"
     ],
@@ -12181,9 +12178,6 @@
     "tests/unit/test_core/test_callable_contract_2875.py::test_a_field_door_reads_the_entries_of_a_return_with_the_grids_shape[source_term_hjb]": [
       "optimal_control_sign",
       "terminal_condition_pinned_at_initial_index"
-    ],
-    "tests/unit/test_core/test_callable_contract_2875.py::test_a_first_batch_inside_a_dead_zone_cannot_see_the_misread_and_that_is_the_limit": [
-      "optimal_control_sign"
     ],
     "tests/unit/test_core/test_callable_contract_2875.py::test_a_parameter_named_for_a_slot_is_given_that_slot[a default ahead of x]": [
       "optimal_control_sign"
@@ -12239,9 +12233,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_callable_contract_2875.py::test_a_stochastic_problems_own_terminal_cost_method_is_refused_and_its_advice_read_by_its_names": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_callable_contract_2875.py::test_a_volatility_is_compared_once_in_a_solve": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_callable_contract_2875.py::test_each_door_that_compares_at_its_first_batch_refuses_a_misread[state_penalty]": [
@@ -17423,7 +17414,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3824,
+      "kill_count": 3821,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -20551,7 +20542,6 @@
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_every_state_the_owner_reads_is_one_each_scheme_hands[Mesh1D, Nt 5, the source terms beside a terminal coupling-SL_CUBIC]",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_every_state_the_owner_reads_is_one_each_scheme_hands[Mesh1D, Nt 5, the source terms beside a terminal coupling-SL_LINEAR]",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_the_terminal_coupling_is_read_at_the_time_the_solve_reads_it",
-        "tests/unit/test_core/test_callable_contract_2875.py::test_a_body_compared_in_one_solve_is_not_compared_in_the_next",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_body_written_to_per_axis_vectors_is_refused_at_fp_fdm[np.meshgrid(*x)]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_body_written_to_per_axis_vectors_is_refused_at_fp_fdm[x[0][:, None]]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_constant_noise_matrix_reaches_the_door_that_judges_it",
@@ -20565,7 +20555,6 @@
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_domain_subclass_that_overrides_contains_is_solved_on",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_field_door_reads_the_entries_of_a_return_with_the_grids_shape[source_term_fp]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_field_door_reads_the_entries_of_a_return_with_the_grids_shape[source_term_hjb]",
-        "tests/unit/test_core/test_callable_contract_2875.py::test_a_first_batch_inside_a_dead_zone_cannot_see_the_misread_and_that_is_the_limit",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_parameter_named_for_a_slot_is_given_that_slot[a default ahead of x]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_parameter_named_for_a_slot_is_given_that_slot[a default behind x]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_parameter_named_for_a_slot_is_given_that_slot[time first]",
@@ -20584,7 +20573,6 @@
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_problems_diffusion_reads_the_volatility_the_problem_holds",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_solvers_coordinates_on_a_square_grid_are_its_axes_in_order",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_stochastic_problems_own_terminal_cost_method_is_refused_and_its_advice_read_by_its_names",
-        "tests/unit/test_core/test_callable_contract_2875.py::test_a_volatility_is_compared_once_in_a_solve",
         "tests/unit/test_core/test_callable_contract_2875.py::test_each_door_that_compares_at_its_first_batch_refuses_a_misread[state_penalty]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_each_door_that_compares_at_its_first_batch_refuses_a_misread[volatility]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_pure_diffusion_of_particles_reads_a_constant_callable_volatility_as_the_constant[1]",

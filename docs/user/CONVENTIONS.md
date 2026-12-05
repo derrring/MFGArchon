@@ -1093,41 +1093,79 @@ Each door states it, in `callable_protocols.py`'s `Slots`, and the check below r
 ### A body must read a batch and a point the same
 
 The library chooses when to loop and when to vectorize, so a body that reads differently comes back as a result and not
-as an error. So a callable's batch read is compared with its read of a few of those points, and a difference, or a raise
-of `TypeError`, `ValueError`, `IndexError`, `ArithmeticError`, `AttributeError` or `KeyError`, is refused: a difference
-names both reads, and a raise names the read that raised. Any other raise reaches you as it is. `_compare_reads` makes the comparison for a callable at
-its door. A Hamiltonian's doors are compared with its methods instead, each in the forms its readers hand it, which
+as an error. So a callable's batch read is compared with its reads of those points one at a time, and a difference, or a
+raise of `TypeError`, `ValueError`, `IndexError`, `ArithmeticError`, `AttributeError` or `KeyError`, is refused: a
+difference names the rows where the reads differ, and by how much at most and what was allowed there or, where a value
+furthest apart is not finite in a read, that it is not; a raise names the read that raised. Any other raise reaches
+you as it is. `BoundCallable.check_on` makes the comparison for a callable at its door, and keeps where it agreed
+(#3033). A Hamiltonian's doors are compared with its methods instead, each in the forms its readers hand it, which
 covers its batch against its points (§ *What construction compares*).
 
 - **Where.** A door with samples when it accepts the callable compares there: `MFGProblem` for its conditions, its
-  potential, its `state_penalty` and its Hamiltonian, on its grid. Any other door compares at its first batch, before it
-  returns the result: a volatility or a source at a solver's first step, a solver's `source_term`, a drift at a
-  particle's first step, a measure field, a manufactured pair. A door that hands one point, or an empty batch, has
-  nothing to compare, and the next batch is compared.
-- **Once it agrees, and where the mark is kept.** A comparison that agrees, with two or more distinct points among the
-  rows it compares, marks the body compared, and it is read with no comparison after that. Where the mark is kept
-  depends on the door:
+  potential, its `state_penalty` and its Hamiltonian, on its grid. Any other door compares each batch it reads, before
+  it returns the result, unless the record below holds that batch: a volatility or a source at a solver's steps, a
+  solver's `source_term`, a drift at each step's particles, a measure field, a manufactured pair. A door that hands one
+  point, or an empty batch, has nothing to compare.
+- **What is compared.**
+  - At the first read of points that stay, such as a grid's nodes: every row of the batch, each against its read alone.
+  - At a later time on points already compared, for a body that reads the time, `t` or a time index `t_idx`: the
+    samples, and two re-reads of the batch with other rows moved.
+  - For a body that takes a field or a measure whole, `m`, `v` or `mu`: the samples and eight re-reads at its first
+    read, and, if it reads the time, two at a later time, since each row alone would cost a read of the whole field.
+  - At points that move, which a door marks with `moving_points`: the samples and two re-reads at every batch, and
+    nothing is kept. These are a particle cloud's drift and volatility, a segment's or an edge's samples against an
+    obstacle (`segments_clear`, the cloud geodesic), a Voronoi cell's clipping polygon, the meshfree particle handler's
+    signed distance, a finite-difference gradient's stencil (`sdf_gradient`, `outward_normal_from_sdf`) and sampling's
+    draws.
+- **The record.** A comparison that agrees keeps the batch's points, by value, and the time where the body reads it. A
+  read at points and a time the record holds is not compared again; an array written in place holds other points, and
+  is. The record holds the last 32 sets of points, and an older one is compared again. The times of a set are kept
+  without limit: for a body that reads the time, each distinct time it is read at on one set of points adds about 90
+  bytes, 8.3 MB at 100,000 times on 101 points (#3033's evidence). So a second solve on the same time grid adds nothing,
+  and a sweep over `T` adds each solve's new times, for as long as the record lasts. A refusal raises and is not kept,
+  so a later read compares again. A jax tracer holds no values to compare, and is read on the record its door made
+  before tracing; with no record it raises. Where the record is kept, and so how long it lasts, depends on the door:
   - **With the body, while it lives, for every door that binds it to the same `Slots`:** a problem's `u_terminal` and
     `m_initial`; a solver's `source_term`; the volatility a solver reads through a
     `CoefficientField` or FP-FDM's tensor path, the particle solver's drift and volatility, `resolve_diffusion_source`
     and `composite_drift`; a region or signed distance, a boundary value, and a graph's node value, rule and selector;
     `PotentialEnergy`'s `V`; Nitsche's `f` and `u_exact`, and a 1-D
     mesh's refinement function; the optimal-transport initial density and running cost, and the variational initial
-    guess and constraints; a raw Hamiltonian at the validator. A body accepted at one of these is read with no
-    comparison at the next, a new problem's included.
+    guess and constraints; a raw Hamiltonian at the validator. A body accepted at one of these is read at the next,
+    a new problem's included, with no comparison at points and a time the record holds.
   - **On the object that holds the binding:** a Hamiltonian's potential and its density terms; a measure field; a
     problem's `source_term_hjb` and `source_term_fp`, its `diffusion`, and its `state_penalty`, compared inside the
     potential it is composed into; a stochastic problem's conditional
     Hamiltonian and terminal cost; a variational problem's Lagrangian and terminal cost; a network's node terms; a
     manufactured pair; `ImplicitHeatSolver`'s forcing; Howard's `alpha_star`, running cost and control Lagrangian; a
-    graph coupling; FP-FDM's callable drift, whose holder lasts one solve. A body handed to a new holder of these is
-    compared once more there.
+    graph coupling; FP-FDM's callable drift, whose holder lasts one solve. A body handed to a new holder of these
+    starts there with no record. A copy or a pickle of a holder carries its record; a `dataclasses.replace` of one,
+    `VariationalMFGComponents` or `ManufacturedPair`, starts with none, and its body is compared again.
 
-  A refusal raises and is not kept. One point, a batch whose compared rows are one point, an empty batch, or a read with
-  no `x` leaves the body as it was.
-- **The samples.** They are spread across the batch at the golden ratio's multiples and are not its ends and middle, where
-  a term such as $\sin 2\pi x$ is the same on a uniform grid. A batch of fewer than two points, or of exactly $d$, is
-  cycled up to a count that is neither, since a coordinate axis passes for a batch of $d$.
+  One point, an empty batch, or a read with no `x` is not compared, and leaves the record as it was.
+- **The samples and the re-reads.** The samples are spread across the batch at the golden ratio's multiples and are not
+  its ends and middle, where a term such as $\sin 2\pi x$ is the same on a uniform grid. A re-read keeps one part of the
+  rows, split by the same multiples, moves every other row to one of the points kept, with its per-point values, and
+  hands a field whole. A row that reads its own point reads the same; one that reads the rest of its batch reads
+  differently, unless what it reads there is tied between the parts, such as an extreme at two points. The samples and
+  the split start at a turn taken from the value of the time alone, so a later time compares other rows and two solves
+  of one problem compare the same ones; at a door with no time the turn is 0. A batch of fewer than two points, or of
+  exactly $d$, is cycled up to a count that is neither, since a coordinate axis passes for a batch of $d$.
+- **The margins.** Two reads agree within `relative` of their value plus `of_the_largest` times the largest finite value
+  among the rows compared, and never less than $10^{-12}$ absolute. The $10^{-12}$ governs below a largest value of
+  $10^{-2}$ on a batch and of 1 at a point, so there a misread that is a larger share of the largest value is accepted:
+  on a batch, $10^{-4}$ of the largest value at $10^{-8}$, and all of it at $10^{-12}$. The caller of each comparison
+  names its margin:
+  - `MARGIN_ON_A_BATCH`, $10^{-8}$ and $10^{-10}$: a batch against its rows, a batch against itself with rows moved, and
+    a Hamiltonian's door on a batch against its method at each row. A batch runs other instructions than one row does,
+    a BLAS product or a sum in another order: a cubic `RBFInterpolator` of 60 random values at random points of the
+    unit square reads its batch and its rows on 21 × 21 nodes up to $6.0 \times 10^{-10}$ apart at seed 6,
+    $1.2 \times 10^{-10}$ of its largest value.
+  - `MARGIN_AT_A_POINT`, $10^{-10}$ and $10^{-12}$: a Hamiltonian's door against its method at one point, which compute
+    the same numbers, so a difference past round-off is another formula (#2901).
+
+  A Hamiltonian's door other than `evaluate_H` is compared within the consistency check's noise floor in place of the
+  absolute part (§ *What construction compares*).
 - **The forms a return may take.** At every door a scalar holds at every point, and an array holds one entry per point:
   the batch's shape leading, each entry of one point's own shape. The comparison also reads a per-coordinate result with
   its axis first or last, but each door reads one: FP-FDM's drift the axis first, the particle solver's the axis last
@@ -1141,28 +1179,44 @@ covers its batch against its points (§ *What construction compares*).
   transposed array in C order. So a body holding an array is refused at a condition, a potential, a solver's `source_term`,
   a region, a measure field, `PotentialCost` and an exact solution's field, and a constant vector is refused at a drift.
 - **A Hamiltonian's doors are compared with its methods at the consistency check's probes** (§ *What construction
-  compares*), never on a solve's first values, where a problem takes it. A `DualHamiltonian`'s doors raise on a batch
-  (#2315), and its batch is not compared; on a network geometry no door is read (§ *What construction compares*).
+  compares*), never on a solve's first values, where a problem takes it (#3044). A `DualHamiltonian`'s doors raise on a
+  batch (#2315), and its batch is not compared; on a network geometry no door is read (§ *What construction compares*).
 - **A closure the library wrote is not compared.** The user's callable it wraps has its own door.
 
 **What this does not catch.**
 
-- A refusal is not remembered. A later read, by a new holder or the same one, compares again on its own samples, so a
-  sweep that catches a refusal and rebuilds its problem can be accepted where the new samples agree. A potential that
-  reads a batch differently from a point left of 1.5 is refused on 11 nodes of `[0, 1]`, and accepted on 11 nodes of
-  `[1.4, 3.0]`, where the samples sit right of 1.5 and the first node left of it, and that solve reads it on the batch.
-- A body accepted at a door that keeps the mark with the body is not compared again, at a new problem either. A
-  `u_terminal` that reads a batch 1 higher than a point wherever `x[0] < 0.15` is refused by a problem on 11 nodes of
-  `[0, 0.5]`, whose samples include 0.1. Accepted first by a problem on 11 nodes of `[0, 1]`, whose samples are 0.2,
-  0.6 and 0.9, it is then read by the `[0, 0.5]` problem with no comparison, 1 higher at its nodes below 0.15.
-
-- A first batch can be narrow. A particle drift's first batch is the initial cloud, so a body that reads its largest
-  coordinate past a dead zone reads the same both ways while the cloud is inside it, is accepted, and is not compared
-  again, in that solve or a later one.
+- The samples and the re-reads can miss: at a later time, at points that move, and for a body that takes a field. A
+  body that misreads at a few rows of many can be accepted at one time or on one cloud, and refused at the next. On 101
+  nodes, a potential that from some time on caps its value at the largest outside a core of 19 nodes is refused two
+  steps after it starts, read over 20 steps forward or backward, and zero to two steps after over 10, 40, 50 or 100.
+- A re-read cannot see what is tied between its parts. At points that stay, the next time splits elsewhere; at points
+  that move, at a door with no time such as a region's, the split starts at the same place at each batch, so a batch
+  that recurs with the same points is compared the same way each time, and what is tied there stays unseen.
 - At a field door `m[0]` reads node 0 at every point, and the comparison cannot tell it from `np.max(m)`, since a point
   read gets the field whole. A body written to `x` as a field, such as `np.gradient(m, x[0])`, is refused, since `x` is a
   point on a point read.
-- The comparison reads a few samples, and it says the reads agreed there.
+- At a field door, a body that returns a stored table by position, or that changes one row only when it reads a batch,
+  is accepted, since the samples and the re-reads keep each row at its position. The same body at a door without a
+  field is refused, every row compared.
+- A body that reads its own point can still be refused, where its batch and its rows round apart by more than the
+  margin on a batch. An interpolant with large weights does: a cubic `RBFInterpolator` of 300 random points of
+  `[0, 1]`, its values a smooth field with 1 % noise, has a largest weight $5.7 \times 10^{10}$ times its largest value
+  at the median over 40 seeds, and each of the 40 is refused as a volatility on 101 nodes. With `smoothing=1e-3` none
+  is, nor with the linear kernel. A thin-plate spline of the same data is refused at 23 of 40, and none with
+  `smoothing=1e-6`. In 2-D, a cubic one of 300 random values is refused at 15 of 40 on 31 × 31 nodes, and none with
+  `smoothing=1e-3` (#3033's evidence).
+- The absolute part is of the largest value among the rows compared, so one large row widens it for every row: beside
+  a row of $10^8$, a batch read $10^{-3}$ off its row of 1 is accepted, and refused without that row.
+- A body whose reads change between two reads, through a parameter it holds or a value it reads from outside, is read
+  on the record it made: at points and a time the record holds, it is not compared again. A fresh binding of it is.
+- The record keeps points and a time, and no other value a door hands, so at points and a time it holds, a read at
+  another value of any other slot its door hands is not compared again (#3047). The doors hand five such slots: `m`,
+  `mu`, `p`, `theta` and `v`. Each of these was accepted on the record: a volatility `(x, m)`, Howard's `alpha_star`, a
+  variational problem's Lagrangian and a `MeasureField`'s `fn` at another `mu`, each refused by a fresh binding, and a
+  stochastic problem's conditional terminal cost in a common-noise solve. On
+  `problem.solve()`'s default scheme, with `T=0.5`, `Nt=10` and `max_iterations=5` on 21 nodes of `[0, 1]`, a volatility
+  `(x, m)` whose batch read agrees at the density of its first read on the grid and is reversed at any other was read in
+  81 batches at another density, none compared, and the solve returned.
 - A body handed no `x` is not compared: a coupling, a congestion factor and their derivatives, Howard's running cost and
   control Lagrangian, and a network's node terms.
 - A closure the library wrote is not compared, and the test is the module that defined it, or a mark the library sets

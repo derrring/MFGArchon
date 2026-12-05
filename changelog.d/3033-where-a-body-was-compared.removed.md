@@ -1,0 +1,1 @@
+- **`BoundCallable`'s `checked` argument and attribute, and `CheckState.checked`, are removed** (Issue #3033). They marked a body compared once, for every later read. `CheckState.compared` replaces them: the points, and the times, at which the body's batch and point reads were compared and agreed. Only `BoundCallable.check_on` writes it.

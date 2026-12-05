@@ -568,7 +568,7 @@ class SDFParticleBCHandler:
         self.epsilon = epsilon
 
     def _signed_distance(self, points: NDArray, *, one_point: bool = False) -> NDArray:
-        return read_region(self.sdf, points, role="sdf", one_point=one_point)
+        return read_region(self.sdf, points, role="sdf", one_point=one_point, moving=True)
 
     def apply_bc(
         self,

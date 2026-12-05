@@ -203,7 +203,7 @@ def _region_at_rows(sdf: Callable[..., NDArray | float], points: NDArray, role: 
     one, of shape ``(d,)``, so a body is handed a point as a tuple of scalars (#2875)."""
     if np.ndim(points) == 1:
         return lambda rows: read_region(sdf, rows[0], role=role, one_point=True)
-    return lambda rows: read_region(sdf, rows, role=role)
+    return lambda rows: read_region(sdf, rows, role=role, moving=True)
 
 
 def geometry_outward_normal(signed_distance: Callable[..., NDArray], points: NDArray, eps: float = 1e-6) -> NDArray:
