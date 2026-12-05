@@ -47,6 +47,10 @@ from mfgarchon.utils.mfg_logging import get_logger
 
 logger = get_logger(__name__)
 
+# The most rows of edge samples handed to the obstacle in one read. One read per edge costs a comparison of its reads per
+# edge (#3033); one read of every edge's samples holds them all at once, and its comparison copies them.
+_SAMPLE_ROWS_PER_READ = 65_536
+
 
 def compute_geodesic_distance(
     points: np.ndarray,
@@ -101,7 +105,8 @@ def compute_geodesic_distance(
     -----
     Complexity: `O(N · k_neighbors)` edge constructions + `O((N + E) log N)`
     Dijkstra. For `N = 1200`, `k = 25` (the validated regime), precompute
-    is ~1 s on a typical workstation.
+    is ~1 s on a typical workstation. `obstacles_sdf` is read on the edges'
+    samples, whole edges at a time, at most 65,536 rows per read.
 
     Examples
     --------
@@ -146,10 +151,14 @@ def compute_geodesic_distance(
     cols, data = indices[rows, nearest + 1], distances[rows, nearest + 1]
     n_filtered_obstacle = 0
     if obstacles_sdf is not None and rows.size:
-        # One batch of every edge's samples: a read per edge costs a comparison of its reads per edge (#3033).
-        samples = pts[rows][:, None, :] + s_lin[None, :, None] * (pts[cols] - pts[rows])[:, None, :]
-        signed = read_region(obstacles_sdf, samples.reshape(-1, pts.shape[1]), role="obstacles_sdf", moving=True)
-        crosses = (np.asarray(signed).reshape(rows.size, -1) <= 0.0).any(axis=1)
+        # The edges' samples in reads of whole edges, at most _SAMPLE_ROWS_PER_READ rows each (one edge's, if it has more).
+        per_read = max(1, _SAMPLE_ROWS_PER_READ // n_segment_samples)
+        crosses = np.empty(rows.size, dtype=bool)
+        for start in range(0, rows.size, per_read):
+            r, c = rows[start : start + per_read], cols[start : start + per_read]
+            samples = pts[r][:, None, :] + s_lin[None, :, None] * (pts[c] - pts[r])[:, None, :]
+            signed = read_region(obstacles_sdf, samples.reshape(-1, pts.shape[1]), role="obstacles_sdf", moving=True)
+            crosses[start : start + per_read] = (np.asarray(signed).reshape(r.size, -1) <= 0.0).any(axis=1)
         n_filtered_obstacle = int(np.count_nonzero(crosses))
         rows, cols, data = rows[~crosses], cols[~crosses], data[~crosses]
 

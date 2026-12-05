@@ -38,7 +38,7 @@ from mfgarchon.alg.numerical.meshless_galerkin.voronoi_cells import clipped_voro
 from mfgarchon.alg.optimization.variational_problem import VariationalMFGComponents, VariationalMFGProblem
 from mfgarchon.core import hamiltonian as hm
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-from mfgarchon.geometry import TensorProductGrid
+from mfgarchon.geometry import TensorProductGrid, cloud_geodesic
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.boundary.applicator_meshfree import SDFParticleBCHandler
 from mfgarchon.geometry.cloud_geodesic import compute_geodesic_distance
@@ -235,15 +235,22 @@ def _lagrangian(t, x, v, m):
 
 def test_variational_components_on_a_second_problem_are_compared_there():
     """`VariationalMFGProblem` compared its Lagrangian on its grid and wrote the mark itself; the comparison now makes the
-    record, so the same components on [0, 2] are compared there."""
+    record, so the same components on [0, 2] are compared there. With jax the problem compares at construction, where it
+    compiles the Lagrangian; without jax, at the Lagrangian's first read on the grid, so there each problem reads it once
+    and the components hold a record of [0, 1] on either install."""
     components = VariationalMFGComponents(
         lagrangian_func=_lagrangian,
         terminal_cost_func=lambda x: 0.0 * np.asarray(x[0]),
         m_initial=lambda x: 1.0 + 0.0 * np.asarray(x),
     )
-    VariationalMFGProblem(xmin=0.0, xmax=1.0, Nx=20, components=components)
+
+    def read_on_its_grid(problem):
+        if not problem.use_jax:
+            problem.evaluate_lagrangian(0.0, problem.x, np.zeros_like(problem.x), np.ones_like(problem.x))
+
+    read_on_its_grid(VariationalMFGProblem(xmin=0.0, xmax=1.0, Nx=20, components=components))
     with pytest.raises(ValueError, match=r"lagrangian_func .*reads differently"):
-        VariationalMFGProblem(xmin=0.0, xmax=2.0, Nx=20, components=components)
+        read_on_its_grid(VariationalMFGProblem(xmin=0.0, xmax=2.0, Nx=20, components=components))
 
 
 def test_a_binding_pickled_before_the_record_existed_is_compared_at_its_next_batch():
@@ -415,8 +422,11 @@ def test_the_rows_a_later_time_compares_are_a_function_of_the_time_alone():
     assert first[0.3] != first[0.6]
 
 
-def test_a_time_index_is_a_time():
-    """Howard's ``alpha_star`` reads the time index ``t_idx``: a later index on points already compared is compared."""
+@pytest.mark.parametrize("door_time", [{}, {"t": 0.0}], ids=["the door hands t_idx", "the door hands t and t_idx"])
+def test_a_time_index_is_a_time(door_time):
+    """Howard's ``alpha_star`` reads the time index ``t_idx``: a later index on points already compared is compared. The
+    record keeps the time the body reads, so a door that also hands a `t` the body does not read does not hide the index
+    (review 1's S2): the `t` was kept in its place, the same at every index."""
     times = []
 
     def alpha_star(t_idx, x, p, m):
@@ -426,11 +436,11 @@ def test_a_time_index_is_a_time():
 
     bound = cp.bind_user_callable(alpha_star, cp.ALPHA_STAR_SLOTS, role="alpha_star")
     x, p, m = (np.linspace(0.0, 1.0, 11),), np.ones((11, 1)), np.ones(11)
-    bound(t_idx=3, x=x, p=p, m=m)
+    bound(t_idx=3, x=x, p=p, m=m, **door_time)
     reads = len(times)
-    bound(t_idx=3, x=x, p=p, m=m)
+    bound(t_idx=3, x=x, p=p, m=m, **door_time)
     assert len(times) == reads + 1, "the same index: read once"
-    bound(t_idx=2, x=x, p=p, m=m)
+    bound(t_idx=2, x=x, p=p, m=m, **door_time)
     assert len(times) == reads + 1 + 1 + 1 + cp._PARTS, "another index: the read, the batch compared and the re-reads"
 
 
@@ -613,10 +623,10 @@ def test_a_particle_drift_that_reads_its_cloud_is_refused_as_the_cloud_moves():
         _particle_solve(lambda t, x, m: np.asarray(x[0], dtype=float) - np.mean(x[0]))
 
 
-# ------------------------------------------------------------------------------------- the geodesic reads one batch
+# ------------------------------------------------------------------------------- the geodesic reads batches of edges
 
 
-def _geodesic_edge_by_edge(points, source, sdf, k=12, samples=10):
+def _geodesic_edge_by_edge(points, source, sdf, k=12, samples=8):
     """compute_geodesic_distance as written before #3033, one read of the obstacle per edge: the k nearest neighbours, an
     edge kept unless it is longer than three times the mean nearest distance or one of its samples is inside."""
     n = len(points)
@@ -647,16 +657,34 @@ def _ball(x):
 @pytest.mark.parametrize("dimension", [2, 3])
 @pytest.mark.parametrize("seed", range(4))
 @pytest.mark.parametrize("n", [1, 2, 200])
-def test_the_geodesic_over_one_batch_of_edges_is_the_edge_by_edge_one(dimension, seed, n):
-    """The geodesic reads every edge's samples in one batch, where it read one batch per edge (plan v3, § 3): a read per
-    edge cost a comparison per edge. Its distances are the edge-by-edge ones, entry by entry, with an obstacle and without,
-    on seeded clouds; a cloud of one point included, whose neighbour query has no column past the point itself."""
+def test_the_geodesic_read_in_batches_of_edges_is_the_edge_by_edge_one(dimension, seed, n, monkeypatch):
+    """The geodesic reads its edges' samples in batches of whole edges, where it read one batch per edge (plan v3, § 3): a
+    read per edge cost a comparison per edge. Its distances are the edge-by-edge ones, entry by entry, with an obstacle and
+    without, on seeded clouds; a cloud of one point included, whose neighbour query has no column past the point itself.
+    A batch holds 7 edges of 8 samples here, so a cloud of 200 points spans many of them."""
+    monkeypatch.setattr(cloud_geodesic, "_SAMPLE_ROWS_PER_READ", 60)
     points = np.random.default_rng(seed).random((n, dimension))
     for sdf in (None, _ball):
         got = compute_geodesic_distance(points, 0, obstacles_sdf=sdf, k_neighbors=12)
         np.testing.assert_array_equal(got, _geodesic_edge_by_edge(points, 0, sdf))
     if n == 200:
         assert np.isfinite(got).sum() > n // 2, "the obstacle leaves most of the cloud reachable"
+
+
+def test_the_geodesic_reads_at_most_65536_sample_rows_at_once():
+    """One batch of every edge's samples held them all at once, with the comparison's copies of them: a traced peak of
+    135 MB at 20,000 points in 2-D, where reading per edge held 27 MB and batches of 65,536 rows hold 23 MB (#3033's
+    evidence). On 1200 points, 25 neighbours, the edges hold more than 65,536 samples: the obstacle is read on full
+    batches of 65,536 rows and a last, shorter one."""
+    sizes = []
+
+    def sdf(x):
+        sizes.append(np.asarray(x[0]).size)
+        return _ball(x)
+
+    compute_geodesic_distance(np.random.default_rng(0).random((1200, 2)), 0, obstacles_sdf=sdf)
+    assert max(sizes) == 65_536, sorted(set(sizes))
+    assert any(1 < size < 65_536 and size % 8 == 0 for size in sizes), sorted(set(sizes))
 
 
 # -------------------------------------------------------------------------------------------------------- margins
@@ -751,6 +779,28 @@ def test_the_refusal_states_the_largest_difference_and_what_was_allowed_there():
     assert "at 5 of 5 rows compared" in str(refused.value)
 
 
+@pytest.mark.parametrize(
+    ("together", "alone"),
+    [
+        ([[1.0], [2.0], [np.inf]], [[1.0], [2.0], [3.0]]),
+        ([[1.0], [2.0], [np.nan]], [[1.0], [2.0], [3.0]]),
+        ([[1.0], [-np.inf]], [[1.0], [np.inf]]),
+        ([[1.0], [2.0]], [[np.inf], [np.nan]]),
+    ],
+    ids=["inf in the batch", "nan in the batch", "-inf against inf", "none finite alone"],
+)
+def test_the_refusal_states_no_number_where_a_value_furthest_apart_is_not_finite(together, alone):
+    """Review 1's M3: an infinite difference was stated as 1.8e+308, the largest float, and what is allowed at a value that
+    is not finite as inf or nan. Where a value furthest apart is not finite in a read, the refusal says so, with no number;
+    the rows it shows hold the values."""
+    with pytest.raises(ValueError) as refused:
+        cp._refuse_unless_equal(np.array(together), np.array(alone), "d", "g", margin=cp.MARGIN_ON_A_BATCH)
+    message = str(refused.value)
+    assert "at a value not finite in at least one of the two reads" in message, message
+    assert "by up to" not in message, message
+    assert "is allowed" not in message, message
+
+
 # ------------------------------------------------------------------------------------------------- a jax tracer
 
 
@@ -762,6 +812,126 @@ def test_a_tracer_stands_on_the_record_and_is_refused_without_one():
         traced(np.linspace(0.0, 1.0, 5))
     bound(x=(np.linspace(0.0, 1.0, 5),))
     np.testing.assert_allclose(np.asarray(traced(np.linspace(0.0, 1.0, 5))), np.linspace(0.0, 1.0, 5) ** 2)
+
+
+# ------------------------------------------------------------------------------------- the remaining member, #3044
+
+
+def _capped_spike(x, *, of_its_batch):
+    """A spike at 0.37, capped at its largest value outside |x - 0.37| < 0.06: within the batch read, or on 101 nodes."""
+    xs = np.asarray(x[0], dtype=float)
+    spike = 0.2 / (np.abs(xs - 0.37) + 2e-2)
+    on = xs if of_its_batch else np.linspace(0.0, 1.0, 101)
+    return np.minimum(spike, np.max(0.2 / (np.abs(on - 0.37) + 2e-2), where=np.abs(on - 0.37) > 0.06, initial=0.0))
+
+
+class _ClassHamiltonian(hm.HamiltonianBase):
+    """H = |p|^2 / 2 + 0.3 m + V(x), written as a class. With ``of_its_batch`` its V reads the batch it is handed: a point
+    read inside the core has nothing outside it, so its cap there is 0. The core holds none of the nodes a problem compares
+    a Hamiltonian at."""
+
+    def __init__(self, of_its_batch):
+        super().__init__()
+        self.of_its_batch = of_its_batch
+
+    def __call__(self, t, x, p, m):
+        V = _capped_spike(x, of_its_batch=self.of_its_batch)
+        return 0.5 * np.sum(np.asarray(p) ** 2, axis=-1) + 0.3 * np.asarray(m) + V
+
+    def dp(self, t, x, p, m):
+        return np.asarray(p)
+
+
+def _solve_with(hamiltonian):
+    MFGProblem(
+        model=Model(hamiltonian=hamiltonian, volatility=0.3),
+        domain=_grid(0.0, 1.0, n=101),
+        conditions=Conditions(
+            m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0]),
+            u_terminal=lambda x: np.cos(np.pi * np.asarray(x[0])),
+            T=0.2,
+        ),
+        Nt=10,
+    ).solve(max_iterations=2, tolerance=1e-6, verbose=False)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="#3044: a Hamiltonian written as a class is not read through BoundCallable, so its batch and point reads are "
+    "not compared. When this passes, #3044 compares them: remove this mark.",
+)
+def test_a_hamiltonian_class_whose_potential_reads_its_batch_is_refused():
+    """The class line's remaining member (#3044). A Hamiltonian written as a class, whose V reads its batch, is solved with
+    no refusal: #3044's script measures U 0.131 from the same class reading each row alone. Strict, so the day #3044
+    refuses it the XPASS is red. Only a refusal for reads that differ passes; any other error fails as itself."""
+    _solve_with(_ClassHamiltonian(of_its_batch=False))  # control: the class whose V reads no batch solves
+    try:
+        _solve_with(_ClassHamiltonian(of_its_batch=True))
+    except ValueError as refusal:
+        if "reads differently" not in str(refusal):
+            raise
+        return
+    raise AssertionError("#3044: a Hamiltonian class whose V reads its batch was solved, not refused")
+
+
+# ------------------------------------------------------------------------------------- the remaining member, #3047
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="#3047: a read at points and a time the record holds is not compared again at another m, p, v or theta. "
+    "When this passes, #3047 compares it: remove this mark.",
+)
+def test_a_volatility_that_misreads_at_another_density_is_refused():
+    """The class line's remaining member (#3047), on `problem.solve()`'s default scheme. A volatility `(x, m)` whose batch
+    read agrees at the density of its first read on the grid and is reversed at any other is read at the others on the
+    record, and the solve returns. Strict, so the day #3047 refuses it the XPASS is red. Only a refusal for reads that
+    differ passes. A solve that hands no other density, or a fresh binding that accepts the misread, fails as itself, so
+    the mark cannot hold on a case the comparison could not see."""
+    first, other = [], []
+
+    def volatility(x, m):
+        xs = np.asarray(x[0], dtype=float)
+        density = np.asarray(m, dtype=float)
+        if xs.ndim == 0 or xs.size != 21:  # a read off the grid's 21 nodes agrees
+            return 0.2 + 0.1 * xs
+        if not first:
+            first.append(density.copy())
+        if density.shape == first[0].shape and np.array_equal(density, first[0]):
+            return 0.2 + 0.1 * xs
+        other.append(density.copy())
+        return 0.2 + 0.1 * xs[::-1]
+
+    problem = MFGProblem(
+        model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=volatility),
+        domain=_grid(0.0, 1.0, n=21),
+        conditions=Conditions(
+            m_initial=lambda x: 1.0 + 0.5 * np.cos(np.pi * np.asarray(x[0])),
+            u_terminal=lambda x: 0.0 * np.asarray(x[0]),
+            T=0.5,
+        ),
+        Nt=10,
+    )
+    try:
+        problem.solve(max_iterations=5, verbose=False)
+    except ValueError as refusal:
+        if "reads differently" not in str(refusal):
+            raise
+        return
+    misread = len(other)
+    if not misread:
+        raise RuntimeError(
+            "the solve read the volatility at no density but its first, so the case does not reach #3047"
+        )
+    with pytest.raises(ValueError, match="reads differently"):  # control: the comparison sees the misread
+        cp.bind_user_callable(volatility, cp.VOLATILITY_SLOTS, role="volatility")(
+            t=0.0, x=(np.linspace(0.0, 1.0, 21),), m=other[-1]
+        )
+    raise AssertionError(
+        f"#3047: a volatility misread at {misread} batch reads at another density was solved, not refused"
+    )
 
 
 # ------------------------------------------------------------------------------------------------------ structural

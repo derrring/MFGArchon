@@ -275,7 +275,7 @@ def bind_user_callable(fn: Callable[..., Any], slots: Slots, *, role: str) -> Bo
             f"{role} {name!r} takes ({takes}), which does not name {needs}. {keeping_what_it_froze(fn, 'Name it')} (#2875)."
         )
     refuse_overridden(fn, named, role=role)
-    return BoundCallable(fn, named, role, slots)
+    return BoundCallable(fn, named, role, slots=slots)
 
 
 def _out_of_order(names: Sequence[str], slots: Slots) -> bool:
@@ -484,7 +484,8 @@ def _refuse_unless_equal(
     ``first`` and ``second``. NaN only matches NaN, and the margin is scaled by the finite values alone, so one infinite
     value cannot make the comparison vacuous (#2479). ``atol`` replaces the absolute part of ``margin`` where a read carries
     noise of its own, one entry per row (#2901). The refusal states how many rows differ, by how much at most beside what is
-    allowed there, and the three furthest apart, at their ``points``, one row each, where the caller gives them."""
+    allowed there, or, where a value furthest apart is not finite in a read, that it is not, and the three furthest apart,
+    at their ``points``, one row each, where the caller gives them."""
     alone = np.atleast_2d(alone)
     if together.size != alone.size:
         raise ValueError(
@@ -497,18 +498,22 @@ def _refuse_unless_equal(
     if same.all():
         return
     with np.errstate(invalid="ignore"):  # inf - inf
-        apart = np.where(same, 0.0, np.nan_to_num(np.abs(together - alone), nan=np.inf))
+        apart = np.where(same, 0.0, np.nan_to_num(np.abs(together - alone), nan=np.inf, posinf=np.inf))
     differ = np.flatnonzero(~same.all(axis=1))
     worst = differ[np.argsort(-apart[differ].max(axis=1), kind="stable")]
     entry = (worst[0], int(np.argmax(apart[worst[0]])))
-    allowed = np.broadcast_to(absolute + margin.relative * np.abs(alone), alone.shape)[entry]
+    if np.isfinite(together[entry]) and np.isfinite(alone[entry]):
+        allowed = np.broadcast_to(absolute + margin.relative * np.abs(alone), alone.shape)[entry]
+        how_far = f"by up to {apart[entry]:.3g} where {allowed:.3g} is allowed"
+    else:
+        how_far = "at a value not finite in at least one of the two reads"
     shown = "; ".join(
         f"{np.squeeze(together[i])} and {np.squeeze(alone[i])} at {f'row {i}' if points is None else f'x={tuple(points[i].tolist())}'}"
         for i in worst[:3]
     )
     raise ValueError(
-        f"{described}, reads differently {first} and {second} at {differ.size} of {len(alone)} rows compared, by up to "
-        f"{apart[entry]:.3g} where {allowed:.3g} is allowed: {shown}. {guidance}"
+        f"{described}, reads differently {first} and {second} at {differ.size} of {len(alone)} rows compared, "
+        f"{how_far}: {shown}. {guidance}"
     )
 
 
@@ -729,6 +734,7 @@ class BoundCallable:
         fn: Callable[..., Any],
         passes: tuple[str, ...],
         role: str = "callable",
+        *,
         slots: Slots | None = None,
         state: CheckState | None = None,
     ):
@@ -758,10 +764,13 @@ class BoundCallable:
         x = values["x"]
         if all(np.ndim(entry) == 0 for entry in x) or _defined_by_the_library(self.fn):
             return
+        # The turn is the door's time; the record keeps the time the body reads, `t` or `t_idx`.
         clock = next((slot for slot in ("t", "t_idx") if values.get(slot) is not None), None)
+        reads = next((slot for slot in ("t", "t_idx") if slot in self.passes and values.get(slot) is not None), None)
         try:
             entries = [np.asarray(entry, dtype=float) for entry in x]
             time = None if clock is None else np.asarray(values[clock], dtype=float).tobytes()
+            read_at = None if reads is None else np.asarray(values[reads], dtype=float).tobytes()
         except TypeError:
             # A jax tracer holds no values to compare, and stands on what its door compared before tracing.
             if self.state.compared:
@@ -770,7 +779,6 @@ class BoundCallable:
         if any(entry.size == 0 for entry in entries):
             return
         every_row, parts, kept = False, _PARTS, None
-        read_at = time if clock in self.passes else None
         if not isinstance(x, MovingPoints):
             kept = self.state.at(entries)
             if kept is None:
