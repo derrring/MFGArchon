@@ -233,11 +233,10 @@ class VariationalMFGProblem:
         # JAX-compiled versions of key functions
         if self.components.lagrangian_func is not None:
             lagrangian = self._bound("lagrangian_func")  # resolved before tracing
-            # A tracer cannot be compared, so its reads are compared here, on the grid.
+            # A tracer cannot be compared, and stands on what is compared here, on the grid.
             lagrangian.check_on(
                 {"t": 0.0, "x": line_coordinates(self.x), "v": np.zeros_like(self.x), "m": np.ones_like(self.x)}
             )
-            lagrangian.checked = True
 
             @jit
             def jax_lagrangian(t, x, v, m):
@@ -248,7 +247,6 @@ class VariationalMFGProblem:
         if self.components.terminal_cost_func is not None:
             terminal = self._bound_terminal_cost()  # resolved before tracing
             terminal.check_on({"x": line_coordinates(self.x)})
-            terminal.checked = True
 
             @jit
             def jax_terminal_cost(x):

@@ -1137,12 +1137,14 @@ def _redraw_until_navigable(
     within: str,
 ) -> None:
     """Redraw, in place, the particles where ``navigable`` is False, until none is (#2688)."""
-    pending = np.flatnonzero(~np.asarray(read_region(navigable, particles, role="navigable"), dtype=bool))
+    pending = np.flatnonzero(~np.asarray(read_region(navigable, particles, role="navigable", moving=True), dtype=bool))
     for _ in range(_MAX_REDRAW_ROUNDS):
         if pending.size == 0:
             return
         particles[pending] = redraw(pending)
-        pending = pending[~np.asarray(read_region(navigable, particles[pending], role="navigable"), dtype=bool)]
+        pending = pending[
+            ~np.asarray(read_region(navigable, particles[pending], role="navigable", moving=True), dtype=bool)
+        ]
     if pending.size:
         raise ValueError(
             f"sample_from_density: {pending.size} particle(s) found no navigable position within {within} in "

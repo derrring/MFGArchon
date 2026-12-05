@@ -134,8 +134,13 @@ def test_nan_matches_nan_and_an_infinite_value_does_not_make_the_check_vacuous()
     # Point-only in p and infinite at a probe node, with a row-wise dH/dp, so that only the comparison of H
     # itself can refuse it.
     # The infinite node is a row: the batch read holds inf, and the finite rows still disagree.
-    with pytest.raises(ValueError, match=r"evaluate_H at t=0, a batch of \d+ rows, .* on the batch \(\[[^]]*\binf\b"):
-        check(
-            lambda t, x, p, m: 0.5 * np.asarray(p)[0] ** 2 + 1.0 / (np.asarray(x[0]) - X[spread_samples(NX, 3)[0]]),
-            dp=lambda t, x, p, m: np.asarray(p, dtype=float),
-        )
+    batches = []
+
+    def point_only_and_infinite(t, x, p, m):
+        value = 0.5 * np.asarray(p)[0] ** 2 + 1.0 / (np.asarray(x[0]) - X[spread_samples(NX, 3)[0]])
+        batches.append(value)
+        return value
+
+    with pytest.raises(ValueError, match=r"evaluate_H at t=0, a batch of \d+ rows, .* reads differently .* where"):
+        check(point_only_and_infinite, dp=lambda t, x, p, m: np.asarray(p, dtype=float))
+    assert any(np.ndim(read) and np.isinf(read).any() for read in batches), "the refused batch read held inf"

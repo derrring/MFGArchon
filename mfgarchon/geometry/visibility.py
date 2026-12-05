@@ -104,7 +104,7 @@ def segments_clear(
     flat_samples = samples.reshape(-1, d)
 
     # Evaluate SDF at all sample points
-    sdf_values = read_region(obstacle_sdf, flat_samples, role="obstacle_sdf")  # (n_segments * n_samples,)
+    sdf_values = read_region(obstacle_sdf, flat_samples, role="obstacle_sdf", moving=True)  # (n_segments * n_samples,)
     sdf_values = np.asarray(sdf_values).reshape(n_segments, n_samples)
 
     # Segment is clear if ALL samples are outside obstacle (SDF > margin)

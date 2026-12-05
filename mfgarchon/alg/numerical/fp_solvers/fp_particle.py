@@ -30,6 +30,7 @@ from mfgarchon.types.callable_protocols import (
     VOLATILITY_SLOTS,
     _remembered,
     coordinate_tuple,
+    moving_points,
 )
 
 # Issue #625: Migrated from tensor_calculus to operators/stencils
@@ -2926,7 +2927,7 @@ class FPParticleSolver(BaseFPSolver):
             # Evaluate drift callable
             # For 1D: x is (N,) and returns (N,)
             # For nD: x is (N, d) and returns (N, d)
-            x_for_callable = coordinate_tuple(particles_t, dimension)
+            x_for_callable = moving_points(particles_t, dimension)
             drift_values = np.asarray(drift_bound(t=t_current, x=x_for_callable, m=m_at_particles), dtype=float)
             if dimension == 1:
                 # Ensure shape is (N, 1) for consistent processing
