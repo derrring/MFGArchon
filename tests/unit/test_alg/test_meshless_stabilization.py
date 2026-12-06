@@ -72,7 +72,7 @@ def _meshless_pair(n=21, sd_scale=1.0):
         m_initial=lambda x: _np.exp(-40 * (x[0] - 0.35) ** 2),
         u_terminal=lambda x: 0.5 * (x[0] - 0.5) ** 2,
     )
-    problem = MFGProblem(geometry=grid, components=comp, T=0.5, Nt=20, volatility=0.3, coupling_coefficient=0.5)
+    problem = MFGProblem(geometry=grid, components=comp, T=0.5, Nt=20, volatility=0.3)
     cloud = _np.linspace(0.0, 1.0, n)[:, None]
     return create_paired_solvers(
         problem,
@@ -98,9 +98,10 @@ def test_sd_block_identical_in_fp_and_hjb():
     d_test = 0.1  # deliberately != 0.5 * sigma^2 (= 0.045)
     s_hjb = hjb._stabilization_terms(u, d_test).toarray()
 
-    with_sd = fp._build_advection(u, d_test).toarray()
+    # The library's control reads neither t nor m (#2903).
+    with_sd = fp._build_advection(u, d_test, t=0.0, m_n=np.ones_like(u)).toarray()
     fp._sd_scale = 0.0
-    without_sd = fp._build_advection(u, d_test).toarray()
+    without_sd = fp._build_advection(u, d_test, t=0.0, m_n=np.ones_like(u)).toarray()
     fp._sd_scale = 1.0
     s_fp = with_sd - without_sd
 
@@ -220,7 +221,7 @@ def test_recipe_coupled_matches_fdm_on_wellposed_problem(use_newton, sd_scale):
             m_initial=lambda x: _np.exp(-40 * (x[0] - 0.35) ** 2),
             u_terminal=lambda x: 0.5 * (x[0] - 0.5) ** 2,
         )
-        return MFGProblem(geometry=grid, components=comp, T=0.5, Nt=20, volatility=0.3, coupling_coefficient=0.5)
+        return MFGProblem(geometry=grid, components=comp, T=0.5, Nt=20, volatility=0.3)
 
     x = _np.linspace(0.0, 1.0, 21)
     dx = x[1] - x[0]

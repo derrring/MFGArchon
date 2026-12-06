@@ -52,6 +52,11 @@ def _gaussian(dimension: int):
     return m0
 
 
+def _low_wall(x):
+    """A soft wall over x < 0.15, which a construction composes into its own copy of the components."""
+    return (np.asarray(x[0], dtype=float) < 0.15).astype(float)
+
+
 def _problem(dimension: int, n: int, m0=None) -> MFGProblem:
     with warnings.catch_warnings():
         # Tier 3 fires on this fixture by construction -- a Gaussian's integral is not 1 -- and the
@@ -167,6 +172,23 @@ class TestTheReportedMass:
             assert np.asarray(via_bounds.m_initial).shape == expected_shape
             assert via_geometry.initial_mass == pytest.approx(via_bounds.initial_mass, rel=1e-12)
 
+    def test_a_problems_own_components_build_another_problem_and_both_stay_held(self):
+        """#3018 stage 2, item 14 (7280183547), beside the shape above, which hands a built problem's own components to
+        a second constructor: the second, with a soft wall its construction composes into its own copy of them, builds,
+        and each problem's own copy refuses a field once it is built. Mutant: the mark carried into the second problem's
+        copy (its construction then refuses its own write of the composed Hamiltonian)."""
+        first = _problem(2, 11)
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="initial density mass")
+            second = MFGProblem(
+                spatial_bounds=[(0.0, 1.0)] * 2, spatial_discretization=[10] * 2, Nt=4, T=0.2, volatility=0.4,
+                components=first.components, state_penalty=_low_wall,
+            )  # fmt: skip
+        assert second.components is not first.components
+        for problem in (first, second):
+            with pytest.raises(NotImplementedError, match=r"assigned on a problem's own components after MFGProblem"):
+                problem.components.description = "mine"
+
 
 class TestTheThreeTiers:
     """#1887's decision. Only tier 3 presumes a target of 1, and only tier 3 is new.
@@ -179,7 +201,7 @@ class TestTheThreeTiers:
     Measured, by constructing each case and reading which exception actually arrives:
 
         negative     ValueError       from Check 1, "m_initial contains negative values"
-        non-finite   ValidationError  from validate_finite -- not even a ValueError
+        non-finite   ValidationError  from _refuse_a_non_finite_source (#2974) -- not even a ValueError
         zero mass    ValueError       from tier 1
 
     So tier 1's negative and non-finite branches were unreachable, and the tests below now assert
@@ -205,14 +227,14 @@ class TestTheThreeTiers:
     def test_a_non_finite_density_raises_ValidationError_and_not_ValueError(self):
         """The exception TYPE is the discriminating half, and it is not the obvious one.
 
-        `validate_finite` raises `ValidationError`, whose MRO is [ValidationError, Exception] -- it
-        is not a `ValueError`. Any caller catching `ValueError` to mean "bad initial density" misses
+        `_refuse_a_non_finite_source` raises `ValidationError`, whose MRO is [ValidationError, Exception] --
+        it is not a `ValueError`. Any caller catching `ValueError` to mean "bad initial density" misses
         this case entirely, which is worth pinning independently of who raises it.
         """
         from mfgarchon.utils.validation import ValidationError
 
         assert not issubclass(ValidationError, ValueError)
-        with pytest.raises(ValidationError, match=r"NaN or Inf"):
+        with pytest.raises(ValidationError, match=r"m_initial is non-finite where the solvers read it"):
             _problem(1, 11, m0=lambda x: np.where(np.asarray(x) > 0.4, np.nan, 1.0))
 
     def test_tier_1_refuses_a_zero_mass_density(self):

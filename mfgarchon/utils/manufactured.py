@@ -37,7 +37,7 @@ happens:
 - ``H``            -> the problem's own :meth:`HamiltonianBase.evaluate_H`.
 - ``alpha*``       -> the problem's own :meth:`optimal_control`, which owns the convention. Deriving
   ``alpha* = -grad u / lambda`` here instead would be silently wrong for any non-quadratic cost.
-- ``sigma -> D``   -> :func:`mfgarchon.utils.pde_coefficients.diffusion_from_volatility`, including
+- ``sigma -> D``   -> :func:`mfgarchon.utils.numerical.volatility.diffusion_from_volatility`, including
   its ``kind`` argument and its refusal to guess. A ``(d, d)`` volatility is the symmetric
   standard-deviation matrix ``S`` with ``D = (1/2) S S^T`` (RFC #1596), NOT a covariance -- reading
   it as one is a silent factor of ``S``.
@@ -78,17 +78,14 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from mfgarchon.core.hamiltonian import HEvalState, SeparableHamiltonian
+from mfgarchon.core.hamiltonian import HEvalState, SeparableHamiltonian, checked_control
 from mfgarchon.types.callable_protocols import (
     EXACT_SOLUTION_SLOTS,
     BoundCallable,
     bind_user_callable,
     coordinate_tuple,
 )
-from mfgarchon.utils.pde_coefficients import (
-    diffusion_from_volatility,
-    validate_symmetric_psd,
-)
+from mfgarchon.utils.numerical.volatility import diffusion_from_volatility, validate_symmetric_psd
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -107,7 +104,7 @@ class ManufacturedPair:
 
     Every field is a callable read by the names it declares, of ``(t, x)``, with ``x`` a coordinate tuple. Gradients
     return ``(N, d)``, Hessians ``(N, d, d)``, everything else ``(N,)``. A pair has no geometry, so a field's batch and
-    point reads are compared at its first batch (#2875).
+    point reads are compared on the batches its reader hands it (#2875, #3033).
 
     The derivatives are supplied rather than computed. Differentiating numerically would put the
     differentiation's own truncation error into a source that is supposed to be exact, and the
@@ -247,14 +244,17 @@ def _drift_coefficient(hamiltonian: HamiltonianBase, dim: int) -> float:
             f"source from a drift the solver does not use."
         )
     probes = _drift_probes(dim)
+    m_probe = np.ones(len(probes))
     alpha = np.asarray(
-        hamiltonian.optimal_control(
-            x=coordinate_tuple(np.zeros_like(probes), dim), m=np.ones(len(probes)), p=probes, t=0.0
+        checked_control(
+            hamiltonian.optimal_control(x=coordinate_tuple(np.zeros_like(probes), dim), m=m_probe, p=probes, t=0.0),
+            probes,
+            reader="manufactured._drift_coefficient",
+            source=hamiltonian,
+            m=m_probe,
         ),
         dtype=float,
     )
-    if alpha.shape != probes.shape:
-        raise NotImplementedError(f"optimal_control returned shape {alpha.shape} for probes {probes.shape}.")
     coefficient = float(alpha.flat[0] / probes.flat[0])
     if not np.allclose(alpha, coefficient * probes, rtol=1e-12, atol=1e-14):
         raise NotImplementedError(
@@ -329,11 +329,15 @@ def fp_source(
         coefficient = _drift_coefficient(hamiltonian, dim)
         grad_u = _gradient(pair.at("grad_u", t, pts), n, dim, "grad_u")
         m = _scalar(pair.at("m", t, pts), n, "m")
-        alpha = _gradient(
-            np.asarray(hamiltonian.optimal_control(x=coordinate_tuple(pts, dim), m=m, p=grad_u, t=t), dtype=float),
-            n,
-            dim,
-            "optimal_control",
+        alpha = np.asarray(
+            checked_control(
+                hamiltonian.optimal_control(x=coordinate_tuple(pts, dim), m=m, p=grad_u, t=t),
+                grad_u,
+                reader="manufactured.fp_source",
+                source=hamiltonian,
+                m=m,
+            ),
+            dtype=float,
         )
         hess_u = _hessian(pair.at("hess_u", t, pts), n, dim, "hess_u")
         grad_m = _gradient(pair.at("grad_m", t, pts), n, dim, "grad_m")

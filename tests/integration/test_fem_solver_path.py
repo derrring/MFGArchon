@@ -58,7 +58,6 @@ def _fem_problem(refine: int = 2):
         Nt=5,
         volatility=0.3,
         components=components,
-        coupling_coefficient=0.5,
     )
     return problem, mesh
 
@@ -80,7 +79,8 @@ class TestFEMSolverPath:
         problem, _ = _fem_problem()
         fp = FPFEMSolver(problem, order=order)
         u_n = np.random.RandomState(0).rand(fp._basis.N)
-        advection = fp._build_advection(u_n)
+        # The library's control reads neither t nor m (#2903).
+        advection = fp._build_advection(u_n, t=0.0, m_n=np.ones_like(u_n))
         max_col_sum = float(np.abs(np.asarray(advection.sum(axis=0)).ravel()).max())
         assert max_col_sum < 1e-12, f"FP advection (P{order}) not mass-conserving: max|col sum|={max_col_sum:.2e}"
 
@@ -235,9 +235,7 @@ class TestFEMFacetBoundaryTags:
                 control_cost=QuadraticControlCost(control_cost=1.0), coupling=lambda m: m, coupling_dm=lambda m: 1.0
             ),
         )
-        problem = MFGProblem(
-            geometry=geom, T=0.2, Nt=5, volatility=0.3, components=components, coupling_coefficient=0.5
-        )
+        problem = MFGProblem(geometry=geom, T=0.2, Nt=5, volatility=0.3, components=components)
         fp = FPFEMSolver(problem)
         dofs, _vals = fp._dirichlet_dofs_and_values()  # previously raised NoneType-not-iterable
         assert len(dofs) > 0
@@ -292,7 +290,7 @@ def test_fem_solvers_fail_loud_on_non_mesh_geometry():
             control_cost=QuadraticControlCost(control_cost=1.0), coupling=lambda m: m, coupling_dm=lambda m: 1.0
         ),
     )
-    problem = MFGProblem(geometry=geom, T=0.2, Nt=5, volatility=0.3, components=comp, coupling_coefficient=1.0)
+    problem = MFGProblem(geometry=geom, T=0.2, Nt=5, volatility=0.3, components=comp)
     for solver_cls in (HJBFEMSolver, FPFEMSolver):
         with pytest.raises(ValueError, match=r"mesh_data|Mesh2D"):
             solver_cls(problem)

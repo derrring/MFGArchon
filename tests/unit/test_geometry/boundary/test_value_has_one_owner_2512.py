@@ -196,6 +196,7 @@ COEFFICIENT_READS_ALLOWED = {
     ("mfgarchon/alg/numerical/adjoint/operators.py", "build_diffusion_matrix_1d"): "a stencil's alpha",
     ("mfgarchon/alg/numerical/coupling/anderson_acceleration.py", "_compute_aa_step_qr"): "Anderson's damping",
     ("mfgarchon/alg/numerical/coupling/anderson_acceleration.py", "update"): "Anderson's damping",
+    ("mfgarchon/config/damping.py", "_check_mixing"): "Anderson's mixing, AndersonOptions' own check",
     ("mfgarchon/alg/numerical/pde_solvers/implicit_heat.py", "__repr__"): "a diffusivity",
     ("mfgarchon/alg/numerical/pde_solvers/implicit_heat.py", "_build_system_matrices"): "a diffusivity",
     ("mfgarchon/alg/numerical/pde_solvers/implicit_heat.py", "get_cfl_number"): "a diffusivity",
@@ -269,12 +270,11 @@ def test_a_planted_coefficient_reader_is_found(package_copy, planted):
 CALLABLE_CALLS_ALLOWED = {
     # Not a boundary value: a callable probe of an accessor, a getter or an operator.
     ("mfgarchon/alg/numerical/adjoint/verification.py", "verify_duality"): "non-boundary: L_hjb, L_fp_adjoint",
+    ("mfgarchon/alg/numerical/coupling/coupled_result.py", "_override"): "non-boundary: a method",
     ("mfgarchon/alg/numerical/coupling/fixed_point_utils.py", "read_inner_solve_failures"): "non-boundary: a method",
-    ("mfgarchon/alg/numerical/coupling/multi_population_iterator.py", "__init__"): "non-boundary: a population getter",
     ("mfgarchon/core/mfg_problem.py", "spatial_measure"): "non-boundary: get_spacing",
     ("mfgarchon/geometry/boundary/invariants.py", "mass_drift"): "non-boundary: integrate",
     ("mfgarchon/visualization/convergence_plots.py", "plot_from_monitor"): "non-boundary: get_plot_data",
-    ("mfgarchon/workflow/common.py", "serialize_value"): "non-boundary: to_dict",
 }
 
 
@@ -342,11 +342,11 @@ def test_a_planted_callable_decode_is_found(package_copy, planted):
 # the owner refuses a value that declares t (#2512 row B2, #2535); a literal t = 0 was how FP-FDM read every step at
 # the initial time. A site is a call of `segment_value` or `boundary_value` with ``t=`` a numeric literal, or of
 # `get_bc_value_at_boundary` with ``time=`` one. Blind spots: a literal passed positionally, through a name, or
-# through a helper that forwards its own parameter (FP-FDM's level-0 write passes ``time=0.0`` to `_get_bc_value`,
-# which is t_0, not a default); a negative literal, ``t=-0.0``, which is a unary minus, not a constant; a call
-# outside a function or lambda body, as in the other checks here; a ``t=`` literal given to `BCSegment.get_value` or
-# `NodeBC.get_value`, which reach an owner only through a name; and a signature default forwarded to the owner,
-# ``def f(..., time=0.0)`` passing ``t=time``, which reads t = 0 for every caller that omits it: the next check's.
+# through a helper that forwards its own parameter; a negative literal, ``t=-0.0``, which is a unary minus, not a
+# constant; a call outside a function or lambda body, as in the other checks here; a ``t=`` literal given to
+# `BCSegment.get_value` or `NodeBC.get_value`, which reach an owner only through a name; and a signature default
+# forwarded to the owner, ``def f(..., time=0.0)`` passing ``t=time``, which reads t = 0 for every caller that omits
+# it: the next check's.
 # A graph node's value and rule are read at their time by `_graph_value_at`, the graph's owner of that read (#2296).
 _TIME_KEYWORDS = {
     "segment_value": "t",

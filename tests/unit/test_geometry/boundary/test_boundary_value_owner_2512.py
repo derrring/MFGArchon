@@ -16,6 +16,7 @@ import numpy as np
 
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
 from mfgarchon.geometry.boundary.types import segment_value
+from mfgarchon.utils.non_finite_read import NonFiniteReadError
 
 
 def _segment(value, boundary="x_max") -> BCSegment:
@@ -291,7 +292,10 @@ def test_each_fdm_reader_receives_the_owners_value_at_its_time(reader):
 @pytest.mark.parametrize(
     ("returned", "message"),
     [
-        (float("nan"), r"\(what its callable returned\) has a non-finite value nan"),
+        (
+            float("nan"),
+            r"\(what its callable returned\) is non-finite where it reads it: .*, the first nan, at the value it would impose",
+        ),
         (True, r"\(what its callable returned\) has a boolean value"),
         (np.complex128(1j), r"\(what its callable returned\) has a complex value"),
         (None, r"its value returned None at one point, .* does the function lack a `return`"),
@@ -311,7 +315,9 @@ def test_what_a_callable_returns_is_read_as_a_constant_is(returned, message):
     ComplexWarning) for the first three, and None raised a bare TypeError; ``None`` is refused rather than read as 0,
     since a function with no ``return`` gives it. A one-element array is unwrapped before any rule reads it (review 1
     of #2598), so an object array holding True or None is read as True or None."""
-    with pytest.raises(NotImplementedError, match=message):
+    with pytest.raises(
+        NonFiniteReadError if "is non-finite where it reads it" in message else NotImplementedError, match=message
+    ):
         _fdm_ghost_wall(_fdm_bc(lambda t: returned))
 
 
@@ -550,7 +556,7 @@ _CONTRACT = [
     ('"0"', "0", False, 0.0),
     ("float32 0.5", np.float32(0.5), False, 0.5),
     ('"0.7"', "0.7", False, r"has a value of type str"),
-    ("nan", float("nan"), False, r"has a non-finite value nan"),
+    ("nan", float("nan"), False, r"k is non-finite where it reads it: .*, the first nan, at the value it would impose"),
 ]
 
 
@@ -564,33 +570,16 @@ def test_the_layered_contract(value, returned, expected):
 
     read = (lambda t: value) if returned else value
     if isinstance(expected, str):
-        with pytest.raises(NotImplementedError, match=expected):
+        error = NonFiniteReadError if "is non-finite where it reads it" in expected else NotImplementedError
+        with pytest.raises(error, match=expected):
             boundary_value(read, kind="k", t=0.5, x=None, where="w")
     else:
         assert boundary_value(read, kind="k", t=0.5, x=None, where="w") == pytest.approx(expected, abs=1e-7)
 
 
-def test_a_provider_returns_one_number_read_as_a_return_is():
-    """A provider's result is read as a callable's return (#2512 row B2): one number. A value per node is #2600."""
-    from mfgarchon.geometry.boundary.providers import BaseBCValueProvider
-    from mfgarchon.geometry.boundary.types import boundary_value
-
-    class _Provider(BaseBCValueProvider):
-        def __init__(self, result):
-            self.result = result
-
-        def compute(self, state):
-            return self.result
-
-    assert boundary_value(_Provider(np.float64(0.3)), kind="k", t=0.5, x=None, where="w", state={}) == 0.3
-    for result, refusal in ((np.array([0.1, 0.2]), r"returned 2 numbers.*#2600"), (True, _BOOLEAN), (None, _NONE)):
-        with pytest.raises(NotImplementedError, match=refusal):
-            boundary_value(_Provider(result), kind="k", t=0.5, x=None, where="w", state={})
-
-
 def test_a_robin_coefficient_is_read_by_one_reader_and_a_callable_or_a_field_is_refused():
     """`segment_robin_coefficients` (#2512 row B2): a constant each, by the constant contract. A callable is refused
-    naming #1237, and a field from a provider naming #2600, the per-node capability no reader has yet."""
+    naming #1237, and a field of more than one value naming #2600, the per-node capability no reader has yet."""
     from mfgarchon.geometry.boundary.types import segment_robin_coefficients
 
     def robin(alpha, beta):
@@ -605,10 +594,12 @@ def test_a_robin_coefficient_is_read_by_one_reader_and_a_callable_or_a_field_is_
             r"has a boolean value, which is not a boundary datum: give a real number, or a real array of one element: a Robin",
         ),
         (1j, r"has a complex value"),
-        (float("nan"), r"has a non-finite value"),
+        (float("nan"), r"is non-finite where it reads it: .*, the first nan, at the value it would impose"),
         (None, r"'s alpha is None"),
     ):
-        with pytest.raises(NotImplementedError, match=refusal):
+        with pytest.raises(
+            NonFiniteReadError if "is non-finite where it reads it" in refusal else NotImplementedError, match=refusal
+        ):
             segment_robin_coefficients(robin(alpha, 1.0), where="w")
 
 
@@ -668,20 +659,3 @@ def test_the_fdm_uniform_ghosts_leave_a_non_robin_segments_coefficients_unread()
 
     without = ghosts(BCSegment(name="d", bc_type=BCType.DIRICHLET, value=0.7, alpha=None))
     np.testing.assert_array_equal(without, ghosts(BCSegment(name="d", bc_type=BCType.DIRICHLET, value=0.7)))
-
-
-@pytest.mark.parametrize("resolver", ["HJBResolver", "FPResolver"])
-def test_a_provider_valued_robin_segment_is_resolved_with_the_solver_state(resolver):
-    """Review 1 of #2601 (C6), a regression #2598 introduced: `resolve_bc` with `HJBResolver` resolved a provider on a
-    Robin segment's value with the solver state (b10b9e65: 0.37). #2598's passthrough read it with no state and
-    refused it, so the resolver's own provider branch never ran. The passthrough now passes the state to the owner,
-    for both resolvers: `FPResolver`, whose passthrough read the value as 0.0 at b10b9e65, too (review 2 of #2601)."""
-    from mfgarchon.geometry.boundary import resolution
-    from mfgarchon.geometry.boundary.providers import ConstantProvider
-
-    segment = BCSegment(
-        name="r", bc_type=BCType.ROBIN, value=ConstantProvider(0.37), alpha=2.0, beta=1.0, boundary="x_max"
-    )
-    bc = BoundaryConditions(dimension=1, segments=[segment], default_bc=BCType.NO_FLUX)
-    (resolved,) = resolution.resolve_bc(bc, getattr(resolution, resolver)(), {"iteration": 0})
-    assert (resolved.value, resolved.alpha, resolved.beta) == (0.37, 2.0, 1.0)

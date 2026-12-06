@@ -13,13 +13,14 @@ import pytest
 import numpy as np
 
 from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
-from mfgarchon.extensions.topology import NetworkMFGProblem
 from mfgarchon.geometry.graph.network_geometry import GridNetwork
+from tests.conftest import NETWORK_VOLATILITY, network_model_form
 
 
 def _solver(diffusion_coefficient: float | None = None) -> tuple[FPNetworkSolver, int]:
-    problem = NetworkMFGProblem(geometry=GridNetwork(width=3, height=1), T=0.5, Nt=5)
-    return FPNetworkSolver(problem, diffusion_coefficient=diffusion_coefficient), problem.num_nodes
+    volatility = NETWORK_VOLATILITY if diffusion_coefficient is None else float(np.sqrt(2 * diffusion_coefficient))
+    problem = network_model_form(GridNetwork(width=3, height=1), T=0.5, Nt=5, volatility=volatility)
+    return FPNetworkSolver(problem, diffusion_coefficient=diffusion_coefficient), problem.geometry.num_nodes
 
 
 def test_forward_step_fails_loud_1546():

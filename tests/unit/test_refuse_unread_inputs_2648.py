@@ -26,16 +26,13 @@ from mfgarchon.alg.optimization.optimal_transport.wasserstein_solver import Wass
 from mfgarchon.alg.optimization.variational_problem import VariationalMFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.core.multi_population import MultiPopulationProblem
-from mfgarchon.extensions.topology import NetworkMFGComponents
 from mfgarchon.geometry.boundary.applicator_graph import GraphBCConfig, NodeBC
 from mfgarchon.geometry.graph.maze_hybrid import AlgorithmSpec, HybridMazeConfig, HybridStrategy
-from mfgarchon.hooks.debug import PerformanceHook
 from mfgarchon.utils.notebooks.reporting import MFGNotebookReporter
 from mfgarchon.utils.numerical.hjb_policy_iteration import LQPolicyIterationHelper, create_lq_policy_problem
 from mfgarchon.utils.numerical.particle.mcmc import MCMCConfig
 from mfgarchon.utils.numerical.particle.sampling import MCConfig
 from mfgarchon.utils.solver_result import SolverResult
-from mfgarchon.workflow.parameter_sweep import SweepConfiguration
 
 
 def _f(*_args):
@@ -67,13 +64,6 @@ REFUSED = [
         "relative_tolerance",
     ),
     (WassersteinSolverConfig, "WassersteinSolverConfig.__init__", (), {"history_length": 3}, "history_length"),
-    (NetworkMFGComponents, "NetworkMFGComponents.__init__", (), {"velocity_space_dim": 3}, "velocity_space_dim"),
-    (NetworkMFGComponents, "NetworkMFGComponents.__init__", (), {"trajectory_cost_func": _f}, "trajectory_cost_func"),
-    (NetworkMFGComponents, "NetworkMFGComponents.__init__", (), {"relaxed_control": True}, "relaxed_control"),
-    (NetworkMFGComponents, "NetworkMFGComponents.__init__", (), {"edge_cost_func": _f}, "edge_cost_func"),
-    (NetworkMFGComponents, "NetworkMFGComponents.__init__", (), {"congestion_func": _f}, "congestion_func"),
-    (NetworkMFGComponents, "NetworkMFGComponents.__init__", (), {"edge_interaction_func": _f}, "edge_interaction_func"),
-    (NetworkMFGComponents, "NetworkMFGComponents.__init__", (), {"problem_params": {"a": 1}}, "problem_params"),
     (
         VariationalMFGComponents,
         "VariationalMFGComponents.__init__",
@@ -93,9 +83,7 @@ REFUSED = [
     ),
     (GraphBCConfig, "GraphBCConfig.__init__", (), {"default_bc_type": None}, "default_bc_type"),
     (HybridMazeConfig, "HybridMazeConfig.__init__", (), {**_MAZE, "radial_center": (5, 5)}, "radial_center"),
-    (SweepConfiguration, "SweepConfiguration.__init__", (), {"parameters": {}, "batch_size": 4}, "batch_size"),
     (HJBGFDMSolver, "HJBGFDMSolver.__init__", (None, None), {"qp_usage_target": 0.1}, "qp_usage_target"),
-    (PerformanceHook, "PerformanceHook.__init__", (), {"track_detailed_timing": True}, "track_detailed_timing"),
     (MFGNotebookReporter, "MFGNotebookReporter.__init__", (), {"enable_latex": False}, "enable_latex"),
     (MFGNotebookReporter, "MFGNotebookReporter.__init__", (), {"template_style": "minimal"}, "template_style"),
     (
@@ -122,12 +110,9 @@ POSITIONAL = [
     (MCMCConfig, 2),
     (MCConfig, 6),
     (WassersteinSolverConfig, 2),
-    (NetworkMFGComponents, 4),
     (VariationalMFGComponents, 5),
     (MultiPopulationProblem, 2),
     (HybridMazeConfig, 7),
-    (SweepConfiguration, 3),
-    (PerformanceHook, 1),
     (MFGNotebookReporter, 1),
     # The removal before 1.0's parameter sites (a deleted parameter, every later one keyword-only). An unbound method
     # counts `self`. The two iterators' `solve()` sit behind a wrapper that reads the instance first, so their
@@ -160,7 +145,6 @@ DATACLASSES = [
     (MCMCConfig, {}, "num_samples", 7),
     (MCConfig, {}, "num_samples", 7),
     (WassersteinSolverConfig, {}, "max_iterations", 7),
-    (NetworkMFGComponents, {}, "node_potential_func", _f),
     (VariationalMFGComponents, {}, "terminal_cost_func", _f),
     # node_bcs, not edge_bcs: an edge condition is refused (#2493). The config keeps its conditions as a tuple, which
     # `tuple()` hands back as the same object, so the round trip below compares identity; and not the empty default,
@@ -173,7 +157,6 @@ DATACLASSES = [
         "seed",
         7,
     ),
-    (SweepConfiguration, {"parameters": {}}, "max_workers", 7),
 ]
 
 
@@ -186,7 +169,6 @@ def test_each_class_constructs_and_replace_works(cls, kwargs, field, value):
 
 def test_the_callables_that_took_a_deleted_parameter_still_run_without_it():
     """Control: each still constructs, including `create_lq_policy_problem`, which built its helper with it."""
-    assert PerformanceHook(track_memory=True).track_memory is True
     assert not hasattr(LQPolicyIterationHelper(object()), "potential_func")
     assert create_lq_policy_problem(object()) is not None
     assert MFGNotebookReporter(output_dir="reports").output_dir is not None

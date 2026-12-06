@@ -121,8 +121,10 @@ def test_a_hamiltonian_that_cannot_carry_a_potential_refuses():
             return 0.0
 
     problem = _problem()
-    problem.components._hamiltonian_class = _NoPotential()
-    problem.state_penalty = _wall
+    # Deliberate writes, which #3018's stage 2 excludes (line 65), to reach the composition's refusal directly: the
+    # problem's Hamiltonian and its state_penalty are written only by MFGProblem.__init__ (#3028)
+    object.__setattr__(problem, "_hamiltonian", _NoPotential())
+    object.__setattr__(problem, "state_penalty", _wall)
 
     with pytest.raises(NotImplementedError, match="carries a potential"):
         problem._compose_state_penalty_into_potential()
@@ -165,7 +167,7 @@ def test_the_composition_preserves_every_hamiltonian_field():
     since a multi-population solve hands each population its own density (#2335). Nothing caught the drop,
     because nothing here used a non-default value.
     """
-    composed = _problem_with(_hamiltonian_with(population_index=2), state_penalty=_wall).components._hamiltonian_class
+    composed = _problem_with(_hamiltonian_with(population_index=2), state_penalty=_wall).hamiltonian_class
 
     assert composed.population_index == 2, "population_index was dropped by the rebuild"
     assert isinstance(composed, SeparableHamiltonian)
@@ -180,17 +182,17 @@ def test_the_composition_does_not_mutate_the_callers_hamiltonian():
 
 
 def test_the_lagrangian_gets_the_wall_too():
-    """`MFGComponents` snapshots the potential into `_lagrangian_class` BEFORE composition.
+    """The derivation snapshots the potential into the problem's Lagrangian BEFORE composition (#3028).
 
     `HJBSemiLagrangianSolver` reads that copy whenever the control cost is non-smooth, so a
     composition that updated the Hamiltonian alone left a solver silently unwalled -- the #2002
     defect itself, in a second channel.
     """
     problem = _problem_with(_hamiltonian_with(), state_penalty=_wall)
-    lagrangian = problem.components._lagrangian_class
+    lagrangian = problem.lagrangian_class
 
     assert lagrangian is not None
-    assert lagrangian._potential is problem.components._hamiltonian_class._potential
+    assert lagrangian._potential is problem.hamiltonian_class._potential
 
 
 def test_a_zero_wall_is_a_no_op_on_a_vectorised_base_potential():
@@ -209,11 +211,11 @@ def test_a_zero_wall_is_a_no_op_on_a_vectorised_base_potential():
     batch = np.linspace(0.0, 1.0, 5).reshape(-1, 1)
     truth = np.sin(2 * np.pi * batch.ravel())
 
-    bare = _problem_with(_hamiltonian_with(potential=vectorised_base)).components._hamiltonian_class
+    bare = _problem_with(_hamiltonian_with(potential=vectorised_base)).hamiltonian_class
     walled = _problem_with(
         _hamiltonian_with(potential=vectorised_base),
         state_penalty=lambda x: np.zeros_like(np.atleast_1d(x[0])),
-    ).components._hamiltonian_class
+    ).hamiltonian_class
 
     assert np.allclose(bare._potential(t=0.0, x=tuple(batch.T)), truth), "control: base is wrong"
     assert np.allclose(walled._potential(t=0.0, x=tuple(batch.T)), truth), "a zero wall changed the base potential"
@@ -240,7 +242,7 @@ def test_the_composed_potential_returns_what_the_base_returns():
     composed = _problem_with(
         _hamiltonian_with(potential=recording_base),
         state_penalty=lambda x: np.zeros_like(np.atleast_1d(x[0])),
-    ).components._hamiltonian_class._potential
+    ).hamiltonian_class._potential
 
     for probe in ((np.array(0.3),), (np.linspace(0.0, 1.0, 5),)):
         seen.clear()

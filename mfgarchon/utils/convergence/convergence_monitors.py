@@ -462,23 +462,22 @@ class ConvergenceWrapper:
     def __init__(
         self,
         solver: MFGSolver | None = None,
-        classical_tol: float = 1e-3,
         force_particle_mode: bool | None = None,
         verbose: bool = True,
         **advanced_convergence_kwargs,
     ):
         """
-        Initialize convergence wrapper.
+        Initialize convergence wrapper. It decides no setting of the solve it wraps: the solve's own arguments and
+        config state its budget, tolerances and progress (#2922).
 
         Args:
             solver: MFG solver to wrap (if used as wrapper)
-            classical_tol: L2 error tolerance for classical methods
             force_particle_mode: Force particle/classical mode (overrides detection)
-            verbose: Print convergence mode information
+            verbose: Print the wrapper's own lines: its convergence mode, and its distribution analysis
             **advanced_convergence_kwargs: Parameters for distribution convergence monitor
         """
+        _refuse_classical_tol(advanced_convergence_kwargs, "ConvergenceWrapper")
         self._wrapped_solver = solver
-        self.classical_tol = classical_tol
         self.force_particle_mode = force_particle_mode
         self.verbose = verbose
         self.advanced_convergence_kwargs = advanced_convergence_kwargs
@@ -563,7 +562,6 @@ class ConvergenceWrapper:
         else:
             print("GRID-BASED METHODS DETECTED")
             print("   -> Using CLASSICAL L2 error convergence")
-            print(f"   -> L2 tolerance: {self.classical_tol}")
 
         print()
 
@@ -581,17 +579,10 @@ class ConvergenceWrapper:
         else:
             raise RuntimeError("No original solve method available")
 
-    def _particle_aware_solve(
-        self, Niter: int = 20, l2errBound: float | None = None, verbose: bool | None = None, **kwargs
-    ):
-        """Particle-aware solve with distribution convergence criteria."""
-        if verbose is None:
-            verbose = self.verbose
-
-        if l2errBound is None:
-            l2errBound = self.classical_tol
-
-        if verbose:
+    def _particle_aware_solve(self, *args, **kwargs):
+        """Particle-aware solve with distribution convergence criteria. The caller's arguments reach the wrapped solve
+        as given: the wrapper adds none of its own (#2922)."""
+        if self.verbose:
             print("SOLVING WITH DISTRIBUTION CONVERGENCE CRITERIA")
             print("-" * 50)
 
@@ -600,7 +591,7 @@ class ConvergenceWrapper:
 
         if problem is None:
             warnings.warn("Cannot access problem from solver - falling back to classical convergence")
-            return self._classical_solve(Niter, l2errBound, verbose, **kwargs)
+            return self._classical_solve(*args, **kwargs)
 
         # Initialize convergence monitoring
         self._convergence_monitor = create_distribution_monitor(**self.advanced_convergence_kwargs)
@@ -612,7 +603,7 @@ class ConvergenceWrapper:
 
         try:
             if self._original_solve is not None:
-                results = self._original_solve(Niter, l2errBound, verbose=False, **kwargs)
+                results = self._original_solve(*args, **kwargs)
             else:
                 raise RuntimeError("No original solve method available")
 
@@ -634,7 +625,7 @@ class ConvergenceWrapper:
 
         except Exception as e:
             warnings.warn(f"Distribution convergence analysis failed: {e}. Falling back to classical.")
-            return self._classical_solve(Niter, l2errBound, verbose, **kwargs)
+            return self._classical_solve(*args, **kwargs)
 
     def _analyze_solution_convergence(self, U: np.ndarray, M: np.ndarray, x_grid: np.ndarray) -> dict[str, Any]:
         """Post-hoc analysis of solution convergence using distribution criteria."""
@@ -717,8 +708,18 @@ def create_distribution_monitor(**kwargs) -> DistributionConvergenceMonitor:
     return DistributionConvergenceMonitor(**defaults)  # type: ignore[arg-type]
 
 
+def _refuse_classical_tol(kwargs: dict[str, Any], door: str) -> None:
+    """``classical_tol`` is removed (#2922): it named a tolerance the classical path's solve did not read, and the
+    particle path handed it to the solve positionally. Unknown keywords go to the distribution monitor, which only the
+    particle path builds, so the classical path would drop it unread; it is refused by name instead."""
+    if "classical_tol" in kwargs:
+        raise TypeError(
+            f"{door}(classical_tol=) is removed (#2922): the wrapper decides no setting of the solve it wraps. Give the "
+            "tolerance to the solve, solve(tolerance=), or in its config, PicardConfig(tolerance=)."
+        )
+
+
 def adaptive_convergence(
-    classical_tol: float = 1e-3,
     force_particle_mode: bool | None = None,
     verbose: bool = True,
     **advanced_kwargs,
@@ -727,20 +728,19 @@ def adaptive_convergence(
     Decorator factory for adaptive convergence.
 
     Args:
-        classical_tol: L2 error tolerance for classical methods
         force_particle_mode: Force particle/classical mode (overrides detection)
-        verbose: Print convergence mode information
+        verbose: Print the wrapper's own lines
         **advanced_kwargs: Parameters for distribution convergence monitor
 
     Usage:
-        @adaptive_convergence(classical_tol=1e-3, wasserstein_tol=1e-4)
+        @adaptive_convergence(wasserstein_tol=1e-4)
         class MySolver(BaseMFGSolver):
             ...
     """
+    _refuse_classical_tol(advanced_kwargs, "adaptive_convergence")
 
     def decorator(solver_class):
         return ConvergenceWrapper(
-            classical_tol=classical_tol,
             force_particle_mode=force_particle_mode,
             verbose=verbose,
             **advanced_kwargs,

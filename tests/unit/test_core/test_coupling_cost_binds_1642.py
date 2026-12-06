@@ -24,15 +24,17 @@ from scipy.special import erf
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling import NewtonMFGSolver
 from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
-from mfgarchon.alg.numerical.coupling.source_composition import _coupling_part, compose_hjb_source
+from mfgarchon.alg.numerical.coupling.source_composition import compose_hjb_source
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver, HJBWENOSolver
 from mfgarchon.config import MFGSolverConfig, PicardConfig
+from mfgarchon.config.damping import DampingPolicy
+from mfgarchon.core.coupling_costs import InteractionCost, PotentialCost
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.core.mfg_problem import _coupling_part
 from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
-from mfgarchon.operators.interaction import InteractionCost, PotentialCost
 from mfgarchon.operators.interaction.energy_functionals import energy_functional_members
 from mfgarchon.operators.interaction.kernels import GaussianKernel, RadialKernel
 from mfgarchon.types import NumericalScheme
@@ -82,7 +84,9 @@ def _plumbing_problem(where, n=41, nt=20):
 
 
 # Five sweeps, not a converged solve: both forms take the same iterates, so they agree at every sweep.
-_PICARD = MFGSolverConfig(picard=PicardConfig(max_iterations=5, tolerance=1e-6, relaxation=0.5, verbose=False))
+_PICARD = MFGSolverConfig(
+    picard=PicardConfig(max_iterations=5, tolerance=1e-6, damping=DampingPolicy.constant(0.5), verbose=False)
+)
 
 
 def _picard(where, **kwargs):
@@ -90,12 +94,20 @@ def _picard(where, **kwargs):
     return np.asarray(result.U, dtype=float)
 
 
-def _newton(where):
-    """One Newton step from the initial guess, on an 11 x 5 grid: its Jacobian is by finite differences."""
+def _newton_residual(where):
+    """Newton's residual, the Picard map's change, at its cold start on an 11 x 5 grid (#2997)."""
     problem = _plumbing_problem(where, n=11, nt=5)
-    U, _, _ = NewtonMFGSolver(
+    solver = NewtonMFGSolver(problem, HJBFDMSolver(problem), FPFDMSolver(problem))
+    return solver.mfg_residual.compute_residual(*solver.mfg_residual.state.start())
+
+
+def _newton(where):
+    """One Newton step from the cold start, on an 11 x 5 grid: its Jacobian is by finite differences."""
+    problem = _plumbing_problem(where, n=11, nt=5)
+    newton_result = NewtonMFGSolver(
         problem, HJBFDMSolver(problem), FPFDMSolver(problem), picard_warmup=0, newton_max_iterations=1
     ).solve(max_iterations=1, tolerance=1e-14, verbose=False)
+    U, _, _ = newton_result.U, newton_result.M, newton_result.metadata
     return np.asarray(U, dtype=float)
 
 
@@ -104,7 +116,10 @@ def test_a_linear_coupling_cost_solves_as_the_same_potential_in_the_hamiltonian(
     """F = int V m has ``delta F / delta m = V``, so ``PotentialCost(V)`` and V as H's potential pose one game, and
     each route takes the same iterates with either.
 
-    - HJB-FDM adds the source where it adds V. Five Picard sweeps agree to 1.1e-16; one Newton step, to 6.9e-18.
+    - HJB-FDM adds the source where it adds V. Five Picard sweeps agree to 1.1e-16.
+    - Newton's residuals at the cold start agree to 1.4e-17, bound 1e-14: that is where the claim lives. One Newton
+      step from there agrees to 3.4e-12, bound 1e-9, because its Jacobian, by central differences with step 1e-7,
+      divides that rounding by 2 x 1e-7. Dropping V moves both the residual and the step by 0.235.
     - HJB-SL takes V inside its update from H and adds the source at t_{n+1}, so the two differ by O(dt): after five
       sweeps, 8.8e-3 at Nt = 20 and 6.7e-3 at Nt = 40. The bound is 0.015 at Nt = 20.
     - Without either, five sweeps move U by 0.26: the scale a dropped part would show.
@@ -112,7 +127,9 @@ def test_a_linear_coupling_cost_solves_as_the_same_potential_in_the_hamiltonian(
     if route == "Picard, HJB-FDM":
         gap, bound = np.max(np.abs(_picard("H") - _picard("F"))), 1e-14
     elif route == "Newton, HJB-FDM":
-        gap, bound = np.max(np.abs(_newton("H") - _newton("F"))), 1e-14
+        start_gap = np.max(np.abs(_newton_residual("H") - _newton_residual("F")))
+        assert start_gap <= 1e-14, f"{route}: the two forms' residuals at the cold start differ by {start_gap:.3e}"
+        gap, bound = np.max(np.abs(_newton("H") - _newton("F"))), 1e-9
     else:
         sl = {"scheme": NumericalScheme.SL_LINEAR}
         gap, bound = np.max(np.abs(_picard("H", **sl) - _picard("F", **sl))), 0.015
@@ -192,7 +209,9 @@ def test_an_m_dependent_coupling_cost_solves_the_linear_quadratic_game():
         Nt=50,
     )
     result = problem.solve(
-        config=MFGSolverConfig(picard=PicardConfig(max_iterations=60, tolerance=1e-6, relaxation=0.7, verbose=False))
+        config=MFGSolverConfig(
+            picard=PicardConfig(max_iterations=60, tolerance=1e-6, damping=DampingPolicy.constant(0.7), verbose=False)
+        )
     )
     assert result.converged
     k, tau = np.sqrt(2 * c), T
@@ -300,6 +319,9 @@ def test_the_coupling_part_reads_the_density_slice_at_the_time_it_is_given(solve
         conditions=Conditions(u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0, T=0.2),
         Nt=nt,
     )
+    # Construction reads the part at m_initial, at the times `_refuse_a_non_finite_source` reads, to refuse a
+    # non-finite one (#2974). What this pins is the solver's own reads, so they are counted from here.
+    cost.calls.clear()
     x = _x(problem)
     M = np.array([(1.0 + n) * (1.0 + x) for n in range(nt + 1)])
     U = np.zeros_like(M)
@@ -349,7 +371,7 @@ def test_each_population_s_coupling_cost_reads_its_own_density():
             MultiPopulationProblem(populations=problems, population_names=[f"p{k}" for k in range(len(problems))]),
             [HJBFDMSolver(p, newton_tolerance=1e-13) for p in problems],
             [FPFDMSolver(p) for p in problems],
-            relaxation=0.5,
+            damping=DampingPolicy.constant(0.5),
         ).solve(max_iterations=200, tolerance=1e-12)
         assert result.converged
         return result.U
@@ -423,10 +445,10 @@ def test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs():
       ``potential(t, x)``, reads V at each time, at an array of points, so the 1-D V reads ``x[..., 0]`` as the
       message says: with ``5 x (1 + 10 t)`` it solves 0.57 away from ``5 x``. A V the reader cannot take, ``V(x, t)``,
       is refused naming the same route.
-    - A ``terminal_coupling`` that is not a coupling cost, a plain ``G(x, m)``, is refused, at the ``Model`` and again where
-      a problem binds it, so one set after the ``Model`` was built is refused there too.
-    - On a network no solve takes a ``Model`` (#2045); the network's own route, ``node_potential_func``, reaches its
-      HJB's source."""
+    - A ``terminal_coupling`` that is not a coupling cost, a plain ``G(x, m)``, is refused at the ``Model``, which is
+      frozen, so no other can be set on it afterwards (#3018 stage 2).
+    - On a network a coupling cost is refused, naming the route that reaches its HJB's source, the ``Model``'s
+      ``NetworkHamiltonian(node_potential_func=...)``, which this pin runs (#1472)."""
     from mfgarchon.alg.numerical.coupling.lions_correction import create_lions_source
     from mfgarchon.utils.functional_calculus import FiniteDifferenceFunctionalDerivative
 
@@ -520,39 +542,33 @@ def test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs():
 
     with pytest.raises(TypeError, match=r"Model\(terminal_coupling=\.\.\.\) takes a coupling cost.*not function"):
         Model(hamiltonian=_hamiltonian(), terminal_coupling=lambda x, m: 0.0)
-    mutated = Model(hamiltonian=_hamiltonian(), volatility=0.3, coupling_cost=PotentialCost(lambda x: _V(x[0])))
-    mutated.terminal_coupling = lambda x, m: 0.0
-    with pytest.raises(TypeError, match=r"Model\(terminal_coupling=\.\.\.\) takes a coupling cost.*not function"):
-        MFGProblem(
-            model=mutated,
-            domain=grid,
-            conditions=Conditions(u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0, T=0.2),
-            Nt=2,
-        )
 
     from scipy.sparse import csr_matrix
 
     from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver
-    from mfgarchon.extensions.topology import NetworkMFGComponents, NetworkMFGProblem
+    from mfgarchon.extensions.topology import NetworkHamiltonian
     from mfgarchon.geometry.graph.network_geometry import CustomNetwork, GridNetwork
 
     pytest.importorskip("igraph")
     ring = np.zeros((6, 6))
     for i in range(6):
         ring[i, (i + 1) % 6] = ring[(i + 1) % 6, i] = 1.0
-    with pytest.raises(NotImplementedError, match=r"network.*NetworkMFGComponents\(node_potential_func="):
+    with pytest.raises(NotImplementedError, match=r"coupling_cost.*network.*NetworkHamiltonian\(node_potential_func="):
         MFGProblem(
-            model=Model(hamiltonian=_hamiltonian(), coupling_cost=PotentialCost(lambda x: 0.0)),
+            model=Model(hamiltonian=NetworkHamiltonian(), coupling_cost=PotentialCost(lambda x: 0.0)),
             domain=CustomNetwork(csr_matrix(ring)),
             conditions=Conditions(u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0 / 6.0, T=0.2),
             Nt=4,
         )
     net = GridNetwork(width=5, height=1)
     net.create_network()
-    network = NetworkMFGProblem(
-        geometry=net, T=0.2, Nt=4, components=NetworkMFGComponents(node_potential_func=lambda t, node: 0.3 * node)
+    network = MFGProblem(
+        model=Model(hamiltonian=NetworkHamiltonian(node_potential_func=lambda t, node: 0.3 * node), volatility=0.0),
+        domain=net,
+        conditions=Conditions(u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0 / 5.0, T=0.2),
+        Nt=4,
     )
-    n = network.num_nodes
+    n = net.num_nodes
     spread = np.ptp(NetworkHJBSolver(network)._source_terms(np.ones(n) / n, 0.0))
     assert spread > 0.5, f"the node potential 0.3 i over 5 nodes spans 1.2 in the source; it spans {spread:.3e}"
 
@@ -745,7 +761,9 @@ def test_a_terminal_coupling_solves_the_linear_quadratic_game():
         f"u(T) at m_0 is not (k/2) x^2 - k c z x up to a constant: spread {np.ptp(offset):.3e}"
     )
     result = problem.solve(
-        config=MFGSolverConfig(picard=PicardConfig(max_iterations=80, tolerance=1e-6, relaxation=0.7, verbose=False))
+        config=MFGSolverConfig(
+            picard=PicardConfig(max_iterations=80, tolerance=1e-6, damping=DampingPolicy.constant(0.7), verbose=False)
+        )
     )
     assert result.converged
     mT = np.asarray(result.M, dtype=float)[-1]
@@ -833,9 +851,12 @@ def _run_loop(name, calls, diverge_at=None):
         )
         M_w = np.tile(_unit_mass(lambda x: np.exp(-40 * (x - 0.7) ** 2), 11)((_x(problem),)), (problem.Nt + 1, 1))
         solver.set_warm_start_data((np.zeros_like(M_w), M_w))
-        U, _, info = solver.solve(max_iterations=1, tolerance=1e30, verbose=False)
-        reason = "diverged_nan" if diverge_at is not None else "Converged during Picard warm-up"
-        assert info["convergence_reason"] == reason, info["convergence_reason"]
+        newton_result = solver.solve(max_iterations=1, tolerance=1e30, verbose=False)
+        U, _, info = newton_result.U, newton_result.M, newton_result.metadata
+        if diverge_at is not None:
+            assert info["convergence_reason"] == "diverged_nan", info["convergence_reason"]
+        else:
+            assert info["convergence_reason"].startswith("Picard warm-up: Converged: "), info["convergence_reason"]
         return np.asarray(U, dtype=float)[-1], np.asarray(problem.terminal_value(M_w[-1]), dtype=float)
     if name == "BaseHJBSolver.solve":
         problem = _terminal_coupled()
@@ -852,7 +873,7 @@ def _run_loop(name, calls, diverge_at=None):
             fp,
             max_iterations=4,
             tolerance=1e-6,
-            damping=0.3,
+            damping=DampingPolicy.constant(0.3),
         ).solve()
     else:
         result = GraphMFGSolver(
@@ -862,12 +883,12 @@ def _run_loop(name, calls, diverge_at=None):
             fp,
             max_iterations=4,
             tolerance=1e-6,
-            damping=0.3,
+            damping=DampingPolicy.constant(0.3),
         ).solve()
-    if diverge_at is None:
-        return None, None  # neither re-imposes u(T) after damping
+    # Both re-impose the u(T) each node's HJB solve was given after the update (#2997), and restore it after a diverged
+    # solve (#1718): the last-solved node publishes the last call's u(T).
     k = next(i for i, p in enumerate(problems) if p is calls[-1][0])
-    return np.asarray(result.values[k], dtype=float)[-1], calls[-1][2]
+    return np.asarray(result.U[k], dtype=float)[-1], calls[-1][2]
 
 
 _LOOPS = [
@@ -921,8 +942,8 @@ def test_each_hjb_solve_is_given_u_T_at_its_own_density(loop, diverge_at):
 
 def test_what_stage_two_does_not_bind_is_refused():
     """A terminal coupling is refused in the multi-population iterator, which passes the stacked densities (#1642, the
-    user's ruling 5), and on a network, where no coupled solve takes a problem (#2568); the network's message names its
-    own route for u(T), ``terminal_node_value_func``. Off a grid, on FEM and meshless geometries, the problem declares G
+    user's ruling 5), and on a network, where no network solver binds one; the message names the route for u(T),
+    ``Conditions(u_terminal=...)`` read at each node, which this pin runs (#1472). Off a grid, on FEM and meshless geometries, the problem declares G
     and binds none, as it does F, and u(T) read with no binding is refused by name (stage 1b's G line; G and F bind on
     HJB-FEM P1, ``test_hjb_fem_binds_the_coupling_cost_1642``); and F
     and G alike by a weak-form HJB solver on a grid problem, meshless Galerkin on its own cloud, which would read the
@@ -975,10 +996,19 @@ def test_what_stage_two_does_not_bind_is_refused():
     ring = np.zeros((6, 6))
     for i in range(6):
         ring[i, (i + 1) % 6] = ring[(i + 1) % 6, i] = 1.0
-    with pytest.raises(NotImplementedError, match=r"terminal_coupling.*network.*terminal_node_value_func="):
+    from mfgarchon.extensions.topology import NetworkHamiltonian
+
+    with pytest.raises(NotImplementedError, match=r"terminal_coupling.*network.*Conditions\(u_terminal="):
         MFGProblem(
-            model=Model(hamiltonian=_hamiltonian(), terminal_coupling=PotentialCost(lambda x: 0.0)),
+            model=Model(hamiltonian=NetworkHamiltonian(), terminal_coupling=PotentialCost(lambda x: 0.0)),
             domain=CustomNetwork(csr_matrix(ring)),
             conditions=Conditions(u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0 / 6.0, T=0.2),
             Nt=4,
         )
+    routed = MFGProblem(
+        model=Model(hamiltonian=NetworkHamiltonian(), volatility=0.0),
+        domain=CustomNetwork(csr_matrix(ring)),
+        conditions=Conditions(u_terminal=lambda x: 0.5 * x, m_initial=lambda x: 1.0 / 6.0, T=0.2),
+        Nt=4,
+    )
+    np.testing.assert_array_equal(routed.terminal_value(None), 0.5 * np.arange(6))

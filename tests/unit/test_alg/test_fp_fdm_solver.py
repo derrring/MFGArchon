@@ -25,6 +25,7 @@ from mfgarchon.geometry.boundary import (
     no_flux_bc,
     periodic_bc,
 )
+from mfgarchon.utils.non_finite_read import NonFiniteReadError
 from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d
 
 
@@ -249,8 +250,10 @@ class TestFPFDMSolverBoundaryConditions:
 
         m_result = solver.solve_fp_system(m_initial, U_solution)
 
-        # Boundary values should be enforced at all time steps
-        for t in range(Nt_points):
+        # Level 0 is the caller's density at the walls (#2984); the step's rows hold the values from level 1 on.
+        assert m_result[0, 0] == m_initial[0]
+        assert m_result[0, -1] == m_initial[-1]
+        for t in range(1, Nt_points):
             assert np.isclose(m_result[t, 0], 0.1, atol=1e-10)
             assert np.isclose(m_result[t, -1], 0.2, atol=1e-10)
 
@@ -337,13 +340,16 @@ class TestFPFDMSolverWithDrift:
 class TestFPFDMSolverEdgeCases:
     """Test edge cases and boundary conditions."""
 
-    def test_zero_diffusion_timestep(self, standard_problem):
-        """Test behavior when Dt is extremely small."""
-        standard_problem.dt = 1e-20  # Very small timestep
-        solver = FPFDMSolver(standard_problem)
+    def test_zero_diffusion_timestep(self):
+        """Test behavior when Dt is extremely small: the standard problem's horizon shrunk to Nt * 1e-20, given to the
+        constructor (#3018 stage 2: a dt set after construction is refused)."""
+        domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[51], boundary_conditions=no_flux_bc(dimension=1))
+        problem = MFGProblem(geometry=domain, T=51 * 1e-20, Nt=51, volatility=1.0, components=_default_components())
+        assert problem.dt == pytest.approx(1e-20)
+        solver = FPFDMSolver(problem)
 
-        (Nx_points,) = standard_problem.geometry.get_grid_shape()
-        Nt_points = standard_problem.Nt + 1
+        (Nx_points,) = problem.geometry.get_grid_shape()
+        Nt_points = problem.Nt + 1
 
         m_initial = np.ones(Nx_points) / Nx_points
         U_solution = np.zeros((Nt_points, Nx_points))
@@ -699,8 +705,9 @@ class TestFPFDMSolverCallableDiffusion:
         with pytest.raises(ValueError, match="returned array with shape"):
             solver.solve_fp_system(m_initial, volatility=bad_diffusion)
 
+    @pytest.mark.filterwarnings("ignore::scipy.sparse.linalg.MatrixRankWarning")
     def test_callable_validation_nan(self, standard_problem):
-        """Test that callable returning NaN raises error."""
+        """A callable volatility returning NaN is named by the step it entered (#2975)."""
         solver = FPFDMSolver(standard_problem)
 
         (Nx_points,) = standard_problem.geometry.get_grid_shape()
@@ -714,8 +721,11 @@ class TestFPFDMSolverCallableDiffusion:
 
         m_initial = np.ones(Nx_points) / Nx_points
 
-        # Should raise ValueError about NaN
-        with pytest.raises(ValueError, match="NaN or Inf"):
+        with pytest.raises(
+            NonFiniteReadError,
+            match=r"FPFDMSolver: volatility is non-finite where it reads it: .*, the first nan, at time step 1 of \d+, "
+            r"from t=0 to t=[0-9.]+, node \(0,\), where it entered the step",
+        ):
             solver.solve_fp_system(m_initial, volatility=nan_diffusion)
 
 

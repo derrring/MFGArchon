@@ -28,16 +28,14 @@ from mfgarchon.alg.numerical.fp_solvers.base_fp import BaseFPSolver, DriftConven
 from mfgarchon.alg.numerical.weak_form_discretization import time_mass
 from mfgarchon.types.callable_protocols import evaluate_solver_source
 from mfgarchon.utils.mfg_logging import get_logger
+from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical.mass_fabrication_gate import (
     MAX_CLIP_MASS_FABRICATION,
     negative_density_report,
     refuse_what_a_flux_takes_negative,
 )
-from mfgarchon.utils.pde_coefficients import (
-    diffusion_from_volatility,
-    resolve_volatility_override,
-    scalar_volatility,
-)
+from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
+from mfgarchon.utils.pde_coefficients import resolve_volatility_override, scalar_volatility
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -177,8 +175,13 @@ class WeakFormFPSolver(BaseFPSolver):
             getattr(bc, "default_bc", None) == BCType.FLUX
         )
 
-    def _build_advection(self, U_n: NDArray, D: float) -> sparse.csr_matrix:
-        r"""Advection matrix for drift $v = -\text{coupling}\cdot\nabla U_n$ in divergence form.
+    def _build_advection(self, U_n: NDArray, D: float, *, t: float, m_n: NDArray) -> sparse.csr_matrix:
+        r"""Advection matrix, in divergence form, for the drift $\alpha^*$ that advances step n to n + 1.
+
+        ``U_n``, ``t`` and ``m_n`` (on the DOFs) are the step's value function, time and density, which
+        `optimal_control` is handed as docs/user/CONVENTIONS.md, "What the Fokker–Planck solver receives", states
+        (#2903). They are required: a default would hand the next caller's control a time or density that is not
+        the step's.
 
         ``D`` is the diffusion coefficient of the CURRENT solve (``_diffusion_coefficient``,
         volatility-aware), passed so a subclass that adds a diffusion-scaled stabilization
@@ -212,6 +215,13 @@ class WeakFormFPSolver(BaseFPSolver):
         not take the base's ``progress_callback``, which it would never call. A keyword this signature does
         not name raises (#2419).
         """
+        # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
+        # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
+        refuse_a_non_finite_read(
+            f"{type(self).__name__}.solve_fp_system",
+            "its door",
+            {"M_initial": M_initial},
+        )
         self.last_negative_density = None
         if M_initial is None:
             raise ValueError("M_initial is required")
@@ -282,7 +292,9 @@ class WeakFormFPSolver(BaseFPSolver):
 
             if potential_field is not None:
                 U_n = potential_field[n] if potential_field.ndim > 1 else potential_field
-                A_system = A_base + self._build_advection(U_n, D)
+                # A copy: the step's density goes to user code, and a control that writes it in place must not rewrite
+                # the returned history.
+                A_system = A_base + self._build_advection(U_n, D, t=n * dt, m_n=M[n].copy())
             else:
                 A_system = A_base
 

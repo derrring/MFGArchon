@@ -17,6 +17,7 @@ import pytest
 import numpy as np
 
 from mfgarchon.core.mfg_problem import MFGComponents, MFGProblem
+from mfgarchon.core.model import derive_the_hamiltonian_and_lagrangian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BoundaryConditions, dirichlet_bc, no_flux_bc
 
@@ -92,8 +93,8 @@ def test_mfg_components_defaults():
     H = default_hamiltonian()
     components = MFGComponents(hamiltonian=H)
 
-    # Required: Hamiltonian must be set
-    assert components._hamiltonian_class is H
+    # Required: Hamiltonian must be set. A problem built from these derives it from the field as given (#3028)
+    assert derive_the_hamiltonian_and_lagrangian(components.hamiltonian, components.lagrangian)[0] is H
     assert components.hamiltonian is H
 
     # Optional fields have None/empty defaults
@@ -119,8 +120,8 @@ def test_mfg_components_custom_values():
         problem_type="custom",
     )
 
-    # Issue #673: Class-based Hamiltonian stored directly (no legacy func wrappers)
-    assert components._hamiltonian_class is H
+    # Issue #673: Class-based Hamiltonian stored directly (no legacy func wrappers), and derived as given (#3028)
+    assert derive_the_hamiltonian_and_lagrangian(components.hamiltonian, components.lagrangian)[0] is H
     assert components.parameters == {"param1": 1.0}
     assert components.description == "Custom Problem"
     assert components.problem_type == "custom"
@@ -150,7 +151,6 @@ def test_mfg_problem_default_initialization():
 
     # Physical parameters (None → 0 for volatility)
     assert problem.volatility == 0.0
-    assert problem.coupling_coefficient == 0.5
 
     # Custom components (now required)
     assert problem.components is not None  # Must have components now
@@ -187,10 +187,9 @@ def test_mfg_problem_custom_time():
 def test_mfg_problem_custom_coefficients():
     """Test MFGProblem with custom coefficients (Issue #811 convention)."""
     # volatility= provides the SDE volatility directly
-    problem = create_test_problem(volatility=0.5, coupling_coefficient=0.8)
+    problem = create_test_problem(volatility=0.5)
 
     assert problem.volatility == 0.5
-    assert problem.coupling_coefficient == 0.8
 
 
 @pytest.mark.unit
@@ -425,7 +424,7 @@ def test_mfg_problem_zero_volatility_is_allowed_and_reconstruction_safe():
 @pytest.mark.unit
 def test_hamiltonian_h_default():
     """Test default Hamiltonian H computation."""
-    problem = create_test_problem(volatility=1.0, coupling_coefficient=0.5)
+    problem = create_test_problem(volatility=1.0)
 
     x_idx = 5
     m_at_x = 1.0
@@ -551,34 +550,10 @@ def test_get_boundary_conditions_custom():
 
 
 @pytest.mark.unit
-def test_get_final_u():
-    """Test get_final_u returns final value function (deprecated, calls get_u_terminal)."""
-    problem = create_test_problem()
-
-    u_final = problem.get_final_u()
-
-    assert isinstance(u_final, np.ndarray)
-    assert len(u_final) == problem.geometry.get_grid_shape()[0]  # Nx+1 points
-    assert np.allclose(u_final, problem.u_terminal)
-
-
-@pytest.mark.unit
-def test_get_initial_m():
-    """Test get_initial_m returns initial density."""
-    problem = create_test_problem()
-
-    m_initial = problem.get_initial_m()
-
-    assert isinstance(m_initial, np.ndarray)
-    assert len(m_initial) == problem.geometry.get_grid_shape()[0]  # Nx+1 points
-    assert np.allclose(m_initial, problem.m_initial)
-
-
-@pytest.mark.unit
 def test_get_problem_info():
     """Test get_problem_info returns comprehensive info dict."""
     geometry = default_geometry(bounds=[(0.0, 1.0)], Nx_points=[51])  # Nx=50 intervals
-    problem = create_test_problem(geometry=geometry, T=1.0, Nt=100, volatility=0.5, coupling_coefficient=0.8)
+    problem = create_test_problem(geometry=geometry, T=1.0, Nt=100, volatility=0.5)
 
     info = problem.get_problem_info()
 
@@ -595,8 +570,7 @@ def test_get_problem_info():
     assert info["domain"]["Nx"] == 50  # Intervals, from legacy info
     assert info["time"]["T"] == 1.0
     assert info["time"]["Nt"] == 100
-    assert info["coefficients"]["volatility"] == 0.5
-    assert info["coefficients"]["coupling_coefficient"] == 0.8
+    assert info["coefficients"] == {"volatility": 0.5}
 
 
 # ===================================================================

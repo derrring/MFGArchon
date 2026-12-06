@@ -30,10 +30,12 @@ from mfgarchon.types.callable_protocols import (
     VOLATILITY_SLOTS,
     _remembered,
     coordinate_tuple,
+    moving_points,
 )
 
 # Issue #625: Migrated from tensor_calculus to operators/stencils
 from mfgarchon.utils.mfg_logging import get_logger
+from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical.particle import (
     interpolate_grid_to_particles,
     sample_from_density,
@@ -196,7 +198,7 @@ class FPParticleSolver(BaseFPSolver):
     _scheme_family = SchemeFamily.GENERIC  # Particle methods don't fit standard families
 
     # Issue #1043: the default body is VALUE_FUNCTION — it takes the value function U via
-    # `drift_field` and computes alpha = -coupling * grad(U) (see _solve_fp_system_cpu_1d/_nd).
+    # `drift_field` and forms the drift from grad(U) in `_advective_drift`.
     # The nD path honours `drift_is_precomputed=True` (VELOCITY mode: interpolate precomputed α).
     # The 1D CPU/GPU paths do NOT honour it and raise NotImplementedError if it is set (Issue
     # #1256 2026-06-10 audit).  The class trait records the default; the per-call exception lives
@@ -287,6 +289,8 @@ class FPParticleSolver(BaseFPSolver):
         # paths use), set by solve_fp_system instead of mutating the shared problem.
         # None => the problem's own volatility. Explicit init for object-shape stability (CLAUDE.md).
         self._effective_sigma_override: float | None = None
+        # True while a solve handed no drift (pure diffusion), set by solve_fp_system (#2977).
+        self._drift_free = False
 
         # Density mode for direct queries (Issue #489 Phase 2)
         self.density_mode = density_mode
@@ -434,7 +438,7 @@ class FPParticleSolver(BaseFPSolver):
             - bounds: list[tuple], bounds per dimension [(xmin, xmax), (ymin, ymax), ...]
             - coordinates: list[np.ndarray], 1D coordinate arrays per dimension
             - total_points: int, total number of grid points
-            - Nt, Dt, sigma, coupling_coefficient: time/physics parameters
+            - Nt, Dt, sigma: time/physics parameters
 
         For 1D backward compatibility, also includes:
             - Nx, Dx, xmin, xmax, Lx, xSpace (aliased from nD params)
@@ -531,7 +535,6 @@ class FPParticleSolver(BaseFPSolver):
         from mfgarchon.core.hamiltonian import SeparableHamiltonian
         from mfgarchon.utils.pde_coefficients import (
             assert_quadratic_drift,
-            fp_drift_coefficient,
             resolve_diffusion_source,
         )
 
@@ -541,17 +544,11 @@ class FPParticleSolver(BaseFPSolver):
             sigma = float(self.problem.volatility)
         else:
             sigma = None
-        # Issue #1420 / G-017: source the drift coefficient from the Hamiltonian's control_cost
-        # (single source), not the independent coupling_coefficient field. This params value flows
-        # to every particle drift path (CPU 1D/nD + GPU) via params["coupling_coefficient"].
-        # #2900: a SeparableHamiltonian's particle drift is its own optimal_control (`_advective_drift`), so the scalar
-        # is built only for the non-separable fallback that reads it. #1542's quadratic guard still runs for a separable
-        # one, here rather than through the scalar, which refuses a Hamiltonian whose optimal_control is its own.
+        # #1542's quadratic guard runs here for a SeparableHamiltonian, whose particle drift is its own optimal_control
+        # (`_advective_drift`, #2900). Any other Hamiltonian is refused where a drift is formed from U, and only there
+        # (#2977): a callable or precomputed velocity, and pure diffusion, read no drift coefficient.
         if isinstance(getattr(self.problem, "hamiltonian_class", None), SeparableHamiltonian):
             assert_quadratic_drift(self.problem, context="FPParticleSolver")
-            coupling_coefficient = None
-        else:
-            coupling_coefficient = fp_drift_coefficient(self.problem)
 
         result = {
             # nD parameters
@@ -567,7 +564,6 @@ class FPParticleSolver(BaseFPSolver):
             "Nt": n_time_points,  # Backward compatible alias (deprecated)
             "Dt": Dt,
             "volatility": sigma,
-            "coupling_coefficient": coupling_coefficient,
         }
 
         # 1D backward compatibility aliases
@@ -1765,6 +1761,13 @@ class FPParticleSolver(BaseFPSolver):
         The target is measured with `geometry.integrate`, so the quantity this solver preserves is
         the same functional the library reports (#2145).
         """
+        # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
+        # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
+        refuse_a_non_finite_read(
+            f"{type(self).__name__}.solve_fp_system",
+            "its door",
+            {"M_initial": M_initial, "initial_particles": initial_particles},
+        )
         if source_term is not None:
             raise NotImplementedError(
                 "FPParticleSolver: `source_term` is not wired here, and the reason is a "
@@ -1868,7 +1871,7 @@ class FPParticleSolver(BaseFPSolver):
                 - Callable: Function alpha(t, x, m) -> drift (Phase 2)
             drift_is_precomputed: If True, drift_field is treated as precomputed drift vector α(t,x).
                                   If False (default), drift_field is treated as value function U(t,x) and
-                                  drift is computed as α = -coupling_coefficient * ∇U.
+                                  drift is the Hamiltonian's optimal control at ∇U.
                                   Use True to preserve high-precision gradients from GFDM or other meshfree methods.
             volatility: Volatility specification for SDE noise (optional). The SDE is
                 dX = v dt + Σ dW with dW ~ N(0, dt·I_d), giving diffusion tensor
@@ -1911,7 +1914,8 @@ class FPParticleSolver(BaseFPSolver):
         if M_initial is None and initial_particles is None:
             raise ValueError("Either M_initial or initial_particles is required")
 
-        # Handle drift_field parameter
+        # Handle drift_field parameter. No drift handed forms none: its zero U reads no drift coefficient (#2977).
+        self._drift_free = drift_field is None
         if drift_field is None:
             # Zero drift (pure diffusion): create zero U field for internal use
             params = self._get_grid_params()
@@ -2040,7 +2044,7 @@ class FPParticleSolver(BaseFPSolver):
         positions: np.ndarray,
         grad_at_particles: np.ndarray,
         t: float,
-        coupling_coefficient: float | None,
+        m_at_particles: np.ndarray,
     ) -> np.ndarray:
         """FP advective drift alpha* at the particles, from the single owner (Issue #1528).
 
@@ -2054,21 +2058,31 @@ class FPParticleSolver(BaseFPSolver):
         identical locally-computed ``grad_at_particles`` is fed to the owner, so byte-identity is
         independent of the coefficient.
 
-        ``SeparableHamiltonian.optimal_control`` uses only ``p`` (x, m, t are ignored), so no
-        density-at-particles interpolation is done here; ``m`` is passed as ``None``.
+        ``t`` is the step's time and ``m_at_particles`` the density the step holds, read at the particles by
+        ``_estimate_density_at_particles``: a subclass's own ``optimal_control`` may read either (#2903;
+        docs/user/CONVENTIONS.md, "What the Fokker–Planck solver receives").
 
-        A problem with no Hamiltonian owner (H is None), or a non-separable one, still carries an
-        explicit scalar ``coupling_coefficient``; that legacy path keeps the hand scalar
-        ``-c * grad`` unchanged (and does not silently reinterpret a non-separable H's control law).
+        For any other Hamiltonian, or none, ``fp_drift_coefficient`` refuses by name (#2977): it reads c only from a
+        quadratic ``SeparableHamiltonian``, which took the branch above, so the last line is a refusal and never
+        multiplies. This is the one place a particle drift is formed from U, so the refusal reaches no other route.
         """
-        from mfgarchon.core.hamiltonian import SeparableHamiltonian
+        from mfgarchon.core.hamiltonian import SeparableHamiltonian, checked_control
+        from mfgarchon.utils.pde_coefficients import fp_drift_coefficient
 
         H = getattr(self.problem, "hamiltonian_class", None)
         if isinstance(H, SeparableHamiltonian):
-            return H.optimal_control(
-                x=coordinate_tuple(positions, self.problem.dimension), m=None, p=grad_at_particles, t=t
+            return checked_control(
+                H.optimal_control(
+                    x=coordinate_tuple(positions, self.problem.dimension), m=m_at_particles, p=grad_at_particles, t=t
+                ),
+                grad_at_particles,
+                reader="FPParticleSolver",
+                source=H,
+                m=m_at_particles,
             )
-        return -coupling_coefficient * grad_at_particles
+        if self._drift_free:
+            return np.zeros_like(np.asarray(grad_at_particles, dtype=float))
+        return -fp_drift_coefficient(self.problem, context="FPParticleSolver") * grad_at_particles
 
     def _solve_fp_system_cpu(self, m_initial_condition: np.ndarray, U_solution_for_drift: np.ndarray) -> np.ndarray:
         """CPU pipeline - existing NumPy implementation."""
@@ -2079,7 +2093,6 @@ class FPParticleSolver(BaseFPSolver):
         Dx = params["Dx"]
         Dt = params["Dt"]
         sigma = params["volatility"]
-        coupling_coefficient = params["coupling_coefficient"]
 
         # SDE: dX = alpha*dt + sigma*dW
         # Convention: params["volatility"] is the SDE volatility, used directly
@@ -2116,12 +2129,7 @@ class FPParticleSolver(BaseFPSolver):
         # uniform sample (that solves a different problem with no error). A NaN/Inf density would
         # otherwise route to the uniform `else` below (because `NaN > 1e-9` is False); a negative
         # density makes np.random.choice raise, which was previously swallowed to uniform.
-        if not np.all(np.isfinite(m_initial_condition)):
-            raise ValueError(
-                "FPParticleSolver: m_initial contains NaN/Inf — cannot sample initial particles. "
-                "Provide a finite, non-negative initial density; it will not be silently replaced "
-                "by a uniform sample (Issue #1071, fail-fast)."
-            )
+        # A non-finite initial density is refused at the door, solve_fp_system, before sampling (#2975).
         if Dx > 1e-14 and np.sum(m_initial_condition * Dx) > 1e-9:
             m0_probs_unnormalized = m_initial_condition * Dx
             m0_probs = m0_probs_unnormalized / np.sum(m0_probs_unnormalized)
@@ -2215,9 +2223,13 @@ class FPParticleSolver(BaseFPSolver):
             else:
                 dUdx_at_particles = np.zeros(n_particles_t)
 
-            # Issue #1528: single-owner FP advective drift via H.optimal_control (see _advective_drift).
+            # Issue #1528: single-owner FP advective drift via H.optimal_control (see _advective_drift), at the step's
+            # time and the density this step holds, read at the particles (#2903).
+            m_at_particles = self._estimate_density_at_particles(
+                particles_t.reshape(-1, 1), M_density_on_grid[n_time_idx], [x_grid], [(xmin, xmin + Lx)]
+            )
             alpha_optimal_at_particles = self._advective_drift(
-                particles_t, dUdx_at_particles, n_time_idx * Dt, coupling_coefficient
+                particles_t, dUdx_at_particles, n_time_idx * Dt, m_at_particles
             )
 
             # Generate Brownian motion for current particle count
@@ -2281,7 +2293,6 @@ class FPParticleSolver(BaseFPSolver):
         Nt = params["Nt"]
         Dt = params["Dt"]
         sigma = params["volatility"]
-        coupling_coefficient = params["coupling_coefficient"]
 
         if Nt == 0:
             return np.zeros((0, *tuple(grid_shape)))
@@ -2384,7 +2395,7 @@ class FPParticleSolver(BaseFPSolver):
                         drift_d, coordinates, bounds, particles_t
                     )
 
-                # Use precomputed drift directly (no coupling_coefficient multiplication)
+                # Use precomputed drift directly
                 drift = drift_at_particles
 
             else:
@@ -2402,8 +2413,12 @@ class FPParticleSolver(BaseFPSolver):
                         gradients[d], coordinates, bounds, particles_t
                     )
 
-                # Compute drift alpha* via the single owner H.optimal_control (Issue #1528).
-                drift = self._advective_drift(particles_t, grad_at_particles, t_idx * Dt, coupling_coefficient)
+                # Compute drift alpha* via the single owner H.optimal_control (Issue #1528), at the step's time and the
+                # density this step holds, read at the particles (#2903).
+                m_at_particles = self._estimate_density_at_particles(
+                    particles_t, M_density_on_grid[t_idx], coordinates, bounds
+                )
+                drift = self._advective_drift(particles_t, grad_at_particles, t_idx * Dt, m_at_particles)
 
             # Generate Brownian increments
             dW = self._generate_brownian_increment_nd(n_particles_t, dimension, Dt, sigma_sde)
@@ -2471,7 +2486,7 @@ class FPParticleSolver(BaseFPSolver):
         decided on the step's positions on the host, one transfer per step. The width is recomputed every step, since
         the sample's spread changes; the width the path once computed from X0 and reused read a factor of std(X0) at
         every step (#2556)."""
-        from mfgarchon.alg.numerical.density_estimation import gaussian_kde_gpu_internal
+        from mfgarchon.utils.numerical.particle.density_estimation import gaussian_kde_gpu_internal
         from mfgarchon.utils.numerical.particle.interpolation import kde_kernel_covariance
 
         backend = self.backend
@@ -2545,7 +2560,6 @@ class FPParticleSolver(BaseFPSolver):
         Dx = params["Dx"]
         Dt = params["Dt"]
         sigma_sde = params["volatility"]
-        coupling_coefficient = params["coupling_coefficient"]
         x_grid = params["xSpace"]
         xmin = params["xmin"]
         xmax = params["xmax"]
@@ -2606,11 +2620,15 @@ class FPParticleSolver(BaseFPSolver):
 
             # Compute drift via the single owner H.optimal_control (Issue #1528). optimal_control runs
             # on host NumPy (np.atleast_1d), so alpha* is computed on host once and uploaded. The
-            # host multiply/divide is IEEE-identical to the former on-device -coupling_coefficient*grad,
+            # host multiply/divide is IEEE-identical to the former on-device -c*grad,
             # and to_numpy/from_numpy are lossless, so this is byte-identical to the pre-#1528 GPU path.
             dUdx_host = self.backend.to_numpy(dUdx_particles_gpu)
             x_host = self.backend.to_numpy(X_particles_gpu[t, :])
-            drift_host = self._advective_drift(x_host, dUdx_host, t * Dt, coupling_coefficient)
+            # The step's density, on the host as the positions are, read at the particles (#2903).
+            m_host = self._estimate_density_at_particles(
+                x_host.reshape(-1, 1), self.backend.to_numpy(M_density_gpu[t, :]), [x_grid], [(xmin, xmin + Lx)]
+            )
+            drift_host = self._advective_drift(x_host, dUdx_host, t * Dt, m_host)
             drift_gpu = self.backend.from_numpy(np.asarray(drift_host, dtype=dUdx_host.dtype))
 
             # Random noise (GPU native RNG)
@@ -2909,7 +2927,7 @@ class FPParticleSolver(BaseFPSolver):
             # Evaluate drift callable
             # For 1D: x is (N,) and returns (N,)
             # For nD: x is (N, d) and returns (N, d)
-            x_for_callable = coordinate_tuple(particles_t, dimension)
+            x_for_callable = moving_points(particles_t, dimension)
             drift_values = np.asarray(drift_bound(t=t_current, x=x_for_callable, m=m_at_particles), dtype=float)
             if dimension == 1:
                 # Ensure shape is (N, 1) for consistent processing

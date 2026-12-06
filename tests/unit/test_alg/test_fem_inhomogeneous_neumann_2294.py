@@ -61,6 +61,7 @@ from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver
 from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
+from mfgarchon.utils.non_finite_read import NonFiniteReadError
 
 _G = 5.0
 
@@ -389,20 +390,30 @@ def test_the_value_guard_admits_real_numbers_and_nothing_else(value, accepted):
     # instead of spreading the load over the whole boundary, which these accepted values used to rely on.
     mesh = skfem.MeshTri.init_sqsymmetric().refined(2).with_boundaries({"x_min": lambda x: np.isclose(x[0], 0.0)})
     basis = skfem.Basis(mesh, skfem.ElementTriP1())
-    bc = BoundaryConditions(
-        dimension=2,
-        segments=[BCSegment(name="L", bc_type=BCType.NEUMANN, value=value, boundary="x_min")],
-        default_bc=BCType.NO_FLUX,
-    )
+
+    def assemble():
+        bc = BoundaryConditions(
+            dimension=2,
+            segments=[BCSegment(name="L", bc_type=BCType.NEUMANN, value=value, boundary="x_min")],
+            default_bc=BCType.NO_FLUX,
+        )
+        return assemble_robin_terms(basis, bc, 0.125, natural_bc="gradient", lump=False)
 
     if accepted:
-        _, rhs = assemble_robin_terms(basis, bc, 0.125, natural_bc="gradient", lump=False)
+        _, rhs = assemble()
         assert rhs is not None, f"{value!r} is a real number and must assemble a load"
         assert np.isfinite(rhs).all(), f"{value!r} assembled a non-finite load: {rhs.sum()}"
     else:
-        # The value is read by the one owner (#2512 row B2), which names what it cannot read.
-        with pytest.raises(NotImplementedError, match=r"has a (value of type|non-finite)"):
-            assemble_robin_terms(basis, bc, 0.125, natural_bc="gradient", lump=False)
+        # The value is read by the one owner (#2512 row B2), which names what it cannot read: a non-finite number
+        # where the segment is built (#2974), refused as a non-finite read (#2975), anything else here.
+        finite_or_not_a_number = not isinstance(value, float) or np.isfinite(value)
+        with pytest.raises(
+            NotImplementedError if finite_or_not_a_number else NonFiniteReadError,
+            match=r"has a value of type"
+            if finite_or_not_a_number
+            else rf"BCSegment 'L' is non-finite where it reads it: .*, the first {float(value)}, at the value it would impose",
+        ):
+            assemble()
 
 
 @pytest.mark.parametrize(

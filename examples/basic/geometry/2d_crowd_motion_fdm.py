@@ -99,10 +99,9 @@ def create_crowd_motion_2d(
     )
 
     problem = MFGProblem(model=model, domain=geometry, conditions=conditions, Nt=num_timesteps)
-    # Attach metadata for use in main()
-    problem.congestion_weight = congestion_weight
-    problem.goal = goal_arr
-    problem.start = start_arr
+    # Metadata for use in main(), in the components' parameters: a built problem refuses a public attribute of its own
+    # (#3018)
+    problem.components.parameters.update(congestion_weight=congestion_weight, goal=goal_arr, start=start_arr)
     return problem
 
 
@@ -127,9 +126,9 @@ def main():
     print("  Domain: [0,1] × [0,1]")
     print(f"  Grid: {problem.geometry.grid.Nx_points[0] - 1} × {problem.geometry.grid.Nx_points[1] - 1}")
     print(f"  Timesteps: {problem.Nt + 1}")
-    print(f"  Start: {problem.start}")
-    print(f"  Goal: {problem.goal}")
-    print(f"  Congestion weight κ: {problem.congestion_weight}")
+    print(f"  Start: {problem.components.parameters['start']}")
+    print(f"  Goal: {problem.components.parameters['goal']}")
+    print(f"  Congestion weight κ: {problem.components.parameters['congestion_weight']}")
 
     # Create solver using factory
     # Note: Factory automatically detects 2D and uses dimensional splitting!

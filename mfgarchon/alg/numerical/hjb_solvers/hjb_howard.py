@@ -63,6 +63,7 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
     checked_inner_budget,
     report_inner_solve_failure,
 )
+from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.types.callable_protocols import (
     ALPHA_STAR_SLOTS,
     CONTROL_LAGRANGIAN_SLOTS,
@@ -70,10 +71,9 @@ from mfgarchon.types.callable_protocols import (
     bind_user_callable,
     coordinate_tuple,
 )
-from mfgarchon.utils.pde_coefficients import (
-    diffusion_from_volatility,
-    resolve_volatility_override,
-)
+from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
+from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
+from mfgarchon.utils.pde_coefficients import resolve_volatility_override
 
 if TYPE_CHECKING:
     from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
@@ -386,6 +386,7 @@ class HJBHowardSolver:
         control_cost: QuadraticControlCost | None = None,
         on_inner_failure: str = "raise",
     ):
+        refuse_what_this_route_does_not_read(problem, type(self))  # it reaches no base (#3018)
         if on_inner_failure not in INNER_FAILURE_POLICIES:
             raise ValueError(
                 f"HJBHowardSolver: on_inner_failure is {on_inner_failure!r}; it takes {list(INNER_FAILURE_POLICIES)} "
@@ -400,7 +401,7 @@ class HJBHowardSolver:
                 f"{discretisation!r}"
             )
         if discretisation == "guarded_fan":
-            from mfgarchon.core.hamiltonian import QuadraticControlCost
+            from mfgarchon.core.hamiltonian import QuadraticControlCost, _why_the_cost_is_not_as_it_ships
 
             # #1689: the policy is the exact argmin over each node's fan sectors, which for a quadratic cost is a
             # projection of control_cost.optimal_control, and the right-hand side is control_cost.lagrangian. An
@@ -411,12 +412,18 @@ class HJBHowardSolver:
                     "control_cost, so alpha_star and control_lagrangian would have no reader (#1689). Pass "
                     "control_cost only."
                 )
-            if not isinstance(control_cost, QuadraticControlCost):
+            why = _why_the_cost_is_not_as_it_ships(control_cost, QuadraticControlCost)
+            if why is not None:
                 raise ValueError(
-                    "HJBHowardSolver(discretisation='guarded_fan') needs control_cost=QuadraticControlCost(...): its "
-                    "exact argmin over a fan sector is the Euclidean projection that a quadratic cost makes it, got "
-                    f"{type(control_cost).__name__} (#1689). For another cost use another discretisation, or "
-                    "HJBGFDMSolver(monotonicity_scheme='joint_socp')."
+                    "HJBHowardSolver(discretisation='guarded_fan') needs control_cost=QuadraticControlCost(...) as the "
+                    "library ships it: its exact argmin over a fan sector is the Euclidean projection that a quadratic "
+                    f"cost makes it, and its policy and Lagrangian are read from the cost, which is not ({why}) (#1689, "
+                    "#2901). What has run in its place, on #1689's frame cloud, with the cost's policy as alpha_star "
+                    "and its Lagrangian as control_lagrangian: discretisation='central', for a QuadraticControlCost "
+                    "subclass, a shipped L1ControlCost or BoundedControlCost, an L1 cost regularized, and a cost "
+                    "instance holding its own method; 'upwind_projection' and 'upwind_per_axis' for the quadratic and "
+                    "bounded costs, but not for an L1 cost's policy, regularized or not, where they did not converge; "
+                    "and HJBGFDMSolver(monotonicity_scheme='joint_socp')."
                 )
             if getattr(stencil_provider, "_positive_qp_fan", None) is None or not callable(
                 getattr(stencil_provider, "_positive_qp_fan_closure", None)
@@ -863,6 +870,13 @@ class HJBHowardSolver:
         np.ndarray
             Value function `U(t, x)`, shape `(Nt+1, n)`. `U[Nt] == U_terminal`.
         """
+        # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
+        # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
+        refuse_a_non_finite_read(
+            f"{type(self).__name__}.solve_hjb_system",
+            "its door",
+            {"U_terminal": U_terminal},
+        )
         # Issue #1071: named explicitly so a multi-population cross-density trajectory fails loud
         # here rather than silently decoupling — it would never reach Howard's policy-iteration
         # evaluation.

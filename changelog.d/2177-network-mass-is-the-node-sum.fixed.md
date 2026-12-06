@@ -1,5 +1,5 @@
 - **A network problem's mass is the node sum, not `1/N`** (Issue #2177). `_measure_initial_density`
-  gated its network branch on `self.dimension`, but `NetworkMFGProblem` sets `dimension = "network"`
+  gated its network branch on `self.dimension`, but `NetworkMFGProblem` set `dimension = "network"`
   *after* `super().__init__()` and the measurement runs inside it — so the guard read `dimension == 2`,
   a network problem describing itself as two-dimensional during its own construction. It fell through
   to `point-average`, `sum(m) / num_spatial_points`.
@@ -9,7 +9,7 @@
   fired as a false positive with a remedy that could not work, since dividing a density that already
   sums to 1 by its integral changes nothing; and the `node-sum` branch never executed on this path.
 
-  **The branch was not dead in general.** `_init_network` sets `dimension = "network"` before
+  **The branch was not dead in general.** `_init_network` set `dimension = "network"` before
   `_initialize_functions` runs, so `MFGProblem(network=<graph>)` always reached it. What was
   unreachable is the *geometry-first* route, and both of its entry points move:
 
@@ -20,7 +20,8 @@
   | `MFGProblem(network=<nx.Graph>)` | `node-sum` — already correct | unchanged |
 
   #2177's body states the branch was dead; that is true only of the path it examined, and the second
-  row above is a fix the issue does not mention.
+  row above is a fix the issue does not mention. `NetworkMFGProblem` and `MFGProblem(network=...)` are removed in the
+  same release (#1472); a problem on a network geometry measures the node sum, as the second row does.
 
   **`node-sum` is the measure the solve itself uses.** `alg/numerical/network_solvers/fp_network.py`
   takes `float(np.sum(M[0, :]))` as its own total mass, with a comment stating that the node masses

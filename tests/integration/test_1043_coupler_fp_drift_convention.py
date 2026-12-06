@@ -45,6 +45,7 @@ from mfgarchon.alg.numerical.coupling import (
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import resolve_fp_drift_kwargs
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
@@ -80,7 +81,7 @@ def _realistic_U(problem: MFGProblem, fp_solver: FPFDMSolver, hjb_solver: HJBFDM
     """One HJB pass from uniform M → non-trivial U with real gradients."""
     Nt = problem.Nt + 1
     grid_shape = tuple(problem.geometry.get_grid_shape())
-    M0 = problem.get_m_init()
+    M0 = problem.get_m_initial()
     M = np.tile(M0, (Nt, 1))
     U_terminal = problem.get_u_terminal()
     U_prev = np.zeros((Nt, *grid_shape))
@@ -119,7 +120,7 @@ class TestFictitiousPlayFPDriftConvention:
         """Return (M_initial, U, M) with a realistic non-zero U from one HJB pass."""
         fp_solver, hjb_solver = solvers
         U, M = _realistic_U(problem, fp_solver, hjb_solver)
-        M_initial = problem.get_m_init()
+        M_initial = problem.get_m_initial()
         return M_initial, U, M
 
     def test_post_fix_dispatch_produces_potential_field(self, problem, solvers, state):
@@ -128,9 +129,7 @@ class TestFictitiousPlayFPDriftConvention:
         _, U, M = state
 
         fp_sig_params = set(inspect.signature(fp_solver.solve_fp_system).parameters.keys())
-        drift_kwargs, use_positional = resolve_fp_drift_kwargs(
-            problem, fp_sig_params, drift_field_override=None, U=U, M=M
-        )
+        drift_kwargs = resolve_fp_drift_kwargs(problem, fp_sig_params, drift_field_override=None, U=U, M=M)
 
         assert "potential_field" in drift_kwargs, (
             "resolve_fp_drift_kwargs must produce {'potential_field': U} for smooth "
@@ -140,7 +139,6 @@ class TestFictitiousPlayFPDriftConvention:
             "resolve_fp_drift_kwargs must not put U into drift_field for smooth H "
             "(that is the pre-fix bug — U as alpha* semantic)."
         )
-        assert not use_positional
 
     def test_pre_fix_drift_field_produces_wrong_M(self, problem, solvers, state):
         """Verify the pre-fix bug: passing U as drift_field=alpha* produces wrong M.
@@ -152,7 +150,7 @@ class TestFictitiousPlayFPDriftConvention:
 
         fp_sig_params = set(inspect.signature(fp_solver.solve_fp_system).parameters.keys())
         # post-fix: correct dispatch via resolve_fp_drift_kwargs
-        drift_kwargs, _ = resolve_fp_drift_kwargs(problem, fp_sig_params, None, U, M)
+        drift_kwargs = resolve_fp_drift_kwargs(problem, fp_sig_params, None, U, M)
 
         # pre-fix: wrong dispatch (U as drift_field = velocity alpha*)
         with warnings.catch_warnings():
@@ -178,8 +176,8 @@ class TestFictitiousPlayFPDriftConvention:
 
         fp_sig_params = set(inspect.signature(fp_solver.solve_fp_system).parameters.keys())
         # Both paths use the same resolve_fp_drift_kwargs helper after the fix
-        drift_kwargs_fp, _ = resolve_fp_drift_kwargs(problem, fp_sig_params, None, U, M)
-        drift_kwargs_pi, _ = resolve_fp_drift_kwargs(problem, fp_sig_params, None, U, M)
+        drift_kwargs_fp = resolve_fp_drift_kwargs(problem, fp_sig_params, None, U, M)
+        drift_kwargs_pi = resolve_fp_drift_kwargs(problem, fp_sig_params, None, U, M)
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -258,7 +256,7 @@ class TestFictitiousPlayFPDriftConvention:
         #
         # Two things moved. The measure is the geometry's own (#2145) -- `sum*dx` is the
         # cell-centred integral and this grid is node-centred. And the TARGET is row 0, not 1:
-        # #1887 removed the constructor's rescale, so `get_m_init()` returns what the caller
+        # #1887 removed the constructor's rescale, so `get_m_initial()` returns what the caller
         # wrote and `== 1` would pin the fixture rather than the conservation law.
         mass = np.asarray(problem.geometry.integrate(result.M), dtype=float)
         assert np.max(np.abs(mass / mass[0] - 1.0)) < 1e-12, f"no-flux mass leak: masses {mass}"
@@ -280,7 +278,7 @@ class TestBlockIteratorFPDriftConvention:
             problem,
             hjb_solver=HJBFDMSolver(problem),
             fp_solver=FPFDMSolver(problem),
-            relaxation=0.5,
+            damping=DampingPolicy.constant(0.5),
         )
         result = solver.solve(max_iterations=10, tolerance=1e-10, verbose=False)
         assert result.M is not None
@@ -294,7 +292,7 @@ class TestBlockIteratorFPDriftConvention:
         #
         # Two things moved. The measure is the geometry's own (#2145) -- `sum*dx` is the
         # cell-centred integral and this grid is node-centred. And the TARGET is row 0, not 1:
-        # #1887 removed the constructor's rescale, so `get_m_init()` returns what the caller
+        # #1887 removed the constructor's rescale, so `get_m_initial()` returns what the caller
         # wrote and `== 1` would pin the fixture rather than the conservation law.
         mass = np.asarray(problem.geometry.integrate(result.M), dtype=float)
         assert np.max(np.abs(mass / mass[0] - 1.0)) < 1e-12, f"no-flux mass leak: masses {mass}"
@@ -343,7 +341,7 @@ class TestBlockIteratorFPDriftConvention:
         drift_field_only_sig = {"M_initial", "drift_field"}  # no "potential_field"
 
         # Post-fix: resolve_fp_drift_kwargs with non-smooth H + drift_field-only sig
-        drift_kwargs, _ = resolve_fp_drift_kwargs(problem_nonsmooth, drift_field_only_sig, None, U, M)
+        drift_kwargs = resolve_fp_drift_kwargs(problem_nonsmooth, drift_field_only_sig, None, U, M)
         # Must be drift_field=alpha* (computed velocity), NOT drift_field=U
         assert "drift_field" in drift_kwargs, (
             "Non-smooth H + drift_field-only sig: resolve_fp_drift_kwargs must produce "
@@ -407,6 +405,9 @@ class TestBlockIteratorFPDriftConvention:
 
             problem = problem_l1  # the problem it was built for, whose geometry the coupler compares (#2775)
 
+            def prescribed_density(self, level):
+                return None  # its step holds no node the cold start asks about (#2991)
+
             def solve_fp_system(
                 self,
                 M_initial: np.ndarray,
@@ -421,10 +422,7 @@ class TestBlockIteratorFPDriftConvention:
 
         spy_fp = _DriftOnlySpySolver()
         solver = BlockGaussSeidelIterator(
-            problem_l1,
-            hjb_solver=HJBFDMSolver(problem_l1),
-            fp_solver=spy_fp,
-            relaxation=0.5,
+            problem_l1, hjb_solver=HJBFDMSolver(problem_l1), fp_solver=spy_fp, damping=DampingPolicy.constant(0.5)
         )
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -474,10 +472,7 @@ class TestBlockIteratorFPDriftConvention:
             return original_solve_fp(*args, **kwargs)
 
         solver = BlockGaussSeidelIterator(
-            problem,
-            hjb_solver=HJBFDMSolver(problem),
-            fp_solver=fp_solver,
-            relaxation=0.5,
+            problem, hjb_solver=HJBFDMSolver(problem), fp_solver=fp_solver, damping=DampingPolicy.constant(0.5)
         )
 
         with patch.object(fp_solver, "solve_fp_system", side_effect=spy_solve_fp):
@@ -503,13 +498,10 @@ class TestBlockIteratorFPDriftConvention:
 
         U, M = _realistic_U(problem, fp_solver, hjb_solver)
         fp_sig_params = set(inspect.signature(fp_solver.solve_fp_system).parameters.keys())
-        drift_kwargs, use_positional = resolve_fp_drift_kwargs(
-            problem, fp_sig_params, drift_field_override=None, U=U, M=M
-        )
+        drift_kwargs = resolve_fp_drift_kwargs(problem, fp_sig_params, drift_field_override=None, U=U, M=M)
 
         assert "potential_field" in drift_kwargs
         assert "drift_field" not in drift_kwargs
-        assert not use_positional
 
 
 # ---------------------------------------------------------------------------
@@ -523,14 +515,14 @@ class TestFPNetworkSolverPotentialFieldRename:
 
     @pytest.fixture
     def network_problem(self):
-        """Minimal NetworkMFGProblem for testing."""
+        """A minimal problem on a network, in the model form."""
         pytest.importorskip("igraph")
-        from mfgarchon.extensions.topology import NetworkMFGProblem
         from mfgarchon.geometry.graph.network_geometry import GridNetwork
+        from tests.conftest import NETWORK_VOLATILITY, network_model_form
 
         network = GridNetwork(width=3, height=3)
         network.create_network()
-        return NetworkMFGProblem(geometry=network, T=0.5, Nt=5)
+        return network_model_form(network, T=0.5, Nt=5, volatility=NETWORK_VOLATILITY)
 
     def test_potential_field_kwarg_accepted(self, network_problem):
         """potential_field=U is the new canonical keyword; must work without DeprecationWarning."""
@@ -538,7 +530,7 @@ class TestFPNetworkSolverPotentialFieldRename:
 
         solver = FPNetworkSolver(network_problem)
         Nt = network_problem.Nt + 1
-        num_nodes = network_problem.num_nodes
+        num_nodes = network_problem.geometry.num_nodes
         m0 = np.ones(num_nodes) / num_nodes
         U = np.zeros((Nt, num_nodes))
 
@@ -555,7 +547,7 @@ class TestFPNetworkSolverPotentialFieldRename:
 
         solver = FPNetworkSolver(network_problem)
         Nt = network_problem.Nt + 1
-        num_nodes = network_problem.num_nodes
+        num_nodes = network_problem.geometry.num_nodes
         m0 = np.ones(num_nodes) / num_nodes
         U = np.zeros((Nt, num_nodes))
 

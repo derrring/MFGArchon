@@ -38,11 +38,9 @@ from mfgarchon.geometry.boundary.types import BCSegment, BCType, BoundaryFace, s
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes, points_are_grid_nodes
 from mfgarchon.types.callable_protocols import coordinate_tuple, evaluate_solver_source
 from mfgarchon.utils.mfg_logging import get_logger
-from mfgarchon.utils.pde_coefficients import (
-    diffusion_from_volatility,
-    resolve_diffusion_source,
-    resolve_volatility_override,
-)
+from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
+from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
+from mfgarchon.utils.pde_coefficients import resolve_diffusion_source, resolve_volatility_override
 
 from .base_hjb import (
     DEFAULT_NEWTON_MAX_ITERATIONS,
@@ -112,8 +110,7 @@ _TENSOR_VOLATILITY_REFUSAL = (
 def _bc_row(segment: BCSegment) -> tuple:
     """The boundary row HJB-GFDM writes for ``segment`` (``_bc_row_for_point``): a value row for DIRICHLET and a
     normal-derivative row for NEUMANN and NO_FLUX, each with the segment's datum; ROBIN's with its coefficients, as
-    stored, since points are classified at construction, before any provider is resolved. A type GFDM writes no row
-    for is compared by type."""
+    stored. A type GFDM writes no row for is compared by type."""
     if segment.bc_type is BCType.DIRICHLET:
         return ("value", segment.value)
     if segment.bc_type in (BCType.NEUMANN, BCType.NO_FLUX):
@@ -708,8 +705,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         else:
             # No BC was handed to this solver, so this is the problem's, from its one owner (#2530).
             self.boundary_conditions = self.get_boundary_conditions()
-            # Geometry-sourced BC may be re-resolved per Picard iteration by the
-            # coupling layer (using_resolved_bc); refresh at solve time (Issue #1118).
+            # A geometry-sourced BC is re-read at each solve, as FDM re-reads it (Issue #1118).
             self._bc_from_geometry = True
         # Issue #1456: fail loud now if the resolved BC requests a type GFDM cannot honor at all
         # (REFLECTING / EXTRAPOLATION_*). Periodic and general-Robin sub-cases pass the type-level
@@ -1138,7 +1134,7 @@ class HJBGFDMSolver(BaseHJBSolver):
 
     def _refuse_outside_positive_qp_fan_scope(self) -> None:
         """D5 of #1689 (comment 6191566926): what monotonicity_scheme='positive_qp_fan' can make monotone."""
-        from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+        from mfgarchon.core.hamiltonian import QuadraticControlCost, why_the_cost_is_not_the_hamiltonians
 
         head = "HJBGFDMSolver(monotonicity_scheme='positive_qp_fan')"
         if self.dimension != 2:
@@ -1153,12 +1149,15 @@ class HJBGFDMSolver(BaseHJBSolver):
             )
         hamiltonian = getattr(self.problem, "hamiltonian_class", None)
         control_cost = getattr(hamiltonian, "control_cost", None)
-        if not isinstance(hamiltonian, SeparableHamiltonian) or not isinstance(control_cost, QuadraticControlCost):
+        # #2901 (user ruling, 2026-11-11): the fan's policy is read from the cost, which stands for the Hamiltonian only
+        # as the library ships both.
+        why = why_the_cost_is_not_the_hamiltonians(hamiltonian, cost=QuadraticControlCost)
+        if why is not None:
             raise ValueError(
-                f"{head} needs a SeparableHamiltonian with a QuadraticControlCost: its exact sector argmin is the "
-                f"projection a quadratic cost makes it, and this problem's Hamiltonian is {type(hamiltonian).__name__} "
-                f"with {type(control_cost).__name__} (#1689). Use monotonicity_scheme='joint_socp' with "
-                "inner_solver='newton'."
+                f"{head} needs a SeparableHamiltonian with a QuadraticControlCost as the library ships them: its exact "
+                f"sector argmin is the projection a quadratic cost makes it, and its policy and Lagrangian are read from "
+                f"the cost; this problem's Hamiltonian is {type(hamiltonian).__name__} with {type(control_cost).__name__}, "
+                f"which is not ({why}) (#1689, #2901). Use monotonicity_scheme='joint_socp' with inner_solver='newton'."
             )
 
     def _positive_qp_fan_closure(self) -> tuple[dict[tuple[float, ...], float], np.ndarray]:
@@ -1173,7 +1172,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         (priority, then a Dirichlet condition before another), so a corner of a Dirichlet face whose neighbour outranks
         it takes a value-copy row. A GFDM normal-gradient row is never installed: at taylor_order 2 it has mixed signs,
         0 of 40 rows with the M-matrix pattern on an 11 x 11 no-flux box (#1689 comment 6246936251). Refused by name: a
-        no-flux or Neumann datum not verifiably 0 (a nonzero, complex, callable or provider value), and a Robin face
+        no-flux or Neumann datum not verifiably 0 (a nonzero, complex, callable or unrecognised value), and a Robin face
         (the research's affine correction is not ported); a periodic face (#2713); a reflecting point on a boundary
         read from ``domain_sdf`` or off the axis-aligned faces of the box;
         and a face whose points off its corners carry both a Dirichlet and a reflecting condition (a door: exp09's
@@ -1402,18 +1401,13 @@ class HJBGFDMSolver(BaseHJBSolver):
         GFDM snapshots ``self.boundary_conditions`` and the preclassified
         ``_bc_segment_per_point`` map at ``__init__``; FDM instead re-reads
         ``get_boundary_conditions()`` every solve (``HJBFDMSolver``). When the
-        coupling layer resolves a provider per Picard iteration via
-        ``problem.using_resolved_bc`` (Issue #625), it swaps
-        ``geometry.boundary_conditions`` for a new object whose segments carry
-        the resolved scalar value. Without this refresh the GFDM/Howard
-        path would solve every iteration against the construction-time BC,
-        silently freezing the provider at its first value.
+        geometry's BC is replaced between solves, this refresh carries the new
+        one into the solver, which would otherwise solve against the
+        construction-time BC (Issue #1118).
 
         No-op when:
-        - BC came from an explicit constructor argument (static, never resolved);
-        - the live geometry BC is the same object as the cached snapshot
-          (``with_resolved_providers`` fast-paths ``return self`` for
-          provider-free BC, so the object is unchanged).
+        - BC came from an explicit constructor argument (static);
+        - the live geometry BC is the same object as the cached snapshot.
         """
         if not self._bc_from_geometry:
             return
@@ -1431,7 +1425,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         """Pre-classify every boundary collocation point to a BCSegment + face + normal.
 
         Called at __init__ time and re-run by ``_refresh_boundary_conditions_if_changed``
-        when the geometry BC is resolved per Picard iteration. Populates three
+        when the geometry's BC has been replaced since. Populates three
         companion maps:
 
         - ``self._bc_face_per_point[i]``: BoundaryFace the point lies on.
@@ -2288,9 +2282,26 @@ class HJBGFDMSolver(BaseHJBSolver):
         :func:`critical_drift_for_dmp`). So the discrete maximum principle holds only in the
         diffusion-dominated regime. This is a *diagnostic* warning (numerically inert); active only
         when ``check_dmp=True`` and the scheme is ``joint_socp``. The drift is computed from the
-        current iterate via the assembled gradient operator, consistent with the Jacobian.
+        current iterate via the assembled gradient operator, consistent with the Jacobian, as ``|grad u| / lambda``
+        with the control cost's ``lambda``. That is the drift only where the Hamiltonian and its quadratic cost are as
+        the library ships them (`why_the_drift_is_not_the_control_costs`, #2914); elsewhere the check is not run, and
+        says so once, and the solve is unaffected (#2901).
         """
         if not self.check_dmp or self._dmp_warned or self.monotonicity_scheme != "joint_socp":
+            return
+        from mfgarchon.utils.pde_coefficients import why_the_drift_is_not_the_control_costs
+
+        hamiltonian = self.problem.hamiltonian_class
+        why = why_the_drift_is_not_the_control_costs(hamiltonian)
+        if why is not None:
+            logger.warning(
+                "DMP check not run (joint_socp, Issue #1074): %s is not as the library ships it (%s), so no control "
+                "cost's lambda is read and |grad u| / lambda is not known to be its drift (#2901). The solve is "
+                "unaffected.",
+                type(hamiltonian).__name__,
+                why,
+            )
+            self._dmp_warned = True
             return
         # Issue #1253 2026-06-10 audit: _D_grad/_D_lap are built lazily and are
         # None on the joint_socp per-point Newton path (_compute_hjb_jacobian_sparse
@@ -2388,6 +2399,17 @@ class HJBGFDMSolver(BaseHJBSolver):
             )
             if dH_dp is None:
                 dH_dp = self._compute_dH_dp_fd(i, m_n_plus_1[i], p_derivs, time_idx)
+            else:
+                from mfgarchon.core.hamiltonian import checked_control
+
+                dH_dp = checked_control(
+                    dH_dp,
+                    p_derivs.grad,
+                    reader="HJBGFDMSolver._compute_hjb_jacobian_sparse",
+                    source=self.problem.hamiltonian_class,
+                    m=m_n_plus_1[i],
+                    method="dp",
+                )
 
             sigma_val = self._get_volatility_value(i)
             diffusion_coeff = diffusion_from_volatility(sigma_val)
@@ -2509,8 +2531,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             case BCType.ROBIN:
                 # Issue #1118 PR2b: ROBIN(alpha=0, beta=1),
                 # whose equation beta*(n.grad u) = g reduces to n.grad u = g — exactly the
-                # Neumann normal-derivative row with RHS = the resolved scalar g (segment.value
-                # is a plain float after with_resolved_providers). Delegate to the SAME builder
+                # Neumann normal-derivative row with RHS = the scalar g. Delegate to the SAME builder
                 # the NEUMANN/NO_FLUX arm uses: single coefficient source, no second ROBIN
                 # stencil (the dual-source BC bug class). General Robin (alpha != 0) adds an
                 # alpha*u term the normal-derivative row cannot represent, and beta != 1 would
@@ -3011,6 +3032,13 @@ class HJBGFDMSolver(BaseHJBSolver):
         Returns:
             (Nt, *spatial_shape) solution array
         """
+        # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
+        # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
+        refuse_a_non_finite_read(
+            f"{type(self).__name__}.solve_hjb_system",
+            "its door",
+            {"U_terminal": U_terminal},
+        )
         # Clear the previous solve's override and normalized value before validating this solve.
         self._volatility_override = None
         self._solve_sigma = None
@@ -3024,8 +3052,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 raise NotImplementedError(_TENSOR_VOLATILITY_REFUSAL)
         self._volatility_override = volatility
 
-        # Pick up any per-Picard resolved BC the coupling layer installed on the
-        # geometry since construction (Issue #1118; matches FDM's per-solve re-read).
+        # Pick up a BC set on the geometry since construction (Issue #1118; matches FDM's per-solve re-read).
         self._refresh_boundary_conditions_if_changed()
 
         # Validate required parameters
@@ -3252,9 +3279,41 @@ class HJBGFDMSolver(BaseHJBSolver):
         # (Issue #1247, below); the user running-cost channel is gone (#1999). What remains
         # unmodelled -- a NON-quadratic control cost -- is failed loud below (validated by
         # tests/unit/test_alg/test_hjb_howard_solver.py::test_integrated_howard_rejects_*).
+        # Ordered BEFORE the control-cost gates and the probe deliberately (a CongestionHamiltonian is not a class whose
+        # cost stands for it, #2901, but this is the reason a caller can act on): the widened probe DOES detect congestion
+        # (measured, it departs from the declared quadratic by 1.000e+02), but it would report
+        # the generic "assumptions do not hold" message. The specific one names the mechanism
+        # and the attribute, which is what a caller can act on.
+        # CongestionHamiltonian (Issue #782) carries a MULTIPLICATIVE kinetic factor c(m):
+        # H = |p|^2/(2*lambda*c(m)) - V(t, x) - f(m). The control-cost gates below do NOT catch
+        # it — c(m) lives in `_congestion_factor`, outside control_cost (a plain unit-quadratic
+        # QuadraticControlCost here) — and V(x)/f(m) are wired below, but the congestion factor
+        # is not: Howard's policy evaluation hardcodes the unit-quadratic Lagrangian (1/2)|alpha|^2
+        # (hjb_howard.py _howard_step RHS) with no c(m) factor, so the value function silently
+        # decouples from the congestion. Gate on the factor directly. Fail loud.
+        if getattr(H_class, "_congestion_factor", None) is not None:
+            raise NotImplementedError(
+                "inner_solver='howard' does not support multiplicative kinetic congestion c(m) "
+                "(CongestionHamiltonian): Howard hardcodes the unit-quadratic Lagrangian "
+                "(1/2)|alpha|^2 with no c(m) factor, so the value function silently decouples from "
+                "the congestion. Use inner_solver='newton' (deferred, Issue #1071/#1118 PR2)."
+            )
+
         control_cost = getattr(H_class, "control_cost", None)
         if control_cost is not None:
-            from mfgarchon.core.hamiltonian import QuadraticControlCost
+            from mfgarchon.core.hamiltonian import QuadraticControlCost, why_the_cost_is_not_the_hamiltonians
+
+            # #2901 (user ruling, 2026-11-11): Howard reads the cost's Lagrangian as the Hamiltonian's kinetic part, which
+            # stands for it only as the library ships both.
+            why = why_the_cost_is_not_the_hamiltonians(H_class)
+            if why is not None:
+                raise NotImplementedError(
+                    f"HJBGFDMSolver(inner_solver='howard'), run on a {self.dimension}-D problem: Howard reads the control "
+                    "cost's Lagrangian as the Hamiltonian's kinetic part, which is known to be the Hamiltonian's only for "
+                    "a SeparableHamiltonian or QuadraticMFGHamiltonian and a cost as the library ships them, and this "
+                    f"problem's {type(H_class).__name__} is not ({why}) (#2901). Use inner_solver='newton', which reads "
+                    "the Hamiltonian's own dp."
+                )
 
             # Issue #1071: the policy-evaluation RHS now consumes control_cost.lagrangian()
             # (wired below as control_lagrangian=), so any QUADRATIC control cost — unit or
@@ -3269,25 +3328,6 @@ class HJBGFDMSolver(BaseHJBSolver):
                     "Non-quadratic control costs have a non-smooth Lagrangian whose Howard "
                     "convergence is unvalidated; use inner_solver='newton' (Issue #1071)."
                 )
-        # Ordered BEFORE the probe deliberately: the widened probe DOES detect congestion
-        # (measured, it departs from the declared quadratic by 1.000e+02), but it would report
-        # the generic "assumptions do not hold" message. The specific one names the mechanism
-        # and the attribute, which is what a caller can act on.
-        # CongestionHamiltonian (Issue #782) carries a MULTIPLICATIVE kinetic factor c(m):
-        # H = |p|^2/(2*lambda*c(m)) - V(t, x) - f(m). The control-cost gate above does NOT catch
-        # it — c(m) lives in `_congestion_factor`, outside control_cost (a plain unit-quadratic
-        # QuadraticControlCost here) — and V(x)/f(m) are wired below, but the congestion factor
-        # is not: Howard's policy evaluation hardcodes the unit-quadratic Lagrangian (1/2)|alpha|^2
-        # (hjb_howard.py _howard_step RHS) with no c(m) factor, so the value function silently
-        # decouples from the congestion. Gate on the factor directly. Fail loud.
-        if getattr(H_class, "_congestion_factor", None) is not None:
-            raise NotImplementedError(
-                "inner_solver='howard' does not support multiplicative kinetic congestion c(m) "
-                "(CongestionHamiltonian): Howard hardcodes the unit-quadratic Lagrangian "
-                "(1/2)|alpha|^2 with no c(m) factor, so the value function silently decouples from "
-                "the congestion. Use inner_solver='newton' (deferred, Issue #1071/#1118 PR2)."
-            )
-
         # Issue #2011, and #2015's review. THE PROBE RUNS FOR EVERY HAMILTONIAN, not only for one
         # that lacks `control_cost`. An earlier version put it in the `else:` of the branch above,
         # which meant any Hamiltonian exposing a QuadraticControlCost -- the ordinary way to write
@@ -3541,7 +3581,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         # value-form BC rows (`_value_form_bc_rows` -> `_bc_row_for_point`), so it honors
         # Dirichlet VALUES and the real Neumann normal·grad stencil (not the legacy
         # nearest-interior copy). Still deferred to PR2b: ROBIN / PERIODIC (no row builder on
-        # either path) and BCValueProvider coupling. Inspect
+        # either path). Inspect
         # segments directly: for a mixed BC, `boundary_conditions.type` raises and
         # `_bc_config["type"]` is a meaningless 'periodic' fallback, so neither is reliable.
         # Issue #1118 PR2b: ROBIN is now consumable by the value-form row builder, but only
@@ -3559,20 +3599,6 @@ class HJBGFDMSolver(BaseHJBSolver):
                         f"segment {getattr(seg, 'name', '?')!r} is {seg_type!r}. PERIODIC parity "
                         f"is deferred (Issue #1118 PR2b)."
                     )
-                if callable(getattr(getattr(seg, "value", None), "compute", None)):
-                    # Providers are resolved UPSTREAM by the coupling layer
-                    # (problem.using_resolved_bc -> with_resolved_providers swaps in a float,
-                    # keeping bc_type=ROBIN) and Part 1's per-solve refresh transports that float
-                    # into the solver. By the time Howard runs, no segment should still carry a
-                    # callable .compute; if one does, the coupling layer failed to resolve it (or
-                    # a static BC carries a raw provider) — a real bug, not a deferred feature.
-                    raise AssertionError(
-                        f"inner_solver='howard': segment {getattr(seg, 'name', '?')!r} still "
-                        f"carries an unresolved BCValueProvider (callable .compute) at solve "
-                        f"time. Providers must be resolved by the coupling layer "
-                        f"(using_resolved_bc / with_resolved_providers) before reaching the "
-                        f"solver (Issue #1118 PR2b)."
-                    )
         else:
             try:
                 uniform_type = self.boundary_conditions.type
@@ -3588,7 +3614,16 @@ class HJBGFDMSolver(BaseHJBSolver):
 
         def alpha_star(t_idx, x, p, m):
             # Optimal feedback control alpha* = -dH/dp (the same dp() the Newton Jacobian reads).
-            return -eval_dH_dp_batch(H_class, x, m, p, t_idx * dt)
+            from mfgarchon.core.hamiltonian import checked_control
+
+            return -checked_control(
+                eval_dH_dp_batch(H_class, x, m, p, t_idx * dt),
+                p,
+                reader="HJBGFDMSolver._solve_backward_howard",
+                source=H_class,
+                m=m,
+                method="evaluate_dp",
+            )
 
         # Issue #1247 (#1118 PR2): route the Hamiltonian's non-quadratic-in-alpha source terms
         # — potential V(t, x), density coupling f(m^n) — and the MMS source into Howard's
@@ -3868,15 +3903,10 @@ class HJBGFDMSolver(BaseHJBSolver):
         """
         p = derivs.grad if derivs.grad is not None else np.zeros(self.problem.dimension)
 
-        # Fast path: for standard LQ Hamiltonian H = |p|²/(2λ), dH/dp = p/λ.
-        # Source λ from the canonical single source (``_control_cost_lambda`` ->
-        # ``control_cost.lambda_``, falling back to ``problem.lambda_`` only when the
-        # problem carries no Hamiltonian class) rather than reading ``problem.lambda_``
-        # directly. This was the last direct ``problem.lambda_`` read in a physics path
-        # -- the #1247 desync survivor on the per-point FD-Jacobian fast path (#1071
-        # Phase 4). On every reachable construction the two agree (the divergent case is
-        # unreachable: ``not is_custom`` implies the problem carries no control cost), so
-        # this is byte-identical single-source hygiene, not a behaviour change.
+        # Fast path: for standard LQ Hamiltonian H = |p|²/(2λ), dH/dp = p/λ, with λ from
+        # ``_control_cost_lambda``, which refuses a Hamiltonian whose cost does not stand for it
+        # as the library ships it (#2901, #2914). No public construction reaches this branch:
+        # ``is_custom`` is True on every problem one builds (#2953).
         is_custom = getattr(self.problem, "is_custom", False)
         if not is_custom:
             return p / self._control_cost_lambda()

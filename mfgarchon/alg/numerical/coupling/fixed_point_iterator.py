@@ -10,35 +10,27 @@ Modern fixed-point iterator for MFG systems with full feature support:
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import SOLVE_CALLER_STACKLEVEL, verdict_reads_inner_failures
+from mfgarchon.config.core import setting_given_once
+from mfgarchon.config.damping import DampingPolicy, damping_argument
 from mfgarchon.utils.mfg_logging import get_logger
-from mfgarchon.utils.solver_result import SolverResult
 
 from .base_mfg import (
     BaseCouplingIterator,
-    allocate_state_arrays,
     assert_paired_solver_geometry,
     assert_paired_solver_sigma,
     refuse_a_capped_exit_in_a_coupled_solve,
-    refuse_retired_solve_keywords,
     resolve_backend,
 )
-from .fixed_point_utils import (
-    check_convergence_criteria,
-    diverged_value_function,
-    initialize_cold_start,
-    preserve_initial_condition,
-    preserve_terminal_condition,
-    read_inner_solve_failures,
-    refuse_convergence_over_failed_inner_solves,
-    resolve_fp_drift_kwargs,
-)
+from .coupled_driver import CoupledDriver, FixedPointStep
+from .coupled_result import SweepRecord, coupled_result
+from .damping_run import DampingRun
+from .iteration_state import IterationState
 
 logger = get_logger(__name__)
 
@@ -48,6 +40,7 @@ if TYPE_CHECKING:
     from mfgarchon.backends.base_backend import BaseBackend
     from mfgarchon.config import MFGSolverConfig
     from mfgarchon.core.mfg_problem import MFGProblem
+    from mfgarchon.utils.solver_result import SolverResult
 
 # Type alias for iteration callback (Issue #614)
 # Signature: callback(iteration, U, M, error_U, error_M) -> bool
@@ -79,12 +72,11 @@ class FixedPointIterator(BaseCouplingIterator):
         hjb_solver: HJB solver instance (must be trait-validated)
         fp_solver: FP solver instance (must be trait-validated)
         config: Configuration object (preferred modern approach)
-        use_anderson: Enable Anderson acceleration
-        anderson_depth: Anderson acceleration memory depth
-        anderson_beta: Anderson acceleration mixing parameter
+        damping: U's and M's damping, a `DampingPolicy` (#2997), Anderson acceleration on U among its options;
+            None is ``DampingPolicy.constant(0.5)``
         backend: Backend NAME (resolved via ``create_backend``) or a backend OBJECT, or None.
             Only backends whose arrays the loop can write into carry a solve -- jax and
-            torch are refused at allocation, naming #1922 (see ``allocate_state_arrays``).
+            torch are refused at allocation, naming #1922 (see ``iteration_state.allocate_iterate``).
         volatility: Optional VOLATILITY override (float, array, or callable), forwarded to
             both the HJB and FP solvers (#1783) -- the SDE volatility Sigma, not the diffusion.
             - None: the solvers read problem.volatility, with the problem's kind (default)
@@ -105,32 +97,21 @@ class FixedPointIterator(BaseCouplingIterator):
         hjb_solver: BaseHJBSolver,
         fp_solver: BaseFPSolver,
         config: MFGSolverConfig | None = None,
-        relaxation: float = 0.5,
-        relaxation_M: float | None = None,
-        use_anderson: bool = False,
-        anderson_depth: int = 5,
-        anderson_beta: float = 1.0,
+        damping: DampingPolicy | None = None,
         backend: str | BaseBackend | None = None,
         volatility: float | np.ndarray | Any | None = None,  # Phase 2.3
         drift_field: np.ndarray | Any | None = None,  # Phase 2.3
-        adaptive_relaxation: bool = False,
-        adaptive_relaxation_decay: float = 0.5,
-        adaptive_relaxation_min: float = 0.05,
-        relaxation_schedule: str = "constant",
-        relaxation_schedule_M: str | None = None,
         volatility_kind: str | None = None,
     ):
         """
         Args:
-            relaxation: Under-relaxation factor for U (omega_U) in (0, 1]. Default 0.5.
-            relaxation_M: Under-relaxation factor for M (omega_M). If None, uses `relaxation`
-                for both. Issue #719: Per-variable relaxation support.
-                Recommended for MFG: relaxation=1.0, relaxation_M=0.2 (U adapts fully,
-                M filters particle noise).
+            damping: How U and M are damped, one `DampingPolicy` per field (#2997); None is
+                ``DampingPolicy.constant(0.5)``. A solve's config that sets ``PicardConfig.damping`` decides it instead; a
+                damping given both here and in that config is refused at the solve.
         """
         super().__init__(problem)
         # #2250: resolved here for a fast failure on an obviously bad value; resolved
-        # again in allocate_state_arrays, which also catches a name or bad type assigned
+        # again in allocate_iterate, at the start of each solve, which also catches a name or bad type assigned
         # to self.backend after construction (a public attribute -- see resolve_backend).
         self.backend = resolve_backend(backend, "FixedPointIterator")
         self.hjb_solver = hjb_solver
@@ -164,27 +145,8 @@ class FixedPointIterator(BaseCouplingIterator):
         assert_paired_solver_sigma(hjb_solver, fp_solver, "FixedPointIterator", problem=problem, override=volatility)
         assert_paired_solver_geometry(hjb_solver, fp_solver, "FixedPointIterator", problem=problem)
 
-        # Anderson acceleration support
-        self.use_anderson = use_anderson
-        self.anderson_accelerator = None
-        if use_anderson:
-            from mfgarchon.alg.numerical.coupling.anderson_acceleration import AndersonAccelerator
-
-            self.anderson_accelerator = AndersonAccelerator(depth=anderson_depth, beta=anderson_beta)
-
-        # Canonical relaxation state (config can override at solve() time)
-        # Issue #719: Per-variable relaxation support
-        self.relaxation = relaxation
-        self.relaxation_M = relaxation_M  # None = use `relaxation` for both
-
-        # Issue #583: Adaptive Picard relaxation
-        self.adaptive_relaxation = adaptive_relaxation
-        self.adaptive_relaxation_decay = adaptive_relaxation_decay
-        self.adaptive_relaxation_min = adaptive_relaxation_min
-
-        # Issue #719 Phase 2: Relaxation schedules
-        self.relaxation_schedule = relaxation_schedule
-        self.relaxation_schedule_M = relaxation_schedule_M
+        # The constructor's damping, or None for this route's default; a solve's config may set it instead (#2997).
+        self.damping = damping_argument(damping, "FixedPointIterator")
 
         # State arrays (initialized in solve)
         self.U: np.ndarray | None = None
@@ -196,34 +158,25 @@ class FixedPointIterator(BaseCouplingIterator):
         self.l2distu_rel: np.ndarray | None = None
         self.l2distm_rel: np.ndarray | None = None
         self.iterations_run = 0
-
-        # Warm start support
-        self._warm_start_U: np.ndarray | None = None
-        self._warm_start_M: np.ndarray | None = None
+        self._record: SweepRecord | None = None
 
         # Cache solver signatures via base class (Issue #934)
         self._init_solver_signatures(self.hjb_solver, self.fp_solver)
 
-    def _get_initial_and_terminal_conditions(self, shape: tuple) -> tuple[np.ndarray, np.ndarray]:
-        """
-        Retrieve initial density and terminal value function from problem.
+        # The iterate's owner (#2997), built on first use: the geometry it sizes the state from is checked there.
+        self._state: IterationState | None = None
 
-        Args:
-            shape: Spatial grid shape
-
-        Returns:
-            (M_initial, U_terminal): Initial density and terminal value function
-
-        The initial density is the problem's ``get_m_init()``, and the terminal value its ``terminal_value`` at that
-        density (#1642).
-        """
-        M_initial = self._reshape_to(self.problem.get_m_init(), shape)
-        # The terminal datum's one owner (#1642 stage 2). A cold start writes M_initial into every row, so it is the
-        # density at t = T of the first iterate; each iteration re-reads it at the density its HJB solve uses.
-        return M_initial, self._reshape_to(
-            self.problem.terminal_value(M_initial, binding=self._hjb_terminal_binding, reader=type(self).__name__),
-            shape,
-        )
+    def _iteration_state(self) -> IterationState:
+        if self._state is None:
+            self._state = IterationState(
+                self.problem,
+                self.hjb_solver,
+                self.fp_solver,
+                reader=type(self).__name__,
+                terminal_binding=self._hjb_terminal_binding,
+                unstructured_mesh=True,
+            )
+        return self._state
 
     @verdict_reads_inner_failures(lambda self: [self.hjb_solver], fp_solvers_of=lambda self: [self.fp_solver])
     def solve(
@@ -234,27 +187,32 @@ class FixedPointIterator(BaseCouplingIterator):
         *,
         iteration_callback: IterationCallback | None = None,
         track_measure_field: bool = False,
+        track_rate_history: bool = False,
         absolute_tolerance: float | None = None,
-        **kwargs: Any,
+        verbose: bool | None = None,
     ) -> SolverResult:
         """
         Solve coupled MFG system using fixed-point iteration.
 
         Args:
-            config: Solver configuration (overrides instance config)
-            max_iterations: Maximum iterations (legacy parameter)
+            config: A config this solve reads beside the one held since construction. Each setting comes from its one
+                statement: an explicit argument, or a ``picard`` field set in either config, the same object counted
+                once; a setting given twice is refused by name, equal or not (#2922)
+            max_iterations: The sweeps the solve may run; unstated, 100, and 0 runs none (#3002)
             tolerance: Bound on the relative L2 change of one sweep (legacy parameter; CONVENTIONS.md § 9)
             iteration_callback: Optional callback called after each Picard iteration.
-                Signature: callback(iteration, U, M, error_U, error_M) -> bool
-                Return True to continue, False to stop early.
-                If None (default), no callback is invoked.
+                Signature: callback(iteration, U, M, error_U, error_M) -> bool | None
+                Return False to stop early; True or None continues. The convention every coupled route that takes
+                a callback reads (#2886). If None (default), no callback is invoked.
             track_measure_field: If True, store each Picard iterate as a
                 MeasureField snapshot for sensitivity analysis. The resulting
                 GridMeasureField is attached to SolverResult.metadata["measure_field"].
                 Each snapshot stores (ParticleMeasure from M_k, U_k). Default False.
+            track_rate_history: If True, record each sweep's M damping rate in
+                SolverResult.metadata["learning_rate_history"]. Default False.
             absolute_tolerance: If given, the absolute L2 change must also fall below it (#2555)
-            **kwargs: Not read: ``problem.solve()`` passes ``verbose=`` here. A keyword this method no longer takes
-                (``RETIRED_SOLVE_KEYWORDS``) is refused by name.
+            verbose: Show the progress display; unstated, the terminal decides (``should_show_progress``). A config's
+                ``picard.verbose``, set, states it instead (#2922)
 
         Returns:
             SolverResult object
@@ -268,36 +226,31 @@ class FixedPointIterator(BaseCouplingIterator):
             ...     return True  # Continue
             >>> result = solver.solve(iteration_callback=monitor)
         """
-        refuse_retired_solve_keywords(kwargs, "FixedPointIterator.solve")
         refuse_a_capped_exit_in_a_coupled_solve([self.fp_solver], "FixedPointIterator.solve")
-        # Use provided config or fall back to instance config
-        solve_config = config or self.config
+        from mfgarchon.utils.progress import should_show_progress
 
-        # Parameter resolution (config > explicit args > instance defaults)
-        if solve_config is not None:
-            final_max_iterations = solve_config.picard.max_iterations
-            final_tolerance = solve_config.picard.tolerance
-            final_absolute_tolerance = solve_config.picard.absolute_tolerance
-            final_damping_factor = solve_config.picard.relaxation
-            # Issue #719: Per-variable relaxation and schedules from config
-            # relaxation_M / relaxation_schedule_M use `or` because None means "follow U"
-            final_damping_factor_M = solve_config.picard.relaxation_M or self.relaxation_M
-            final_schedule = solve_config.picard.relaxation_schedule
-            final_schedule_M = solve_config.picard.relaxation_schedule_M or self.relaxation_schedule_M
-            final_adaptive_damping = solve_config.picard.adaptive_relaxation or self.adaptive_relaxation
-            verbose = solve_config.picard.verbose
-        else:
-            final_max_iterations = max_iterations or 100
-            final_tolerance = tolerance or 1e-6
-            final_absolute_tolerance = absolute_tolerance
-            final_damping_factor = self.relaxation
-            final_damping_factor_M = self.relaxation_M  # Issue #719
-            final_schedule = self.relaxation_schedule  # Issue #719 Phase 2
-            final_schedule_M = self.relaxation_schedule_M
-            final_adaptive_damping = self.adaptive_relaxation
-            from mfgarchon.utils.progress import should_show_progress
+        # Each setting from its one statement: an explicit argument, or a field set in the config held since
+        # construction or in the one passed here, the same object counted once; else this route's default (#2922)
+        sections = (
+            ("the constructor's config.picard", None if self.config is None else self.config.picard),
+            ("solve(config=).picard", None if config is None else config.picard),
+        )
 
-            verbose = should_show_progress()
+        def setting(name: str, given: Any, default: Any, given_as: str | None = None) -> Any:
+            return setting_given_once(
+                "FixedPointIterator.solve",
+                name,
+                default,
+                given=given,
+                given_as=given_as or f"solve({name}=)",
+                sections=sections,
+            )
+
+        final_max_iterations = setting("max_iterations", max_iterations, 100)
+        final_tolerance = setting("tolerance", tolerance, 1e-6)
+        final_absolute_tolerance = setting("absolute_tolerance", absolute_tolerance, None)
+        verbose = setting("verbose", verbose, should_show_progress(None))
+        policy = setting("damping", self.damping, DampingPolicy.constant(0.5), "the constructor's damping=")
 
         # Issue #1081: Picard cannot converge below the inner Newton-solve floor. When the
         # HJB Newton tolerance is looser than the Picard tolerance, each inner solve injects
@@ -321,469 +274,62 @@ class FixedPointIterator(BaseCouplingIterator):
                 stacklevel=SOLVE_CALLER_STACKLEVEL,
             )
 
-        # Get problem dimensions - handle both old 1D and new nD interfaces
-        num_time_steps = self.problem.Nt + 1  # Renamed from Nt
+        # The iterate's layout, its cold or warm start, and m(0), from its one owner (#2997): the grid's shape, or the
+        # pair's DOF count on an unstructured mesh (#1489 S6), checked against the geometry there.
+        state = self._iteration_state()
+        # #2250: the owner's allocation refuses a backend that cannot carry a solve; it reads self.backend here, so a
+        # backend assigned after construction, as this repository's own acceleration example does, is checked too.
+        self.U, self.M = state.start(self.backend)
 
-        # Detect problem shape using geometry API
-        from mfgarchon.geometry.base import CartesianGrid
+        # The damping this solve applies, with its own adapted bases, histories and Anderson memory (#2997)
+        run = DampingRun(policy)
 
-        # Issue #543 Phase 2: Replace hasattr with try/except
-        try:
-            geometry = self.problem.geometry
-        except AttributeError as e:
-            raise ValueError("Problem must have 'geometry' attribute") from e
+        # One driver loop for every coupled route (#3002 stage 2a): the Gauss-Seidel sweep map, then the damping
+        with CoupledDriver(
+            "MFG Picard",
+            state,
+            self.hjb_solver,
+            reader=type(self).__name__,
+            budget=final_max_iterations,
+            tolerance=final_tolerance,
+            absolute_tolerance=final_absolute_tolerance,
+            iteration_callback=iteration_callback,
+            verbose=verbose,
+            track_measure_field=track_measure_field,
+            track_rates=track_rate_history,
+        ) as driver:
+            self._record = driver.record
+            # Layer 2: the initial iterate's snapshot, its terminal density as the measure's representative (#956)
+            driver.snapshot(self.U, self.M)
+            step = FixedPointStep(self, state, run, order="gauss_seidel", site="FixedPointIterator")
+            outcome = driver.run_fixed_point(step, self.U, self.M, driver.budget)
+        self.U, self.M = outcome.U, outcome.M
+        self.iterations_run = driver.sweeps
+        self.l2distu_abs = driver.histories["l2distu_abs"]
+        self.l2distm_abs = driver.histories["l2distm_abs"]
+        self.l2distu_rel = driver.histories["l2distu_rel"]
+        self.l2distm_rel = driver.histories["l2distm_rel"]
+        measure_field = driver.measure_field
 
-        if geometry is None:
-            raise ValueError("Problem geometry cannot be None")
-
-        from mfgarchon.geometry import GeometryType
-
-        is_grid = isinstance(geometry, CartesianGrid)
-        if is_grid:
-            shape = tuple(self.problem.geometry.get_grid_shape())
-        elif getattr(geometry, "geometry_type", None) == GeometryType.UNSTRUCTURED_MESH:
-            # Coupled-FEM chain seam 3: unstructured mesh -> flat per-DOF state.
-            # The FEM / meshless-Galerkin solvers assemble their own operators; the iterator only
-            # shuttles (Nt+1, N) arrays.
-            # Issue #1489 (S6): size the state on the SOLVER's DOF count, not num_spatial_points
-            # (= num_vertices). For P2 FEM n_dof = vertices + edges > num_vertices, so a
-            # (Nt+1, num_vertices) state mismatches the (Nt+1, n_dof) the solver returns -> an opaque
-            # broadcast ValueError deep in the damping step. Prefer the solver n_dof; a HJB/FP DOF mismatch was refused
-            # at construction (`assert_paired_solver_geometry`, #1489, #2775).
-            fp_n = getattr(self.fp_solver, "n_dof", None)
-            hjb_n = getattr(self.hjb_solver, "n_dof", None)
-            n = fp_n if fp_n is not None else (hjb_n if hjb_n is not None else int(self.problem.num_spatial_points))
-            shape = (int(n),)
-        else:
-            raise ValueError(
-                f"Problem geometry must be a CartesianGrid or unstructured mesh, got {type(geometry).__name__}"
-            )
-        time_step = self.problem.dt
-        # #2555: the change a sweep makes is measured in the problem's own spatial measure, the one
-        # `initial_mass` is measured in, so the same relative accuracy stops at the same sweep in any
-        # dimension and on any extent.
-        integrate = self.problem.spatial_measure().integrate
-
-        # Issue #1285: M_initial / U_terminal are needed by both the warm-start
-        # and cold-start paths (HJB solve, FP solve, BC preservation).  Hoist
-        # unconditionally so the warm-start branch does not hit NameError.
-        # BlockIterator does the same (block_iterators.py:485).
-        M_initial, U_terminal = self._get_initial_and_terminal_conditions(shape)
-
-        # Initialize arrays (cold start or warm start)
-        warm_start = self.get_warm_start_data()
-        if warm_start is not None:
-            self.U, self.M = warm_start
-        else:
-            # Cold start initialization
-            # #2250: one owner for the allocation, so a backend that cannot carry a solve is
-            # refused HERE -- which is the only place that also sees a backend assigned after
-            # construction, as this repository's own acceleration example does.
-            self.U, self.M = allocate_state_arrays(self.backend, (num_time_steps, *shape), "FixedPointIterator")
-
-            if num_time_steps > 0:
-                # Set boundary conditions
-                if len(shape) == 1:
-                    self.M[0, :] = M_initial
-                    self.U[num_time_steps - 1, :] = U_terminal
-                else:
-                    self.M[0] = M_initial
-                    self.U[num_time_steps - 1] = U_terminal
-
-                # Initialize interior with boundary conditions
-                self.U, self.M = initialize_cold_start(self.U, self.M, M_initial, U_terminal, num_time_steps)
-
-        # Initialize error tracking
-        self.l2distu_abs = np.ones(final_max_iterations)
-        self.l2distm_abs = np.ones(final_max_iterations)
-        self.l2distu_rel = np.ones(final_max_iterations)
-        self.l2distm_rel = np.ones(final_max_iterations)
-        self.iterations_run = 0
-
-        # Issue #583: Adaptive damping state
-        _error_history_U: list[float] = []
-        _error_history_M: list[float] = []
-        _damping_history: list[dict] = []
-        _theta_U_initial = final_damping_factor
-        _theta_M_initial = final_damping_factor_M if final_damping_factor_M is not None else final_damping_factor
-
-        # Reset Anderson accelerator if using it
-        if self.anderson_accelerator is not None:
-            self.anderson_accelerator.reset()
-
-        # Layer 2: Initialize MeasureField for sensitivity tracking (#956)
-        measure_field = None
-        if track_measure_field:
-            if not is_grid:
-                raise NotImplementedError(
-                    "track_measure_field uses GridMeasureField (get_spatial_grid) and is only "
-                    "supported for CartesianGrid geometry, not unstructured mesh."
-                )
-            from mfgarchon.core.measure import ParticleMeasure
-            from mfgarchon.core.measure_field import GridMeasureField
-
-            grid_1d = self.problem.geometry.get_spatial_grid().ravel()
-            measure_field = GridMeasureField(grid_1d, np.linspace(0, self.problem.T, num_time_steps))
-            # Store initial iterate (use terminal density as measure representative)
-            mu_init = ParticleMeasure.from_density(self.M[-1], grid_1d)
-            measure_field.add_snapshot(mu_init, self.U.copy())
-
-        # Main fixed-point iteration loop
-        converged = False
-        convergence_reason = "Maximum iterations reached"
-        # True once self.M holds a density this solve's FP produced. The mass-conservation
-        # measurement below is meaningful only then: before that, self.M is the cold start
-        # (constant mass by construction, so it measures as exactly 0.0) or a warm start
-        # (some other solve's output). Set where self.M is assigned, not at the exits, so
-        # that a break after a completed FP step still reports its real number (Issue #1717).
-        fp_output_available = False
-        # What the HJB solver said about its inner solves in the latest sweep (#1878).
-        inner_failures = None
-        # Hierarchical progress for Picard iterations (Issue #614)
-        from mfgarchon.utils.progress import HierarchicalProgress
-
-        with HierarchicalProgress(verbose=verbose) as progress:
-            # Add main Picard task with initial metrics
-            picard_task = progress.add_task(
-                "MFG Picard",
-                total=final_max_iterations,
-                iter=f"0/{final_max_iterations}",
-                err_U=0.0,
-                err_M=0.0,
-            )
-
-            for iiter in range(final_max_iterations):
-                iter_start = time.time()
-
-                U_old = self.U.copy()
-                M_old = self.M.copy()
-                # u(T) at the density this iteration's HJB solve uses (#1642 stage 2): the solve, the restore after a
-                # diverged step and the re-imposition after the update all read this one.
-                U_terminal = self._reshape_to(
-                    self.problem.terminal_value(
-                        M_old[-1], binding=self._hjb_terminal_binding, reader=type(self).__name__
-                    ),
-                    shape,
-                )
-
-                # Build iteration state for BC provider resolution (Issue #625)
-                # This state is passed to BCValueProvider.compute() for dynamic BCs
-                bc_resolution_state = {
-                    "m_current": M_old,
-                    "U_current": U_old,
-                    "geometry": self.problem.geometry,
-                    # The volatility the solve uses, as supplied; a scalar-only provider declares
-                    # itself with scalar_volatility (#2376).
-                    "volatility": self.volatility if self.volatility is not None else self.problem.volatility,
-                    "iteration": iiter,
-                }
-
-                # 1. Solve HJB backward with current M (transient subtask)
-                # Issue #614: Use hierarchical subtask for inner solver visibility
-                # Issue #625: Resolve BC providers before HJB solve
-                # Issue #922: Compose source terms from problem fields
-                # Issue #1259: Pass U_old so nonlocal_operator J[v] uses previous iterate.
-                # Issue #2207: the composition itself moved into _build_hjb_kwargs. Passing the
-                # iterates is now the only way to call the builder, which closes the two loops that
-                # went through it and composed nothing (FictitiousPlay, Block). It does NOT reach
-                # RegimeSwitchingIterator or GraphMFGSolver: both are BaseCouplingIterator
-                # subclasses that call solve_*_system directly and never touch the builders, so a
-                # required parameter cannot bind them. #2207 names that as out of scope.
-                # Issue #934: Context routing handles progress automatically —
-                # solver's create_progress_bar detects parent HierarchicalProgress
-                with self.problem.using_resolved_bc(bc_resolution_state):
-                    kwargs = self._build_hjb_kwargs(
-                        M=M_old,
-                        U=U_old,
-                        volatility=self.volatility,
-                        volatility_kind=self.volatility_kind,
-                    )
-                    U_new = self.hjb_solver.solve_hjb_system(M_old, U_terminal, U_old, **kwargs)
-                inner_failures = read_inner_solve_failures(self.hjb_solver)
-
-                # Issue #1717: attribute a diverged HJB to HJB, before FP consumes it. The FP source and
-                # drift below are composed from U_new, so a non-finite U_new makes the FP solver fail
-                # first and report a CFL condition -- an FP diagnostic for an HJB failure. Worse, that
-                # exception escapes the loop, so the #1078 HJB-vs-FP attribution further down never runs.
-                #
-                # The check itself moved to `diverged_value_function` (#1718): a pre-merge review of
-                # #1717 found six more coupling loops with this same shape and no check at all, so the
-                # decisions it encodes -- publish the diverged iterate, restore the terminal row, copy
-                # before restoring -- now have one owner instead of being restated seven times.
-                diverged = diverged_value_function(
-                    U_new, U_terminal, site="FixedPointIterator", density=M_old, iteration=iiter
-                )
-                if diverged is not None:
-                    self.U = diverged
-                    convergence_reason = "diverged_nan"
-                    self.iterations_run = iiter + 1
-                    break
-
-                # 2. Solve FP forward with new U (transient subtask)
-                # Issue #614: Use hierarchical subtask for inner solver visibility
-                # Issue #922 / #2207: the FP source is composed inside the builder, from the
-                # iterates handed in -- M_old and the NEW U, which is the pairing this side has
-                # always used and differs from the HJB side's (U_old).
-                # Issue #934: Context routing handles progress automatically
-                kwargs = self._build_fp_kwargs(
-                    M=M_old,
-                    U=U_new,
-                    volatility=self.volatility,
-                    volatility_kind=self.volatility_kind,
-                )
-
-                # Drift/potential logic (FP-specific, not in _build_fp_kwargs).
-                # Issue #1233: single-sourced via resolve_fp_drift_kwargs, shared with
-                # the Newton MFGResidual so both coupling paths use one convention.
-                if self._fp_sig_params is not None:
-                    drift_kwargs, use_positional_U = resolve_fp_drift_kwargs(
-                        self.problem,
-                        self._fp_sig_params,
-                        self.drift_field,
-                        U_new,
-                        M_old,
-                        drift_convention=self._fp_drift_convention,
-                        fp_solver=self.fp_solver,
-                    )
-                    kwargs.update(drift_kwargs)
-                    if use_positional_U:
-                        M_new = self.fp_solver.solve_fp_system(M_initial, U_new, **kwargs)
-                    else:
-                        M_new = self.fp_solver.solve_fp_system(M_initial, **kwargs)
-                else:
-                    M_new = self.fp_solver.solve_fp_system(M_initial, U_new)
-
-                # 3. Apply damping or Anderson acceleration
-                # Issue #719: Per-variable damping + Phase 2 schedule support
-                from .fixed_point_utils import compute_scheduled_damping
-
-                base_theta_M = final_damping_factor_M if final_damping_factor_M is not None else final_damping_factor
-                effective_theta_U = compute_scheduled_damping(
-                    iiter,
-                    final_damping_factor,
-                    final_schedule,
-                    self.adaptive_relaxation_min,
-                )
-                effective_theta_M = compute_scheduled_damping(
-                    iiter,
-                    base_theta_M,
-                    final_schedule_M if final_schedule_M is not None else final_schedule,
-                    self.adaptive_relaxation_min,
-                )
-
-                if self.use_anderson and self.anderson_accelerator is not None:
-                    # Anderson acceleration on U only (M uses standard damping)
-                    x_current_U = U_old.flatten()
-                    f_current_U = U_new.flatten()
-                    x_next_U = self.anderson_accelerator.update(x_current_U, f_current_U, method="type1")
-                    self.U = x_next_U.reshape(U_old.shape)
-
-                    # Standard damping for M, a convex combination, which keeps a mass the two densities share
-                    self.M = effective_theta_M * M_new + (1 - effective_theta_M) * M_old
-                else:
-                    # Standard damping for both - Issue #719: separate factors + schedules
-                    self.U = effective_theta_U * U_new + (1 - effective_theta_U) * U_old
-                    self.M = effective_theta_M * M_new + (1 - effective_theta_M) * M_old
-
-                # self.M now carries a density this solve's FP produced, so the end-of-solve
-                # mass measurement has something real to measure -- including if a later
-                # iteration breaks before its own FP step (Issue #1717).
-                fp_output_available = True
-
-                # Preserve boundary conditions
-                self.M = preserve_initial_condition(self.M, M_initial)
-                self.U = preserve_terminal_condition(self.U, U_terminal)
-
-                # Issue #1489 (S5): a FINITE but blown-up density (e.g. the pre-overflow divergence,
-                # total mass ~5.9e4 before it becomes inf) passes the isfinite check below and would be
-                # reported converged/valid. Guard the magnitude too: a total mass that has GROWN by many
-                # orders relative to the initial is diverging (a legitimate solve conserves, or under
-                # absorbing BC decreases — an increase of 1e4x is a blow-up, not a valid state).
-                m0_mass = float(np.sum(np.abs(self.M[0]))) if self.M.size else 0.0
-                m_mass = float(np.sum(np.abs(M_new)))
-                if np.isfinite(m_mass) and m_mass > 1e4 * (m0_mass + 1e-300):
-                    convergence_reason = "diverged_mass_blowup"
-                    logger.warning(
-                        "FP density blew up in iteration %d (total |M|=%.2e, %.1e x the initial); the "
-                        "coupled solve is diverging — enable stabilization. Terminating early (Issue #1489).",
-                        iiter + 1,
-                        m_mass,
-                        m_mass / (m0_mass + 1e-300),
-                    )
-                    self.iterations_run = iiter + 1
-                    break
-
-                # Issue #688: Early termination on NaN/Inf (runtime safety). It says which array is non-finite and
-                # what the sweep was handed, and guesses no cause (#2845).
-                if not np.all(np.isfinite(self.U)) or not np.all(np.isfinite(self.M)):
-                    hjb_bad = not np.all(np.isfinite(U_new))
-                    fp_bad = not np.all(np.isfinite(M_new))
-                    bad = [
-                        name for name, is_bad in (("the value function", hjb_bad), ("the density", fp_bad)) if is_bad
-                    ]
-                    convergence_reason = "diverged_nan"
-                    logger.warning(
-                        "NaN/Inf in %s in iteration %d, reported by FixedPointIterator: the density the sweep was handed has "
-                        "a minimum of %.3e. Terminating early.",
-                        " and ".join(bad) or "the damped iterate",
-                        iiter + 1,
-                        float(np.nanmin(M_old)),
-                    )
-                    self.iterations_run = iiter + 1
-                    break
-
-                # Layer 2: Record MeasureField snapshot (#956), after the guards above, which end a
-                # sweep that has no measure to record.
-                # Use terminal density M[-1] as the measure representative —
-                # it varies most across Picard iterates (M[0] is fixed by IC).
-                if measure_field is not None:
-                    from mfgarchon.core.measure import ParticleMeasure
-
-                    grid_1d = self.problem.geometry.get_spatial_grid().ravel()
-                    mu_k = ParticleMeasure.from_density(self.M[-1], grid_1d)
-                    measure_field.add_snapshot(mu_k, self.U.copy())
-
-                # Calculate convergence metrics
-                from mfgarchon.utils.convergence import sweep_change
-
-                # The Picard residual is between the MAP'S OUTPUT and its input, U_new vs U_old.
-                # `self.U` is that output after damping or Anderson, so measuring it conflates
-                # "we stopped moving" with "we reached the fixed point" -- and at theta -> 0 the
-                # first happens without the second (Issue #1684 item 7, the same shape as item 6
-                # one level up). Measured on a 21-point no-flux fixture, iteration 2: the reported
-                # l2distu_abs fell 5.825e-01 -> 7.944e-02 as relaxation went 1.0 -> 0.1, a factor
-                # of 7.3 bought by the damping factor rather than by progress toward the fixed
-                # point. Convergence is a property of the map; damping is a property of the path.
-                metrics = sweep_change(U_new, U_old, M_new, M_old, integrate, time_step)
-                self.l2distu_abs[iiter] = metrics["l2distu_abs"]
-                self.l2distu_rel[iiter] = metrics["l2distu_rel"]
-                self.l2distm_abs[iiter] = metrics["l2distm_abs"]
-                self.l2distm_rel[iiter] = metrics["l2distm_rel"]
-
-                iter_time = time.time() - iter_start
-                self.iterations_run = iiter + 1
-
-                # Update main task progress with metrics (Issue #614)
-                progress.update(
-                    picard_task,
-                    iter=f"{iiter + 1}/{final_max_iterations}",
-                    err_U=self.l2distu_rel[iiter],
-                    err_M=self.l2distm_rel[iiter],
-                    time=f"{iter_time:.1f}s",
-                )
-
-                # Issue #583: Adaptive damping — adjust based on error behavior
-                _error_history_U.append(self.l2distu_rel[iiter])
-                _error_history_M.append(self.l2distm_rel[iiter])
-
-                if final_adaptive_damping and iiter >= 1:
-                    from .fixed_point_utils import adapt_damping
-
-                    final_damping_factor, theta_M_adapted, warning_msg = adapt_damping(
-                        theta_U=final_damping_factor,
-                        theta_M=base_theta_M,
-                        error_history_U=_error_history_U,
-                        error_history_M=_error_history_M,
-                        theta_U_initial=_theta_U_initial,
-                        theta_M_initial=_theta_M_initial,
-                        decay=self.adaptive_relaxation_decay,
-                        min_damping=self.adaptive_relaxation_min,
-                    )
-                    # Update base M damping for next iteration
-                    if final_damping_factor_M is not None:
-                        final_damping_factor_M = theta_M_adapted
-                    # else: base_theta_M follows final_damping_factor via fallback
-
-                    if warning_msg:
-                        logger.warning(warning_msg)
-
-                    _damping_history.append(
-                        {
-                            "iteration": iiter + 1,
-                            "theta_U": final_damping_factor,
-                            "theta_M": theta_M_adapted,
-                        }
-                    )
-
-                # Issue #614: Invoke user callback if provided
-                if iteration_callback is not None:
-                    should_continue = iteration_callback(
-                        iiter,
-                        self.U,
-                        self.M,
-                        self.l2distu_rel[iiter],
-                        self.l2distm_rel[iiter],
-                    )
-                    if should_continue is False:
-                        # A user abort is not evidence of convergence, and it is not evidence
-                        # against it either -- so evaluate the real criteria at this iterate and
-                        # report what they say. Setting `converged = True` here (Issue #1684 item
-                        # 2) made an abort at iteration 1 report success at l2distu_rel 1.000e+00
-                        # while the same problem run to 3 iterations reported FAILURE at
-                        # 3.259e-01: the aborted run claimed convergence at three times the error
-                        # of the run that admitted it had not converged.
-                        converged, _criteria_reason = refuse_convergence_over_failed_inner_solves(
-                            *check_convergence_criteria(
-                                self.l2distu_rel[iiter],
-                                self.l2distm_rel[iiter],
-                                self.l2distu_abs[iiter],
-                                self.l2distm_abs[iiter],
-                                final_tolerance,
-                                final_absolute_tolerance,
-                            ),
-                            inner_failures,
-                        )
-                        convergence_reason = (
-                            f"callback_stopped ({_criteria_reason})" if _criteria_reason else "callback_stopped"
-                        )
-                        break
-
-                # Check convergence
-                criteria_met, convergence_reason = check_convergence_criteria(
-                    self.l2distu_rel[iiter],
-                    self.l2distm_rel[iiter],
-                    self.l2distu_abs[iiter],
-                    self.l2distm_abs[iiter],
-                    final_tolerance,
-                    final_absolute_tolerance,
-                )
-                converged, convergence_reason = refuse_convergence_over_failed_inner_solves(
-                    criteria_met, convergence_reason, inner_failures
-                )
-
-                # A met criterion stops the loop either way: the map has stopped moving, and further
-                # sweeps of a map whose HJB half returns non-roots only re-certify the same point (#1878).
-                if criteria_met:
-                    break
-
-        # Build metadata
-        metadata: dict[str, Any] = {
-            "convergence_reason": convergence_reason,
-            # The final sweep's non-converged HJB time steps (#1878); None when the solver does not track them.
-            "inner_hjb_failures": list(inner_failures) if isinstance(inner_failures, tuple) else None,
-            "l2distu_rel": self.l2distu_rel[: self.iterations_run],
-            "l2distm_rel": self.l2distm_rel[: self.iterations_run],
-            "anderson_used": self.use_anderson,
-        }
+        # FixedPoint's own metadata; the fields every route has are the result owner's (#2997)
+        metadata: dict[str, Any] = {"anderson_used": policy.anderson is not None}
 
         # Issue #719 Phase 2: Record schedule info
-        if final_schedule != "constant" or (final_schedule_M is not None and final_schedule_M != "constant"):
-            metadata["damping_schedule"] = {
-                "schedule_U": final_schedule,
-                "schedule_M": final_schedule_M if final_schedule_M is not None else final_schedule,
-            }
+        if policy.U.schedule != "constant" or policy.M.schedule != "constant":
+            metadata["damping_schedule"] = {"schedule_U": policy.U.schedule, "schedule_M": policy.M.schedule}
 
         # Layer 2: Attach MeasureField to metadata (#956)
         if measure_field is not None:
             metadata["measure_field"] = measure_field
+        if driver.rates is not None:
+            metadata["learning_rate_history"] = driver.rates
 
-        if final_adaptive_damping:
-            _final_base_theta_M = final_damping_factor_M if final_damping_factor_M is not None else final_damping_factor
+        if policy.U.adaptive or policy.M.adaptive:
             metadata["adaptive_damping"] = {
                 "enabled": True,
-                "damping_history": _damping_history,
-                "final_theta_U": final_damping_factor,
-                "final_theta_M": _final_base_theta_M,
+                "damping_history": run.adapted,
+                "final_theta_U": run.base("U"),
+                "final_theta_M": run.base("M"),
             }
 
         # Issue #688: Validate final solver output
@@ -807,95 +353,21 @@ class FixedPointIterator(BaseCouplingIterator):
                 "; ".join(str(i) for i in output_validation.issues),
             )
 
-        # Issue #1672: the field defaulted to 0.0 and nothing on this path wrote it, so every
-        # coupled solve reported perfect mass conservation -- including the FDM_CENTERED case whose
-        # mass reached 6378 (Issue #1671). Measured here, where M and the geometry are both in hand,
-        # through the geometry's own integral rather than a second hand-rolled dx, so the measure
-        # has one owner.
-        #
-        # Measured as DRIFT from the initial mass, not as deviation from 1.0. A ratio is what the
-        # field's name claims to quantify, and 1.0 is not a property of the Fokker-Planck equation --
-        # it conserves whatever it started with, and what that is belongs to the caller.
-        #
-        # The ratio is invariant to a UNIFORM rescaling of the measure and not to this one: the end
-        # nodes hold half a cell each (#2145), so `sum(M)` and the grid's integral weight the walls
-        # differently, and at a no-flux wall the density piles up exactly there. Reporting the ratio
-        # of the counting sum is how a solve reports perfect conservation of a quantity nobody asked
-        # about.
-        mass_conservation_error: float | None
-        if not fp_output_available:
-            # Issue #1717: no FP step completed in this solve, so self.M is not this solve's
-            # density. Two ways to get here, and the number would be wrong differently in each:
-            # from a cold start, initialize_cold_start writes M_initial into every row, so mass
-            # is constant by construction and measures as exactly 0.0 -- the best possible value
-            # for a solve that never ran; from a warm start, self.M is some other solve's output,
-            # so any number describes that solve rather than this one. Neither is a measurement
-            # of this solve, and the None sentinel exists so that cannot masquerade as one.
-            #
-            # The condition is "no FP output yet", not "the solve diverged". A divergence after a
-            # completed FP step DOES have a real density to measure, and reporting None there
-            # would be this defect's mirror image -- suppressing a genuine number instead of
-            # fabricating a zero.
-            mass_conservation_error = None
-        else:
-            # #2188: a solver whose state holds information the grid density discards (e.g. how
-            # many particles are still alive) gets to report its own number instead of the
-            # generic one below, which cannot see it. None means "nothing solver-specific";
-            # every non-particle solver's default returns that, so this changes nothing for them.
-            solver_override = self.fp_solver.mass_conservation_error_override() if self.fp_solver is not None else None
-            if solver_override is not None:
-                mass_conservation_error = solver_override
-            else:
-                # #2157: the gate used to be `geometry.volume_element()` -- a different method from the
-                # one that supplies the number. Only `TensorProductGrid` had it, and only
-                # `TensorProductGrid` has `integrate`, so it was a spelling of "is this a
-                # TensorProductGrid" that would have refused any future geometry able to integrate.
-                # It now asks the question the comment always claimed to ask.
-                integrate = getattr(self.problem.geometry, "integrate", None)
-                if not callable(integrate):
-                    # No measure, so no total mass, so no conservation error to report. None says "not
-                    # measured"; 0.0 would be a valid measurement and must not stand in for one.
-                    #
-                    # The `np.sum(M)` fallback that used to sit here went with the old gate. Reaching it
-                    # required a geometry with a volume element and no integral, which no class in this
-                    # package has -- and it was the counting measure #2145 removed everywhere else.
-                    mass_conservation_error = None
-                else:
-                    try:
-                        mass_per_step = np.asarray(integrate(self.M), dtype=float)
-                    except (ValueError, NotImplementedError):
-                        # `integrate` refuses a geometry that has no measure -- a single-node axis is the
-                        # case that exists. Found by independent review of #2145: without this, a
-                        # completed solve on a one-point grid threw from result construction.
-                        #
-                        # The try is narrowed to this ONE call, which is what lets the deliberate
-                        # non-positive-mass raise below live outside it and escape. That used to need a
-                        # private `_MassNotMeasurableError` to climb out of a wider try; the sentinel is
-                        # gone because the structure now carries the distinction instead of a class.
-                        mass_conservation_error = None
-                    else:
-                        initial_mass = float(mass_per_step[0])
-                        if not np.isfinite(initial_mass) or initial_mass <= 0.0:
-                            raise ValueError(
-                                f"initial density has non-positive or non-finite total mass ({initial_mass!r}); "
-                                "mass conservation is undefined and the solve that produced it is already wrong"
-                            )
-                        mass_conservation_error = float(np.max(np.abs(mass_per_step / initial_mass - 1.0)))
-
-        # Construct result
-        result = SolverResult(
+        # The result, through the one owner every coupled route reads (#2997): its histories from the sweeps recorded, and
+        # its mass_conservation_error measured only once an FP step of this solve completed (#1672, #1717).
+        return coupled_result(
             U=self.U,
             M=self.M,
-            iterations=self.iterations_run,
-            error_history_U=self.l2distu_abs[: self.iterations_run],
-            error_history_M=self.l2distm_abs[: self.iterations_run],
+            record=driver.record,
+            converged=driver.converged,
+            reason=driver.reason,
             solver_name=self.name,
-            converged=converged,
+            damping=policy,
+            problems=[self.problem],
+            fp_solvers=[self.fp_solver],
+            fp_output_available=driver.fp_output_available,
             metadata=metadata,
-            mass_conservation_error=mass_conservation_error,
         )
-
-        return result
 
     @property
     def name(self) -> str:
@@ -903,29 +375,11 @@ class FixedPointIterator(BaseCouplingIterator):
         return "FixedPointIterator"
 
     def get_convergence_data(self) -> dict[str, np.ndarray]:
-        """Get convergence diagnostics."""
+        """The last solve's change per sweep, from the record its result reads (#2997); empty before a solve."""
         return {
-            "l2distu_abs": self.l2distu_abs[: self.iterations_run] if self.l2distu_abs is not None else np.array([]),
-            "l2distm_abs": self.l2distm_abs[: self.iterations_run] if self.l2distm_abs is not None else np.array([]),
-            "l2distu_rel": self.l2distu_rel[: self.iterations_run] if self.l2distu_rel is not None else np.array([]),
-            "l2distm_rel": self.l2distm_rel[: self.iterations_run] if self.l2distm_rel is not None else np.array([]),
+            key: np.array([]) if self._record is None else self._record.history(key)
+            for key in ("l2distu_abs", "l2distm_abs", "l2distu_rel", "l2distm_rel")
         }
-
-    def set_warm_start_data(self, U_init: np.ndarray, M_init: np.ndarray) -> None:
-        """Set warm start initialization data."""
-        self._warm_start_U = U_init
-        self._warm_start_M = M_init
-
-    def get_warm_start_data(self) -> tuple[np.ndarray, np.ndarray] | None:
-        """Get warm start initialization data."""
-        if self._warm_start_U is not None and self._warm_start_M is not None:
-            return (self._warm_start_U, self._warm_start_M)
-        return None
-
-    def clear_warm_start_data(self) -> None:
-        """Clear warm start data."""
-        self._warm_start_U = None
-        self._warm_start_M = None
 
     def get_results(self) -> tuple[np.ndarray, np.ndarray]:
         """

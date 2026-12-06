@@ -101,7 +101,7 @@ class Mutation:
 MUTATIONS: list[Mutation] = [
     Mutation(
         name="diffusion_scalar_2x",
-        path="mfgarchon/utils/pde_coefficients.py",
+        path="mfgarchon/utils/numerical/volatility.py",
         old="        return 0.5 * float(arr) ** 2  # scalar isotropic: unambiguous, kind not needed",
         new="        return float(arr) ** 2  # MUTATED: 2x diffusion",
         owner="D = sigma^2/2 for scalar sigma (#811)",
@@ -109,7 +109,7 @@ MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         name="diffusion_field_2x",
-        path="mfgarchon/utils/pde_coefficients.py",
+        path="mfgarchon/utils/numerical/volatility.py",
         old='    if kind == "field":\n        return 0.5 * arr**2',
         new='    if kind == "field":\n        return arr**2  # MUTATED: 2x diffusion',
         owner="D = sigma^2/2 elementwise for a volatility field (#811)",
@@ -205,13 +205,13 @@ MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         name="mass_drift_reported_as_deviation_from_one",
-        path="mfgarchon/alg/numerical/coupling/fixed_point_iterator.py",
-        old="                mass_conservation_error = float(np.max(np.abs(mass_per_step / initial_mass - 1.0)))",
-        new="                mass_conservation_error = float(np.max(np.abs(mass_per_step - 1.0)))  # MUTATED: deviation from 1, not drift from the initial mass",
+        path="mfgarchon/alg/numerical/coupling/coupled_result.py",
+        old="    return float(np.max(np.abs(mass / float(mass[0]) - 1.0)))",
+        new="    return float(np.max(np.abs(mass - 1.0)))  # MUTATED: deviation from 1, not drift from the initial mass",
         owner=(
             "`SolverResult.mass_conservation_error` is DRIFT from the initial mass, "
-            "`|mass(t)/mass(0) - 1|`, not deviation from 1 (#1672). Sole owner: the coupling loop, "
-            "which is the only site that writes the field. "
+            "`|mass(t)/mass(0) - 1|`, not deviation from 1 (#1672). Sole owner: `coupled_result`'s "
+            "`_drift`, which every coupled route's result reads (#2997 stage 1c). "
             "The convention is not decorative: #1887 stopped the constructor rescaling `m_initial`, "
             "so `mass(0)` is whatever the caller handed in and the two expressions are different "
             "numbers. A target of 1 is not a property of the Fokker-Planck equation -- it conserves "
@@ -387,7 +387,7 @@ MUTATIONS: list[Mutation] = [
         path="mfgarchon/alg/numerical/coupling/fixed_point_utils.py",
         old="    U[-1] = U_terminal",
         new="    U[0] = U_terminal  # MUTATED: terminal condition re-imposed at t=0 instead of t=T",
-        owner="u is boundary-data at the TERMINAL time and m at the INITIAL one: preserve_terminal_condition re-imposes u(T)=g on the LAST time row after damping/Anderson. Single owner, three caller families -- fixed_point_iterator.py:644 and :724 (Picard), fictitious_play.py:432, block_iterators.py:583. No issue ",
+        owner="u is boundary-data at the TERMINAL time and m at the INITIAL one: preserve_terminal_condition re-imposes u(T)=g on the LAST time row after damping/Anderson. Single owner, two callers: IterationState.write_back after every sweep of the routes it owns (#2997), and diverged_value_function's restore. No issue ",
         verify="preserve_terminal_condition(np.zeros((3, 4)), np.full(4, 7.0))[0, 0] == 7.0",
     ),
     Mutation(
@@ -401,10 +401,76 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         name="fp_initial_condition_written_at_final_index",
         path="mfgarchon/alg/numerical/fp_solvers/fp_fdm_time_stepping.py",
-        old="    M_solution[0] = m_initial_condition.copy()",
-        new="    M_solution[-1] = m_initial_condition.copy()  # MUTATED: forward march anchored at t=T, not t=0",
-        owner='The FP marches FORWARD from t=0 with m_0 written at time row 0 -- the initial-condition half of the HJB/FP boundary-data pair. Single site in the live FDM FP time loop, fp_fdm_time_stepping.py:797, whose own docstring states the convention at :681: "- Forward time evolution: k=0 -> Nt-1". No issue n',
+        old="    M_solution[0] = initial_density_as_held(m_initial_condition)",
+        new="    M_solution[-1] = initial_density_as_held(m_initial_condition)  # MUTATED: forward march anchored at t=T, not t=0",
+        owner='The FP marches FORWARD from t=0 with m_0 written at time row 0 -- the initial-condition half of the HJB/FP boundary-data pair. Single site in the live FDM FP time loop, `solve_fp_nd_full_system` in fp_fdm_time_stepping.py, whose own docstring states the convention: "- Forward time evolution: k=0 -> Nt-1". No issue n',
         verify="float(np.sum(solve_fp_nd_full_system(np.ones(6), np.zeros((3, 6)), MFGProblem(model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0), coupling=lambda m: 0.0 * m, coupling_dm=lambda m: 0.0), volatility=0.3), domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[6], boundary_conditions=no_flux_bc(dimension=1)), conditions=Conditions(u_terminal=lambda x: 3.0 + 0.0 * x[0], m_initial=lambda x: 1.0 + 0.0 * x[0], T=0.1), Nt=2))[0])) == 0.0",
+    ),
+    Mutation(
+        name="non_finite_read_owner_passes_a_nan",
+        path="mfgarchon/utils/non_finite_read.py",
+        old="        if bool(np.all(finite)):\n            continue\n        bad = int(array.size - np.count_nonzero(finite))",
+        new="        if True:  # MUTATED: the owner passes every value\n            continue\n        bad = int(array.size - np.count_nonzero(finite))",
+        owner="A non-finite value a solver reads is refused, by name, through one owner, refuse_a_non_finite_read (#2975)",
+        verify='_owner_on_nan() == "returns"',
+    ),
+    Mutation(
+        name="fp_failure_path_names_nothing",
+        path="mfgarchon/utils/non_finite_read.py",
+        old="    arrays = {name: np.array(value, dtype=float) for name, value in reads.items() if value is not None}\n",
+        new="    return  # MUTATED: the failure path names nothing\n    arrays = {name: np.array(value, dtype=float) for name, value in reads.items() if value is not None}\n",
+        owner="A step whose result is non-finite names the first read whose NaN entered it, refuse_the_first_read_that_entered (#2975)",
+        verify='_failure_path_on_nan() == "returns"',
+    ),
+    Mutation(
+        name="hjb_fdm_start_state_naming_off",
+        path="mfgarchon/alg/numerical/hjb_solvers/hjb_fdm.py",
+        old='            refuse_a_non_finite_read(solver, f"the iterate it starts from, at t={time:g}", {"U_coupling_prev": U_guess})\n',
+        new="            return  # MUTATED: the start-state naming is off\n",
+        owner="HJB-FDM's n-D step names a non-finite value it read at its start state, at the decision it enters (#2975)",
+        verify='_nd_start_on_a_nan_iterate() != "NonFiniteReadError"',
+    ),
+    Mutation(
+        name="fp_fdm_door_reads_nothing",
+        path="mfgarchon/alg/numerical/fp_solvers/fp_fdm.py",
+        old='            {"M_initial": None if M_initial is None else initial_density_as_held(M_initial)},',
+        new='            {"M_initial": None if True else initial_density_as_held(M_initial)},  # MUTATED: the door reads nothing',
+        owner="A solver's door reads the solution's row it is handed, as it will hold it, before any work (#2975, ruling 3 as amended)",
+        verify='"its door" not in _fdm_door_on_nan()',
+    ),
+    # F1 and (a') share one line of `volatility_varies`, and each is reverted alone (#2981's review 4, F2): reverting
+    # both at once, as at 4ca7c9e0, left one of them with no mutation of its own.
+    Mutation(
+        name="fp_fdm_branch_choice_reads_every_node",
+        path="mfgarchon/alg/numerical/fp_solvers/fp_fdm_time_stepping.py",
+        old="    return not float(np.ptp(arr.reshape(-1)[read])) <= 1e-12\n",
+        new="    return not float(np.ptp(arr)) <= 1e-12  # MUTATED: (a') reverted, every node read; a NaN still varies\n",
+        owner="FP-FDM's diffusion branch reads the volatility only where the step's matrix reads it (#2975, F1 (a'))",
+        verify="bool(volatility_varies(np.array([0.2, 0.2, 0.9]), np.array([0, 1])))",
+    ),
+    Mutation(
+        name="fp_fdm_branch_choice_takes_a_nan_as_uniform",
+        path="mfgarchon/alg/numerical/fp_solvers/fp_fdm_time_stepping.py",
+        old="    return not float(np.ptp(arr.reshape(-1)[read])) <= 1e-12\n",
+        new="    return float(np.ptp(arr.reshape(-1)[read])) > 1e-12  # MUTATED: F1 reverted, a NaN reads as uniform\n",
+        owner="FP-FDM's diffusion branch takes a non-finite volatility entry as varying, so the entry enters its own column and the step names it (#2975, F1)",
+        verify="not volatility_varies(np.array([0.2, np.nan, 0.2]), np.array([0, 1, 2]))",
+    ),
+    Mutation(
+        name="a_naming_read_lets_every_exception_out",
+        path="mfgarchon/utils/non_finite_read.py",
+        old="    except NonFiniteReadError:\n        raise\n    except (ValueError, RuntimeError, ArithmeticError):\n        return None\n",
+        new="    except NonFiniteReadError:\n        raise\n    except ZeroDivisionError:  # MUTATED: every other exception leaves the naming\n        return None\n",
+        owner="Only a NonFiniteReadError leaves a failure-path naming: a read it makes that fails with a computation's error is not named, and the order goes on (run_a_naming_read; #2981's reviews 3 and 4)",
+        verify='_nd_naming_that_raises() == "ValueError"',
+    ),
+    Mutation(
+        name="fp_fdm_rerun_judges_its_solution",
+        path="mfgarchon/alg/numerical/fp_solvers/fp_fdm_time_stepping.py",
+        old="                lambda read: step(read, None, judge=False),\n",
+        new="                lambda read: step(read, None),  # MUTATED: the re-run runs the admissibility checks\n",
+        owner="A failure-path re-run asks only whether a non-finite read reaches the result, and skips the admissibility checks (#2981's review 3, class (i))",
+        verify='_tensor_naming() == "ValueError"',
     ),
 ]
 
@@ -414,7 +480,20 @@ MUTATIONS: list[Mutation] = [
 # harmless once these strings are compared as identities, because three params sharing a
 # prefix collapse into one set member. Found by review (#1903); the two affected entries were
 # repaired mechanically (each truncation resolved to exactly one collected node ID).
-_FAILED = re.compile(r"^(?:FAILED|ERROR) (.+?)(?: - |$)", re.MULTILINE)
+# And a node ID, or a collection error's path, starts with `tests/`: a failing test's captured log
+# (pytest's "Captured log call" section) writes a record at ERROR level as "ERROR    mfgarchon.module:
+# file.py:1174 message", which also starts with "ERROR ", and two such lines entered a kill set as
+# killed tests on #2981's sweep.
+_FAILED = re.compile(r"^(?:FAILED|ERROR) (tests/.+?)(?: - |$)", re.MULTILINE)
+# The ERROR half alone: a node ID is a test that errored outside its body (setup or teardown), a bare path a module that
+# failed to collect. `classify` reads the two apart (#2973).
+_ERRORED = re.compile(r"^ERROR (tests/.+?)(?: - |$)", re.MULTILINE)
+# One header per setup error in pytest's ERRORS section ("____ ERROR at setup of test_x[p] ____"); a teardown error's
+# reads "ERROR at teardown of". A test that has an outcome and then errors at teardown is also an ERROR node ID, so
+# `classify` counts these headers to know how many errored tests have no outcome (#2973). They are printed at
+# `--tb=short`, which `_pytest` passes. At `--tb=no` there are none: a run with any errored node ID then has no account,
+# while an account of modules alone needs no header.
+_SETUP_ERROR = re.compile(r"^_+ ERROR at setup of ", re.MULTILINE)
 
 
 @dataclass
@@ -424,9 +503,14 @@ class Run:
     collected: int = 0
     seconds: float = 0.0
     output: str = ""
+    errored: set[str] = field(default_factory=set)
+    setup_errors: int = 0
 
 
-def _pytest(paths: list[str], timeout: int = 3600) -> Run:
+# The per-run limit holds the costliest suite run a runner has shown with a margin, derived beside
+# discrimination.yml's `timeout-minutes` in #2990's class line. The per-test limit is pytest.ini's `timeout`,
+# which the gate reads too.
+def _pytest(paths: list[str], timeout: int = 4500) -> Run:
     import time
 
     t0 = time.perf_counter()
@@ -446,7 +530,7 @@ def _pytest(paths: list[str], timeout: int = 3600) -> Run:
             "-m",
             MARKERS,
             f"--ignore={SELF_TESTS}",
-            "--timeout=900",
+            "--tb=short",
         ],
         cwd=REPO,
         capture_output=True,
@@ -460,7 +544,96 @@ def _pytest(paths: list[str], timeout: int = 3600) -> Run:
         collected=_collected(proc.stdout),
         seconds=round(time.perf_counter() - t0, 1),
         output=proc.stdout,
+        errored=set(_ERRORED.findall(proc.stdout)),
+        setup_errors=len(_SETUP_ERROR.findall(proc.stdout)),
     )
+
+
+def _baseline_node_ids(paths: list[str]) -> dict[str, list[str]]:
+    """The baseline's node IDs per test module, from one collection over the sweep's own paths and markers (#2973).
+
+    `--verbosity=-1` and not `-q -q`: pytest prints node IDs at -1 and per-file counts at -2, and `-q` only subtracts
+    from pytest.ini's `--verbose`, so `-q -q` reads node IDs only while that line is there.
+    """
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-m",
+            "pytest",
+            *paths,
+            "--collect-only",
+            "--verbosity=-1",
+            "-p",
+            "no:cacheprovider",
+            "-m",
+            MARKERS,
+            f"--ignore={SELF_TESTS}",
+        ],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        env={**_env()},
+    )
+    by_module: dict[str, list[str]] = {}
+    for line in proc.stdout.splitlines():
+        if line.startswith("tests/") and "::" in line:
+            by_module.setdefault(line.split("::")[0], []).append(line.strip())
+    return by_module
+
+
+def classify(
+    live: bool, run: Run, base_collected: int, baseline_ids: dict[str, list[str]]
+) -> tuple[str, set[str], str]:
+    """A mutated run's status, the tests it killed, and a note for the log.
+
+    A run short of the baseline lost tests, so a survivor would have "survived" a run it was never in: a run short by
+    more than 1% is INEFFECTIVE. Except where the shortfall is accounted for exactly (#2973). A baseline test has no
+    outcome in a mutated run when its module failed to collect, which enters the run as a bare path, or when it
+    errored at setup, which enters as its node ID. A test that has an outcome and then errors at teardown also enters
+    as its node ID, and is not missing from the run. So the account holds only when the setup-error headers
+    (`_SETUP_ERROR`) number the errored node IDs, and the errored modules' baseline node IDs with those tests number
+    exactly the tests the run is short of. The headers count the setup errors, so together the two counts leave no
+    test missing beyond the modules' baseline tests and the setup errors; the mutation is what stopped them, and the
+    modules' IDs are its kills in place of the paths. The check compares counts, not tests. A module with no
+    baseline test (every one deselected) adds none, and its path leaves the kills. A run short by 1% or less and not
+    accounted for keeps the old reading, a module's bare path among its kills.
+
+    #2901's consistency check refuses `optimal_control_sign` while a problem is built. Under it, at d8af309a, one
+    module that builds problems at import fails to collect (80 tests) and 111 tests in 11 modules error at setup:
+    short by 191. A module that stops building at import moves its tests from the first kind to the second, so both
+    are read here.
+    """
+    if not live:
+        return "INEFFECTIVE", set(), "  <-- mutation not observable; its zeros mean nothing"
+    killed = set(run.failed)
+    shortfall = base_collected - run.collected
+    modules = sorted(e for e in run.errored if "::" not in e)
+    note = ""
+    if run.returncode in (0, 1) and shortfall > 0:
+        stopped = {nid for module in modules for nid in baseline_ids.get(module, ())}
+        errored_tests = {e for e in run.errored if "::" in e} - stopped
+        if shortfall == len(stopped) + len(errored_tests) and run.setup_errors == len(errored_tests):
+            killed = (killed - set(modules)) | stopped
+            parts = []
+            if stopped:
+                parts.append(
+                    f"{len(stopped)} baseline tests of {len(modules)} module(s) that failed to collect, counted as killed"
+                )
+            elif modules:
+                parts.append(f"{len(modules)} module(s) that failed to collect, with no baseline test")
+            if errored_tests:
+                parts.append(f"{len(errored_tests)} test(s) that errored at setup")
+            note = f"  (short by {shortfall}: {', and '.join(parts)})"
+    if run.returncode not in (0, 1) or (run.collected < base_collected * 0.99 and not note):
+        return (
+            "INEFFECTIVE",
+            killed,
+            f"  <-- pytest exited {run.returncode} having run {run.collected} (baseline {base_collected})",
+        )
+    if killed:
+        return "ok", killed, note
+    return "UNCOVERED", killed, "  <-- mutation IS live and no test noticed"
 
 
 def _failure_excerpt(output: str, limit: int = 120) -> str:
@@ -554,7 +727,8 @@ def _assert_import_is_the_mutated_tree() -> None:
 
 _VERIFY_PRELUDE = """
 import numpy as np
-from mfgarchon.utils.pde_coefficients import diffusion_from_volatility, fp_drift_coefficient
+from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
+from mfgarchon.utils.pde_coefficients import fp_drift_coefficient
 from mfgarchon.geometry.boundary.bc_utils import bc_type_to_geometric_operation
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry.boundary import neumann_bc
@@ -638,6 +812,90 @@ def _stub_problem(control_cost):
             control_cost=QuadraticControlCost(control_cost=control_cost),
             coupling=lambda m: m, coupling_dm=lambda m: 1.0)
     return P()
+
+
+# #2975's mutations (#2981's review 3): each control reads the outcome the mutation changes.
+import warnings
+from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
+from mfgarchon.alg.numerical.fp_solvers.fp_fdm_time_stepping import volatility_varies
+from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read, refuse_the_first_read_that_entered
+
+
+def _outcome(run):
+    # What `run` raised, by type, or "returns": the outcome #2975's mutations change (#2981's review 3).
+    try:
+        with warnings.catch_warnings(), np.errstate(all="ignore"):
+            warnings.simplefilter("ignore")
+            run()
+    except Exception as e:
+        return type(e).__name__
+    return "returns"
+
+
+def _nan_problem(hamiltonian=None, dimension=1):
+    H = hamiltonian if hamiltonian is not None else SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return MFGProblem(
+            model=Model(hamiltonian=H, volatility=0.2),
+            domain=TensorProductGrid(bounds=[(0.0, 1.0)] * dimension, Nx_points=[11] if dimension == 1 else [6, 6], boundary_conditions=no_flux_bc(dimension=dimension)),
+            conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.5),
+            Nt=5,
+        )
+
+
+class _RaisesWhereSteepAt04(SeparableHamiltonian):
+    # An own value that raises a plain ValueError at t = 0.4 where |p| > 2. The step's start state there already has
+    # |p| > 2, so the step's own first evaluation raises and Newton's handler takes it as a failed step; the start-state
+    # naming's re-evaluation then raises the same error, which `run_a_naming_read` must not let out.
+    def __call__(self, t, x, p, m):
+        if abs(float(np.ravel(t)[0]) - 0.4) < 1e-9 and np.max(np.abs(np.asarray(p, dtype=float))) > 2.0:
+            raise ValueError("|p| > 2 is outside this Hamiltonian's domain")
+        return super().__call__(t=t, x=x, p=p, m=m)
+
+
+def _owner_on_nan():
+    return _outcome(lambda: refuse_a_non_finite_read("S", "here", {"v": np.array([np.nan])}))
+
+
+def _failure_path_on_nan():
+    return _outcome(lambda: refuse_the_first_read_that_entered("S", {"v": np.array([np.nan])}, lambda read: np.asarray(read["v"]) * 1.0, lambda name, i: "here"))
+
+
+def _nd_start_on_a_nan_iterate():
+    x = np.linspace(0.0, 1.0, 6)
+    terminal = np.outer(np.sin(np.pi * x), np.sin(np.pi * x))
+    start = np.tile(terminal, (6, 1, 1))
+    start[:, 2, 2] = np.nan
+    return _outcome(lambda: HJBFDMSolver(_nan_problem(dimension=2)).solve_hjb_system(np.ones((6, 6, 6)), terminal, start))
+
+
+def _fdm_door_on_nan():
+    m0 = np.ones(11)
+    m0[5] = np.nan
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            FPFDMSolver(_nan_problem()).solve_fp_system(m0, show_progress=False)
+    except Exception as e:
+        return str(e)
+    return "returns"
+
+
+def _nd_naming_that_raises():
+    x = np.linspace(0.0, 1.0, 6)
+    terminal = np.outer(np.sin(np.pi * x), np.sin(np.pi * x))
+    problem = _nan_problem(_RaisesWhereSteepAt04(control_cost=QuadraticControlCost(control_cost=1.0)), dimension=2)
+    return _outcome(lambda: HJBFDMSolver(problem).solve_hjb_system(np.ones((6, 6, 6)), terminal, np.tile(terminal, (6, 1, 1))))
+
+
+def _tensor_naming():
+    def tensor(t, x, m):
+        return np.array([[0.2, np.nan], [0.05, 0.25]]) if np.allclose(x, (0.4, 0.4)) else np.array([[0.2, 0.05], [0.05, 0.25]])
+
+    x = np.linspace(0.0, 1.0, 6)
+    U = np.tile((0.1 * np.add.outer(x, x))[None], (6, 1, 1))
+    return _outcome(lambda: FPFDMSolver(_nan_problem(dimension=2)).solve_fp_system(np.ones((6, 6)), potential_field=U, volatility=tensor, volatility_kind="tensor", show_progress=False))
 """
 
 
@@ -1003,6 +1261,19 @@ def main() -> None:
             f"\n\n--- baseline pytest output ---\n{_failure_excerpt(base.output)}"
         )
     print(f"  clean, {base.collected} ran, {base.seconds}s\n", flush=True)
+    # The baseline's node IDs per module, to read a mutation that stops a module collecting (#2973). A collection that
+    # does not number the baseline's tests reads no module: a mutation that stops one collecting is then INEFFECTIVE
+    # when it leaves the run short by more than 1%. A module skipped at collection (a module-level `importorskip`) is one
+    # outcome and no node ID, so an environment that lacks such a module's dependency (cvxpy is an optional extra;
+    # skfem and igraph are core) lands here.
+    baseline_ids = _baseline_node_ids(paths)
+    if sum(len(v) for v in baseline_ids.values()) != base.collected:
+        print(
+            f"  baseline collection numbers {sum(len(v) for v in baseline_ids.values())} tests, not {base.collected}: "
+            "a module that fails to collect under a mutation will not be read",
+            flush=True,
+        )
+        baseline_ids = {}
 
     results: dict[str, dict] = {}
     backups: dict[str, str] = {}
@@ -1016,27 +1287,16 @@ def main() -> None:
             finally:
                 restore(backups)
 
-            shrank = live and run.collected < base.collected * 0.99
-            if not live:
-                status, note = "INEFFECTIVE", "  <-- mutation not observable; its zeros mean nothing"
-            elif run.returncode not in (0, 1) or shrank:
-                # A mutation that breaks collection silently shrinks the population, so
-                # every survivor "survived" a run it was never in.
-                status = "INEFFECTIVE"
-                note = f"  <-- pytest exited {run.returncode} having run {run.collected} (baseline {base.collected})"
-            elif run.failed:
-                status, note = "ok", ""
-            else:
-                status, note = "UNCOVERED", "  <-- mutation IS live and no test noticed"
+            status, killed, note = classify(live, run, base.collected, baseline_ids)
             results[mut.name] = {
                 "owner": mut.owner,
                 "status": status,
-                "killed": sorted(run.failed),
-                "kill_count": len(run.failed),
+                "killed": sorted(killed),
+                "kill_count": len(killed),
                 "seconds": run.seconds,
                 "verify": mut.verify,
             }
-            print(f"  killed {len(run.failed):4d}  [{status}]  {run.seconds}s{note}\n", flush=True)
+            print(f"  killed {len(killed):4d}  [{status}]  {run.seconds}s{note}\n", flush=True)
     finally:
         restore(backups)
 

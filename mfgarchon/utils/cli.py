@@ -60,19 +60,13 @@ def create_base_parser() -> argparse.ArgumentParser:
         "--max-iterations",
         type=int,
         default=None,
-        help="Maximum number of iterations (overrides preset)",
+        help="Maximum number of iterations; refused beside a config file that states it (#2922)",
     )
     solver_group.add_argument(
         "--tolerance",
         type=float,
         default=None,
-        help="Convergence tolerance (overrides preset)",
-    )
-    solver_group.add_argument(
-        "--num-particles",
-        type=int,
-        default=None,
-        help="Number of particles for particle methods",
+        help="Convergence tolerance; refused beside a config file that states it (#2922)",
     )
 
     # I/O options
@@ -246,13 +240,8 @@ def args_to_config(args: argparse.Namespace) -> dict[str, Any]:
         "return_structured": args.return_structured,
     }
 
-    # Override parameters if specified
-    if args.max_iterations is not None:
-        config["solver"]["max_iterations"] = args.max_iterations
-    if args.tolerance is not None:
-        config["solver"]["tolerance"] = args.tolerance
-    if args.num_particles is not None:
-        config["solver"]["num_particles"] = args.num_particles
+    # The command line's max_iterations and tolerance are the solve's explicit arguments, not merged into the
+    # configuration: run_solver_from_cli hands them to the solve beside the config file's (#2922)
 
     # Execution parameters
     config["execution"] = {
@@ -342,7 +331,11 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
 
     try:
         # Late import: CLI lazy-loads heavy modules only when actually invoked
+        import numpy as np
+
         from mfgarchon import MFGProblem
+        from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+        from mfgarchon.core.mfg_components import MFGComponents
         from mfgarchon.factory import SolverFactory
 
         # Create problem instance
@@ -351,33 +344,19 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
         from mfgarchon.geometry.boundary import no_flux_bc
 
         class CLIMFGProblem(MFGProblem):
+            """The CLI's sample problem, given through its inputs, as every MFGProblem is (#3018 stage 2): H = p^2/2,
+            m0 = exp(-10 (x - 0.3)^2), u_T = (x - 0.5)^2 / 2 and volatility 0.1, on [xmin, xmax] with Nx intervals."""
+
             def __init__(self, T, Nt, xmin, xmax, Nx):
-                # Convert legacy params to Geometry-First API
-                # Nx = intervals, so Nx_points = Nx + 1
                 geometry = TensorProductGrid(
                     bounds=[(xmin, xmax)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1)
                 )
-                super().__init__(geometry=geometry, T=T, Nt=Nt)
-
-            def g(self, x):
-                return 0.5 * (x - 0.5) ** 2
-
-            def rho0(self, x):
-                import numpy as np
-
-                return np.exp(-10 * (x - 0.3) ** 2)
-
-            def f(self, x, u, m):
-                return 0.1 * u**2 + 0.05 * m
-
-            def sigma(self, x):
-                return 0.1
-
-            def H(self, x, p, m):
-                return 0.5 * p**2
-
-            def dH_dm(self, x, p, m):
-                return 0.0
+                components = MFGComponents(
+                    hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)),
+                    m_initial=lambda x: np.exp(-10 * (x[0] - 0.3) ** 2),
+                    u_terminal=lambda x: 0.5 * (x[0] - 0.5) ** 2,
+                )
+                super().__init__(geometry=geometry, components=components, T=T, Nt=Nt, volatility=0.1)
 
         # Create problem
         problem_config = config["problem"]
@@ -385,25 +364,32 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
 
         # Create solver
         solver_config = config["solver"]
-        import numpy as np
 
         bounds = problem.geometry.get_bounds()
         grid_shape = problem.geometry.get_grid_shape()
         collocation_points = np.linspace(bounds[0][0], bounds[1][0], grid_shape[0]).reshape(-1, 1)
 
+        # The config file's max_iterations and tolerance are the solve's config, set fields of its PicardConfig, and the
+        # command line's are its explicit arguments: the solve reads each from its one statement, and refuses one given
+        # both ways (#2922)
+        from mfgarchon.config import MFGSolverConfig, PicardConfig
+
+        stated = {name: solver_config[name] for name in ("max_iterations", "tolerance") if name in solver_config}
         solver = SolverFactory.create_solver(
             problem=problem,
             solver_type=solver_config["type"],
+            config=MFGSolverConfig(picard=PicardConfig(**stated)) if stated else None,
             preset=solver_config["preset"],
             collocation_points=collocation_points,
-            **{k: v for k, v in solver_config.items() if k not in ["type", "preset"]},
+            **{k: v for k, v in solver_config.items() if k not in ["type", "preset", "max_iterations", "tolerance"]},
         )
 
         # Solve with appropriate settings
         exec_config = config["execution"]
         solve_kwargs = {
             "verbose": exec_config["verbose"],
-            # Add other solver-specific parameters
+            "max_iterations": args.max_iterations,
+            "tolerance": args.tolerance,
         }
 
         # Add progress/timing control (optional solver features)
@@ -491,7 +477,6 @@ def main():
                     preset="balanced",
                     max_iterations=None,
                     tolerance=None,
-                    num_particles=None,
                     warm_start=False,
                     return_structured=True,
                     verbose=True,

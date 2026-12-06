@@ -20,8 +20,7 @@ Issue #962: GraphMFGSolver — unified orchestrator for network MFG types 2 and 
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
@@ -29,26 +28,38 @@ from mfgarchon.alg.numerical.coupling.base_mfg import (
     BaseCouplingIterator,
     assert_paired_solver_geometry,
     assert_paired_solver_sigma,
+    call_handed,
+    hjb_terminal_binding,
     refuse_a_capped_exit_in_a_coupled_solve,
+    solver_signature,
 )
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import (
+    BUDGET_SPENT,
+    FPOutputRule,
     check_convergence_criteria,
-    fp_solver_sig_params,
     resolve_fp_drift_kwargs,
+    updated_iterate_stop,
     verdict_reads_inner_failures,
 )
 from mfgarchon.alg.numerical.coupling.graph_coupling import _get_time_slice
 from mfgarchon.alg.numerical.coupling.source_composition import (
-    _call_problem_source,
     _problem_hjb_source_terms,
     coupling_binding_for,
     hjb_source_fields,
     hjb_source_is_active,
 )
+from mfgarchon.config.core import validate_budget, validate_tolerance
+from mfgarchon.config.damping import DampingPolicy, damping_argument
+from mfgarchon.core.mfg_problem import _call_problem_source
+from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.types.callable_protocols import evaluate_solver_source
 from mfgarchon.utils.convergence import sweep_change, worst_sweep_change
+from mfgarchon.utils.mfg_logging import get_logger
 
+from .coupled_result import DensityRecord, MassInvariant, SweepRecord, coupled_result, refuse_components_off_one_grid
+from .damping_run import DampingRun
 from .fixed_point_utils import diverged_value_function
+from .iteration_state import IterationState
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -59,34 +70,9 @@ if TYPE_CHECKING:
     from mfgarchon.alg.numerical.fp_solvers.base_fp import BaseFPSolver
     from mfgarchon.alg.numerical.hjb_solvers.base_hjb import BaseHJBSolver
     from mfgarchon.core.mfg_problem import MFGProblem
+    from mfgarchon.utils.solver_result import SolverResult
 
-
-@dataclass
-class GraphMFGResult:
-    """Result container for graph MFG solver."""
-
-    values: list[NDArray]
-    """Value functions v^k for each node, shape (Nt+1, Nx) each."""
-
-    densities: list[NDArray]
-    """Density fields m^k for each node, shape (Nt+1, Nx) each."""
-
-    converged: bool
-    """Whether the Picard iteration converged."""
-
-    iterations: int
-    """Number of Picard iterations performed."""
-
-    error_history: list[float] = field(default_factory=list)
-    """Per sweep, the largest relative L2 change over nodes and fields (inf when not comparable)."""
-
-    n_nodes: int = 0
-    """Number of nodes in the graph."""
-
-    metadata: dict[str, Any] = field(default_factory=dict)
-    """A refused verdict's ``convergence_reason``, and ``inner_hjb_failures``: the failed inner HJB steps the solvers'
-    latest solves recorded, the last sweep's unless a diverged HJB ended it early (#1718).
-    ``verdict_reads_inner_failures`` writes both for every coupler (#2644)."""
+logger = get_logger(__name__)
 
 
 class GraphMFGSolver(BaseCouplingIterator):
@@ -118,8 +104,9 @@ class GraphMFGSolver(BaseCouplingIterator):
         Bound on the largest relative L2 change of a sweep, over nodes and over the value function and
         the density, each node's in its own problem's measure; the change is the sweep's output before
         damping against its input (default 1e-5; docs/user/CONVENTIONS.md § 9, #2555).
-    damping : float
-        Damping factor for Picard update (default 0.5).
+    damping : DampingPolicy | None
+        Each node's damping of U and M, a `DampingPolicy` (#2997), applied per node: every node's fields adapt on
+        their own history. None is ``DampingPolicy.constant(0.5)``.
     absolute_tolerance : float | None
         If given, the largest absolute L2 change must also fall below it (default None).
 
@@ -137,6 +124,10 @@ class GraphMFGSolver(BaseCouplingIterator):
     >>> result = solver.solve()
     """
 
+    #: The mass this route's model conserves, the nodes exchange mass through the coupling: what its result's `mass_conservation_error` and its FP-output
+    #: rule's magnitude both read (`MassInvariant`; #3002 class line 1, review 3's B1)
+    MASS_INVARIANT: ClassVar[MassInvariant] = MassInvariant.TOTAL
+
     def __init__(
         self,
         problems: list[MFGProblem],
@@ -145,11 +136,13 @@ class GraphMFGSolver(BaseCouplingIterator):
         fp_solvers: list[BaseFPSolver],
         max_iterations: int = 50,
         tolerance: float = 1e-5,
-        damping: float = 0.5,
+        damping: DampingPolicy | None = None,
         absolute_tolerance: float | None = None,
     ):
         # Use first problem as representative for base class
         super().__init__(problems[0])
+        for other in problems[1:]:  # the base reads problems[0] alone (#3018)
+            refuse_what_this_route_does_not_read(other, type(self))
         self._problems = problems
         self._coupling = coupling
         self._hjb = hjb_solvers
@@ -158,14 +151,15 @@ class GraphMFGSolver(BaseCouplingIterator):
         # can route the value function through the drift-convention dispatcher
         # (resolve_fp_drift_kwargs), exactly as the single-solver iterators do via
         # _init_solver_signatures. One set per node because nodes may use different FP solvers.
-        self._fp_sig_params_k = [fp_solver_sig_params(fp) for fp in fp_solvers]
+        self._fp_sig_params_k = [solver_signature(fp, "FP") for fp in fp_solvers]  # refuses one it cannot read (#2209)
         # Issue #1489 (S1): per-node FP drift-input convention, parallel to _fp_sig_params_k, so
         # resolve_fp_drift_kwargs routes each node by convention rather than param presence.
         self._fp_drift_convention_k = [getattr(fp, "_drift_convention", None) for fp in fp_solvers]
-        self._max_iter = max_iterations
-        self._tol = tolerance
-        self._abs_tol = absolute_tolerance
-        self._damping = damping
+        self._max_iter = validate_budget(max_iterations, type(self).__name__)  # #3002 class line 2
+        self._tol = validate_tolerance(tolerance, type(self).__name__)  # #2922
+        self._abs_tol = validate_tolerance(absolute_tolerance, type(self).__name__, "absolute_tolerance", optional=True)
+        given = damping_argument(damping, "GraphMFGSolver")
+        self.damping = DampingPolicy.constant(0.5) if given is None else given
 
         # Validate dimensions
         N = coupling.n_nodes
@@ -182,71 +176,86 @@ class GraphMFGSolver(BaseCouplingIterator):
                 hjb_solvers[_k], fp_solvers[_k], f"GraphMFGSolver[node {_k}]", problem=problems[_k]
             )
 
-        # All nodes must share the same time grid for coupling to be well-defined.
-        # dt enters _get_time_slice when the coupling callable is invoked by each
-        # HJB/FP solver at its current time step.
-        dt0 = problems[0].T / problems[0].Nt
-        for k, p in enumerate(problems):
-            dt_k = p.T / p.Nt
-            if not np.isclose(dt_k, dt0):
-                raise ValueError(
-                    f"All nodes must share the same dt for graph coupling. "
-                    f"Node 0: dt={dt0:.6g}; Node {k}: dt={dt_k:.6g}"
-                )
-        self._dt = dt0
+        # dt enters _get_time_slice when the coupling callable is invoked by each HJB/FP solver at its current time
+        # step; the nodes share one time grid, which the solve refuses otherwise (refuse_components_off_one_grid).
+        self._dt = problems[0].T / problems[0].Nt
 
         self._N = N
-        self._last_result: GraphMFGResult | None = None
+        self._last_result: SolverResult | None = None
 
     @verdict_reads_inner_failures(lambda self: list(self._hjb), fp_solvers_of=lambda self: list(self._fp))
-    def solve(self) -> GraphMFGResult:
+    def solve(self) -> SolverResult:
         """Run Picard iteration over N-node graph.
 
         Returns
         -------
-        GraphMFGResult
-            Contains value functions, densities, convergence info for all nodes.
+        SolverResult
+            U and M of shape (N, Nt+1, *shape), node k's at ``U[k]`` and ``M[k]``, and ``components`` N (#2997). Its
+            ``mass_conservation_error`` is the total mass's drift, since a coupling can move mass between nodes. The
+            total itself moves by design where the adjacency's weighted in- and out-degrees differ at some node, or a
+            custom ``coupling_fp`` adds mass (`MassInvariant.TOTAL`); each node's own drift is in
+            ``metadata["per_component"]``. On a diverged HJB, each node the sweep solved holds
+            that HJB output as its U, the diverged node's with its NaN kept (#1718); the later nodes' U, and every M,
+            are the iterate after the last finite sweep.
         """
         refuse_a_capped_exit_in_a_coupled_solve(self._fp, "GraphMFGSolver.solve")
         N = self._N
 
-        # Initialize: initial densities, then each node's terminal condition from its one owner at that density, the
-        # density at t = T of the first sweep (#1642 stage 2).
-        Ms = []
-        for k in range(N):
-            m_init = self._problems[k].get_m_initial()
-            Ms.append(m_init)
-
-        Us_full = []
-        for k in range(N):
-            p = self._problems[k]
-            u_terminal = np.asarray(p.terminal_value(Ms[k], reader="GraphMFGSolver"))
-            U_k = np.zeros((p.Nt + 1, len(u_terminal)))
-            U_k[-1] = u_terminal
+        # Each node's iterate from its one owner (#2997): its layout, the grid's shape or the pair's DOF count on a mesh,
+        # and its cold start, u(T) at m(0) in every row of U and m(0) with the FP's prescribed values in M (#2991). Its
+        # u(T) is read through the node's HJB solver's binding, so a terminal coupling solves off a grid (#1642).
+        states = [
+            IterationState(
+                self._problems[k],
+                self._hjb[k],
+                self._fp[k],
+                reader=f"GraphMFGSolver[node {k}]",
+                terminal_binding=hjb_terminal_binding(self._hjb[k]),
+                unstructured_mesh=True,
+            )
+            for k in range(N)
+        ]
+        refuse_components_off_one_grid(
+            self._problems, [state.solution_shape for state in states], reader="GraphMFGSolver", component="node"
+        )
+        Us_full, Ms = [], []
+        for state in states:
+            U_k, M_k = state.start()
             Us_full.append(U_k)
+            Ms.append(M_k)
+        # One damping run per node: each node's fields adapt on that node's own history (#2997 rulings 5 and 9).
+        runs = [DampingRun(self.damping) for state in states]
 
-        error_history: list[float] = []
+        record = SweepRecord(N)
+        density = DensityRecord()
+        # The reason a spent budget reports, on every route (#3002, ruling 2)
+        reason = BUDGET_SPENT
         integrates = [p.spatial_measure().integrate for p in self._problems]
+        # The FP-output rule every coupled route reads, on the mass the route conserves (#2997; #3002 class line 1, the
+        # user's ruling of 2026-11-27 and review 3's B1). Stage 2b moves it into the coupled driver.
+        fp_output_rule = FPOutputRule(integrates, self.MASS_INVARIANT)
         dts = [p.dt for p in self._problems]
 
         for iteration in range(self._max_iter):
+            # The owner's refusals answer at every sweep, so a BC changed during the solve is refused at the next one
+            # (#3005; #3002 stage 2a, ruling A). Stage 2b moves this call into the coupled driver.
+            for state in states:
+                state.read_owner()
             Us_new: list[NDArray] = [np.empty(0)] * N
-            Ms_new: list[NDArray | None] = [None] * N
+            Ms_new: list[NDArray] = [np.empty(0)] * N
+            terminals: list[NDArray] = [np.empty(0)] * N
 
             # --- HJB step: solve N backward equations with coupling ---
-            Ms_expanded = [self._expand_density(k, Ms[k]) for k in range(N)]
             for k in range(N):
-                raw_coupling = self._coupling.compute_hjb_source(k, Us_full, Ms_expanded, self._dt)
-                hjb_source = self._compose_hjb_source(k, Us_full, Ms_expanded, raw_coupling)
-                # u(T) at the density this node's HJB solve uses (#1642 stage 2). The previous iterate's last row,
-                # read here before, is the damped mix of two terminals.
-                terminal_k = np.asarray(self._problems[k].terminal_value(Ms_expanded[k][-1], reader="GraphMFGSolver"))
+                raw_coupling = self._coupling.compute_hjb_source(k, Us_full, Ms, self._dt)
+                hjb_source = self._compose_hjb_source(k, Us_full, Ms, raw_coupling)
+                # u(T) at the density this node's HJB solve uses (#1642 stage 2): the solve and the write-back after
+                # the update both read it.
+                terminals[k] = states[k].terminal_at(Ms[k][-1])
 
-                U_k = self._hjb[k].solve_hjb_system(
-                    Ms_expanded[k],
-                    terminal_k,  # terminal condition
-                    Us_full[k],  # previous iterate
-                    source_term=hjb_source,
+                # The density, u(T) and the previous iterate, each copied (`call_handed`, #3002 class line 7)
+                U_k = call_handed(
+                    self._hjb[k].solve_hjb_system, Ms[k], terminals[k], Us_full[k], source_term=hjb_source
                 )
                 Us_new[k] = U_k
 
@@ -256,40 +265,27 @@ class GraphMFGSolver(BaseCouplingIterator):
                 # what is an HJB failure.
                 diverged = diverged_value_function(
                     U_k,
-                    terminal_k,
+                    terminals[k],
                     site=f"GraphMFGSolver[node {k}]",
                     # `compute_hjb_source` is handed every node's density, whichever of them a coupling reads (#2845).
-                    density=np.concatenate([np.ravel(m) for m in Ms_expanded]),
+                    density=np.concatenate([np.ravel(m) for m in Ms]),
                     iteration=iteration,
                 )
                 if diverged is not None:
                     Us_new[k] = diverged
-                    # Nodes after k were never solved this sweep, and `Us_new` initialises to
-                    # `np.empty(0)`. Returning that would break this result's own documented
-                    # contract -- `values: list[NDArray]`, "shape (Nt+1, Nx) each" -- and
-                    # `result.values[j][-1]` would raise IndexError for every unsolved node, so a
-                    # consumer looping over values to FIND the NaN crashes before reaching it.
-                    # Carry the previous iterate for those, which is a real value function of the
-                    # right shape and is what "this node did not advance" means. `Ms_expanded`
-                    # rather than `Ms` for the same reason: at iteration 0 `Ms` still holds the
-                    # 1-D initial densities.
+                    # Nodes after k were never solved this sweep. Carry the previous iterate for those, a value
+                    # function of the node's shape, which is what "this node did not advance" means, so a consumer
+                    # looping over values to find the NaN reaches it.
                     values = [Us_new[j] if j <= k else Us_full[j] for j in range(N)]
-                    self._last_result = GraphMFGResult(
-                        values=values,
-                        densities=Ms_expanded,
-                        converged=False,
-                        iterations=iteration + 1,
-                        error_history=error_history,
-                        n_nodes=N,
-                    )
-                    return self._last_result
+                    record.diverged()
+                    return self._result(values, Ms, record, False, "diverged_nan", density.measured)
 
             # --- FP step: solve N forward equations with coupling ---
             for k in range(N):
-                raw_coupling = self._coupling.compute_fp_source(k, Us_new, Ms_expanded, self._dt)
-                fp_source = self._compose_fp_source(k, Us_new, Ms_expanded, raw_coupling)
+                raw_coupling = self._coupling.compute_fp_source(k, Us_new, Ms, self._dt)
+                fp_source = self._compose_fp_source(k, Us_new, Ms, raw_coupling)
 
-                m0_k = Ms[k][0] if isinstance(Ms[k], np.ndarray) and Ms[k].ndim == 2 else Ms[k]
+                m0_k = states[k].m0
                 # Issue #1315 (Refs #1043): route the value function through the
                 # drift-convention dispatcher instead of passing U as drift_field. After the
                 # v0.18.6 rename drift_field is the velocity alpha*, not the U-potential; for a
@@ -299,95 +295,97 @@ class GraphMFGSolver(BaseCouplingIterator):
                 # node has its own problem (Hamiltonian/geometry) and FP solver signature.
                 fp_kwargs: dict[str, Any] = {"source_term": fp_source}
                 fp_sig_params_k = self._fp_sig_params_k[k]
-                if fp_sig_params_k is not None:
-                    drift_kwargs, use_positional_U = resolve_fp_drift_kwargs(
-                        self._problems[k],
-                        fp_sig_params_k,
-                        None,
-                        Us_new[k],
-                        Ms_expanded[k],
-                        drift_convention=self._fp_drift_convention_k[k],
-                        fp_solver=self._fp[k],
-                    )
-                    fp_kwargs.update(drift_kwargs)
-                    if use_positional_U:
-                        M_k = self._fp[k].solve_fp_system(m0_k, Us_new[k], **fp_kwargs)
-                    else:
-                        M_k = self._fp[k].solve_fp_system(m0_k, **fp_kwargs)
-                else:
-                    M_k = self._fp[k].solve_fp_system(m0_k, Us_new[k], source_term=fp_source)
-                Ms_new[k] = M_k
+                drift_kwargs = resolve_fp_drift_kwargs(
+                    self._problems[k],
+                    fp_sig_params_k,
+                    None,
+                    Us_new[k],
+                    Ms[k],
+                    drift_convention=self._fp_drift_convention_k[k],
+                    fp_solver=self._fp[k],
+                )
+                fp_kwargs.update(drift_kwargs)
+                Ms_new[k] = call_handed(self._fp[k].solve_fp_system, m0_k, **fp_kwargs)
+
+            # The FP-output rule, before the change is measured, which refuses a non-finite one (#2578). A stop publishes
+            # the sweep's HJB and FP outputs (the approver's ruling E).
+            stop = fp_output_rule.stop(Ms_new, Ms, site="GraphMFGSolver", iteration=iteration)
+            if stop is not None:
+                record.diverged()
+                density.fp_outputs_published += 1
+                return self._result(Us_new, Ms_new, record, False, stop, density.measured)
 
             # --- Convergence: the sweep's output against its input, BEFORE damping ---
             # Gate on BOTH the value function AND the density change (the canonical (u, m) criterion),
             # and on the map's output: after damping the change is `theta` times this one, so the
             # damping factor bought the verdict (#1684 item 7). Each node's change is its relative L2
             # change in its own problem's measure, and the criterion takes the max over nodes (#2555).
-            if all(Ms_new[k] is not None and Ms_new[k].shape == Ms_expanded[k].shape for k in range(N)):
-                per_node = [
-                    sweep_change(Us_new[k], Us_full[k], Ms_new[k], Ms_expanded[k], integrates[k], dts[k])
-                    for k in range(N)
-                ]
-                worst = worst_sweep_change(per_node, "node")
-                error = max(worst["l2distu_rel"], worst["l2distm_rel"])
-                converged, _ = check_convergence_criteria(
-                    worst["l2distu_rel"],
-                    worst["l2distm_rel"],
-                    worst["l2distu_abs"],
-                    worst["l2distm_abs"],
-                    self._tol,
-                    self._abs_tol,
-                )
-            else:
-                error, converged = float("inf"), False
+            per_node = [sweep_change(Us_new[k], Us_full[k], Ms_new[k], Ms[k], integrates[k], dts[k]) for k in range(N)]
+            worst = worst_sweep_change(per_node, "node")
+            met, criteria_reason = check_convergence_criteria(
+                worst["l2distu_rel"],
+                worst["l2distm_rel"],
+                worst["l2distu_abs"],
+                worst["l2distm_abs"],
+                self._tol,
+                self._abs_tol,
+            )
 
-            # --- Damping ---
-            theta = self._damping
+            # --- Damping, per node and field (the policy, #2997), then the write-back: level 0 to m(0), and U's
+            # terminal row to the u(T) this sweep's HJB solve was given ---
             for k in range(N):
-                Us_new[k] = theta * Us_new[k] + (1 - theta) * Us_full[k]
-                if Ms_new[k] is not None:
-                    Ms_expanded = self._expand_density(k, Ms[k])
-                    if Ms_new[k].shape == Ms_expanded.shape:
-                        Ms_new[k] = theta * Ms_new[k] + (1 - theta) * Ms_expanded
-
-            error_history.append(error)
+                U_k, M_k = runs[k].update(iteration, Us_full[k], Us_new[k], Ms[k], Ms_new[k])
+                Us_new[k], Ms_new[k] = states[k].write_back(U_k, M_k, terminals[k])
+                for message in runs[k].observe(iteration, per_node[k]):
+                    logger.warning(f"GraphMFGSolver[node {k}]: {message}")
+            density.updates += 1
+            # The post-update rule every coupled route reads (#3002 class line 1); a stop publishes the iterate it judged
+            stop = updated_iterate_stop(
+                Us_new, Ms_new, producer="by the sweep's update", site="GraphMFGSolver", iteration=iteration
+            )
+            if stop is not None:
+                record.diverged()
+                return self._result(Us_new, Ms_new, record, False, stop, density.measured)
+            record.measured(per_node)
 
             Us_full = Us_new
             Ms = Ms_new
 
-            if converged:
-                self._last_result = GraphMFGResult(
-                    values=Us_full,
-                    densities=Ms,
-                    converged=True,
-                    iterations=iteration + 1,
-                    error_history=error_history,
-                    n_nodes=N,
-                )
-                return self._last_result
+            if met:
+                return self._result(Us_full, Ms, record, True, criteria_reason, density.measured)
 
-        self._last_result = GraphMFGResult(
-            values=Us_full,
-            densities=Ms,
-            converged=False,
-            iterations=self._max_iter,
-            error_history=error_history,
-            n_nodes=N,
+        return self._result(Us_full, Ms, record, False, reason, density.measured)
+
+    def _result(
+        self,
+        values: list[NDArray],
+        densities: list[NDArray],
+        record: SweepRecord,
+        converged: bool,
+        reason: str,
+        fp_output_available: bool,
+    ) -> SolverResult:
+        self._last_result = coupled_result(
+            U=values,
+            M=densities,
+            record=record,
+            converged=converged,
+            reason=reason,
+            solver_name="GraphMFGSolver",
+            damping=self.damping,
+            problems=self._problems,
+            fp_solvers=self._fp,
+            fp_output_available=fp_output_available,
+            component_names=[str(k) for k in range(self._N)],
+            invariant=self.MASS_INVARIANT,
         )
         return self._last_result
-
-    def _expand_density(self, k: int, m: NDArray) -> NDArray:
-        """Expand density to (Nt+1, Nx) if needed."""
-        if isinstance(m, np.ndarray) and m.ndim == 2:
-            return m
-        Nt = self._problems[k].Nt
-        return np.tile(m, (Nt + 1, 1))
 
     def _compose_hjb_source(
         self,
         k: int,
         Us_full: list[NDArray],
-        Ms_expanded: list[NDArray],
+        Ms: list[NDArray],
         coupling_source: Callable[[float, NDArray], NDArray],
     ) -> Callable[[float, NDArray], NDArray]:
         """Compose per-node problem sources with the graph coupling source.
@@ -418,7 +416,7 @@ class GraphMFGSolver(BaseCouplingIterator):
             # graph coupling source and summed in the primitive's own order (source, F's part, nonlocal), which
             # preserves byte-for-byte agreement with the pre-#1382 graph closure. Uses self._dt so the slice index
             # matches the grid couplers.
-            for part in _problem_hjb_source_terms(p, Ms_expanded[k], Us_full[k], t, x_eval, dt, binding).values():
+            for part in _problem_hjb_source_terms(p, Ms[k], Us_full[k], t, x_eval, dt, binding).values():
                 s = s + part
             return s
 
@@ -428,7 +426,7 @@ class GraphMFGSolver(BaseCouplingIterator):
         self,
         k: int,
         Us_new: list[NDArray],
-        Ms_expanded: list[NDArray],
+        Ms: list[NDArray],
         coupling_source: Callable[[float, NDArray], NDArray],
     ) -> Callable[[float, NDArray], NDArray]:
         """Compose per-node problem sources with the graph coupling source (FP side)."""
@@ -442,16 +440,16 @@ class GraphMFGSolver(BaseCouplingIterator):
         def composed(t: float, x_eval: NDArray) -> NDArray:
             s = evaluate_solver_source(coupling_source, t=t, x=x_eval, dimension=p.dimension)
             v_t = _get_time_slice(Us_new[k], t, dt)
-            m_t = _get_time_slice(Ms_expanded[k], t, dt)
+            m_t = _get_time_slice(Ms[k], t, dt)
             s = s + _call_problem_source(p, "source_term_fp", t=t, x=x_eval, m=m_t, v=v_t)
             return s
 
         return composed
 
     def get_results(self) -> tuple:
-        """Get computed solution arrays (required by BaseCouplingIterator)."""
+        """The last solve's U and M, every node's, of shape (N, Nt+1, *shape) (required by BaseCouplingIterator)."""
         if self._last_result is not None:
-            return self._last_result.values[0], self._last_result.densities[0]
+            return self._last_result.U, self._last_result.M
         raise RuntimeError("No solution computed yet. Call solve() first.")
 
     def validate_solution(self) -> dict[str, Any]:

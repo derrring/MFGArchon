@@ -1,0 +1,9 @@
+- **There is one base install, and every package in `[project].dependencies` is required** (#2930). For psutil, a missing one is now Python's own `ModuleNotFoundError`; #2930's later stages extend that to the other required packages.
+  - **The `core` extra is deleted, with its comments.** It documented a minimal install of six packages under which `import mfgarchon` failed. So is `typing-inspection` from the dependencies: nothing imports it, and pydantic still installs it.
+  - **psutil is a plain import at its guarded sites, and its fallbacks are deleted:**
+    - `mfgarchon.utils` loses `MEMORY_MANAGEMENT_AVAILABLE` and `PERFORMANCE_MONITORING_AVAILABLE`, and always exports the memory-management and performance-monitoring names;
+    - `NumPyBackend.memory_usage()` now always returns a dict;
+    - `performance_logged(include_memory=True)` no longer turns tracking off with a warning;
+    - `log_memory_usage` no longer logs the peak alone.
+  - **README.md's default-install list loses typing-inspection** and is pinned equal to `[project].dependencies`.
+  - **Documents now point at the owner.** The benchmark, example and `mfgarchon/utils` READMEs, and the notebook execution guide's install steps, called a required package optional or offered a smaller install. AGENTS.md's package line is the user's rule. The notebook guide's troubleshooting and feature lines, which still call plotly optional and offer `pip install numpy matplotlib`, and `benchmarks/README.md`'s "requires psutil" are left to #2930's later stages.

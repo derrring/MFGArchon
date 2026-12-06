@@ -46,11 +46,9 @@ S_HJB = -d_t u + H(x, m, ∇u) - (σ²/2)Δu   with H = |p|²/(2λ) + f(m), λ =
 S_FP  =  d_t m + div(α m) - (σ²/2)Δm      with α = -c·∇U, c = 1
      => identical to the paper's r_m.
 
-c is NOT `problem.coupling_coefficient`. It comes from `fp_drift_coefficient`
-(`utils/pde_coefficients.py:118`), which for a quadratic-MINIMIZE SeparableHamiltonian returns
-1/control_cost.lambda_ and never reaches the `coupling_coefficient` fallback (#1420 / G-017). Here
-λ = 1, so c = 1. An earlier version of this file credited the value to the `coupling_coefficient=1.0`
-argument below -- wrong source, right number, which is exactly why the misattribution left no trace.
+c comes from `fp_drift_coefficient`, which for a quadratic SeparableHamiltonian returns
+1/control_cost.lambda_ (#1420 / G-017), the problem holding no other source of it (#2977). Here
+λ = 1, so c = 1.
 
 WHAT THIS STUDY CANNOT SEE
 --------------------------
@@ -107,6 +105,7 @@ import numpy as np
 from mfgarchon.alg.numerical.coupling import FixedPointIterator
 from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
@@ -237,12 +236,6 @@ def _build_problem(nx: int, nt: int):
         T=T,
         Nt=nt,
         volatility=SIGMA,
-        # INERT here, and kept only because MFGProblem's own default (0.5) would be equally
-        # inert and more confusing. The drift scale comes from `fp_drift_coefficient` = 1/lambda,
-        # never from this argument (see SIGN CONVENTIONS above). Measured: solves at
-        # coupling_coefficient = 0.5 / 1.0 / 7.0 are bit-identical, max|dU| = max|dM| = 0.000e+00,
-        # against a control where sigma=1.1 moves the same solve by 1.672e-02.
-        coupling_coefficient=1.0,
         components=components,
         source_term_hjb=lambda t, x: s_hjb(t, _points(x)).reshape(np.shape(x[0])),
         source_term_fp=lambda t, x: s_fp(t, _points(x)).reshape(np.shape(x[0])),
@@ -253,7 +246,7 @@ def _build_problem(nx: int, nt: int):
 def _solve(nx: int, nt: int):
     problem = _build_problem(nx, nt)
     result = FixedPointIterator(
-        problem, hjb_solver=HJBFDMSolver(problem), fp_solver=FPFDMSolver(problem), relaxation=1.0
+        problem, hjb_solver=HJBFDMSolver(problem), fp_solver=FPFDMSolver(problem), damping=DampingPolicy.constant(1.0)
     ).solve(max_iterations=200, tolerance=1e-6, verbose=False)
     # BEFORE any error metric: an EOC read off an unconverged outer iteration measures how far the
     # iteration got in N steps, not a discretization order (#1998/#1728).

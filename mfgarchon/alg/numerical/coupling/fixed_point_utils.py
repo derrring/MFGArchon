@@ -8,215 +8,66 @@ These utilities are used by both legacy and config-aware fixed-point iterator im
 from __future__ import annotations
 
 import functools
-import inspect
+import time
 from collections import Counter
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, TypeVar
 
 import numpy as np
 
-from mfgarchon.core.hamiltonian import HEvalState, _population_rows
+from mfgarchon.core.hamiltonian import HEvalState, _population_rows, checked_control
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
 from mfgarchon.utils.convergence.convergence_metrics import refuse_non_finite_change
 from mfgarchon.utils.mfg_logging import get_logger
 
+from .base_mfg import call_handed
+from .coupled_result import MassInvariant
+
 logger = get_logger(__name__)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator, Sequence
 
-    from mfgarchon.alg.numerical.fp_solvers.base_fp import DriftConvention
-    from mfgarchon.alg.numerical.hjb_solvers.base_hjb import BaseHJBSolver
+    from mfgarchon.alg.numerical.fp_solvers.base_fp import BaseFPSolver, DriftConvention
     from mfgarchon.core.mfg_problem import MFGProblem
     from mfgarchon.utils.solver_result import SolverResult
 
 _Solver = TypeVar("_Solver")
 _Params = ParamSpec("_Params")
-_Result = TypeVar("_Result")
+_Result = TypeVar("_Result", bound="SolverResult")
 
 
-def fp_solver_sig_params(fp_solver: object) -> set[str] | None:
-    """Return the parameter names of ``fp_solver.solve_fp_system`` (or ``None``).
+def cold_start_density_at_level(M_initial: np.ndarray, fp_solver: BaseFPSolver, level: int) -> np.ndarray:
+    """A cold start's density at the later level ``level`` (1, ..., Nt): ``M_initial``, except at a node the FP
+    solver's step prescribes, which holds the step's value at that level (`BaseFPSolver.prescribed_density`). Each
+    sweep blends the FP's row into the iterate, so a node started off the prescribed value p kept a remnant
+    prod(1 - theta_j)(M_initial - p) there after any finite number of sweeps (#2991).
 
-    Mirrors :meth:`BaseCouplingIterator._init_solver_signatures` for iterators that hold a
-    *list* of per-subsystem FP solvers (regime-switching, graph MFG) and therefore cache one
-    signature set per solver rather than a single shared one. The cached set is the
-    ``fp_sig_params`` argument of :func:`resolve_fp_drift_kwargs`, which decides whether the
-    value function is routed via ``potential_field`` (smooth separable $H$, FP derives the
-    velocity) or ``drift_field`` (Issue #1315).
+    Raises:
+        TypeError: ``fp_solver``'s class (``__class__``, the class ``isinstance`` reads) does not define
+            ``prescribed_density``.
     """
-    try:
-        return set(inspect.signature(fp_solver.solve_fp_system).parameters.keys())
-    except (AttributeError, ValueError):
-        return None
+    if getattr(fp_solver.__class__, "prescribed_density", None) is None:
+        raise TypeError(
+            f"{fp_solver.__class__.__name__} does not define `prescribed_density`, which a cold start asks for the "
+            "density the FP's step holds at a node: define it on the class, or forward it there to the solver it wraps "
+            "(an instance attribute or `__getattr__` is not read), returning the flat indices its step holds whatever it "
+            "is handed and their values; subclassing `BaseFPSolver` gives None, which is right only where its step holds "
+            "no node (#2991)"
+        )
+    prescribed = fp_solver.prescribed_density(level)
+    if prescribed is None:
+        return M_initial
+    nodes, values = prescribed
+    held = np.array(M_initial, dtype=np.float64, copy=True)
+    held.flat[nodes] = values  # C-order positions whatever the copy's layout; reshape(-1) of an F-order copy is a copy
+    return held
 
 
-def hjb_solver_sig_params(hjb_solver: BaseHJBSolver) -> set[str] | None:
-    """Return the parameter names of ``hjb_solver.solve_hjb_system`` (or ``None``).
-
-    :func:`fp_solver_sig_params`'s HJB twin, for an iterator that holds one HJB solver per
-    population and hands each set to :func:`~.base_mfg.hjb_solve_kwargs` (#2666).
-    """
-    try:
-        return set(inspect.signature(hjb_solver.solve_hjb_system).parameters.keys())
-    except (AttributeError, ValueError):
-        return None
-
-
-def initialize_cold_start(
-    U: np.ndarray,
-    M: np.ndarray,
-    M_initial: np.ndarray,
-    U_terminal: np.ndarray,
-    Nt: int,
-) -> tuple[np.ndarray, np.ndarray]:
-    """
-    Initialize U and M arrays for cold start (no warm start provided).
-
-    Cold start initialization sets:
-    - U[Nt-1, :] = U_terminal (terminal condition)
-    - M[0, :] = M_initial (initial condition)
-    - U[0:Nt-1, :] = U_terminal (interior initialized with terminal condition)
-    - M[1:Nt, :] = M_initial (interior initialized with initial condition)
-
-    Args:
-        U: Value function array to initialize (modified in-place)
-        M: Density array to initialize (modified in-place)
-        M_initial: Initial density distribution m_0(x)
-        U_terminal: The terminal value at the initial density, ``problem.terminal_value(M_initial)``
-        Nt: Number of time steps
-
-    Returns:
-        Tuple of (initialized U, initialized M)
-
-    Note:
-        This is the standard initialization used when no warm start is provided.
-        Interior points are set to boundary conditions as a simple initial guess.
-    """
-    # Set boundary conditions
-    U[Nt - 1, :] = U_terminal
-    M[0, :] = M_initial
-
-    # Initialize interior with boundary conditions
-    for n_time_idx in range(Nt - 1):
-        U[n_time_idx, :] = U_terminal
-    for n_time_idx in range(1, Nt):
-        M[n_time_idx, :] = M_initial
-
-    return U, M
-
-
-def construct_solver_result(
-    U: np.ndarray,
-    M: np.ndarray,
-    iterations_run: int,
-    l2distu_abs: np.ndarray,
-    l2distm_abs: np.ndarray,
-    l2distu_rel: np.ndarray,
-    l2distm_rel: np.ndarray,
-    solver_name: str,
-    converged: bool,
-    convergence_reason: str,
-) -> SolverResult:
-    """
-    Construct a SolverResult object from fixed-point iteration data.
-
-    Args:
-        U: Final value function array
-        M: Final density array
-        iterations_run: Number of iterations executed
-        l2distu_abs: Absolute L2 errors for U (full array)
-        l2distm_abs: Absolute L2 errors for M (full array)
-        l2distu_rel: Relative L2 errors for U (full array)
-        l2distm_rel: Relative L2 errors for M (full array)
-        solver_name: Name of the solver
-        converged: Whether the solver converged
-        convergence_reason: Reason for convergence/termination
-
-    Returns:
-        SolverResult object with all diagnostic information
-
-    Note:
-        Error arrays are truncated to iterations_run length before storage.
-    """
-    from mfgarchon.utils.solver_result import SolverResult
-
-    # Truncate error arrays to actual iterations run
-    l2distu_abs_truncated = l2distu_abs[:iterations_run]
-    l2distm_abs_truncated = l2distm_abs[:iterations_run]
-    l2distu_rel_truncated = l2distu_rel[:iterations_run]
-    l2distm_rel_truncated = l2distm_rel[:iterations_run]
-
-    # Construct result object
-    result = SolverResult(
-        U=U,
-        M=M,
-        converged=converged,
-        iterations=iterations_run,
-        convergence_reason=convergence_reason,
-        diagnostics={
-            "l2distu_abs": l2distu_abs_truncated,
-            "l2distm_abs": l2distm_abs_truncated,
-            "l2distu_rel": l2distu_rel_truncated,
-            "l2distm_rel": l2distm_rel_truncated,
-            "solver_name": solver_name,
-        },
-    )
-
-    return result
-
-
-def apply_damping(
-    U_new: np.ndarray,
-    U_old: np.ndarray,
-    M_new: np.ndarray,
-    M_old: np.ndarray,
-    theta: float,
-    theta_M: float | None = None,
-) -> tuple[np.ndarray, np.ndarray]:
-    """
-    Apply damping to fixed-point iteration updates.
-
-    Damping formula:
-        U_damped = theta * U_new + (1 - theta) * U_old
-        M_damped = theta_M * M_new + (1 - theta_M) * M_old
-
-    Args:
-        U_new: New value function from HJB solve
-        U_old: Previous value function
-        M_new: New density from FP solve
-        M_old: Previous density
-        theta: Damping parameter for U in [0, 1] (0=no update, 1=full update)
-            Also used for M if theta_M is None (backward compatible).
-        theta_M: Optional separate damping parameter for M in [0, 1].
-            If None, uses theta for both U and M (backward compatible).
-            Issue #719: Per-variable damping support.
-
-    Returns:
-        Tuple of (U_damped, M_damped)
-
-    Note:
-        theta=1 corresponds to no damping (full update)
-        theta=0.5 is a common choice for stability
-        Smaller theta increases stability but slows convergence
-
-    Example:
-        # Same damping for both (backward compatible)
-        U, M = apply_damping(U_new, U_old, M_new, M_old, theta=0.5)
-
-        # Different damping: full update for U, conservative for M
-        # Recommended for MFG: U adapts quickly, M filters particle noise
-        U, M = apply_damping(U_new, U_old, M_new, M_old, theta=1.0, theta_M=0.2)
-    """
-    # Issue #719: Support per-variable damping
-    theta_U = theta
-    if theta_M is None:
-        theta_M = theta  # Backward compatible: same damping for both
-
-    U_damped = theta_U * U_new + (1 - theta_U) * U_old
-    M_damped = theta_M * M_new + (1 - theta_M) * M_old
-
-    return U_damped, M_damped
+def cold_start_iterate(M_initial: np.ndarray, fp_solver: BaseFPSolver, Nt: int) -> np.ndarray:
+    """A cold start's whole density iterate, levels 0, ..., Nt stacked on a new first axis: ``M_initial`` at level 0
+    and `cold_start_density_at_level` at each later level (#2991)."""
+    return np.stack([M_initial] + [cold_start_density_at_level(M_initial, fp_solver, n) for n in range(1, Nt + 1)])
 
 
 def check_convergence_criteria(
@@ -353,26 +204,22 @@ def negative_density_recorded(fp_solvers: Iterable[Any]) -> Iterator[None]:
             solver.on_negative_density = "warn"
 
 
-def _report_negative_density(result: Any, fp_solvers: list[Any]) -> None:
+def _report_negative_density(result: SolverResult, fp_solvers: list[Any]) -> None:
     """One warning per solver, and ``fp_negative_density`` in the result's record, for the density the result returns
-    rather than the last sweep's step, since a coupler can damp it (#2845). Newton returns ``(U, M, info)``."""
-    if isinstance(result, tuple):
-        densities, record = result[1], result[2]
-    else:
-        densities = getattr(result, "densities", None)
-        densities = result.M if densities is None else densities
-        record = getattr(result, "metadata", None)
-    per_solver = [densities] if len(fp_solvers) == 1 else list(densities)
+    rather than the last sweep's step, since a coupler can damp it (#2845). On a route with a component axis, component
+    k's density is ``result.M[k]``, read by its own FP solver."""
+    per_solver = [result.M] if result.components is None else list(result.M)
     reports: list[dict[str, Any] | None] = []
     for solver, density in zip(fp_solvers, per_solver, strict=True):
         if not getattr(solver, "reports_negative_density", False):
             reports.append(None)
             continue
-        report = solver.negative_density_of(density)
+        # The density the result returns, copied (`call_handed`, #3002 class line 7)
+        report = call_handed(solver.negative_density_of, density)
         solver.warn_negative_density(report)
         reports.append(report)
-    if any(report is not None for report in reports) and isinstance(record, dict):
-        record["fp_negative_density"] = reports[0] if len(reports) == 1 else reports
+    if any(report is not None for report in reports):
+        result.metadata["fp_negative_density"] = reports[0] if len(reports) == 1 else reports
 
 
 #: The ``stacklevel`` of a warning a decorated ``solve`` raises for its caller: `verdict_reads_inner_failures`' wrapper
@@ -385,6 +232,7 @@ def verdict_reads_inner_failures(
     *,
     fp_solvers_of: Callable[[Any], list[Any]],
     check: bool = True,
+    failures_of: Callable[[Any], object] | None = None,
 ) -> Callable[
     [Callable[Concatenate[_Solver, _Params], _Result]],
     Callable[Concatenate[_Solver, _Params], _Result],
@@ -396,8 +244,11 @@ def verdict_reads_inner_failures(
     ``BlockIterator`` over the same failed steps reported ``converged=True``. One HJB solver object in several slots is
     refused before the solve (`refuse_a_shared_hjb_solver`), so each solver's latest record is its slot's in the last
     sweep. Newton takes ``check=False``: its last HJB solve can be a Jacobian probe, so it reads the record in its own
-    verdict, where the latest solve is the accepted iterate's. ``fp_solvers_of`` gives one FP solver per density the
-    result returns, for its report of a kept negative (#2845).
+    verdict, where the latest solve is the accepted iterate's, and hands it over through ``failures_of``.
+    ``fp_solvers_of`` gives one FP solver per density the result returns, for its report of a kept negative (#2845).
+
+    It is the one writer of the result's ``inner_hjb_failures`` and ``execution_time``, on every coupled route (#2997):
+    the record the verdict read, and the time the wrapped solve took.
     """
 
     def decorate(
@@ -408,6 +259,7 @@ def verdict_reads_inner_failures(
             solvers = hjb_solvers_of(self)
             refuse_a_shared_hjb_solver(solvers, type(self).__name__)
             fp_solvers = fp_solvers_of(self)
+            started = time.perf_counter()
             with inner_failures_recorded(solvers), negative_density_recorded(fp_solvers):
                 returned = False
                 try:
@@ -422,15 +274,12 @@ def verdict_reads_inner_failures(
                                 report = solver.last_negative_density
                                 if report is not None:
                                     solver.warn_negative_density(report)
+            result.execution_time = time.perf_counter() - started
             _report_negative_density(result, fp_solvers)
-            if not check:
-                return result
-            failures = read_inner_solve_failures_of(solvers)
-            metadata = getattr(result, "metadata", None)
-            if isinstance(metadata, dict):
-                # Every coupler's result says what its solvers' latest solves recorded, converged or not (#2644).
-                metadata["inner_hjb_failures"] = None if failures is None else list(failures)
-            if failures:
+            failures = read_inner_solve_failures_of(solvers) if failures_of is None else failures_of(self)
+            # Every coupler's result says what the record its verdict read holds, converged or not (#2644).
+            result.metadata["inner_hjb_failures"] = list(failures) if isinstance(failures, tuple) else None
+            if check and isinstance(failures, tuple) and failures:
                 _refuse_a_converged_result(result, failures)
             return result
 
@@ -439,17 +288,13 @@ def verdict_reads_inner_failures(
     return decorate
 
 
-def _refuse_a_converged_result(result: Any, failures: tuple) -> None:
+def _refuse_a_converged_result(result: SolverResult, failures: tuple) -> None:
     """A result reported converged over ``failures``, failed inner steps of its last sweep, is not (#1878)."""
-    if not getattr(result, "converged", False):
+    if not result.converged:
         return
-    metadata = getattr(result, "metadata", None)
-    previous = metadata.get("convergence_reason", "") if isinstance(metadata, dict) else ""
-    _, reason = refuse_convergence_over_failed_inner_solves(True, previous, failures)
+    _, reason = refuse_convergence_over_failed_inner_solves(True, result.metadata["convergence_reason"], failures)
     result.converged = False
-    if isinstance(metadata, dict):
-        metadata["convergence_reason"] = reason
-        metadata["inner_hjb_failures"] = list(failures)
+    result.metadata["convergence_reason"] = reason
 
 
 def refuse_convergence_over_failed_inner_solves(
@@ -510,119 +355,6 @@ def preserve_initial_condition(
     return M
 
 
-def adapt_damping(
-    theta_U: float,
-    theta_M: float,
-    error_history_U: list[float],
-    error_history_M: list[float],
-    *,
-    theta_U_initial: float,
-    theta_M_initial: float,
-    decay: float = 0.5,
-    min_damping: float = 0.05,
-    increase_threshold: float = 1.2,
-    recovery_rate: float = 1.05,
-    stable_window: int = 3,
-) -> tuple[float, float, str | None]:
-    """
-    Adapt Picard damping factors based on error history (Issue #583).
-
-    Detects oscillation (error increasing) and reduces damping to stabilize.
-    After sustained convergence, cautiously recovers toward initial damping.
-
-    U and M are adapted independently since U gradient explosion is the
-    primary pathology in strongly-coupled MFG systems.
-
-    Args:
-        theta_U: Current damping factor for U.
-        theta_M: Current damping factor for M.
-        error_history_U: Relative L2 error history for U (all iterations so far).
-        error_history_M: Relative L2 error history for M (all iterations so far).
-        theta_U_initial: Initial damping factor for U (recovery ceiling).
-        theta_M_initial: Initial damping factor for M (recovery ceiling).
-        decay: Multiplicative decay on oscillation (e.g., 0.5 halves damping).
-        min_damping: Minimum damping bound (prevents stalling).
-        increase_threshold: Error ratio above which oscillation is detected.
-        recovery_rate: Multiplicative increase during stable convergence.
-        stable_window: Consecutive decreasing iterations required for recovery.
-
-    Returns:
-        (theta_U, theta_M, warning_msg): Updated damping factors and optional
-        warning message (None if no oscillation detected).
-    """
-    warning_msg = None
-
-    # Need at least 2 data points to detect oscillation
-    if len(error_history_U) < 2:
-        return theta_U, theta_M, None
-
-    # --- Adapt U ---
-    ratio_U = error_history_U[-1] / error_history_U[-2] if error_history_U[-2] > 0 else 1.0
-    if ratio_U > increase_threshold:
-        theta_U = max(theta_U * decay, min_damping)
-        warning_msg = f"Adaptive damping: U error increased by {ratio_U:.2f}x. Reduced theta_U to {theta_U:.4f}."
-    elif len(error_history_U) >= stable_window and all(
-        error_history_U[-(i + 1)] < error_history_U[-(i + 2)] for i in range(stable_window - 1)
-    ):
-        theta_U = min(theta_U * recovery_rate, theta_U_initial)
-
-    # --- Adapt M ---
-    ratio_M = error_history_M[-1] / error_history_M[-2] if error_history_M[-2] > 0 else 1.0
-    if ratio_M > increase_threshold:
-        theta_M = max(theta_M * decay, min_damping)
-        msg_M = f"Adaptive damping: M error increased by {ratio_M:.2f}x. Reduced theta_M to {theta_M:.4f}."
-        warning_msg = f"{warning_msg} {msg_M}" if warning_msg else msg_M
-    elif len(error_history_M) >= stable_window and all(
-        error_history_M[-(i + 1)] < error_history_M[-(i + 2)] for i in range(stable_window - 1)
-    ):
-        theta_M = min(theta_M * recovery_rate, theta_M_initial)
-
-    return theta_U, theta_M, warning_msg
-
-
-def compute_scheduled_damping(
-    iteration: int,
-    base_damping: float,
-    schedule: str = "constant",
-    min_damping: float = 0.01,
-) -> float:
-    """Compute damping factor for a given iteration using a named schedule.
-
-    The base_damping acts as the initial/maximum value. Decay schedules
-    modulate it: theta(k) = base_damping * schedule(k), clamped to min_damping.
-
-    Args:
-        iteration: Current iteration (0-indexed).
-        base_damping: Base damping factor (theta at k=0 for decay schedules).
-        schedule: "constant", "harmonic", "sqrt", or "exponential".
-        min_damping: Floor for damping value.
-
-    Returns:
-        Damping factor for this iteration.
-
-    Raises:
-        ValueError: If schedule name is not recognized.
-    """
-    if schedule == "constant":
-        return base_damping
-
-    from mfgarchon.utils.iteration.schedules import harmonic_schedule, sqrt_schedule
-
-    if schedule == "harmonic":
-        value = base_damping * harmonic_schedule(iteration)
-    elif schedule == "sqrt":
-        value = base_damping * sqrt_schedule(iteration)
-    elif schedule == "exponential":
-        # Geometric decay: theta(k) = base_damping^(k+1)
-        value = base_damping ** (iteration + 1)
-    else:
-        raise ValueError(
-            f"Unknown damping schedule: {schedule!r}. Available: 'constant', 'harmonic', 'sqrt', 'exponential'."
-        )
-
-    return max(value, min_damping)
-
-
 def preserve_terminal_condition(
     U: np.ndarray,
     U_terminal: np.ndarray,
@@ -654,10 +386,8 @@ def preserve_terminal_condition(
 def value_function_is_finite(U: np.ndarray) -> bool:
     """Whether a value function is usable as an FP drift.
 
-    Split out of :func:`diverged_value_function` for the one caller that needs the question
-    without the answer: ``BlockIterator._gauss_seidel_step`` must SKIP its FP solve, while the
-    loop above it publishes and stops. Two sites, two jobs, one predicate -- restating
-    ``np.all(np.isfinite(...))`` at the second one is the shape #1718 exists to remove.
+    The predicate :func:`diverged_value_function` asks, which a caller that needs the question without the answer
+    can ask too, rather than restating ``np.all(np.isfinite(...))`` (#1718).
     """
     return bool(np.all(np.isfinite(U)))
 
@@ -720,6 +450,128 @@ def diverged_value_function(
     )
     published = np.asarray(U_new).copy()
     return preserve_terminal_condition(published, U_terminal)
+
+
+#: The reason a solve reports when its budget is spent, on every coupled route (#3002, the approver's ruling 2).
+BUDGET_SPENT = "Maximum iterations reached"
+
+
+#: The growth of the FP output's largest level mass, against the same figure in its solve's first FP output, past which
+#: a coupled solve is diverging (#1489 S5; the user's ruling of 2026-11-27).
+FP_MASS_BLOWUP_FACTOR = 1e4
+
+
+class FPOutputRule:
+    """The stop an evaluation's FP output calls for, or None: one rule on every coupled route and every phase (#2997's
+    folded item; #3002 class line 1, the approver's rulings 3(a) and 2 of 2026-11-26 and the user's of 2026-11-27).
+
+    One rule serves one solve, since it holds that solve's references. ``integrates`` holds, per component, the
+    integral of that component's problem's own measure, ``problem.spatial_measure().integrate``: the one the verdict
+    path measures through (`sweep_change`, `initial_mass`, #2555), which an FEM mesh has where its geometry has no
+    integral of its own. `stop` runs before the evaluation's change is measured, which refuses a non-finite change
+    (#2578). On a stop the caller publishes that evaluation's HJB output and its FP output, bad values kept, as the HJB
+    guard publishes its HJB output (#1718; the approver's ruling E).
+
+    - **A non-finite FP output** (#688): ``'diverged_nan'``, at any evaluation. The warning names it, and the density
+      the evaluation was handed, and guesses no cause (#2845).
+    - **The magnitude** (#1489 S5): a figure is a largest level mass of ``|M|`` over t, the integral of ``|M|``, equal
+      to the mass where the density is non-negative: a conservative scheme can keep the signed integral at its initial
+      value while the density grows in alternating signs, which an FEM solve does. Which mass is read is the mass the
+      route's model conserves, ``invariant``, the `MassInvariant` its result's ``mass_conservation_error`` reads:
+      under ``EACH``, one figure per component; under ``TOTAL``, one figure, the max over t of the sum over components
+      of the level mass of ``|M|`` at t (not the sum of each component's max), since the components exchange mass and
+      one can start near empty and fill from another (review 3's B1). The solve's first FP output sets each figure's reference and is judged on the non-finite half
+      only. From the second evaluation on, a figure that passes ``FP_MASS_BLOWUP_FACTOR`` times its reference stops the
+      solve with ``'diverged_mass_blowup'``. The reference is the solve's own output, not m(0)'s mass, which a source
+      or an inflow does not keep. A reference of 0, or a component whose measure cannot integrate its output, leaves
+      that figure unread for the solve, and a warning says so when the reference is set.
+    """
+
+    def __init__(self, integrates: Sequence[Callable[[np.ndarray], Any]], invariant: MassInvariant) -> None:
+        self._integrates = list(integrates)
+        self._invariant = invariant
+        # Per figure, its value in the solve's first FP output; None until that output is judged
+        self._references: list[float | None] | None = None
+
+    @staticmethod
+    def _level_masses(M: np.ndarray, integrate: Callable[[np.ndarray], Any]) -> np.ndarray | None:
+        try:
+            level_masses = np.asarray(integrate(np.abs(M)), dtype=float).reshape(-1)
+        except (ValueError, NotImplementedError):
+            return None
+        return level_masses if level_masses.size else None
+
+    def _figures(self, M_new: Sequence[np.ndarray]) -> list[float | None]:
+        levels = [self._level_masses(M, integrate) for M, integrate in zip(M_new, self._integrates, strict=True)]
+        if self._invariant is MassInvariant.TOTAL:
+            if any(level is None for level in levels):
+                return [None]
+            return [float(np.max(np.sum(levels, axis=0)))]
+        return [None if level is None else float(np.max(level)) for level in levels]
+
+    def _name(self, k: int) -> str:
+        return "the components' total" if self._invariant is MassInvariant.TOTAL else f"component {k}"
+
+    def stop(self, M_new: Sequence[np.ndarray], M_in: Sequence[np.ndarray], *, site: str, iteration: int) -> str | None:
+        """The stop for one evaluation: ``M_new`` holds each component's FP output, ``M_in`` the density each was
+        handed; ``site`` names the route, and ``iteration`` is the evaluation's 0-based index, both of which the
+        warnings report."""
+        if not all(np.all(np.isfinite(m)) for m in M_new):
+            logger.warning(
+                "NaN/Inf in the density in iteration %d, reported by %s: the density the evaluation was handed has a "
+                "minimum of %.3e. Terminating early.",
+                iteration + 1,
+                site,
+                min(float(np.nanmin(m)) for m in M_in),
+            )
+            return "diverged_nan"
+        figures = self._figures(M_new)
+        if self._references is None:
+            self._references = figures
+            unread = [k for k, reference in enumerate(figures) if not reference]
+            if unread:
+                logger.warning(
+                    "%s: the FP-output rule reads no magnitude for %s on this solve: the first FP output has no level "
+                    "mass the problem's measure reads (%s). Non-finite FP output still stops the solve.",
+                    site,
+                    "the components' total" if self._invariant is MassInvariant.TOTAL else f"component(s) {unread}",
+                    ", ".join("not integrable" if figures[k] is None else "0" for k in unread),
+                )
+            return None
+        for k, (figure, reference) in enumerate(zip(figures, self._references, strict=True)):
+            if reference and figure is not None and figure > FP_MASS_BLOWUP_FACTOR * reference:
+                logger.warning(
+                    "FP density blew up in iteration %d, reported by %s: the largest level mass of %s reached %.2e, "
+                    "%.1e times the same figure in the solve's first FP output. Terminating early (Issue #1489).",
+                    iteration + 1,
+                    site,
+                    self._name(k),
+                    figure,
+                    figure / reference,
+                )
+                return "diverged_mass_blowup"
+        return None
+
+
+def updated_iterate_stop(
+    U: Sequence[np.ndarray], M: Sequence[np.ndarray], *, producer: str, site: str, iteration: int
+) -> str | None:
+    """``'diverged_nan'`` when an iterate a coupled solve carries forward is not finite, else None: one rule on every
+    coupled route, after every update (#3002 class line 1, review 2's code N1).
+
+    ``U`` and ``M`` hold each component's iterate as ``producer`` left it: a fixed-point sweep's damping (a schedule
+    or Anderson) and its write-back, or a Newton step. The FP-output rule reads T's outputs, and an update can make a
+    non-finite iterate of finite ones, as a damping schedule that returns inf does. On a stop the caller publishes the
+    iterate this judged, its bad values kept (the approver's ruling E)."""
+    if all(np.all(np.isfinite(u)) for u in U) and all(np.all(np.isfinite(m)) for m in M):
+        return None
+    logger.warning(
+        "NaN/Inf in the iterate %s produced in iteration %d, reported by %s. Terminating early.",
+        producer,
+        iteration + 1,
+        site,
+    )
+    return "diverged_nan"
 
 
 def _face_neighbours(n: int, span: int | None) -> np.ndarray:
@@ -801,8 +653,9 @@ def compute_fp_velocity_field(
     Raises:
         ValueError: when the geometry's `get_grid_spacing` refuses a grid that is not uniform; when U's shape has
             no tensor grid of the problem's geometry to sit on (#2756); when a stated periodic convention contradicts
-            the grid's layout, or neither the grid nor the BC states a layout (#2910); and in nD, when ``optimal_control`` does not return
-            shape ``(N, d)``.
+            the grid's layout, or neither the grid nor the BC states a layout (#2910); and when
+            ``evaluate_optimal_control`` does not return p's shape, ``(N, 1)`` in 1-D and ``(N, d)`` in nD
+            (`checked_control`, #2875).
         NotImplementedError: handed no BC, when the problem's shared BC has a Neumann value that is not zero or a
             Robin condition; when the BC is periodic on some faces only; on a 1-D grid that wraps with its last node
             distinct from node 0, whose wrap face this does not build yet (#2910); and in nD, when
@@ -874,7 +727,16 @@ def compute_fp_velocity_field(
             cross_n = None if cross_density is None else cross_faces[min(n, cross_faces.shape[0] - 1)]
             p_n = p_faces[n].reshape(-1, 1)
             state = HEvalState(t=n * dt, x=x_arr, p=p_n, m=m_n, cross_density=cross_n)
-            alpha_faces[n] = np.ravel(H_class.evaluate_optimal_control(state))
+            alpha_faces[n] = np.ravel(
+                checked_control(
+                    H_class.evaluate_optimal_control(state),
+                    p_n,
+                    reader="compute_fp_velocity_field",
+                    method="evaluate_optimal_control",
+                    source=H_class,
+                    m=m_n,
+                )
+            )
 
         return alpha_faces
     else:
@@ -924,22 +786,18 @@ def compute_fp_velocity_field(
                 m_face = 0.5 * (np.take(m_nodes, own, axis=d) + np.take(m_nodes, across, axis=d))
                 face_shape = x_face.shape[:-1]
                 n_faces = int(np.prod(face_shape))
-                alpha_n = np.asarray(
+                p_batch = p_face.reshape(n_faces, ndim)
+                m_batch = m_face.reshape(n_faces)
+                alpha_n = checked_control(
                     H_class.evaluate_optimal_control(
-                        HEvalState(
-                            t=n * dt,
-                            x=x_face.reshape(n_faces, ndim),
-                            p=p_face.reshape(n_faces, ndim),
-                            m=m_face.reshape(n_faces),
-                        )
-                    )
+                        HEvalState(t=n * dt, x=x_face.reshape(n_faces, ndim), p=p_batch, m=m_batch)
+                    ),
+                    p_batch,
+                    reader="compute_fp_velocity_field",
+                    method="evaluate_optimal_control",
+                    source=H_class,
+                    m=m_batch,
                 )
-                if alpha_n.shape != (n_faces, ndim):
-                    raise ValueError(
-                        f"{type(H_class).__name__}.optimal_control returned shape {alpha_n.shape} for a batch of "
-                        f"{n_faces} points in {ndim}-D; it must return one control vector per point, shape "
-                        f"({n_faces}, {ndim}) (#2330)."
-                    )
                 # The last node of an axis that does not wrap has no face along it and keeps 0; a node a wrapping
                 # axis repeats takes its twin's face, the same face.
                 component = np.zeros(spatial_shape)
@@ -1008,7 +866,7 @@ def _what_the_router_read(problem: Any, fp_solver: Any, M: np.ndarray, cross_den
 
 def resolve_fp_drift_kwargs(
     problem: object,
-    fp_sig_params: set[str] | None,
+    fp_sig_params: set[str],
     drift_field_override: object | None,
     U: np.ndarray,
     M: np.ndarray,
@@ -1017,7 +875,7 @@ def resolve_fp_drift_kwargs(
     cross_density: np.ndarray | None = None,
     drift_convention: DriftConvention | None = None,
     fp_solver: object | None = None,
-) -> tuple[dict, bool]:
+) -> dict:
     """Resolve how the value function enters ``solve_fp_system`` (drift vs potential).
 
     Single-source for the FP drift/potential convention shared by the Picard
@@ -1060,7 +918,7 @@ def resolve_fp_drift_kwargs(
 
     Args:
         problem: MFG problem (provides ``hamiltonian_class``, ``geometry``, ``dt``).
-        fp_sig_params: Parameter names of ``fp_solver.solve_fp_system`` (or ``None``).
+        fp_sig_params: Parameter names of ``fp_solver.solve_fp_system`` (`base_mfg.solver_signature`).
         drift_field_override: Caller-supplied drift override (array/callable), or ``None``.
         U: Current value function, shape ``(Nt+1, *spatial_shape)``.
         M: Current density, shape ``(Nt+1, *spatial_shape)`` (used only for non-smooth $H$).
@@ -1084,15 +942,9 @@ def resolve_fp_drift_kwargs(
             ``potential_field``.
 
     Returns:
-        ``(drift_kwargs, use_positional_U)`` where ``drift_kwargs`` is one of ``{}``,
-        ``{"drift_field": ...}`` or ``{"potential_field": ...}`` to merge into the
-        solver kwargs, and ``use_positional_U`` is ``True`` iff the FP solver exposes
-        neither ``drift_field`` nor ``potential_field`` (legacy positional-U interface),
-        in which case the caller passes ``U`` positionally.
+        One of ``{}``, ``{"drift_field": ...}`` or ``{"potential_field": ...}``, to merge into the solver kwargs. A
+        signature that names neither keyword is refused when the route is built (`base_mfg.solver_signature`).
     """
-    if fp_sig_params is None:
-        return {}, True
-
     params = fp_sig_params
     drift_kwargs: dict = {}
 
@@ -1114,7 +966,10 @@ def resolve_fp_drift_kwargs(
         # represent: the solver recovers alpha = -c*grad(U) internally. A non-smooth (or
         # non-separable) H has a set-valued / Clarke optimal control alpha* that is NOT -c*grad(U),
         # so it can only enter a VELOCITY-channel solver as a precomputed alpha*.
-        h_is_smooth_separable = isinstance(H_class, SeparableHamiltonian) and H_class.control_cost.is_smooth()
+        # The Hamiltonian's own statement of its smoothness, not its cost's: a cost stands for its Hamiltonian only as
+        # the library ships both (#2901), and every source this route then reads is the H's own -- optimal_control,
+        # which the consistency check compares, or -c*grad(U), which drift_is_the_control_costs gates below.
+        h_is_smooth_separable = isinstance(H_class, SeparableHamiltonian) and H_class.is_smooth()
         # #2900: -c*grad(U) is a smooth separable H's drift only where drift_is_the_control_costs holds. Only a solver
         # whose class says it forms its drift from U is affected: FVM, particle and the weak-form family read
         # optimal_control on the potential_field route. Such a solver takes the velocity path inside the closed set
@@ -1207,5 +1062,4 @@ def resolve_fp_drift_kwargs(
                 "`potential_field` support (e.g. FPFDMSolver). Issue #1420 (G-017 V2)."
             )
 
-    use_positional_U = not ("drift_field" in params or "potential_field" in params)
-    return drift_kwargs, use_positional_U
+    return drift_kwargs

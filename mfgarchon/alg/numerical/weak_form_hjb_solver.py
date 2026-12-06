@@ -28,20 +28,17 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import BaseHJBSolver, InnerSol
 from mfgarchon.alg.numerical.weak_form_discretization import time_mass
 from mfgarchon.types.callable_protocols import coordinate_tuple, evaluate_solver_source
 from mfgarchon.utils.mfg_logging import get_logger
-from mfgarchon.utils.pde_coefficients import (
-    diffusion_from_volatility,
-    resolve_volatility_override,
-    scalar_volatility,
-)
+from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
+from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
+from mfgarchon.utils.pde_coefficients import resolve_volatility_override, scalar_volatility
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from numpy.typing import NDArray
 
-    from mfgarchon.alg.numerical.coupling.source_composition import CouplingBinding
     from mfgarchon.alg.numerical.weak_form_discretization import WeakFormDiscretization
-    from mfgarchon.core.mfg_problem import MFGProblem
+    from mfgarchon.core.mfg_problem import CouplingBinding, MFGProblem
     from mfgarchon.operators.interaction.point_measure import PointMeasure
 
 logger = get_logger(__name__)
@@ -138,7 +135,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
                 "not this solver's dofs in their order, compared bitwise: the density the coupling part reads is one "
                 "value per dof, in the dofs' order, so the measure's points are the dofs themselves (#1642)."
             )
-        from mfgarchon.alg.numerical.coupling.source_composition import CouplingBinding
+        from mfgarchon.core.mfg_problem import CouplingBinding
         from mfgarchon.operators.interaction.point_measure import bind_on_measure
 
         def bound(c: Any) -> CouplingBinding | None:
@@ -304,14 +301,24 @@ class WeakFormHJBSolver(BaseHJBSolver):
         if condense:
             U_current[d_dofs] = d_vals
 
+        from mfgarchon.core.hamiltonian import checked_control
+
         delta_norm = np.inf
         for k in range(max_iterations):
             p_nodal = np.column_stack([self._apply_gradient_operator(d, U_current) for d in range(dim)])  # (N, dim)
 
             H_vals = np.asarray(H_class(x=coordinate_tuple(x_grid, dim), m=m_n, p=p_nodal, t=t), dtype=float).ravel()
-            dH_dp = np.asarray(H_class.dp(x=coordinate_tuple(x_grid, dim), m=m_n, p=p_nodal, t=t), dtype=float)
-            if dH_dp.ndim == 1:
-                dH_dp = dH_dp.reshape(-1, 1)
+            dH_dp = np.asarray(
+                checked_control(
+                    H_class.dp(x=coordinate_tuple(x_grid, dim), m=m_n, p=p_nodal, t=t),
+                    p_nodal,
+                    reader="WeakFormHJBSolver._solve_timestep_newton",
+                    source=H_class,
+                    m=m_n,
+                    method="dp",
+                ),
+                dtype=float,
+            )
 
             residual = (
                 (self._M_time / dt) @ (U_current - U_next) + D * (self._K @ U_current) + self._M @ H_vals - rhs_coupling
@@ -425,6 +432,18 @@ class WeakFormHJBSolver(BaseHJBSolver):
         iterate freezes H at p = 0: the backward heat equation with source ``-H(x, m, 0)``, which for #2642's
         ``H = |p|^2 / 2`` is the heat equation itself.
         """
+        # The solution's row handed at the door, its terminal value, is read before any work and refused here if it is
+        # not finite; every other array is judged by the step that reads it (#2975). The deprecated alias is the row only
+        # where U_terminal is None, the solver's own precedence below; beside U_terminal it is discarded, and not judged
+        # (#2981's review 3).
+        refuse_a_non_finite_read(
+            f"{type(self).__name__}.solve_hjb_system",
+            "its door",
+            {
+                "U_terminal": U_terminal,
+                "U_final_condition_at_T": None if U_terminal is not None else U_final_condition_at_T,
+            },
+        )
         if use_newton is None:
             use_newton = self._use_newton_default
         # Only the Newton branch iterates within a step, so only it keeps a record of inner failures (#2644).

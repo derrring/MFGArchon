@@ -33,6 +33,7 @@ from mfgarchon.alg.numerical.coupling.lions_correction import (
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.config import MFGSolverConfig, PicardConfig
+from mfgarchon.core.coupling_costs import InteractionCost
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
@@ -537,11 +538,20 @@ def _ring_problem(grid_only=False, amp=5.0, length_scale=0.15, bowl=4.0):
     if grid_only:
         energy = potential
     else:
-        conv = ConvolutionCouplingOperator.from_problem(
-            GaussianKernel(amplitude=amp, length_scale=length_scale), problem, use_fft=True
+        interaction = InteractionCost(GaussianKernel(amplitude=amp, length_scale=length_scale), use_fft=True).bind(
+            problem
         )
-        energy = CombinedEnergy([QuadraticInteractionEnergy(conv), potential])
-    problem.source_term_hjb = create_lions_source(energy)
+        energy = CombinedEnergy([interaction, potential])
+    # Given to the constructor, since a source set after construction is refused (#3018 stage 2): the energy is bound
+    # on the first build's grid and measure, whose geometry the second build shares
+    problem = MFGProblem(
+        geometry=problem.geometry,
+        T=0.5,
+        Nt=4,
+        volatility=0.2,
+        components=components,
+        source_term_hjb=create_lions_source(energy),
+    )
     return problem, g
 
 

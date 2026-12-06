@@ -29,12 +29,10 @@ from mfgarchon.operators.stencils.finite_difference import (
 from mfgarchon.types.callable_protocols import evaluate_solver_source, point_tuple
 from mfgarchon.utils.exceptions import ConvergenceError  # the one class; exported from hjb_solvers too (#2673)
 from mfgarchon.utils.mfg_logging import get_logger
+from mfgarchon.utils.non_finite_read import NonFiniteReadError, refuse_a_non_finite_read, run_a_naming_read
 from mfgarchon.utils.numerical import FixedPointSolver, NewtonSolver
-from mfgarchon.utils.pde_coefficients import (
-    diffusion_from_volatility,
-    fp_drift_coefficient,
-    resolve_volatility_override,
-)
+from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
+from mfgarchon.utils.pde_coefficients import fp_drift_coefficient, resolve_volatility_override
 
 from . import base_hjb
 from .base_hjb import BaseHJBSolver, InnerSolveFailure, _volatility_at_n
@@ -278,8 +276,8 @@ class HJBFDMSolver(BaseHJBSolver):
                 residual and for the analytic (chain-rule) Jacobian, O(Nx) per Newton step. The
                 per-point path evaluates it one node at a time and assembles the Jacobian by
                 finite differences, O(Nx^2). A Hamiltonian that gives a different answer when
-                evaluated on several nodes at once is refused when the problem takes it
-                (`refuse_a_hamiltonian_whose_reads_disagree`, #2875).
+                evaluated on several nodes at once than at each alone is refused when the problem
+                takes it (`refuse_a_hamiltonian_whose_reads_disagree`, #2875, #2901).
                 The batch path became the default in #1884. #1607 had kept it opt-in because it
                 then converged on fewer problems, which no longer reproduces at 5a16d60f: across
                 27 coupled LQ configurations (Nx 31-81, coupling 0.02-2, sigma 0.05-0.4,
@@ -487,12 +485,14 @@ class HJBFDMSolver(BaseHJBSolver):
             U_coupling_prev: Previous coupling iteration estimate
             volatility: Volatility override (None uses problem.volatility, with its kind)
             volatility_kind: 'field' or 'tensor' for an array override (#2378 part 2a)
-
-        Note:
-            A BCValueProvider stored in a BCSegment is resolved each iteration by the
-            FixedPointIterator via problem.using_resolved_bc(state).
-            See mfgarchon/geometry/boundary/providers.py for details.
         """
+        # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
+        # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
+        refuse_a_non_finite_read(
+            f"{type(self).__name__}.solve_hjb_system",
+            "its door",
+            {"U_terminal": U_terminal},
+        )
         # Validate required parameters
         if M_density is None:
             raise ValueError("M_density is required")
@@ -509,13 +509,8 @@ class HJBFDMSolver(BaseHJBSolver):
         # caller's data and is returned as given, so it must already lie in the set. One that does not is refused,
         # rather than returned infeasible (the nD path before #2036) or silently projected (the 1-D path).
         if self.constraint is not None:
+            # A non-finite U_terminal is refused at the door above (#2975), so whether it lies in the set can be checked.
             u_terminal = np.asarray(U_terminal, dtype=float)
-            if not np.all(np.isfinite(u_terminal)):
-                raise ValueError(
-                    f"U_terminal has {int(np.size(u_terminal) - np.count_nonzero(np.isfinite(u_terminal)))} non-finite "
-                    f"entries, so whether it lies in the constraint set of {type(self.constraint).__name__} cannot be "
-                    f"checked (Issue #2036)."
-                )
             violation = float(np.max(np.abs(np.asarray(self.constraint.project(u_terminal), dtype=float) - u_terminal)))
             if violation > 1e-12 * max(1.0, float(np.max(np.abs(u_terminal)))):
                 raise ValueError(
@@ -582,7 +577,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 volatility_kind=volatility_kind,
                 use_upwind=self.use_upwind,
                 numerical_hamiltonian=self.numerical_hamiltonian,
-                bc=bc,  # Uses Robin BC from geometry; providers resolved by iterator (Issue #625)
+                bc=bc,
                 domain_bounds=domain_bounds,
                 source_term=source_term,
                 cross_density=cross_density,  # Issue #1071
@@ -717,6 +712,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 time=t_current,
                 constraint=self.constraint,
                 source_term=source_at_n,
+                source_callable=source_term,
                 t_idx=n,
             )
 
@@ -737,6 +733,7 @@ class HJBFDMSolver(BaseHJBSolver):
         time: float,
         constraint: ConstraintProtocol | None = None,
         source_term: NDArray | None = None,
+        source_callable: Callable | None = None,  # #2975: what source_term was evaluated from, to name a part
         t_idx: int = -1,
     ) -> NDArray:
         """
@@ -768,6 +765,52 @@ class HJBFDMSolver(BaseHJBSolver):
         # refuses is refused here before the solve, and one it accepts gives the ghosts' faces (#2512 row B1).
         wall, g_wall = dirichlet_wall_rows(bc, self.shape, time, self.problem.geometry)
 
+        def name_a_non_finite_read_at_the_start() -> None:
+            # A value the step read at its start state -- the iterate it starts from (the previous Picard pass's U at
+            # t_n), with U at t_{n+1}, the data and the density -- that is non-finite makes the step fail; it is named
+            # here, at the decision it enters, by the 1-D residual's naming, each term re-read as it is assembled. A
+            # non-finite value only at a state the solver's own iterates or trials reach is not named: the failure goes
+            # to the owner's policy, as before (#2975).
+            solver = f"HJBFDMSolver's {'Newton' if self.solver_type == 'newton' else 'fixed-point'} step"
+            refuse_a_non_finite_read(solver, f"the iterate it starts from, at t={time:g}", {"U_coupling_prev": U_guess})
+            name_the_terms_at_the_start(solver)
+
+        def name_the_terms_at_the_start(solver: str) -> None:
+            from mfgarchon.alg.numerical.hjb_solvers.base_hjb import _refuse_a_non_finite_hjb_term
+
+            def start_state() -> tuple[dict[int, NDArray], NDArray]:
+                gradients = self._compute_gradients_nd(U_guess, time=time)
+                return gradients, self._evaluate_hamiltonian_nd(
+                    U_guess, M_next, gradients, volatility_at_n, volatility_tensor_at_n, time=time
+                )
+
+            # The step's own evaluation at its start state, run again: Newton's handler below takes a ValueError or
+            # RuntimeError from it as a failed step, so the same error here decides nothing, and the step's own failure
+            # stands, to the owner's policy (#2644). Each read only the naming makes runs through the same owner, in
+            # `_refuse_a_non_finite_hjb_term` (#2981's reviews 3 and 4).
+            evaluated = run_a_naming_read(start_state)
+            if evaluated is None:
+                return
+            gradients, H_values = evaluated
+            rhs = H_values if source_term is None else H_values - source_term
+            momenta = np.stack(
+                [np.ravel(gradients[d]) if d in gradients else np.zeros(U_guess.size) for d in range(self.dimension)],
+                axis=-1,
+            )
+            _refuse_a_non_finite_hjb_term(
+                np.where(wall, 0.0, rhs).ravel(),
+                self.problem,
+                time,
+                self.problem.geometry.get_spatial_grid(),
+                momenta,
+                np.asarray(M_next, dtype=float).ravel(),
+                np.asarray(H_values, dtype=float).ravel(),
+                None if source_term is None else np.asarray(source_term, dtype=float).ravel(),
+                source_callable,
+                solver=solver,
+                volatility=None if volatility_at_n is None else np.asarray(volatility_at_n, dtype=float).ravel(),
+            )
+
         used_fallback = False
         if self.solver_type == "fixed_point":
             # Define fixed-point map G: u → u
@@ -784,6 +827,8 @@ class HJBFDMSolver(BaseHJBSolver):
                 return np.where(wall, g_wall, U_next - self.dt * rhs)
 
             U_solution, info = self.nonlinear_solver.solve(G, U_guess)
+            if not info.converged:
+                name_a_non_finite_read_at_the_start()
 
         else:  # newton
             # Define residual F: u → residual
@@ -812,6 +857,11 @@ class HJBFDMSolver(BaseHJBSolver):
                 # An inner solve that already went through the owner: its answer stands. A ConvergenceError is a
                 # RuntimeError, so the clause below would turn it into a fallback, or into a second error (#2644).
                 raise
+            except NonFiniteReadError:
+                # A value read inside the residual is non-finite, refused by name where it is read (a boundary value,
+                # a coefficient field): an input's fault, not a failed Newton solve, so neither a fallback nor a
+                # ConvergenceError (#2975).
+                raise
             except (np.linalg.LinAlgError, ValueError, RuntimeError) as e:
                 newton_failed = True
                 newton_error = e
@@ -820,6 +870,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 info = SolverInfo(converged=False, iterations=0, residual=float("inf"), residual_history=[])
 
             if newton_failed:
+                name_a_non_finite_read_at_the_start()
                 if self.on_inner_failure == "fallback":
                     # Define fixed-point map G for fallback (same computation as FP path)
                     def G_fallback(U: NDArray) -> NDArray:
@@ -1071,14 +1122,14 @@ class HJBFDMSolver(BaseHJBSolver):
     def build_advection_matrix(
         self,
         U: NDArray,
-        coupling_coefficient: float | None = None,
+        *,
         time: float | None = None,
     ) -> sparse.csr_matrix:
         """
         Build upwind advection matrix from value function gradient.
 
-        This matrix encodes the drift velocity v = -coupling_coefficient * ∇U, upwinded on the
-        sign of v. It is a velocity-mode operator, and its transpose is NOT the FP solver's own
+        This matrix encodes the drift velocity v = -c ∇U, with c the Hamiltonian's (`fp_drift_coefficient`, #2977),
+        upwinded on the sign of v. It is a velocity-mode operator, and its transpose is NOT the FP solver's own
         operator: on ``test_adjoint_verify_runs_2338``'s ``_problem(n=40)`` (no-flux, Nt=8, T=0.4,
         sigma=0.05) under the default ``engquist_osher`` Hamiltonian, at the first strict-adjoint
         sweep's U and over the interior window, max|A^T - B| reaches 245 (45 at the first step) with
@@ -1096,8 +1147,6 @@ class HJBFDMSolver(BaseHJBSolver):
 
         Args:
             U: Value function at current timestep, shape (*spatial_shape)
-            coupling_coefficient: Drift coupling coefficient.
-                If None, uses fp_drift_coefficient(problem)
             time: Current time for time-dependent BCs
 
         Returns:
@@ -1120,14 +1169,13 @@ class HJBFDMSolver(BaseHJBSolver):
             - build_linearized_operator(): the exact derivative, whose transpose the strict-adjoint FP step uses
         """
         if self.dimension == 1:
-            return self._build_advection_matrix_1d(U, coupling_coefficient, time=time)
+            return self._build_advection_matrix_1d(U, time=time)
         else:
-            return self._build_advection_matrix_nd(U, coupling_coefficient, time=time)
+            return self._build_advection_matrix_nd(U, time=time)
 
     def _build_advection_matrix_1d(
         self,
         U: NDArray,
-        coupling_coefficient: float | None = None,
         *,
         time: float,
     ) -> sparse.csr_matrix:
@@ -1150,8 +1198,7 @@ class HJBFDMSolver(BaseHJBSolver):
         dx = self.problem.geometry.get_grid_spacing()[0]
 
         # Get coupling coefficient
-        if coupling_coefficient is None:
-            coupling_coefficient = fp_drift_coefficient(self.problem, context="HJBFDMSolver.build_advection_matrix")
+        coupling_coefficient = fp_drift_coefficient(self.problem, context="HJBFDMSolver.build_advection_matrix")
 
         # Compute gradient ∂U/∂x using BC-aware computation
         bc = self.get_boundary_conditions()
@@ -1212,7 +1259,6 @@ class HJBFDMSolver(BaseHJBSolver):
     def _build_advection_matrix_nd(
         self,
         U: NDArray,
-        coupling_coefficient: float | None = None,
         *,
         time: float,
     ) -> sparse.csr_matrix:
@@ -1228,8 +1274,7 @@ class HJBFDMSolver(BaseHJBSolver):
         import scipy.sparse as sparse
 
         # Get coupling coefficient
-        if coupling_coefficient is None:
-            coupling_coefficient = fp_drift_coefficient(self.problem, context="HJBFDMSolver.build_advection_matrix")
+        coupling_coefficient = fp_drift_coefficient(self.problem, context="HJBFDMSolver.build_advection_matrix")
 
         # Compute gradients using trait-based operators
         gradients = self._compute_gradients_nd(U, time=time)
@@ -1397,7 +1442,7 @@ class HJBFDMSolver(BaseHJBSolver):
         if H_class is None:
             raise ValueError(
                 "build_linearized_operator requires a Hamiltonian class with dp() method. "
-                "Set problem.hamiltonian_class or use build_advection_matrix() for quadratic H."
+                "Give the problem a Hamiltonian: Model(hamiltonian=...) or MFGComponents(hamiltonian=...)."
             )
 
         # One padding pass, then the owner: the momentum the residual evaluates and its derivatives come from the same
@@ -1408,7 +1453,16 @@ class HJBFDMSolver(BaseHJBSolver):
         # Evaluate dH/dp at all grid points
         x_grid = self.problem.geometry.get_spatial_grid()  # (Nx, 1)
         p_grid = precomputed_grad.reshape(-1, 1)  # (Nx, 1)
-        dH_dp = eval_dH_dp_batch(H_class, x_grid, M_flat, p_grid, time).ravel()  # (Nx,)
+        from mfgarchon.core.hamiltonian import checked_control
+
+        dH_dp = checked_control(
+            eval_dH_dp_batch(H_class, x_grid, M_flat, p_grid, time),
+            p_grid,
+            reader="HJBFDMSolver._build_linearized_operator_1d",
+            source=H_class,
+            m=M_flat,
+            method="evaluate_dp",
+        ).ravel()  # the checked (Nx, 1), as (Nx,)
 
         # Stencil coefficients from the numerical-Hamiltonian owner (#2313): p_i depends on the backward difference
         # (U_i - U_{i-1})/dx with weight dp/da and on the forward difference (U_{i+1} - U_i)/dx with weight dp/db.
@@ -1468,9 +1522,16 @@ class HJBFDMSolver(BaseHJBSolver):
         p_grid = np.column_stack([gradients[d].ravel() for d in range(self.dimension)])
 
         # Evaluate dH/dp: returns (N_total, dim) -- one component per dimension
-        dH_dp_all = eval_dH_dp_batch(H_class, x_grid, M_flat, p_grid, time)
-        if dH_dp_all.ndim == 1:
-            dH_dp_all = dH_dp_all.reshape(-1, 1)
+        from mfgarchon.core.hamiltonian import checked_control
+
+        dH_dp_all = checked_control(
+            eval_dH_dp_batch(H_class, x_grid, M_flat, p_grid, time),
+            p_grid,
+            reader="HJBFDMSolver._build_linearized_operator_nd",
+            source=H_class,
+            m=M_flat,
+            method="evaluate_dp",
+        )
 
         # Build sparse matrix using COO format
         row_indices = []

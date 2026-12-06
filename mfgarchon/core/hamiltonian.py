@@ -62,9 +62,10 @@ from __future__ import annotations
 import inspect
 import math
 import numbers
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 import numpy as np
 
@@ -73,21 +74,42 @@ from mfgarchon.types import HamiltonianJacobians
 from mfgarchon.types.callable_protocols import (
     DENSITY_SLOTS,
     HAMILTONIAN_SLOTS,
+    MARGIN_AT_A_POINT,
+    MARGIN_ON_A_BATCH,
     POTENTIAL_SLOTS,
     BoundCallable,
+    Slots,
+    _refuse_unless_equal,
     bound_attribute,
     coordinate_tuple,
     point_at,
     point_tuple,
-    refuse_batch_disagreement,
     refuse_overridden,
-    spread_samples,
 )
+from mfgarchon.utils.exceptions import report_inner_failure
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
 
     from numpy.typing import NDArray
+    from scipy.optimize import OptimizeResult
+
+
+def _check_minimiser(res: OptimizeResult, where: str, routine: str, at: str) -> None:
+    """Hand scipy's result to the one owner unless ``routine`` reports success; the owner raises (#2644 B2). A
+    minimiser that stopped without success hands back a point that is not known to be the optimum, and the value or
+    the argmax read off it was returned as if it were."""
+    if not res.success:
+        report_inner_failure(
+            res,
+            f"{where} at {at}: scipy's {routine} stopped without success after {res.nit} iterations and {res.nfev} "
+            f"evaluations ({' '.join(str(res.message).split())}). scipy reported x={np.atleast_1d(res.x).tolist()} "
+            f"and fun={float(res.fun)!r}; that x is not known to be the optimum, and fun is scipy's, not known to be "
+            "the objective at x (#2644).",
+            solver=where,
+            steps=int(res.nit),
+            residual=float("nan"),
+        )
 
 
 def _central_difference(f_plus: NDArray | float, f_minus: NDArray | float, eps: float) -> NDArray | float:
@@ -513,7 +535,8 @@ class BoundedControlCost(ControlCostBase):
     lambda_ : float
         Control cost weight. Default 1.0.
     max_control : float
-        Maximum control magnitude alpha_max. Default 1.0.
+        Maximum control magnitude alpha_max. Default 1.0. ``float("inf")`` means unbounded: the control is
+        ``-p/lambda``, as ``QuadraticControlCost``'s. NaN is refused (#2974).
 
     Examples
     --------
@@ -530,8 +553,8 @@ class BoundedControlCost(ControlCostBase):
         lambda_: float | None = None,
     ):
         super().__init__(control_cost, lambda_=lambda_)
-        if max_control <= 0:
-            raise ValueError(f"max_control must be positive, got {max_control}")
+        if np.any(np.isnan(np.asarray(max_control, dtype=float))) or max_control <= 0:
+            raise ValueError(f"max_control must be positive, got {max_control} (#2974)")
         self.max_control = max_control
 
     def optimal_control(self, p: np.ndarray) -> np.ndarray:
@@ -663,6 +686,7 @@ class _MoreauYosidaControlCost(ControlCostBase):
                 res = minimize_scalar(
                     lambda q, _pi=pi: float(self.base.evaluate(np.array([q]))) + (_pi - q) ** 2 / (2 * self.epsilon)
                 )
+                _check_minimiser(res, f"{type(self).__name__}._prox_h", "minimize_scalar (Brent)", f"p={pi!r}")
                 result.flat[i] = res.x
             return result
 
@@ -783,6 +807,13 @@ def _bound_potential(owner: Any) -> BoundCallable:
     return bound_attribute(owner, "_potential", POTENTIAL_SLOTS, role="potential")
 
 
+def _read_of_the_potential(owner: Any, name: str, x: Any, t: float) -> NDArray:
+    """``owner.<name>``, a function of t and x, read at them as the Hamiltonians' evaluation reads it: converted to floats
+    as numpy converts, so an entry that holds no number (None) is NaN where the solver reads it. The construction
+    check reads a held potential through it too (#2974)."""
+    return np.asarray(bound_attribute(owner, name, POTENTIAL_SLOTS, role=name.lstrip("_"))(x=x, t=t), dtype=float)
+
+
 def _unpaired_density(
     what: str, handed: int, count: int, *, returned: int | None = None, after: Exception | None = None
 ) -> str:
@@ -838,6 +869,44 @@ def _bind_density_terms(owner: Any, *names: str) -> None:
         if getattr(owner, name) is not None:
             bound_attribute(owner, name, DENSITY_SLOTS, role=name.lstrip("_"))
     owner._density_terms = (*getattr(owner, "_density_terms", ()), *names)
+
+
+def held_sources(owner: Any) -> dict[str, tuple[str, Slots]]:
+    """``HELD_SOURCES`` merged along ``type(owner)``'s MRO, base first, so each class declares only what it adds: the
+    constructor parameter of each caller-supplied source the operator holds, the attribute that holds it, and the slots
+    it is read with (#2974)."""
+    merged: dict[str, tuple[str, Slots]] = {}
+    for klass in reversed(type(owner).__mro__):
+        merged.update(vars(klass).get("HELD_SOURCES", {}))
+    return merged
+
+
+# What `_value_parameter` reads in a constructor parameter's annotation: a callable, an object holding its own sources,
+# which its own class declares, and the marks of a number or an array.
+_CALLABLE_MARKS = ("Callable", "callable")
+_CONTAINER_MARKS = ("ControlCostBase", "LagrangianBase", "HamiltonianBase", "Regularizer", "Problem", "NetworkData")
+_VALUE_MARKS = ("float", "int", "complex", "NDArray", "ndarray", "ArrayLike", "tuple")
+_SAYS_NOTHING = {"Any", "None", "Optional", "typing"}
+
+
+def _value_parameter(annotation: str, default: Any) -> bool:
+    """Whether a constructor parameter, by its annotation's text and its default, takes a caller's number, array or
+    callable: the classification test_a_non_finite_source_is_refused_where_it_enters_2974.py reads, so that a class
+    which gains such a parameter must declare it in ``HELD_SOURCES`` or ``NOT_HELD`` (#2974).
+
+    An annotation naming a callable is one, whatever it returns. One naming a container (a control cost, a Lagrangian,
+    a Hamiltonian, a problem, the graph) is not: the container's own class declares its sources. One naming a number,
+    an array or a tuple is. An annotation that says nothing of what it takes (none, or ``Any``, optionally with
+    ``None``) is one unless its default is a string or a bool; any other is one when its default is a number."""
+    if any(mark in annotation for mark in _CALLABLE_MARKS):
+        return True
+    if any(mark in annotation for mark in _CONTAINER_MARKS):
+        return False
+    if any(mark in annotation for mark in _VALUE_MARKS):
+        return True
+    if set(re.findall(r"[A-Za-z_][A-Za-z_0-9]*", annotation)) <= _SAYS_NOTHING:
+        return not isinstance(default, (str, bool))
+    return isinstance(default, (int, float)) and not isinstance(default, bool)
 
 
 def _terms_reading_every_population(owner: Any) -> list[str]:
@@ -1109,19 +1178,60 @@ _FAMILY_METHODS = (
 )
 
 
-#: The control cost's family methods, which a cost read as it ships may not hold in its own ``__dict__`` (#2914).
-_COST_FAMILY_METHODS = ("optimal_control", "evaluate", "dp", "lagrangian", "hamiltonian", "proximal")
+#: The control cost's family methods, which a cost read as it ships may not hold in its own ``__dict__`` (#2914), with
+#: ``effective_domain``, which HJB-SL's DPP path reads as the control set (#2901).
+_COST_FAMILY_METHODS = (
+    "optimal_control",
+    "evaluate",
+    "dp",
+    "lagrangian",
+    "hamiltonian",
+    "proximal",
+    "effective_domain",
+)
+
+
+def _why_the_cost_is_not_as_it_ships(held: Any, cost: type | tuple[type, ...]) -> str | None:
+    """Why the control cost ``held`` is not one of ``cost`` as the library ships it, or ``None`` if it is: its type one of
+    ``cost`` exactly, compared by identity, and no family method of its own on its instance. A regularized cost
+    (``regularize()``'s Moreau-Yosida envelope) is as shipped only when the cost it wraps is: a user's cost wrapped is
+    still a user's cost (#2901). The cost half of `_why_not_as_it_ships`, which a reader that holds a cost and no
+    Hamiltonian reads directly (#2901)."""
+    costs = cost if isinstance(cost, tuple) else (cost,)
+    if not any(type(held) is shipped for shipped in costs):
+        return f"its control cost is a {type(held).__name__}, not a {' or '.join(c.__name__ for c in costs)}"
+    own = [name for name in _COST_FAMILY_METHODS if name in getattr(held, "__dict__", {})]
+    if own:
+        return f"its control cost's instance holds {own} of its own"
+    if type(held) is _MoreauYosidaControlCost:
+        why = _why_the_cost_is_not_as_it_ships(held.base, costs)
+        if why is not None:
+            return f"its control cost regularizes a cost that is not as shipped ({why})"
+    return None
+
+
+def why_the_cost_is_not_the_hamiltonians(hamiltonian: Any, cost: type | tuple[type, ...] | None = None) -> str | None:
+    """Why ``hamiltonian``'s control cost is not known to stand for it, or ``None`` when it is (#2901).
+
+    A reader that takes a quantity from the cost, or from the Lagrangian derived from it, in place of the Hamiltonian's
+    own methods reads it only for a ``SeparableHamiltonian`` or ``QuadraticMFGHamiltonian`` and a cost of ``cost``
+    (default: every cost class the library ships), exactly as the library ships them (`_why_not_as_it_ships`). User
+    ruling, 2026-11-11: the class rule, for the semi-Lagrangian DPP path, GFDM Howard and positive_qp_fan."""
+    costs = (
+        (QuadraticControlCost, L1ControlCost, BoundedControlCost, _MoreauYosidaControlCost) if cost is None else cost
+    )
+    return _why_not_as_it_ships(hamiltonian, classes=(SeparableHamiltonian, QuadraticMFGHamiltonian), cost=costs)
 
 
 def _why_not_as_it_ships(
-    hamiltonian: Any, classes: tuple[type, ...] | None = None, cost: type | None = None
+    hamiltonian: Any, classes: tuple[type, ...] | None = None, cost: type | tuple[type, ...] | None = None
 ) -> str | None:
     """Why ``hamiltonian`` is not one of ``classes`` as the library ships it, or ``None`` if it is one: the one owner of
     "as the library ships it" (#2335, #2914).
 
     A Hamiltonian ships as it is when its type is one of ``classes`` exactly, compared by identity, and its instance
     holds no family method in its own ``__dict__``. With ``cost``, its control cost must also be of that type exactly,
-    with no family method of its own. ``classes`` defaults to ``SeparableHamiltonian`` and ``CongestionHamiltonian``,
+    with no family method of its own (one type, or any of a tuple). ``classes`` defaults to ``SeparableHamiltonian`` and ``CongestionHamiltonian``,
     the set a library primitive reads its terms at a door's rows for (`_takes_the_rows_path`); `drift_is_the_control_costs`
     asks it with the classes whose drift is their control cost's. The check is by type, not by what a method reports,
     so a wrapper or a subclass reads as not shipped whatever it serves (#2915 review 1).
@@ -1134,12 +1244,7 @@ def _why_not_as_it_ships(
     if own:
         return f"its instance holds {own} of its own"
     if cost is not None:
-        held = getattr(hamiltonian, "control_cost", None)
-        if type(held) is not cost:
-            return f"its control cost is a {type(held).__name__}, not a {cost.__name__}"
-        own = [name for name in _COST_FAMILY_METHODS if name in getattr(held, "__dict__", {})]
-        if own:
-            return f"its control cost's instance holds {own} of its own"
+        return _why_the_cost_is_not_as_it_ships(getattr(hamiltonian, "control_cost", None), cost)
     return None
 
 
@@ -1219,6 +1324,91 @@ class Regularizer(Protocol):
         ...
 
 
+#: What each method's return is documented to be, for the refusals of ``checked_control`` and ``checked_value``
+#: (#2875, #2901).
+_SHAPE_CONTRACTS = {
+    "optimal_control": "a control of p's shape, as HamiltonianBase.optimal_control and ControlCostBase.optimal_control document",
+    "evaluate_optimal_control": (
+        "a control of p's shape, as HamiltonianBase.optimal_control and ControlCostBase.optimal_control document"
+    ),
+    "dp": "dH/dp of p's shape, as HamiltonianBase.dp and ControlCostBase.dp document",
+    "evaluate_dp": "dH/dp of p's shape, as HamiltonianBase.dp and ControlCostBase.dp document",
+    "__call__": "H's value, one per point and so of m's shape, as HamiltonianBase.__call__ documents",
+    "evaluate_H": "H's value, one per point and so of m's shape, as HamiltonianBase.__call__ documents",
+    "dm": "dH/dm, one per point and so of m's shape, as HamiltonianBase.dm documents",
+}
+
+
+def checked_control(
+    alpha: Any, p: Any, *, reader: str, source: Any, m: Any = None, method: str = "optimal_control"
+) -> NDArray:
+    """What ``source.<method>`` returned for ``p``, read only if it has p's shape (#2875).
+
+    Every library read that uses what ``optimal_control``, ``evaluate_optimal_control``, ``dp`` or ``evaluate_dp``
+    returns passes it through here, so no reader takes a return of another shape by reshaping, broadcasting or
+    indexing it. Two construction checks read ``dp`` for other facts and are not readers here: the comparison of a
+    batch read with its points, and the type check. Another shape is refused, naming the reader, the source and its
+    method, the shapes of p and m handed, and the shape that came back; so is a return numpy cannot read as an array,
+    and one of another shape that is not an array of numbers is named as such rather than as a shape. At a 0-d p such
+    a return, ``None`` for instance, has p's shape () and passes; it fails at the reader's first arithmetic. One more
+    form is admitted for now, a 0-d p answered with shape ``(1,)``, returned 0-d; the contract and why are in
+    docs/user/CONVENTIONS.md, "What optimal_control and dp return".
+    """
+    return _checked_shape(alpha, np.shape(p), p=p, m=m, reader=reader, source=source, method=method, admit_1_at_0d=True)
+
+
+def checked_value(value: Any, m: Any, *, reader: str, source: Any, p: Any = None, method: str = "__call__") -> NDArray:
+    """What ``source.<method>`` returned for density ``m``, read only if it is one value per point, m's shape (#2901).
+
+    ``checked_control``'s sibling for the methods whose return is one value per point, ``__call__`` and ``dm``: it shares
+    that owner's contract table and the form of its refusal. A float m, one point, takes a value of shape (); an m of
+    shape (N,), a batch, takes shape (N,). Another shape is refused, naming the reader, the source and its method, the
+    shapes handed, and the shape that came back; so is a return numpy cannot read as an array. At a float m a return of
+    shape () that is not a number, ``None`` for instance, passes here, and its reader decides: the one reader of
+    ``validate_hamiltonian_consistency`` counts it as a probe the source could not be evaluated at.
+
+    No other form is admitted. At the probes of ``validate_hamiltonian_consistency``, each of the library's own
+    Hamiltonians returns a value of shape () for ``__call__`` and for ``dm`` (measured at 45fe3298 in #2901's stage 1c).
+    In 1c only that check reads through here; the solvers' reads of the value come with #2875's stage 3.
+    """
+    return _checked_shape(
+        value, np.shape(m), p=p, m=m, reader=reader, source=source, method=method, admit_1_at_0d=False
+    )
+
+
+def _checked_shape(
+    value: Any, wanted: tuple[int, ...], *, p: Any, m: Any, reader: str, source: Any, method: str, admit_1_at_0d: bool
+) -> NDArray:
+    """The one refusal behind ``checked_control`` and ``checked_value``: ``value`` read only if it has shape ``wanted``."""
+    handed_p = f"p of shape {np.shape(p)}"
+    handed_m = "m None" if m is None else f"m of shape {np.shape(m)}"
+    named = (
+        source.__name__ if isinstance(source, type) else type(source).__name__
+    )  # a classmethod's source is its class
+    handed = f"{reader}: {named}.{method} was handed {handed_p} and {handed_m}, and"
+    contract = (
+        f"The library reads {_SHAPE_CONTRACTS[method]} "
+        f'(docs/user/CONVENTIONS.md, "What optimal_control and dp return"; #2875).'
+    )
+    try:
+        got = np.asarray(value)
+    except ValueError as unreadable:
+        raise ValueError(
+            f"{handed} returned a {type(value).__name__} that numpy cannot read as an array ({unreadable}). {contract}"
+        ) from unreadable
+    if got.shape == wanted:
+        return got
+    if admit_1_at_0d and wanted == () and got.shape == (1,):
+        return got.reshape(())
+    if got.dtype.kind in "biufc":
+        returned = f"returned shape {got.shape}"
+    elif isinstance(value, np.ndarray):
+        returned = f"returned shape {got.shape} of dtype {got.dtype}"
+    else:
+        returned = f"returned a {type(value).__name__}, not an array of numbers"
+    raise ValueError(f"{handed} {returned}. {contract}")
+
+
 class HamiltonianBase(MFGOperatorBase):
     """
     Abstract base for full MFG Hamiltonians H(t, x, p, m).
@@ -1277,8 +1467,28 @@ class HamiltonianBase(MFGOperatorBase):
     DualLagrangian : Lagrangian from Hamiltonian via inverse Legendre
     """
 
-    # Whether a problem compares this Hamiltonian's batch and point reads (`refuse_a_hamiltonian_whose_reads_disagree`).
+    # Whether this Hamiltonian's doors read a batch. No solver reads the flag: every batch path hands a batch whatever it
+    # says, so a False Hamiltonian's batch read may raise, and the batch paths will raise on it at solve time. It changes
+    # one thing, in `refuse_a_hamiltonian_whose_reads_disagree`: a door of a Hamiltonian that declares False and raises
+    # on a batch is not compared there rather than refused. A batch read that disagrees with the method is refused either
+    # way (#2901).
     reads_a_batch = True
+
+    # The caller-supplied sources this class holds, by constructor parameter: the attribute that holds each and the
+    # slots it is read with. `_refuse_a_non_finite_source` reads every one where a problem is built, and refuses a
+    # non-finite value there by name (#2974). Each class declares what it adds; the reader merges the declarations along
+    # the MRO (`held_sources`).
+    HELD_SOURCES: ClassVar[dict[str, tuple[str, Slots]]] = {}
+    # The scalars this class's constructor refuses when NaN or infinite, by name ("<class>: <name> must be finite"),
+    # which the owner therefore does not read (#2974).
+    CHECKED_SCALARS: ClassVar[tuple[str, ...]] = ()
+    # The constructor's other parameters that take a number, an array or a callable (`_value_parameter`), each with why
+    # it is not read: a setting, or a source no solver reads (#2974). A parameter in none of the three declarations
+    # fails test_a_non_finite_source_is_refused_where_it_enters_2974.py.
+    NOT_HELD: ClassVar[dict[str, str]] = {
+        "finite_diff_eps": "the step of the finite-difference derivatives: a setting",
+        "population_index": "which population's rows a stacked density holds: an index, not a value",
+    }
 
     @property
     def is_hamiltonian(self) -> bool:
@@ -1405,7 +1615,9 @@ class HamiltonianBase(MFGOperatorBase):
         Returns
         -------
         float | NDArray
-            Hamiltonian value(s)
+            The Hamiltonian's value, one per point and so of m's shape: shape () at a point, where m is a number, and
+            shape (N,) for a batch of N (``checked_value``, #2901). A ``NetworkHamiltonian`` is read otherwise: its m
+            is the density at every node, and it returns one value for the node it is handed.
         """
         ...
 
@@ -1586,6 +1798,11 @@ class HamiltonianBase(MFGOperatorBase):
         -------
         NDArray
             Optimal control α*, same shape as p
+
+        Notes
+        -----
+        Which ``t`` and ``m`` a Fokker–Planck solver hands it, for the step it advances, is stated in
+        docs/user/CONVENTIONS.md, "What the Fokker–Planck solver receives" (#2903).
         """
         dH_dp = self.dp(x=x, m=m, p=p, t=t)
         return -dH_dp
@@ -1642,7 +1859,9 @@ class HamiltonianBase(MFGOperatorBase):
         >>> A_upper = diffusion_upper + jac.upper
         """
         # Get ∂H/∂p from the class method
-        dH_dp = self.dp(x=x, m=m, p=p, t=t)
+        dH_dp = checked_control(
+            self.dp(x=x, m=m, p=p, t=t), p, reader="HamiltonianBase.jacobian_fd", source=self, m=m, method="dp"
+        )
         # Issue #1068: use np.ndim() instead of hasattr(, "__len__") to detect arrays.
         dH_dp_scalar = float(dH_dp[0]) if np.ndim(dH_dp) > 0 else float(dH_dp)
 
@@ -1851,6 +2070,22 @@ class LagrangianBase(MFGOperatorBase):
     ----------
     """
 
+    # The caller-supplied sources this class holds, by constructor parameter: the attribute that holds each and the
+    # slots it is read with. `_refuse_a_non_finite_source` reads every one where a problem is built, and refuses a
+    # non-finite value there by name (#2974). Each class declares what it adds; the reader merges the declarations along
+    # the MRO (`held_sources`).
+    HELD_SOURCES: ClassVar[dict[str, tuple[str, Slots]]] = {}
+    # The scalars this class's constructor refuses when NaN or infinite, by name ("<class>: <name> must be finite"),
+    # which the owner therefore does not read (#2974).
+    CHECKED_SCALARS: ClassVar[tuple[str, ...]] = ()
+    # The constructor's other parameters that take a number, an array or a callable (`_value_parameter`), each with why
+    # it is not read: a setting, or a source no solver reads (#2974). A parameter in none of the three declarations
+    # fails test_a_non_finite_source_is_refused_where_it_enters_2974.py.
+    NOT_HELD: ClassVar[dict[str, str]] = {
+        "finite_diff_eps": "the step of the finite-difference derivatives: a setting",
+        "population_index": "which population's rows a stacked density holds: an index, not a value",
+    }
+
     @property
     def is_hamiltonian(self) -> bool:
         return False
@@ -1959,6 +2194,9 @@ class LagrangianBase(MFGOperatorBase):
                 return -(-p_val * a - float(self(x=x, alpha=alpha, m=m, t=t)))
 
             res = minimize_scalar(neg_objective, bounds=bounds, method="bounded")
+            _check_minimiser(
+                res, f"{type(self).__name__}.conjugate_argmax", "minimize_scalar (bounded)", f"p={p_val!r}"
+            )
             argmax = np.array([res.x])
             self._reject_fallback_truncation(argmax, used_fallback, "conjugate_argmax")
             return -argmax
@@ -1971,6 +2209,9 @@ class LagrangianBase(MFGOperatorBase):
 
         x0 = np.clip(-p_arr.ravel(), bounds[0], bounds[1])
         res = scipy_minimize(neg_objective_nd, x0, bounds=[bounds] * d, method="L-BFGS-B")
+        _check_minimiser(
+            res, f"{type(self).__name__}.conjugate_argmax", "minimize (L-BFGS-B)", f"p={p_arr.ravel().tolist()}"
+        )
         self._reject_fallback_truncation(res.x, used_fallback, "conjugate_argmax")
         return -res.x
 
@@ -2065,7 +2306,7 @@ class LagrangianBase(MFGOperatorBase):
 
         # Dummy x, m if not provided
         if x is None:
-            x = tuple(np.zeros(max(d, 1)))
+            x = point_tuple(np.zeros(max(d, 1)))
         if m is None:
             m = 0.0
 
@@ -2077,6 +2318,9 @@ class LagrangianBase(MFGOperatorBase):
                 return float(self(x=x, alpha=alpha, m=m, t=t)) + (a - z_val) ** 2 / (2 * tau)
 
             res = minimize_scalar(objective, bounds=bounds, method="bounded")
+            _check_minimiser(
+                res, f"{type(self).__name__}.proximal", "minimize_scalar (bounded)", f"z={z_val!r}, tau={tau!r}"
+            )
             prox = np.array([res.x])
             self._reject_fallback_truncation(prox, used_fallback, "proximal")
             return prox
@@ -2088,6 +2332,9 @@ class LagrangianBase(MFGOperatorBase):
 
         x0 = np.clip(z_arr, bounds[0], bounds[1])
         res = scipy_minimize(objective_nd, x0, bounds=[bounds] * d, method="L-BFGS-B")
+        _check_minimiser(
+            res, f"{type(self).__name__}.proximal", "minimize (L-BFGS-B)", f"z={z_arr.tolist()}, tau={tau!r}"
+        )
         self._reject_fallback_truncation(res.x, used_fallback, "proximal")
         return res.x
 
@@ -2141,6 +2388,11 @@ class SeparableLagrangian(LagrangianBase):
     coupling : callable or None
         f(m). If None, f = 0.
     """
+
+    HELD_SOURCES: ClassVar[dict[str, tuple[str, Slots]]] = {
+        "potential": ("_potential", POTENTIAL_SLOTS),
+        "coupling": ("_coupling", DENSITY_SLOTS),
+    }
 
     def __init__(
         self,
@@ -2238,7 +2490,12 @@ class DualHamiltonian(HamiltonianBase):
     LagrangianBase.legendre_transform : Symmetric operation (L → H)
     """
 
-    # One optimization per point: it has no batch read to compare.
+    NOT_HELD: ClassVar[dict[str, str]] = {
+        "alpha_bounds": "a search interval of the numerical Legendre transform: a setting",
+        "n_search": "the size of that search: a setting",
+    }
+
+    # One optimization per point: its doors raise on a batch (#2315), which a problem does not compare (#2901).
     reads_a_batch = False
 
     def __init__(
@@ -2298,6 +2555,7 @@ class DualHamiltonian(HamiltonianBase):
             bounds = [self.alpha_bounds] * d
 
             result = scipy_minimize(neg_objective, x0, bounds=bounds, method="L-BFGS-B")
+            _check_minimiser(result, f"{type(self).__name__}.__call__", "minimize (L-BFGS-B)", f"p={p_flat.tolist()}")
             return float(-result.fun)
 
         except ImportError:
@@ -2356,7 +2614,9 @@ class DualHamiltonian(HamiltonianBase):
                 [-float(p_flat[0]) * a - float(self.lagrangian(x=x, alpha=np.array([a]), m=m, t=t)) for a in alpha_grid]
             )
             best_idx = np.argmax(values)
-            return -np.array([alpha_grid[best_idx]])
+            # np.argmax takes the first NaN as the maximum. The maximiser is then undefined, as H's value (np.max) is, so
+            # dp is NaN with it rather than a grid point (#2975).
+            return -np.array([alpha_grid[best_idx] if np.isfinite(values[best_idx]) else np.nan])
 
         # Higher dimensions: scipy or grid
         try:
@@ -2368,6 +2628,9 @@ class DualHamiltonian(HamiltonianBase):
             x0 = np.clip(-p_flat, self.alpha_bounds[0], self.alpha_bounds[1])
             bounds = [self.alpha_bounds] * d
             result = scipy_minimize(neg_objective, x0, bounds=bounds, method="L-BFGS-B")
+            _check_minimiser(
+                result, f"{type(self).__name__}._find_optimal_alpha", "minimize (L-BFGS-B)", f"p={p_flat.tolist()}"
+            )
             return -result.x
 
         except ImportError:
@@ -2412,6 +2675,11 @@ class DualLagrangian(LagrangianBase):
     DualHamiltonian : Hamiltonian created from Lagrangian via Legendre transform
     HamiltonianBase.legendre_transform : Symmetric operation (H → L)
     """
+
+    NOT_HELD: ClassVar[dict[str, str]] = {
+        "p_bounds": "a search interval of the numerical Legendre transform: a setting",
+        "n_search": "the size of that search: a setting",
+    }
 
     def __init__(
         self,
@@ -2465,6 +2733,9 @@ class DualLagrangian(LagrangianBase):
             x0 = np.clip(-alpha_flat, self.p_bounds[0], self.p_bounds[1])
             bounds = [self.p_bounds] * d
             result = scipy_minimize(neg_objective, x0, bounds=bounds, method="L-BFGS-B")
+            _check_minimiser(
+                result, f"{type(self).__name__}.__call__", "minimize (L-BFGS-B)", f"alpha={alpha_flat.tolist()}"
+            )
             return float(-result.fun)
 
         except ImportError:
@@ -2531,7 +2802,8 @@ class DualLagrangian(LagrangianBase):
                 ]
             )
             best_idx = np.argmax(values)
-            return -np.array([p_grid[best_idx]])
+            # As in `DualHamiltonian._find_optimal_alpha`: the maximiser of a NaN value is undefined (#2975).
+            return -np.array([p_grid[best_idx] if np.isfinite(values[best_idx]) else np.nan])
 
         # Higher dimensions: scipy or grid
         try:
@@ -2543,6 +2815,9 @@ class DualLagrangian(LagrangianBase):
             x0 = np.clip(-alpha_flat, self.p_bounds[0], self.p_bounds[1])
             bounds = [self.p_bounds] * d
             result = scipy_minimize(neg_objective, x0, bounds=bounds, method="L-BFGS-B")
+            _check_minimiser(
+                result, f"{type(self).__name__}._find_optimal_p", "minimize (L-BFGS-B)", f"alpha={alpha_flat.tolist()}"
+            )
             return -result.x
 
         except ImportError:
@@ -2626,6 +2901,14 @@ class SeparableHamiltonian(HamiltonianBase):
     ... )
     """
 
+    HELD_SOURCES: ClassVar[dict[str, tuple[str, Slots]]] = {
+        "potential": ("_potential", POTENTIAL_SLOTS),
+        "coupling": ("_coupling", DENSITY_SLOTS),
+    }
+    NOT_HELD: ClassVar[dict[str, str]] = {
+        "coupling_dm": "read as dm, which no grid solver reads (#2901's census)",
+    }
+
     def __init__(
         self,
         control_cost: ControlCostBase,
@@ -2672,7 +2955,7 @@ class SeparableHamiltonian(HamiltonianBase):
 
         # Potential term (Issue #929: auto-detect vectorized callable)
         if self._potential is not None:
-            V = np.asarray(_bound_potential(self)(x=x, t=t), dtype=float)
+            V = _read_of_the_potential(self, "_potential", x, t)
             V = np.broadcast_to(V, (p_arr.shape[0],)) if is_batch else V.item()
         else:
             V = np.zeros(p_arr.shape[0]) if is_batch else 0.0
@@ -2819,6 +3102,11 @@ class CongestionHamiltonian(HamiltonianBase):
     SeparableHamiltonian where the kinetic term |p|^2/(2*lambda) is independent
     of density, here c(m) couples density into the velocity cost.
 
+    Congestion as Gomes, Pimentel and Voskanyan state it (*Regularity Theory for Mean-Field Game Systems*, p. 116),
+    H = (m^alpha / gamma) * (|p| / m^alpha)^gamma with 1 <= gamma < 2 and 0 < alpha < 1, is this family at gamma = 2:
+    ``congestion_factor=lambda m: m**alpha`` with a control cost of 1 gives |p|^2 / (2 m^alpha). gamma = 2 sits outside
+    the hypotheses of the section cited.
+
     Parameters
     ----------
     control_cost : ControlCostBase
@@ -2847,6 +3135,16 @@ class CongestionHamiltonian(HamiltonianBase):
     ...     congestion_factor_dm=lambda m: gamma * domain_volume,
     ... )
     """
+
+    HELD_SOURCES: ClassVar[dict[str, tuple[str, Slots]]] = {
+        "congestion_factor": ("_congestion_factor", DENSITY_SLOTS),
+        "potential": ("_potential", POTENTIAL_SLOTS),
+        "coupling": ("_coupling", DENSITY_SLOTS),
+    }
+    NOT_HELD: ClassVar[dict[str, str]] = {
+        "congestion_factor_dm": "read as dm, which no grid solver reads (#2901's census)",
+        "coupling_dm": "read as dm, which no grid solver reads (#2901's census)",
+    }
 
     def __init__(
         self,
@@ -2907,7 +3205,7 @@ class CongestionHamiltonian(HamiltonianBase):
 
         # Potential term V(t, x)
         if self._potential is not None:
-            V = np.asarray(_bound_potential(self)(x=x, t=t), dtype=float)
+            V = _read_of_the_potential(self, "_potential", x, t)
             V = np.broadcast_to(V, (p_arr.shape[0],)) if is_batch else V.item()
         else:
             V = np.zeros(p_arr.shape[0]) if is_batch else 0.0
@@ -2951,8 +3249,16 @@ class CongestionHamiltonian(HamiltonianBase):
         else:
             c_m = _read_of_the_density(self, "_congestion_factor", m, rows)
 
-        # Delegate to control_cost.dp(), then divide by c(m) (Issue #898)
-        base_dp = self.control_cost.dp(p_arr)
+        # Delegate to control_cost.dp(), then divide by c(m) (Issue #898), its return checked before the division
+        # broadcasts it (#2875)
+        base_dp = checked_control(
+            self.control_cost.dp(p_arr),
+            p_arr,
+            reader="CongestionHamiltonian._dp",
+            source=self.control_cost,
+            m=m,
+            method="dp",
+        )
         if is_batch:
             return base_dp / c_m[:, np.newaxis]
         return base_dp / c_m
@@ -3080,7 +3386,8 @@ class QuadraticMFGHamiltonian(SeparableHamiltonian):
     Parameters
     ----------
     coupling_coefficient : float
-        Coefficient c in ½c|p|² (default: 1.0)
+        Coefficient c > 0 in ½c|p|² (default: 1.0). The control cost is λ = 1/c; c ≤ 0 describes no quadratic
+        control cost and is refused (#2980).
     potential : Callable | None
         Potential V(t, x) (default: None, meaning V=0)
 
@@ -3091,14 +3398,26 @@ class QuadraticMFGHamiltonian(SeparableHamiltonian):
     α* = -c·p.
     """
 
+    CHECKED_SCALARS: ClassVar[tuple[str, ...]] = ("coupling_coefficient",)
+
     def __init__(
         self,
         coupling_coefficient: float = 1.0,
         potential: callable | None = None,
     ):
+        if not np.all(np.isfinite(np.asarray(coupling_coefficient, dtype=float))):
+            raise ValueError(
+                f"QuadraticMFGHamiltonian: coupling_coefficient must be finite, got {coupling_coefficient} (#2974)"
+            )
+        if not coupling_coefficient > 0:
+            # c = 0 is no control cost, and c < 0 makes ½c|p|² concave in p (#2980).
+            raise ValueError(
+                f"QuadraticMFGHamiltonian: coupling_coefficient must be positive, got {coupling_coefficient}: c in "
+                f"½c|p|² is 1/λ, the control cost's reciprocal, and no control cost has c ≤ 0 (#2980)"
+            )
         super().__init__(
             control_cost=QuadraticControlCost(
-                control_cost=1.0 / coupling_coefficient if coupling_coefficient > 0 else 1.0,
+                control_cost=1.0 / coupling_coefficient,
             ),
             potential=potential,
             coupling=lambda m: m**2,
@@ -3184,35 +3503,200 @@ def create_hamiltonian(
         )
 
 
-def refuse_a_hamiltonian_whose_reads_disagree(hamiltonian: HamiltonianBase, grid: NDArray, t: float = 0.0) -> None:
-    """Refuse a Hamiltonian whose batch evaluation differs from evaluating each node alone (#1884, #2481, #2875).
+#: The doors the solvers read, each with the method it must agree with and the readers that hand it each form, at one
+#: point and on a batch (#2901's plan revision, from the call sites at ad5a7726): HJB-SL's `_sl_value_update` reads the value
+#: and dp doors at one point, and the HJB batch paths on a batch; only `compute_fp_velocity_field` reads the control door,
+#: on a batch. None means no reader hands that form, and the door is not compared in it. No library caller reads the
+#: ``dH_dm`` door or ``evaluate``.
+_DOORS = (
+    (
+        "evaluate_H",
+        "__call__",
+        "HJB-SL's `_sl_value_update` reads it at one point",
+        "The HJB batch paths read it on a batch",
+    ),
+    (
+        "evaluate_dp",
+        "dp",
+        "HJB-SL's `_sl_value_update` reads it at one point",
+        "The HJB batch paths read it on a batch",
+    ),
+    ("evaluate_optimal_control", "optimal_control", None, "`compute_fp_velocity_field` reads it on a batch"),
+)
 
-    A problem takes the Hamiltonian here, so its value and its ``dp`` are read on nodes of ``grid`` together and then one at
-    a time. A Hamiltonian written for one point gives a wrong solve on a batch path, and not always an error: ``0.5*p[0]**2``
+#: The order a batch's rows take the consistency check's six probes in, as indices into `_consistency_probes`' order
+#: (m = 0.5 with the p scales 0, 0.4157 and -1.3691, then m = 1 with the same three): p runs a, b, c, b, c, a. Row i of
+#: batch j reads probe ``_BATCH_PROBE_ORDER[(i + j) % 6]``, so every (node, probe) pair falls in exactly one batch, and
+#: two nodes read different p in at least one batch. In the probes' own order, nodes 3 apart would read the same p in
+#: every batch (#2901's plan revision addendum). It must be a permutation of 0 to 5, or some probe reaches no batch;
+#: nothing checks that.
+_BATCH_PROBE_ORDER = (0, 1, 2, 4, 5, 3)
+
+
+def refuse_a_hamiltonian_whose_reads_disagree(
+    hamiltonian: HamiltonianBase, grid: NDArray, times: Sequence[float] = (0.0,), unwalled: Any = None
+) -> None:
+    """Refuse a Hamiltonian whose doors read another Hamiltonian than its methods (#1884, #2481, #2875, #2901).
+
+    The solvers read the doors in the forms `_DOORS` names with their readers: HJB-SL's `_sl_value_update` hands
+    ``evaluate_H`` and ``evaluate_dp`` one point, the HJB batch paths hand them a batch, and ``evaluate_optimal_control``'s
+    one reader, `compute_fp_velocity_field`, hands it a batch. A problem compares each door with its method, ``__call__``,
+    ``dp`` and ``optimal_control``, read at each row alone as the consistency check reads it, at each of ``times``, in the
+    forms its readers hand it:
+
+    - the rows: x the consistency check's probe nodes of ``grid`` (`_probe_nodes`), with the node where the soft wall is
+      largest when ``unwalled``, the Hamiltonian before the wall was composed, is given; (m, p) the check's six probes
+      (`_consistency_probes`). Row i of batch j reads probe ``_BATCH_PROBE_ORDER[(i + j) % 6]``, so every (node, probe)
+      pair falls in exactly one batch, and two nodes read different p in at least one batch. With more than six rows,
+      two nodes whose indices differ by 6 read the same probe in every batch. A row at which the method cannot be read
+      is left out, so a batch holds every probe node, three or more on every grid but a one-dimensional grid of two
+      nodes, which gives two, less the rows left out. A batch left with fewer than two rows is not handed, so no batch
+      of one is, and its readable pairs are not compared on a batch. Rows left out can also leave two nodes together
+      only in batches where they read the same p, which a sweep found in 3-D alone (#2968's review 3);
+    - a batch: each row of the door's read against the method at that row;
+    - a point, for the value and dp doors: the door read alone at each row, ``p`` of shape ``(d,)`` and ``m`` a number,
+      against the method there.
+
+    A Hamiltonian written for one point gives a wrong solve on a batch path, and not always an error: ``0.5*p[0]**2``
     reads node 0's momentum at every node, and Newton converges cleanly to that wrong equation (measured 0.962 off the
-    per-point solve, with no inner failure).
+    per-point solve, with no inner failure). A door overridden to read another Hamiltonian than its method makes the
+    solvers read two: a doubled control door moved M by 0.478 (#2901).
 
-    The momenta and densities are synthetic and wide (p from -1.3 to 2.1), never a solve's first values: a narrow probe
-    passed a point-only dead-zone cost ``max(|p[0]| - 0.5, 0)``, which then solved 1.894 off (review 3 of #2479). A node
-    alone is read as the per-point solve paths read one: ``x`` one point, ``p`` of shape ``(d,)``, ``m`` a scalar.
+    Every read goes through the checks' one reader, `_read_source`, and a return the owner of its shape refuses is
+    refused. A disagreement is refused (`_refuse_unless_equal`). ``evaluate_H`` and ``__call__`` are one function, so
+    nothing beyond roundoff is allowed between them. ``dp`` and the control may be finite differences of H, as
+    ``HamiltonianBase``'s are, and then carry H's roundoff divided by the step: measured 2.2e-10 between ``dp`` on a batch
+    and at its rows, on values of order 1 (#2901). So their doors are compared above the consistency check's noise floor,
+    row by row: ``_WITNESS_NOISE_SAFETY * eps * max(1, |H| at the row) / finite_diff_eps``, about 2.2e-6 at |H| ~ 1 and
+    the default step, so a large H at one row loosens no other row. At a row, a door that differs from its method by less
+    than that is not seen. A door that raises where its method reads is refused, naming the reader that hands it that
+    form, except on a batch when the Hamiltonian declares ``reads_a_batch`` False: that is the declaration holding,
+    and the batch paths will raise on it at solve time, so the batch is not compared. A batch read that returns a row
+    disagreeing with its method is refused whatever the flag says, since no solver reads it. Rows at which the method
+    cannot be read are warned about once per door; the consistency check reports the method. On a network geometry
+    its caller does not call it: no grid probe applies there (`_has_a_grid_probe`).
     """
-    if not hamiltonian.reads_a_batch:
-        return
-    points = np.asarray(grid, dtype=float).reshape(np.shape(grid)[0], -1)
-    d = points.shape[1]
-    k = 4 if d == 3 else 3
-    x = points[spread_samples(points.shape[0], k)]
-    p = np.linspace(-1.3, 2.1, k)[:, None] * (1.0 + 0.25 * np.arange(d))
-    m = np.linspace(0.5, 1.7, k)
-    guidance = (
-        "x is a tuple with one entry per coordinate, p has shape (N, d) and m shape (N,): write it to act row-wise on p, "
-        "such as 0.5*np.sum(p**2, axis=-1), and to read x[0] as the coordinate (#2875)."
+    import warnings
+
+    from mfgarchon.utils.validation.functions import (
+        _FD_STEP,
+        _WITNESS_NOISE_SAFETY,
+        SourceEvaluationError,
+        SourceShapeError,
+        _consistency_probes,
+        _largest_wall_node,
+        _probe_nodes,
+        _read_source,
     )
-    for name, evaluate in (("evaluate_H", hamiltonian.evaluate_H), ("evaluate_dp", hamiltonian.evaluate_dp)):
-        refuse_batch_disagreement(
-            lambda evaluate=evaluate, **state: evaluate(HEvalState(**state)),
-            {"x": x, "p": p, "m": m, "t": t},
-            [{"x": x[i], "p": p[i], "m": m[i], "t": t} for i in range(k)],
-            name=f"{type(hamiltonian).__name__}.{name}",
-            guidance=guidance,
+
+    nodes = np.asarray(grid, dtype=float).reshape(np.shape(grid)[0], -1)
+    probes = list(_consistency_probes(nodes.shape[1]))
+    name = type(hamiltonian).__name__
+    reader = "refuse_a_hamiltonian_whose_reads_disagree"
+    guidance = (
+        "A door the library ships reads its method on the batch: write the method to act row-wise, x a tuple with one "
+        "entry per coordinate, p of shape (N, d) and m of shape (N,), such as 0.5*np.sum(p**2, axis=-1), reading x[0] as "
+        "the coordinate. A door you override must return what its method returns at each row (#2875, #2901)."
+    )
+    unread: dict[str, list[str]] = {}
+    # A Hamiltonian that never ran `MFGOperatorBase.__init__` has no `finite_diff_eps`. It cannot be using the base
+    # class's finite-difference methods, which read it and raise without it, so its dp is its own and the consistency
+    # check's step stands in.
+    noise = _WITNESS_NOISE_SAFETY * float(np.finfo(float).eps) / getattr(hamiltonian, "finite_diff_eps", _FD_STEP)
+
+    def floor(door_name: str, rows: list[tuple[int, int]], h_at: dict[tuple[int, int], float]) -> NDArray | None:
+        """The absolute margin each row is compared within, one row per entry: roundoff for the value, and for the rest
+        the differencing noise of H at that row, so a large H at one row loosens no other row (#2901)."""
+        if door_name == "evaluate_H":
+            return None
+        # A row whose H is not finite keeps the floor of |H| = 1: the NaN/inf rule of `_refuse_unless_equal` decides it.
+        sizes = [h_at[row] if row in h_at and np.isfinite(h_at[row]) else 1.0 for row in rows]
+        return noise * np.maximum(1.0, np.array(sizes))[:, None]
+
+    def refused(e: BaseException, door_name: str, where: str, reads: str) -> ValueError:
+        if isinstance(e, SourceShapeError):
+            return ValueError(f"{e} At {where}.")
+        return ValueError(
+            f"{name}.{door_name} could not be evaluated at {where}, where its method could be read: {e}. "
+            f"{reads}, so a solve through it would fail there. {guidance}"
+        )
+
+    for t in (float(s) for s in times):
+        h_at: dict[tuple[int, int], float] = {}
+        points = _probe_nodes(nodes)
+        if unwalled is not None:
+            try:
+                largest = _largest_wall_node(hamiltonian, unwalled, nodes, t, reader)
+            except (SourceShapeError, SourceEvaluationError):  # `validate_composed_wall` reports the potential's read
+                largest = None
+            if largest is not None and not any(np.array_equal(largest, q) for q in points):
+                points.append(largest)
+        for door_name, method_name, point_reader, batch_reader in _DOORS:
+            door = getattr(hamiltonian, door_name)
+            method = hamiltonian if method_name == "__call__" else getattr(hamiltonian, method_name)
+            value: dict[tuple[int, int], NDArray] = {}
+            for i, x in enumerate(points):
+                for k, (m, p) in enumerate(probes):
+                    where = f"t={t:.4g}, x={x.tolist()}, m={m:.4g}, p={p.tolist()}"
+                    try:
+                        value[i, k] = _read_source(method, t=t, x=x, p=p, m=m, method=method_name, reader=reader)
+                    except SourceShapeError as e:
+                        raise ValueError(f"{e} At {where}.") from e
+                    except SourceEvaluationError as e:
+                        unread.setdefault(door_name, [f"{name}.{method_name}", str(e)]).append(where)
+                        continue
+                    if method_name == "__call__":
+                        h_at[i, k] = float(np.max(np.abs(value[i, k]), initial=0.0))
+                    if point_reader is None:  # no solver hands this door one point
+                        continue
+                    try:
+                        alone = _read_source(door, t=t, x=x, p=p, m=m, method=door_name, form="door", reader=reader)
+                    except (SourceShapeError, SourceEvaluationError) as e:
+                        raise refused(e, door_name, f"one point, {where}", point_reader) from e
+                    _refuse_unless_equal(
+                        alone,
+                        value[i, k],
+                        f"{name}.{door_name} at one point, {where}",
+                        guidance,
+                        margin=MARGIN_AT_A_POINT,
+                        first=door_name,
+                        second=method_name,
+                        atol=floor(door_name, [(i, k)], h_at),
+                    )
+            for j in range(len(probes)):
+                # Rows numbered by node, so every (node, probe) pair falls in exactly one batch whatever the method can
+                # be read at; numbered by the rows left in, a pair could fall in none (#2901's plan revision addendum).
+                rows = [(i, _BATCH_PROBE_ORDER[(i + j) % len(probes)]) for i in range(len(points))]
+                rows = [row for row in rows if row in value]  # a row the method cannot be read at is left out
+                if len(rows) < 2:
+                    continue
+                xs = np.stack([points[i] for i, _ in rows])
+                ps = np.stack([probes[k][1] for _, k in rows])
+                ms = np.array([probes[k][0] for _, k in rows])
+                where = f"t={t:.4g}, a batch of {len(rows)} rows, x={xs.tolist()}, m={ms.tolist()}, p={ps.tolist()}"
+                try:
+                    together = _read_source(door, t=t, x=xs, p=ps, m=ms, method=door_name, form="door", reader=reader)
+                except SourceShapeError as e:
+                    raise refused(e, door_name, where, batch_reader) from e
+                except SourceEvaluationError as e:
+                    if hamiltonian.reads_a_batch:
+                        raise refused(e, door_name, where, batch_reader) from e
+                    continue  # the declaration holding: the batch paths will raise on it at solve time
+                _refuse_unless_equal(
+                    together,
+                    np.vstack([value[row].reshape(1, -1) for row in rows]),
+                    f"{name}.{door_name} at {where}",
+                    guidance,
+                    margin=MARGIN_ON_A_BATCH,
+                    first=f"{door_name} on the batch",
+                    second=f"{method_name} at each row alone",
+                    atol=floor(door_name, rows, h_at),
+                )
+    for door_name, (source, first_error, *left_out) in unread.items():
+        warnings.warn(
+            f"{source} could not be evaluated at {len(left_out)} probe rows, first at {left_out[0]}: {first_error}. Those "
+            f"rows are left out of {door_name}'s comparison with it: "
+            f"{'; '.join(left_out[:6])}{' ...' if len(left_out) > 6 else ''} (#2901).",
+            UserWarning,
+            stacklevel=3,
         )

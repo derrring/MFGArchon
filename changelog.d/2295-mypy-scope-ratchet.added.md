@@ -1,11 +1,11 @@
 `scripts/check_mypy_scope.py` records one type-error count per top-level package and fails the gate
-when any of them moves, in either direction. The gate's own mypy step checks `mfgarchon/config` —
-1 of 14 subpackages, scope copied from `ci.yml` — and this does not widen it; what it adds is a
-number for the other thirteen, which had none, so nothing said whether they were getting worse.
+when any of them moves, in either direction. The gate's own mypy step checks `mfgarchon/config`
+alone, scope copied from `ci.yml`, and this does not widen it; what it adds is a number for the
+other subpackages, which had none, so nothing said whether they were getting worse.
 Baseline at writing: 1304 errors over 10 measured packages, 274 source files checked.
 
-The half that is not a count: four packages (`utils`, `workflow`, `visualization`, `backends`) are
-dropped by `[tool.mypy] exclude` and are not scanned at all. `mypy mfgarchon/utils` prints "There
+The half that is not a count: the packages `[tool.mypy] exclude` names, such as `utils`, are not
+scanned at all. `mypy mfgarchon/utils` prints "There
 are no .py[i] files in directory", not a zero — so a census that greps for "Found N errors" and
 defaults to 0 reports them clean. Measured while writing this: that reading gave five clean packages
 where one is clean and four are unmeasured. Every count is therefore stored beside a status, and a

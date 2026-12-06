@@ -18,8 +18,10 @@ from mfgarchon.types.callable_protocols import (
     _remembered,
     bind_user_callable,
     coordinate_tuple,
+    grid_coordinates,
     point_tuple,
 )
+from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -110,11 +112,10 @@ def assert_quadratic_drift(problem: Any, *, context: str) -> None:
     ``-c*grad(U)`` and the byte-identical ``H.optimal_control`` owner are both the true optimal
     control), and also for a non-separable Hamiltonian or no Hamiltonian at all (both outside this
     guard's quadratic-MINIMIZE-vs-not scope). What happens on that non-separable / no-Hamiltonian
-    no-op depends on the caller: :func:`fp_drift_coefficient`'s own callers fall through to the legacy
-    scalar ``coupling_coefficient``; FVM and the weak-form FEM / meshless-Galerkin family, which form
-    ``alpha*`` from ``H.optimal_control`` themselves, do NOT fall through to a scalar -- they require a ``SeparableHamiltonian`` and reject a
-    non-separable Hamiltonian with their own ``NotImplementedError`` at the ``H.optimal_control`` call
-    site (Issue #1528).
+    no-op depends on the caller: :func:`fp_drift_coefficient` refuses it itself (#2977); FVM and the weak-form
+    FEM / meshless-Galerkin family form ``alpha*`` from ``H.optimal_control`` themselves and do NOT fall through to a
+    scalar (Issue #1528). Which Hamiltonians each of them accepts is stated in docs/user/CONVENTIONS.md, "What the
+    Fokker-Planck solver receives".
 
     Parameters
     ----------
@@ -146,19 +147,20 @@ def assert_quadratic_drift(problem: Any, *, context: str) -> None:
 
 def fp_drift_coefficient(problem: Any, *, context: str = "fp_drift_coefficient") -> float:
     """Single-source the MFG drift coefficient ``c`` (drift ``= -c·∇U``) from the Hamiltonian's
-    control law, not the independent ``coupling_coefficient`` field (Issue #1420 / gotcha G-017).
+    control law (Issue #1420 / gotcha G-017).
 
     For a smooth separable quadratic control cost ``H_control = |p|²/(2·control_cost)`` (MINIMIZE),
     the optimal feedback is ``α* = -∇U/control_cost``, so ``c = 1/control_cost``. ``control_cost`` is
     owned by the Hamiltonian (``problem.hamiltonian_class.control_cost.lambda_``) — the single source
-    also consumed by ``H.optimal_control`` and the HJB Jacobian. The legacy ``coupling_coefficient``
-    attribute is a private copy that must equal ``1/control_cost`` but silently diverged from it
-    (``MFGProblem`` default 0.5), making the coupled solve converge to the wrong fixed point
-    (G-017; exp16 Tier-2 had the Towel equilibrium ~4-5x too wide).
+    also consumed by ``H.optimal_control`` and the HJB Jacobian. A problem-level ``coupling_coefficient`` was a
+    private copy that had to equal ``1/control_cost`` and silently diverged from it (``MFGProblem`` default 0.5),
+    making the coupled solve converge to the wrong fixed point (G-017; exp16 Tier-2 had the Towel equilibrium ~4-5x too
+    wide); it is deleted (#2977).
 
-    Falls back to the legacy ``coupling_coefficient`` attribute when there is no ``SeparableHamiltonian``
-    at all: a non-``SeparableHamiltonian`` Hamiltonian (e.g. ``DualHamiltonian`` or
-    ``CongestionHamiltonian``) or a non-Hamiltonian direct solve.
+    Every other Hamiltonian is refused (#2977): a ``DualHamiltonian``, a ``CongestionHamiltonian``, any Hamiltonian that
+    is not a quadratic ``SeparableHamiltonian``, and a problem with none. The library reads the scalar ``c`` in ``-c·∇U``
+    from a quadratic separable cost alone, so that Hamiltonian is its one deciding place: the problem-level
+    ``coupling_coefficient`` this read for the others, a value no Hamiltonian decided (default 0.5), is deleted.
 
     Fail-loud on a *smooth-but-not-quadratic-MINIMIZE* ``SeparableHamiltonian`` (Issue #1542 / RFC #1574
     Phase 0): a ``SeparableHamiltonian`` whose control cost is non-quadratic
@@ -167,14 +169,9 @@ def fp_drift_coefficient(problem: Any, *, context: str = "fp_drift_coefficient")
     ``potential_field=U`` channel where the FP solver forms ``-c·∇U``. But the scalar ``-c·∇U`` form is
     the optimal control *only* for the quadratic-MINIMIZE case; the true drift is
     ``α* = H.optimal_control(...)`` (soft-thresholded for a regularized cost).
-    Returning ``coupling_coefficient`` here would advect with the wrong sign / wrong form silently, so
+    Returning a scalar here would advect with the wrong sign / wrong form silently, so
     this raises ``NotImplementedError`` instead — the caller must route the drift through the velocity
     channel (Phase 1). This enforces the invariant the docstring previously only asserted.
-
-    Fail-loud (Issue #1420 V1): if there is neither a quadratic-MINIMIZE ``SeparableHamiltonian`` to
-    source ``1/control_cost`` from nor a ``coupling_coefficient`` on the problem, this raises rather
-    than silently returning ``1.0`` (the prior fallback masked a malformed/duck-typed problem getting
-    a wrong-temperature drift with no error — CLAUDE.md "NO silent fallbacks").
 
     Fail-loud on a ``SeparableHamiltonian`` that ``drift_is_the_control_costs`` does not hold for (#2900): ``-c·∇U`` is
     not its drift. ``context`` names the caller that forms the drift from the scalar, so the refusal says what was run,
@@ -189,176 +186,28 @@ def fp_drift_coefficient(problem: Any, *, context: str = "fp_drift_coefficient")
         refuse_the_scalar_drift(h_class, context, f"a {getattr(problem, 'dimension', '?')}-D problem")
     # A SeparableHamiltonian that fell past the quadratic branch has a non-quadratic (e.g.
     # regularized) control cost. The scalar drift `-c·∇U` does not represent its
-    # optimal control, so fail loud (single-sourced guard) rather than return `coupling_coefficient`
-    # and advect with the wrong physics (Issue #1542 / RFC #1574 Phase 0). The guard is a no-op for a
-    # non-separable / absent Hamiltonian, which falls through to the `coupling_coefficient` lookup.
+    # optimal control, so fail loud (single-sourced guard) rather than advect with the wrong physics
+    # (Issue #1542 / RFC #1574 Phase 0).
     assert_quadratic_drift(problem, context="fp_drift_coefficient")
-    cc = getattr(problem, "coupling_coefficient", None)
-    if cc is None:
+    # Every other Hamiltonian, and a problem with none: c is read from a quadratic SeparableHamiltonian alone, and nothing
+    # else decides one (#2977).
+    if h_class is None:
         raise ValueError(
-            "Cannot determine the FP drift coefficient: the problem has no quadratic "
-            "SeparableHamiltonian (to source 1/control_cost) and no `coupling_coefficient` attribute. "
-            "Set a quadratic control cost on the Hamiltonian, or set problem.coupling_coefficient. "
-            "(Issue #1420 V1: the prior silent fallback to 1.0 masked a malformed problem.)"
+            f"{context}: the problem holds no Hamiltonian, so there is no control cost to read the drift coefficient "
+            f"c = 1/lambda from (#2977). {WHERE_OWN_CONTROLS_ARE_READ}"
         )
-    return float(cc)
-
-
-def diffusion_from_volatility(
-    volatility: float | np.ndarray,
-    *,
-    kind: str | None = None,
-) -> float | np.ndarray:
-    r"""Canonical PDE diffusion coefficient ``D`` from SDE volatility ``sigma`` (Issue #811).
-
-    Single source of truth for the volatility -> diffusion conversion documented in
-    ``docs/user/CONVENTIONS.md`` § Volatility and diffusion. Volatility is a tensor in general
-    (the noise matrix :math:`\Sigma`, shape ``(d, k)``); the scalar :math:`\sigma` is the
-    isotropic special case. The diffusion coefficient is
-
-    .. math::  D = \tfrac{1}{2}\,\Sigma\Sigma^\top
-
-    i.e. half the noise covariance :math:`\Sigma\Sigma^\top` (Oksendal, Karatzas-Shreve) --
-    **not** :math:`\Sigma^\top\Sigma`; only :math:`\Sigma\Sigma^\top` has the correct ``(d, d)``
-    shape for a ``(d, k)`` volatility. For a square symmetric :math:`\Sigma` they coincide.
-
-    A **scalar** ``sigma`` is unambiguous: ``D = sigma**2 / 2``. For an **array** ``sigma``
-    the shape alone cannot distinguish a ``(d, d)`` noise tensor from an ``(Nx, Ny)`` spatial
-    field, so ``kind`` is **required** -- the converter refuses to guess (fail-loud, the same
-    silent-convention class this single-source converter exists to eliminate):
-
-    - ``kind="field"``  -> isotropic per-point volatility; ``D = sigma**2 / 2`` elementwise
-      (any spatial shape). Byte-identical to the literal ``0.5 * sigma**2`` (IEEE: ``0.5*x == x/2``).
-    - ``kind="tensor"`` -> the trailing two axes are the noise matrix :math:`\Sigma` ``(d, k)``;
-      ``D = 0.5 * Sigma @ Sigma.T`` over the last two axes (any leading axes are spatial).
-      Requires ``ndim >= 2``. A diagonal-anisotropic volatility is passed as a ``(d, d)``
-      diagonal matrix here, not a ``(d,)`` vector.
-
-    Raises ``ValueError`` for an array with ``kind is None`` (ambiguous), an unknown ``kind``,
-    or ``kind="tensor"`` with ``ndim < 2``.
-    """
-    arr = np.asarray(volatility, dtype=float)
-    if arr.ndim == 0:
-        return 0.5 * float(arr) ** 2  # scalar isotropic: unambiguous, kind not needed
-    if kind is None:
-        raise ValueError(
-            "array volatility is ambiguous: pass kind='field' (isotropic per-point sigma, "
-            "D = sigma^2/2 elementwise) or kind='tensor' (trailing (d,k) is the noise matrix "
-            "Sigma, D = 1/2 Sigma Sigma^T). Refusing to guess a (d,d) tensor vs a spatial "
-            "field (Issue #811)."
-        )
-    if kind == "field":
-        return 0.5 * arr**2
-    if kind == "tensor":
-        if arr.ndim < 2:
-            raise ValueError(
-                f"kind='tensor' needs a (d,k) or (*spatial,d,k) noise matrix (ndim>=2), got ndim={arr.ndim}."
-            )
-        return 0.5 * np.matmul(arr, np.swapaxes(arr, -1, -2))
-    raise ValueError(f"kind must be 'field' or 'tensor' (or None for scalar sigma), got {kind!r}.")
-
-
-def validate_symmetric_psd(
-    S: np.ndarray,
-    *,
-    name: str = "sigma tensor",
-    tolerance: float = 1e-10,
-) -> None:
-    r"""Consumer-side admissibility gate for a ``(d, d)`` tensor VOLATILITY input (RFC #1596).
-
-    A ``(d, d)`` volatility is the **symmetric** standard-deviation matrix ``S`` -- the symmetric
-    square root of the covariance ``C`` (``C = S S^T = S^2``), so the diffusion is
-    ``D = 1/2 S S^T = 1/2 C``. An asymmetric or non-PSD ``(d, d)`` input is caller confusion
-    (passing a Cholesky factor, a raw covariance, or a malformed matrix), so this fails loud.
-
-    Grid consumers that assemble a per-axis + cross-derivative diffusion on a tensor grid
-    (``adi_diffusion_step``, ``DiffusionOperator`` tensor path) call this immediately before
-    :func:`diffusion_from_volatility` ``(kind="tensor")``. The converter itself stays
-    symmetry-agnostic: ``D = 1/2 S S^T`` is the covariance of *any* noise matrix, and the
-    particle solver legitimately drives particles with an asymmetric ``(d, k)`` noise matrix
-    (RFC #1596: symmetry is a consumer admissibility constraint, not a kernel identity).
-
-    Raises ``ValueError`` if ``S`` is not square ``(d, d)``, not symmetric within ``tolerance``,
-    or has an eigenvalue below ``-tolerance``.
-    """
-    S = np.asarray(S, dtype=float)
-    if S.ndim != 2 or S.shape[0] != S.shape[1]:
-        raise ValueError(f"{name} must be a square (d, d) matrix, got shape {S.shape}.")
-    max_asymmetry = float(np.max(np.abs(S - S.T))) if S.size else 0.0
-    if max_asymmetry > tolerance:
-        raise ValueError(
-            f"{name} must be symmetric: it is the standard-deviation matrix (symmetric square "
-            f"root of the covariance), not a covariance or a Cholesky factor (RFC #1596). "
-            f"Max asymmetry |S - S^T| = {max_asymmetry:.3e} > tolerance {tolerance:.2e}."
-        )
-    min_eigenvalue = float(np.min(np.linalg.eigvalsh(S))) if S.size else 0.0
-    if min_eigenvalue < -tolerance:
-        raise ValueError(
-            f"{name} must be positive semi-definite (a std-dev matrix has non-negative "
-            f"eigenvalues). Found min eigenvalue {min_eigenvalue:.6e} < 0 (RFC #1596)."
-        )
-
-
-def volatility_from_diffusion(
-    D: float | np.ndarray,
-    *,
-    kind: str | None = None,
-) -> float | np.ndarray:
-    r"""SDE volatility :math:`\Sigma` from a PDE diffusion ``A`` -- the reverse of
-    :func:`diffusion_from_volatility`, under the same ``kind`` contract (#2375 ruling 6).
-
-    - scalar ``D``: :math:`\sigma = \sqrt{2D}`; ``kind`` is not needed.
-    - ``kind="field"``: :math:`\sigma = \sqrt{2D}` elementwise.
-    - ``kind="tensor"``: the trailing two axes are ``A``, shape ``(d, d)``, possibly preceded by grid
-      axes. :math:`\Sigma` is the **symmetric** square root of :math:`2A` (via ``eigh``), not a
-      Cholesky factor: consumers validate a ``(d, d)`` volatility as symmetric PSD
-      (:func:`validate_symmetric_psd`, RFC #1596), so the round trip volatility -> diffusion ->
-      volatility must land on a symmetric matrix.
-
-    An array without ``kind`` is refused for the reason :func:`diffusion_from_volatility` gives: a
-    ``(d, d)`` tensor and a ``d x d`` spatial field have the same shape.
-
-    Raises ``ValueError`` for a negative scalar or field, a tensor that is not positive
-    semi-definite, an array with ``kind is None``, an unknown ``kind``, or a ``kind="tensor"``
-    array whose trailing two axes are not square.
-    """
-    arr = np.asarray(D, dtype=float)
-    if arr.ndim == 0:
-        value = float(arr)
-        if value < 0:
-            raise ValueError(f"Diffusion coefficient must be non-negative, got {value}")
-        return float(np.sqrt(2.0 * value))
-    if kind is None:
-        raise ValueError(
-            "array diffusion is ambiguous: pass kind='field' (isotropic per-point D, sigma = sqrt(2D) "
-            "elementwise) or kind='tensor' (trailing (d,d) is the diffusion matrix A, Sigma its "
-            "symmetric square root times sqrt(2)). Refusing to guess a (d,d) tensor vs a spatial field "
-            "(#2375 ruling 6)."
-        )
-    if kind == "field":
-        if np.any(arr < 0):
-            raise ValueError("Diffusion coefficient array must be non-negative")
-        return np.sqrt(2.0 * arr)
-    if kind == "tensor":
-        if arr.ndim < 2 or arr.shape[-1] != arr.shape[-2]:
-            raise ValueError(f"kind='tensor' needs a (d,d) or (*spatial,d,d) diffusion matrix, got shape {arr.shape}.")
-        two_D = 2.0 * arr
-        eigvals, eigvecs = np.linalg.eigh(0.5 * (two_D + np.swapaxes(two_D, -1, -2)))  # symmetrize guards fp asymmetry
-        if float(np.min(eigvals)) < -1e-10:
-            raise ValueError(
-                f"Diffusion tensor must be positive semi-definite to take a real square root; "
-                f"got min eigenvalue {float(np.min(eigvals)):.6e} (RFC #1596)."
-            )
-        sqrt_eigvals = np.sqrt(np.clip(eigvals, 0.0, None))
-        return (eigvecs * sqrt_eigvals[..., None, :]) @ np.swapaxes(eigvecs, -1, -2)
-    raise ValueError(f"kind must be 'field' or 'tensor' (or None for a scalar D), got {kind!r}.")
+    raise NotImplementedError(
+        f"{context}, run on a {getattr(problem, 'dimension', '?')}-D problem: {type(h_class).__name__} is not a "
+        f"quadratic SeparableHamiltonian, the one kind whose drift coefficient c = 1/lambda the library reads, and "
+        f"{context} forms the drift from that scalar (#2977). {WHERE_OWN_CONTROLS_ARE_READ}"
+    )
 
 
 def scalar_volatility(volatility: Any, *, consumer: str) -> float:
     """A volatility as one scalar, for a consumer that can use nothing else (#2376).
 
-    ``volatility`` is what the consumer was handed -- ``problem.volatility``, a per-solve override,
-    a BC provider's state. There is no scalar view of a volatility that is not a scalar, and this
+    ``volatility`` is what the consumer was handed -- ``problem.volatility`` or a per-solve override.
+    There is no scalar view of a volatility that is not a scalar, and this
     function does not invent one. An array or callable raises, naming ``consumer``, where the retired
     ``problem.sigma`` returned the mean of an array and the literal ``1.0`` for a callable -- a
     factor of 400 in ``D`` for ``lambda x: 0.05`` against ``0.05``. Calling this is the consumer's
@@ -400,7 +249,9 @@ def resolve_volatility_override(
     ------
     ValueError
         For a kind with no array or callable to read it, an unknown kind, an array without a kind, or
-        a per-axis ``(d,)`` vector, which is the diagonal tensor ``np.diag(v)`` and not a field.
+        a per-axis ``(d,)`` vector, which is the diagonal tensor ``np.diag(v)`` and not a field. For a scalar
+        or an array override holding NaN or an infinity, the one decider of that override's finiteness
+        (#2618, #2974); a callable override is read at the point of use.
     """
     if volatility is None:
         if volatility_kind is not None:
@@ -420,10 +271,12 @@ def resolve_volatility_override(
                 "was given with a scalar volatility=, where it would be read by nothing."
             )
         value = float(volatility)
+        refuse_a_non_finite_read(consumer, "its volatility= override", {"volatility": value})
         if value < 0:
-            raise ValueError(f"{consumer}: a scalar volatility must be non-negative, got {value}.")
+            raise ValueError(f"{consumer}: a scalar volatility must be finite and non-negative, got {value} (#2618).")
         return value, None
     array = np.asarray(volatility, dtype=float)
+    refuse_a_non_finite_read(consumer, "its volatility= override", {"volatility": array})
     dimension = getattr(problem, "dimension", None)
     per_axis = isinstance(dimension, int) and dimension >= 2 and array.shape == (dimension,)
     if per_axis and volatility_kind != "field":
@@ -438,35 +291,6 @@ def resolve_volatility_override(
             "d x d spatial field have the same shape, and the library does not guess (#2375 ruling 6)."
         )
     return array, volatility_kind
-
-
-def diffusion_from_volatility_torch(volatility: Any) -> Any:
-    r"""Canonical PDE diffusion coefficient ``D`` from SDE volatility ``sigma`` for torch tensors.
-
-    Mirrors the scalar contract of :func:`diffusion_from_volatility` (``D = 0.5 * sigma**2``)
-    but accepts any numeric type — plain Python floats, NumPy scalars, and PyTorch tensors —
-    preserving the autograd computation graph when ``sigma`` is a ``torch.Tensor``.
-
-    Issue #1189/#1193: single source of the sigma->D conversion for torch-based solvers
-    (PINNs, torch_backend).  A pure Python implementation (no explicit torch import) so this
-    module stays importable when PyTorch is absent; torch tensors are handled transparently
-    because ``*`` and ``**`` dispatch to tensor ops automatically.
-
-    :math:`D = \frac{1}{2}\sigma^2` — byte-identical to ``0.5 * sigma**2`` for all
-    IEEE-754 double-precision normal floats; the constant 0.5 is exactly representable,
-    so ``0.5 * x`` and ``x / 2`` coincide at the bit level.
-
-    Parameters
-    ----------
-    volatility : float, numpy scalar, or torch.Tensor
-        Volatility coefficient (SDE noise amplitude).
-
-    Returns
-    -------
-    Same type as input (float, numpy scalar, or torch.Tensor)
-        Diffusion coefficient ``D = 0.5 * sigma**2``.
-    """
-    return 0.5 * volatility**2
 
 
 def resolve_volatility(
@@ -493,7 +317,8 @@ def resolve_volatility(
        parameter see no behavior change.
 
     Returns ``sigma`` (not ``D``); each backend applies its own ``sigma -> D`` conversion
-    (``0.5 * sigma**2`` for numpy/jax/numba, :func:`diffusion_from_volatility_torch` for torch)
+    (``0.5 * sigma**2`` for numpy/jax/numba,
+    :func:`~mfgarchon.utils.numerical.volatility.diffusion_from_volatility_torch` for torch)
     so the autograd / JIT computation graph is preserved.
 
     Parameters
@@ -528,8 +353,9 @@ def resolve_diffusion_source(
     every other solver read ``problem.sigma`` raw or honored a passed ``volatility_field``
     override at only some of its sites, so an override could be consumed by HJB and silently
     ignored by FP — the same silent cross-path divergence #1316 fixed for HJB-GFDM, but on the
-    FP side. The ``sigma -> D`` conversion stays in :func:`diffusion_from_volatility`; this
-    function only resolves *which* scalar ``sigma`` a given solve sees.
+    FP side. The ``sigma -> D`` conversion stays in
+    :func:`~mfgarchon.utils.numerical.volatility.diffusion_from_volatility`; this function only
+    resolves *which* scalar ``sigma`` a given solve sees.
 
     Resolution. The batch path (no ``index``) reduces to one representative scalar; this is not a
     convention ``MFGProblem`` shares -- it holds the volatility as supplied and has no scalar view of
@@ -587,8 +413,8 @@ def points_of(grid: Any, dimension: int) -> tuple[Any, ...]:
     (#2875)."""
     if isinstance(grid, (list, tuple)):
         if len({np.shape(axis) for axis in grid}) == 1 and np.ndim(grid[0]) == len(grid):
-            return tuple(grid)  # already a meshgrid
-        return tuple(np.meshgrid(*grid, indexing="ij"))
+            return coordinate_tuple(np.stack(grid, axis=-1), dimension)  # already a meshgrid
+        return grid_coordinates(grid)
     return coordinate_tuple(grid, dimension)
 
 
@@ -716,9 +542,21 @@ class CoefficientField:
         """
         Evaluate a callable coefficient by the names it declares (#2875).
         """
+        return self._validate_callable_output(
+            self.read_callable(timestep_idx, grid, density, dt), density.shape, timestep_idx
+        )
+
+    def read_callable(
+        self,
+        timestep_idx: int,
+        grid: np.ndarray | tuple[np.ndarray, ...],
+        density: np.ndarray,
+        dt: float | None,
+    ) -> Any:
+        """The callable coefficient's return at ``timestep_idx``, ``grid`` and ``density``, before `evaluate_at` checks
+        it: the one read of it, which `evaluate_at` and `_refuse_a_non_finite_source` both make (#2974)."""
         t_current = timestep_idx * dt if dt is not None else timestep_idx
-        result = self._bound(t=t_current, x=points_of(grid, self.dimension), m=density)
-        return self._validate_callable_output(result, density.shape, timestep_idx)
+        return self._bound(t=t_current, x=points_of(grid, self.dimension), m=density)
 
     def _validate_callable_output(self, output: Any, expected_shape: tuple, timestep_idx: int) -> float | np.ndarray:
         """
@@ -743,7 +581,9 @@ class CoefficientField:
         TypeError
             If output is not float or ndarray
         ValueError
-            If output shape doesn't match expected or contains NaN/Inf
+            If output shape doesn't match expected
+
+        A non-finite value is not refused here: the step that reads it judges it, where it entered (#2975).
         """
         # Handle scalar output
         if isinstance(output, (int, float)):
@@ -756,13 +596,6 @@ class CoefficientField:
                 raise ValueError(
                     f"Callable {self.name} returned array with shape {output.shape}, "
                     f"expected {expected_shape} (matching density shape) at timestep {timestep_idx}"
-                )
-
-            # Check for NaN/Inf
-            if np.any(np.isnan(output)) or np.any(np.isinf(output)):
-                raise ValueError(
-                    f"Callable {self.name} returned NaN or Inf values at timestep {timestep_idx}. "
-                    f"Check your coefficient function implementation."
                 )
 
             return output
@@ -865,7 +698,9 @@ class CoefficientField:
         Raises
         ------
         ValueError
-            If tensor contains NaN/Inf, is not symmetric, or has negative eigenvalues
+            If a finite tensor is not symmetric, or has negative eigenvalues. A matrix with a non-finite entry is not
+            judged here: its eigenvalues mean nothing, and the step that reads the entry names it if it enters the
+            result (#2975).
 
         Examples
         --------
@@ -887,10 +722,6 @@ class CoefficientField:
         if not isinstance(sigma_tensor, np.ndarray):
             raise TypeError(f"{self.name} must be float or ndarray, got {type(sigma_tensor)}")
 
-        # Check for NaN/Inf
-        if not np.all(np.isfinite(sigma_tensor)):
-            raise ValueError(f"{self.name} contains NaN or Inf values")
-
         # Determine tensor structure from shape
         shape = sigma_tensor.shape
 
@@ -902,7 +733,8 @@ class CoefficientField:
 
         # Single tensor: shape (d, d)
         if sigma_tensor.ndim == 2:
-            self._check_single_tensor_psd(sigma_tensor, tolerance)
+            if np.all(np.isfinite(sigma_tensor)):
+                self._check_single_tensor_psd(sigma_tensor, tolerance)
             return
 
         # Spatially varying or spatiotemporal: shape (..., d, d)
@@ -914,6 +746,8 @@ class CoefficientField:
 
             # Check each tensor at each grid point
             for idx in range(num_tensors):
+                if not np.all(np.isfinite(reshaped[idx])):
+                    continue
                 try:
                     self._check_single_tensor_psd(reshaped[idx], tolerance)
                 except ValueError as e:
@@ -1019,12 +853,15 @@ class CoefficientField:
         """
         Check that a single d×d tensor is symmetric and positive semi-definite.
 
-        Single-sourced through :func:`validate_symmetric_psd` (RFC #1596), the same
-        symmetric-std-dev-matrix gate the grid diffusion consumers (``adi_diffusion_step``,
-        ``DiffusionOperator`` tensor path) use, so the admissibility check has one owner.
+        Single-sourced through :func:`~mfgarchon.utils.numerical.volatility.validate_symmetric_psd`
+        (RFC #1596), the same symmetric-std-dev-matrix gate the grid diffusion consumers
+        (``adi_diffusion_step``, ``DiffusionOperator`` tensor path) use, so the admissibility check
+        has one owner.
 
         Raises ``ValueError`` if the tensor is not symmetric or has a negative eigenvalue.
         """
+        from mfgarchon.utils.numerical.volatility import validate_symmetric_psd
+
         validate_symmetric_psd(tensor, name=self.name, tolerance=tolerance)
 
 
@@ -1305,10 +1142,6 @@ class _DriftDispatcher:
             result = np.full(self.spatial_shape, float(result))
         elif not isinstance(result, np.ndarray):
             raise TypeError(f"Drift callable must return float or ndarray, got {type(result)}")
-
-        # Check for NaN/Inf
-        if np.any(np.isnan(result)) or np.any(np.isinf(result)):
-            raise ValueError(f"Drift callable returned NaN or Inf at timestep {timestep_idx}")
 
         return result
 

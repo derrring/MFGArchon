@@ -25,29 +25,39 @@ Design constraints (from Dev Plan Rev 4):
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
 
 from mfgarchon.alg.numerical.coupling.base_mfg import (
     BaseCouplingIterator,
-    assert_bc_providers_resolvable,
     assert_paired_solver_geometry,
     assert_paired_solver_sigma,
+    call_handed,
+    hjb_terminal_binding,
     refuse_a_capped_exit_in_a_coupled_solve,
     resolve_source_kwarg,
+    solver_signature,
 )
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import (
+    BUDGET_SPENT,
+    FPOutputRule,
     check_convergence_criteria,
     diverged_value_function,
-    fp_solver_sig_params,
-    hjb_solver_sig_params,
     resolve_fp_drift_kwargs,
+    updated_iterate_stop,
     verdict_reads_inner_failures,
 )
 from mfgarchon.alg.numerical.coupling.source_composition import compose_fp_source, compose_hjb_source
+from mfgarchon.config.core import validate_budget, validate_tolerance
+from mfgarchon.config.damping import DampingPolicy, damping_argument
+from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.utils.convergence import sweep_change, worst_sweep_change
+from mfgarchon.utils.mfg_logging import get_logger
+
+from .coupled_result import DensityRecord, MassInvariant, SweepRecord, coupled_result, refuse_components_off_one_grid
+from .damping_run import DampingRun
+from .iteration_state import IterationState
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -58,6 +68,9 @@ if TYPE_CHECKING:
     from mfgarchon.alg.numerical.hjb_solvers.base_hjb import BaseHJBSolver
     from mfgarchon.core.mfg_problem import MFGProblem
     from mfgarchon.core.regime_switching import RegimeSwitchingConfig
+    from mfgarchon.utils.solver_result import SolverResult
+
+logger = get_logger(__name__)
 
 # Largest q_k*T for which the diagonal integrating factor of Issue #1681 is accurate in
 # float64. exp(50) is ~5e21: the source spans 21 orders across the horizon, which still
@@ -99,34 +112,6 @@ def _fp_boundary_conditions(fp_solver: Any) -> Any:
     return fp_solver.get_boundary_conditions()
 
 
-@dataclass
-class RegimeSwitchingResult:
-    """Result container for regime-switching MFG."""
-
-    values: list[NDArray]
-    """Value functions v^k for each regime, shape (Nt+1, Nx) each."""
-
-    densities: list[NDArray]
-    """Density fields m^k for each regime, shape (Nt+1, Nx) each."""
-
-    converged: bool
-    """Whether the Picard iteration converged."""
-
-    iterations: int
-    """Number of Picard iterations performed."""
-
-    error_history: list[float] = field(default_factory=list)
-    """Per sweep, the largest relative L2 change over regimes and fields (inf when not comparable)."""
-
-    regime_config: RegimeSwitchingConfig | None = None
-    """The regime switching configuration used."""
-
-    metadata: dict[str, Any] = field(default_factory=dict)
-    """A refused verdict's ``convergence_reason``, and ``inner_hjb_failures``: the failed inner HJB steps the solvers'
-    latest solves recorded, the last sweep's unless a diverged HJB ended it early (#1718).
-    ``verdict_reads_inner_failures`` writes both for every coupler (#2644)."""
-
-
 class RegimeSwitchingIterator(BaseCouplingIterator):
     """Picard iteration for Markov-switching MFG systems.
 
@@ -154,8 +139,9 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
         Bound on the largest relative L2 change of a sweep, over regimes and over the value function and
         the density, each regime's in its own problem's measure; the change is the sweep's output before
         damping against its input (default 1e-5; docs/user/CONVENTIONS.md § 9, #2555).
-    damping : float
-        Damping factor for Picard update (default 0.5).
+    damping : DampingPolicy | None
+        Each regime's damping of U and M, a `DampingPolicy` (#2997), applied per regime: every regime's fields adapt
+        on their own history. None is ``DampingPolicy.constant(0.5)``: both fields damped from the first sweep.
     update_scheme : Literal["jacobi", "gauss_seidel"]
         Update order for regimes (default "gauss_seidel").
         Gauss-Seidel uses already-updated v^j for j < k (faster convergence).
@@ -177,6 +163,10 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
     >>> result = iterator.solve()
     """
 
+    #: The mass this route's model conserves, the regimes exchange mass through Q: what its result's `mass_conservation_error` and its FP-output
+    #: rule's magnitude both read (`MassInvariant`; #3002 class line 1, review 3's B1)
+    MASS_INVARIANT: ClassVar[MassInvariant] = MassInvariant.TOTAL
+
     def __init__(
         self,
         problems: list[MFGProblem],
@@ -185,17 +175,15 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
         fp_solvers: list[BaseFPSolver],
         max_iterations: int = 50,
         tolerance: float = 1e-5,
-        damping: float = 0.5,
+        damping: DampingPolicy | None = None,
         update_scheme: Literal["jacobi", "gauss_seidel"] = "gauss_seidel",
         absolute_tolerance: float | None = None,
     ):
         # Use first problem as representative for base class
         super().__init__(problems[0])
+        for other in problems[1:]:  # the base reads problems[0] alone (#3018)
+            refuse_what_this_route_does_not_read(other, type(self))
         self._problems = problems
-        # Guard EVERY regime's problem, not just problems[0] (self.problem): each regime solves its
-        # own HJB and none of them resolves BC providers (Issue #1563).
-        for _k, _p in enumerate(problems):
-            assert_bc_providers_resolvable(_p, f"RegimeSwitchingIterator[regime {_k}]")
         self._regime = regime_config
         self._hjb = hjb_solvers
         self._fp = fp_solvers
@@ -204,17 +192,18 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
         # (resolve_fp_drift_kwargs), exactly as the single-solver iterators do via
         # _init_solver_signatures. One set per regime k because regimes may use different FP
         # solver types.
-        self._fp_sig_params_k = [fp_solver_sig_params(fp) for fp in fp_solvers]
+        self._fp_sig_params_k = [solver_signature(fp, "FP") for fp in fp_solvers]  # refuses one it cannot read (#2209)
         # Issue #2666: the HJB twin, so each regime's source -- the cross-regime term plus the problem's
         # own -- goes through resolve_source_kwarg like every other coupling loop's.
-        self._hjb_sig_params_k = [hjb_solver_sig_params(h) for h in hjb_solvers]
+        self._hjb_sig_params_k = [solver_signature(h, "HJB") for h in hjb_solvers]
         # Issue #1489 (S1): per-regime FP drift-input convention, parallel to _fp_sig_params_k, so
         # resolve_fp_drift_kwargs routes each regime by convention rather than param presence.
         self._fp_drift_convention_k = [getattr(fp, "_drift_convention", None) for fp in fp_solvers]
-        self._max_iter = max_iterations
-        self._tol = tolerance
-        self._abs_tol = absolute_tolerance
-        self._damping = damping
+        self._max_iter = validate_budget(max_iterations, type(self).__name__)  # #3002 class line 2
+        self._tol = validate_tolerance(tolerance, type(self).__name__)  # #2922
+        self._abs_tol = validate_tolerance(absolute_tolerance, type(self).__name__, "absolute_tolerance", optional=True)
+        given = damping_argument(damping, "RegimeSwitchingIterator")
+        self.damping = DampingPolicy.constant(0.5) if given is None else given
         self._update_scheme = update_scheme
 
         # Validate dimensions
@@ -241,7 +230,7 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
         # integrating factor relies on (non-negative off-diagonals, zero row sums).
         self._assert_outflow_horizon_representable(K, regime_config.transition_matrix)
         self._assert_fp_boundary_data_is_homogeneous(K, regime_config.transition_matrix)
-        self._last_result: RegimeSwitchingResult | None = None
+        self._last_result: SolverResult | None = None
 
     def _assert_fp_boundary_data_is_homogeneous(self, K: int, Q: NDArray) -> None:
         """Refuse FP boundary data the integrating factor would silently rescale.
@@ -363,8 +352,9 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
                         u_j = Us_new[j]
                     else:
                         u_j = Us_full[j]
-                    u_k_n = Us_full[k][n] if n < Us_full[k].shape[0] else Us_full[k][-1]
-                    u_j_n = u_j[n] if n < u_j.shape[0] else u_j[-1]
+                    # Each level as its values at the source's points, in the geometry's order (#2997).
+                    u_k_n = IterationState.level_at_points(Us_full[k][n] if n < Us_full[k].shape[0] else Us_full[k][-1])
+                    u_j_n = IterationState.level_at_points(u_j[n] if n < u_j.shape[0] else u_j[-1])
                     # The DPP chain term sum_j Q[k,j](v^k - v^j) sits on the HJB LHS
                     # (-v^k_t + H^k - (sigma^2/2)Lap + cross = 0). The HJB solver subtracts
                     # the source (Phi_U -= source_term, base_hjb), so source = -cross. Passing
@@ -422,7 +412,7 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
             s = np.zeros(x.shape[0])
             for j in range(K):
                 if j != k:
-                    m_j = Ms[j] if Ms[j].ndim == 1 else (Ms[j][n] if n < Ms[j].shape[0] else Ms[j][-1])
+                    m_j = IterationState.level_at_points(Ms[j][n] if n < Ms[j].shape[0] else Ms[j][-1])
                     s += Q[j, k] * m_j  # inflow from j
             if problem_source is not None:
                 s = s + problem_source(t, x)
@@ -442,13 +432,17 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
         return N_k * factor.reshape((-1,) + (1,) * (N_k.ndim - 1))
 
     @verdict_reads_inner_failures(lambda self: list(self._hjb), fp_solvers_of=lambda self: list(self._fp))
-    def solve(self) -> RegimeSwitchingResult:
+    def solve(self) -> SolverResult:
         """Run Picard iteration over K coupled regime systems.
 
         Returns
         -------
-        RegimeSwitchingResult
-            Contains value functions, densities, convergence info.
+        SolverResult
+            U and M of shape (K, Nt+1, *shape), regime k's at ``U[k]`` and ``M[k]``, and ``components`` K (#2997). Its
+            ``mass_conservation_error`` is the total mass's drift, since Q moves mass between regimes; each regime's own
+            is in ``metadata["per_component"]``. On a diverged HJB, each regime the sweep solved holds that HJB output
+            as its U, the diverged regime's with its NaN kept (#1718); the later regimes' U, and every M, are the
+            iterate after the last finite sweep.
         """
         refuse_a_capped_exit_in_a_coupled_solve(self._fp, "RegimeSwitchingIterator.solve")
         K = self._regime.n_regimes
@@ -472,33 +466,58 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
         self._assert_outflow_horizon_representable(K, Q)
         self._assert_fp_boundary_data_is_homogeneous(K, Q)
 
-        # Initialize: initial densities, then each regime's terminal condition from its one owner at that density, the
-        # density at t = T of the first sweep (#1642 stage 2), expanded to full time-space arrays.
-        Ms = [p.get_m_initial() for p in self._problems]
-        Us_full = []
-        for k in range(K):
-            p = self._problems[k]
-            Nt = p.Nt
-            u_terminal = np.asarray(p.terminal_value(Ms[k], reader="RegimeSwitchingIterator"))
-            U_k = np.zeros((Nt + 1, len(u_terminal)))
-            U_k[-1] = u_terminal
+        # Each regime's iterate from its one owner (#2997): its layout, the grid's shape or the pair's DOF count on a
+        # mesh, and its cold start, u(T) at m(0) in every row of U and m(0) with the FP's prescribed values in M, the
+        # iterate every reader of the first sweep reads -- its HJB, its sources, the inflow into the other regimes, the
+        # drift router and the early return (#2991, #2905). Its u(T) is read through the regime's HJB solver's
+        # binding, so a terminal coupling solves off a grid (#1642).
+        states = [
+            IterationState(
+                self._problems[k],
+                self._hjb[k],
+                self._fp[k],
+                reader=f"RegimeSwitchingIterator[regime {k}]",
+                terminal_binding=hjb_terminal_binding(self._hjb[k]),
+                unstructured_mesh=True,
+            )
+            for k in range(K)
+        ]
+        refuse_components_off_one_grid(
+            self._problems,
+            [state.solution_shape for state in states],
+            reader="RegimeSwitchingIterator",
+            component="regime",
+        )
+        Us_full, Ms = [], []
+        for state in states:
+            U_k, M_k = state.start()
             Us_full.append(U_k)
+            Ms.append(M_k)
+        # One damping run per regime: each regime's fields adapt on that regime's own history (#2997 rulings 5 and 9).
+        runs = [DampingRun(self.damping) for state in states]
 
-        error_history = []
+        record = SweepRecord(K)
+        density = DensityRecord()
+        # The reason a spent budget reports, on every route (#3002, ruling 2)
+        reason = BUDGET_SPENT
         integrates = [p.spatial_measure().integrate for p in self._problems]
+        # The FP-output rule every coupled route reads, on the mass the route conserves (#2997; #3002 class line 1, the
+        # user's ruling of 2026-11-27 and review 3's B1). Stage 2b moves it into the coupled driver.
+        fp_output_rule = FPOutputRule(integrates, self.MASS_INVARIANT)
         dts = [p.dt for p in self._problems]
 
         for iteration in range(self._max_iter):
-            Us_new = [None] * K
-            Ms_new = [None] * K
+            # The owner's refusals answer at every sweep, so a BC changed during the solve is refused at the next one
+            # (#3005; #3002 stage 2a, ruling A). Stage 2b moves this call into the coupled driver.
+            for state in states:
+                state.read_owner()
+            Us_new: list[Any] = [None] * K
+            Ms_new: list[Any] = [None] * K
+            terminals: list[Any] = [None] * K
 
             # --- HJB step: solve K backward equations with cross-terms ---
             for k in range(K):
-                M_k = (
-                    Ms[k]
-                    if isinstance(Ms[k], np.ndarray) and Ms[k].ndim == 2
-                    else np.tile(Ms[k], (self._problems[k].Nt + 1, 1))
-                )
+                M_k = Ms[k]
                 # Issue #2666: regime k's own source, composed from the iterates this solve starts from.
                 hjb_source = self._make_hjb_source(
                     k,
@@ -509,27 +528,20 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
                     compose_hjb_source(self._problems[k], M_k, Us_full[k], reader="RegimeSwitchingIterator"),
                 )
                 hjb_sig_params_k = self._hjb_sig_params_k[k]
-                if hjb_sig_params_k is not None:
-                    hjb_kwargs = resolve_source_kwarg(
-                        hjb_sig_params_k,
-                        hjb_source,
-                        type(self._hjb[k]).__name__,
-                        "solve_hjb_system",
-                        "HJB",
-                        origin=_REGIME_SOURCE_ORIGIN.format(term="cross-regime term sum_j Q[k,j](u_k - u_j)"),
-                    )
-                else:
-                    hjb_kwargs = {"source_term": hjb_source}
-
-                # u(T) at the density this regime's HJB solve uses (#1642 stage 2). The previous iterate's last row, read
-                # here before, is the damped mix of two terminals.
-                terminal_k = np.asarray(self._problems[k].terminal_value(M_k[-1], reader="RegimeSwitchingIterator"))
-                U_k = self._hjb[k].solve_hjb_system(
-                    M_k,
-                    terminal_k,  # terminal condition
-                    Us_full[k],  # previous iterate
-                    **hjb_kwargs,
+                hjb_kwargs = resolve_source_kwarg(
+                    hjb_sig_params_k,
+                    hjb_source,
+                    type(self._hjb[k]).__name__,
+                    "solve_hjb_system",
+                    "HJB",
+                    origin=_REGIME_SOURCE_ORIGIN.format(term="cross-regime term sum_j Q[k,j](u_k - u_j)"),
                 )
+
+                # u(T) at the density this regime's HJB solve uses (#1642 stage 2): the solve and the write-back after
+                # the update both read it.
+                terminal_k = terminals[k] = states[k].terminal_at(M_k[-1])
+                # The density, u(T) and the previous iterate, each copied (`call_handed`, #3002 class line 7)
+                U_k = call_handed(self._hjb[k].solve_hjb_system, M_k, terminal_k, Us_full[k], **hjb_kwargs)
                 Us_new[k] = U_k
 
                 # Issue #1718: every regime's HJB is solved before any FP runs, and `_make_fp_source`
@@ -542,37 +554,21 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
                     Us_new[k] = diverged
                     # Regimes after k were never solved this sweep and `Us_new` initialises to
                     # `None`. Returning that would break this result's own documented contract --
-                    # `values: list[NDArray]`, "shape (Nt+1, Nx) each" -- and any consumer looping
+                    # `values: list[NDArray]`, each of the regime's iterate shape -- and any consumer looping
                     # over `values` to find the NaN would hit `None` first. Carry the previous
                     # iterate for the unsolved regimes: a real value function of the right shape,
                     # and the honest reading of "this regime did not advance".
                     values = [Us_new[j] if j <= k else Us_full[j] for j in range(K)]
-                    self._last_result = RegimeSwitchingResult(
-                        values=values,
-                        # Same expansion the HJB step above applies: at iteration 0 `Ms`
-                        # still holds 1-D initial densities, against a docstring promising
-                        # (Nt+1, Nx).
-                        densities=[
-                            Ms[j]
-                            if isinstance(Ms[j], np.ndarray) and Ms[j].ndim == 2
-                            else np.tile(Ms[j], (self._problems[j].Nt + 1, 1))
-                            for j in range(K)
-                        ],
-                        converged=False,
-                        iterations=iteration + 1,
-                        error_history=error_history,
-                        regime_config=self._regime,
-                    )
-                    return self._last_result
+                    record.diverged()
+                    return self._result(values, list(Ms), record, False, "diverged_nan", density.measured)
 
             # --- FP step: solve K forward equations with mass transfer ---
             for k in range(K):
-                # Issue #2666: regime k's own FP source, composed from the density this solve replaces
-                # (tiled at iteration 0, when `Ms[k]` is still m_initial) and the U it consumes.
-                M_k = Ms[k] if Ms[k].ndim == 2 else np.tile(Ms[k], (self._problems[k].Nt + 1, 1))
-                fp_source = self._make_fp_source(k, K, Q, Ms, compose_fp_source(self._problems[k], M_k, Us_new[k]))
+                # Issue #2666: regime k's own FP source, composed from the density this solve replaces and the U it
+                # consumes.
+                fp_source = self._make_fp_source(k, K, Q, Ms, compose_fp_source(self._problems[k], Ms[k], Us_new[k]))
 
-                m0_k = Ms[k][0] if Ms[k].ndim == 2 else Ms[k]
+                m0_k = states[k].m0
                 # Issue #1315 (Refs #1043): route the value function through the
                 # drift-convention dispatcher instead of passing U as drift_field. After the
                 # v0.18.6 rename drift_field is the velocity alpha*, not the U-potential; for a
@@ -581,96 +577,112 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
                 # Mirrors FixedPointIterator.solve() / fictitious_play (#1299), per-regime: each
                 # regime has its own problem (Hamiltonian/geometry) and FP solver signature.
                 fp_sig_params_k = self._fp_sig_params_k[k]
-                if fp_sig_params_k is not None:
-                    fp_kwargs: dict[str, Any] = resolve_source_kwarg(
-                        fp_sig_params_k,
-                        fp_source,
-                        type(self._fp[k]).__name__,
-                        "solve_fp_system",
-                        "FP",
-                        origin=_REGIME_SOURCE_ORIGIN.format(term="inflow sum_j Q[j,k] m_j"),
-                    )
-                    drift_kwargs, use_positional_U = resolve_fp_drift_kwargs(
-                        self._problems[k],
-                        fp_sig_params_k,
-                        None,
-                        Us_new[k],
-                        Ms[k],
-                        drift_convention=self._fp_drift_convention_k[k],
-                        fp_solver=self._fp[k],
-                    )
-                    fp_kwargs.update(drift_kwargs)
-                    if use_positional_U:
-                        N_k = self._fp[k].solve_fp_system(m0_k, Us_new[k], **fp_kwargs)
-                    else:
-                        N_k = self._fp[k].solve_fp_system(m0_k, **fp_kwargs)
-                else:
-                    N_k = self._fp[k].solve_fp_system(m0_k, Us_new[k], source_term=fp_source)
+                fp_kwargs: dict[str, Any] = resolve_source_kwarg(
+                    fp_sig_params_k,
+                    fp_source,
+                    type(self._fp[k]).__name__,
+                    "solve_fp_system",
+                    "FP",
+                    origin=_REGIME_SOURCE_ORIGIN.format(term="inflow sum_j Q[j,k] m_j"),
+                )
+                drift_kwargs = resolve_fp_drift_kwargs(
+                    self._problems[k],
+                    fp_sig_params_k,
+                    None,
+                    Us_new[k],
+                    Ms[k],
+                    drift_convention=self._fp_drift_convention_k[k],
+                    fp_solver=self._fp[k],
+                )
+                fp_kwargs.update(drift_kwargs)
+                N_k = call_handed(self._fp[k].solve_fp_system, m0_k, **fp_kwargs)
                 # The solve returned n^k; the diagonal outflow lives in the integrating
                 # factor, not in the source (see _make_fp_source, Issue #1681).
                 Ms_new[k] = self._undo_integrating_factor(k, self._outflow_rate(k, K, Q), N_k)
+
+            # The FP-output rule, before the change is measured, which refuses a non-finite one (#2578). A stop publishes
+            # the sweep's HJB and FP outputs (ruling E).
+            stop = fp_output_rule.stop(Ms_new, Ms, site="RegimeSwitchingIterator", iteration=iteration)
+            if stop is not None:
+                record.diverged()
+                density.fp_outputs_published += 1
+                return self._result(Us_new, Ms_new, record, False, stop, density.measured)
 
             # --- Convergence: the sweep's output against its input, BEFORE damping ---
             # Gate on BOTH the value function AND the density change (the canonical (u, m) criterion),
             # and on the map's output: after damping the change is `theta` times this one, so the
             # damping factor bought the verdict (#1684 item 7). Each regime's change is its relative L2
             # change in its own problem's measure, and the criterion takes the max over regimes (#2555).
-            # On iteration 0 `Ms[k]` is the 1-D m_initial while `Ms_new[k]` is the trajectory, so the
-            # density change is undefined and the sweep does not converge.
-            if all(Ms_new[k] is not None and Ms[k].ndim == Ms_new[k].ndim for k in range(K)):
-                per_regime = [
-                    sweep_change(Us_new[k], Us_full[k], Ms_new[k], Ms[k], integrates[k], dts[k]) for k in range(K)
-                ]
-                worst = worst_sweep_change(per_regime, "regime")
-                error = max(worst["l2distu_rel"], worst["l2distm_rel"])
-                converged, _ = check_convergence_criteria(
-                    worst["l2distu_rel"],
-                    worst["l2distm_rel"],
-                    worst["l2distu_abs"],
-                    worst["l2distm_abs"],
-                    self._tol,
-                    self._abs_tol,
-                )
-            else:
-                error, converged = float("inf"), False
+            # Every sweep is judged, the first included, as on every route: the owner holds one verdict measurement
+            # (the approver's ruling of 2026-11-25, #2997).
+            per_regime = [
+                sweep_change(Us_new[k], Us_full[k], Ms_new[k], Ms[k], integrates[k], dts[k]) for k in range(K)
+            ]
+            worst = worst_sweep_change(per_regime, "regime")
+            met, criteria_reason = check_convergence_criteria(
+                worst["l2distu_rel"],
+                worst["l2distm_rel"],
+                worst["l2distu_abs"],
+                worst["l2distm_abs"],
+                self._tol,
+                self._abs_tol,
+            )
 
-            # --- Damping ---
-            theta = self._damping
+            # --- Damping, per regime and field (the policy, #2997), then the write-back: level 0 to m(0), and U's
+            # terminal row to the u(T) this sweep's HJB solve was given ---
             for k in range(K):
-                Us_new[k] = theta * Us_new[k] + (1 - theta) * Us_full[k]
-                if Ms_new[k] is not None and Ms[k].ndim == Ms_new[k].ndim:
-                    Ms_new[k] = theta * Ms_new[k] + (1 - theta) * Ms[k]
-
-            error_history.append(error)
+                U_k, M_k = runs[k].update(iteration, Us_full[k], Us_new[k], Ms[k], Ms_new[k])
+                Us_new[k], Ms_new[k] = states[k].write_back(U_k, M_k, terminals[k])
+                for message in runs[k].observe(iteration, per_regime[k]):
+                    logger.warning(f"RegimeSwitchingIterator[regime {k}]: {message}")
+            density.updates += 1
+            # The post-update rule every coupled route reads (#3002 class line 1); a stop publishes the iterate it judged
+            stop = updated_iterate_stop(
+                Us_new, Ms_new, producer="by the sweep's update", site="RegimeSwitchingIterator", iteration=iteration
+            )
+            if stop is not None:
+                record.diverged()
+                return self._result(Us_new, Ms_new, record, False, stop, density.measured)
+            record.measured(per_regime)
 
             Us_full = Us_new
             Ms = Ms_new
 
-            if converged:
-                self._last_result = RegimeSwitchingResult(
-                    values=Us_full,
-                    densities=Ms,
-                    converged=True,
-                    iterations=iteration + 1,
-                    error_history=error_history,
-                    regime_config=self._regime,
-                )
-                return self._last_result
+            if met:
+                return self._result(Us_full, Ms, record, True, criteria_reason, density.measured)
 
-        self._last_result = RegimeSwitchingResult(
-            values=Us_full,
-            densities=Ms,
-            converged=False,
-            iterations=self._max_iter,
-            error_history=error_history,
-            regime_config=self._regime,
+        return self._result(Us_full, Ms, record, False, reason, density.measured)
+
+    def _result(
+        self,
+        values: list[NDArray],
+        densities: list[NDArray],
+        record: SweepRecord,
+        converged: bool,
+        reason: str,
+        fp_output_available: bool,
+    ) -> SolverResult:
+        names = self._regime.regime_names
+        self._last_result = coupled_result(
+            U=values,
+            M=densities,
+            record=record,
+            converged=converged,
+            reason=reason,
+            solver_name="RegimeSwitchingIterator",
+            damping=self.damping,
+            problems=self._problems,
+            fp_solvers=self._fp,
+            fp_output_available=fp_output_available,
+            component_names=[str(k) for k in range(len(values))] if names is None else list(names),
+            invariant=self.MASS_INVARIANT,
         )
         return self._last_result
 
     def get_results(self) -> tuple:
-        """Get computed solution arrays (required by BaseCouplingIterator)."""
+        """The last solve's U and M, every regime's, of shape (K, Nt+1, *shape) (required by BaseCouplingIterator)."""
         if self._last_result is not None:
-            return self._last_result.values[0], self._last_result.densities[0]
+            return self._last_result.U, self._last_result.M
         raise RuntimeError("No solution computed yet. Call solve() first.")
 
     def validate_solution(self) -> dict[str, Any]:

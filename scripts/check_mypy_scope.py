@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Ratchet the type-error count per top-level package, and refuse to read an unscanned package as 0.
 
-The gate's mypy step checks ONE of this package's fourteen top-level subpackages (`mfgarchon/config`,
+The gate's mypy step checks ONE of this package's top-level subpackages (`mfgarchon/config`,
 scope copied from ci.yml). That narrowing is deliberate and ci.yml states why, so this instrument
-does not widen it: the gate step still gates only what it gated. What was missing is that the other
-thirteen had no number at all, so nothing said whether they were getting worse. This records one per
+does not widen it: the gate step still gates only what it gated. What was missing is that the
+others had no number at all, so nothing said whether they were getting worse. This records one per
 package and fails when any of them moves.
 
 WHY A RATCHET AND NOT `mypy mfgarchon`: turning the gate on everywhere would fail immediately and
@@ -14,8 +14,8 @@ without being recorded, so the number stays true.
 
 THE CONTROL THIS EXISTS FOR, and it is not hypothetical -- it is the mistake that produced this
 script. `mypy mfgarchon/utils` prints "There are no .py[i] files in directory 'mfgarchon/utils'",
-because `[tool.mypy] exclude` in pyproject.toml drops four packages outright. A census that greps
-mypy's output for "Found N errors" gets nothing back for those, and a `default 0` turns "the
+because `[tool.mypy] exclude` in pyproject.toml drops that package outright. A census that greps
+mypy's output for "Found N errors" gets nothing back for an excluded package, and a `default 0` turns "the
 instrument did not look" into "the package is clean". Measured 2026-09-10: that reading reported
 five clean packages where only one -- `mfgarchon/config`, 6 source files, 0 errors -- is actually
 clean. The other four are unmeasured.
@@ -26,9 +26,9 @@ files in directory` are different sentences and this script never conflates them
 
 TWO MEASUREMENT CHOICES, both forced by measurement rather than taste:
 
-- ONE invocation over `mfgarchon`, attributed by path prefix, not fourteen invocations. The whole
+- ONE invocation over `mfgarchon`, attributed by path prefix, not one per package. The whole
   tree costs about what ONE cold package costs -- 31-32 s cold against 22 s for `config` alone, and
-  0.5-0.8 s warm -- so fourteen invocations buy nothing. The two routes agree exactly: 1304 error
+  0.5-0.8 s warm -- so one per package buys nothing. The two routes agree exactly: 1304 error
   lines whole-package against 1302 summed per-package, the difference being the two `_root` errors
   in files directly under `mfgarchon/` that no `mfgarchon/<pkg>/` prefix matches. That bucket is
   real, it is small, and a naive prefix rule drops it silently, so it is carried explicitly.
@@ -301,7 +301,7 @@ def write_baseline(path: Path) -> int:
             {
                 "_comment": (
                     "Type errors per top-level package (#2295). The gate's own mypy step checks "
-                    "mfgarchon/config only; this records the other thirteen so they cannot get worse "
+                    "mfgarchon/config only; this records the others so they cannot get worse "
                     "unnoticed. Bidirectional: an improvement fails until it is recorded here. "
                     "`status` is the half that matters -- an EXCLUDED package is not scanned by mypy "
                     "at all, so its absence from `counts` means 'not measured', never 'clean'. "

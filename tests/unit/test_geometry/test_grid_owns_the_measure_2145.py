@@ -15,6 +15,7 @@ import pytest
 
 import numpy as np
 
+from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.boundary.invariants import mass_drift
@@ -261,7 +262,9 @@ class TestWhatTheRefusalDoesToCallers:
         from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 
         class _BlowsUp(FPFDMSolver):
-            def solve_fp_system(self, m_initial, *args, source_term=None, volatility=None, **kwargs):
+            def solve_fp_system(
+                self, m_initial, *args, potential_field=None, source_term=None, volatility=None, **kwargs
+            ):
                 assert source_term is None, "this stub cannot honour a source term"
                 assert volatility is None, "this stub cannot honour a volatility field"
                 return 1e6 * np.tile(np.asarray(m_initial, dtype=float), (self.problem.Nt + 1, 1))
@@ -269,9 +272,9 @@ class TestWhatTheRefusalDoesToCallers:
         def _solve_blowing_up(integrate):
             blowing = _fresh()
             blowing.geometry.integrate = integrate
-            return FixedPointIterator(blowing, HJBFDMSolver(blowing), _BlowsUp(blowing), relaxation=1.0).solve(
-                max_iterations=2, tolerance=1e-6
-            )
+            return FixedPointIterator(
+                blowing, HJBFDMSolver(blowing), _BlowsUp(blowing), damping=DampingPolicy.constant(1.0)
+            ).solve(max_iterations=2, tolerance=1e-6)
 
         def _not_implemented(_field):
             raise NotImplementedError("this geometry has no measure")
@@ -295,7 +298,7 @@ class TestWhatTheRefusalDoesToCallers:
 
         wrong = _fresh()
         wrong.geometry.integrate = _reports_zero_mass
-        with pytest.raises(ValueError, match="non-positive or non-finite total mass"):
+        with pytest.raises(ValueError, match="non-positive total mass"):
             wrong.solve(scheme=NumericalScheme.FDM_UPWIND, max_iterations=2, verbose=False)
 
 

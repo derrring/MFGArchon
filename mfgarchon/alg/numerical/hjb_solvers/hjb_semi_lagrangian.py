@@ -36,12 +36,12 @@ from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
 from mfgarchon.operators.differential.gradient import value_gradient
 from mfgarchon.types.callable_protocols import evaluate_solver_source, point_tuple
 from mfgarchon.utils.mfg_logging import get_logger
+from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 from mfgarchon.utils.pde_coefficients import (
     check_adi_compatibility,
-    diffusion_from_volatility,
-    has_quadratic_control_cost,
     resolve_volatility_override,
     scalar_volatility,
+    why_the_drift_is_not_the_control_costs,
 )
 
 from .base_hjb import BaseHJBSolver
@@ -77,6 +77,7 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.boundary.conditions import BoundaryConditions
 
 from mfgarchon.core.derivatives import DerivativeTensors
+from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 
 logger = get_logger(__name__)
 
@@ -319,20 +320,42 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 f"(monotone Q1), got '{self.interpolation_method}'. The Carlini-Silva 2014 "
                 f"stability proof only covers monotone interpolation; cubic/quintic break it."
             )
-        # Its objective hand-codes the quadratic running cost `0.5*lambda*|alpha|^2`, and it cannot tell whether another
-        # cost has that running cost, where one that does not returns a value with no error (#2866, #1547). A problem
-        # with no Hamiltonian builds, and raises in the solve.
+        # Its objective hand-codes the quadratic running cost `0.5*lambda*|alpha|^2` from the control cost's lambda_,
+        # which is the Hamiltonian's only for one as the library ships it (#2914's owner): a subclass that redefines H
+        # returned the cost's answer with no error (#2901). A problem with no Hamiltonian builds, and raises in the solve.
         if self.diffusion_method == "canonical_cs":
             hamiltonian = self.problem.hamiltonian_class
-            if hamiltonian is not None and not has_quadratic_control_cost(hamiltonian):
-                control_cost = getattr(hamiltonian, "control_cost", None)
+            why = None if hamiltonian is None else why_the_drift_is_not_the_control_costs(hamiltonian)
+            if why is not None:
                 raise NotImplementedError(
-                    f"diffusion_method='canonical_cs' needs a SeparableHamiltonian with a QuadraticControlCost: its "
-                    f"objective hand-codes 0.5*lambda*|alpha|^2, and this problem's Hamiltonian is "
-                    f"{type(hamiltonian).__name__} with {type(control_cost).__name__} (#2866, #1547). Use HJBFDMSolver, "
-                    f"or, where the Hamiltonian's is_smooth() is True, diffusion_method='adi' or 'stochastic', which "
-                    f"read dH/dp."
+                    f"HJBSemiLagrangianSolver(diffusion_method='canonical_cs'), run on a {self.problem.dimension}-D "
+                    f"problem: its objective hand-codes the quadratic running cost 0.5*lambda*|alpha|^2 from the "
+                    f"control cost's lambda_, which is known to be the Hamiltonian's only for a SeparableHamiltonian or "
+                    f"QuadraticMFGHamiltonian and a QuadraticControlCost as the library ships them, and this problem's "
+                    f"{type(hamiltonian).__name__} is not ({why}) (#2901, #2914, #2866). Use HJBFDMSolver, or, where "
+                    f"the Hamiltonian's is_smooth() is True, diffusion_method='adi' or 'stochastic', which read dH/dp."
                 )
+        # A non-smooth separable Hamiltonian is solved on the DPP path (`_use_dpp`), which reads a Lagrangian built on its
+        # control cost: derived from a SeparableHamiltonian's cost, or the user's SeparableLagrangian whose Hamiltonian
+        # shares it. The cost stands for the Hamiltonian only as the library ships both (user ruling, 2026-11-11), so one
+        # whose cost is not as shipped is refused here, whatever lagrangian_class holds (#2901). For a Hamiltonian given
+        # as such, `MFGComponents` then derives no Lagrangian at all; this refusal is what decides it.
+        from mfgarchon.core.hamiltonian import SeparableHamiltonian, why_the_cost_is_not_the_hamiltonians
+
+        hamiltonian = self.problem.hamiltonian_class
+        why = (
+            why_the_cost_is_not_the_hamiltonians(hamiltonian)
+            if isinstance(hamiltonian, SeparableHamiltonian) and not hamiltonian.is_smooth()
+            else None
+        )
+        if why is not None:
+            raise NotImplementedError(
+                f"HJBSemiLagrangianSolver, run on a {self.problem.dimension}-D problem with a non-smooth "
+                f"{type(hamiltonian).__name__}: it solves a non-smooth separable Hamiltonian on its DPP path, which "
+                f"reads a Lagrangian built on the control cost, and that cost is known to describe the Hamiltonian only "
+                f"for a SeparableHamiltonian or QuadraticMFGHamiltonian and a cost as the library ships them; this "
+                f"problem's is not ({why}) (#2901). Use HJBFDMSolver, which reads the Hamiltonian's own __call__ and dp."
+            )
 
         # Issue #1547 / RFC #1574 Phase 0 carried a refusal here for a MAXIMIZE control cost, whose
         # alpha* = +grad_u/lambda would have traced the characteristic feet in the wrong direction.
@@ -965,6 +988,13 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         Returns:
             (Nt, *grid_shape) solution array for value function
         """
+        # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
+        # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
+        refuse_a_non_finite_read(
+            f"{type(self).__name__}.solve_hjb_system",
+            "its door",
+            {"U_terminal": U_terminal},
+        )
         # The per-axis read (#1560) at its point of use, ahead of the first gradient: a BC set on the geometry
         # after construction otherwise meets `value_gradient`'s refusal first, whose message is about an axis,
         # not about which BC this solver can honour (#2467).
@@ -1195,10 +1225,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         node. That substitution is finite by construction, so the NaN/Inf guard in
         solve_hjb_system could not see it and the solver returned a plausible, silently
         wrong value function with no machine-readable trace. The nD siblings catch no
-        exceptions at all; they do still substitute a stale value on NaN/Inf, counting the
-        affected nodes and escalating to a raise past a 10% threshold -- though the with-dt
-        sibling logs nothing below it, leaving that path as invisible as this one was.
-        Tracked in #1641.
+        exceptions either: a non-finite update stays in U_star, and the step's result
+        checks in solve_hjb_system refuse it where it reaches the result; a sub-step's
+        no-flux write can overwrite one at a wall (#2975; naming the read is #2993).
         """
         Nx = len(U_next)
         # Issue #1547: dH/dp from the Hamiltonian, batched once per sweep rather than a hardcoded
@@ -1379,10 +1408,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 time=time_idx * self.dt,
             )
 
-            # Track errors for diagnostics
-            error_count = 0
-            total_points = int(np.prod(grid_shape))
-
             # Issue #1413: hoist the time value for the Lax-Oleinik update in the loop.
             t_val = time_idx * self.dt
             # Issue #1547: dH/dp from the Hamiltonian, batched once per step (see
@@ -1404,28 +1429,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 u_departure = self._interpolate_value(U_next_shaped, x_departure)
                 u_star_val = self._sl_value_update(u_departure, x_current, m_current, p_optimal, t_val, self.dt)
 
-                # Check for numerical issues
-                if np.isnan(u_star_val) or np.isinf(u_star_val):
-                    error_count += 1
-                    if error_count <= 5:
-                        logger.warning(f"NaN/Inf at grid point {multi_idx}: u_departure={u_departure:.3e}")
-                    U_star[multi_idx] = U_next_shaped[multi_idx]  # Fallback
-                else:
-                    U_star[multi_idx] = u_star_val
-
-            # Report error summary if any occurred in advection
-            if error_count > 0:
-                error_pct = 100 * error_count / total_points
-                if error_pct > 10:
-                    raise ValueError(
-                        f"Semi-Lagrangian advection failed: {error_count}/{total_points} points ({error_pct:.1f}%) "
-                        f"had NaN/Inf values at time step {time_idx}. Check grid resolution and time step."
-                    )
-                else:
-                    logger.warning(
-                        f"Semi-Lagrangian advection: {error_count}/{total_points} points ({error_pct:.1f}%) "
-                        f"had NaN/Inf values at time step {time_idx}"
-                    )
+                U_star[multi_idx] = u_star_val
 
             # Step 2: Diffusion pass (using configured method)
             U_current_shaped = self._apply_diffusion(U_star, self.dt)
@@ -1516,9 +1520,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 U_next_shaped, check_cfl=False, t_idx=time_idx, m_density=M_next_shaped, time=time_idx * self.dt
             )
 
-            error_count = 0
-            total_points = int(np.prod(grid_shape))
-
             t_val = time_idx * self.dt
             # Issue #1547: dH/dp from the Hamiltonian, batched once (see _nd_foot_velocity_field).
             vel_grid = self._nd_foot_velocity_field(grid_shape, grad_components, M_next_shaped, t_val)
@@ -1533,19 +1534,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 u_departure = self._interpolate_value(U_next_shaped, x_departure)
                 u_star_val = self._sl_value_update(u_departure, x_current, m_current, p_optimal, t_val, dt)
 
-                if np.isnan(u_star_val) or np.isinf(u_star_val):
-                    error_count += 1
-                    U_star[multi_idx] = U_next_shaped[multi_idx]
-                else:
-                    U_star[multi_idx] = u_star_val
-
-            if error_count > 0:
-                error_pct = 100 * error_count / total_points
-                if error_pct > 10:
-                    raise ValueError(
-                        f"Semi-Lagrangian advection failed: {error_count}/{total_points} points ({error_pct:.1f}%) "
-                        f"had NaN/Inf values at time step {time_idx}."
-                    )
+                U_star[multi_idx] = u_star_val
 
             # ADI diffusion with custom dt
             U_current_shaped = self._apply_diffusion(U_star, dt)
@@ -2288,6 +2277,14 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         components = tuple(np.asarray(g, dtype=float) for g in grad)
         shape = components[0].shape
         vel = self._nd_foot_velocity_field(shape, components, np.asarray(m_values).reshape(shape), t)
+        if not np.all(np.isfinite(vel)):
+            self._name_a_non_finite_foot_velocity(
+                self._nd_node_points(shape),
+                np.asarray(m_values, dtype=float).reshape(shape).ravel(),
+                np.stack([c.ravel() for c in components], axis=1),
+                vel.reshape(-1, self.dimension),
+                t,
+            )
         return float(np.max(np.sqrt(np.sum(vel**2, axis=-1)))) * dt / float(np.min(self.dx))
 
     def _warn_if_step_exceeds_one_cell(
@@ -2352,22 +2349,16 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             ``dH/dp``, shape ``(N, d)``.
         """
         H_class = self.problem.hamiltonian_class
-        if H_class is None:
-            # Legacy no-Hamiltonian LQ path: p/lambda IS the definition of the scheme there, and
-            # problem.lambda_ is the only available source (Issue #1071). The value term fail-louds
-            # separately if this path is reached without any usable H.
-            return np.asarray(p, dtype=float) / self._control_cost_lambda()
+        from mfgarchon.core.hamiltonian import checked_control
 
-        vel = np.asarray(eval_dH_dp_batch(H_class, x, m, p, t), dtype=float)
-        p_arr = np.asarray(p, dtype=float)
-        if vel.size != p_arr.size:
-            raise ValueError(
-                f"{type(H_class).__name__}.dp() returned shape {vel.shape} for momentum of shape "
-                f"{p_arr.shape}; the semi-Lagrangian characteristic foot needs one dH/dp component "
-                f"per momentum component. Fix the Hamiltonian's dp() to return the documented "
-                f"(N, d) batch shape (Issue #1547 / RFC #1574)."
-            )
-        return vel.reshape(p_arr.shape)
+        return checked_control(
+            eval_dH_dp_batch(H_class, x, m, p, t),
+            np.asarray(p, dtype=float),
+            reader="HJBSemiLagrangianSolver._characteristic_foot_velocity",
+            source=H_class,
+            m=m,
+            method="evaluate_dp",
+        )
 
     def _nd_foot_velocity_field(
         self,
@@ -2384,12 +2375,19 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         loops perform -- including the reduced ``n-1`` shape the periodic nD path uses.
         """
         d = self.dimension
-        coord_axes = [np.asarray(self.grid.coordinates[ax], dtype=float)[: grid_shape[ax]] for ax in range(d)]
-        mesh = np.meshgrid(*coord_axes, indexing="ij")
-        x_flat = np.stack([mesh[ax].ravel() for ax in range(d)], axis=1)
+        x_flat = self._nd_node_points(grid_shape)
         p_flat = np.stack([np.asarray(grad_components[ax]).ravel() for ax in range(d)], axis=1)
         vel_flat = self._characteristic_foot_velocity(x_flat, np.asarray(m_shaped).ravel(), p_flat, t)
         return vel_flat.reshape((*tuple(grid_shape), d))
+
+    def _nd_node_points(self, grid_shape: tuple[int, ...]) -> np.ndarray:
+        """The nodes of an nD grid as ``(N, d)`` points, from ``self.grid.coordinates`` truncated to ``grid_shape`` per
+        axis, which reproduces the ``self.grid.coordinates[ax][multi_idx[ax]]`` lookup of the nD loops, the reduced
+        ``n-1`` shape of the periodic path included."""
+        d = self.dimension
+        coord_axes = [np.asarray(self.grid.coordinates[ax], dtype=float)[: grid_shape[ax]] for ax in range(d)]
+        mesh = np.meshgrid(*coord_axes, indexing="ij")
+        return np.stack([mesh[ax].ravel() for ax in range(d)], axis=1)
 
     def _trace_characteristic_backward(
         self, x_current: np.ndarray | float, p_optimal: np.ndarray | float, dt: float
@@ -2531,6 +2529,40 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                     grid_shape,
                 )
 
+    def _name_a_non_finite_foot_velocity(
+        self, x: np.ndarray, m: np.ndarray, p: np.ndarray, velocity: np.ndarray, t: float
+    ) -> None:
+        """The foot velocity's naming where the CFL number reads it, ahead of the sub-step count it decides (#2975).
+
+        ``x``, ``m``, ``p`` and ``velocity`` are the nodes' rows, as `_characteristic_foot_velocity` took and returned
+        them. At the first node whose velocity is non-finite, the read behind it is named: the density where it entered
+        ``dp`` (`_a_handed_density_that_entered`), then H's ``dp``. A velocity non-finite with ``dp`` finite cannot
+        arise, since the velocity is ``dp`` as `checked_control` handed it."""
+        from mfgarchon.alg.numerical.hjb_solvers.base_hjb import _a_handed_density_that_entered
+
+        n = np.shape(m)[0]
+        rows = np.flatnonzero(~np.all(np.isfinite(np.asarray(velocity, dtype=float).reshape(n, -1)), axis=1))
+        if rows.size == 0:
+            return
+        H = self.problem.hamiltonian_class
+        named: dict[str, object] = dict(
+            _a_handed_density_that_entered(
+                lambda m_given, _c: eval_dH_dp_batch(H, x[rows], m_given, p[rows], t), m[rows], None
+            )
+        )
+        named[f"{type(H).__name__}'s dp, the foot velocity"] = np.asarray(velocity, dtype=float).reshape(n, -1)[rows]
+        for name, values in named.items():
+            per_row = np.all(np.isfinite(np.asarray(values, dtype=float).reshape(rows.size, -1)), axis=1)
+            if np.all(per_row):
+                continue
+            k = int(rows[np.flatnonzero(~per_row)[0]])
+            refuse_a_non_finite_read(
+                "HJBSemiLagrangianSolver's CFL number",
+                f"t={t:g}, x={x[k].tolist()}, p={p[k].tolist()}, m={float(m[k]):.6g} "
+                f"(the first of {rows.size} node(s) whose foot velocity is non-finite)",
+                {name: values},
+            )
+
     def _sl_value_update(
         self,
         u_at_foot: np.ndarray | float,
@@ -2557,7 +2589,16 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         H_class = self.problem.hamiltonian_class
         p_arr = np.atleast_1d(np.asarray(p, dtype=float))
         H_full = np.asarray(eval_H_batch(H_class, x, m, p_arr, t), dtype=float)
-        H_p = np.asarray(eval_dH_dp_batch(H_class, x, m, p_arr, t), dtype=float).reshape(p_arr.shape)
+        from mfgarchon.core.hamiltonian import checked_control
+
+        H_p = checked_control(
+            eval_dH_dp_batch(H_class, x, m, p_arr, t),
+            p_arr,
+            reader="HJBSemiLagrangianSolver._sl_value_update",
+            source=H_class,
+            m=m,
+            method="evaluate_dp",
+        )
         return u_at_foot + dt * (np.sum(p_arr * H_p, axis=-1) - H_full)
 
     def _evaluate_hamiltonian(self, x: np.ndarray | float, p: np.ndarray | float, m: float, time_idx: int) -> float:

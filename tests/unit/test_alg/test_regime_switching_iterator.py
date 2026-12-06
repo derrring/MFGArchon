@@ -11,25 +11,24 @@ import numpy as np
 
 from mfgarchon.alg.numerical.coupling.regime_switching_iterator import (
     RegimeSwitchingIterator,
-    RegimeSwitchingResult,
 )
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.core.regime_switching import RegimeSwitchingConfig
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
+from mfgarchon.utils.solver_result import SolverResult
 
 
 def _make_problem(coupling_strength: float = 1.0, sigma: float = 0.3, T: float = 0.5, Nt: int = 10) -> MFGProblem:
     """Create a simple 1D MFG problem for one regime.
 
-    ``T``/``Nt`` are constructor parameters because ``dt`` is a plain attribute computed
-    once in ``__init__``: assigning ``problem.T`` afterwards leaves ``dt`` at its old value
-    and the problem then reports a horizon its own time grid does not span. Measured:
-    ``T=0.5, Nt=10`` gives ``dt=0.05``, and ``p.T = 1.0`` leaves ``dt=0.05``.
+    ``T``/``Nt`` are constructor parameters because ``dt`` is computed from them once in
+    ``__init__`` (#1797), and ``T`` is assigned only while ``__init__`` runs (#3018 stage 2).
     """
     H = SeparableHamiltonian(
         control_cost=QuadraticControlCost(control_cost=1.0),
@@ -75,7 +74,7 @@ class TestRegimeSwitchingInstantiation:
             fp_solvers=fps,
         )
         assert iterator._max_iter == 50
-        assert iterator._damping == 0.5
+        assert iterator.damping == DampingPolicy.constant(0.5)
 
     def test_custom_parameters(self):
         problems, config, hjbs, fps = _make_2regime_system()
@@ -86,11 +85,11 @@ class TestRegimeSwitchingInstantiation:
             fp_solvers=fps,
             max_iterations=20,
             tolerance=1e-3,
-            damping=0.3,
+            damping=DampingPolicy.constant(0.3),
         )
         assert iterator._max_iter == 20
         assert iterator._tol == 1e-3
-        assert iterator._damping == 0.3
+        assert iterator.damping == DampingPolicy.constant(0.3)
 
     def test_mismatched_counts_raises(self):
         problems, config, hjbs, fps = _make_2regime_system()
@@ -136,17 +135,17 @@ class TestRegimeSwitchingSolve:
             max_iterations=3,
         )
         result = iterator.solve()
-        assert len(result.values) == 2
-        assert len(result.densities) == 2
+        assert len(result.U) == 2
+        assert len(result.M) == 2
         Nt = problems[0].Nt
         Nx = problems[0].geometry.get_grid_shape()[0]
-        assert result.values[0].shape == (Nt + 1, Nx)
-        assert result.values[1].shape == (Nt + 1, Nx)
+        assert result.U[0].shape == (Nt + 1, Nx)
+        assert result.U[1].shape == (Nt + 1, Nx)
         # u_terminal is `lambda x: 0.0` in _make_problem, so EVERY regime must carry it exactly.
         # Measured max|U[-1]| = 0.0 for both. A terminal condition applied to regime 0 only keeps
         # both shapes intact, which is all the asserts above can see.
         for k in range(2):
-            np.testing.assert_array_equal(result.values[k][-1, :], 0.0)
+            np.testing.assert_array_equal(result.U[k][-1, :], 0.0)
 
     def test_solutions_are_finite(self):
         """Every field must be spatially CONSTANT on this fixture, which subsumes finiteness.
@@ -173,8 +172,8 @@ class TestRegimeSwitchingSolve:
         # M 1.54e-11 / 2.98e-12 -- roughly 800x and 650x below the thresholds, and any real asymmetry is
         # O(1e-3) or larger.
         for k in range(2):
-            V = np.asarray(result.values[k], dtype=float)
-            M = np.asarray(result.densities[k], dtype=float)
+            V = np.asarray(result.U[k], dtype=float)
+            M = np.asarray(result.M[k], dtype=float)
             assert np.abs(V - V.mean(axis=1, keepdims=True)).max() < 1e-9, f"values not uniform in regime {k}"
             assert np.abs(M - M.mean(axis=1, keepdims=True)).max() < 1e-8, f"densities not uniform in regime {k}"
 
@@ -188,8 +187,8 @@ class TestRegimeSwitchingSolve:
             max_iterations=5,
         )
         result = iterator.solve()
-        assert len(result.error_history) > 0
-        assert len(result.error_history) <= 5
+        assert len(result.error_history_U) > 0
+        assert len(result.error_history_U) <= 5
 
     def test_iterations_reported(self):
         problems, config, hjbs, fps = _make_2regime_system()
@@ -226,18 +225,20 @@ class TestRegimeSwitchingUpdateSchemes:
             hjb_solvers=hjbs,
             fp_solvers=fps,
             update_scheme="jacobi",
-            max_iterations=3,
+            max_iterations=8,
         )
         result = iterator.solve()
-        assert isinstance(result, RegimeSwitchingResult)
+        assert isinstance(result, SolverResult)
+        assert result.components == 2
 
         # Hold the jacobi branch to the same external oracle the gauss_seidel branch has: the
-        # regime masses must obey M(t) = M(0) @ expm(Qt). Measured on this fixture: 6.16e-04 for
-        # jacobi, 6.16e-04 for gauss_seidel -- the same threshold transfers, with 8x margin.
+        # regime masses must obey M(t) = M(0) @ expm(Qt). Measured on this fixture at 8 sweeps, both
+        # fields damped from the first (#2997): 4.79e-04 for jacobi, 4.79e-04 for gauss_seidel -- the
+        # same threshold transfers, with 10x margin.
         from scipy.linalg import expm
 
         dx = problems[0].geometry.get_grid_spacing()[0]
-        masses = np.array([np.asarray(d, dtype=float).sum(axis=1) * dx for d in result.densities])
+        masses = np.array([np.asarray(d, dtype=float).sum(axis=1) * dx for d in result.M])
         t_grid = np.arange(problems[0].Nt + 1) * problems[0].dt
         exact = np.array([masses[:, 0] @ expm(config.transition_matrix * t) for t in t_grid]).T
         rel = np.abs(masses - exact).max() / np.abs(exact).max()
@@ -258,12 +259,10 @@ class TestRegimeSwitchingGetResults:
         )
         result = iterator.solve()
         U, M = iterator.get_results()
-        assert U.shape[0] == problems[0].Nt + 1
-        # get_results() is a lossy 2-tuple over a K-regime solve: WHICH regime it exposes is the
-        # load-bearing convention, and the shape assert is blind to it because both regimes share
-        # the shape. Measured: both identities hold, and `U is result.values[1]` is False.
-        assert U is result.values[0]
-        assert M is result.densities[0]
+        # Every regime's, on the result's component axis (#2997): it was regime 0's alone before.
+        assert U.shape == M.shape == (2, problems[0].Nt + 1, *problems[0].geometry.get_grid_shape())
+        assert U is result.U
+        assert M is result.M
 
     def test_get_results_before_solve_raises(self):
         problems, config, hjbs, fps = _make_2regime_system()
@@ -444,7 +443,7 @@ class TestDiagonalOutflowIsNotALaggedSource:
     not the symptom.
     """
 
-    def _solve(self, Nt=10, T=1.0, max_iterations=3):
+    def _solve(self, Nt=10, T=1.0, max_iterations=8):
         problems = [_make_problem(coupling_strength=c, sigma=0.1, T=T, Nt=Nt) for c in (1.0, 0.5)]
         Q = np.array([[-0.1, 0.1], [0.2, -0.2]])
         iterator = RegimeSwitchingIterator(
@@ -454,14 +453,14 @@ class TestDiagonalOutflowIsNotALaggedSource:
             fp_solvers=[FPFDMSolver(p) for p in problems],
             max_iterations=max_iterations,
             tolerance=1e-4,
-            damping=0.5,
+            damping=DampingPolicy.constant(0.5),
         )
         return problems, Q, iterator.solve()
 
     def test_every_regime_density_stays_non_negative(self):
         """The invariant the lagged sink broke. Reverting the split reddens this."""
         _problems, _Q, result = self._solve()
-        for k, dens in enumerate(result.densities):
+        for k, dens in enumerate(result.M):
             M = np.asarray(dens, dtype=float)
             assert np.isfinite(M).all(), f"regime {k}: non-finite density"
             assert M.min() >= 0.0, (
@@ -482,14 +481,16 @@ class TestDiagonalOutflowIsNotALaggedSource:
 
         problems, Q, result = self._solve()
         dx = problems[0].geometry.get_grid_spacing()[0]
-        masses = np.array([np.asarray(d, dtype=float).sum(axis=1) * dx for d in result.densities])
+        masses = np.array([np.asarray(d, dtype=float).sum(axis=1) * dx for d in result.M])
         t_grid = np.arange(problems[0].Nt + 1) * problems[0].dt
         exact = np.array([masses[:, 0] @ expm(Q * t) for t in t_grid]).T
 
         rel = np.abs(masses - exact).max() / np.abs(exact).max()
-        # 2.3e-03 measured at this fixture (Nt=10, 3 Picard iterations). The residual is the
-        # lagged INFLOW plus the piecewise-constant-in-time source, and it does not clean up
-        # under dt-refinement alone at fixed iteration count -- recorded, not hidden.
+        # 1.45e-03 measured at this fixture (Nt=10, 8 Picard iterations, both fields damped from the
+        # first, #2997). The residual is the lagged INFLOW plus the piecewise-constant-in-time source,
+        # and it does not clean up under dt-refinement alone at fixed iteration count -- recorded, not
+        # hidden. At 3 iterations the damped first sweep still carries an eighth of the cold start's
+        # mass, which is m(0)'s at every level: 9.54e-03.
         assert rel < 5e-3, f"regime masses deviate {rel:.3e} from M(0) @ expm(Qt)"
 
         # Direction is part of the claim: stationary pi = [2/3, 1/3] from equal initial
@@ -501,11 +502,8 @@ class TestDiagonalOutflowIsNotALaggedSource:
     def test_outflow_horizon_beyond_float64_accuracy_is_refused(self):
         """The integrating factor spans exp(q_k T); past the limit it must stop, not degrade.
 
-        The horizon comes from the CONSTRUCTOR, not from assigning ``p.T`` afterwards: ``dt`` is
-        computed once in ``__init__`` (#1797), so a post-hoc ``p.T = 100.0`` on a problem built at
-        ``T=0.5`` leaves the real time grid spanning 0.5 and the trigger would be a fiction the
-        guard happens to read off the stale attribute. An earlier version of this test did exactly
-        that -- the same trap this class's closed-form fixture was repaired for.
+        The horizon comes from the CONSTRUCTOR: ``dt`` is computed once in ``__init__`` (#1797),
+        so the trigger is the time grid the problem was built with.
         """
         problems = [_make_problem(coupling_strength=c, sigma=0.1, T=10.0, Nt=10) for c in (1.0, 0.5)]
         assert problems[0].Nt * problems[0].dt == pytest.approx(problems[0].T), "fixture horizon is inconsistent"
@@ -645,7 +643,7 @@ class TestGuardsAreRecheckedAtSolveTime:
             fp_solvers=fps,
             max_iterations=1,
             tolerance=1e-4,
-            damping=1.0,
+            damping=DampingPolicy.constant(1.0),
         )
         return it, problems, fps
 
@@ -677,7 +675,7 @@ class TestGuardsAreRecheckedAtSolveTime:
             fp_solvers=[FPFDMSolver(p, boundary_conditions=dirichlet_bc(value=0.2, dimension=1)) for p in problems],
             max_iterations=1,
             tolerance=1e-4,
-            damping=1.0,
+            damping=DampingPolicy.constant(1.0),
         )
         Q[:] = [[-0.1, 0.1], [0.2, -0.2]]  # in place: the iterator holds this same array
         with pytest.raises(ValueError, match=r"not verifiably zero"):
@@ -702,8 +700,8 @@ class TestGuardsAreRecheckedAtSolveTime:
         """Negative control: re-checking must not refuse what it accepted at construction."""
         it, _problems, _fps = self._system(np.array([[-0.1, 0.1], [0.2, -0.2]]))
         result = it.solve()
-        assert len(result.densities) == 2
-        for d in result.densities:
+        assert len(result.M) == 2
+        for d in result.M:
             assert np.asarray(d, dtype=float).min() >= 0.0
 
 
@@ -716,13 +714,15 @@ class TestHorizonGuardMeasuresTheGridNotTheAttribute:
     observable.
 
     ``_undo_integrating_factor`` builds ``np.arange(Nt+1) * dt``, and the FP time-steppers
-    top out at the same ``Nt*dt``; ``T`` is a plain attribute that stays assignable.
+    top out at the same ``Nt*dt``. Since #3018's stage 2 ``T`` is assigned only while ``MFGProblem.__init__`` runs, so
+    a stale ``T`` is held only through a deliberate write, which the stage's statement excludes (#3018, line 56); the
+    fixture makes one, so the guard is reached and must measure the grid.
     """
 
     def _problems(self, *, built_T, Nt, assigned_T):
         problems = [_make_problem(coupling_strength=c, sigma=0.1, T=built_T, Nt=Nt) for c in (1.0, 0.5)]
         for p in problems:
-            p.T = assigned_T  # dt does not follow; the time grid still spans built_T
+            object.__setattr__(p, "T", assigned_T)  # dt does not follow; the time grid still spans built_T
         return problems
 
     def _build(self, problems, Q):

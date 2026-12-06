@@ -50,17 +50,18 @@ _PHI = "pads or differentiates a level-set function, a geometry field no solver 
 #: (file, function) -> (site count, why it is allowed).
 ALLOWED = {
     ("mfgarchon/core/mfg_components.py", "get_boundary_conditions"): (5, "the owner"),
-    ("mfgarchon/core/mfg_components.py", "using_resolved_bc"): (
-        3,
-        "a dependent: sets the provider-resolved BC on the geometry and on a components BC beside it, and restores "
-        "them; on a grid after set_boundary_conditions(None) the restore writes back the grid's answered default "
-        "as a declaration (#2639)",
-    ),
     ("mfgarchon/core/mfg_problem.py", "__init__"): (
         2,
         "D2's hand-over: the components BC becomes the legacy grid's declaration; it picks nothing",
     ),
-    ("mfgarchon/extensions/topology.py", "__init__"): (1, "a graph's node BCs, which the graph geometry owns (#1471)"),
+    ("mfgarchon/core/mfg_problem.py", "_components_boundary_conditions"): (
+        1,
+        "the field line 51's allowance compares by identity with the field as built (#3018 stage 2); it picks nothing",
+    ),
+    ("mfgarchon/geometry/boundary/applicator_graph.py", "of_the_geometry"): (
+        1,
+        "a graph's node BCs, which the graph geometry owns (#1471), read where they are applied (#1472 stage 2a)",
+    ),
     ("mfgarchon/operators/differential/gradient.py", "value_gradient"): (
         1,
         "the operators' callee: the BC its caller hands it, else the grid's",
@@ -193,15 +194,15 @@ def test_a_planted_rival_is_found(package_copy, form):
 
 
 def test_a_new_read_inside_an_allowed_function_is_found(package_copy):
-    """The allowance pins its site count, so a second read in an allowed function fails too: the topology's node BC."""
-    rel = "mfgarchon/extensions/topology.py"
+    """The allowance pins its site count, so a second read in an allowed function fails too: a graph's node BC."""
+    rel = "mfgarchon/geometry/boundary/applicator_graph.py"
     target = package_copy / rel
     original = target.read_text()
-    anchor = "        node_bc = network_geometry.get_boundary_conditions()\n"
+    anchor = "        node_bc = geometry.get_boundary_conditions()\n"
     assert original.count(anchor) == 1
     try:
-        target.write_text(original.replace(anchor, anchor + "        _ = network_geometry.get_boundary_conditions()\n"))
+        target.write_text(original.replace(anchor, anchor + "        _ = geometry.get_boundary_conditions()\n"))
         violations = _violations(scan(package_copy))
     finally:
         target.write_text(original)
-    assert any("topology.py" in v and "2 rival sites, 1 allowed" in v for v in violations), violations
+    assert any("applicator_graph.py" in v and "2 rival sites, 1 allowed" in v for v in violations), violations

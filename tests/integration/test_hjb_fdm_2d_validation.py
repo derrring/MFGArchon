@@ -52,15 +52,11 @@ def _default_components_2d():
 
 
 class QuadraticHamiltonian2D(MFGProblem):
-    """
-    2D LQ problem with quadratic Hamiltonian.
-
-    Hamiltonian: H(x, p, m) = 0.5·|p|² + 0.5·|x|²
-
-    This has a simple structure that should converge well.
-    """
+    """2D problem on [-1, 1]^2, given through its inputs, `_default_components_2d` (#3018 stage 2: a subclass's own
+    `hamiltonian`, `terminal_cost`, `initial_density` and `running_cost`, which no route read, are retired)."""
 
     def __init__(self, N=20, T=1.0, Nt=20, nu=0.01):
+        self.grid_resolution = N  # set before MFGProblem.__init__ runs, which refuses it once it has returned (#3018)
         super().__init__(
             spatial_bounds=[(-1, 1), (-1, 1)],
             spatial_discretization=[N, N],
@@ -69,26 +65,6 @@ class QuadraticHamiltonian2D(MFGProblem):
             volatility=nu,
             components=_default_components_2d(),
         )
-        self.grid_resolution = N
-
-    def hamiltonian(self, t, x, p, m):
-        """Quadratic Hamiltonian: H = 0.5·|p|² + 0.5·|x|²"""
-        return 0.5 * np.sum(p**2) + 0.5 * np.sum(x**2)
-
-    def terminal_cost(self, x):
-        """Terminal cost: g(x) = 0.5·|x|²"""
-        return 0.5 * np.sum(x**2)
-
-    def initial_density(self, x):
-        """Initial density: Gaussian centered at origin"""
-        return np.exp(-5 * np.sum(x**2))
-
-    def running_cost(self, t, x, m):
-        """Running cost: f(x,m) = 0.5·|x|²"""
-        return 0.5 * np.sum(x**2)
-
-    def setup_components(self):
-        """No additional setup needed."""
 
 
 class TestHJBFDM2DBasic:

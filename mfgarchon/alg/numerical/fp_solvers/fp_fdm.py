@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 import scipy.sparse as sparse
@@ -9,18 +9,19 @@ from mfgarchon.geometry.base import CartesianGrid
 from mfgarchon.geometry.boundary.conditions import periodic_on_every_face
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.utils.mfg_logging import get_logger
+from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical import clip_nonnegative_or_raise
-from mfgarchon.utils.pde_coefficients import (
-    diffusion_from_volatility,
-    fp_drift_coefficient,
-    resolve_volatility_override,
-)
+from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
+from mfgarchon.utils.pde_coefficients import fp_drift_coefficient, resolve_volatility_override
 
 from .base_fp import BaseFPSolver
 from .fp_fdm_time_stepping import (
+    _capped_exit_nodes,
     _refuse_a_cap_off_upwind,
     _refuse_an_inadmissible_cap,
     _refuse_partial_periodic,
+    initial_density_as_held,
+    prescribed_nodes_and_values,
 )
 from .fp_fdm_time_stepping import (
     solve_fp_nd_full_system as _solve_fp_nd_full_system,
@@ -250,7 +251,7 @@ class FPFDMSolver(BaseFPSolver):
         except (AttributeError, IndexError, TypeError):
             pass  # Not enough info to compute CFL — skip silently
 
-    def build_advection_operator(self, U: np.ndarray, coupling_coefficient: float | None = None) -> sparse.csr_matrix:
+    def build_advection_operator(self, U: np.ndarray) -> sparse.csr_matrix:
         """This solver's own advection operator at ``U``, for checking it against the HJB linearisation (#2338).
 
         The FDM pair is advertised as discretely adjoint (#580, #622, #707): the FP operator should be the transpose
@@ -275,9 +276,6 @@ class FPFDMSolver(BaseFPSolver):
 
         Args:
             U: Value function at one time level, grid-shaped or flat.
-            coupling_coefficient: Drift coefficient ``c`` in ``alpha* = -c grad(U)``. Defaults to the problem's own,
-                the same `fp_drift_coefficient` the time-stepping resolves. Raises for a Hamiltonian whose scalar
-                drift is not ``-c grad(U)`` (#1542), which is a refusal to guess rather than a silent default.
 
         Returns:
             Sparse operator, ``(N, N)`` over the flattened grid, with unassembled rows empty.
@@ -309,8 +307,9 @@ class FPFDMSolver(BaseFPSolver):
         ndim = len(shape)
         total = int(np.prod(shape))
         u_flat = np.asarray(U, dtype=float).ravel()
-        if coupling_coefficient is None:
-            coupling_coefficient = fp_drift_coefficient(self.problem, context="FPFDMSolver.build_advection_operator")
+        # The drift coefficient c in alpha* = -c grad(U) is the Hamiltonian's, the one the time stepping reads, and
+        # nothing else decides it (#2977). It refuses a Hamiltonian whose drift is not -c grad(U) (#1542, #2900).
+        coupling_coefficient = fp_drift_coefficient(self.problem, context="FPFDMSolver.build_advection_operator")
         # `self.boundary_conditions` and not `geometry.get_boundary_conditions()`: the constructor resolves the BC
         # through components, geometry and the periodic convention (#527), and every real assembly call passes the
         # resolved one. Reading the geometry here gave a second owner -- measured with a periodic BC passed to the
@@ -340,6 +339,29 @@ class FPFDMSolver(BaseFPSolver):
                 _NO_TIME_DERIVATIVE, 0.0, coupling_coefficient, spacing, u_flat, geometry, boundary_conditions,
             )  # fmt: skip
         return sparse.coo_matrix((values, (rows, cols)), shape=(total, total)).tocsr()
+
+    def prescribed_density(self, level: int) -> tuple[np.ndarray, np.ndarray] | None:
+        """The density the implicit step holds at level ``level``: its Dirichlet rows' nodes and values at t_level, read
+        by `prescribed_nodes_and_values`, the function the step's right-hand side reads them with (#2991). On the
+        problem's shared BC a Dirichlet face is an absorbing exit, 0 (#2512); on the solver's own DIRICHLET(g), g. None
+        when the step holds no node. A capped exit's node is not named: the step holds it at 0 only while its outflow
+        stays under the cap, so each step's active set decides its row (#2581), by `_capped_exit_nodes`, the read the
+        step makes."""
+        geometry = self.problem.geometry
+        shape = tuple(geometry.get_grid_shape())
+        nodes, values = prescribed_nodes_and_values(self.boundary_conditions, shape, geometry, level * self.problem.dt)
+        capped: dict[int, Any] = {}
+        if nodes and any(
+            seg.flux_capacity is not None for seg in getattr(self.boundary_conditions, "segments", None) or ()
+        ):
+            # Each node was read through `_grid_axes`, which takes only a CartesianGrid, the class that declares the
+            # spacing (#2490).
+            spacing = tuple(cast("CartesianGrid", geometry).get_grid_spacing())
+            capped = _capped_exit_nodes(self.boundary_conditions, nodes, shape, geometry, spacing)
+        held = [(node, value) for node, value in zip(nodes, values, strict=True) if node not in capped]
+        if not held:
+            return None
+        return np.asarray([n for n, _ in held], dtype=np.intp), np.asarray([v for _, v in held], dtype=np.float64)
 
     def solve_fp_system(
         self,
@@ -476,6 +498,15 @@ class FPFDMSolver(BaseFPSolver):
         >>> alpha_quartic = -np.sign(grad_U) * np.abs(grad_U) ** (1/3)  # α* = -(∇U)^(1/3)
         >>> M = solver.solve_fp_system(m0, drift_field=alpha_quartic)
         """
+        # The solution's row handed at the door, its initial density, is read before any work as the step will hold it,
+        # and refused here if it is not finite (#2975): level 0 is that density at every node, a Dirichlet wall's
+        # included, and an uncapped exit lets that content out in the first step (#2984). Every other array is judged
+        # by the step that reads it.
+        refuse_a_non_finite_read(
+            f"{type(self).__name__}.solve_fp_system",
+            "its door",
+            {"M_initial": None if M_initial is None else initial_density_as_held(M_initial)},
+        )
         # Validate required parameter
         if M_initial is None:
             raise ValueError("M_initial is required")
@@ -496,7 +527,7 @@ class FPFDMSolver(BaseFPSolver):
                     "Cannot specify both drift_field and potential_field: they are different "
                     "objects, not two names for one. drift_field is the velocity alpha*; "
                     "potential_field is the value function U, from which this solver forms "
-                    "alpha = -coupling_coefficient*grad(U) itself. Pass whichever you have."
+                    "alpha = -c*grad(U) itself, c = 1/lambda from the Hamiltonian. Pass whichever you have."
                 )
             # potential_field is U-potential — route through internal U path
             effective_U = potential_field
@@ -551,6 +582,8 @@ class FPFDMSolver(BaseFPSolver):
         # Resolve velocity for internal routing:
         # drift_field (after deprecation handling) is velocity when effective_U is None
         _internal_velocity = drift_field if (effective_U is None and isinstance(drift_field, np.ndarray)) else None
+        # No drift was handed: the zero U above forms none, so #2977's refusal does not reach the step (#2977).
+        drift_free = potential_field is None and drift_field is None
 
         # Route tensor volatility to tensor path
         if is_tensor:
@@ -572,6 +605,7 @@ class FPFDMSolver(BaseFPSolver):
                 progress_callback=progress_callback,
                 source_term=source_term,
                 velocity_field=_internal_velocity,
+                drift_free=drift_free,
                 outflow=self._fresh_outflow_record(),
             )
 
@@ -589,6 +623,7 @@ class FPFDMSolver(BaseFPSolver):
             progress_callback=progress_callback,
             source_term=source_term,
             velocity_field=_internal_velocity,
+            drift_free=drift_free,
             outflow=self._fresh_outflow_record(),
         )
 

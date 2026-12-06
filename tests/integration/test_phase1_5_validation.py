@@ -18,6 +18,7 @@ import numpy as np
 from mfgarchon import MFGProblem
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
@@ -32,7 +33,7 @@ NT = 10
 T = 1.0
 
 
-def _make_lq_problem(coupling_coeff: float = 1.0, sigma: float = 0.1) -> MFGProblem:
+def _make_lq_problem(coupling_coeff: float = 1.0, sigma: float = 0.1, source_term_hjb=None) -> MFGProblem:
     """Minimal 1D LQ problem for integration testing."""
     hamiltonian = SeparableHamiltonian(
         control_cost=QuadraticControlCost(control_cost=1.0),
@@ -52,6 +53,7 @@ def _make_lq_problem(coupling_coeff: float = 1.0, sigma: float = 0.1) -> MFGProb
         T=T,
         volatility=sigma,
         components=components,
+        source_term_hjb=source_term_hjb,
     )
 
 
@@ -103,8 +105,8 @@ class TestMultiPopulationIntegration:
             t_idx = min(int(t / T * NT), NT)
             return -0.1 * m2_trajectory[t_idx]
 
-        prob1_coupled = _make_lq_problem(coupling_coeff=1.0)
-        prob1_coupled.source_term_hjb = cross_coupling_source
+        # given to the constructor: a source term set after construction is refused (#3018 stage 2)
+        prob1_coupled = _make_lq_problem(coupling_coeff=1.0, source_term_hjb=cross_coupling_source)
 
         r1_coupled = prob1_coupled.solve(max_iterations=3, verbose=False)
 
@@ -162,14 +164,14 @@ class TestRegimeSwitchingIntegration:
             fp_solvers=fp_solvers,
             max_iterations=3,
             tolerance=1e-4,
-            damping=0.5,
+            damping=DampingPolicy.constant(0.5),
         )
 
         result = iterator.solve()
-        assert len(result.values) == 2
-        assert len(result.densities) == 2
+        assert len(result.U) == 2
+        assert len(result.M) == 2
         assert result.iterations == 3 or result.converged
-        assert all(np.all(np.isfinite(v)) for v in result.values)
+        assert all(np.all(np.isfinite(v)) for v in result.U)
 
 
 # ---------------------------------------------------------------------------
@@ -181,16 +183,16 @@ igraph = pytest.importorskip("igraph")
 
 
 class TestNetworkSolverIntegration:
-    """Validate finite-state (network) MFG solver with NetworkMFGProblem."""
+    """Validate the finite-state (network) MFG solvers on a problem in the model form."""
 
     def _make_network_problem(self, n_nodes: int = 5):
         """Create a minimal grid network MFG problem."""
-        from mfgarchon.extensions.topology import NetworkMFGProblem
         from mfgarchon.geometry.graph.network_geometry import GridNetwork
+        from tests.conftest import NETWORK_VOLATILITY, network_model_form
 
         network = GridNetwork(width=n_nodes, height=1)
         network.create_network()
-        return NetworkMFGProblem(geometry=network, T=0.5, Nt=5)
+        return network_model_form(network, T=0.5, Nt=5, volatility=NETWORK_VOLATILITY)
 
     def test_network_fp_solver_runs(self):
         """Network FP solver initialization and basic solve."""
@@ -199,7 +201,7 @@ class TestNetworkSolverIntegration:
         problem = self._make_network_problem()
         solver = FPNetworkSolver(problem, scheme="explicit")
 
-        m0 = np.ones(problem.num_nodes) / problem.num_nodes
+        m0 = np.ones(problem.geometry.num_nodes) / problem.geometry.num_nodes
         M = solver.solve_fp_system(m0)
         assert M.shape[0] == problem.Nt + 1
         assert np.all(np.isfinite(M))
@@ -212,15 +214,16 @@ class TestNetworkSolverIntegration:
         from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver
 
         problem = self._make_network_problem()
-        M = np.ones((problem.Nt + 1, problem.num_nodes)) / problem.num_nodes
-        U_terminal = np.zeros(problem.num_nodes)
+        M = np.ones((problem.Nt + 1, problem.geometry.num_nodes)) / problem.geometry.num_nodes
+        U_terminal = np.zeros(problem.geometry.num_nodes)
 
         # Closed form: the density is uniform over nodes and constant in time and the terminal cost
         # is zero, so no flow develops along the edges and the value function is spatially constant
-        # and decays linearly to zero at rate coupling_coefficient * m^2 (= 0.5 * 0.2^2 = 0.02 here).
+        # and decays linearly to zero at the default node congestion's rate, 0.5 * m^2 (= 0.5 * 0.2^2 = 0.02 here;
+        # NetworkHamiltonian.coupling_value). It matched MFGProblem's coupling_coefficient default only by chance (#2977).
         t_grid = np.linspace(0.0, problem.T, problem.Nt + 1)
-        decay = problem.coupling_coefficient * (1.0 / problem.num_nodes) ** 2 * (problem.T - t_grid)
-        expected = np.tile(decay[:, None], (1, problem.num_nodes))
+        decay = 0.5 * (1.0 / problem.geometry.num_nodes) ** 2 * (problem.T - t_grid)
+        expected = np.tile(decay[:, None], (1, problem.geometry.num_nodes))
 
         solutions = {}
         for scheme in ["RK45", "BDF"]:

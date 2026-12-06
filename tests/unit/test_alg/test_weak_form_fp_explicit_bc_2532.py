@@ -24,7 +24,7 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
-from mfgarchon.geometry.boundary.providers import ConstantProvider
+from mfgarchon.utils.non_finite_read import NonFiniteReadError
 
 SIGMA, T, NT = 0.4, 0.5, 10
 EXIT_VALUE = 0.7
@@ -176,7 +176,6 @@ def test_meshless_refuses_an_explicit_density(value):
 _READABLE = [0.7, np.float32(0.7), np.int64(1), np.array(0.7), np.array([0.7]), Fraction(7, 10), lambda x: 0.7]
 _READABLE_IDS = ["float", "float32", "int64", "0-d", "size-1", "Fraction", "callable"]
 _UNREADABLE = [
-    ConstantProvider(0.7),
     "0.7",
     np.array([0.7, 0.7]),
     Decimal("0.7"),
@@ -191,7 +190,6 @@ _UNREADABLE = [
     np.False_,
 ]
 _UNREADABLE_IDS = [
-    "provider",
     "str",
     "2-element",
     "Decimal",
@@ -243,14 +241,19 @@ def test_fem_refuses_a_dirichlet_value_it_cannot_read(route, value):
     from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
 
     if route == "fp-explicit":
-        problem, own = _problem(_mesh(1), _exit(1, EXIT_VALUE)), _exit(1, value)
-        build = lambda: _fem(problem, own)  # noqa: E731
+        problem = _problem(_mesh(1), _exit(1, EXIT_VALUE))
+        build = lambda: _fem(problem, _exit(1, value))  # noqa: E731
     else:
-        problem = _problem(_mesh(1), _exit(1, value))
-        build = lambda: HJBFEMSolver(problem)  # noqa: E731
-    with pytest.raises(
-        NotImplementedError, match=r"Dirichlet segment 'exit' has a (value of type|non-finite|boolean|complex)"
-    ):
+        build = lambda: HJBFEMSolver(_problem(_mesh(1), _exit(1, value)))  # noqa: E731
+    # A non-finite number is refused where the segment is built, by the same owner (#2974); the others where FEM reads.
+    if isinstance(value, float) and not np.isfinite(value):
+        error, refusal = (
+            NonFiniteReadError,
+            rf"BCSegment 'exit' is non-finite where it reads it: .*, the first {float(value)}, at the value it would impose",
+        )
+    else:
+        error, refusal = NotImplementedError, r"Dirichlet segment 'exit' has a (value of type|boolean|complex)"
+    with pytest.raises(error, match=refusal):
         build()
 
 

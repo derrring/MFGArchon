@@ -22,41 +22,26 @@ Key algorithms:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import scipy.sparse as sp
 from scipy.sparse.linalg import spsolve
 
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import BaseHJBSolver, InnerSolveFailure, checked_inner_budget
-from mfgarchon.utils.pde_coefficients import (
-    diffusion_from_volatility,
-    resolve_volatility_override,
+from mfgarchon.alg.numerical.network_solvers.fp_network import (
+    network_diffusion,
+    refuse_a_problem_a_network_solver_cannot_read,
+    refuse_a_rebuilt_graph,
+    refuse_what_a_network_solver_does_not_read,
+    the_problems_graph_generation,
 )
+from mfgarchon.geometry.boundary.applicator_graph import GraphApplicator
+from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 
 if TYPE_CHECKING:
-    from mfgarchon.extensions.topology import NetworkMFGProblem
-
-
-def _network_diffusion(
-    volatility: float | np.ndarray | None, volatility_kind: str | None, *, problem: Any, consumer: str
-) -> float:
-    """The viscous term's ``D = sigma^2/2`` for a network HJB solve (Issue #1544).
-
-    The volatility is the one a solve reads (#2378): the per-solve override, else the problem's own, which is 0.0 on
-    a ``NetworkMFGProblem``. The HJB is ``-u_t - D Lap_G(u) + H = 0`` with ``Lap_G = -L``, ``L = deg - A`` the
-    problem's graph Laplacian, the operator ``FPNetworkSolver`` applies as ``D Lap_G(m)``. A scalar only, as that
-    solver takes; an array or callable volatility is refused, as there.
-    """
-    volatility, _ = resolve_volatility_override(volatility, volatility_kind, problem=problem, consumer=consumer)
-    if volatility is None:
-        return 0.0
-    if isinstance(volatility, np.ndarray) or callable(volatility):
-        raise NotImplementedError(
-            f"{consumer} takes a scalar volatility, as FPNetworkSolver does: a spatially varying or callable "
-            "one is not supported on a network (Issue #1544)."
-        )
-    return float(diffusion_from_volatility(float(volatility)))
+    from mfgarchon.core.mfg_problem import MFGProblem
+    from mfgarchon.geometry.graph.network_geometry import NetworkGeometry
 
 
 #: `_policies_equal`'s bound on a transition rate's change between policy iterations, `np.allclose`'s
@@ -94,10 +79,20 @@ class NetworkHJBSolver(BaseHJBSolver):
     # `components.boundary_nodes`, so it cannot honor a node BC: `False`. The
     # `NetworkPolicyIterationHJBSolver` subclass — which applies them each step — overrides to `True`.
     _honors_node_bc: bool = False
+    # What a solve reads from its problem, refused by name at construction when absent (Issue #2045)
+    _problem_reads: tuple[str, ...] = (
+        "geometry.network_data",
+        "hamiltonian_class.has_custom_dm",
+        "hamiltonian_class.population_index",
+        "source_term_hjb",
+        "nonlocal_operator",
+    )
+    # The problem's sources this solver does not read, refused at construction (#1472 stage 2a)
+    _unread_sources: tuple[str, ...] = ("source_term_hjb", "nonlocal_operator")
 
     def __init__(
         self,
-        problem: NetworkMFGProblem,
+        problem: MFGProblem,
         scheme: str | type = "RK45",
         tolerance: float = 1e-6,
     ):
@@ -112,45 +107,21 @@ class NetworkHJBSolver(BaseHJBSolver):
             tolerance: ODE solver tolerance (rtol for solve_ivp)
         """
         super().__init__(problem)
+        refuse_a_problem_a_network_solver_cannot_read(problem, type(self).__name__, self._problem_reads)
+        refuse_what_a_network_solver_does_not_read(problem, type(self).__name__, self._unread_sources)
 
         self.network_problem = problem
+        # The graph is the geometry's (#1472 stage 1); a problem whose geometry is not a network's is refused above (Issue #2045)
+        self.network = cast("NetworkGeometry", problem.geometry)
+        self._refuse_a_node_bc_it_does_not_apply(self.network)
 
-        # Issue #1468/#1471: fail loud on a node BC this solver cannot honor. Node-BC now lives on the
-        # geometry (GraphGeometry.has_explicit_boundary_conditions); the base ODE path applies only
-        # the terminal condition and never the node-BC, so it would be silently ignored.
-        # `NetworkPolicyIterationHJBSolver` (which applies it) sets `_honors_node_bc`.
-        if not self._honors_node_bc and problem.geometry.has_explicit_boundary_conditions():
-            raise NotImplementedError(
-                f"{type(self).__name__} does not support node boundary conditions "
-                f"(the graph geometry carries an explicit node-BC config). The base network HJB "
-                f"integrates the backward ODE with terminal data only and never applies node-BC, so "
-                f"it would be silently ignored (Issue #1468, #1456, #1471). Use "
-                f"NetworkPolicyIterationHJBSolver, which applies node-BC, or remove the geometry's BC."
-            )
-
-        # Issue #2045: refuse a non-network problem in the same shape the node-BC check above
-        # uses, rather than letting the first network-only attribute read raise AttributeError.
-        # `NetworkPolicyIterationHJBSolver` sets `_honors_node_bc`, so it SKIPS that check and
-        # used to fall through to here -- an unguarded read that told the caller nothing about
-        # why the solver was inapplicable, and was indistinguishable from a defect in the solver.
         self.scheme = scheme
         self.tolerance = tolerance
 
-        # Network properties. Read inside try/except rather than guarded by `hasattr`: the
-        # fail-fast policy names try-except as the replacement for `hasattr`, and it covers the
-        # wider case -- a problem carrying `num_nodes` but no adjacency accessor fails here too,
-        # where a single-attribute guard would have waved it through to the next line.
-        try:
-            self.num_nodes = problem.num_nodes
-            self.adjacency_matrix = problem.get_adjacency_matrix()
-            self.laplacian_matrix = problem.get_laplacian_matrix()
-        except AttributeError as exc:
-            raise NotImplementedError(
-                f"{type(self).__name__} requires a network problem -- one carrying `num_nodes`, an "
-                f"adjacency matrix and a graph Laplacian. This problem's geometry is "
-                f"{type(problem.geometry).__name__} and it is missing {exc}. The network solvers "
-                f"discretize on nodes and edges and have no continuous-domain path (Issue #2045)."
-            ) from exc
+        self._graph_generation = the_problems_graph_generation(type(self).__name__, self.network, problem)
+        self.num_nodes = self.network.num_nodes
+        self.adjacency_matrix = self.network.network_data.adjacency_matrix
+        self.laplacian_matrix = self.network.network_data.laplacian_matrix
 
         # Time discretization
         self.dt = problem.T / problem.Nt
@@ -163,7 +134,7 @@ class NetworkHJBSolver(BaseHJBSolver):
         # Precompute neighbor lists for Hamiltonian evaluation
         self.gradient_ops: dict[int, list[int]] = {}
         for i in range(self.num_nodes):
-            self.gradient_ops[i] = self.network_problem.get_node_neighbors(i)
+            self.gradient_ops[i] = self.network.get_neighbors(i)
 
     def solve_hjb_system(
         self,
@@ -181,14 +152,23 @@ class NetworkHJBSolver(BaseHJBSolver):
             U_terminal: Terminal condition u(T, i)
             U_coupling_prev: Previous Picard iterate for coupling
             volatility: The SDE volatility sigma, a scalar; the viscous term is ``D Lap_G(u)``, D = sigma^2/2
-                (Issue #1544). None reads the problem's, 0.0 on a NetworkMFGProblem. For a coupled solve, pass
+                (Issue #1544). None reads the problem's. For a coupled solve, pass
                 the same sigma to ``FPNetworkSolver.solve_fp_system``.
             volatility_kind: "field" or "tensor" for an array volatility (#2378).
 
         Returns:
             (Nt+1, num_nodes) value function evolution
         """
-        diffusion = _network_diffusion(
+        refuse_a_rebuilt_graph(type(self).__name__, self.network, self._graph_generation)
+        self._refuse_a_node_bc_it_does_not_apply(self.network)
+        # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
+        # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
+        refuse_a_non_finite_read(
+            f"{type(self).__name__}.solve_hjb_system",
+            "its door",
+            {"U_terminal": U_terminal},
+        )
+        diffusion = network_diffusion(
             volatility, volatility_kind, problem=self.network_problem, consumer="NetworkHJBSolver.solve_hjb_system"
         )
         # Validate required parameters
@@ -202,16 +182,31 @@ class NetworkHJBSolver(BaseHJBSolver):
         n_time_points = M_density.shape[0]
         return self._solve_ode(U_terminal, M_density, n_time_points, diffusion)
 
+    def _refuse_a_node_bc_it_does_not_apply(self, geometry: NetworkGeometry) -> None:
+        """Issue #1468/#1471: fail loud on a node BC this solver cannot honour. Node-BC lives on the geometry
+        (GraphGeometry.has_explicit_boundary_conditions); the base ODE path applies only the terminal condition and
+        never the node-BC, so it would be silently ignored. Read at construction and again at each solve, so a node BC
+        the geometry is given after this solver is built is refused too (#1472 stage 2a).
+        `NetworkPolicyIterationHJBSolver` (which applies it) sets `_honors_node_bc`."""
+        if not self._honors_node_bc and geometry.has_explicit_boundary_conditions():
+            raise NotImplementedError(
+                f"{type(self).__name__} does not support node boundary conditions "
+                f"(the graph geometry carries an explicit node-BC config). The base network HJB "
+                f"integrates the backward ODE with terminal data only and never applies node-BC, so "
+                f"it would be silently ignored (Issue #1468, #1456, #1471). Use "
+                f"NetworkPolicyIterationHJBSolver, which applies node-BC, or remove the geometry's BC."
+            )
+
     def _evaluate_hamiltonian_batch(self, u: np.ndarray, m: np.ndarray, t: float) -> np.ndarray:
         """Evaluate Hamiltonian at all nodes (Issue #960).
 
         Returns H_i for i = 0, ..., N-1 as a single array.
         Eliminates per-node Python loop from caller.
         """
+        H_class = self.network_problem.hamiltonian_class
         H = np.zeros(self.num_nodes)
         for i in range(self.num_nodes):
-            neighbors = self.gradient_ops[i]
-            H[i] = self.network_problem.hamiltonian(t=t, node=i, neighbors=neighbors, p=u, m=m)
+            H[i] = float(H_class(x=self.network.node_x(i), m=m, p=u, t=t))
         return H
 
     def _source_terms(self, m: np.ndarray, t: float) -> np.ndarray:
@@ -226,7 +221,7 @@ class NetworkHJBSolver(BaseHJBSolver):
         # density_coupling` re-derived the coupling on the raw stacked `m`, diverging from the object's
         # `_extract_own_density` for multi-population `m` and corrupting `h_control = h_total - source`.
         H = self.network_problem.hamiltonian_class
-        return np.array([H.source_term(x=i, m=m, t=t) for i in range(self.num_nodes)])
+        return np.array([H.source_term(x=self.network.node_x(i), m=m, t=t) for i in range(self.num_nodes)])
 
     def _solve_ode(
         self,
@@ -300,14 +295,17 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
     2. Policy improvement: Update control policy
     """
 
-    # Issue #1468: unlike the base ODE solver, policy iteration applies
-    # `problem.apply_boundary_conditions` (the node-Dirichlet pin over `boundary_nodes`) at every
-    # timestep in `solve_hjb_system`, so it honors a node BC and is exempt from the base gate.
+    # Issue #1468: unlike the base ODE solver, policy iteration applies the geometry's node BCs (the node-Dirichlet pin)
+    # at every timestep in `solve_hjb_system`, read at each solve, so it honors a node BC and is exempt from the base gate.
     _honors_node_bc: bool = True
+    _problem_reads = (
+        *NetworkHJBSolver._problem_reads,
+        "hamiltonian_class.has_custom_hamiltonian",
+    )
 
     def __init__(
         self,
-        problem: NetworkMFGProblem,
+        problem: MFGProblem,
         max_policy_iterations: int = 50,
         policy_tolerance: float = 1e-6,
         on_inner_failure: str = "raise",
@@ -365,7 +363,17 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
         volatility_kind: str | None = None,
     ) -> np.ndarray:
         """Solve HJB using policy iteration; ``volatility`` as `NetworkHJBSolver.solve_hjb_system` reads it."""
-        diffusion = _network_diffusion(
+        refuse_a_rebuilt_graph(type(self).__name__, self.network, self._graph_generation)
+        # The geometry's node BCs, read now: one given it after this solver was built is the one applied (#1472 stage 2a)
+        node_bc = GraphApplicator.of_the_geometry(self.network)
+        # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
+        # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
+        refuse_a_non_finite_read(
+            f"{type(self).__name__}.solve_hjb_system",
+            "its door",
+            {"U_terminal": U_terminal},
+        )
+        diffusion = network_diffusion(
             volatility,
             volatility_kind,
             problem=self.network_problem,
@@ -396,7 +404,8 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
             U[n, :] = self._policy_iteration_step(U[n + 1, :], m_current, t, diffusion, t_idx=n)
 
             # Apply boundary conditions
-            U[n, :] = self.network_problem.apply_boundary_conditions(U[n, :], t)
+            if node_bc is not None:
+                U[n, :] = node_bc.apply_hjb(U[n, :], t)
 
         return U
 
@@ -457,9 +466,20 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
             raise RuntimeError(
                 "NetworkPolicyIterationHJBSolver requires a wired hamiltonian_class (Issue #1474). "
                 "The legacy edge-cost policy evaluation assembled a singular row-sum-zero system "
-                "(returned NaN); a NetworkMFGProblem always wires a NetworkHamiltonian."
+                "(returned NaN); a problem on a network binds the NetworkHamiltonian it is given (#1472)."
             )
-        return {i: np.atleast_1d(H.optimal_control(x=np.array([i]), m=m, p=u, t=t)) for i in range(self.num_nodes)}
+        from mfgarchon.core.hamiltonian import checked_control
+
+        return {
+            i: checked_control(
+                H.optimal_control(x=self.network.node_x(i), m=m, p=u, t=t),
+                u,
+                reader="NetworkPolicyIterationHJBSolver",
+                source=H,
+                m=m,
+            )
+            for i in range(self.num_nodes)
+        }
 
     def _initialize_policy(self, u: np.ndarray, m: np.ndarray, t: float) -> None:
         self.current_rates = self._rates_at(u, m, t)
@@ -486,11 +506,11 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
             A[i, i] = 1.0 / self.dt
             control_cost = 0.0
             for j in self.gradient_ops[i]:
-                a = float(alpha_i[j]) if j < len(alpha_i) else 0.0
+                a = float(alpha_i[j])
                 if a > 0.0:
                     A[i, i] += a
                     A[i, j] -= a
-                    w = self.network_problem.network_data.get_edge_weight(i, j)
+                    w = self.network.network_data.get_edge_weight(i, j)
                     control_cost += 0.5 * a * a / w
             # b: u_next/dt + L(alpha), with L = c(alpha) + V + f the cost-signed running cost. At the
             # optimal-policy fixed point (generator action = 2*H_control, c = H_control) this reduces
@@ -503,21 +523,3 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
     def _policies_equal(self, rates1: dict[int, np.ndarray], rates2: dict[int, np.ndarray]) -> bool:
         """Two rate policies are equal when every node's rate vector matches."""
         return all(np.allclose(rates1[i], rates2[i], rtol=_RATES_RTOL, atol=_RATES_ATOL) for i in range(self.num_nodes))
-
-
-# Factory function for network HJB solvers
-def create_network_hjb_solver(problem: NetworkMFGProblem, solver_type: str = "RK45", **kwargs: Any) -> NetworkHJBSolver:
-    """
-    Create network HJB solver with specified type.
-
-    Args:
-        problem: Network MFG problem
-        solver_type: Any scipy solve_ivp method, or "policy_iteration"
-        **kwargs: Additional solver parameters
-
-    Returns:
-        Configured network HJB solver
-    """
-    if solver_type == "policy_iteration":
-        return NetworkPolicyIterationHJBSolver(problem, **kwargs)
-    return NetworkHJBSolver(problem, scheme=solver_type, **kwargs)

@@ -539,8 +539,9 @@ check $? "workflows parse, declare jobs, and have no dangling needs"
 # A ratchet whose measurement has gone blind reports a stable or FALLING count and reads exactly
 # like success. Every ratchet below therefore carries a positive control, and the controls are run
 # here rather than existing unrun: check_doc_api and capability_matrix have had one since they were
-# written and this gate never invoked either. ~4.1 s for the ten in the loop (three runs: 4.1 / 4.1 / 4.1),
-# of which check_manifests is 2.0 s.
+# written and this gate never invoked either. ~4.1 s for the first ten in the loop (three runs: 4.1 / 4.1 / 4.1),
+# of which check_manifests is 2.0 s; check_layering, the eleventh, adds 0.14 s (three runs: 0.14 / 0.14 / 0.14).
+# check_layering's check of the package runs as its own step below, after this loop (#2938).
 # check_doc_api also self-tests inside --check-baseline, so it runs twice. Kept in this loop on
 # purpose: this is the ONE visible place asserting that every instrument is controlled, and if that
 # internal call is ever dropped the coverage would vanish with nothing here to say so.
@@ -550,7 +551,7 @@ step "Ratchet self-tests (the instruments, before their numbers)"
 # arm runs in `.github/workflows/family-emptied.yml`, which has a token anyway. Proven rather than
 # assumed: with a `gh` on PATH that exits 127 and says so, `--self-test` passes and
 # `--self-test --online` fails, so the offline pass is not an artefact of the stub being missed.
-for _selftest in check_fail_fast check_doc_api check_assertion_strength check_citations check_warnings check_manifests check_mypy_scope check_docstring_kwargs family_queue check_oracle_pins; do
+for _selftest in check_fail_fast check_doc_api check_assertion_strength check_citations check_warnings check_manifests check_mypy_scope check_docstring_kwargs family_queue check_oracle_pins check_layering; do
   "${PYS[@]}" "scripts/${_selftest}.py" --self-test || { check 1 "ratchet self-tests: ${_selftest} cannot see what it counts"; }
 done
 check 0 "every fast ratchet still detects what it claims to detect"
@@ -625,9 +626,17 @@ step "Citation ratchet"
 "${PYS[@]}" scripts/check_citations.py --check-baseline scripts/citation_baseline.json
 check $? "no citation newly entered the review queue, and none left it unrecorded"
 
-# The mypy step above checks mfgarchon/config -- 1 of this package's 14 top-level subpackages,
-# scope copied from ci.yml, which states why (raw mypy pulls 1800+ transitive errors). The other
-# thirteen had no number at all, so nothing said whether they were getting worse. This records one
+# The layering rule's one owner (user ruling, 2026-11-11, #2938): a lower layer of mfgarchon does not import an upper
+# one. Its exception lists are the ratchet: an upward edge, unresolved owner or dynamic mechanism not in them fails here,
+# and so does a listed one the scan no longer finds. They are keyed by importer, target and position, or by module and
+# mechanism, so a further site of a listed key passes. CI's quick-checks job runs it too.
+step "Layering check (a lower layer does not import an upper one)"
+"${PYS[@]}" scripts/check_layering.py --root .
+check $? "every upward import, unresolved owner and dynamic site is listed, and every listed one exists"
+
+# The mypy step above checks mfgarchon/config -- one of this package's top-level subpackages,
+# scope copied from ci.yml, which states why (raw mypy pulls 1800+ transitive errors). The
+# others had no number at all, so nothing said whether they were getting worse. This records one
 # per package and fails in BOTH directions; it does not widen what the gate step gates.
 # Cost, measured in this file's own order rather than estimated: 1.8 s warm. Cold it is 11.3 s ON
 # TOP of the config step's 22.1 s, so the gate's cold mypy cost goes 22 s -> 33 s. An earlier
@@ -638,7 +647,7 @@ check $? "no citation newly entered the review queue, and none left it unrecorde
 # reads its silence as 0 reports it clean. Measured while writing this -- that reading gave five
 # clean packages where one is clean and four are unmeasured. Status is stored beside every count and
 # a package leaving the scan fails rather than reporting zero.
-step "MyPy scope ratchet (the thirteen subpackages the gate step does not check)"
+step "MyPy scope ratchet (the subpackages the gate step does not check)"
 "${PYS[@]}" scripts/check_mypy_scope.py --check-baseline scripts/mypy_scope_baseline.json
 check $? "no package's type-error count moved, and none left the scan"
 

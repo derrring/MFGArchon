@@ -18,9 +18,9 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from mfgarchon.geometry.boundary.providers import is_provider
 from mfgarchon.geometry.boundary.tolerances import SDF_BOUNDARY_TOL
-from mfgarchon.types.callable_protocols import BOUNDARY_VALUE_SLOTS, _remembered, read_region
+from mfgarchon.types.callable_protocols import BOUNDARY_VALUE_SLOTS, _remembered, point_tuple, read_region
+from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -29,8 +29,6 @@ if TYPE_CHECKING:
 
     from mfgarchon.geometry.protocols import SupportsRegionMarking
     from mfgarchon.types.callable_protocols import BoundCallable
-
-    from .providers import BCValueProvider
 
 
 def _compute_sdf_gradient(
@@ -476,6 +474,22 @@ def refuse_a_non_continuum_bc_type(bc_type: object, where: str, field_name: str)
         )
 
 
+# The fields of a segment that its type's readers read, for every BCType (#2974): the condition's datum, and Robin's two
+# weights, which every reader takes through `segment_robin_coefficients` for a Robin segment alone. NO_FLUX and
+# REFLECTING impose a zero normal flux whatever value they carry (#1938); PERIODIC and the extrapolations carry none.
+FIELDS_READ: dict[BCType, tuple[str, ...]] = {
+    BCType.DIRICHLET: ("value",),
+    BCType.NEUMANN: ("value",),
+    BCType.ROBIN: ("value", "alpha", "beta"),
+    BCType.PERIODIC: (),
+    BCType.REFLECTING: (),
+    BCType.NO_FLUX: (),
+    BCType.FLUX: ("value",),
+    BCType.EXTRAPOLATION_LINEAR: (),
+    BCType.EXTRAPOLATION_QUADRATIC: (),
+}
+
+
 @dataclass
 class BCSegment:
     """
@@ -500,7 +514,7 @@ class BCSegment:
     Attributes:
         name: Human-readable identifier for this segment
         bc_type: Type of boundary condition (Dirichlet, Neumann, etc.)
-        value: BC value: a constant, a callable g(t, x) named by its parameters ((t, x), (x) or (t)), or a provider
+        value: BC value: a constant, or a callable g(t, x) named by its parameters ((t, x), (x) or (t))
         boundary: Boundary location identifier (e.g., "left", "right", "x_min", "x_max")
         region: Axis-specific ranges defining segment extent
         sdf_region: SDF function defining segment region (phi < 0 means in segment)
@@ -554,16 +568,11 @@ class BCSegment:
 
     name: str
     bc_type: BCType
-    # BC value: a constant, a callable g(t, x) -- time first, bound by its parameter names (#2512 row B2) -- or a
-    # BCValueProvider (Issue #625), resolved by the coupling layer with the current iteration state.
+    # BC value: a constant, or a callable g(t, x) -- time first, bound by its parameter names (#2512 row B2).
     # Read it through `segment_value`, the one reading of it.
-    value: float | Callable | BCValueProvider = 0.0
+    value: float | Callable = 0.0
 
-    # Robin BC coefficients: alpha*u + beta*du/dn = g
-    # `float | BCValueProvider | NDArray` for the same reason `value` is: a provider may sit
-    # here and resolve to a field. `ResolvedBC` was widened for this in #1957; this class was
-    # the one left behind. The declared type is what a reader checks against, and it said
-    # `float` while the resolver stored an array.
+    # Robin BC coefficients: alpha*u + beta*du/dn = g, each a constant (`segment_robin_coefficients`)
     alpha: float | Any = 1.0  # Weight on u (Dirichlet term)
     beta: float | Any = 0.0  # Weight on du/dn (Neumann term)
 
@@ -659,8 +668,17 @@ class BCSegment:
             )
         # Bind a callable value now, so one written (x, t) or with unnamed parameters is refused when the segment is
         # built, not when a solver first reads it (#2512 row B2, user ruling).
-        if callable(self.value) and not is_provider(self.value):
+        if callable(self.value):
             self.value_binding()
+        # A constant that is NaN or infinite is refused where the segment is built, by the one reading of a boundary
+        # datum, `_read_constant`, which reads it again at use (#2974): only a field its type's readers read
+        # (`FIELDS_READ`). A callable's returns are read at the construction probes by `_refuse_a_non_finite_source`,
+        # and at use.
+        for name in FIELDS_READ[self.bc_type]:
+            given = getattr(self, name)
+            if _a_real_constant(given):
+                kind = f"BCSegment {self.name!r}" if name == "value" else f"BCSegment {self.name!r} (its {name})"
+                _read_constant(given, kind=kind, where="a solver that reads it")
 
     def value_binding(self) -> BoundCallable:
         """The binding of this segment's callable value to ``(t, x)``, made once per value object.
@@ -816,7 +834,6 @@ class BCSegment:
         self,
         point: np.ndarray,
         t: float | None = None,
-        state: dict[str, Any] | None = None,
     ) -> float:
         """
         Evaluate BC value at a point.
@@ -825,25 +842,19 @@ class BCSegment:
             point: Spatial coordinates as 1D array
             t: The time to read a time-dependent value at. With none, a value that declares ``t`` is refused,
                not read at a default time (#2512 row B2); a constant, or ``g(x)``, needs none.
-            state: Optional iteration state dict for BCValueProvider resolution
-                   (Issue #625). Required if value is a provider. Standard keys:
-                   'm_current', 'U_current', 'geometry', 'volatility', 'iteration'.
 
         Returns:
             BC value at this point and time
 
         Read through the one owner, `segment_value` (#2512 row B2): a callable is g(t, x), bound by its parameter
-        names, so ``point`` is passed as ``x`` and ``t`` as ``t``; a constant follows the owner's rules; a provider
-        is computed from ``state`` and refused without it.
+        names, so ``point`` is passed as ``x`` and ``t`` as ``t``; a constant follows the owner's rules.
 
         Raises:
-            NotImplementedError: If the value is a provider and ``state`` is not given, or a value the owner refuses.
+            NotImplementedError: If the value is one the owner refuses.
             TypeError: If a callable value, reassigned after the segment was built, cannot be bound by name.
             ValueError: If ``point`` is not one point of shape ``(d,)``.
         """
-        return segment_value(
-            self, t=t, x=np.asarray(point, dtype=float), where="BCSegment.get_value", state=state, time_keyword="t"
-        )
+        return segment_value(self, t=t, x=np.asarray(point, dtype=float), where="BCSegment.get_value", time_keyword="t")
 
     def __str__(self) -> str:
         """String representation."""
@@ -871,7 +882,7 @@ class BCSegment:
 
 def _declares_time(value: Any, segment: BCSegment | None = None) -> bool:
     """Whether ``value`` is a callable that declares ``t``, which an accessor called with no time cannot read."""
-    if not callable(value) or is_provider(value):
+    if not callable(value):
         return False
     bound = segment.value_binding() if segment is not None else bind_boundary_value(value)
     return "t" in bound.passes
@@ -897,7 +908,6 @@ def segment_value(
     t: float | None,
     x: NDArray | None,
     where: str,
-    state: dict[str, Any] | None = None,
     time_keyword: str | None = None,
 ) -> Any:
     """The one reading of a boundary segment's value, for every reader (#2512 row B2): `boundary_value`, with the
@@ -916,8 +926,7 @@ def segment_value(
         t=t,
         x=x,
         where=where,
-        state=state,
-        binding=segment.value_binding() if callable(segment.value) and not is_provider(segment.value) else None,
+        binding=segment.value_binding() if callable(segment.value) else None,
         time_keyword=time_keyword,
     )
 
@@ -929,7 +938,6 @@ def boundary_value(
     t: float | None,
     x: NDArray | None,
     where: str,
-    state: dict[str, Any] | None = None,
     binding: BoundCallable | None = None,
     time_keyword: str | None = None,
 ) -> Any:
@@ -945,33 +953,13 @@ def boundary_value(
     and the refusal says to pass it; a reader with no time to take advises a value that needs none. It returns one
     number at the point.
 
-    **A constant, and what a callable or a provider returns**, are read by one function, `_read_constant`, in three
+    **A constant, and what a callable returns**, are read by one function, `_read_constant`, in three
     layers. First the dtype: an array, masked or not, must have an integer or a floating dtype, and any other array
     is refused at the container, whatever it holds, as is a boolean or complex scalar. Then one unwrap: an array of
     one element is that element, and a return of more than one number is refused. Then the value:
     ``None`` (0 for a constant, refused for a return), a masked element and whatever `_describe_bc_value` calls zero
     are 0, a finite real a float holds is its value, and anything else, a non-finite number included, is refused.
-
-    **A** ``BCValueProvider`` is resolved with ``state``, and its result is read as a return is: one number, since
-    a value per node is a separate capability (#2600). Without ``state`` it is refused (``NotImplementedError``): the
-    coupling layer resolves providers before a solve (`with_resolved_providers`).
     """
-    if is_provider(value):
-        if state is None:
-            raise NotImplementedError(
-                f"{kind} has a value of type {type(value).__name__}, a BCValueProvider, and {where} has no "
-                "iteration state to resolve it with: providers are resolved by the coupling layer before a solve "
-                "(with_resolved_providers)."
-            )
-        # A provider returns one number, read as a return is (#2512 row B2; one value per node is #2600).
-        return _read_constant(
-            value.compute(state),
-            kind=f"{kind} (what its provider computed)",
-            where=where,
-            returned=True,
-            advice="compute one real number",
-            many=" A value per node is a planned capability, tracked in #2600.",
-        )
     if callable(value):
         bound = binding if binding is not None else bind_boundary_value(value)
         if "t" in bound.passes and t is None:
@@ -997,7 +985,7 @@ def boundary_value(
         if x is not None and np.ndim(x) != 1:
             raise ValueError(f"{where} passed x of shape {np.shape(x)}; a boundary value takes one point, shape (d,).")
         # One point, so the body reads a tuple of scalars and there is no batch read to compare.
-        slots = {"t": t} if x is None else {"t": t, "x": tuple(np.asarray(x, dtype=float))}
+        slots = {"t": t} if x is None else {"t": t, "x": point_tuple(x)}
         return _read_constant(
             bound(**slots),
             kind=f"{kind} (what its callable returned)",
@@ -1035,10 +1023,25 @@ def _dtype_refusal(value: Any) -> str | None:
 _VALUE_ADVICE = "give a real number, a real array of one element, or a callable g(t, x)"
 
 
+def _a_real_constant(value: Any) -> bool:
+    """Whether a segment's ``value``, ``alpha`` or ``beta`` is a real number given as such, a Python or numpy real or a
+    numeric array of one element, which `BCSegment.__post_init__` reads where the segment is built (#2974). A bool, a
+    callable or anything else is left to its reader at use, as before."""
+    if isinstance(value, (bool, np.bool_)):
+        return False
+    if isinstance(value, numbers.Real):
+        return True
+    return (
+        isinstance(value, np.ndarray)
+        and value.size == 1
+        and (np.issubdtype(value.dtype, np.floating) or np.issubdtype(value.dtype, np.integer))
+    )
+
+
 def _read_constant(
     value: Any, *, kind: str, where: str, returned: bool = False, advice: str = _VALUE_ADVICE, many: str = ""
 ) -> float:
-    """A constant boundary value, or what a callable or a provider returned: `boundary_value`'s contract, in layers.
+    """A constant boundary value, or what a callable returned: `boundary_value`'s contract, in layers.
 
     1. **dtype:** an array, masked or not, must have an integer or a floating dtype, and any other array is refused
        at the container; so is a boolean or complex scalar.
@@ -1100,27 +1103,21 @@ def _read_constant(
         raise NotImplementedError(
             f"{kind} has a value of type {type(value).__name__} no float holds, which {where} cannot read: {advice} (#2861)."
         ) from None
-    if not np.isfinite(constant):
-        raise NotImplementedError(
-            f"{kind} has a non-finite value {constant}; {where} would impose it and return a non-finite solution: "
-            f"{advice} (#2593)."
-        )
+    # A non-finite value is the one owner's to refuse, naming the value and its reader (#2975; #2593 before).
+    refuse_a_non_finite_read(where, f"the value it would impose; {advice}", {kind: constant})
     return constant
 
 
-def segment_robin_coefficients(
-    segment: BCSegment, *, where: str, state: dict[str, Any] | None = None, as_stored: bool = False
-) -> tuple[Any, Any]:
+def segment_robin_coefficients(segment: BCSegment, *, where: str, as_stored: bool = False) -> tuple[Any, Any]:
     """The one reading of a segment's Robin coefficients ``(alpha, beta)``, for every reader (#2512 row B2).
 
-    Each is a constant, read by `boundary_value`'s constant contract, or a provider resolved with ``state``. A
+    Each is a constant, read by `boundary_value`'s constant contract. A
     callable coefficient is refused: no reader evaluates one per point or per time (#1237). ``None`` is refused
     rather than read as 0, as `BoundaryConditions` validation refuses it for a Robin segment.
 
-    ``as_stored=True`` returns the two coefficients as the segment stores them, a provider unresolved, for a reader
-    that only compares two segments and writes no row -- an equivalence: the owner's `_same_condition`, HJB-GFDM's
-    `_same_bc_row`, the interpolation applicator's `_same_enforcement`. Such a comparison may run before the coupling
-    layer resolves any provider: HJB-GFDM classifies its points at construction (#2512 row B1).
+    ``as_stored=True`` returns the two coefficients as the segment stores them, unread, for a reader that only
+    compares two segments and writes no row -- an equivalence: the owner's `_same_condition`, HJB-GFDM's
+    `_same_bc_row`, the interpolation applicator's `_same_enforcement` (#2512 row B1).
     """
     if as_stored:
         return tuple(getattr(segment, name) for name in ("alpha", "beta"))
@@ -1130,32 +1127,22 @@ def segment_robin_coefficients(
         kind = f"{segment.bc_type.name.replace('_', ' ').title()} segment {segment.name!r}'s {name}"
         if coefficient is None:
             raise NotImplementedError(f"{kind} is None; {where} needs a number (#2512 row B2).")
-        if callable(coefficient) and not is_provider(coefficient):
+        if callable(coefficient):
             raise NotImplementedError(
                 f"{kind} is a callable; a Robin coefficient is one constant per segment, since no reader evaluates "
                 f"one per point or per time, so {where} cannot read it (#1237)."
             )
         if isinstance(coefficient, np.ndarray) and coefficient.size > 1:
-            # A provider may resolve a coefficient to a field along the wall (`with_resolved_providers` keeps it); no
-            # reader takes one yet. A planned capability, not a malformed input.
+            # No reader takes a coefficient per node yet: a planned capability, not a malformed input.
             raise NotImplementedError(
                 f"{kind} is a field of {coefficient.size} values along the wall; {where} reads one number per "
                 "segment. A coefficient per node is a planned capability, tracked in #2600."
             )
-        returned = is_provider(coefficient)
-        if returned:
-            if state is None:
-                raise NotImplementedError(
-                    f"{kind} is a BCValueProvider, and {where} has no iteration state to resolve it with: providers "
-                    "are resolved by the coupling layer before a solve (with_resolved_providers)."
-                )
-            coefficient = coefficient.compute(state)
         coefficients.append(
             _read_constant(
                 coefficient,
                 kind=kind,
                 where=where,
-                returned=returned,
                 advice="give a real number, or a real array of one element: a Robin coefficient is one constant per segment",
                 many=" A coefficient per node is a planned capability, tracked in #2600.",
             )

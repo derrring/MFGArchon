@@ -16,39 +16,28 @@ import pandas as pd
 
 import numpy as np
 
-from mfgarchon import MFGProblem
+from mfgarchon import MFGComponents, MFGProblem
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 
 
-class QuadraticHamiltonian2D(MFGProblem):
-    """2D LQ problem for benchmarking."""
-
-    def __init__(self, N=20, T=1.0, Nt=20, nu=0.01):
-        super().__init__(
-            spatial_bounds=[(-1, 1), (-1, 1)],
-            spatial_discretization=[N, N],
-            T=T,
-            Nt=Nt,
-            volatility=nu,
-        )
-        self.grid_resolution = N
-
-    def hamiltonian(self, t, x, p, m):
-        return 0.5 * np.sum(p**2) + 0.5 * sum(xi**2 for xi in x)
-
-    def terminal_cost(self, x):
-        return 0.5 * sum(xi**2 for xi in x)
-
-    def initial_density(self, x):
-        return np.exp(-5 * sum(xi**2 for xi in x))
-
-    def running_cost(self, t, x, m):
-        return 0.5 * sum(xi**2 for xi in x)
-
-    def setup_components(self):
-        pass
+def quadratic_problem_2d(N=20, T=1.0, Nt=20, nu=0.01):
+    """2D LQ problem for benchmarking, given through its inputs (#3018 stage 2): H = |p|^2/2 with the cost
+    V = |x|^2/2, u_T = |x|^2/2 and m0 = exp(-5 |x|^2), on [-1, 1]^2 with N points per axis."""
+    hamiltonian = SeparableHamiltonian(
+        QuadraticControlCost(control_cost=1.0), potential=lambda t, x: 0.5 * sum(xi**2 for xi in x)
+    )
+    components = MFGComponents(
+        hamiltonian=hamiltonian,
+        m_initial=lambda x: np.exp(-5 * sum(xi**2 for xi in x)),
+        u_terminal=lambda x: 0.5 * sum(xi**2 for xi in x),
+    )
+    geometry = TensorProductGrid(
+        bounds=[(-1, 1), (-1, 1)], Nx_points=[N, N], boundary_conditions=no_flux_bc(dimension=2)
+    )
+    return MFGProblem(geometry=geometry, components=components, T=T, Nt=Nt, volatility=nu)
 
 
 def benchmark_1d_solver(Nx=100, Nt=50, solver_type="newton"):
@@ -103,7 +92,7 @@ def benchmark_1d_solver(Nx=100, Nt=50, solver_type="newton"):
 
 def benchmark_2d_solver(N=20, Nt=20, solver_type="newton"):
     """Benchmark 2D HJB solver."""
-    problem = QuadraticHamiltonian2D(N=N, T=1.0, Nt=Nt)
+    problem = quadratic_problem_2d(N=N, T=1.0, Nt=Nt)
 
     if solver_type == "fixed_point":
         solver = HJBFDMSolver(

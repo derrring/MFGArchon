@@ -12,9 +12,8 @@
     close over the values in your callables.
   - `VariationalMFGComponents`: `terminal_cost_dx_func`, `potential_func`, `potential_dx_func`, `problem_type`. A
     potential belongs in `lagrangian_func`.
-  - `MultiPopulationProblem(cross_coupling=)`, `GraphBCConfig(default_bc_type=)`, `HybridMazeConfig(radial_center=)`,
-    `SweepConfiguration(batch_size=)`.
-  - `HJBGFDMSolver(qp_usage_target=)`, `PerformanceHook(track_detailed_timing=)`,
+  - `MultiPopulationProblem(cross_coupling=)`, `GraphBCConfig(default_bc_type=)`, `HybridMazeConfig(radial_center=)`.
+  - `HJBGFDMSolver(qp_usage_target=)`,
     `MFGNotebookReporter(enable_latex=, template_style=)`, and `potential_func=` in `LQPolicyIterationHelper` and
     `create_lq_policy_problem`.
 - **`SolverResult.ergodic_constant` is removed** (#2652). No solver computed one, and there is no stationary mode, so

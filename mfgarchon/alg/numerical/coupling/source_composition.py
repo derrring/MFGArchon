@@ -66,13 +66,16 @@ Conventions (mirrored verbatim from the prior ``FixedPointIterator`` copy):
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
-from mfgarchon.geometry.grids.tensor_grid import points_are_grid_nodes
-from mfgarchon.types.callable_protocols import SOURCE_TERM_SLOTS, bound_attribute, coordinate_tuple
+from mfgarchon.core.mfg_problem import (
+    CouplingBinding,
+    _call_problem_source,
+    _coupling_part,
+    problem_coupling_binding,
+)
 
 from .graph_coupling import _get_time_slice
 
@@ -82,48 +85,6 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from mfgarchon.core.mfg_problem import MFGProblem
-    from mfgarchon.operators.interaction.energy_functionals import EnergyFunctional
-
-
-def _call_problem_source(problem: MFGProblem, name: str, *, t: float, x: NDArray, m: NDArray, v: NDArray) -> NDArray:
-    """``problem.<name>`` at one time slice, through its binding (#2375 ruling 8).
-
-    The one place a problem's ``source_term_hjb`` or ``source_term_fp`` is invoked.
-    """
-    coordinates = coordinate_tuple(x, problem.dimension)
-    if np.ndim(m) > 1 and np.size(coordinates[0]) == np.size(m):  # one entry per coordinate, of the density's shape
-        coordinates = tuple(np.reshape(entry, np.shape(m)) for entry in coordinates)
-    return bound_attribute(problem, name, SOURCE_TERM_SLOTS, role=name)(x=coordinates, m=m, v=v, t=t)
-
-
-@dataclass(frozen=True)
-class CouplingBinding:
-    """A coupling cost bound for one HJB evaluation: its energy, the points it was bound on, in the order of the
-    density the energy reads, and the cost it was bound from, the problem's ``declared_coupling_cost`` (#1642 stage
-    1b-2).
-
-    On a grid it is the problem's, `problem_coupling_binding`. Off a grid the problem binds nothing, since the cost is
-    bound where it is put to use: by the HJB solver that evaluates it, on its own points and weights
-    (``BaseHJBSolver.coupling_binding``), which the coupler hands to `compose_hjb_source`. ``cost`` is what
-    `coupling_binding_for` compares with the solved problem's, since a solver binds the cost of the problem it was
-    built from.
-    """
-
-    energy: EnergyFunctional
-    nodes: NDArray
-    cost: Any
-
-
-def problem_coupling_binding(problem: MFGProblem) -> CouplingBinding | None:
-    """The problem's own binding of ``Model.coupling_cost``: ``problem.coupling_energy`` on the grid's nodes, the rows
-    of ``geometry.get_spatial_grid()``; None where the problem binds none, on a geometry that is not a grid, or with no
-    cost (#1642)."""
-    energy = problem.coupling_energy
-    if energy is None:
-        return None
-    return CouplingBinding(
-        energy, np.asarray(problem.geometry.get_spatial_grid(), dtype=float), problem.declared_coupling_cost
-    )
 
 
 def hjb_source_fields(problem: MFGProblem) -> list[str]:
@@ -151,78 +112,26 @@ def hjb_source_is_active(problem: MFGProblem) -> bool:
     return bool(hjb_source_fields(problem))
 
 
-def _coupling_part(energy: EnergyFunctional, nodes: NDArray, m_t: NDArray, x: NDArray, t: float) -> NDArray:
-    """The coupling cost's part of the HJB source: ``delta F / delta m`` at the density slice ``m_t``, evaluated at
-    ``x`` (#1642).
-
-    ``nodes`` are the points F was bound on (`CouplingBinding`): on a grid, the rows of ``geometry.get_spatial_grid()``
-    in the grid's C order; for HJB-FEM, its dofs. ``m_t`` is flattened in that order. At those points, in that order,
-    the part is ``flat_derivative``. At other points -- a solver's own, such as HJB-GFDM's collocation points, or the
-    nodes in another order -- it is ``flat_derivative_at``, which the bound energy has when it is a
-    `PointwiseFlatDerivative` and is refused by name when it is not (stage 1b-1).
-    """
-    from mfgarchon.operators.interaction.energy_functionals import PointwiseFlatDerivative
-
-    flat = np.asarray(m_t, dtype=float).ravel()
-    nodes = np.asarray(nodes, dtype=float).reshape(np.shape(energy.weights)[0], -1)
-    if flat.size != len(nodes):
-        raise ValueError(
-            f"The coupling cost was bound on {len(nodes)} points, and this HJB evaluation passes a density slice of "
-            f"{flat.size} values. The density the coupling part reads is the one it was bound on, one value per point "
-            "in their order (#1642)."
-        )
-    if points_are_grid_nodes(x, nodes):
-        return np.asarray(energy.flat_derivative(flat, t=t), dtype=float)
-    d = nodes.shape[1]
-    points = np.asarray(x, dtype=float)
-    if points.ndim == 1 and d == 1:
-        points = points[:, None]
-    if points.ndim != 2 or points.shape[1] != d:
-        raise ValueError(
-            f"The coupling cost was bound on points in {d}-D, and this HJB evaluation passes x of shape "
-            f"{np.shape(x)}, not points of shape (n, {d}) (#1642)."
-        )
-    if not isinstance(energy, PointwiseFlatDerivative):
-        raise NotImplementedError(
-            f"The coupling cost's bound energy, {type(energy).__name__}, has no flat_derivative_at(m, x, *, t), so "
-            f"it evaluates only at the {len(nodes)} points it was bound on, in their order; this HJB evaluation "
-            f"passes {len(points)} other points, such as HJB-GFDM's collocation points. Give the energy a "
-            "flat_derivative_at (PointwiseFlatDerivative, in mfgarchon.operators.interaction.energy_functionals), or "
-            "solve with a solver that evaluates at the grid's nodes -- HJB-FDM, HJB-SL, or HJB-WENO in 1-D (#1642)."
-        )
-    values = np.asarray(energy.flat_derivative_at(flat, points, t=t), dtype=float)
-    if values.shape != (len(points),):
-        raise ValueError(
-            f"{type(energy).__name__}.flat_derivative_at at {len(points)} points returned shape {values.shape}, "
-            f"not ({len(points)},) (#1642)."
-        )
-    return values
-
-
 def coupling_binding_for(
     problem: MFGProblem, binding: CouplingBinding | None = None, reader: str | None = None
 ) -> CouplingBinding:
     """The binding a declared ``Model.coupling_cost`` is read through (#1642 stage 1b-2).
 
-    On a grid, the problem's own (`problem_coupling_binding`), whatever HJB solver evaluates it. Off a grid the problem
-    binds none, and the binding is ``binding``, the HJB solver's (``BaseHJBSolver.coupling_binding``), when it was bound
-    from this problem's cost: a solver binds the cost of the problem it was built from, and a coupler may pair it with
-    another problem. Otherwise it is refused by name, naming ``reader``.
+    A binding handed in is judged first by the one check, `MFGProblem._refuse_a_binding_not_this_problems` (#3028): one
+    that is not this problem's is refused by name, naming ``reader``, on a grid as off it. On a grid the problem's own
+    is read (`problem_coupling_binding`), whatever HJB solver evaluates it; `compose_hjb_source` hands it back here at
+    each evaluation. Off a grid the problem binds none, and the binding is ``binding``, the HJB solver's
+    (``BaseHJBSolver.coupling_binding``): a solver binds the cost of the problem it was built from, and a coupler may
+    pair it with another problem.
     """
+    who = reader or "compose_hjb_source"
+    if binding is not None:
+        problem._refuse_a_binding_not_this_problems("coupling_cost", binding, who)
     own = problem_coupling_binding(problem)
     if own is not None:
         return own
-    who = reader or "compose_hjb_source"
-    if binding is not None and binding.cost is problem.declared_coupling_cost:
-        return binding
     if binding is not None:
-        raise NotImplementedError(
-            f"{who} was handed a binding of another problem's coupling cost: the HJB solver was built from a problem "
-            f"whose Model(coupling_cost=...), a {type(binding.cost).__name__}, is not the same object as the "
-            f"{type(problem.declared_coupling_cost).__name__} the problem solved declares (#1642). The costs are "
-            "compared as objects, so an equal cost built again, or a copy, is another. A solver binds the cost of the "
-            "problem it was built from, so build the HJB solver from the problem it solves."
-        )
+        return binding
     raise NotImplementedError(
         f"{who} has no binding of Model(coupling_cost=...) on this {type(problem.geometry).__name__}: off a grid the "
         "problem binds none, since a coupling cost is bound where it is put to use, by the HJB solver that evaluates "
@@ -317,8 +226,43 @@ def compose_hjb_source(
         return None
     if "coupling_cost" in hjb_source_fields(problem):
         binding = coupling_binding_for(problem, binding, reader)
+    return ComposedHJBSource(problem, m_current, u_current, binding, reader)
 
-    def composed(t: float, x: NDArray) -> NDArray:
+
+class ComposedHJBSource:
+    """The HJB source a problem declares, composed for a solver (`compose_hjb_source`).
+
+    Called at ``(t, x)`` it is the sum of its parts, in the one order every consumer sums them in. `parts` is the same
+    parts by the problem's field names, read through the same function (`_problem_hjb_source_terms`), so a reader that
+    meets a non-finite sum names the part that made it (#2975).
+    """
+
+    _FIELDS: ClassVar[dict[str, str]] = {
+        "source": "source_term_hjb",
+        "coupling": "coupling_cost",
+        "nonlocal": "nonlocal_operator",
+    }
+
+    def __init__(
+        self,
+        problem: MFGProblem,
+        m_current: NDArray,
+        u_current: NDArray,
+        binding: CouplingBinding | None,
+        reader: str | None,
+    ) -> None:
+        self._problem, self._m, self._u, self._binding, self._reader = problem, m_current, u_current, binding, reader
+
+    def parts(self, t: float, x: Any) -> dict[str, NDArray]:
+        """The parts at ``(t, x)``, by the problem's field name: ``source_term_hjb``, ``coupling_cost``,
+        ``nonlocal_operator``, those the problem declares. ``x`` as a call reads it: `evaluate_solver_source` calls a
+        closure the library composed with the solver's own x."""
+        raw = _problem_hjb_source_terms(
+            self._problem, self._m, self._u, t, x, self._problem.dt, self._binding, self._reader
+        )
+        return {self._FIELDS[key]: value for key, value in raw.items()}
+
+    def __call__(self, t: float, x: NDArray) -> NDArray:
         # Source + nonlocal via the shared single-source primitive (Issue #1382). Order
         # [source, nonlocal] preserves byte-for-byte float-sum associativity with the pre-#1382
         # closure; the obstacle term that used to sit between them contributed
@@ -328,11 +272,11 @@ def compose_hjb_source(
         # The parts in the primitive's own order, source -> coupling -> nonlocal, the one order every consumer sums
         # in: the coupling part (#1642) sits after the source, so a problem without it sums the other two in their
         # pre-#1642 order, bit for bit.
-        parts = _problem_hjb_source_terms(problem, m_current, u_current, t, x, problem.dt, binding, reader)
+        parts = _problem_hjb_source_terms(
+            self._problem, self._m, self._u, t, x, self._problem.dt, self._binding, self._reader
+        )
         terms = list(parts.values())
         return sum(terms) if terms else np.zeros(x.shape[0])
-
-    return composed
 
 
 def fp_source_is_active(problem: MFGProblem) -> bool:

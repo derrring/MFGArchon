@@ -22,8 +22,8 @@ def test_a_node_value_is_read_at_its_time_through_a_network_solve():
     """O1 with g(t, node) = t + 10 node at a DIRICHLET node: the policy-iteration HJB pins U[n] at t_n for n < Nt. Read
     node-first, as `get_value` called it, the pin was 4 + 10 t_n at node 4."""
     from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkPolicyIterationHJBSolver
-    from mfgarchon.extensions.topology import NetworkMFGProblem
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
+    from tests.conftest import network_model_form
 
     network = GridNetwork(
         width=3,
@@ -31,8 +31,8 @@ def test_a_node_value_is_read_at_its_time_through_a_network_solve():
         boundary_conditions=GraphBCConfig(node_bcs=[NodeBC(nodes=[4], bc_type=GraphBCType.DIRICHLET, value=_g)]),
     )
     network.create_network()
-    problem = NetworkMFGProblem(geometry=network, T=0.5, Nt=4)
-    n = problem.num_nodes
+    problem = network_model_form(network, T=0.5, Nt=4, volatility=0.0)
+    n = network.num_nodes
     U = NetworkPolicyIterationHJBSolver(problem).solve_hjb_system(M_density=np.ones((5, n)) / n, U_terminal=np.zeros(n))
     times = np.linspace(0.0, 0.5, 5)
     np.testing.assert_allclose(U[:-1, 4], _g(times[:-1], 4), rtol=0, atol=1e-12)

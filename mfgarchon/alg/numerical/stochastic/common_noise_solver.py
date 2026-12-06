@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.utils.numerical.particle.sampling import MCConfig, QuasiMCSampler
 
 if TYPE_CHECKING:
@@ -187,6 +188,12 @@ class CommonNoiseMFGSolver:
     deterministic methods. The aggregate mean is the right quantity for
     risk-neutral applications but not the Master Equation value.
 
+    Each conditional problem is the problem's own MFGProblem, built from its inputs, with the problem's
+    ``conditional_hamiltonian`` in place of the components' Hamiltonian or Lagrangian, and its
+    ``conditional_terminal_cost`` in place of their ``u_terminal``, or, where that is not given, with the components'
+    ``u_terminal`` as the problem was built (#3018). It reads the problem's ``source_term_hjb``, ``source_term_fp``
+    and ``nonlocal_operator`` where the problem holds them when the conditional problem is built.
+
     Example:
         >>> from mfgarchon.core.stochastic import (
         ...     StochasticMFGProblem,
@@ -250,6 +257,8 @@ class CommonNoiseMFGSolver:
         Raises:
             ValueError: If problem doesn't have common noise
         """
+        # The route the declaration names for the noise inputs; an input no route reads is refused here too (#3018)
+        refuse_what_this_route_does_not_read(problem, type(self))
         # Problem API validation (Issue #543: use getattr instead of hasattr)
         has_common_noise = getattr(problem, "has_common_noise", None)
         if has_common_noise is None or not callable(has_common_noise) or not has_common_noise():

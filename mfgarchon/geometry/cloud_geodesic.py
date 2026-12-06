@@ -47,6 +47,10 @@ from mfgarchon.utils.mfg_logging import get_logger
 
 logger = get_logger(__name__)
 
+# The most rows of edge samples handed to the obstacle in one read. One read per edge costs a comparison of its reads per
+# edge (#3033); one read of every edge's samples holds them all at once, and its comparison copies them.
+_SAMPLE_ROWS_PER_READ = 65_536
+
 
 def compute_geodesic_distance(
     points: np.ndarray,
@@ -101,7 +105,9 @@ def compute_geodesic_distance(
     -----
     Complexity: `O(N · k_neighbors)` edge constructions + `O((N + E) log N)`
     Dijkstra. For `N = 1200`, `k = 25` (the validated regime), precompute
-    is ~1 s on a typical workstation.
+    is ~1 s on a typical workstation. `obstacles_sdf` is read on the edges'
+    samples, whole edges at a time, at most 65,536 rows per read, or one
+    edge's samples where an edge has more.
 
     Examples
     --------
@@ -129,7 +135,7 @@ def compute_geodesic_distance(
     # k-NN connectivity. Query k+1 to skip self-edge at distance 0.
     effective_k = min(k_neighbors + 1, n)
     tree = cKDTree(pts)
-    distances, indices = tree.query(pts, k=effective_k)
+    distances, indices = tree.query(pts, k=np.arange(1, effective_k + 1))  # 2-D at a cloud of one point too
 
     if max_edge_length is None:
         # Index 1 is the closest non-self neighbour. Use 3× mean for headroom.
@@ -140,28 +146,22 @@ def compute_geodesic_distance(
 
     s_lin = np.linspace(0.05, 0.95, n_segment_samples)
 
-    rows: list[int] = []
-    cols: list[int] = []
-    data: list[float] = []
+    short = distances[:, 1:effective_k] <= max_edge_length
+    n_filtered_length = int(np.count_nonzero(~short))
+    rows, nearest = np.nonzero(short)
+    cols, data = indices[rows, nearest + 1], distances[rows, nearest + 1]
     n_filtered_obstacle = 0
-    n_filtered_length = 0
-
-    for i in range(n):
-        for k in range(1, effective_k):
-            j = int(indices[i, k])
-            d_ij = float(distances[i, k])
-            if d_ij > max_edge_length:
-                n_filtered_length += 1
-                continue
-            if obstacles_sdf is not None:
-                seg = pts[i][None, :] + s_lin[:, None] * (pts[j] - pts[i])[None, :]
-                sd = np.asarray(read_region(obstacles_sdf, seg, role="obstacles_sdf"))
-                if (sd <= 0.0).any():
-                    n_filtered_obstacle += 1
-                    continue
-            rows.append(i)
-            cols.append(j)
-            data.append(d_ij)
+    if obstacles_sdf is not None and rows.size:
+        # The edges' samples in reads of whole edges, at most _SAMPLE_ROWS_PER_READ rows each (one edge's, if it has more).
+        per_read = max(1, _SAMPLE_ROWS_PER_READ // n_segment_samples)
+        crosses = np.empty(rows.size, dtype=bool)
+        for start in range(0, rows.size, per_read):
+            r, c = rows[start : start + per_read], cols[start : start + per_read]
+            samples = pts[r][:, None, :] + s_lin[None, :, None] * (pts[c] - pts[r])[:, None, :]
+            signed = read_region(obstacles_sdf, samples.reshape(-1, pts.shape[1]), role="obstacles_sdf", moving=True)
+            crosses[start : start + per_read] = (np.asarray(signed).reshape(r.size, -1) <= 0.0).any(axis=1)
+        n_filtered_obstacle = int(np.count_nonzero(crosses))
+        rows, cols, data = rows[~crosses], cols[~crosses], data[~crosses]
 
     logger.info(
         "cloud_geodesic: %d edges kept (filtered %d for obstacle crossing, %d for length cap %.3f)",

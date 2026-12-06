@@ -23,7 +23,7 @@ The `utils` module provides essential utilities that enhance the MFGArchon platf
 | Component | File | Purpose | Status |
 |-----------|------|---------|--------|
 | **Progress Monitoring** | `progress.py` | Progress bars and timing | [COMPLETE] |
-| **Solver Decorators** | `solver_decorators.py` | Solver enhancement decorators | [COMPLETE] |
+| **Solver Progress Helpers** | `solver_decorators.py` | A progress mixin and manual progress utilities | [COMPLETE] |
 | **CLI Framework** | `cli.py` | Command-line interface | [COMPLETE] |
 | **Professional Logging** | `logging.py` | Structured logging system | [COMPLETE] |
 | **Logging Decorators** | `logging_decorators.py` | Logging integration decorators | [COMPLETE] |
@@ -172,32 +172,17 @@ with solver_progress(max_iterations=50, "HJB Solver") as progress:
 
 ---
 
-### 5. Solver Decorators (`solver_decorators.py`)
+### 5. Solver Progress Helpers (`solver_decorators.py`)
 
-**Purpose**: Decorator-based enhancement of solver methods.
+**Purpose**: progress tracking a solver drives itself.
 
-**Key Features**:
-- Automatic progress monitoring integration
-- Timing information collection
-- Solver method enhancement
-- Backward compatibility preservation
+**Contents**:
+- `SolverProgressMixin`: gives a solver `enable_progress()`, `enable_timing()` and a progress tracker it creates
+- `update_solver_progress` and `format_solver_summary`: manual progress integration
+- Timing-only decoration is `time_solver_operation`, in `progress.py`
 
-**Main Decorators**:
-- `@with_progress_monitoring`: Add progress bars to solver methods
-- `@enhanced_solver_method`: Comprehensive solver enhancement
-- `@time_solver_operation`: Timing-only decoration
-
-**Example Usage**:
-```python
-from mfgarchon.utils.solver_decorators import enhanced_solver_method
-
-class MySolver:
-    @enhanced_solver_method(options=SolverMonitoringOptions.PROGRESS | SolverMonitoringOptions.TIMING)
-    def solve(self, max_iterations=100, verbose=True):
-        # Solver implementation
-        # Progress tracking and timing added automatically
-        return result
-```
+A wrapper that decides a solve's budget, tolerance or progress for it is not provided: a solve reads each from its own
+arguments or its config (#2922).
 
 **Benefits**:
 - Zero-effort enhancement of existing solvers
@@ -247,8 +232,7 @@ python -m mfgarchon.utils.cli config validate my_config.yaml
   },
   "solver": {
     "type": "monitored_particle",
-    "preset": "accurate",
-    "num_particles": 5000
+    "preset": "accurate"
   },
   "execution": {
     "verbose": true,
@@ -373,7 +357,6 @@ configure_logging(level="INFO", use_colors=True)
 logger = get_logger(__name__)
 
 # Create a solver with progress monitoring and logging
-from mfgarchon.utils.solver_decorators import enhanced_solver_method
 from mfgarchon.utils.progress import SolverTimer
 from mfgarchon.utils import LoggedOperation
 
@@ -390,18 +373,16 @@ except exceptions.MFGValidationError as e:
 
 ```python
 # Enhanced solver class
-from mfgarchon.utils.solver_decorators import SolverProgressMixin, enhanced_solver_method
+from mfgarchon.utils.solver_decorators import SolverProgressMixin
 
 class MyAdvancedSolver(SolverProgressMixin):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.enable_progress(True)
-        self.enable_timing(True)
-    
-    @enhanced_solver_method(options=SolverMonitoringOptions.CONVERGENCE | SolverMonitoringOptions.PROGRESS)
-    def solve(self, **kwargs):
-        # Implementation automatically gets progress bars and timing
-        return self._solve_implementation(**kwargs)
+
+    def solve(self, max_iterations=100):
+        tracker = self._create_progress_tracker(max_iterations)
+        return self._solve_implementation(max_iterations, tracker)
 ```
 
 ### CLI Integration
@@ -411,7 +392,6 @@ class MyAdvancedSolver(SolverProgressMixin):
 python -m mfgarchon.utils.cli solve \
     --solver-type monitored_particle \
     --preset accurate \
-    --num-particles 10000 \
     --max-iterations 100 \
     --output results.json \
     --config my_experiment.yaml \
@@ -420,29 +400,16 @@ python -m mfgarchon.utils.cli solve \
 
 ## 🔧 Installation Requirements
 
-### Core Dependencies
+### Dependencies
 ```bash
-# Essential (already included in MFGArchon)
-numpy>=1.19.0
-scipy>=1.7.0
+# Installs every package in pyproject.toml's [project].dependencies, numpy, scipy, PyYAML and rich among them
+pip install mfgarchon
 ```
 
 ### Optional Enhancements
 ```bash
-# For YAML configuration support
-pip install PyYAML
-
 # For colored terminal output
 pip install colorlog
-```
-
-### Required Dependencies
-```bash
-# Rich is required for progress bars (v0.16.15+)
-pip install rich
-
-# For full feature set
-pip install PyYAML rich colorlog
 ```
 
 ## 📈 Performance Impact

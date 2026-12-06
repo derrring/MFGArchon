@@ -126,6 +126,33 @@ def _default_test_components(Lx: float = 1.0) -> MFGComponents:
     )
 
 
+#: The volatility whose D = sigma^2/2 is 0.1, the network FP's diffusion before #1472 removed its own default: the
+#: network tests that relied on that default solve at it
+NETWORK_VOLATILITY = float(np.sqrt(0.2))
+
+
+def network_model_form(
+    network, *, T, Nt, volatility, hamiltonian=None, m_initial=None, u_terminal=None, cls=None, **problem_kw
+):
+    """A problem on ``network`` in the model form, the one way to declare a network MFG (#1472): ``hamiltonian``, else
+    a default ``NetworkHamiltonian``; the conditions, read at each node with the node as ``x``, else the uniform density
+    and a zero terminal value; and ``volatility``, which every network solver reads as ``D = sigma^2/2``. It has no
+    default, so each test states the diffusion it solves at."""
+    from mfgarchon import Conditions, MFGProblem, Model
+    from mfgarchon.extensions.topology import NetworkHamiltonian
+
+    n = network.num_nodes
+    return (cls or MFGProblem)(
+        model=Model(hamiltonian=NetworkHamiltonian() if hamiltonian is None else hamiltonian, volatility=volatility),
+        domain=network,
+        conditions=Conditions(
+            m_initial=m_initial or (lambda x: 1.0 / n), u_terminal=u_terminal or (lambda x: 0.0), T=T
+        ),
+        Nt=Nt,
+        **problem_kw,
+    )
+
+
 # =============================================================================
 # Test Configuration
 # =============================================================================

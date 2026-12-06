@@ -3,9 +3,8 @@
 Each of these was accepted and changed the default solve by 0.0 in U and in M, with nothing said: ``Model(drift_field=)``,
 ``drift=``, ``constraints=``, ``state_penalty_scale`` with no ``state_penalty``, ``suppress_warnings=True`` where no
 feasibility check runs, ``hamiltonian=`` beside ``components=``, ``obstacles=``, which only took ``fdm`` off a problem's
-compatible solvers, and two that are read on one route and dropped on another: ``spatial_discretization=`` off a grid
-built from ``spatial_bounds=``, and ``lambda_=`` on a grid. ``coupling_coefficient``, and ``lambda_`` where it is kept,
-are read by another Hamiltonian, and stay with #2681.
+compatible solvers, and one that is read on one route and dropped on another: ``spatial_discretization=`` off a grid
+built from ``spatial_bounds=``. ``MFGProblem``'s ``coupling_coefficient=`` and ``lambda_=`` are deleted (#2977).
 
 ``hamiltonian=`` and ``obstacles=`` are no longer parameters, and ``MFGProblem`` takes no ``**kwargs`` (the removal
 before 1.0), so either is Python's own ``TypeError``, which names it; it cannot be dropped in silence (#2563).
@@ -17,7 +16,6 @@ since a constant reads the same in either order (#2864).
 from __future__ import annotations
 
 import functools
-import types
 
 import pytest
 
@@ -145,21 +143,6 @@ def test_a_model_refuses_a_drift_field_and_names_the_routes(given):
 
 
 @pytest.mark.unit
-def test_a_model_given_a_drift_field_after_construction_is_refused_where_a_problem_binds_it():
-    """A ``Model`` is mutable, so the refusal is read again where a problem binds it. ``drift = model.drift_field``
-    used to read it here, and store it for nothing."""
-    model = Model(hamiltonian=_hamiltonian(), volatility=0.4)
-    model.drift_field = _drift
-    with pytest.raises(ValueError, match=r"Model\(drift_field=\.\.\.\) is refused.*#2678"):
-        MFGProblem(
-            model=model,
-            domain=_grid(),
-            conditions=Conditions(m_initial=_m_initial, u_terminal=_u_terminal, T=0.5),
-            Nt=10,
-        )
-
-
-@pytest.mark.unit
 def test_a_model_still_needs_a_hamiltonian_or_a_lagrangian():
     with pytest.raises(ValueError, match="requires a hamiltonian or a lagrangian"):
         Model()
@@ -207,9 +190,8 @@ def test_a_state_penalty_scale_beside_a_state_penalty_stays_and_moves_the_solve(
     [
         (_model_form, "geometry"),
         (_components_form, "geometry"),
-        (functools.partial(_components_form, network=object()), "network"),
     ],
-    ids=["model form", "components form, geometry", "components form, network"],
+    ids=["model form", "components form, geometry"],
 )
 def test_suppress_warnings_is_refused_where_no_feasibility_check_runs(build, mode):
     """The refusal comes before the network is read, so any object stands for one here and networkx is not needed."""
@@ -233,7 +215,6 @@ def test_suppress_warnings_is_accepted_on_the_default_domain():
 _ROUTES_BUILT = {
     "a geometry": {"geometry": _grid()},
     "the default domain": {},
-    "a network": {"network": object()},
     "spatial_bounds": {"spatial_bounds": [(0.0, 1.0)], "spatial_discretization": [20]},
 }
 
@@ -245,7 +226,7 @@ def _on(route, **given):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("route", ["a geometry", "the default domain", "a network"])
+@pytest.mark.parametrize("route", ["a geometry", "the default domain"])
 def test_spatial_discretization_is_refused_off_a_grid_built_from_spatial_bounds(route):
     with pytest.raises(
         ValueError, match=rf"spatial_discretization=\.\.\.\) is refused on {route}.*#2678.*sets the points"
@@ -276,13 +257,6 @@ def test_obstacles_are_refused_on_every_route(route, value):
 
 
 @pytest.mark.unit
-def test_obstacles_are_refused_on_a_network():
-    network = types.SimpleNamespace(nodes=list(range(5)), adjacency_matrix=np.eye(5))
-    with pytest.raises(TypeError, match=r"unexpected keyword argument 'obstacles'"):
-        MFGProblem(network=network, components=_components(), T=0.5, Nt=10, volatility=0.4, obstacles=[object()])
-
-
-@pytest.mark.unit
 def test_the_advice_on_obstacles_holds_a_density_out_of_the_region():
     grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[101], boundary_conditions=no_flux_bc(dimension=1))
     x = np.linspace(0.0, 1.0, 101)
@@ -310,38 +284,6 @@ def test_the_advice_on_obstacles_holds_a_density_out_of_the_region():
     region = DifferenceDomain(Hyperrectangle(np.array([[0.0, 1.0]])), Hyperrectangle(np.array([[0.4, 0.6]])))
     assert peak() > 0.5
     assert peak(implicit_domain=region) < 0.01
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("route", ["spatial_bounds", "the default domain"])
-def test_lambda_is_refused_on_a_grid_that_keeps_it_nowhere(route):
-    with pytest.raises(ValueError, match=r"lambda_=\.\.\.\) is refused on .*#2678.*control_cost= is the route"):
-        _on(route, lambda_=2.0)
-
-
-@pytest.mark.unit
-def test_a_lambda_of_zero_is_refused_on_a_grid_that_keeps_it_nowhere():
-    with pytest.raises(ValueError, match=r"lambda_=\.\.\.\) is refused on a grid built from spatial_bounds="):
-        _on("spatial_bounds", lambda_=0.0)
-
-
-@pytest.mark.unit
-@pytest.mark.filterwarnings("ignore:initial density mass")
-def test_what_the_refusal_of_lambda_names_moves_the_solve_beside_spatial_bounds():
-    def solve(control_cost):
-        hamiltonian = SeparableHamiltonian(
-            control_cost=QuadraticControlCost(control_cost=control_cost), coupling=lambda m: m
-        )
-        components = MFGComponents(hamiltonian=hamiltonian, m_initial=_m_initial, u_terminal=_u_terminal)
-        built = _ROUTES_BUILT["spatial_bounds"]
-        return MFGProblem(components=components, T=0.5, Nt=10, volatility=0.4, **built).solve(verbose=False)
-
-    assert np.abs(solve(1.0).U - solve(2.0).U).max() > 0.01
-
-
-@pytest.mark.unit
-def test_lambda_is_kept_on_a_geometry():
-    assert _on("a geometry", lambda_=2.0).lambda_ == 2.0
 
 
 @pytest.mark.unit

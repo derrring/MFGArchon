@@ -64,34 +64,11 @@ def test_a_measure_field_reads_x_as_a_tuple_from_a_query_of_points():
 # ---------------------------------------------------------------------------
 
 
-def test_a_problem_subclass_defining_an_old_order_hamiltonian_is_refused_at_class_creation():
-    from mfgarchon.core.mfg_problem import MFGProblem
-
-    with pytest.raises(TypeError, match=r"_OldProblem\.hamiltonian takes \(x, m, p, t\), which is out of order"):
-
-        class _OldProblem(MFGProblem):
-            def hamiltonian(self, x, m, p, t):
-                return 0.0
-
-    with pytest.raises(TypeError, match=r"_OldCost\.running_cost takes \(x, m, t\), which is out of order"):
-
-        class _OldCost(MFGProblem):
-            def running_cost(self, x, m, t):
-                return 0.0
-
-    class _NewProblem(MFGProblem):
-        def hamiltonian(self, t, x, p, m):
-            return 0.0
-
-        def running_cost(self, t, x, m):
-            return 0.0
-
-
 def test_the_extensions_register_their_own_method_orders():
-    """Each problem class declares the methods it owns; the tables merge along the MRO."""
-    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+    """Each problem class declares the methods it owns; the tables merge along the MRO. `MFGProblem` and
+    `StochasticMFGProblem` declare none since #3018 retired a subclass's own `hamiltonian`, `running_cost` and
+    `H_conditional`, which every route now refuses by name."""
     from mfgarchon.extensions.multi_population import MultiPopulationMFGProblem
-    from mfgarchon.extensions.topology import NetworkMFGProblem
 
     with pytest.raises(TypeError, match=r"hamiltonian_k takes \(k, x, m_all, p, t\)"):
 
@@ -104,23 +81,6 @@ def test_the_extensions_register_their_own_method_orders():
         class _OldTerminal(MultiPopulationMFGProblem):
             def terminal_cost_k(self, k, x):
                 return 0.0
-
-    with pytest.raises(TypeError, match=r"H_conditional takes \(x, p, m, theta, t\)"):
-
-        class _OldConditional(StochasticMFGProblem):
-            def H_conditional(self, x, p, m, theta, t):
-                return 0.0
-
-    # The network's own order: the node for x, its adjacency beside it (part 3b, ruling 2026-09-25).
-    with pytest.raises(TypeError, match=r"_OldNetwork\.hamiltonian takes \(node, neighbors, m, p, t\)"):
-
-        class _OldNetwork(NetworkMFGProblem):
-            def hamiltonian(self, node, neighbors, m, p, t):
-                return 0.0
-
-    class _Network(NetworkMFGProblem):
-        def hamiltonian(self, t, node, neighbors, p, m):
-            return 0.0
 
 
 @pytest.mark.parametrize(

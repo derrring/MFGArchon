@@ -25,16 +25,20 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.utils.mfg_logging import get_logger
 
 from .base_mfg import (
-    assert_bc_providers_resolvable,
     assert_paired_solver_geometry,
+    call_handed,
+    hjb_terminal_binding,
     refuse_a_capped_exit_in_a_coupled_solve,
     resolve_source_kwarg,
     resolve_volatility_kwarg,
+    solver_signature,
 )
 from .fixed_point_utils import resolve_fp_drift_kwargs
+from .iteration_state import IterationState
 from .source_composition import compose_fp_source, compose_hjb_source
 
 if TYPE_CHECKING:
@@ -103,9 +107,8 @@ class MFGResidual:
         problem: MFG problem definition
         hjb_solver: HJB solver instance
         fp_solver: FP solver instance
-        M_initial: Initial density condition
-        U_terminal: u(T) at the initial density, the cold start's terminal row; each HJB solve reads
-            ``terminal_at(M)`` instead (#1642)
+        state: The iterate's owner (`IterationState`, #2997): its layout, m(0), u(T) and packing
+        M_initial: Initial density condition, read from the owner at construction
 
     Example:
         >>> residual_computer = MFGResidual(problem, hjb_solver, fp_solver)
@@ -135,8 +138,8 @@ class MFGResidual:
             volatility_kind: 'field' or 'tensor' for an array override (#2378 part 2a)
             drift_field: Optional drift override for non-MFG problems
         """
+        refuse_what_this_route_does_not_read(problem, type(self))  # it reaches no base (#3018)
         self.problem = problem
-        assert_bc_providers_resolvable(self.problem, "MFGResidual (NewtonMFGSolver)")
         self.hjb_solver = hjb_solver
         self.fp_solver = fp_solver
         assert_paired_solver_geometry(hjb_solver, fp_solver, "MFGResidual", problem=problem)
@@ -144,75 +147,34 @@ class MFGResidual:
         self.volatility_kind = volatility_kind
         self.drift_field = drift_field
 
-        # Cache problem dimensions
+        # The iterate's layout, m(0), u(T) and packing, from its one owner (#2997)
+        self.state = IterationState(
+            problem,
+            hjb_solver,
+            fp_solver,
+            reader="MFGResidual",
+            terminal_binding=hjb_terminal_binding(hjb_solver),
+            unstructured_mesh=True,
+        )
         self.num_time_steps = problem.Nt + 1
-        self.spatial_shape = tuple(problem.geometry.get_grid_shape())
-        self.solution_shape = (self.num_time_steps, *self.spatial_shape)
+        self.spatial_shape = self.state.shape
+        self.solution_shape = self.state.solution_shape
+        self.M_initial: NDArray = self.state.initial_density()
 
-        # Cache initial/terminal conditions
-        self.M_initial: NDArray | None = None
-        self.U_terminal: NDArray
-        self._initialize_conditions()
-
-        # Cache solver method signatures for parameter passing
-        self._hjb_sig_params: set[str] | None = None
-        self._fp_sig_params: set[str] | None = None
         # Issue #1489 (S1): FP solver's declared drift-input convention (routes drift vs potential).
         self._fp_drift_convention: DriftConvention | None = None
-        self._cache_solver_signatures()
+        # The solvers' signatures, through the one reader every coupled route builds with, which refuses one it cannot
+        # read (#2209; #3002 class line 5)
+        self._hjb_sig_params = solver_signature(self.hjb_solver, "HJB")
+        self._fp_sig_params = solver_signature(self.fp_solver, "FP")
+        self._fp_drift_convention = getattr(self.fp_solver, "_drift_convention", None)
 
         # Evaluation counter for diagnostics
         self.residual_evaluations = 0
 
-    def _initialize_conditions(self) -> None:
-        """Initialize initial density and terminal value from problem."""
-        shape = self.spatial_shape
-
-        # Try to get initial density
-        try:
-            self.M_initial = self.problem.get_m_initial()
-            if self.M_initial.shape != shape:
-                self.M_initial = self.M_initial.reshape(shape)
-        except AttributeError:
-            try:
-                self.M_initial = self.problem.m_initial  # Issue #670: unified naming
-                if self.M_initial is not None and self.M_initial.shape != shape:
-                    self.M_initial = self.M_initial.reshape(shape)
-            except AttributeError:
-                # Default: uniform density
-                self.M_initial = np.ones(shape) / np.prod(shape)
-                logger.warning("No initial density found, using uniform")
-
-        # The terminal value at the initial density: the cold start's U(T). A terminal coupling
-        # moves u(T) with m(T), so each HJB solve reads terminal_at(M) instead (#1642).
-        self.U_terminal = np.asarray(
-            self.problem.terminal_value(self.M_initial, reader="MFGResidual"), dtype=float
-        ).reshape(shape)
-
     def terminal_at(self, M: NDArray) -> NDArray:
-        """u(T) for the density trajectory ``M``: the problem's terminal value at ``M[-1]`` (#1642)."""
-        return np.asarray(self.problem.terminal_value(M[-1], reader="MFGResidual"), dtype=float).reshape(
-            self.spatial_shape
-        )
-
-    def _cache_solver_signatures(self) -> None:
-        """Cache solver method signatures for parameter passing."""
-        import inspect
-
-        try:
-            sig = inspect.signature(self.hjb_solver.solve_hjb_system)
-            self._hjb_sig_params = set(sig.parameters.keys())
-        except AttributeError:
-            self._hjb_sig_params = None
-
-        try:
-            sig = inspect.signature(self.fp_solver.solve_fp_system)
-            self._fp_sig_params = set(sig.parameters.keys())
-        except AttributeError:
-            self._fp_sig_params = None
-
-        # Issue #1489 (S1): cache the FP solver's drift-input convention for resolve_fp_drift_kwargs.
-        self._fp_drift_convention = getattr(self.fp_solver, "_drift_convention", None)
+        """u(T) for the density trajectory ``M``: the owner's terminal value at ``M[-1]`` (#1642, #2997)."""
+        return self.state.terminal_at(M[-1])
 
     def compute_hjb_output(self, M: NDArray, U_prev: NDArray) -> NDArray:
         """
@@ -235,39 +197,38 @@ class MFGResidual:
         """
         kwargs: dict[str, Any] = {}
 
-        if self._hjb_sig_params is not None:
-            if "show_progress" in self._hjb_sig_params:
-                kwargs["show_progress"] = False
-            # Issue #1783: one owner with Picard. This site carried a private copy that
-            # silently dropped the field for a solver taking **kwargs -- three lines above a
-            # branch already raising for exactly that situation with source_term (#1430).
-            kwargs.update(
-                resolve_volatility_kwarg(
-                    self._hjb_sig_params,
-                    self.volatility,
-                    self.volatility_kind,
-                    self.problem,
-                    type(self.hjb_solver).__name__,
-                    "solve_hjb_system",
-                    "HJB",
-                )
+        if "show_progress" in self._hjb_sig_params:
+            kwargs["show_progress"] = False
+        # Issue #1783: one owner with Picard. This site carried a private copy that
+        # silently dropped the field for a solver taking **kwargs -- three lines above a
+        # branch already raising for exactly that situation with source_term (#1430).
+        kwargs.update(
+            resolve_volatility_kwarg(
+                self._hjb_sig_params,
+                self.volatility,
+                self.volatility_kind,
+                self.problem,
+                type(self.hjb_solver).__name__,
+                "solve_hjb_system",
+                "HJB",
             )
-            # Issue #1430: fail loud like the Picard path (Issue #1424) instead of silently
-            # dropping a composed source the solver cannot accept. Compose unconditionally; if
-            # the problem defines a source but this HJB solver's signature lacks source_term,
-            # raise rather than solve the wrong problem. (Picard: base_mfg._build_hjb_kwargs.)
-            hjb_source = compose_hjb_source(self.problem, M, U_prev, reader="MFGResidual")
-            kwargs.update(
-                resolve_source_kwarg(
-                    self._hjb_sig_params,
-                    hjb_source,
-                    type(self.hjb_solver).__name__,
-                    "solve_hjb_system",
-                    "HJB",
-                )
+        )
+        # Issue #1430: fail loud like the Picard path (Issue #1424) instead of silently
+        # dropping a composed source the solver cannot accept. Compose unconditionally; if
+        # the problem defines a source but this HJB solver's signature lacks source_term,
+        # raise rather than solve the wrong problem. (Picard: base_mfg._build_hjb_kwargs.)
+        hjb_source = compose_hjb_source(self.problem, M, U_prev, reader="MFGResidual")
+        kwargs.update(
+            resolve_source_kwarg(
+                self._hjb_sig_params,
+                hjb_source,
+                type(self.hjb_solver).__name__,
+                "solve_hjb_system",
+                "HJB",
             )
+        )
 
-        return self.hjb_solver.solve_hjb_system(M, self.terminal_at(M), U_prev, **kwargs)
+        return call_handed(self.hjb_solver.solve_hjb_system, M, self.terminal_at(M), U_prev, **kwargs)
 
     def compute_fp_output(self, U: NDArray, M: NDArray | None = None) -> NDArray:
         """
@@ -294,9 +255,6 @@ class MFGResidual:
             M_new: Density field from FP solve
         """
         refuse_a_capped_exit_in_a_coupled_solve([self.fp_solver], "MFGResidual.compute_fp_output")
-        if self._fp_sig_params is None:
-            return self.fp_solver.solve_fp_system(self.M_initial, U)
-
         params = self._fp_sig_params
         kwargs: dict[str, Any] = {}
         if "show_progress" in params:
@@ -314,14 +272,14 @@ class MFGResidual:
         )
 
         if M is None:
-            M = np.broadcast_to(self.M_initial, self.solution_shape) if self.M_initial is not None else U
+            M = np.broadcast_to(self.M_initial, self.solution_shape)
 
         # Issue #1430: fail loud like Picard (Issue #1424) rather than silently dropping a
         # composed FP source the solver cannot accept.
         fp_source = compose_fp_source(self.problem, M, U)
         kwargs.update(resolve_source_kwarg(params, fp_source, type(self.fp_solver).__name__, "solve_fp_system", "FP"))
 
-        drift_kwargs, use_positional_U = resolve_fp_drift_kwargs(
+        drift_kwargs = resolve_fp_drift_kwargs(
             self.problem,
             params,
             self.drift_field,
@@ -332,9 +290,7 @@ class MFGResidual:
         )
         kwargs.update(drift_kwargs)
 
-        if use_positional_U:
-            return self.fp_solver.solve_fp_system(self.M_initial, U, **kwargs)
-        return self.fp_solver.solve_fp_system(self.M_initial, **kwargs)
+        return call_handed(self.fp_solver.solve_fp_system, self.M_initial, **kwargs)
 
     def compute_residual(
         self,
@@ -370,8 +326,8 @@ class MFGResidual:
         F_HJB = U_new - U
         F_FP = M_new - M
 
-        # Flatten for Newton solver
-        F = np.concatenate([F_HJB.flatten(), F_FP.flatten()])
+        # One vector for the Newton solver, in the state's packing (`IterationState.pack`, #2997)
+        F = self.state.pack(F_HJB, F_FP)
 
         if return_components:
             return F, F_HJB, F_FP
@@ -402,42 +358,18 @@ class MFGResidual:
         elif norm_type == "linf":
             return float(np.max(np.abs(F)))
         elif norm_type == "relative":
-            state_norm = np.linalg.norm(np.concatenate([U.flatten(), M.flatten()]))
+            state_norm = np.linalg.norm(self.state.pack(U, M))
             return float(np.linalg.norm(F) / (state_norm + 1e-10))
         else:
             raise ValueError(f"Unknown norm_type: {norm_type}")
 
     def pack_state(self, U: NDArray, M: NDArray) -> NDArray:
-        """
-        Pack (U, M) into a single flattened state vector.
-
-        Args:
-            U: Value function (Nt+1, *spatial_shape)
-            M: Density field (Nt+1, *spatial_shape)
-
-        Returns:
-            x: Flattened state vector [U_flat, M_flat]
-        """
-        return np.concatenate([U.flatten(), M.flatten()])
+        """``(U, M)`` as one vector, by the owner's packing (`IterationState.pack`)."""
+        return self.state.pack(U, M)
 
     def unpack_state(self, x: NDArray) -> tuple[NDArray, NDArray]:
-        """
-        Unpack flattened state vector into (U, M).
-
-        Args:
-            x: Flattened state vector [U_flat, M_flat]
-
-        Returns:
-            (U, M): Reshaped value function and density
-        """
-        total_size = np.prod(self.solution_shape)
-        U_flat = x[:total_size]
-        M_flat = x[total_size:]
-
-        U = U_flat.reshape(self.solution_shape)
-        M = M_flat.reshape(self.solution_shape)
-
-        return U, M
+        """The inverse of `pack_state` (`IterationState.unpack`)."""
+        return self.state.unpack(x)
 
     def residual_function(self, x: NDArray) -> NDArray:
         """
@@ -451,26 +383,6 @@ class MFGResidual:
         """
         U, M = self.unpack_state(x)
         return self.compute_residual(U, M)
-
-    def get_initial_guess(self) -> NDArray:
-        """
-        Get initial guess for Newton iteration.
-
-        Returns the cold start: U(T) = U_terminal, the terminal at the initial density, and
-        M(0) = M_initial; every other row is zero.
-
-        Returns:
-            x0: Flattened initial state
-        """
-        U = np.zeros(self.solution_shape)
-        M = np.zeros(self.solution_shape)
-
-        # Set boundary conditions
-        U[-1] = self.U_terminal
-        if self.M_initial is not None:
-            M[0] = self.M_initial
-
-        return self.pack_state(U, M)
 
     def reset_evaluation_count(self) -> None:
         """Reset residual evaluation counter."""

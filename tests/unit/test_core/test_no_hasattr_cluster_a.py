@@ -14,6 +14,8 @@ import textwrap
 
 import numpy as np
 
+from mfgarchon.core.model import derive_the_hamiltonian_and_lagrangian
+
 # ---------------------------------------------------------------------------
 # Helper: extract source of a function and check for hasattr()
 # ---------------------------------------------------------------------------
@@ -38,6 +40,21 @@ def _assert_no_hasattr(func, *, label: str) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _problem(components):
+    """A problem around ``components``: ``MFGProblem.hamiltonian_class`` is the public accessor for the Hamiltonian a
+    Lagrangian-defined MFGComponents derives (#2901)."""
+    import warnings
+
+    from mfgarchon.core.mfg_problem import MFGProblem
+    from mfgarchon.geometry import TensorProductGrid
+    from mfgarchon.geometry.boundary import no_flux_bc
+
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return MFGProblem(geometry=grid, T=0.5, Nt=5, volatility=0.3, components=components)
+
+
 class TestNoHashattrStructural:
     """Verify that the targeted functions contain no hasattr() calls."""
 
@@ -54,15 +71,6 @@ class TestNoHashattrStructural:
         _assert_no_hasattr(
             HamiltonianMixin.get_hjb_hamiltonian_jacobian_contrib,
             label="HamiltonianMixin.get_hjb_hamiltonian_jacobian_contrib",
-        )
-
-    def test_mfg_components_using_resolved_bc_no_hasattr(self):
-        """ConditionsMixin.using_resolved_bc must not use hasattr() (line 972)."""
-        from mfgarchon.core.mfg_components import ConditionsMixin
-
-        _assert_no_hasattr(
-            ConditionsMixin.using_resolved_bc,
-            label="ConditionsMixin.using_resolved_bc",
         )
 
     def test_hamiltonian_regularize_no_hasattr(self):
@@ -104,9 +112,12 @@ class TestCapabilityDispatchBehavior:
             m_initial=lambda x: np.ones_like(x[0]) / 10.0,
             u_terminal=lambda x: np.zeros_like(x[0]),
         )
-        # Must have derived a SeparableHamiltonian (not a DualHamiltonian)
-        assert isinstance(comp.hamiltonian, SeparableHamiltonian), (
-            f"Expected SeparableHamiltonian, got {type(comp.hamiltonian).__name__}. "
+        # Must have derived a SeparableHamiltonian (not a DualHamiltonian). The derived H is read through the problem,
+        # its public accessor; the components' own field stays as given, None (#2901).
+        derived = _problem(comp).hamiltonian_class
+        assert comp.hamiltonian is None
+        assert isinstance(derived, SeparableHamiltonian), (
+            f"Expected SeparableHamiltonian, got {type(derived).__name__}. "
             "The analytic as_hamiltonian() path was not taken."
         )
 
@@ -129,13 +140,13 @@ class TestCapabilityDispatchBehavior:
             m_initial=lambda x: np.ones_like(x[0]) / 10.0,
             u_terminal=lambda x: np.zeros_like(x[0]),
         )
-        # General Lagrangian without as_hamiltonian() → DualHamiltonian
-        assert isinstance(comp.hamiltonian, DualHamiltonian), (
-            f"Expected DualHamiltonian, got {type(comp.hamiltonian).__name__}."
-        )
+        # General Lagrangian without as_hamiltonian() → DualHamiltonian, read through the problem (#2901)
+        derived = _problem(comp).hamiltonian_class
+        assert comp.hamiltonian is None
+        assert isinstance(derived, DualHamiltonian), f"Expected DualHamiltonian, got {type(derived).__name__}."
 
     def test_separable_hamiltonian_derives_lagrangian(self):
-        """MFGComponents with SeparableHamiltonian → _lagrangian_class set."""
+        """The derivation from a SeparableHamiltonian gives a SeparableLagrangian (#3028)."""
         from mfgarchon.core.hamiltonian import (
             QuadraticControlCost,
             SeparableHamiltonian,
@@ -153,12 +164,13 @@ class TestCapabilityDispatchBehavior:
             u_terminal=lambda x: np.zeros_like(x[0]),
         )
         # Must have derived a SeparableLagrangian from the separable hamiltonian
-        assert isinstance(comp._lagrangian_class, SeparableLagrangian), (
-            f"Expected _lagrangian_class to be SeparableLagrangian, got {type(comp._lagrangian_class).__name__}."
+        lagrangian = derive_the_hamiltonian_and_lagrangian(comp.hamiltonian, comp.lagrangian)[1]
+        assert isinstance(lagrangian, SeparableLagrangian), (
+            f"Expected the derived Lagrangian to be a SeparableLagrangian, got {type(lagrangian).__name__}."
         )
 
     def test_non_separable_hamiltonian_no_lagrangian_derived(self):
-        """MFGComponents with non-SeparableHamiltonian → _lagrangian_class stays None."""
+        """The derivation from a non-separable Hamiltonian gives no Lagrangian (#3028)."""
         from mfgarchon.core.hamiltonian import (
             HamiltonianBase,
         )
@@ -185,9 +197,8 @@ class TestCapabilityDispatchBehavior:
             m_initial=lambda x: np.ones_like(x[0]) / 10.0,
             u_terminal=lambda x: np.zeros_like(x[0]),
         )
-        assert comp._lagrangian_class is None, (
-            f"Expected _lagrangian_class=None for non-separable H, got {comp._lagrangian_class!r}."
-        )
+        lagrangian = derive_the_hamiltonian_and_lagrangian(comp.hamiltonian, comp.lagrangian)[1]
+        assert lagrangian is None, f"Expected no derived Lagrangian for a non-separable H, got {lagrangian!r}."
 
     def test_control_cost_regularize_smooth_no_base(self):
         """Smooth ControlCostBase with base=None → returns self (no re-wrap)."""
@@ -233,33 +244,3 @@ class TestCapabilityDispatchBehavior:
         # Should not raise regardless of whether dp returns array or scalar
         jac = H.jacobian_fd(t=0.0, x=x, m=m, p=p, dx=0.01, scheme="central")
         assert jac is not None
-
-    def test_temp_resolved_bc_initialized_to_none(self):
-        """MFGProblem._temp_resolved_bc is initialized to None (explicit None-init)."""
-        from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-        from mfgarchon.core.mfg_components import MFGComponents
-        from mfgarchon.geometry import TensorProductGrid
-        from mfgarchon.geometry.boundary import no_flux_bc
-
-        H = SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0))
-        grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[10], boundary_conditions=no_flux_bc(dimension=1))
-
-        from mfgarchon.core.mfg_problem import MFGProblem
-
-        comp = MFGComponents(
-            hamiltonian=H,
-            m_initial=lambda x: np.ones_like(x[0]),
-            u_terminal=lambda x: np.zeros_like(x[0]),
-        )
-        problem = MFGProblem(
-            geometry=grid,
-            components=comp,
-            volatility=0.1,
-            T=1.0,
-            Nt=5,
-        )
-        # Must be explicitly initialized, not set at runtime
-        assert hasattr(problem, "_temp_resolved_bc"), (
-            "MFGProblem must declare _temp_resolved_bc in __init__ (not lazily)."
-        )
-        assert problem._temp_resolved_bc is None, "_temp_resolved_bc must start as None."

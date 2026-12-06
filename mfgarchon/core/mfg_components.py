@@ -11,13 +11,14 @@ the logic in separate, focused modules.
 
 from __future__ import annotations
 
-import contextlib
+import copy
 from dataclasses import KW_ONLY, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from mfgarchon.core.derivatives import DerivativeTensors, to_multi_index_dict
+from mfgarchon.core.model import refuse_what_does_not_describe_one_game
 from mfgarchon.types.callable_protocols import (
     CONDITION_SLOTS,
     _remembered,
@@ -37,6 +38,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from mfgarchon.geometry.boundary.conditions import BoundaryConditions
+    from mfgarchon.geometry.protocol import GeometryProtocol
     from mfgarchon.types import HamiltonianJacobians
 
 # Define a limit for values before squaring to prevent overflow within H
@@ -46,6 +48,31 @@ VALUE_BEFORE_SQUARE_LIMIT = 1e150
 # ============================================================================
 # MFG Components for Custom Problem Definition
 # ============================================================================
+
+
+_HELD_BY_A_PROBLEM = "_held_by_a_problem"
+# Where each field of a problem's own components is given, in both forms, as the refusal of an assignment of it after
+# construction advises (#3018 stage 2, line 68)
+_FIELD_ADVICE: dict[str, str] = {
+    "hamiltonian": "Give it as MFGComponents(hamiltonian=) in the components= form, or as Model(hamiltonian=) in the "
+    "model/domain/conditions form",
+    "lagrangian": "Give it as MFGComponents(lagrangian=) in the components= form; in the model/domain/conditions form "
+    "Model(lagrangian=) cannot yet be assembled (#2429)",
+    "m_initial": "Give it as MFGComponents(m_initial=) in the components= form, or as Conditions(m_initial=) in the "
+    "model/domain/conditions form",
+    "u_terminal": "Give it as MFGComponents(u_terminal=) in the components= form, or as Conditions(u_terminal=) in the "
+    "model/domain/conditions form",
+    "parameters": "Give it as MFGComponents(parameters=) in the components= form, or update it in place, "
+    "problem.components.parameters[...] =, in either form",
+    "description": "Give it as MFGComponents(description=) in the components= form; the model/domain/conditions form "
+    "takes none (#2623)",
+    "problem_type": "Give it as MFGComponents(problem_type=) in the components= form; the model/domain/conditions form "
+    "takes none (#2623)",
+}
+_OWN_DATA_ADVICE = (
+    "Keep it in the components' parameters: MFGComponents(parameters=) in the components= form, or "
+    "problem.components.parameters[...] = in either form"
+)
 
 
 @dataclass
@@ -84,10 +111,13 @@ class MFGComponents:
 
     Attributes
     ----------
-    hamiltonian : HamiltonianBase
-        Class-based Hamiltonian H(t, x, p, m). Required.
+    hamiltonian : HamiltonianBase, optional
+        Class-based Hamiltonian H(t, x, p, m). Give it or ``lagrangian``, not both (#2901).
     lagrangian : LagrangianBase, optional
-        Alternative to hamiltonian - auto-converted via Legendre transform.
+        The alternative to ``hamiltonian``. The problem built from these components derives its Hamiltonian
+        (``as_hamiltonian()`` for a ``SeparableLagrangian``, the Legendre transform otherwise) and holds it:
+        ``hamiltonian`` stays ``None``, as given, and the derived Hamiltonian is read through
+        ``MFGProblem.hamiltonian_class`` (user ruling, 2026-11-11; #3028).
     m_initial : Callable | NDArray
         Initial density distribution m_0(x).
     u_terminal : Callable | NDArray
@@ -116,71 +146,77 @@ class MFGComponents:
     description: str = "MFG Problem"
     problem_type: str = "mfg"
 
-    # Internal: stores validated Hamiltonian and Lagrangian classes
-    _hamiltonian_class: Any = field(default=None, init=False, repr=False)
-    _lagrangian_class: Any = field(default=None, init=False, repr=False)
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Assign ``name``, refused where these are a problem's own copy and the problem is built, private names included
+        (#3018 stage 2, line 66): `hold_for_a_problem` marks them. The boundary conditions are not judged, line 51's
+        allowance (the approver's ruling of 2026-11-30)."""
+        if name != "boundary_conditions" and self.__dict__.get(_HELD_BY_A_PROBLEM):
+            advice = _FIELD_ADVICE.get(name, _OWN_DATA_ADVICE)
+            raise NotImplementedError(
+                f"{_shown_name(self)}.{name} assigned on a problem's own components after MFGProblem.__init__ "
+                f"returned: the problem was built from them, and they are assigned only before it returns. {advice} "
+                "(#3018)."
+            )
+        object.__setattr__(self, name, value)
+
+    def __getstate__(self) -> dict[str, Any]:
+        """The state a copy or a pickle carries: not the mark of a problem's own copy, so a copy of them is the
+        caller's to change (#3018 stage 2); a problem marks its own again as it loads."""
+        state = self.__dict__.copy()
+        state.pop(_HELD_BY_A_PROBLEM, None)
+        return state
 
     def __post_init__(self):
-        """Validate and setup Hamiltonian/Lagrangian from class-based specification."""
+        """Refuse what does not describe one game: neither a Hamiltonian nor a Lagrangian, both, one a problem composed
+        with its soft wall, or a Hamiltonian that is not a ``HamiltonianBase``. The components hold the fields as given:
+        the problem built from them derives its Hamiltonian and Lagrangian from these fields as they are then
+        (`derive_the_hamiltonian_and_lagrangian`, #3028). In the components= form nothing derived is written into
+        them; a model/domain/conditions problem marks its own (`mark_as_built_from_a_model`)."""
+        refuse_what_does_not_describe_one_game(self.hamiltonian, self.lagrangian, "MFGComponents")
 
-        from mfgarchon.core.hamiltonian import (
-            HamiltonianBase,
-            LagrangianBase,
-            SeparableHamiltonian,
-            SeparableLagrangian,
-        )
 
-        # Validate Lagrangian if provided
-        if self.lagrangian is not None and isinstance(self.lagrangian, LagrangianBase):
-            self._lagrangian_class = self.lagrangian
+def hold_for_a_problem(components: MFGComponents | None) -> None:
+    """Mark ``components`` as a built problem's own copy, whose fields are then refused (#3018 stage 2, line 66)."""
+    if components is not None:
+        components.__dict__[_HELD_BY_A_PROBLEM] = True
 
-        # Issue #899: Accept either H or L (or both).
-        # If only L is provided, derive H for PDE solvers.
-        # If only H is provided, derive L if it's separable.
-        if self.hamiltonian is not None and self.lagrangian is not None:
-            # Both provided: use as-is, no conversion
-            pass
-        elif self.lagrangian is not None and self.hamiltonian is None:
-            # L only: derive H for PDE solvers
-            if isinstance(self.lagrangian, LagrangianBase):
-                # Issue #1068: isinstance(SeparableLagrangian) replaces hasattr(, "as_hamiltonian").
-                # SeparableLagrangian is the only LagrangianBase subclass with as_hamiltonian().
-                if isinstance(self.lagrangian, SeparableLagrangian):
-                    # SeparableLagrangian: analytic conversion, no DualHamiltonian
-                    self.hamiltonian = self.lagrangian.as_hamiltonian()
-                else:
-                    # General: numerical Legendre transform (legacy path)
-                    self.hamiltonian = self.lagrangian.legendre_transform()
-        elif self.hamiltonian is not None and self.lagrangian is None:
-            # H only: derive L if separable (for ADMM/variational)
-            # Issue #1068: isinstance(SeparableHamiltonian) replaces hasattr(, "control_cost")
-            # and hasattr(, "_potential"). Only SeparableHamiltonian carries both attributes.
-            if isinstance(self.hamiltonian, SeparableHamiltonian):
-                self._lagrangian_class = SeparableLagrangian(
-                    control_cost=self.hamiltonian.control_cost,
-                    potential=getattr(self.hamiltonian, "_potential", None),
-                    coupling=getattr(self.hamiltonian, "_coupling", None),
-                )
 
-        # Validate: at least one of H or L must be provided
-        if self.hamiltonian is None and self.lagrangian is None:
-            raise ValueError(
-                "MFGComponents requires a Hamiltonian or Lagrangian.\n\n"
-                "Example:\n"
-                "  from mfgarchon.core.hamiltonian import SeparableHamiltonian, QuadraticControlCost\n\n"
-                "  H = SeparableHamiltonian(\n"
-                "      control_cost=QuadraticControlCost(control_cost=1.0),\n"
-                "      coupling=lambda m: m**2,\n"
-                "  )\n"
-                "  components = MFGComponents(hamiltonian=H, m_initial=..., u_terminal=...)"
-            )
+def own_copy_for_a_problem(components: MFGComponents | None) -> MFGComponents | None:
+    """The copy of ``components`` a problem holds, and its record of its inputs replays (#2702, #3028).
 
-        if self.hamiltonian is not None:
-            if not isinstance(self.hamiltonian, HamiltonianBase):
-                raise TypeError(
-                    f"hamiltonian must be a HamiltonianBase instance, got {type(self.hamiltonian).__name__}."
-                )
-            self._hamiltonian_class = self.hamiltonian
+    A construction marks the components it holds as its own, which then refuse an assignment (`hold_for_a_problem`,
+    #3018 stage 2); into a shallow copy, the mark leaves the caller's object the caller's to change. Nothing derived is
+    written into them: the problem holds what it derives (#3028). The fields' values are shared: no construction writes
+    into them (#2702's census). ``MFGProblem`` reads this.
+    """
+    return None if components is None else copy.copy(components)
+
+
+def _shown_name(components: MFGComponents) -> str:
+    """The class a message names: ``MFGComponents`` for the model form's, whose class is a private mark, else the
+    caller's own class."""
+    return "MFGComponents" if isinstance(components, _ComponentsBuiltFromAModel) else type(components).__name__
+
+
+class _ComponentsBuiltFromAModel(MFGComponents):
+    """The components a model/domain/conditions problem's construction builds from its ``Model`` and ``Conditions``:
+    derived, and a description of part of the game, since they hold no field for the Model's ``coupling_cost``,
+    ``terminal_coupling``, ``volatility`` or ``volatility_kind`` (#3028 plan v3, § 4.7). The class adds no field and is
+    the mark: ``copy.copy``, ``copy.deepcopy``, pickle and ``dataclasses.replace`` all keep an object's class, where
+    ``dataclasses.replace`` would drop an attribute set on the instance. ``MFGProblem``'s components form refuses it."""
+
+    def __repr__(self) -> str:
+        """As ``MFGComponents``: the class is a private mark, not a name a caller builds."""
+        return "MFGComponents" + super().__repr__()[len(type(self).__qualname__) :]
+
+
+def mark_as_built_from_a_model(components: MFGComponents | None) -> None:
+    """Mark ``components`` as the ones a model/domain/conditions problem's construction builds from its Model: their
+    class becomes `_ComponentsBuiltFromAModel`, which adds no field (#3028 plan v3 § 4.7). The construction's one deriver
+    calls it, for a problem built and for one unpickled or copied, whose components a pickle written before the class
+    existed holds as plain ``MFGComponents`` (plan v4, review 2's B2)."""
+    if components is not None and type(components) is MFGComponents:
+        components.__class__ = _ComponentsBuiltFromAModel
 
 
 # ============================================================================
@@ -200,8 +236,8 @@ class HamiltonianMixin:
 
     Required attributes from the inheriting class:
     - components: MFGComponents | None
+    - _hamiltonian: the Hamiltonian the problem's construction derived (#3028)
     - is_custom: bool
-    - coupling_coefficient: float
     - tSpace: np.ndarray
     - spatial_shape: tuple
     - dimension: int
@@ -212,8 +248,8 @@ class HamiltonianMixin:
 
     # Type hints for attributes expected from MFGProblem
     components: MFGComponents | None
+    _hamiltonian: Any
     is_custom: bool
-    coupling_coefficient: float
     tSpace: np.ndarray
     spatial_shape: tuple
     dimension: int
@@ -239,9 +275,7 @@ class HamiltonianMixin:
             )
 
         # Issue #673: Class-based Hamiltonian required
-        has_hamiltonian_class = getattr(self.components, "_hamiltonian_class", None) is not None
-
-        if not has_hamiltonian_class:
+        if self._hamiltonian is None:
             raise ValueError(
                 "Class-based Hamiltonian must be provided in MFGComponents.\n\n"
                 "Example:\n"
@@ -284,7 +318,7 @@ class HamiltonianMixin:
             raise ValueError("Must provide 'derivs' to H()")
 
         # Get class-based Hamiltonian
-        H_class = getattr(self.components, "_hamiltonian_class", None) if self.components else None
+        H_class = self._hamiltonian
         if H_class is None:
             raise ValueError(
                 "Class-based Hamiltonian must be provided in MFGComponents.\n\n"
@@ -368,7 +402,7 @@ class HamiltonianMixin:
             raise ValueError("Must provide 'derivs' to dH_dm()")
 
         # Get class-based Hamiltonian
-        H_class = getattr(self.components, "_hamiltonian_class", None) if self.components else None
+        H_class = self._hamiltonian
         if H_class is None:
             raise ValueError(
                 "Class-based Hamiltonian must be provided in MFGComponents.\n\n"
@@ -448,7 +482,7 @@ class HamiltonianMixin:
             Array of shape (dimension,) containing dH/dp_i for each dimension.
         """
         # Get class-based Hamiltonian
-        H_class = getattr(self.components, "_hamiltonian_class", None) if self.components else None
+        H_class = self._hamiltonian
         if H_class is None:
             raise ValueError("Class-based Hamiltonian must be provided in MFGComponents.")
 
@@ -508,7 +542,7 @@ class HamiltonianMixin:
             or None if not applicable.
         """
         # Issue #673: Get Jacobian from class-based Hamiltonian
-        H_class = getattr(self.components, "_hamiltonian_class", None) if self.components else None
+        H_class = self._hamiltonian
         # Issue #1068: getattr with sentinel replaces hasattr() for optional-method check.
         # Body remains pass: solver reads H.jacobian_fd() directly when it needs it.
         if H_class is not None and getattr(H_class, "jacobian_fd", None) is not None:
@@ -565,13 +599,12 @@ class ConditionsMixin:
     m_init: np.ndarray
     u_fin: np.ndarray
     dimension: int
-    # Issue #1068: explicit None-init avoids hasattr() in using_resolved_bc().
-    # Must be initialized to None in MFGProblem.__init__; see mfg_problem.py.
-    _temp_resolved_bc: Any | None  # BoundaryConditions | None at runtime
+    geometry: GeometryProtocol
 
     def _condition_on_grid(self, condition: Any, time_value: float, role: str) -> NDArray | None:
         """``condition`` on the problem's grid, read by the names it declares at ``time_value`` if it declares time
-        (#2431, #2875), or None with no grid to read it on. The grid is its first batch, so its reads are compared here."""
+        (#2431, #2875), or None with no grid to read it on. The grid is its first batch, so its reads are compared here.
+        On a network it is read at each node instead, with the node as x (#1472)."""
         bound = _remembered(condition, CONDITION_SLOTS, role)
         if "x" not in bound.passes:
             advice = keeping_what_it_froze(condition, "Name its space parameter x")
@@ -579,6 +612,12 @@ class ConditionsMixin:
                 f"{role} {getattr(condition, '__qualname__', condition)!r} takes time and no space. It is a function of "
                 f"space: {advice}."
             )
+        if self.geometry is not None:
+            from mfgarchon.utils.validation.components import read_a_condition_at_network_nodes
+
+            at_each_node = read_a_condition_at_network_nodes(bound, self.geometry, time_value)
+            if at_each_node is not None:
+                return at_each_node
         num_intervals = self._get_num_intervals()
         if self.dimension == 1 and num_intervals is not None:
             grid = np.asarray(self._get_spatial_grid_internal())[: num_intervals + 1]
@@ -711,82 +750,3 @@ class ConditionsMixin:
                 )
             bc = periodic_bc(dimension=dimension)
         return refuse_shared_flux(bc, consumer="MFGProblem.get_boundary_conditions")
-
-    @contextlib.contextmanager
-    def using_resolved_bc(self, state: dict[str, Any]):
-        """
-        Context manager for temporarily using resolved boundary conditions (Issue #625).
-
-        This is the unified API for dynamic BC resolution. When BoundaryConditions
-        contain BCValueProvider objects, this
-        context manager resolves them to concrete values for the duration of
-        the context.
-
-        Args:
-            state: Iteration state dict passed to provider.compute().
-                   Standard keys: 'm_current', 'U_current', 'geometry', 'volatility'.
-
-        Yields:
-            self (the problem instance with resolved BC)
-
-        Example:
-            >>> # In FixedPointIterator
-            >>> state = {'m_current': M_old, 'geometry': self.problem.geometry, ...}
-            >>> with self.problem.using_resolved_bc(state):
-            ...     U_new = self.hjb_solver.solve_hjb_system(...)
-            >>> # BC is automatically restored after context
-
-        Note:
-            - If BC has no providers, this is a no-op (fast path)
-            - Thread-safety: This modifies geometry.boundary_conditions temporarily
-            - The geometry must support set_boundary_conditions() method
-        """
-        # Get current BC
-        current_bc = self.get_boundary_conditions()
-
-        # Fast path: no providers to resolve
-        if not current_bc.has_providers():
-            yield self
-            return
-
-        # Resolve providers to concrete values
-        resolved_bc = current_bc.with_resolved_providers(state)
-
-        # Store original BC and set resolved
-        # Use geometry's set_boundary_conditions if available
-        original_bc = None
-        geometry_has_setter = False
-        # A components BC beside the geometry's is the same declaration (#2530, row B9): it is resolved with it,
-        # or the owner would compare the resolved geometry BC against the unresolved one and refuse the pair.
-        original_components_bc = None
-
-        try:
-            if self.geometry is not None:
-                set_bc = getattr(self.geometry, "set_boundary_conditions", None)
-                if callable(set_bc):
-                    geometry_has_setter = True
-                    original_bc = self.geometry.get_boundary_conditions()
-                    self.geometry.set_boundary_conditions(resolved_bc)
-                    if self.components is not None and self.components.boundary_conditions is not None:
-                        original_components_bc = self.components.boundary_conditions
-                        self.components.boundary_conditions = resolved_bc
-
-            if not geometry_has_setter:
-                # Fallback: store resolved BC in a temporary attribute.
-                # Issue #1068: _temp_resolved_bc is explicitly initialized to None in
-                # MFGProblem.__init__; no hasattr() needed.
-                original_bc = self._temp_resolved_bc
-                self._temp_resolved_bc = resolved_bc
-
-            yield self
-
-        finally:
-            # Restore original BC
-            if geometry_has_setter and self.geometry is not None:
-                self.geometry.set_boundary_conditions(original_bc)
-                if original_components_bc is not None:
-                    self.components.boundary_conditions = original_components_bc
-            else:
-                # Issue #1068: _temp_resolved_bc is always present (None-init).
-                # Restore to prior value (None if it was never set).
-                self._temp_resolved_bc = original_bc

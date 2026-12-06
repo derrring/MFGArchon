@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from mfgarchon.utils.numerical.integration import trapezoid
+from mfgarchon.utils.numpy_compat import trapezoid
 
 from .base_backend import BaseBackend
 
@@ -119,17 +119,14 @@ class NumPyBackend(BaseBackend):
             "numpy_version": np.__version__,
         }
 
-    def memory_usage(self) -> dict | None:
+    def memory_usage(self) -> dict:
         """Get memory usage information."""
-        try:
-            import psutil
+        import psutil
 
-            process = psutil.Process()
-            memory_info = process.memory_info()
-            return {
-                "rss": memory_info.rss,  # Resident Set Size
-                "vms": memory_info.vms,  # Virtual Memory Size
-                "percent": process.memory_percent(),
-            }
-        except ImportError:
-            return None
+        process = psutil.Process()
+        memory_info = process.memory_info()
+        return {
+            "rss": memory_info.rss,  # Resident Set Size
+            "vms": memory_info.vms,  # Virtual Memory Size
+            "percent": process.memory_percent(),
+        }

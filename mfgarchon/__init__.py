@@ -1,10 +1,6 @@
-from importlib.metadata import PackageNotFoundError, version
+from .utils.version import MFGARCHON_VERSION as _MFGARCHON_VERSION
 
-try:
-    __version__ = version("mfgarchon")  # Matches the name in pyproject.toml
-except PackageNotFoundError:
-    # package is not installed
-    __version__ = "0.0.0-dev"  # Or some other placeholder
+__version__ = _MFGARCHON_VERSION
 
 # Ensure NumPy 2.0+ compatibility on import
 from .utils.numpy_compat import ensure_numpy_compatibility
@@ -38,13 +34,6 @@ from .core.mfg_problem import (  # noqa: E402
     MFGProblem,
 )
 from .core.model import Conditions, Model  # noqa: E402
-from .extensions.topology import (  # noqa: E402
-    NetworkMFGComponents,
-    NetworkMFGProblem,
-    create_grid_mfg_problem,
-    create_random_mfg_problem,
-    create_scale_free_mfg_problem,
-)
 from .factory import (  # noqa: E402
     SolverFactory,
 )
@@ -131,8 +120,6 @@ __all__ = [
     "NetworkBackendType",
     "NetworkData",
     # Network MFG
-    "NetworkMFGComponents",
-    "NetworkMFGProblem",
     "NetworkType",
     "OperationType",
     "RandomNetwork",
@@ -143,10 +130,7 @@ __all__ = [
     "VariationalMFGComponents",
     "VariationalMFGProblem",
     "compute_network_statistics",
-    "create_grid_mfg_problem",
     "create_network",
-    "create_random_mfg_problem",
-    "create_scale_free_mfg_problem",
     "get_backend_manager",
     "set_preferred_backend",
     "show_optional_features",

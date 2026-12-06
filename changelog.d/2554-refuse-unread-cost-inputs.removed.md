@@ -6,7 +6,7 @@
     - for a potential, the Hamiltonian's `potential=`, e.g. `SeparableHamiltonian(potential=...)`;
     - for a density term, its `coupling=` with `coupling_dm=`.
   - **Removed, as only those inputs fed them:** `problem.f_potential`, `problem.gamma`, `MFGProblem.get_potential_at_time`, and HJB-GFDM's warning that `f_potential` was being ignored.
-  - `NetworkMFGComponents`, a dataclass subclass, loses the inherited field too. Passing it there raises the generic unexpected-keyword `TypeError` (#2561).
+  - `NetworkMFGComponents`, a dataclass subclass, lost the inherited field too, and passing it there raised the generic unexpected-keyword `TypeError` (#2561). `NetworkMFGComponents` is removed in the same release (#1472).
   - A sixth positional argument to `MFGComponents` is refused. That slot was `potential_func`, and would otherwise pass silently into `boundary_conditions`.
   - #2378's entry in this release reorders `potential_func`'s arguments to `(t, x)`. That no longer applies: the keyword is refused.
   - The legacy keyword `MFGProblem(potential=)` raises `TypeError` too; the Hamiltonian's `potential=` is the channel.

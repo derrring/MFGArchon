@@ -88,9 +88,9 @@ def create_simple_coupled_problem(
         conditions=conditions,
         Nt=Nt,
     )
-    # Store for use by visualization/solver code
-    problem.coupling_strength = coupling_strength
-    problem.goal_position = goal_position
+    # Metadata for use in solve/visualization code, in the components' parameters: a built problem refuses a public
+    # attribute of its own (#3018)
+    problem.components.parameters.update(coupling_strength=coupling_strength, goal_position=goal_position)
     return problem
 
 
@@ -113,7 +113,7 @@ def solve_mfg_with_enhancements(use_enhancements=True):
     print("\nProblem setup:")
     print("  Domain: [0, 1] × [0, 1]")
     print(f"  Grid: {problem.geometry.grid.Nx_points}")
-    print(f"  Coupling: {problem.coupling_strength}")
+    print(f"  Coupling: {problem.components.parameters['coupling_strength']}")
 
     if use_enhancements:
         print("\nEnhancements:")

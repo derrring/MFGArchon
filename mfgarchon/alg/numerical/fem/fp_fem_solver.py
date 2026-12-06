@@ -15,9 +15,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 from mfgarchon.alg.base_solver import SchemeFamily
 from mfgarchon.alg.numerical.weak_form_fp_solver import WeakFormFPSolver
 from mfgarchon.geometry.boundary import BCType
+from mfgarchon.types.callable_protocols import coordinate_tuple
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.pde_coefficients import assert_quadratic_drift
 
@@ -123,6 +126,17 @@ class FPFEMSolver(WeakFormFPSolver):
 
         return get_dirichlet_dofs_and_values(self._basis, self._bc, t=t)
 
+    def prescribed_density(self, level: int) -> tuple[NDArray, NDArray] | None:
+        """The dofs the step condenses at level ``level`` and their values at t_level: `_dirichlet_dofs_and_values`, the
+        read the step writes them from (`WeakFormFPSolver.solve_fp_system`, its condensing branch). None when the BC is
+        pure Neumann, where the step condenses nothing, or condenses no dof (#2991)."""
+        if self._is_pure_neumann():
+            return None
+        dofs, values = self._dirichlet_dofs_and_values(level * self.problem.dt)
+        if dofs.size == 0:
+            return None
+        return dofs, values
+
     def _apply_bc_to_system(
         self, matrix: sparse.csr_matrix, rhs: NDArray, t: float | None = None
     ) -> tuple[sparse.csr_matrix, NDArray]:
@@ -167,7 +181,7 @@ class FPFEMSolver(WeakFormFPSolver):
         return assemble_robin_terms(self._basis, self._bc, D, natural_bc="flux", lump=self._disc.lumps_mass)
 
     # --- advection from drift via exact quadrature-point gradient of U --------
-    def _build_advection(self, U_n: NDArray, D: float = 0.0) -> sparse.csr_matrix:
+    def _build_advection(self, U_n: NDArray, D: float = 0.0, *, t: float, m_n: NDArray) -> sparse.csr_matrix:
         r"""Assemble the mass-conserving FP advection block for drift $v = \alpha^* = H.\text{optimal\_control}(\nabla U_n)$.
 
         The raw convective form $C_{ij} = \int \phi_i\,(v\cdot\nabla\phi_j)\,dx$ (gradient on the
@@ -208,7 +222,7 @@ class FPFEMSolver(WeakFormFPSolver):
         # velocity-channel call site, NOT in the shared assert_quadratic_drift guard, which must
         # keep no-op'ing for non-separable H. Ordered before the #1542 assert so a non-quadratic Separable still
         # hits the #1542 guard below.
-        from mfgarchon.core.hamiltonian import SeparableHamiltonian
+        from mfgarchon.core.hamiltonian import SeparableHamiltonian, checked_control
 
         if not isinstance(H, SeparableHamiltonian):
             raise NotImplementedError(
@@ -224,12 +238,18 @@ class FPFEMSolver(WeakFormFPSolver):
         # wrong-sign / wrong-form drift (that capability is Phase 1, not this byte-safe PR).
         assert_quadratic_drift(self.problem, context="FP FEM advection")
         du = self._basis.interpolate(U_n)
-        # x at quadrature points, same (dim, nelems, nqp) layout as du.grad (= p). The density m and
-        # timestep t are inert for the SeparableHamiltonian owner (optimal_control depends only on p);
-        # the base time-stepping loop threads neither the density DOFs nor the step index n into
-        # _build_advection, so m/t are passed as None/0.0.
+        # At the quadrature points: x in the (dim, nelems, nqp) layout of du.grad (= p), and the step's density in
+        # that layout without its first axis. A subclass's own optimal_control may read t and m, so the step's own
+        # are handed (#2903; docs/user/CONVENTIONS.md, "What the Fokker–Planck solver receives").
         x_qp = self._basis.global_coordinates().value
-        alpha = H.optimal_control(x=tuple(x_qp), m=None, p=du.grad, t=0.0)
+        m_qp = self._basis.interpolate(m_n).value
+        alpha = checked_control(
+            H.optimal_control(x=coordinate_tuple(np.moveaxis(x_qp, 0, -1), dim), m=m_qp, p=du.grad, t=t),
+            du.grad,
+            reader="FPFEMSolver",
+            source=H,
+            m=m_qp,
+        )
 
         @BilinearForm
         def advection_form(u, v, w):

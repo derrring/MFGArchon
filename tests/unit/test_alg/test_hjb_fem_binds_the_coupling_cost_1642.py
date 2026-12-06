@@ -12,7 +12,7 @@ mass matrix's row sums, and the couplers hand that binding to the HJB source.
 
 from __future__ import annotations
 
-import inspect
+import functools
 import logging
 import warnings
 
@@ -25,9 +25,10 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.base_mfg import hjb_solve_kwargs
 from mfgarchon.alg.numerical.coupling.source_composition import compose_hjb_source
 from mfgarchon.config import MFGSolverConfig, PicardConfig
+from mfgarchon.config.damping import DampingPolicy
+from mfgarchon.core.coupling_costs import InteractionCost, PotentialCost
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry.boundary import no_flux_bc
-from mfgarchon.operators.interaction import InteractionCost, PotentialCost
 from mfgarchon.operators.interaction.kernels import GaussianKernel, RadialKernel
 
 skfem = pytest.importorskip("skfem", reason="scikit-fem required for FEM tests")
@@ -99,7 +100,9 @@ def _frozen(hjb, problem):
     return M, U
 
 
-_PICARD = MFGSolverConfig(picard=PicardConfig(max_iterations=5, tolerance=1e-12, relaxation=0.5, verbose=False))
+_PICARD = MFGSolverConfig(
+    picard=PicardConfig(max_iterations=5, tolerance=1e-12, damping=DampingPolicy.constant(0.5), verbose=False)
+)
 
 
 def test_the_p1_measure_is_the_dofs_with_the_lumped_mass():
@@ -214,7 +217,9 @@ def test_an_hjb_solver_built_from_another_problem_reads_the_solved_problems_cost
         return -1.5 * np.cos(3 * np.pi * np.asarray(x, dtype=float))
 
     def fpi(solved, hjb, fp):
-        U, *_ = FixedPointIterator(solved, hjb, fp, relaxation=0.5).solve(max_iterations=3, tolerance=1e-12)
+        U, *_ = FixedPointIterator(solved, hjb, fp, damping=DampingPolicy.constant(0.5)).solve(
+            max_iterations=3, tolerance=1e-12
+        )
         return np.asarray(U)
 
     logging.disable(logging.WARNING)
@@ -593,7 +598,7 @@ def test_a_constant_kernel_as_g_shifts_u_at_t_by_c_times_the_mass():
 
 def _g_refused(case):
     """The call ``test_a_terminal_coupling_that_cannot_be_read_is_refused_by_name`` refuses, for ``case``."""
-    from mfgarchon.alg.numerical.coupling.source_composition import CouplingBinding
+    from mfgarchon.core.mfg_problem import CouplingBinding
 
     if case == "HJB-FEM P2":
         return lambda: HJBFEMSolver(_g_problem("G"), order=2)
@@ -603,24 +608,6 @@ def _g_refused(case):
         problem = _g_problem("G")
         points = np.asarray(problem.geometry.get_spatial_grid(), dtype=float)
         return lambda: MeshlessGalerkinHJBSolver(problem, collocation_points=points, delta=0.3)
-    if case in ("GraphMFGSolver", "RegimeSwitchingIterator", "MFGResidual"):
-        problems = [_g_problem("G"), _g_problem("G")]
-        hjbs, fps = [HJBFEMSolver(p) for p in problems], [FPFEMSolver(p) for p in problems]
-        if case == "GraphMFGSolver":
-            from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
-            from mfgarchon.alg.numerical.coupling.graph_mfg_solver import GraphMFGSolver
-
-            coupling = AdjacencyCoupling(np.array([[0.0, 1.0], [1.0, 0.0]]))
-            return lambda: GraphMFGSolver(problems, coupling, hjbs, fps, max_iterations=2).solve()
-        if case == "RegimeSwitchingIterator":
-            from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
-            from mfgarchon.core.regime_switching import RegimeSwitchingConfig
-
-            config = RegimeSwitchingConfig(transition_matrix=np.array([[-1.0, 1.0], [1.0, -1.0]]))
-            return lambda: RegimeSwitchingIterator(problems, config, hjbs, fps, max_iterations=2).solve()
-        from mfgarchon.alg.numerical.coupling.mfg_residual import MFGResidual
-
-        return lambda: MFGResidual(problems[0], hjbs[0], fps[0])
     if case == "MultiPopulationIterator":
         from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
         from mfgarchon.core.multi_population import MultiPopulationProblem
@@ -664,25 +651,23 @@ _G_REFUSALS = {
     "HJB-FEM P2": r"HJBFEMSolver\(order=2\) binds .*Model\(terminal_coupling=\.\.\.\) on P1 only",
     "the meshless solver": r"MeshlessGalerkinHJBSolver solves on its own discretization and binds no "
     r"Model\(terminal_coupling=\.\.\.\)",
-    "GraphMFGSolver": r"GraphMFGSolver has no binding of Model\(terminal_coupling=\.\.\.\) on this Mesh2D",
-    "RegimeSwitchingIterator": r"RegimeSwitchingIterator has no binding of Model\(terminal_coupling=\.\.\.\) on this",
-    "MFGResidual": r"MFGResidual has no binding of Model\(terminal_coupling=\.\.\.\) on this Mesh2D",
     "MultiPopulationIterator": r"population\(s\) \[0\] set Model\(terminal_coupling=\.\.\.\)",
     "no binding": r"MFGProblem.terminal_value has no binding of Model\(terminal_coupling=\.\.\.\) on this Mesh2D",
-    "a binding on other points": r"on 81 points that are not this problem's 81, in their order, compared bitwise",
+    "a binding on other points": r"on 81 points that are not this problem's 81, in their order, compared within",
     "another problem's G": r"a binding of another problem's terminal coupling",
-    "two bindings of one G": r"for a problem that binds its own on its grid: one G with two bindings",
+    "two bindings of one G": r"on 81 points that are not this problem's 81, in their order, compared within",
 }
 
 
 @pytest.mark.parametrize("case", list(_G_REFUSALS))
 def test_a_terminal_coupling_that_cannot_be_read_is_refused_by_name(case):
     """Off a grid the problem declares G and binds none, and every reader that cannot read it refuses it by name (#1642,
-    stage 1b's G line): a solver with no point measure, P2 and the meshless solver, at construction; the routes that
-    hand ``terminal_value`` no binding (graph, regime switching, the Newton residual), as they refuse F; the
+    stage 1b's G line): a solver with no point measure, P2 and the meshless solver, at construction; the
     multi-population iterator, where G is single-population (the user's ruling 5); and ``terminal_value`` itself, for
-    no binding, a binding on other points, a binding of another problem's G, and a binding beside the problem's own on
-    a grid, one G with two bindings."""
+    no binding, a binding on other points, a binding of another problem's G, and, on a grid, a binding of the same G
+    that is not the problem's own, refused at its nodes by the one check (#3028). The graph and regime-switching routes
+    read it through each component's HJB
+    solver's binding since #2997's stage 1b (the next test)."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
         call = _g_refused(case)
@@ -690,14 +675,83 @@ def test_a_terminal_coupling_that_cannot_be_read_is_refused_by_name(case):
             call()
 
 
-def test_a_network_problem_refuses_a_terminal_binding():
-    """``NetworkMFGProblem.terminal_value``, the protocol's second implementer, takes ``binding`` and ``reader`` as
-    ``MFGProblem.terminal_value`` does, since ``BaseHJBSolver.solve`` hands both on the network route
-    (``NetworkHJBSolver.solve()`` on a ``GridNetwork``), and refuses a binding, since a network binds no terminal
-    coupling (#1642, #2568)."""
-    from mfgarchon.extensions.topology import NetworkMFGProblem
+@pytest.mark.parametrize("route", ["GraphMFGSolver", "RegimeSwitchingIterator"])
+def test_a_component_route_reads_an_off_grid_terminal_coupling_through_each_components_binding(route):
+    """Off a grid the problem binds no G, and a route reads it through the HJB solver's binding. The graph and
+    regime-switching routes handed ``terminal_value`` none and refused G; through the iterate's owner each component
+    hands its own HJB solver's binding (#2997 stage 1b, ruling 11). With two components and nothing coupling them, each
+    component's U and M after five sweeps are FixedPoint's on its own problem, bit for bit. A component handed the other
+    component's binding is refused, as another problem's G."""
+    from mfgarchon.alg.numerical.coupling import FixedPointIterator
+    from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
+    from mfgarchon.alg.numerical.coupling.graph_mfg_solver import GraphMFGSolver
+    from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
+    from mfgarchon.core.regime_switching import RegimeSwitchingConfig
 
-    terminal_value = NetworkMFGProblem.terminal_value
-    assert list(inspect.signature(terminal_value).parameters) == ["self", "m_terminal", "binding", "reader"]
-    with pytest.raises(ValueError, match=r"FixedPointIterator was handed a binding of Model\(terminal_coupling"):
-        terminal_value(object.__new__(NetworkMFGProblem), None, binding=object(), reader="FixedPointIterator")
+    problems = [_g_problem("G"), _g_problem("G")]
+    hjbs, fps = [HJBFEMSolver(p) for p in problems], [FPFEMSolver(p) for p in problems]
+    if route == "GraphMFGSolver":
+        coupling = AdjacencyCoupling(np.zeros((2, 2)), alpha=0.1, beta=0.1)
+        result = GraphMFGSolver(problems, coupling, hjbs, fps, max_iterations=5, tolerance=1e-14).solve()
+    else:
+        config = RegimeSwitchingConfig(transition_matrix=np.zeros((2, 2)))
+        result = RegimeSwitchingIterator(problems, config, hjbs, fps, max_iterations=5, tolerance=1e-14).solve()
+    assert result.iterations == 5
+    for k in range(2):
+        alone = _g_problem("G")
+        fixed = FixedPointIterator(alone, HJBFEMSolver(alone), FPFEMSolver(alone)).solve(
+            max_iterations=5, tolerance=1e-14, verbose=False
+        )
+        assert np.array_equal(np.asarray(result.U[k]), fixed.U), f"component {k}'s U"
+        assert np.array_equal(np.asarray(result.M[k]), fixed.M), f"component {k}'s M"
+
+
+def test_newton_reads_an_off_grid_terminal_coupling_through_the_hjb_solvers_binding():
+    """Off a grid the problem binds no G, and a route reads it through the HJB solver's binding. Newton's residual
+    handed ``terminal_value`` none and refused G; through the iterate's owner it hands the binding (#2997 ruling 11),
+    and its fixed point is FixedPoint's. Every warm-up sweep is judged as FixedPoint's is (#2997), so on this mesh at
+    tolerance 1e-8 Newton stops inside its warm-up at FixedPoint's sweep, 34, with FixedPoint's U bit for bit, where G
+    itself moves U by 0.26; at 4cd1803f it ran all 200 warm-up sweeps and ended 3.7e-9 away. The Newton phase is
+    covered by recording instead: on a coarse
+    mesh (refine 1, Nt = 2), with no warm-up and one Newton step, every one of its 304 HJB solves, the
+    finite-difference Jacobian's among them, is handed u(T) read through the binding at its own m(T). G is an
+    interaction cost there, whose derivative K * m(T) moves with m(T), so the level read is seen: u(T) read at m(0)
+    instead is 5.9e-2 away, and g alone 0.18. A linear G (``PotentialCost``) would not see the level at all."""
+    from mfgarchon.alg.numerical.coupling import FixedPointIterator, NewtonMFGSolver
+
+    solved = _g_problem("G")
+    fixed_point = FixedPointIterator(
+        solved, HJBFEMSolver(solved), FPFEMSolver(solved), damping=DampingPolicy.constant(0.5)
+    ).solve(max_iterations=200, tolerance=1e-8, verbose=False)
+    newton_problem = _g_problem("G")
+    newton_result = NewtonMFGSolver(
+        newton_problem, HJBFEMSolver(newton_problem), FPFEMSolver(newton_problem), picard_warmup=200
+    ).solve(max_iterations=200, tolerance=1e-8, verbose=False)
+    U, _, info = newton_result.U, newton_result.M, newton_result.metadata
+    assert fixed_point.converged
+    assert info["convergence_reason"].startswith("Picard warm-up: Converged: ")
+    assert info["picard_iterations"] == fixed_point.iterations
+    gap = float(np.max(np.abs(U - fixed_point.U)))
+    assert gap == 0.0, f"Newton's fixed point is {gap:.3e} from FixedPoint's on an off-grid G"
+
+    coarse = _g_problem(g=InteractionCost(GaussianKernel(amplitude=1.0, length_scale=0.3)), nt=2, refine=1)
+    hjb = HJBFEMSolver(coarse)
+    handed = []
+    inner = hjb.solve_hjb_system
+
+    @functools.wraps(inner)
+    def recording(M, U_terminal, *args, **kwargs):
+        handed.append((np.array(M, copy=True), np.array(U_terminal, copy=True)))
+        return inner(M, U_terminal, *args, **kwargs)
+
+    hjb.solve_hjb_system = recording
+    newton_result = NewtonMFGSolver(coarse, hjb, FPFEMSolver(coarse), picard_warmup=0, newton_max_iterations=1).solve(
+        max_iterations=1, tolerance=1e-12, verbose=False
+    )
+    _, _, info = newton_result.U, newton_result.M, newton_result.metadata
+    assert info["newton_iterations"] == 1
+    assert len(handed) > 2 * coarse.num_spatial_points, "the Newton phase's Jacobian must have made HJB solves"
+    binding = hjb.terminal_binding()
+    for M, u_terminal in handed:
+        expected = np.asarray(coarse.terminal_value(M[-1], binding=binding)).reshape(u_terminal.shape)
+        np.testing.assert_array_equal(u_terminal, expected)

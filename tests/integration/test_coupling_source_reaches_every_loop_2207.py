@@ -69,6 +69,7 @@ from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwi
 from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
 from mfgarchon.alg.numerical.stochastic import CommonNoiseMFGSolver
+from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
@@ -167,7 +168,6 @@ def _problem(**source_fields):
         domain=grid,
         conditions=Conditions(m_initial=_m_initial, u_terminal=_u_terminal, T=0.2),
         Nt=5,
-        coupling_coefficient=0.0,
         **source_fields,
     )
 
@@ -343,7 +343,7 @@ def test_each_population_solves_with_its_own_source(field):
             MultiPopulationProblem(populations=problems, population_names=["a", "b"]),
             [HJBFDMSolver(p) for p in problems],
             [FPFDMSolver(p) for p in problems],
-            relaxation=0.5,
+            damping=DampingPolicy.constant(0.5),
         ).solve(**_CONVERGED)
         assert result.converged
         return result.U, result.M
@@ -369,10 +369,10 @@ def _regime_solve(*per_regime_fields):
         [FPFDMSolver(p) for p in problems],
         max_iterations=_CONVERGED["max_iterations"],
         tolerance=_CONVERGED["tolerance"],
-        damping=0.5,
+        damping=DampingPolicy.constant(0.5),
     ).solve()
     assert result.converged
-    return result.values, result.densities
+    return result.U, result.M
 
 
 def test_each_regime_adds_its_own_hjb_source_to_the_cross_regime_term():
