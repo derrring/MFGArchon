@@ -544,7 +544,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 neighbourhood does not contain it is refused either way.
             positive_qp_fan: ``positive_qp_fan`` scheme only (#1689): a ``GuardedFanParameters`` of the
                 fan's apertures and radii and the Laplacian's pools, each validated against the range the
-                scheme's monotonicity argument supports. None takes the defaults, the paper's values.
+                scheme supports. None takes the defaults, the paper's values.
         """
         super().__init__(problem)
 
