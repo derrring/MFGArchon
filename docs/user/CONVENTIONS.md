@@ -1117,6 +1117,32 @@ covers its batch against its points (§ *What construction compares*).
     obstacle (`segments_clear`, the cloud geodesic), a Voronoi cell's clipping polygon, the meshfree particle handler's
     signed distance, a finite-difference gradient's stencil (`sdf_gradient`, `outward_normal_from_sdf`) and sampling's
     draws.
+  - **With `MFGARCHON_COMPARE_EVERY_READ=1`:** a diagnostic, off by default, for a result that looks wrong or a body
+    newly written. From the comparison of a batch read at a door that compares (*Where*; a Hamiltonian's doors at the
+    consistency check's probes alone, *A Hamiltonian's doors are compared with its methods*) it removes the samples,
+    since every row is compared against its read alone; the re-reads, since none is made; and the record, which is not
+    consulted. Where a comparison is made and what a row read alone can show stay as they are. So does the margins'
+    rule, but its largest value is then taken over every row: on 21 nodes, a source of 1 with one node at $10^8$, its
+    batch read $10^{-3}$ high, was refused unset, at a later time at 3 of 3 rows compared, and solved with the variable
+    at `1` (#3047's evidence).
+    #3047's reproduction is refused with it set
+    (`test_with_every_read_compared_a_volatility_that_misreads_at_another_density_is_refused`). What is particular to it:
+    - A batch of fewer than two points, or of exactly $d$, is compared on a cycled batch (*The samples and the
+      re-reads*), so a misread of that batch alone is accepted.
+    - A traced read holds no values and is not compared (*The record*): a variational problem's Lagrangian read
+      through its jitted path is not.
+    - Unset or `0` leaves the comparisons above. Any other value is refused, with a `ValueError` naming the variable,
+      at the first batch read at a door that compares; a program whose callables are read only at one point, at an
+      empty batch, by a traced read or through a closure the library wrote never reads it.
+    - The environment reaches the worker processes of a parallel common-noise solve.
+    - Each batch compared costs one more batch read and one read of the body per row, a body that takes a field whole
+      handed the field at each, so diagnose on a grid or a particle cloud small enough. On `problem.solve()`'s default
+      scheme with `T=0.5`, 20 sweeps took 1.8 times as long on 101 nodes with `Nt=50`, a volatility `(x, m)` and both
+      sources `(t, x, v, m)`, and 4.8 times on a `Mesh1D` of 100 elements with `Nt=50` and the sources alone, whose
+      route takes no callable volatility; 5 sweeps on 21 × 21 nodes with `Nt=10` and all three took 1.04 times as
+      long, where the solve's own work dominates. A particle solver's drift, handed a batch at the start and one a
+      step, is read alone at every particle of each: on 40,000 particles, 200,000 point reads over 4 steps and 360,000
+      over 8, against 15 and 27 with the variable unset (#3047's evidence).
 - **The record.** A comparison that agrees keeps the batch's points, by value, and the time where the body reads it. A
   read at points and a time the record holds is not compared again; an array written in place holds other points, and
   is. The record holds the last 32 sets of points, and an older one is compared again. The times of a set are kept
@@ -1197,7 +1223,11 @@ covers its batch against its points (§ *What construction compares*).
   point on a point read.
 - At a field door, a body that returns a stored table by position, or that changes one row only when it reads a batch,
   is accepted, since the samples and the re-reads keep each row at its position. The same body at a door without a
-  field is refused, every row compared.
+  field is refused, every row compared. At a field door, a body that returns the table at a point read too, as
+  `lambda t, x: S` does, is accepted for a second cause, which `MFGARCHON_COMPARE_EVERY_READ=1` does not change: its
+  point read is read at its row's entry (*The forms a return may take*), so no comparison of a batch with its points sees a table in another
+  order. A source table built on 11 × 11 nodes with `indexing="xy"`, the grid's own transposed, solved with no
+  refusal, unset and at `1`, its `U` 0.183 off (#3047's evidence).
 - A body that reads its own point can still be refused, where its batch and its rows round apart by more than the
   margin on a batch. An interpolant with large weights does: a cubic `RBFInterpolator` of 300 random points of
   `[0, 1]`, its values a smooth field with 1 % noise, has a largest weight $5.7 \times 10^{10}$ times its largest value

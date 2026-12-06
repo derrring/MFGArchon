@@ -55,6 +55,10 @@ except ValueError as _exc:  # an unusable MPLBACKEND must name itself, not kill 
         f"The test suite needs a non-interactive one (Agg, pdf, svg, ps, pgf, template)."
     ) from _exc
 
+# #3047: the suite runs the default comparisons, whatever the shell exports: with MFGARCHON_COMPARE_EVERY_READ=1, the tests
+# that pin how the default compares go red. The tests of the diagnostic set the variable themselves.
+os.environ.pop("MFGARCHON_COMPARE_EVERY_READ", None)
+
 # Import main package components
 from mfgarchon import MFGProblem
 from mfgarchon.config import MFGSolverConfig
