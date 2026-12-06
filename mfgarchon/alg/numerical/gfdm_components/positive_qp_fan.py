@@ -113,7 +113,7 @@ class GuardedFanParameters:
         ``z0, z1``, a control ``alpha = l0 z0 + l1 z1`` with ``l0, l1 >= 0`` has
         ``l0 |z0| + l1 |z1| <= |alpha| / cos(theta / 2)``, with equality at ``l0 |z0| = l1 |z1|``. The fan
         constant is ``1 / cos(theta0_deg / 2)``, since ``theta0_deg`` caps every gap of a fan, except at a node
-        given a widened cap, where the node's own widest gap takes its place.
+        given a widened cap, where that cap takes its place.
     radius_factor : float
         A fan's rays first reach ``radius_factor * h6``, ``h6`` the node's mean distance to its six nearest
         nodes. Default 2. Supported: above 0.
