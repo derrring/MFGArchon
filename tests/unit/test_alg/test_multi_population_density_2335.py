@@ -40,7 +40,7 @@ from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
-from mfgarchon.types.callable_protocols import FrozenSlotError
+from mfgarchon.types.callable_protocols import CallableRefusedError, FrozenSlotError
 
 N, NT, SWEEPS = 21, 10, 4
 
@@ -168,7 +168,9 @@ def test_the_velocity_door_at_one_population_hands_the_faces_a_single_population
 def test_a_density_term_returning_another_count_is_refused_saying_what_it_returned():
     hamiltonian = _separable(lambda m: np.concatenate([m, m]))
     state = HEvalState(x=np.linspace(0.0, 1.0, 4).reshape(-1, 1), p=np.zeros((4, 1)), m=np.ones(4), t=0.0)
-    with pytest.raises(ValueError, match=r"coupling was called once .* 4 values for 4 points, and returned 8 values"):
+    with pytest.raises(
+        CallableRefusedError, match=r"coupling was called once .* 4 values for 4 points, and returned 8 values"
+    ):
         hamiltonian.evaluate_H(state)
 
 

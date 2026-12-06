@@ -35,7 +35,7 @@ from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.core.hamiltonian import HamiltonianBase, refuse_a_hamiltonian_whose_reads_disagree
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
-from mfgarchon.types.callable_protocols import spread_samples
+from mfgarchon.types.callable_protocols import ReadsDisagreeError, spread_samples
 
 NX, NT = 41, 10
 X = np.linspace(0.0, 1.0, NX)
@@ -117,7 +117,9 @@ def test_a_hamiltonian_written_for_one_point_is_refused_on_the_batch_path(case):
     assert np.all(np.isfinite(reference))
     np.testing.assert_allclose(_solve(_H(row_wise), analytic_jacobian=False), reference, rtol=0, atol=1e-10)
 
-    with pytest.raises(ValueError, match=r"evaluate_H at t=0, a batch of \d+ rows, .* reads differently evaluate_H on"):
+    with pytest.raises(
+        ReadsDisagreeError, match=r"evaluate_H at t=0, a batch of \d+ rows, .* reads differently evaluate_H on"
+    ):
         _solve(_H(point_only))
 
 
@@ -141,6 +143,8 @@ def test_nan_matches_nan_and_an_infinite_value_does_not_make_the_check_vacuous()
         batches.append(value)
         return value
 
-    with pytest.raises(ValueError, match=r"evaluate_H at t=0, a batch of \d+ rows, .* reads differently .* where"):
+    with pytest.raises(
+        ReadsDisagreeError, match=r"evaluate_H at t=0, a batch of \d+ rows, .* reads differently .* where"
+    ):
         check(point_only_and_infinite, dp=lambda t, x, p, m: np.asarray(p, dtype=float))
     assert any(np.ndim(read) and np.isinf(read).any() for read in batches), "the refused batch read held inf"

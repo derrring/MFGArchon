@@ -78,6 +78,7 @@ from mfgarchon.types.callable_protocols import (
     MARGIN_ON_A_BATCH,
     POTENTIAL_SLOTS,
     BoundCallable,
+    CallableRefusedError,
     Slots,
     _refuse_unless_equal,
     bound_attribute,
@@ -849,7 +850,8 @@ def _read_of_the_density(owner: Any, name: str, m: Any, cross_density: NDArray, 
     """``owner.<name>``, a function of the density, read by name at ``m``, the own density, and at ``cross_density``, every
     population's rows, if it declares that slot (#2875, #2335): a float at one point, and on a batch of ``count`` points
     one value per point, a constant holding for all of them. The rows are always handed, the stack a door handed or the
-    own row (`_own_rows`), so the reader has no ``None`` to read. A return of any other count is refused (#2335).
+    own row (`_own_rows`), so the reader has no ``None`` to read. A return of any other count is refused, as a
+    `CallableRefusedError` (#2335, #3052).
     Nothing falls back to reading a batch one point at a time: a body that cannot read a batch raises, and the
     problem's check refuses it when it takes the Hamiltonian."""
     read = bound_attribute(owner, name, DENSITY_SLOTS, role=name.lstrip("_"))
@@ -858,7 +860,7 @@ def _read_of_the_density(owner: Any, name: str, m: Any, cross_density: NDArray, 
     values = np.asarray(read(m=np.asarray(m), cross_density=cross_density), dtype=float).ravel()
     if values.size not in (1, count):
         what = f"{type(owner).__name__}.{name.lstrip('_')}"
-        raise ValueError(_unpaired_density(what, np.size(m), count, returned=values.size))
+        raise CallableRefusedError(_unpaired_density(what, np.size(m), count, returned=values.size))
     return np.broadcast_to(values, (count,))
 
 
@@ -3571,8 +3573,9 @@ def refuse_a_hamiltonian_whose_reads_disagree(
     the default step, so a large H at one row loosens no other row. At a row, a door that differs from its method by less
     than that is not seen. A door that raises where its method reads is refused, naming the reader that hands it that
     form, except on a batch when the Hamiltonian declares ``reads_a_batch`` False: that is the declaration holding,
-    and the batch paths will raise on it at solve time, so the batch is not compared. A batch read that returns a row
-    disagreeing with its method is refused whatever the flag says, since no solver reads it. Rows at which the method
+    and the batch paths will raise on it at solve time, so a batch read that raised is skipped. A batch read that
+    returns a row disagreeing with its method is refused whatever the flag says, since no solver reads it; so is a
+    refusal of a callable it holds (`CallableRefusedError`), which no clause here takes (#3052). Rows at which the method
     cannot be read are warned about once per door; the consistency check reports the method. On a network geometry
     its caller does not call it: no grid probe applies there (`_has_a_grid_probe`).
     """

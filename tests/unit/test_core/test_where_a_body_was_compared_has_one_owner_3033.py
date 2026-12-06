@@ -46,6 +46,7 @@ from mfgarchon.geometry.implicit.sdf_utils import sdf_gradient
 from mfgarchon.geometry.visibility import segments_clear
 from mfgarchon.operators.differential.function_gradient import outward_normal_from_sdf
 from mfgarchon.types import callable_protocols as cp
+from mfgarchon.types.callable_protocols import ReadsDisagreeError
 from mfgarchon.utils.numerical.particle.sampling import sample_from_density
 
 PACKAGE = Path(mfgarchon.__file__).resolve().parent
@@ -108,7 +109,9 @@ def test_a_condition_accepted_on_one_grid_is_compared_on_another(node):
         return np.where(np.abs(xs - at) < 1e-9, base + 0.7, base) if xs.ndim and xs.size > 1 else base
 
     _problem(1.0, m_initial=off)
-    with pytest.raises(ValueError, match=rf"m_initial .*reads differently .*{re.escape(f'x=({float(at)!r},)')}"):
+    with pytest.raises(
+        ReadsDisagreeError, match=rf"m_initial .*reads differently .*{re.escape(f'x=({float(at)!r},)')}"
+    ):
         _problem(2.0, m_initial=off)
 
 
@@ -126,7 +129,7 @@ def test_a_binding_reused_on_new_points_compares_them_and_not_points_it_compared
     before = len(calls)
     bound(x=(np.linspace(0.0, 1.0, 21),))
     assert len(calls) == before + 1, "the same points, read once"
-    with pytest.raises(ValueError, match=r"at 1 of 21 rows compared"):
+    with pytest.raises(ReadsDisagreeError, match=r"at 1 of 21 rows compared"):
         bound(x=(np.linspace(0.0, 2.0, 21),))
 
 
@@ -137,7 +140,7 @@ def test_points_written_in_place_are_compared_again():
     bound = cp.bind_user_callable(_off_at_node_14, cp.REGION_SLOTS, role="r")
     bound(x=(points,))
     points[3] = 1.4
-    with pytest.raises(ValueError, match=r"x=\(1\.4,\)"):
+    with pytest.raises(ReadsDisagreeError, match=r"x=\(1\.4,\)"):
         bound(x=(points,))
 
 
@@ -164,31 +167,27 @@ def test_a_hamiltonians_potential_carried_to_another_problem_is_compared_there(h
     hamiltonian = _hamiltonian(_potential_off_at_node_14)
     _solve(_problem(1.0, model=Model(hamiltonian=hamiltonian, volatility=0.3)))
     assert hamiltonian._potential_binding.state.compared, "the solve on [0, 1] kept its points"
-    with pytest.raises(ValueError, match=rf"potential .*reads differently .*{AT_NODE_14}"):
+    with pytest.raises(ReadsDisagreeError, match=rf"potential .*reads differently .*{AT_NODE_14}"):
         _solve(_problem(2.0, model=Model(hamiltonian=HANDED_ON[handed](hamiltonian), volatility=0.3)))
 
 
 def test_a_model_replaced_carries_its_hamiltonian_and_the_new_points_are_compared():
     model = Model(hamiltonian=_hamiltonian(_potential_off_at_node_14), volatility=0.3)
     _solve(_problem(1.0, model=model))
-    with pytest.raises(ValueError, match=rf"potential .*reads differently .*{AT_NODE_14}"):
+    with pytest.raises(ReadsDisagreeError, match=rf"potential .*reads differently .*{AT_NODE_14}"):
         _solve(_problem(2.0, model=dataclasses.replace(model, volatility=0.25)))
 
 
 def test_the_potential_a_state_penalty_is_composed_with_is_compared_at_the_new_points():
     """The library composes a state penalty into the potential, in a closure it wrote and does not compare; the user's
-    potential it wraps is compared through its own binding at each set of points. On [0, 2] the construction's soft-wall
-    witness reads the potential at the new nodes first, and reports the refusal as a comparison it could not make; the
-    refusal is not kept, so the solve compares those nodes again and refuses."""
+    potential it wraps is compared through its own binding at each set of points. On [0, 2] the construction's
+    Hamiltonian check reads the potential at the largest wall node, among the new nodes, before the soft-wall witness
+    does, and the refusal reaches the caller there as itself: no clause takes a refusal of a callable (#3052)."""
     hamiltonian = _hamiltonian(_potential_off_at_node_14)
     penalty = lambda x: 0.1 * np.asarray(x[0], dtype=float) ** 2  # noqa: E731
     _solve(_problem(1.0, model=Model(hamiltonian=hamiltonian, volatility=0.3), state_penalty=penalty))
-    with pytest.warns(
-        UserWarning, match=rf"Could not compare the composed soft wall .*reads differently .*{AT_NODE_14}"
-    ):
-        on_the_wider_grid = _problem(2.0, model=Model(hamiltonian=hamiltonian, volatility=0.3), state_penalty=penalty)
-    with pytest.raises(ValueError, match=rf"reads differently .*{AT_NODE_14}"):
-        _solve(on_the_wider_grid)
+    with pytest.raises(ReadsDisagreeError, match=rf"potential .*reads differently .*{AT_NODE_14}"):
+        _problem(2.0, model=Model(hamiltonian=hamiltonian, volatility=0.3), state_penalty=penalty)
 
 
 def _spike(x):
@@ -221,7 +220,7 @@ def test_a_source_read_on_two_sets_of_points_is_compared_on_each(clipped):
             )
 
     if clipped.startswith("at its batch"):
-        with pytest.raises(ValueError, match=r"reads differently .*x=\(0\.512,\)"):
+        with pytest.raises(ReadsDisagreeError, match=r"reads differently .*x=\(0\.512,\)"):
             solve()
     else:
         solve()
@@ -249,7 +248,7 @@ def test_variational_components_on_a_second_problem_are_compared_there():
             problem.evaluate_lagrangian(0.0, problem.x, np.zeros_like(problem.x), np.ones_like(problem.x))
 
     read_on_its_grid(VariationalMFGProblem(xmin=0.0, xmax=1.0, Nx=20, components=components))
-    with pytest.raises(ValueError, match=r"lagrangian_func .*reads differently"):
+    with pytest.raises(ReadsDisagreeError, match=r"lagrangian_func .*reads differently"):
         read_on_its_grid(VariationalMFGProblem(xmin=0.0, xmax=2.0, Nx=20, components=components))
 
 
@@ -329,7 +328,7 @@ def test_a_body_that_misreads_only_at_other_times_is_refused_at_one_of_them(agre
     for k, t in enumerate(times):
         try:
             bound(t=t, x=x)
-        except ValueError as refused:
+        except ReadsDisagreeError as refused:
             refused_at, message = k, str(refused)
             break
     assert refused_at is not None, "accepted at every time"
@@ -352,7 +351,7 @@ def test_a_misread_the_samples_miss_at_a_later_time_is_refused_by_a_re_read():
     bound = cp.bind_user_callable(body, cp.POTENTIAL_SLOTS, role="potential")
     bound(t=0.0, x=x)
     with pytest.raises(
-        ValueError, match=r"with other points moved and as handed at 1 of \d+ rows compared.*x=\(0\.37,\)"
+        ReadsDisagreeError, match=r"with other points moved and as handed at 1 of \d+ rows compared.*x=\(0\.37,\)"
     ):
         bound(t=0.5, x=x)
 
@@ -369,7 +368,7 @@ def test_a_default_solve_refuses_an_hjb_source_that_misreads_at_early_times():
         Nt=20,
         source_term_hjb=lambda x, t: 0.2 * body(t, x),
     )
-    with pytest.raises(ValueError, match="reads differently"):
+    with pytest.raises(ReadsDisagreeError, match="reads differently"):
         problem.solve(max_iterations=2, tolerance=1e-6, verbose=False)
 
 
@@ -394,7 +393,7 @@ def test_a_tied_body_is_refused_at_the_first_later_time_since_the_split_turns_wi
 
     bound = cp.bind_user_callable(agrees_at_zero, cp.POTENTIAL_SLOTS, role="potential")
     bound(t=0.0, x=(nodes,))
-    with pytest.raises(ValueError, match="reads differently"):
+    with pytest.raises(ReadsDisagreeError, match="reads differently"):
         bound(t=1 / 20, x=(nodes,))
 
 
@@ -460,7 +459,7 @@ def test_a_field_body_that_reads_its_batch_is_refused_at_its_first_read_in_eight
     bound = cp.bind_user_callable(
         _with_the_field(_wall_at_half_again_the_largest_inside), cp.COEFFICIENT_SLOTS, role="volatility"
     )
-    with pytest.raises(ValueError, match="with other points moved"):
+    with pytest.raises(ReadsDisagreeError, match="with other points moved"):
         bound(t=0.0, x=(np.linspace(0.0, 1.0, 11),), m=np.ones(11))
 
 
@@ -495,7 +494,7 @@ def test_a_field_body_that_differs_by_position_is_accepted_and_refused_at_a_door
     slots, name, value = FIELD_DOORS[door]
     taking = {"m": lambda t, x, m: body(x), "v": lambda t, x, v: body(x), "mu": lambda t, x, mu: body(x)}[name]
     cp.bind_user_callable(taking, slots, role="field")(t=0.0, x=(X101,), **{name: value})
-    with pytest.raises(ValueError, match=r"reads differently together and one at a time"):
+    with pytest.raises(ReadsDisagreeError, match=r"reads differently together and one at a time"):
         cp.bind_user_callable(lambda t, x: body(x), cp.POTENTIAL_SLOTS, role="potential")(t=0.0, x=(X101,))
 
 
@@ -619,7 +618,7 @@ def test_a_door_whose_points_move_compares_each_batch_and_keeps_no_record(door):
 def test_a_particle_drift_that_reads_its_cloud_is_refused_as_the_cloud_moves():
     """A drift that reads the cloud's mean reads each particle's own point when the cloud holds one particle: the samples
     and the re-reads of each step's cloud refuse it."""
-    with pytest.raises(ValueError, match="reads differently"):
+    with pytest.raises(ReadsDisagreeError, match="reads differently"):
         _particle_solve(lambda t, x, m: np.asarray(x[0], dtype=float) - np.mean(x[0]))
 
 
@@ -710,7 +709,7 @@ X21 = tuple(np.meshgrid(*[np.linspace(0.0, 1.0, 21)] * 2, indexing="ij"))
 
 def test_an_interpolant_is_accepted_on_a_batch_at_its_first_read_and_one_off_by_1e_6_is_refused():
     cp.bind_user_callable(_interpolant(), cp.POTENTIAL_SLOTS, role="volatility")(t=0.0, x=X21)
-    with pytest.raises(ValueError, match="reads differently"):
+    with pytest.raises(ReadsDisagreeError, match="reads differently"):
         cp.bind_user_callable(_interpolant(off=1e-6), cp.POTENTIAL_SLOTS, role="volatility")(t=0.0, x=X21)
 
 
@@ -764,12 +763,12 @@ def test_a_body_of_small_values_that_reads_its_batch_is_refused(scale):
         V = 0.1 + np.abs(np.asarray(x[0], dtype=float) - 0.37)
         return scale * V / np.max(V)
 
-    with pytest.raises(ValueError, match="reads differently"):
+    with pytest.raises(ReadsDisagreeError, match="reads differently"):
         cp.read_region(normalised, np.linspace(0.0, 1.0, 101).reshape(-1, 1))
 
 
 def test_the_refusal_states_the_largest_difference_and_what_was_allowed_there():
-    with pytest.raises(ValueError) as refused:
+    with pytest.raises(ReadsDisagreeError) as refused:
         cp.bind_user_callable(lambda x: x[0] * (1.0 + 1e-5 * (np.ndim(x[0]) > 0)), cp.REGION_SLOTS, role="r")(
             x=(np.linspace(1.0, 2.0, 5),)
         )
@@ -804,7 +803,7 @@ def test_the_refusal_states_no_false_number_where_the_difference_is_not_finite(t
     is not finite as inf or nan. Where a value furthest apart is not finite in a read, the refusal says so, with no number;
     the rows it shows hold the values. Review 2's S-a: two finite values further apart than the largest float were stated
     as differing by up to inf; the refusal says by more than the largest float."""
-    with pytest.raises(ValueError) as refused:
+    with pytest.raises(ReadsDisagreeError) as refused:
         cp._refuse_unless_equal(np.array(together), np.array(alone), "d", "g", margin=cp.MARGIN_ON_A_BATCH)
     message = str(refused.value)
     assert says in message, message
@@ -956,7 +955,7 @@ def test_with_every_read_compared_a_volatility_that_misreads_at_another_density_
         ),
         Nt=10,
     )
-    with pytest.raises(ValueError, match="reads differently"):
+    with pytest.raises(ReadsDisagreeError, match="reads differently"):
         problem.solve(max_iterations=5, verbose=False)
     assert other, "the refusal came at the density of the first read, which the body reads the same"
 
@@ -992,7 +991,7 @@ def test_with_every_read_compared_a_body_that_takes_a_field_whole_is_compared_at
         bound = cp.bind_user_callable(volatility, cp.VOLATILITY_SLOTS, role="volatility")
         bound(t=0.5, x=_ELEVEN, m=first)
         read = lambda: bound(t=0.5, x=_ELEVEN, m=2.0 * first)  # noqa: E731
-    with pytest.raises(ValueError, match="reads differently"):
+    with pytest.raises(ReadsDisagreeError, match="reads differently"):
         read()
 
 
@@ -1036,7 +1035,7 @@ def test_with_every_read_compared_a_read_the_record_skips_is_compared_at_every_r
         _outside_the_samples(0.5)
         bound = cp.bind_user_callable(_off_at_a_later_time, cp.POTENTIAL_SLOTS, role="potential")
         read = lambda: bound(t=0.5, x=cp.moving_points(_ELEVEN[0], 1))  # noqa: E731
-    with pytest.raises(ValueError, match="reads differently"):
+    with pytest.raises(ReadsDisagreeError, match="reads differently"):
         read()
 
 

@@ -613,8 +613,9 @@ Stated limits:
   test cannot tell whether the density entered, so the density is not named, and the next read in the order is;
 - a read a naming makes that fails with a computation's error (a `ValueError`, `RuntimeError` or `ArithmeticError`),
   such as a callable it re-evaluates, is not named, and the order goes on to the next read; with none named, the step's
-  own failure stands, #2644's `ConvergenceError` for a failed Newton step. A `NonFiniteReadError` and a programming
-  error are let out (`run_a_naming_read`);
+  own failure stands, #2644's `ConvergenceError` for a failed Newton step. A `NonFiniteReadError`, a refusal of a
+  callable (`CallableRefusedError`, § *A body must read a batch and a point the same*) and a programming error are let
+  out (`run_a_naming_read`);
 - in 1-D, a non-finite value that enters only the Newton step's Jacobian, the Hamiltonian's `dp`, is not named: the
   step's own failure stands under #2644's policy, as before. The naming does not build a Jacobian the step did not
   build; how the HJB namings ask the step is #2993's.
@@ -1097,7 +1098,21 @@ as an error. So a callable's batch read is compared with its reads of those poin
 raise of `TypeError`, `ValueError`, `IndexError`, `ArithmeticError`, `AttributeError` or `KeyError`, is refused: a
 difference names the rows where the reads differ, and by how much at most and what was allowed there or, where a value
 furthest apart is not finite in a read, that it is not; a raise names the read that raised. Any other raise reaches
-you as it is. `BoundCallable.check_on` makes the comparison for a callable at its door, and keeps where it agreed
+you as it is.
+
+- **The types (#3052).** A difference is refused as `ReadsDisagreeError`, and a return with no entry per point of the
+  batch it was handed as its subtype `NoEntryPerPointError`. Both derive from `CallableRefusedError`, a refusal the
+  library makes of a callable it was handed, and none of the three is a `ValueError`, so an `except ValueError` does not
+  take them. Import them from `mfgarchon.types.callable_protocols`. A raise of one of the six types above is refused as
+  a `ValueError` holding it.
+- **Where a refusal is skipped.** The construction check (§ *What construction refuses as non-finite*) reads a source
+  and a volatility at its own probe points, a batch the solve does not hand. A door with a field may return an array
+  for the solve's batch, with no entry per point of the probe's, so there a `NoEntryPerPointError` is skipped and the
+  solve's read of its own batch decides. A `ReadsDisagreeError` is raised there. The particle drift route reads no
+  batch of either source, so there a source's return with no entry per point is not refused (#3052's plan, the cost
+  it accepts).
+
+`BoundCallable.check_on` makes the comparison for a callable at its door, and keeps where it agreed
 (#3033). A Hamiltonian's doors are compared with its methods instead, each in the forms its readers hand it, which
 covers its batch against its points (§ *What construction compares*).
 

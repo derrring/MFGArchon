@@ -71,7 +71,9 @@ def run_a_naming_read(read: Callable[[], Any]) -> Any | None:
     substitute density, or the step's own evaluation at a state whose failure the step's handler took. A computation's
     failure there (`ValueError`, `RuntimeError`, `ArithmeticError`) says nothing about which value entered: the read is
     not named, the naming goes on to its next read, and with none named the step's own failure stands. A
-    `NonFiniteReadError` is a naming and leaves; anything else is a programming error and leaves too (#2981's review 4).
+    `NonFiniteReadError` is a naming and leaves; a refusal of a callable (`CallableRefusedError`) is a fact about the
+    callable and leaves as it is, since it is none of those three (#3052); anything else is a programming error and
+    leaves too (#2981's review 4).
     """
     try:
         return read()

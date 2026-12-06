@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from mfgarchon.types.callable_protocols import CallableRefusedError as _CallableRefusedError
 from mfgarchon.utils.exceptions import MFGSolverError
 from mfgarchon.utils.validation.protocol import ValidationResult
 
@@ -102,7 +103,8 @@ def _call_h(fn: Any, x: Any, m: Any, p: Any, t: float = 0.0) -> Any:
 #: What a Hamiltonian or one of its methods raises when it cannot be evaluated at a probe: a wrong call, a kink its own
 #: minimiser refuses (#2644's ConvergenceError is a RuntimeError), a value out of its domain. `_read_source` marks one
 #: raised by the source's own call as `SourceEvaluationError`, and a comparison that meets that skips the probe and
-#: warns, never gating on it alone (#2901); anything else is a bug and propagates.
+#: warns, never gating on it alone (#2901); anything else is a bug and propagates. A refusal the library makes of a
+#: callable, `CallableRefusedError`, is none of these, and propagates as it is (#3052).
 _EVALUATION_ERRORS: tuple[type[BaseException], ...] = (
     ArithmeticError,
     AttributeError,
@@ -116,10 +118,11 @@ _EVALUATION_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
-class SourceShapeError(Exception):
+class SourceShapeError(_CallableRefusedError):
     """A source returned what the owner of its return's shape refuses (``checked_control``, ``checked_value``). It
-    breaks its contract wherever it does so, so a check refuses it at any probe (#2901). It is neither one of
-    ``_EVALUATION_ERRORS`` nor a ``ValueError``, so no guard that skips a probe takes it."""
+    breaks its contract wherever it does so, so a check refuses it at any probe (#2901). It is a
+    `CallableRefusedError`, so it is neither one of ``_EVALUATION_ERRORS`` nor a ``ValueError``, and no guard that
+    skips a probe takes it (#3052)."""
 
 
 class SourceEvaluationError(Exception):
@@ -524,7 +527,10 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
     probe node off the boundary, what is read there (a callable volatility, the held sources, the two source terms,
     the wall, the coupling cost and ``nonlocal_operator``); or on a network, a source that takes p or m, which the
     solvers are handed by their caller. A read
-    that raises one of ``_EVALUATION_ERRORS`` is not this fact and is left to the readers at use.
+    that raises one of ``_EVALUATION_ERRORS`` is not this fact and is left to the readers at use. Nor is a return with
+    no entry per point of the probe's own batch (`NoEntryPerPointError`), which the solve does not hand: a door with a
+    field may return an array for the solve's batch, and the solve's read of that batch decides (#3052). Any other
+    refusal of the comparison (`ReadsDisagreeError`) is raised here.
 
     A return that holds no number (None) is judged as the read made here converts it. A held potential or density term
     is read as the Hamiltonians' evaluation reads it, ``source_term_fp`` as FP-FVM, FP-SL and the weak-form FP read
@@ -552,6 +558,7 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
         POTENTIAL_SLOTS,
         REGION_SLOTS,
         SOURCE_TERM_SLOTS,
+        NoEntryPerPointError,
         _remembered,
         coordinate_tuple,
         point_tuple,
@@ -590,7 +597,7 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
         # left to that reader, as one that cannot be evaluated is.
         try:
             value = _floats_entry_by_entry(call())
-        except _EVALUATION_ERRORS:
+        except (*_EVALUATION_ERRORS, NoEntryPerPointError):  # the probe's own batch, which the solve does not hand
             return
         refuse(name, value, where)
 
