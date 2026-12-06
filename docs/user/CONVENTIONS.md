@@ -1118,10 +1118,12 @@ covers its batch against its points (§ *What construction compares*).
     signed distance, a finite-difference gradient's stencil (`sdf_gradient`, `outward_normal_from_sdf`) and sampling's
     draws.
   - **Every read, with `MFGARCHON_COMPARE_EVERY_READ=1`:** a diagnostic, off by default, for a result that looks wrong
-    or a body newly written. Every batch handed to `BoundCallable.check_on` is compared at every row, each against its
-    read alone, whatever the record holds. That covers a later time, another value of `m`, `mu`, `p`, `theta` or `v`,
-    points that move, and a body that takes a field whole. Unset or `0` leaves the comparisons above; any other value is
-    refused. The environment reaches the worker processes of a parallel common-noise solve. Each batch read costs one
+    or a body newly written. Every batch `BoundCallable.check_on` compares is compared at every row, each against its
+    read alone, whatever the record holds; a batch of fewer than two points, or of exactly $d$, is cycled up first, as
+    at any comparison (*The samples and the re-reads*). That covers a later time, another value of `m`, `mu`, `p`,
+    `theta` or `v`, points that move, and a body that takes a field whole. Unset or `0` leaves the comparisons above.
+    Any other value is refused, with a `ValueError` naming the variable, at the first batch `check_on` would compare: a
+    program that hands its callables no such batch runs and never reads it. The environment reaches the worker processes of a parallel common-noise solve. Each batch read costs one
     more read of the body per row, each of a body that takes a field whole handed the field, so diagnose on a grid or a
     particle cloud small enough. On `problem.solve()`'s default scheme, with a volatility `(x, m)` and both sources
     `(t, x, v, m)`, 20 sweeps took 1.8 times as long on 101 nodes, 4.8 times on a `Mesh1D` of 100 elements (whose route

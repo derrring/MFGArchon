@@ -957,27 +957,39 @@ def test_with_every_read_compared_a_volatility_that_misreads_at_another_density_
     assert other, "the refusal came at the density of the first read, which the body reads the same"
 
 
-def test_with_every_read_compared_a_body_that_takes_a_field_whole_is_compared_at_every_row(monkeypatch):
+@pytest.mark.parametrize("when", ["at its first read", "at a density after its first"])
+def test_with_every_read_compared_a_body_that_takes_a_field_whole_is_compared_at_every_row(monkeypatch, when):
     """A volatility `(x, m)` takes the density whole, so a row alone costs a read of all of it. With every read compared it
-    is still compared at every row: misreading one row at a density after its first, whatever the other rows hold, it
-    is refused at that read. The row is not a sample at that read's turn, and the re-reads read it the same in each
-    batch, so the samples and the re-reads accept it (#3047; the mutant that gives such a body those in place of every
-    row)."""
-    monkeypatch.setenv(_EVERY_READ, "1")
+    is still compared at every row: misreading one row on a batch, it is refused at its first read, where the default
+    gives such a body the samples and eight re-reads, and at a density after its first, which the default does not
+    compare. The row is not a sample at that read's turn, and the re-reads read it at its position in each batch, so the
+    default accepts the first read, this case's control (#3047; the mutants that give such a body the samples and the
+    re-reads, at every read and at its first)."""
     _outside_the_samples(0.5)
     first = np.linspace(1.0, 2.0, 11)
 
     def volatility(x, m):
         xs = np.asarray(x[0], dtype=float)
         out = 0.2 + 0.1 * xs
-        if xs.ndim and not np.array_equal(m, first):
+        if xs.ndim and (when == "at its first read" or not np.array_equal(m, first)):
             out[_ROW] += 0.05
         return out
 
-    bound = cp.bind_user_callable(volatility, cp.VOLATILITY_SLOTS, role="volatility")
-    bound(t=0.5, x=_ELEVEN, m=first)
+    if when == "at its first read":
+        monkeypatch.setenv(_EVERY_READ, "0")
+        cp.bind_user_callable(lambda x, m: volatility(x, m), cp.VOLATILITY_SLOTS, role="volatility")(
+            t=0.5, x=_ELEVEN, m=first
+        )
+        monkeypatch.setenv(_EVERY_READ, "1")
+        bound = cp.bind_user_callable(volatility, cp.VOLATILITY_SLOTS, role="volatility")
+        read = lambda: bound(t=0.5, x=_ELEVEN, m=first)  # noqa: E731
+    else:
+        monkeypatch.setenv(_EVERY_READ, "1")
+        bound = cp.bind_user_callable(volatility, cp.VOLATILITY_SLOTS, role="volatility")
+        bound(t=0.5, x=_ELEVEN, m=first)
+        read = lambda: bound(t=0.5, x=_ELEVEN, m=2.0 * first)  # noqa: E731
     with pytest.raises(ValueError, match="reads differently"):
-        bound(t=0.5, x=_ELEVEN, m=2.0 * first)
+        read()
 
 
 def _off_at_a_later_time(t, x):
@@ -1022,6 +1034,23 @@ def test_with_every_read_compared_a_read_the_record_skips_is_compared_at_every_r
         read = lambda: bound(t=0.5, x=cp.moving_points(_ELEVEN[0], 1))  # noqa: E731
     with pytest.raises(ValueError, match="reads differently"):
         read()
+
+
+def test_by_default_points_that_move_are_compared_by_the_samples_and_the_re_reads():
+    """With the variable unset, a batch at points that move is compared by the samples and the re-reads at every batch,
+    and not row by row as a first read at points that stay: a body that takes no field whole reads alone only the
+    samples at that read's turn (#3047; the mutant that takes the first read's branch at points that move)."""
+    read_alone = []
+
+    def potential(t, x):
+        xs = np.asarray(x[0], dtype=float)
+        if not xs.ndim:
+            read_alone.append(float(xs))
+        return 0.1 * xs
+
+    cp.bind_user_callable(potential, cp.POTENTIAL_SLOTS, role="potential")(t=0.5, x=cp.moving_points(_ELEVEN[0], 1))
+    turn = cp._turn(np.asarray(0.5, dtype=float).tobytes())
+    assert sorted(read_alone) == sorted(_ELEVEN[0][cp.spread_samples(11, cp._sample_count(1), turn)])
 
 
 @pytest.mark.parametrize(("value", "compared"), [("0", 1), ("1", 2), ("yes", None)])
