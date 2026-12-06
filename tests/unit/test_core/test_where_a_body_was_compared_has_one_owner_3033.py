@@ -816,8 +816,12 @@ def test_the_refusal_states_no_false_number_where_the_difference_is_not_finite(t
 # ------------------------------------------------------------------------------------------------- a jax tracer
 
 
-def test_a_tracer_stands_on_the_record_and_is_refused_without_one():
+@pytest.mark.parametrize("every_read", ["0", "1"])
+def test_a_tracer_stands_on_the_record_and_is_refused_without_one(monkeypatch, every_read):
+    """With `MFGARCHON_COMPARE_EVERY_READ` at 1 too, a comparison writes the record a traced read stands on (#3047; the
+    mutant that writes no record with the variable at 1)."""
     jax = pytest.importorskip("jax")
+    monkeypatch.setenv(_EVERY_READ, every_read)
     bound = cp.bind_user_callable(lambda x: x[0] ** 2, cp.REGION_SLOTS, role="r")
     traced = jax.jit(lambda a: bound(x=(a,)))
     with pytest.raises(TypeError):
@@ -1056,12 +1060,15 @@ def test_by_default_points_that_move_are_compared_by_the_samples_and_the_re_read
 @pytest.mark.parametrize(("value", "compared"), [("0", 1), ("1", 2), ("yes", None)])
 def test_every_read_is_compared_when_the_variable_is_1_and_not_when_it_is_0(monkeypatch, value, compared):
     """`MFGARCHON_COMPARE_EVERY_READ`: 1 compares a second read at one set of points and time at another density, 0
-    leaves the default, which compares the first alone, and any other value is refused with the variable named (#3047;
-    the mutant that reads any value but 1 as off)."""
+    leaves the default, which compares the first alone, and any other value is refused with the variable named, at a
+    batch and not at one point or an empty batch, which `check_on` returns from before it reads the variable (#3047;
+    the mutants that read any value but 1 as off, and that read the variable before those returns)."""
     monkeypatch.setenv(_EVERY_READ, value)
     made = _comparisons(monkeypatch)
     bound = cp.bind_user_callable(lambda t, x, m: 0.2 + 0.1 * np.asarray(x[0]), cp.COEFFICIENT_SLOTS, role="drift")
     if compared is None:
+        bound(t=0.5, x=(0.3,), m=np.ones(11))
+        bound(t=0.5, x=(np.zeros(0),), m=np.ones(11))
         with pytest.raises(ValueError, match=_EVERY_READ):
             bound(t=0.5, x=_ELEVEN, m=np.ones(11))
         return
