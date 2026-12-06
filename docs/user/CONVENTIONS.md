@@ -1117,6 +1117,20 @@ covers its batch against its points (§ *What construction compares*).
     obstacle (`segments_clear`, the cloud geodesic), a Voronoi cell's clipping polygon, the meshfree particle handler's
     signed distance, a finite-difference gradient's stencil (`sdf_gradient`, `outward_normal_from_sdf`) and sampling's
     draws.
+  - **Every read, with `MFGARCHON_COMPARE_EVERY_READ=1`:** a diagnostic, off by default, for a result that looks wrong
+    or a body newly written. Every batch handed to `BoundCallable.check_on` is compared at every row, each against its
+    read alone, whatever the record holds. That covers a later time, another value of `m`, `mu`, `p`, `theta` or `v`,
+    points that move, and a body that takes a field whole. Unset or `0` leaves the comparisons above; any other value is
+    refused. The environment reaches the worker processes of a parallel common-noise solve. Each batch read costs one
+    more read of the body per row, each of a body that takes a field whole handed the field, so diagnose on a grid or a
+    particle cloud small enough. On `problem.solve()`'s default scheme, with a volatility `(x, m)` and both sources
+    `(t, x, v, m)`, 20 sweeps took 1.8 times as long on 101 nodes, 4.8 times on a `Mesh1D` of 100 elements (whose route
+    takes the sources alone), and 1.04 times on 21 × 21 nodes at 5 sweeps, where the solve's own work dominates; a drift
+    read on 40,000 particles over 400 steps, 17.8 s with the variable unset, had not finished at 300 s (#3047's
+    evidence). It does
+    not reach what `check_on` is not handed: a Hamiltonian written as a class, compared at construction's probes
+    (#3044); a network's callables, the variational problem's traced reads, and density terms (#2897); one point, an
+    empty batch, a closure the library wrote, or a jax tracer (#3047).
 - **The record.** A comparison that agrees keeps the batch's points, by value, and the time where the body reads it. A
   read at points and a time the record holds is not compared again; an array written in place holds other points, and
   is. The record holds the last 32 sets of points, and an older one is compared again. The times of a set are kept
@@ -1216,7 +1230,8 @@ covers its batch against its points (§ *What construction compares*).
   stochastic problem's conditional terminal cost in a common-noise solve. On
   `problem.solve()`'s default scheme, with `T=0.5`, `Nt=10` and `max_iterations=5` on 21 nodes of `[0, 1]`, a volatility
   `(x, m)` whose batch read agrees at the density of its first read on the grid and is reversed at any other was read in
-  81 batches at another density, none compared, and the solve returned.
+  81 batches at another density, none compared, and the solve returned. With `MFGARCHON_COMPARE_EVERY_READ=1` these
+  reads are compared, and that solve is refused (*What is compared*).
 - A body handed no `x` is not compared: a coupling, a congestion factor and their derivatives, Howard's running cost and
   control Lagrangian, and a network's node terms.
 - A closure the library wrote is not compared, and the test is the module that defined it, or a mark the library sets

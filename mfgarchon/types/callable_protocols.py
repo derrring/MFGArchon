@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import functools
 import inspect
+import os
 import types
 import weakref
 import zlib
@@ -450,6 +451,25 @@ def _defined_by_the_library(fn: Any) -> bool:
 # such as x.shape (AttributeError), or a key looked up in it (KeyError). Anything else propagates as it is.
 _UNREADABLE = (TypeError, ValueError, IndexError, ArithmeticError, AttributeError, KeyError)
 
+# The diagnostic of #3047: every batch read through `BoundCallable.check_on` compared at every row, whatever the record
+# holds. Read from the environment at each read, so a worker process the library starts, which imports this module
+# afresh, reads it as the program does.
+_COMPARE_EVERY_READ = "MFGARCHON_COMPARE_EVERY_READ"
+
+
+def _compare_every_read() -> bool:
+    """Whether the diagnostic is on: ``MFGARCHON_COMPARE_EVERY_READ`` set to ``1``. Unset or ``0`` leaves it off."""
+    value = os.environ.get(_COMPARE_EVERY_READ)
+    if value is None or value == "0":
+        return False
+    if value == "1":
+        return True
+    raise ValueError(
+        f"{_COMPARE_EVERY_READ}={value!r} is neither 1 nor 0: set it to 1 to compare every batch read at every row, or "
+        "to 0 or unset for the comparisons docs/user/CONVENTIONS.md § A body must read a batch and a point the same "
+        "states."
+    )
+
 
 @dataclass(frozen=True)
 class Margin:
@@ -761,6 +781,8 @@ class BoundCallable:
           reads the time, the samples and the re-reads of `_compare_reads`. So at the first read too, in more parts, for a
           body that takes a field or a measure whole, where each row alone would cost a read of all of it.
         - `MovingPoints`: the samples and the re-reads, at each batch, and no record.
+        - With ``MFGARCHON_COMPARE_EVERY_READ=1`` (`_compare_every_read`), every batch read at every row, whatever the
+          record holds, for every body: the diagnostic of #3047.
 
         A difference, or one of `_UNREADABLE`'s raises, is refused. A refusal is not remembered: a later read compares again.
         """
@@ -784,11 +806,13 @@ class BoundCallable:
         every_row, parts, kept = False, _PARTS, None
         if not isinstance(x, MovingPoints):
             kept = self.state.at(entries)
-            if kept is None:
-                takes_it_whole = any(slot in self.passes for slot in (*self.slots.fields, *self.slots.measures))
-                every_row, parts = not takes_it_whole, _PARTS_OF_A_FIELDS_FIRST_READ
-            elif read_at in kept.times:
-                return
+        if _compare_every_read():
+            every_row = True
+        elif kept is None and not isinstance(x, MovingPoints):
+            takes_it_whole = any(slot in self.passes for slot in (*self.slots.fields, *self.slots.measures))
+            every_row, parts = not takes_it_whole, _PARTS_OF_A_FIELDS_FIRST_READ
+        elif kept is not None and read_at in kept.times:
+            return
         guidance = (
             "x is a tuple with one entry per coordinate, each a scalar or an array, and the library may hand either: "
             "write the body to read both the same way, such as x[0] for a coordinate and sum(xi**2 for xi in x) for a "

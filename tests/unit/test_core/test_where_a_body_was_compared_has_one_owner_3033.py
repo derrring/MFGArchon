@@ -902,22 +902,32 @@ def test_a_hamiltonian_class_whose_potential_reads_its_batch_is_refused():
     )
 
 
-# ------------------------------------------------------------------------------------- the remaining member, #3047
+# ----------------------------------------------------------------------------------- every read compared, #3047
+
+_EVERY_READ = "MFGARCHON_COMPARE_EVERY_READ"
+_ELEVEN = (np.linspace(0.0, 1.0, 11),)
+_ROW = 7  # outside the samples at each turn these pins read, which each asserts as its control
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="#3047: a read at points and a time the record holds is not compared again at another value of any other "
-    "slot its door hands: m, mu, p, theta or v. "
-    "When this passes, #3047 compares it: remove this mark.",
-)
-def test_a_volatility_that_misreads_at_another_density_is_refused():
-    """The class line's remaining member (#3047), on `problem.solve()`'s default scheme. A volatility `(x, m)` whose batch
-    read agrees at the density of its first read on the grid and is reversed at any other is read at the others on the
-    record, and the solve returns. Strict, so the day #3047 refuses it the XPASS is red. Only a refusal for reads that
-    differ passes. A solve that hands no other density, or a fresh binding that accepts the misread, fails as itself, so
-    the mark cannot hold on a case the comparison could not see."""
+def _outside_the_samples(t):
+    turn = cp._turn(None if t is None else np.asarray(t, dtype=float).tobytes())
+    assert _ROW not in cp.spread_samples(11, cp._sample_count(1), turn), (
+        "the row is a sample, so this case reads nothing"
+    )
+
+
+def _comparisons(monkeypatch):
+    made, original = [], cp._compare_reads
+    monkeypatch.setattr(cp, "_compare_reads", lambda *args, **how: made.append(how) or original(*args, **how))
+    return made
+
+
+def test_with_every_read_compared_a_volatility_that_misreads_at_another_density_is_refused(monkeypatch):
+    """#3047's reproduction, on `problem.solve()`'s default scheme: a volatility `(x, m)` whose batch read agrees at the
+    density of its first read on the grid and is reversed at any other. The default reads it at the others on the record
+    and the solve returns (`docs/user/CONVENTIONS.md`, *What this does not catch*). With every read compared, the solve
+    is refused, at a density other than the first (the mutant whose `check_on` ignores the switch solves it)."""
+    monkeypatch.setenv(_EVERY_READ, "1")
     first, other = [], []
 
     def volatility(x, m):
@@ -942,24 +952,93 @@ def test_a_volatility_that_misreads_at_another_density_is_refused():
         ),
         Nt=10,
     )
-    try:
+    with pytest.raises(ValueError, match="reads differently"):
         problem.solve(max_iterations=5, verbose=False)
-    except ValueError as refusal:
-        if "reads differently" not in str(refusal):
-            raise
+    assert other, "the refusal came at the density of the first read, which the body reads the same"
+
+
+def test_with_every_read_compared_a_body_that_takes_a_field_whole_is_compared_at_every_row(monkeypatch):
+    """A volatility `(x, m)` takes the density whole, so a row alone costs a read of all of it. With every read compared it
+    is still compared at every row: misreading one row at a density after its first, whatever the other rows hold, it
+    is refused at that read. The row is not a sample at that read's turn, and the re-reads read it the same in each
+    batch, so the samples and the re-reads accept it (#3047; the mutant that gives such a body those in place of every
+    row)."""
+    monkeypatch.setenv(_EVERY_READ, "1")
+    _outside_the_samples(0.5)
+    first = np.linspace(1.0, 2.0, 11)
+
+    def volatility(x, m):
+        xs = np.asarray(x[0], dtype=float)
+        out = 0.2 + 0.1 * xs
+        if xs.ndim and not np.array_equal(m, first):
+            out[_ROW] += 0.05
+        return out
+
+    bound = cp.bind_user_callable(volatility, cp.VOLATILITY_SLOTS, role="volatility")
+    bound(t=0.5, x=_ELEVEN, m=first)
+    with pytest.raises(ValueError, match="reads differently"):
+        bound(t=0.5, x=_ELEVEN, m=2.0 * first)
+
+
+def _off_at_a_later_time(t, x):
+    xs = np.asarray(x[0], dtype=float)
+    out = 0.2 + 0.1 * xs
+    if xs.ndim and t > 0.0:
+        out[_ROW] += 0.05
+    return out
+
+
+def _off_at_another_p(x, p):
+    xs, ps = np.asarray(x[0], dtype=float), np.asarray(p, dtype=float)
+    out = 0.5 * ps**2 + 0.1 * xs
+    if xs.ndim and ps[0] != 0.0:
+        out[_ROW] += 0.05
+    return out
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["at a later time", "at another value of a per-point slot", "at moving points"],
+)
+def test_with_every_read_compared_a_read_the_record_skips_is_compared_at_every_row(monkeypatch, case):
+    """With every read compared, a body that takes no field whole and misreads one row is refused at a read the default
+    compares by the samples and the re-reads, at a later time or at moving points, or does not compare, at another value
+    on points and a time the record holds. The row is not a sample at that read's turn (#3047; the mutants that give it
+    the samples and the re-reads, and that leave moving points out)."""
+    monkeypatch.setenv(_EVERY_READ, "1")
+    if case == "at a later time":
+        _outside_the_samples(0.5)
+        bound = cp.bind_user_callable(_off_at_a_later_time, cp.POTENTIAL_SLOTS, role="potential")
+        bound(t=0.0, x=_ELEVEN)
+        read = lambda: bound(t=0.5, x=_ELEVEN)  # noqa: E731
+    elif case == "at another value of a per-point slot":
+        _outside_the_samples(0.5)
+        bound = cp.bind_user_callable(_off_at_another_p, cp.HAMILTONIAN_SLOTS, role="hamiltonian")
+        bound(t=0.5, x=_ELEVEN, p=np.zeros(11))
+        read = lambda: bound(t=0.5, x=_ELEVEN, p=np.ones(11))  # noqa: E731
+    else:
+        _outside_the_samples(0.5)
+        bound = cp.bind_user_callable(_off_at_a_later_time, cp.POTENTIAL_SLOTS, role="potential")
+        read = lambda: bound(t=0.5, x=cp.moving_points(_ELEVEN[0], 1))  # noqa: E731
+    with pytest.raises(ValueError, match="reads differently"):
+        read()
+
+
+@pytest.mark.parametrize(("value", "compared"), [("0", 1), ("1", 2), ("yes", None)])
+def test_every_read_is_compared_when_the_variable_is_1_and_not_when_it_is_0(monkeypatch, value, compared):
+    """`MFGARCHON_COMPARE_EVERY_READ`: 1 compares a second read at one set of points and time at another density, 0
+    leaves the default, which compares the first alone, and any other value is refused with the variable named (#3047;
+    the mutant that reads any value but 1 as off)."""
+    monkeypatch.setenv(_EVERY_READ, value)
+    made = _comparisons(monkeypatch)
+    bound = cp.bind_user_callable(lambda t, x, m: 0.2 + 0.1 * np.asarray(x[0]), cp.COEFFICIENT_SLOTS, role="drift")
+    if compared is None:
+        with pytest.raises(ValueError, match=_EVERY_READ):
+            bound(t=0.5, x=_ELEVEN, m=np.ones(11))
         return
-    misread = len(other)
-    if not misread:
-        raise RuntimeError(
-            "the solve read the volatility at no density but its first, so the case does not reach #3047"
-        )
-    with pytest.raises(ValueError, match="reads differently"):  # control: the comparison sees the misread
-        cp.bind_user_callable(volatility, cp.VOLATILITY_SLOTS, role="volatility")(
-            t=0.0, x=(np.linspace(0.0, 1.0, 21),), m=other[-1]
-        )
-    raise AssertionError(
-        f"#3047: a volatility misread at {misread} batch reads at another density was solved, not refused"
-    )
+    bound(t=0.5, x=_ELEVEN, m=np.ones(11))
+    bound(t=0.5, x=_ELEVEN, m=2.0 * np.ones(11))
+    assert len(made) == compared
 
 
 # ------------------------------------------------------------------------------------------------------ structural
