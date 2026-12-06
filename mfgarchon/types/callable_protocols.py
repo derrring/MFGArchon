@@ -451,9 +451,10 @@ def _defined_by_the_library(fn: Any) -> bool:
 # such as x.shape (AttributeError), or a key looked up in it (KeyError). Anything else propagates as it is.
 _UNREADABLE = (TypeError, ValueError, IndexError, ArithmeticError, AttributeError, KeyError)
 
-# The diagnostic of #3047: `BoundCallable.check_on` compares a batch past its returns at every row, with no samples, no
-# re-reads and no record consulted. Read from the environment at each call, so a worker process the library starts,
-# which imports this module afresh, reads it as the program does.
+# The diagnostic of #3047: past `BoundCallable.check_on`'s returns for one point, an empty batch, a jax tracer and a
+# closure the library wrote, a batch is compared at every row, with no samples, no re-reads and the record not consulted.
+# Read from the environment at each call, so a worker process the library starts, which imports this module afresh, reads
+# it as the program does.
 _COMPARE_EVERY_READ = "MFGARCHON_COMPARE_EVERY_READ"
 
 

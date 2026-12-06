@@ -1121,7 +1121,10 @@ covers its batch against its points (§ *What construction compares*).
     newly written. From the comparison of a batch read at a door that compares (*Where*; a Hamiltonian's doors at the
     consistency check's probes alone, *A Hamiltonian's doors are compared with its methods*) it removes the samples,
     since every row is compared against its read alone; the re-reads, since none is made; and the record, which is not
-    consulted. Nothing else changes: where a comparison is made, what a row read alone can show, and the margins.
+    consulted. Where a comparison is made and what a row read alone can show stay as they are. So does the margins'
+    rule, but its largest value is then taken over every row: on 21 nodes, a source of 1 with one node at $10^8$, its
+    batch read $10^{-3}$ high, was refused unset, at a later time at 3 of 3 rows compared, and solved with the variable
+    at `1` (#3047's evidence).
     #3047's reproduction is refused with it set
     (`test_with_every_read_compared_a_volatility_that_misreads_at_another_density_is_refused`). What is particular to it:
     - A batch of fewer than two points, or of exactly $d$, is compared on a cycled batch (*The samples and the
@@ -1220,9 +1223,9 @@ covers its batch against its points (§ *What construction compares*).
   point on a point read.
 - At a field door, a body that returns a stored table by position, or that changes one row only when it reads a batch,
   is accepted, since the samples and the re-reads keep each row at its position. The same body at a door without a
-  field is refused, every row compared. A body that returns the table at a point read too, as `lambda t, x: S` does, is
-  accepted for a second cause, which `MFGARCHON_COMPARE_EVERY_READ=1` does not change: its point read is read at its
-  row's entry (*The forms a return may take*), so no comparison of a batch with its points sees a table in another
+  field is refused, every row compared. At a field door, a body that returns the table at a point read too, as
+  `lambda t, x: S` does, is accepted for a second cause, which `MFGARCHON_COMPARE_EVERY_READ=1` does not change: its
+  point read is read at its row's entry (*The forms a return may take*), so no comparison of a batch with its points sees a table in another
   order. A source table built on 11 × 11 nodes with `indexing="xy"`, the grid's own transposed, solved with no
   refusal, unset and at `1`, its `U` 0.183 off (#3047's evidence).
 - A body that reads its own point can still be refused, where its batch and its rows round apart by more than the
