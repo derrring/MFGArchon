@@ -1117,13 +1117,13 @@ covers its batch against its points (§ *What construction compares*).
     obstacle (`segments_clear`, the cloud geodesic), a Voronoi cell's clipping polygon, the meshfree particle handler's
     signed distance, a finite-difference gradient's stencil (`sdf_gradient`, `outward_normal_from_sdf`) and sampling's
     draws.
-  - **Every read, with `MFGARCHON_COMPARE_EVERY_READ=1`:** a diagnostic, off by default, for a result that looks wrong
-    or a body newly written. A batch read at a door that compares (*Where*; a Hamiltonian's doors at the consistency
-    check's probes alone, *A Hamiltonian's doors are compared with its methods*) is compared at every row, each against
-    its read alone, with no samples and no re-reads, whatever the record holds. So it lifts five bullets of *What this
-    does not catch*: those on what the samples and the re-reads can miss, on a field door's stored table, on a body whose
-    reads change and on the slots the record does not keep (#3047), whose reads it compares, and the one on what a
-    re-read cannot see, since it makes no re-read. Every other bullet stands. What is particular to it:
+  - **With `MFGARCHON_COMPARE_EVERY_READ=1`:** a diagnostic, off by default, for a result that looks wrong or a body
+    newly written. From the comparison of a batch read at a door that compares (*Where*; a Hamiltonian's doors at the
+    consistency check's probes alone, *A Hamiltonian's doors are compared with its methods*) it removes the samples,
+    since every row is compared against its read alone; the re-reads, since none is made; and the record, which is not
+    consulted. Nothing else changes: where a comparison is made, what a row read alone can show, and the margins.
+    #3047's reproduction is refused with it set
+    (`test_with_every_read_compared_a_volatility_that_misreads_at_another_density_is_refused`). What is particular to it:
     - A batch of fewer than two points, or of exactly $d$, is compared on a cycled batch (*The samples and the
       re-reads*), so a misread of that batch alone is accepted.
     - A traced read holds no values and is not compared (*The record*): a variational problem's Lagrangian read
@@ -1220,7 +1220,11 @@ covers its batch against its points (§ *What construction compares*).
   point on a point read.
 - At a field door, a body that returns a stored table by position, or that changes one row only when it reads a batch,
   is accepted, since the samples and the re-reads keep each row at its position. The same body at a door without a
-  field is refused, every row compared.
+  field is refused, every row compared. A body that returns the table at a point read too, as `lambda t, x: S` does, is
+  accepted for a second cause, which `MFGARCHON_COMPARE_EVERY_READ=1` does not change: its point read is read at its
+  row's entry (*The forms a return may take*), so no comparison of a batch with its points sees a table in another
+  order. A source table built on 11 × 11 nodes with `indexing="xy"`, the grid's own transposed, solved with no
+  refusal, unset and at `1`, its `U` 0.183 off (#3047's evidence).
 - A body that reads its own point can still be refused, where its batch and its rows round apart by more than the
   margin on a batch. An interpolant with large weights does: a cubic `RBFInterpolator` of 300 random points of
   `[0, 1]`, its values a smooth field with 1 % noise, has a largest weight $5.7 \times 10^{10}$ times its largest value

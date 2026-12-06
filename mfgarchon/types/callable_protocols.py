@@ -451,9 +451,9 @@ def _defined_by_the_library(fn: Any) -> bool:
 # such as x.shape (AttributeError), or a key looked up in it (KeyError). Anything else propagates as it is.
 _UNREADABLE = (TypeError, ValueError, IndexError, ArithmeticError, AttributeError, KeyError)
 
-# The diagnostic of #3047: every batch read through `BoundCallable.check_on` compared at every row, whatever the record
-# holds. Read from the environment at each read, so a worker process the library starts, which imports this module
-# afresh, reads it as the program does.
+# The diagnostic of #3047: `BoundCallable.check_on` compares a batch past its returns at every row, with no samples, no
+# re-reads and no record consulted. Read from the environment at each call, so a worker process the library starts,
+# which imports this module afresh, reads it as the program does.
 _COMPARE_EVERY_READ = "MFGARCHON_COMPARE_EVERY_READ"
 
 
@@ -783,9 +783,9 @@ class BoundCallable:
           reads the time, the samples and the re-reads of `_compare_reads`. So at the first read too, in more parts, for a
           body that takes a field or a measure whole, where each row alone would cost a read of all of it.
         - `MovingPoints`: the samples and the re-reads, at each batch, and no record.
-        - With ``MFGARCHON_COMPARE_EVERY_READ=1`` (`_compare_every_read`), a batch past the returns above at every row,
-          whatever the record holds: the diagnostic of #3047, whose reach docs/user/CONVENTIONS.md § A body must read a
-          batch and a point the same, *What is compared*, states.
+        - With ``MFGARCHON_COMPARE_EVERY_READ=1`` (`_compare_every_read`), a batch past those returns and a jax tracer's
+          at every row, whatever the record holds: the diagnostic of #3047, which docs/user/CONVENTIONS.md § A body must
+          read a batch and a point the same, *What is compared*, states.
 
         A difference, or one of `_UNREADABLE`'s raises, is refused. A refusal is not remembered: a later read compares again.
         """
