@@ -17,12 +17,7 @@
   branch a repeat contributor hits. Both name `uv pip install` **and** `pip install`, because
   `uv sync` and `uv venv` install no pip and a bare `pip` either fails or silently installs into a
   different environment.
-- **No CI job depends on ruff arriving from the dev group** — which is the claim, narrower than the
-  one first written here. `check-ruff-updates.yml` does run `ruff format .`, and installs the
-  *latest* rather than the pin: correct for a bumper, and self-contained either way. The first
-  version of this entry described that file as a `--print-current` match, from a substring search
-  whose one acknowledged false positive was `ruff` inside `trufflesecurity/trufflehog` — a search
-  shape that reports its own unreliability and was believed anyway.
+- **No CI job depends on ruff arriving from the dev group.**
 - **Three contributor-facing entry points did rely on the dev group**, and the sharpest was
   fail-silent. `scripts/quick_type_check.py` printed "Ruff not available, skipping lint check", set
   `ruff_success = True` and reported overall success — in the repository whose gate step is named

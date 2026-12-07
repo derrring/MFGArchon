@@ -16,7 +16,7 @@ import pandas as pd
 
 import numpy as np
 
-from mfgarchon import MFGComponents, MFGProblem
+from mfgarchon import Conditions, MFGComponents, MFGProblem, Model
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
@@ -40,15 +40,24 @@ def quadratic_problem_2d(N=20, T=1.0, Nt=20, nu=0.01):
     return MFGProblem(geometry=geometry, components=components, T=T, Nt=Nt, volatility=nu)
 
 
-def benchmark_1d_solver(Nx=100, Nt=50, solver_type="newton"):
-    """Benchmark 1D HJB solver."""
-    problem = MFGProblem(
-        geometry=TensorProductGrid(
-            bounds=[(0.0, 1.0)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1)
+def quadratic_problem_1d(Nx=100, T=1.0, Nt=50, nu=0.1):
+    """The 1D problem: H = |p|^2/2 with u_T = x^2/2 and a Gaussian m0 of mass 1 on the grid's measure, on [0, 1] with Nx
+    intervals."""
+    domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1))
+    mass = float(domain.integrate(np.exp(-50 * (domain.coordinates[0] - 0.5) ** 2)))
+    return MFGProblem(
+        model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=nu),
+        domain=domain,
+        conditions=Conditions(
+            u_terminal=lambda x: 0.5 * x[0] ** 2, m_initial=lambda x: np.exp(-50 * (x[0] - 0.5) ** 2) / mass, T=T
         ),
         Nt=Nt,
-        T=1.0,
     )
+
+
+def benchmark_1d_solver(Nx=100, Nt=50, solver_type="newton"):
+    """Benchmark 1D HJB solver."""
+    problem = quadratic_problem_1d(Nx=Nx, T=1.0, Nt=Nt)
 
     if solver_type == "fixed_point":
         solver = HJBFDMSolver(

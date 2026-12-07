@@ -6861,9 +6861,6 @@
       "optimal_control_sign",
       "hjb_marches_forward_in_time"
     ],
-    "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLHamiltonianSingleSource::test_evaluate_hamiltonian_byte_identical_to_inline_call": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLValueUpdateND::test_nd_value_update_matches_analytic_lq[0.5]": [
       "optimal_control_sign"
     ],
@@ -17414,7 +17411,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3821,
+      "kill_count": 3820,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -19148,7 +19145,6 @@
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLHJBConsistency::test_matches_analytic_hopf_lax[2.0]",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLHJBConsistency::test_matches_fdm_with_potential[1.0]",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLHJBConsistency::test_matches_fdm_with_potential[2.0]",
-        "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLHamiltonianSingleSource::test_evaluate_hamiltonian_byte_identical_to_inline_call",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLValueUpdateND::test_nd_value_update_matches_analytic_lq[0.5]",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLValueUpdateND::test_nd_value_update_matches_analytic_lq[1.0]",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLValueUpdateND::test_nd_value_update_matches_analytic_lq[2.0]",

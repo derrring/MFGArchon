@@ -9,7 +9,7 @@ Quick Start
 -----------
 >>> from mfgarchon.config import FPConfig, HJBConfig, ParticleConfig, PicardConfig, SolverConfig
 >>> config = SolverConfig(
-...     hjb=HJBConfig(method="fdm", accuracy_order=2),
+...     hjb=HJBConfig(method="fdm"),
 ...     fp=FPConfig(method="particle", particle=ParticleConfig(num_particles=5000)),
 ...     picard=PicardConfig(max_iterations=100, tolerance=1e-8),
 ... )

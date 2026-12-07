@@ -15,6 +15,5 @@
   --name-only)` is a trap: ruff parses any named file as Python, and the ones that parse
   *successfully* are rewritten in silence.
 
-  Two adjacent sites are updated with the gates rather than left to diverge: the monthly
-  `check-ruff-updates.yml` repaired only `mfgarchon/` after bumping the pin, and
-  `.pre-commit-config.yaml` excluded a directory that no longer exists.
+  An adjacent site is updated with the gates rather than left to diverge: `.pre-commit-config.yaml`
+  excluded a directory that no longer exists.

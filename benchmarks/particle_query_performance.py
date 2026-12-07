@@ -21,10 +21,28 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from mfgarchon import MFGProblem
+from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers import FPParticleSolver
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
+
+
+def sample_problem(geometry, T):
+    """A problem of one time step whose initial density is a Gaussian at the middle of the box, of mass 1 on the grid's
+    measure; the particles are drawn from it."""
+    nodes = np.meshgrid(*geometry.coordinates, indexing="ij")
+    mass = float(geometry.integrate(np.exp(-20 * sum((xi - 0.5) ** 2 for xi in nodes))))
+    return MFGProblem(
+        model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=0.05),
+        domain=geometry,
+        conditions=Conditions(
+            u_terminal=lambda x: 0.0 * x[0],
+            m_initial=lambda x: np.exp(-20 * sum((xi - 0.5) ** 2 for xi in x)) / mass,
+            T=T,
+        ),
+        Nt=1,
+    )
 
 
 @dataclass
@@ -73,7 +91,7 @@ def benchmark_1d_sparse_queries():
     print("=" * 70)
 
     geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[101], boundary_conditions=no_flux_bc(dimension=1))
-    problem = MFGProblem(geometry=geometry, T=0.5, Nt=1, volatility=0.05)
+    problem = sample_problem(geometry, T=0.5)
 
     num_particles = 10000
     solver = FPParticleSolver(problem, num_particles=num_particles, density_mode="hybrid")
@@ -154,7 +172,7 @@ def benchmark_1d_scaling():
 
     for Nx in grid_sizes:
         geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[Nx], boundary_conditions=no_flux_bc(dimension=1))
-        problem = MFGProblem(geometry=geometry, T=0.5, Nt=1, volatility=0.05)
+        problem = sample_problem(geometry, T=0.5)
 
         solver = FPParticleSolver(problem, num_particles=num_particles, density_mode="hybrid")
 
@@ -229,7 +247,7 @@ def benchmark_2d_semi_lagrangian():
         geometry = TensorProductGrid(
             bounds=[(0.0, 1.0), (0.0, 1.0)], Nx_points=[Nx, Ny], boundary_conditions=no_flux_bc(dimension=2)
         )
-        problem = MFGProblem(geometry=geometry, T=0.3, Nt=1, volatility=0.05)
+        problem = sample_problem(geometry, T=0.3)
 
         solver = FPParticleSolver(problem, num_particles=num_particles, density_mode="hybrid")
 
@@ -307,7 +325,7 @@ def benchmark_query_methods():
     print("=" * 70)
 
     geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[101], boundary_conditions=no_flux_bc(dimension=1))
-    problem = MFGProblem(geometry=geometry, T=0.5, Nt=1, volatility=0.05)
+    problem = sample_problem(geometry, T=0.5)
 
     num_particles = 10000
     solver = FPParticleSolver(problem, num_particles=num_particles, density_mode="hybrid")
@@ -377,23 +395,8 @@ def print_summary(all_results: list[BenchmarkResult]):
             scenarios[key] = []
         scenarios[key].append(r.speedup)
 
-    for scenario, speedups in scenarios.items():
-        print(f"  {scenario:20s}: {np.mean(speedups):6.2f}× average speedup")
-
-    print("\nConclusions:")
-    print(f"  ✓ Sparse queries (num_queries << grid):  Up to {np.max(speedups):.1f}× speedup")
-    print("  ✓ Best case (10-50 queries, 101 grid):   14-16× speedup")
-    print("  ✓ Large grids (Nx=501-1001):             6-10× speedup")
-    print("  ✓ Dense queries (num_queries ≈ grid):    1-2× speedup (still beneficial)")
-    print("  ✓ Memory overhead:                        Minimal (particles << grid)")
-
-    print("\nKey Insight:")
-    print("  Speedup factor inversely proportional to query density:")
-    print("    - 10 queries / 101 grid:   ~14× speedup (sparse, best case)")
-    print("    - 100 queries / 101 grid:  ~3× speedup")
-    print("    - 441 queries / 441 grid:  ~1.1× speedup (dense)")
-    print("\n  Optimal for HJB Semi-Lagrangian: Query along characteristics (~1 per grid point)")
-    print("  where direct queries avoid repeated full-grid KDE computation.")
+    for scenario, of_scenario in scenarios.items():
+        print(f"  {scenario:20s}: {np.mean(of_scenario):6.2f}× average speedup")
 
     print("\nIssue #489 Validation:")
     if np.min(speedups) >= 1.0:

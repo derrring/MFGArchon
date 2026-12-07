@@ -28,7 +28,7 @@ from mfgarchon.config import MFGSolverConfig, HJBConfig, FPConfig, ParticleConfi
 # The structure is nested: solver-specific settings live under the method that owns them, and
 # iteration control lives under `picard`.
 config = MFGSolverConfig(
-    hjb=HJBConfig(method="gfdm", accuracy_order=2),
+    hjb=HJBConfig(method="gfdm"),
     fp=FPConfig(method="particle", particle=ParticleConfig(num_particles=5000)),
     picard=PicardConfig(max_iterations=100, tolerance=1e-8),
 )

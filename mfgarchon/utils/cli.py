@@ -343,24 +343,22 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
         from mfgarchon.geometry import TensorProductGrid
         from mfgarchon.geometry.boundary import no_flux_bc
 
-        class CLIMFGProblem(MFGProblem):
-            """The CLI's sample problem, given through its inputs, as every MFGProblem is (#3018 stage 2): H = p^2/2,
-            m0 = exp(-10 (x - 0.3)^2), u_T = (x - 0.5)^2 / 2 and volatility 0.1, on [xmin, xmax] with Nx intervals."""
-
-            def __init__(self, T, Nt, xmin, xmax, Nx):
-                geometry = TensorProductGrid(
-                    bounds=[(xmin, xmax)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1)
-                )
-                components = MFGComponents(
-                    hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)),
-                    m_initial=lambda x: np.exp(-10 * (x[0] - 0.3) ** 2),
-                    u_terminal=lambda x: 0.5 * (x[0] - 0.5) ** 2,
-                )
-                super().__init__(geometry=geometry, components=components, T=T, Nt=Nt, volatility=0.1)
+        def sample_problem(T, Nt, xmin, xmax, Nx):
+            """H = p^2/2, m0 = exp(-10 (x - 0.3)^2), u_T = (x - 0.5)^2 / 2 and volatility 0.1, on [xmin, xmax] with Nx
+            intervals."""
+            geometry = TensorProductGrid(
+                bounds=[(xmin, xmax)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1)
+            )
+            components = MFGComponents(
+                hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)),
+                m_initial=lambda x: np.exp(-10 * (x[0] - 0.3) ** 2),
+                u_terminal=lambda x: 0.5 * (x[0] - 0.5) ** 2,
+            )
+            return MFGProblem(geometry=geometry, components=components, T=T, Nt=Nt, volatility=0.1)
 
         # Create problem
         problem_config = config["problem"]
-        problem = CLIMFGProblem(**problem_config)
+        problem = sample_problem(**problem_config)
 
         # Create solver
         solver_config = config["solver"]

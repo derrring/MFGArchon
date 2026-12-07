@@ -125,11 +125,11 @@ ADVICE_BY_NAME: dict[str, str] = {
 RETIRED_NAMES: dict[str, str] = {
     "terminal_cost": "the terminal condition",  # MFGProblemProtocol, the two benchmarks and the HJB solver guide
     "hamiltonian": "the Hamiltonian",  # MFGProblemProtocol
-    "g": "the terminal condition",  # CLIMFGProblem
-    "rho0": "the initial density",  # CLIMFGProblem
+    "g": "the terminal condition",  # the CLI's sample problem
+    "rho0": "the initial density",  # the CLI's sample problem
     "initial_density": "the initial density",  # MFGProblemProtocol, the two benchmarks and the HJB solver guide
-    "f": "the running cost",  # CLIMFGProblem
-    "sigma": "the volatility",  # CLIMFGProblem
+    "f": "the running cost",  # the CLI's sample problem
+    "sigma": "the volatility",  # the CLI's sample problem
     "setup_components": "the components",  # the two benchmarks and the HJB solver guide
 }
 

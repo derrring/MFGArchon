@@ -491,7 +491,7 @@ Feature process: issue (labelled) → branch → core code in `mfgarchon/<sub>` 
 **Before merging** (user ruling, 2026-10-18). Search open issues for the functions and files the diff changes (`gh issue list --search "<name>" --limit 1000`, again with no `in:` qualifier), and judge each hit as still live or fixed. An issue the diff fixes is closed by reference (`Fixes #N`) or, found at merge, closed with the commit named. Report each issue the merge closed beyond the PR's `Fixes` list, or that there was none.
 
 ### Ruff pinning
-Pin the ruff version (reproducible formatting, no surprise CI failures). Monthly automated update via GitHub Action, or `python scripts/update_ruff_version.py`.
+Pin the ruff version (reproducible formatting, no surprise CI failures). Update it by hand, with `python scripts/update_ruff_version.py --update`.
 
 ### `.gitignore` — targeted patterns (preserve valuable code) ⚠️
 Root-level only: `/*.png`, `/*_analysis.py` (not global `*.png`). Always `!examples/**/*.py`, `!tests/**/*.py`, `!docs/**/*.md`.

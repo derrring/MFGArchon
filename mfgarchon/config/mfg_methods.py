@@ -402,8 +402,6 @@ class HJBConfig(BaseConfig):
     ----------
     method : Literal["fdm", "fem", "gfdm", "semi_lagrangian", "weno"]
         Solver method (default: fdm)
-    accuracy_order : int
-        Numerical accuracy order (1-5, default: 2)
     boundary_conditions : Literal["dirichlet", "neumann", "periodic"]
         Boundary condition type (default: neumann)
     newton : NewtonConfig
@@ -421,7 +419,6 @@ class HJBConfig(BaseConfig):
     """
 
     method: Literal["fdm", "fem", "gfdm", "semi_lagrangian", "weno"] = "fdm"
-    accuracy_order: int = Field(default=2, ge=1, le=5)
     boundary_conditions: Literal["dirichlet", "neumann", "periodic"] = "neumann"
     newton: NewtonConfig = Field(default_factory=NewtonConfig)
 

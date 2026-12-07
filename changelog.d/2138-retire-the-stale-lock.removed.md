@@ -45,7 +45,7 @@
   calls it unconditionally.
 - **The guard is dormant, and will fire correctly the first time #2167 generates a lock.**
   `pyproject.toml` declares `ruff>=0.6.0` with no upper bound while the pre-commit pin is bumped
-  monthly, so a resolver takes the newest and the two agree only on the day of a bump. Measured: a
+  by hand, so a resolver takes the newest and the two agree only on the day of a bump. Measured: a
   real `uv lock` on this tree resolves **0.16.5** against the pinned **0.16.0**. The earlier proof of
   this guard used a hand-written synthetic lock and never ran `uv lock`, so the first real one
   falsified the claim that #2167 would satisfy it. The failure message now names #2172 as the remedy

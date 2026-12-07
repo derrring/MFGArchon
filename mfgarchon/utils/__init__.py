@@ -135,7 +135,7 @@ from .performance.monitoring import (  # noqa: F401
     get_performance_report,
     performance_tracked,
 )
-from .solver_result import ConvergenceResult, MFGSolverResult, SolverResult, create_solver_result
+from .solver_result import ConvergenceResult, MFGSolverResult, SolverResult
 
 # Public API - Core utilities always available
 # Keep organized with comments, don't auto-sort
@@ -178,7 +178,6 @@ __all__ = [
     "check_numerical_stability",
     "configure_logging",
     "configure_research_logging",
-    "create_solver_result",
     # Integration utilities
     "get_integration_info",
     # Particle interpolation
