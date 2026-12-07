@@ -101,7 +101,7 @@ pin    hjb_sl/coverage        tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py
 pin    hjb_sl/whole_file      tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py
 
 # HJB-WENO, #3057: 6 cells. Its 2-D cells are source-free Cole-Hopf solutions, since the multi-D path refuses a source
-# term (#3062, pinned below). periodic_1d and every 2-D cell are marked slow, so their targets carry `slow:`: the
+# term (#3062; `test_weno_mms_order_1991.py` pins the refusal). periodic_1d and every 2-D cell are marked slow, so their targets carry `slow:`: the
 # regular gate reports them NOT RUN (slow) and leaves them unmet, and `scripts/local_ci.sh --release` meets them. The
 # whole-file pin carries `slow:` for the same reason.
 oracle hjb_weno/neumann_1d  tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_1d]
@@ -114,7 +114,7 @@ oracle hjb_weno/periodic_1d slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_25
 oracle hjb_weno/periodic_2d slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_faced_2d]
 oracle hjb_weno/periodic_2d slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]
 pin    hjb_weno/coverage      tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_every_declared_bc_type_has_a_cell_in_both_dimensions
-pin    hjb_weno/source_refused tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_a_source_term_in_2d_is_refused_naming_its_issue
+pin    hjb_weno/source_refused tests/unit/test_alg/test_weno_mms_order_1991.py::test_source_term_is_refused_rather_than_dropped_in_multi_d
 pin    hjb_weno/whole_file    slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py
 
 # FP-FDM: 14 cells. Dirichlet is two cells: as an exit (a shared Dirichlet, m = 0) and as a prescribed

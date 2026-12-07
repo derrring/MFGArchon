@@ -201,7 +201,7 @@ def test_source_term_is_refused_rather_than_dropped_in_multi_d():
     solver = HJBWENOSolver(problem)
     m = np.ones((6, 11, 11)) / (L * L)
     u_T = np.zeros((11, 11))
-    with pytest.raises(NotImplementedError, match="1991"):
+    with pytest.raises(NotImplementedError, match="Tracked in Issue #3062"):
         solver.solve_hjb_system(
             M_density=m,
             U_terminal=u_T,

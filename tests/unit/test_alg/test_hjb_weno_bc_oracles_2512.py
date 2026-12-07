@@ -19,7 +19,7 @@ HJB-FDM's (``test_hjb_fdm_bc_oracles_2512.py``, imported by basename). WENO has 
 Neumann and no-flux are asymptotic at (81, 161), within 4%, and take it. Periodic is still rising there, so it takes
 (161, 321) and is ``slow``.
 
-**2-D: source-free Cole-Hopf solutions,** because the multi-D path refuses a source term (#3062, pinned below). With
+**2-D: source-free Cole-Hopf solutions,** because the multi-D path refuses a source term (#3062, pinned in ``test_weno_mms_order_1991.py``). With
 H = |p|^2 / 2, u = -2 D log w solves -u_t + |grad u|^2 / 2 - D lap u = 0 exactly whenever w > 0 solves w_t + D lap w = 0.
 w is a sum of separable heat modes; on a wall du/dn = -2 D (dw/dn) / w, so no-flux is dw/dn = 0 (cosine modes), and
 Neumann du/dn = g is the Robin condition dw/dn = -(g / 2D) w, met by every term when every axis factor meets it. The
@@ -37,9 +37,10 @@ face has its two ratios within 10% of each other, and the Neumann per-face pair,
 third level is owed when #1411's analytic speed makes (41, 81) affordable.
 
 **Rivals.** Each fixture separates its condition from the rival one: periodic for no-flux, no-flux for periodic, and
-Neumann 0 for a nonzero Neumann. ``RIVALS`` records the rival's errors, and a live solve asserts that the rival error lies
-outside the level band around the cell's own error at the same level. The solve runs at the ladder's coarsest level, or,
-where a solve there costs 14 s or more, at the level below it (``RIVAL_BELOW``), so the regular gate keeps it.
+Neumann 0 for a nonzero Neumann. ``RIVALS`` records the rival's errors. At one level the test solves the cell and the
+rival live: the cell must reproduce its record there, and the rival's error must lie outside the level band around the
+cell's. The level is the ladder's coarsest or, where a solve there costs 14 s or more, the one below it
+(``RIVAL_BELOW``), so the regular gate keeps the test.
 """
 
 from __future__ import annotations
@@ -58,7 +59,6 @@ from test_hjb_fdm_bc_oracles_2512 import (
     _faces,
     assert_cell,
     ladder,
-    solve,
     solve_level,
 )
 
@@ -381,22 +381,19 @@ def test_an_exact_solution_is_reproduced_to_its_order_level_and_wall(name: str):
 
 @pytest.mark.parametrize("name", sorted(CELLS))
 def test_the_rival_condition_misses_the_record(name: str):
-    """The fixture under the rival condition gives an error outside the level band around the cell's own recorded error
-    at the same level: the ladder's coarsest, or the level ``RIVAL_BELOW`` names."""
+    """At one level, the ladder's coarsest or the one ``RIVAL_BELOW`` names, the cell is solved live and reproduces its
+    record there, and the fixture under the rival condition gives an error outside the level band around the cell's.
+    A fixture edit that moves the cell fails the first assertion, and one that removes the separation the second."""
     cell = CELLS[name]
     rival_name, rival_bc = RIVALS[name]
-    n, nt, want = RIVAL_BELOW.get(name, (cell.levels[0], cell.nts[0], MEASURED[name][0]))
-    got = solve_level(replace(cell, bc=rival_bc), n, nt, WENO).error
-    assert not (want / LEVEL_BAND <= got <= want * LEVEL_BAND), (
-        f"{name}: under {rival_name} the error is {got:.4e}, inside the band around the recorded {want:.4e}; the "
-        f"fixture no longer separates the two conditions"
+    n, nt, recorded = RIVAL_BELOW.get(name, (cell.levels[0], cell.nts[0], MEASURED[name][0]))
+    own = solve_level(cell, n, nt, WENO).error
+    assert recorded / LEVEL_BAND <= own <= recorded * LEVEL_BAND, (
+        f"{name}: at n = {n} the cell's error is {own:.4e}, outside the band around the recorded {recorded:.4e}; the "
+        f"fixture or the solver moved, so re-measure the cell and its rival there"
     )
-
-
-def test_a_source_term_in_2d_is_refused_naming_its_issue():
-    """The multi-D path is a dimensional split with no step that adds a source once, so it refuses one (#3062)."""
-    with pytest.raises(
-        NotImplementedError,
-        match=r"HJBWENOSolver: source_term.*is threaded through the 1D path only; this problem is 2D\..*Tracked in Issue #3062",
-    ):
-        solve(FDM_CELLS["no_flux_uniform_2d"], 11, 2, WENO)
+    got = solve_level(replace(cell, bc=rival_bc), n, nt, WENO).error
+    assert not (own / LEVEL_BAND <= got <= own * LEVEL_BAND), (
+        f"{name}: at n = {n} under {rival_name} the error is {got:.4e}, inside the band around the cell's {own:.4e}; "
+        f"the fixture no longer separates the two conditions"
+    )
