@@ -21,6 +21,13 @@ items of each kind are met. A ``-`` target declares a part nothing pins yet: it 
 denominator and keeps its label unmet. These lines are what a merge report quotes for #2512; the check
 does not hold the denominators themselves, only that every listed target passed.
 
+A ``slow:`` target names a test marked ``slow``, which the regular gate deselects. There it reads ``NOT RUN
+(slow)``: its label stays unmet and the step does not fail. Any other outcome is judged as an ordinary target's,
+so a slow test that ran and failed, or was renamed away, still fails. Under ``--release``, the mode
+``local_ci.sh --release`` runs, a ``slow:`` target is an ordinary target: it counts only if it PASSED in that run,
+and a skip, an xfail, a deselection or a missing node fails the step and names it. The release check also prints
+the results file it read and when that file was written (#3057).
+
 Two readings fail safe rather than silently. The node ID is rebuilt from JUnit's ``file``, the file
 that defines the test function, so a test collected from another file (an inherited test method, an
 imported test function) reads NOT RUN. A non-strict ``xfail`` that passes reads ``ok``: its body ran
@@ -28,6 +35,7 @@ and passed, and this repository sets ``xfail_strict = true``.
 
 Usage:
     python scripts/check_oracle_pins.py --junit FILE --nonce NONCE   # the gate step, after the suite
+    python scripts/check_oracle_pins.py --junit FILE --nonce NONCE --release   # local_ci.sh --release
     python scripts/check_oracle_pins.py --self-test                  # offline; no pytest run
 """
 
@@ -40,12 +48,15 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 MANIFEST = REPO / "scripts" / "oracle_pins.txt"
 KIND_ORDER = ("oracle", "row", "convention", "pin")
 UNPINNED = "-"
+SLOW = "slow:"
+SLOW_NOT_RUN = "NOT RUN (slow)"
 _WORST = {"passed": 0, "skipped": 1, "failed": 2}
 
 
@@ -57,8 +68,14 @@ class CollectionError(Exception):
     """pytest cannot collect the manifest's files, so NOT RUN cannot be told from MISSING."""
 
 
+def node_of(target: str) -> str:
+    """The node ID or file a target names, without its ``slow:`` prefix."""
+    return target[len(SLOW) :] if target.startswith(SLOW) else target
+
+
 def read_manifest(path: Path) -> list[tuple[str, str, str]]:
-    """``(kind, label, target)`` per non-comment line; ``target`` is ``-`` for a declared, unpinned part."""
+    """``(kind, label, target)`` per non-comment line; ``target`` is ``-`` for a declared, unpinned part, and may carry
+    the ``slow:`` prefix."""
     entries = []
     for number, line in enumerate(path.read_text().splitlines(), start=1):
         line = line.strip()
@@ -135,12 +152,13 @@ def collect_population(files: list[str]) -> set[str]:
     return read_population(run.returncode, run.stdout, existing, run.stderr)
 
 
-def evaluate(entries, results: dict[str, str], population: set[str]) -> tuple[int, list[str]]:
-    """Exit status and report lines for ``entries`` against one run's ``results``."""
+def evaluate(entries, results: dict[str, str], population: set[str], release: bool = False) -> tuple[int, list[str]]:
+    """Exit status and report lines for ``entries`` against one run's ``results``. Outside ``release``, a ``slow:``
+    target that the run deselected reads ``NOT RUN (slow)`` and does not fail."""
     words = {"passed": "ok", "skipped": "SKIPPED", "failed": "FAILED"}
     status_of: list[tuple[tuple[str, str, str], str]] = []
     for entry in entries:
-        target = entry[2]
+        target = node_of(entry[2])
         if target == UNPINNED:
             status_of.append((entry, UNPINNED))
             continue
@@ -161,6 +179,8 @@ def evaluate(entries, results: dict[str, str], population: set[str]) -> tuple[in
                         break
                 else:
                     status = "ok"
+        if entry[2].startswith(SLOW) and not release and status.startswith("NOT RUN"):
+            status = SLOW_NOT_RUN
         status_of.append((entry, status))
 
     # A label is met only when it has at least one target, no `-` part, and every target passed.
@@ -187,21 +207,21 @@ def evaluate(entries, results: dict[str, str], population: set[str]) -> tuple[in
             else ""
         )
         lines.append(f"{kind}: {sum(met.values())}/{len(met)}{detail}")
-    bad = any(status not in ("ok", UNPINNED) for _, status in status_of)
+    bad = any(status not in ("ok", UNPINNED, SLOW_NOT_RUN) for _, status in status_of)
     return (1 if bad else 0), lines
 
 
-def check(manifest: Path, junit: Path, nonce: str) -> tuple[int, list[str]]:
+def check(manifest: Path, junit: Path, nonce: str, release: bool = False) -> tuple[int, list[str]]:
     entries = read_manifest(manifest)
     try:
         results = read_results(junit, nonce)
     except ResultsError as exc:
         return 1, [f"the instrument did not run: {exc}"]
     try:
-        population = collect_population(sorted({t.split("::", 1)[0] for _, _, t in entries if t != UNPINNED}))
+        population = collect_population(sorted({node_of(t).split("::", 1)[0] for _, _, t in entries if t != UNPINNED}))
     except CollectionError as exc:
         return 1, [f"pytest could not list the manifest's tests, so their targets cannot be read: {exc}"]
-    return evaluate(entries, results, population)
+    return evaluate(entries, results, population, release)
 
 
 def _junit(cases: str, name: str = "run-1") -> str:
@@ -209,7 +229,8 @@ def _junit(cases: str, name: str = "run-1") -> str:
 
 
 def self_test() -> int:
-    """Every status, the whole-file arm, the met rule, the kinds, and eight ways the results and collection fail."""
+    """Every status, the whole-file arm, the met rule, the kinds, the ``slow:`` prefix in both modes, and eight ways the
+    results and collection fail."""
     failures: list[str] = []
     passed = '<testcase file="t/a.py" classname="t.a" name="test_p"/>'
     in_class = '<testcase file="t/a.py" classname="t.a.TestK" name="test_k[1]"/>'
@@ -259,6 +280,42 @@ def self_test() -> int:
         )
         if status != 0 or lines != ["convention: 1/2"]:
             failures.append(f"a declared, unpinned item counts in the denominator and never fails: {status}, {lines}")
+        # `slow:` in the regular gate: deselected reads NOT RUN (slow), unmet, and does not fail the step; passed
+        # counts; a slow test that ran and failed, or is gone, still fails.
+        for target, label_line, want_status in (
+            ("slow:t/a.py::test_d", "oracle: 0/1 (s 0/1)", 0),
+            ("slow:t/b.py", "oracle: 0/1 (s 0/1)", 0),
+            ("slow:t/a.py::test_p", "oracle: 1/1 (s 1/1)", 0),
+            ("slow:t/a.py::test_f", "oracle: 0/1 (s 0/1)", 1),
+            ("slow:t/a.py::gone", "oracle: 0/1 (s 0/1)", 1),
+        ):
+            status, lines = evaluate([("oracle", "s/x", target)], results, population)
+            if status != want_status or lines[-1] != label_line:
+                failures.append(
+                    f"regular gate, {target}: expected status {want_status} and {label_line!r}, got {status}, {lines}"
+                )
+        status, lines = evaluate([("oracle", "s/x", "slow:t/a.py::test_d")], results, population)
+        if not lines[0].startswith("NOT RUN (slow)") or not lines[0].endswith("slow:t/a.py::test_d"):
+            failures.append(
+                f"the regular gate must report a deselected slow target as NOT RUN (slow), by name: {lines}"
+            )
+        # `slow:` under --release: only `passed` in this run counts. A skip (an xfail reads as one in xunit1), a
+        # deselection, a missing node or a failure fails the step and names the target.
+        for target, word in (
+            ("slow:t/a.py::test_p", "ok"),
+            ("slow:t/a.py::test_s", "SKIPPED"),
+            ("slow:t/a.py::test_d", "NOT RUN"),
+            ("slow:t/a.py::gone", "MISSING"),
+            ("slow:t/a.py::test_f", "FAILED"),
+            ("slow:t/b.py", "NOT RUN"),
+        ):
+            status, lines = evaluate([("oracle", "s/x", target)], results, population, release=True)
+            met = lines[-1] == "oracle: 1/1 (s 1/1)"
+            if word == "ok":
+                if status != 0 or not met:
+                    failures.append(f"--release, {target}: a passed slow target must count as met: {status}, {lines}")
+            elif status != 1 or not lines[0].startswith(word) or target not in lines[0] or met:
+                failures.append(f"--release, {target}: expected a failing {word} line naming it, got {status}, {lines}")
         typo = Path(tmp) / "typo.txt"
         typo.write_text("oracel c/x t/a.py::test_p\n")
         try:
@@ -297,7 +354,9 @@ def self_test() -> int:
     if failures:
         print("self-test: FAILED\n  " + "\n  ".join(failures))
         return 1
-    print("self-test: ok (every status, the whole-file arm, the met rule, the kinds, eight failed inputs)")
+    print(
+        "self-test: ok (every status, the whole-file arm, the met rule, the kinds, slow: in both modes, eight failed inputs)"
+    )
     return 0
 
 
@@ -307,12 +366,22 @@ def main() -> int:
     parser.add_argument("--manifest", type=Path, default=MANIFEST)
     parser.add_argument("--junit", type=Path)
     parser.add_argument("--nonce")
+    parser.add_argument(
+        "--release", action="store_true", help="a slow: target must pass in this run (local_ci.sh --release)"
+    )
     args = parser.parse_args()
     if args.self_test:
         return self_test()
     if args.junit is None or args.nonce is None:
         parser.error("--junit and --nonce are required: this reads the gate's own run")
-    status, lines = check(args.manifest, args.junit, args.nonce)
+    if args.release:
+        written = (
+            datetime.fromtimestamp(args.junit.stat().st_mtime).isoformat(timespec="seconds")
+            if args.junit.is_file()
+            else "no such file"
+        )
+        print(f"release check: slow: targets must pass in this run; results read from {args.junit}, written {written}")
+    status, lines = check(args.manifest, args.junit, args.nonce, args.release)
     print("\n".join(lines))
     return status
 

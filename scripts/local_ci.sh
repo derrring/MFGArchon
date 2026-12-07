@@ -8,10 +8,13 @@
 #
 # Usage:  ./scripts/local_ci.sh            # full gate
 #         ./scripts/local_ci.sh --fast     # skip the test suite (lint/format/ratchet only)
+#         ./scripts/local_ci.sh --release  # the full gate with @slow, needing cvxpy and gmsh (#3057)
 set -uo pipefail
 
 FAST=0
+RELEASE=0
 [[ "${1:-}" == "--fast" ]] && FAST=1
+[[ "${1:-}" == "--release" ]] && RELEASE=1
 cd "$(dirname "$0")/.."
 
 
@@ -256,6 +259,15 @@ PYS=(env "PYTHONPATH=$PWD${PYTHONPATH:+:$PYTHONPATH}" "$PY")
 printf 'gate interpreter : %s (%s)\n' "$PY" "$("$PY" -V 2>&1)"
 printf 'gate ruff        : %s\n' "$("${RUFF[@]}" --version 2>&1)"
 printf 'gate mypy        : %s\n' "$("$PY" -P -m mypy --version 2>/dev/null || echo unknown)"
+# --release runs the @slow tests, and the oracle cells among them need cvxpy (joint_socp) and gmsh. A cell whose
+# dependency is missing would skip, and the release check fails a skip, so the run would end red for an environment
+# reason; this says so before anything is measured. It installs nothing (#3057).
+if [[ $RELEASE -eq 1 ]]; then
+  missing=$("$PY" -P -c 'import importlib.util as u; print(" ".join(m for m in ("cvxpy", "gmsh") if u.find_spec(m) is None))' 2>&1)
+  [[ -z "$missing" ]] || cannot_run "--release needs cvxpy and gmsh importable in $PY; missing: $missing"
+  printf 'gate mode        : --release (@slow included; cvxpy and gmsh found)\n'
+  printf 'gate mode        : a release verdict also needs a regular-gate run (./scripts/local_ci.sh) on the same commit, which holds the warning ratchet this run skips\n'
+fi
 # WHICH TREE, beside which interpreter -- from a worktree they are different questions. #2146
 # measured this and wrote it in AGENTS.md, where nothing checks it against a run.
 #
@@ -692,16 +704,28 @@ if [[ $FAST -eq 0 ]]; then
   ORACLE_JUNIT="${TMPDIR:-/tmp}/mfgarchon-gate-junit.$$.xml"
   ORACLE_NONCE="gate-$$-$RANDOM"
   rm -f "$ORACLE_JUNIT"
+  MARKERS="$(cat "$(dirname "$0")/ci_markers.txt")"
+  if [[ $RELEASE -eq 1 ]]; then
+    # The regular marker set minus its `not slow and `; a set that no longer starts that way is refused, not guessed at.
+    [[ "$MARKERS" == "not slow and "* ]] || cannot_run "--release: ci_markers.txt does not start with 'not slow and ': $MARKERS"
+    MARKERS="${MARKERS#not slow and }"
+  fi
   PYTHONSAFEPATH=1 "$PY" -P -m pytest tests/ -n auto \
-    -m "$(cat "$(dirname "$0")/ci_markers.txt")" \
+    -m "$MARKERS" \
     -q --durations=10 --disable-warnings \
     -o junit_family=xunit1 -o "junit_suite_name=$ORACLE_NONCE" --junitxml="$ORACLE_JUNIT"
   check $? "full suite"
 
   # Suppressing the listing without this is a regression in attention, not a fix: it makes ignoring
   # 5,000 warnings cheaper. This is what makes the suppression honest. (#2119)
-  "${PYS[@]}" scripts/check_warnings.py
-  check $? "no warning identity appeared or vanished unrecorded"
+  if [[ $RELEASE -eq 1 ]]; then
+    # The baseline records the regular marker set's warnings; the @slow tests emit their own, so the comparison
+    # would report them as appeared. The regular gate keeps this check.
+    printf '\n\033[33mSKIPPED\033[0m warning ratchet (--release: its baseline is the regular marker set)\n'
+  else
+    "${PYS[@]}" scripts/check_warnings.py
+    check $? "no warning identity appeared or vanished unrecorded"
+  fi
 
   # The tests #2512's progress counts must pass in this run (#1875). A name rule that marked "large"
   # tests slow held #1684's errors-max pin out of this gate unseen; a marker, a rename, a skip or an
@@ -709,7 +733,9 @@ if [[ $FAST -eq 0 ]]; then
   # Plain "$PY", not PYS: the check collects the manifest's files in the suite line's own environment,
   # and PYS would prepend this tree to PYTHONPATH.
   step "The tests #2512 counts passed in this run"
-  "$PY" scripts/check_oracle_pins.py --junit "$ORACLE_JUNIT" --nonce "$ORACLE_NONCE"
+  PIN_ARGS=(--junit "$ORACLE_JUNIT" --nonce "$ORACLE_NONCE")
+  [[ $RELEASE -eq 1 ]] && PIN_ARGS+=(--release)
+  "$PY" scripts/check_oracle_pins.py "${PIN_ARGS[@]}"
   check $? "every oracle cell, row, convention and pin #2512 pins passed in this suite run"
 else
   printf '\n\033[33mSKIPPED\033[0m test suite (--fast)\n'
@@ -734,6 +760,7 @@ printf 'gate package     : %s\n' "$GATE_PKG"
 if [[ -n "$RUFF_PIN" && -n "$RUFF_HAVE" && "$RUFF_PIN" != "$RUFF_HAVE" ]]; then
   printf '\033[33mWARN\033[0m ruff %s ran, but .pre-commit-config.yaml pins %s\n' "$RUFF_HAVE" "$RUFF_PIN"
 fi
+[[ $RELEASE -eq 1 ]] && printf 'gate mode        : --release; a release verdict also needs a regular-gate run (./scripts/local_ci.sh) on the same commit, which holds the warning ratchet this run skips\n'
 if [[ $fail -eq 0 ]]; then
   printf '\033[32mGATE GREEN\033[0m -- safe to push.\n'
 else
