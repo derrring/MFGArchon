@@ -4,10 +4,12 @@
 check's ``read``, for a `NoEntryPerPointError` on its probe's own batch, a batch the solve does not hand, where a door
 with a field may return an array for the solve's batch. The solve's read of its own batch decides there.
 
-This is stage 1 of #3052's four. The clauses that still take a refusal are allowances below, each naming its stage by
-plan v3's rule: a clause taking ``Exception``, ``BaseException`` or bare is stage 3's whatever it takes; any other
-clause taking a stage-1 member is stage 1's. An allowance that covers nothing fails. Stage 2's members and clauses are
-plan v3's listing 1 (7479389511), which the test does not copy.
+This is stage 1 of #3052's four. What it leaves is listed below as allowances, and an allowance that covers nothing
+fails. The clauses that still hold a refusal name their stage by plan v3's rule (its approval's amendment 4, 7479504178):
+a clause taking ``Exception``, ``BaseException`` or bare is stage 3's whatever it takes; any other clause taking a
+stage-1 member is stage 1's. Stage 2's 474 members are a fixture written by script from plan v3's member list (ruling
+7483162144); the clauses that take them, by their builtin types, are plan v3's listing 1 (7479389511). Stage 4's clauses
+are the three #3052's body names under *Stages*, item 4.
 
 The structural check reads ``mfgarchon/`` by AST for an ``except`` clause that names the base or a class deriving from
 it, through the module's imports and to a fixed point over the package's classes. It cannot follow a tuple bound to a
@@ -25,6 +27,7 @@ its field whole. A held return at each source door, skipped at the probe and acc
 from __future__ import annotations
 
 import ast
+import json
 import pickle
 import warnings
 from pathlib import Path
@@ -148,47 +151,50 @@ _STAGE_1_LEFT = {
     ("utils/validation/functions.py", "validate_composed_wall"): 2,
 }
 
-#: Stage 2 (#3052): a sample of other owners' refusals of a callable, raised as a type outside the base; the rest are
-#: plan v3's listing 1.
-_STAGE_2_RAISES = {
-    ("core/hamiltonian.py", "_checked_shape"): {"ValueError": 2},
-    ("utils/pde_coefficients.py", "CoefficientField._validate_callable_output"): {"ValueError": 1, "TypeError": 1},
-    ("types/callable_protocols.py", "bind_user_callable"): {"TypeError": 6},
-}
+#: Stage 2 (#3052): plan v3's 474 members of stage 2 (its member list at 0bc02ab3f), one row per function and type:
+#: ``members`` of the function's ``raises`` raises of ``type`` are members. A row fails when that number of raises
+#: changes, so a member retyped or gone fails it, and so does a raise of the type added beside them.
+_STAGE_2 = json.loads((Path(__file__).resolve().parent / "fixtures" / "stage_2_members_3052.json").read_text())
 
-#: Stage 3 (#3052): the functions holding the 28 clauses that take ``Exception``, between a member's raise and the
-#: caller, that plan v3's census 2 finds (listing 1, 7479389511). Stage 3's by its rule, whatever member they take.
+#: Stage 3 (#3052): the clauses taking ``Exception`` that plan v3's census 2 finds between a member's raise and the caller
+#: and that hold the refusal (listing 1, 7479389511), each named by the first call its ``try`` body makes: 21 clauses in
+#: 20 functions. Stage 3's by its rule, whatever member they take. Census 2 finds 7 more that log the refusal and raise it
+#: again as itself, as the owner's rule allows: Sinkhorn's and Wasserstein's ``solve``, four of ``MeshPipeline``'s
+#: stages, and ``run_solver_from_cli``.
 _STAGE_3 = {
-    ("alg/numerical/coupling/block_iterators.py", "BlockIterator._generate_adjoint_report"),
-    ("alg/numerical/fp_solvers/fp_particle.py", "FPParticleSolver._estimate_density_from_particles"),
-    ("alg/numerical/fp_solvers/fp_particle.py", "FPParticleSolver._estimate_density_from_particles_nd"),
-    ("alg/numerical/hjb_solvers/hjb_semi_lagrangian.py", "HJBSemiLagrangianSolver._advect_pointwise"),
-    ("alg/numerical/hjb_solvers/hjb_semi_lagrangian.py", "HJBSemiLagrangianSolver._interpolate_value"),
-    ("alg/optimization/optimal_transport/sinkhorn_solver.py", "SinkhornMFGSolver.solve"),
-    ("alg/optimization/optimal_transport/wasserstein_solver.py", "WassersteinMFGSolver.solve"),
-    ("alg/optimization/variational_solvers/primal_dual_solver.py", "PrimalDualMFGSolver._solve_primal_subproblem"),
-    ("alg/optimization/variational_solvers/variational_mfg_solver.py", "VariationalMFGSolver.solve"),
-    ("factory/backend_factory.py", "BackendFactory.benchmark_backends"),
-    ("geometry/meshes/mesh_manager.py", "MeshManager.batch_generate_meshes"),
-    ("geometry/meshes/mesh_manager.py", "MeshPipeline._stage_analyze_quality"),
-    ("geometry/meshes/mesh_manager.py", "MeshPipeline._stage_export_mesh"),
-    ("geometry/meshes/mesh_manager.py", "MeshPipeline._stage_generate_mesh"),
-    ("geometry/meshes/mesh_manager.py", "MeshPipeline._stage_prepare_visualization"),
-    ("utils/cli.py", "load_config_file"),
-    ("utils/cli.py", "run_solver_from_cli"),
-    ("utils/convergence/convergence_monitors.py", "ConvergenceWrapper._particle_aware_solve"),
-    ("utils/data/validation.py", "safe_solution_return"),
-    ("utils/experiment_manager.py", "save_experiment_data"),
-    ("utils/numerical/nonlinear_solvers.py", "NewtonRun.step"),
-    ("utils/performance/monitoring.py", "benchmark_solver"),
-    ("utils/validation/components.py", "_evaluate_callable_on_grid"),
-    ("utils/validation/components.py", "_validate_callable_ic"),
-    ("utils/validation/components.py", "validate_mass_normalization"),
-    ("utils/validation/functions.py", "validate_hamiltonian"),
-    ("utils/validation/functions.py", "validate_hamiltonian_derivative"),
+    ("alg/numerical/coupling/block_iterators.py", "BlockIterator._generate_adjoint_report"): {"_fp_advection_operator"},
+    ("alg/numerical/fp_solvers/fp_particle.py", "FPParticleSolver._estimate_density_from_particles"): {
+        "_apply_kde_method_1d"
+    },
+    ("alg/numerical/fp_solvers/fp_particle.py", "FPParticleSolver._estimate_density_from_particles_nd"): {"meshgrid"},
+    ("alg/numerical/hjb_solvers/hjb_semi_lagrangian.py", "HJBSemiLagrangianSolver._advect_pointwise"): {
+        "_trace_characteristic_backward"
+    },
+    ("alg/numerical/hjb_solvers/hjb_semi_lagrangian.py", "HJBSemiLagrangianSolver._interpolate_value"): {
+        "interpolate_value_nd"
+    },
+    ("alg/optimization/variational_solvers/primal_dual_solver.py", "PrimalDualMFGSolver._solve_primal_subproblem"): {
+        "minimize"
+    },
+    ("alg/optimization/variational_solvers/variational_mfg_solver.py", "VariationalMFGSolver.solve"): {"minimize"},
+    ("factory/backend_factory.py", "BackendFactory.benchmark_backends"): {"create_backend"},
+    ("geometry/meshes/mesh_manager.py", "MeshManager.batch_generate_meshes"): {"execute_pipeline"},
+    ("utils/cli.py", "load_config_file"): {"open"},
+    ("utils/convergence/convergence_monitors.py", "ConvergenceWrapper._particle_aware_solve"): {"_original_solve"},
+    ("utils/data/validation.py", "safe_solution_return"): {"validate_mfg_solution"},
+    ("utils/experiment_manager.py", "save_experiment_data"): {"savez_compressed"},
+    ("utils/numerical/nonlinear_solvers.py", "NewtonRun.step"): {"compute_jacobian"},
+    ("utils/performance/monitoring.py", "benchmark_solver"): {"solver_class"},
+    ("utils/validation/components.py", "_evaluate_callable_on_grid"): {"get_collocation_points"},
+    ("utils/validation/components.py", "_validate_callable_ic"): {"_get_validation_points", "bound"},
+    ("utils/validation/components.py", "validate_mass_normalization"): {"callable"},
+    ("utils/validation/functions.py", "validate_hamiltonian"): {"_call_h"},
+    ("utils/validation/functions.py", "validate_hamiltonian_derivative"): {"_call_h"},
 }
 
-#: Stage 4 (#3052): the clauses that exempt `NonFiniteReadError`, a ``ValueError``, from the guard after them.
+#: Stage 4 (#3052): the clauses that exempt `NonFiniteReadError`, a ``ValueError``, from the guard after them, each
+#: raising it again. #3052's body names them under *Stages*, item 4 ("its three clauses go"); rule (ii), which assigns
+#: the clauses that hold a refusal, is not their source.
 _STAGE_4 = {
     ("utils/non_finite_read.py", "run_a_naming_read"),
     ("alg/numerical/hjb_solvers/hjb_fdm.py", "HJBFDMSolver._solve_single_timestep"),
@@ -230,24 +236,72 @@ def test_no_clause_takes_a_refusal_of_a_callable_but_the_rules_one_and_the_ones_
     assert counted == _STAGE_1_LEFT
 
 
+def _defined_in(node: ast.AST) -> list[ast.AST]:
+    """The classes and functions ``node`` defines, through its statements (an ``if``, a ``try``), not inside another
+    definition."""
+    found, stack = [], list(ast.iter_child_nodes(node))
+    while stack:
+        child = stack.pop()
+        if isinstance(child, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            found.append(child)
+        else:
+            stack.extend(ast.iter_child_nodes(child))
+    return found
+
+
 def _function(path: str, scope: str) -> ast.AST:
     node = _TREES[path]
     for part in scope.split("."):
-        node = next(
-            c
-            for c in ast.iter_child_nodes(node)
-            if isinstance(c, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and c.name == part
-        )
+        named = [c for c in _defined_in(node) if c.name == part]
+        assert len(named) == 1, (path, scope, part, len(named))
+        node = named[0]
     return node
 
 
-@pytest.mark.parametrize(("path", "scope"), sorted(_STAGE_2_RAISES))
-def test_stage_2s_raises_are_still_outside_the_base(path, scope):
+def _raised(function: ast.AST) -> dict[str, int]:
+    """The type each raise in ``function`` names, as plan v3's census names it: a bare ``raise`` is "re-raise", an
+    ``assert`` is ``AssertionError``, and a raised expression that is not a name is its source. Nested functions and
+    classes are not read."""
     raised: dict[str, int] = {}
-    for node in ast.walk(_function(path, scope)):
-        if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and isinstance(node.exc.func, ast.Name):
-            raised[node.exc.func.id] = raised.get(node.exc.func.id, 0) + 1
-    assert raised == _STAGE_2_RAISES[path, scope]
+    stack = list(ast.iter_child_nodes(function))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        if isinstance(node, ast.Assert):
+            name = "AssertionError"
+        elif isinstance(node, ast.Raise) and node.exc is None:
+            name = "re-raise"
+        elif isinstance(node, ast.Raise):
+            e = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+            name = e.attr if isinstance(e, ast.Attribute) else e.id if isinstance(e, ast.Name) else ast.unparse(e)
+        else:
+            name = None
+        if name is not None:
+            raised[name] = raised.get(name, 0) + 1
+        stack.extend(ast.iter_child_nodes(node))
+    return raised
+
+
+def test_stage_2s_list_is_plan_v3s_474_members():
+    assert sum(row["members"] for row in _STAGE_2) == 474
+    assert all(0 < row["members"] <= row["raises"] for row in _STAGE_2)
+    assert len({(row["path"], row["qualname"], row["type"]) for row in _STAGE_2}) == len(_STAGE_2)
+
+
+def test_stage_2s_members_are_still_raised_outside_the_base():
+    changed = [
+        (
+            row["path"],
+            row["qualname"],
+            row["type"],
+            row["raises"],
+            _raised(_function(row["path"], row["qualname"])).get(row["type"], 0),
+        )
+        for row in _STAGE_2
+    ]
+    assert [c for c in changed if c[3] != c[4]] == []
+    assert not {row["type"] for row in _STAGE_2} & _MEMBERS
 
 
 def test_stage_2s_frozen_slot_error_is_still_a_type_error_outside_the_base():
@@ -255,11 +309,26 @@ def test_stage_2s_frozen_slot_error_is_still_a_type_error_outside_the_base():
     assert "FrozenSlotError" not in _MEMBERS
 
 
+def _first_call(body: list[ast.stmt]) -> str | None:
+    """The name of the first call a ``try`` body makes, statement by statement: the key `_STAGE_3` names a clause by."""
+    for statement in body:
+        for node in ast.walk(statement):
+            if isinstance(node, ast.Call):
+                f = node.func
+                return f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ast.unparse(f)
+    return None
+
+
 @pytest.mark.parametrize(("path", "scope"), sorted(_STAGE_3))
 def test_stage_3s_handlers_still_take_exception_with_no_clause_for_the_base(path, scope):
-    handlers = [n for n in ast.walk(_function(path, scope)) if isinstance(n, ast.ExceptHandler)]
-    assert any(h.type is None or _named(h.type, {}) & {"Exception", "BaseException"} for h in handlers)
-    assert not _clauses(_function(path, scope), path, _MEMBERS)
+    function = _function(path, scope)
+    for key in sorted(_STAGE_3[path, scope]):
+        tries = [t for t in ast.walk(function) if isinstance(t, ast.Try) and _first_call(t.body) == key]
+        assert len(tries) == 1, (key, len(tries))
+        assert any(h.type is None or _named(h.type, {}) & {"Exception", "BaseException"} for h in tries[0].handlers), (
+            key
+        )
+    assert not _clauses(function, path, _MEMBERS)
 
 
 def test_stage_4s_clauses_are_the_three_for_non_finite_read_error():
