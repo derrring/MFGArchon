@@ -259,13 +259,28 @@ PYS=(env "PYTHONPATH=$PWD${PYTHONPATH:+:$PYTHONPATH}" "$PY")
 printf 'gate interpreter : %s (%s)\n' "$PY" "$("$PY" -V 2>&1)"
 printf 'gate ruff        : %s\n' "$("${RUFF[@]}" --version 2>&1)"
 printf 'gate mypy        : %s\n' "$("$PY" -P -m mypy --version 2>/dev/null || echo unknown)"
-# --release runs the @slow tests, and the oracle cells among them need cvxpy (joint_socp) and gmsh. A cell whose
-# dependency is missing would skip, and the release check fails a skip, so the run would end red for an environment
-# reason; this says so before anything is measured. It installs nothing (#3057).
+# --release runs the @slow tests. HJB-GFDM's joint_socp cells need cvxpy; gmsh is for #3057 item 3's
+# non-rectangular mesh cell, which runs under this mode (#3057, the ruling of 2026-12-07), and no cell in
+# oracle_pins.txt needs it yet. Both are imported in the gate's interpreter, not only found, so a broken install
+# refuses here rather than skipping a test later. A cell whose dependency does not import would skip, and the
+# release check fails a skip, so the run would end red for an environment reason; this says so before anything is
+# measured. It installs nothing (#3057). The last line the import prints is read, so output from an import cannot
+# read as a failure, and a crash before it prints reads as one.
 if [[ $RELEASE -eq 1 ]]; then
-  missing=$("$PY" -P -c 'import importlib.util as u; print(" ".join(m for m in ("cvxpy", "gmsh") if u.find_spec(m) is None))' 2>&1)
-  [[ -z "$missing" ]] || cannot_run "--release needs cvxpy and gmsh importable in $PY; missing: $missing"
-  printf 'gate mode        : --release (@slow included; cvxpy and gmsh found)\n'
+  imported=$("$PY" -P -c '
+import importlib
+bad = []
+for name in ("cvxpy", "gmsh"):
+    try:
+        importlib.import_module(name)
+    except Exception as exc:
+        bad.append(f"{name} ({type(exc).__name__}: {exc})")
+print("; ".join(bad) or "ok")' 2>/dev/null | tail -n 1)
+  [[ "$imported" == "ok" ]] || cannot_run "--release needs cvxpy and gmsh to import in $PY; did not import: ${imported:-the import check printed nothing}"
+  # The commit a release verdict is about, and whether the tree measured is that commit.
+  GATE_COMMIT="$(git rev-parse HEAD) ($([[ -z "$(git status --porcelain)" ]] && printf 'clean' || printf 'dirty: git status --porcelain lists %s path(s)' "$(git status --porcelain | wc -l | tr -d ' ')"))"
+  printf 'gate mode        : --release (@slow included; cvxpy and gmsh import)\n'
+  printf 'gate commit      : %s\n' "$GATE_COMMIT"
   printf 'gate mode        : a release verdict also needs a regular-gate run (./scripts/local_ci.sh) on the same commit, which holds the warning ratchet this run skips\n'
 fi
 # WHICH TREE, beside which interpreter -- from a worktree they are different questions. #2146
@@ -761,6 +776,7 @@ if [[ -n "$RUFF_PIN" && -n "$RUFF_HAVE" && "$RUFF_PIN" != "$RUFF_HAVE" ]]; then
   printf '\033[33mWARN\033[0m ruff %s ran, but .pre-commit-config.yaml pins %s\n' "$RUFF_HAVE" "$RUFF_PIN"
 fi
 [[ $RELEASE -eq 1 ]] && printf 'gate mode        : --release; a release verdict also needs a regular-gate run (./scripts/local_ci.sh) on the same commit, which holds the warning ratchet this run skips\n'
+[[ $RELEASE -eq 1 ]] && printf 'gate commit      : %s\n' "$GATE_COMMIT"
 if [[ $fail -eq 0 ]]; then
   printf '\033[32mGATE GREEN\033[0m -- safe to push.\n'
 else

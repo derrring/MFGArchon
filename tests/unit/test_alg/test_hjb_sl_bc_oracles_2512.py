@@ -27,6 +27,7 @@ the live rival catches an edit to the fixture that removes the separation while 
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -168,10 +169,20 @@ def test_a_neumann_of_zero_solves_as_no_flux(case: str):
 
 @pytest.mark.parametrize("case", sorted(NEUMANN_VALUE))
 def test_a_neumann_value_is_refused_naming_the_solver(case: str):
+    """RECORDED DEFECT, not a contract (#1936): a nonzero Neumann value is refused, naming the solver, in 1-D and in
+    both 2-D constructions. When HJB-SL carries g on every path it touches a wall, ``honors_inhomogeneous_neumann``
+    becomes True and the solve no longer raises; the failure then says to retire this test for Neumann-value cells."""
     name, bc = NEUMANN_VALUE[case]
     cell = CELLS[name]
-    with pytest.raises(
-        NotImplementedError,
-        match=r"HJBSemiLagrangianSolver declares BCType\.NEUMANN but honours only the homogeneous case: .*Issue #1686",
-    ):
+    refused: NotImplementedError | None = None
+    try:
         solve(replace(cell, bc=bc), cell.levels[0], cell.nts[0], SL)
+    except NotImplementedError as exc:
+        refused = exc
+    if refused is None:
+        pytest.fail(
+            f"{case}: HJB-SL solved a nonzero Neumann value instead of refusing it, so #1936 is fixed: delete this test "
+            f"and add Neumann-value cells on an exact solution here, as HJB-FDM's file has"
+        )
+    refusal = r"HJBSemiLagrangianSolver declares BCType\.NEUMANN but honours only the homogeneous case: .*Issue #1686"
+    assert re.search(refusal, str(refused)), f"{case}: the refusal does not name the solver and #1686: {refused}"

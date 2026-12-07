@@ -339,8 +339,9 @@ def test_every_declared_bc_type_has_a_cell_in_both_dimensions():
 
 
 @pytest.mark.parametrize("name", _COLE_HOPF)
-def test_a_cole_hopf_fixture_is_exact_positive_and_separating_before_any_solve(name: str):
-    """No solve. w > 0 on a fine grid over [0, T]; the analytic wall slope meets g on every face at t = 0 and t = T; the
+def test_a_cole_hopf_fixture_is_positive_meets_its_slopes_and_separates_before_any_solve(name: str):
+    """No solve, and no check of the PDE: that u = -2D log w solves the HJB is the module docstring's derivation.
+    w > 0 on a fine grid over [0, T]; the analytic wall slope meets g on every face at t = 0 and t = T; the
     solution is not symmetric across any face pair (u(0) != u(L) on a wall, a nonzero slope at a seam); and the solve has
     something to do: the do-nothing answer U(0) = u(T) misses u(0) by at least 100 times the finest recorded error."""
     cell = CELLS[name]
