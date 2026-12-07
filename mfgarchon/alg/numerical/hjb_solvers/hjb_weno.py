@@ -971,7 +971,7 @@ class HJBWENOSolver(BaseHJBSolver):
                 f"{self.dimension}D. The multi-D path is a dimensional split, so a source added in "
                 f"each axis sweep would be applied {self.dimension} times per step. Accepting it "
                 f"here would silently solve the wrong problem, which is the failure Issue #1424 "
-                f"names. Tracked in Issue #3062."
+                f"names. Tracked in Issue #1991."
             )
         if self.dimension == 1:
             return self._solve_hjb_system_1d(M_density, U_terminal, U_coupling_prev, source_term)
