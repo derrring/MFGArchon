@@ -32,9 +32,11 @@
 # `-`. An FP NEUMANN cell awaits the NO_FLUX cell of its family and dimension. Ruled by the audit session,
 # 2026-10-09: #2512 comment 6079979873, superseding the counting subsection of comment 6054006841.
 # A batch replaces its own `-` lines with targets in the PR that counts its cells.
-# A target written `slow:<target>` names a test marked slow, which the regular gate deselects: there it reads NOT RUN
-# (slow), its label stays unmet and the step does not fail. `scripts/local_ci.sh --release` runs the slow tests, and there
-# such a target counts only if it passed in that run (#3057; the release-gate mode of comment 7481569689, item 3).
+# A target written `slow:<target>` names a test marked slow, or a file holding some, which the regular gate deselects:
+# there a slow-marked node the run did not hold reads NOT RUN (slow), its label stays unmet and the step does not fail,
+# and any other node of the target is judged as an ordinary target's. `scripts/local_ci.sh --release` runs the slow
+# tests, and there such a target counts only if it passed in that run (#3057; the release-gate mode of comment
+# 7481569689, item 3).
 
 # HJB-FDM, #2546 and #2560: 8 cells, BC type x dimension
 oracle hjb_fdm/dirichlet_1d   tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_1d]
@@ -107,6 +109,11 @@ pin    hjb_sl/whole_file      tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py
 oracle hjb_weno/neumann_1d  tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_1d]
 oracle hjb_weno/neumann_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_faced_2d]
 oracle hjb_weno/neumann_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_uniform_2d]
+# hjb_weno/neumann_2d stays unmet (#3064 review 1, the approving session's ruling on S1): from n = 21 to 41 the per-face
+# cell converges below the derived order 2 on its y_max face, under the reflection fill, while the uniform cell converges
+# at order 2 or above on every face. The reading, its command and its sha are on #3063, which decides whether that fill
+# is a defect.
+oracle hjb_weno/neumann_2d  -
 oracle hjb_weno/no_flux_1d  tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]
 oracle hjb_weno/no_flux_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]
 oracle hjb_weno/no_flux_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]
