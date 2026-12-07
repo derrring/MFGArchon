@@ -3575,9 +3575,11 @@ def refuse_a_hamiltonian_whose_reads_disagree(
     form, except on a batch when the Hamiltonian declares ``reads_a_batch`` False: that is the declaration holding,
     and the batch paths will raise on it at solve time, so a batch read that raised is skipped. A batch read that
     returns a row disagreeing with its method is refused whatever the flag says, since no solver reads it; so is a
-    refusal of a callable it holds (`CallableRefusedError`), which no clause here takes (#3052). Rows at which the method
-    cannot be read are warned about once per door; the consistency check reports the method. On a network geometry
-    its caller does not call it: no grid probe applies there (`_has_a_grid_probe`).
+    refusal of a callable it holds (`CallableRefusedError`), which reaches the caller as raised, except a
+    `SourceShapeError`: the clauses here that take it raise a ``ValueError`` holding it, or at the largest wall node
+    leave it to `validate_composed_wall` (#3052's stage 1 leaves them; stage 2a's PR takes them). Rows at which the
+    method cannot be read are warned about once per door; the consistency check reports the method. On a network
+    geometry its caller does not call it: no grid probe applies there (`_has_a_grid_probe`).
     """
     import warnings
 

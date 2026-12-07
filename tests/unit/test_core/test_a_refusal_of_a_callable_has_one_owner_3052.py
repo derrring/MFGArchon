@@ -1,11 +1,13 @@
 """#3052: a refusal the library makes of a callable it was handed reaches the caller as that refusal. Its owner is
-`CallableRefusedError` (plan v2, #3052 comment 7465964744, approved in 7466797380): a refusal is one by deriving from it,
-and no handler takes it but to raise it again. One clause takes a subtype: the construction check's ``read``, for a
-`NoEntryPerPointError` on its probe's own batch, a batch the solve does not hand, where a door with a field may return
-an array for the solve's batch. The solve's read of its own batch decides there.
+`CallableRefusedError` (plan v2, #3052 comment 7465964744, approved in 7466797380; plan v3, 7479394045, approved in
+7479504178): a refusal is one by deriving from it. One clause this stage writes takes a subtype: the construction
+check's ``read``, for a `NoEntryPerPointError` on its probe's own batch, a batch the solve does not hand, where a door
+with a field may return an array for the solve's batch. The solve's read of its own batch decides there.
 
-This is stage 1 of #3052's four. The members left at this stage are allowances below, each naming its stage, and an
-allowance that covers nothing fails.
+This is stage 1 of #3052's four. The clauses that still take a refusal are allowances below, each naming its stage by
+plan v3's rule: a clause taking ``Exception``, ``BaseException`` or bare is stage 3's whatever it takes; any other
+clause taking a stage-1 member is stage 1's. An allowance that covers nothing fails. Stage 2's members and clauses are
+plan v3's listing 1 (7479389511), which the test does not copy.
 
 The structural check reads ``mfgarchon/`` by AST for an ``except`` clause that names the base or a class deriving from
 it, through the module's imports and to a fixed point over the package's classes. It cannot follow a tuple bound to a
@@ -67,8 +69,9 @@ def test_no_guard_for_a_value_that_could_not_be_computed_takes_a_member(member):
 
 
 @pytest.mark.parametrize("member", [ReadsDisagreeError, NoEntryPerPointError])
-def test_a_refusal_crosses_a_worker_process_as_itself(member):
-    """A process pool hands a worker's exception back pickled, as `CommonNoiseMFGSolver` reads its workers'."""
+def test_a_refusal_pickles_as_itself(member):
+    """A process pool hands a worker's exception back pickled, as `CommonNoiseMFGSolver` reads its workers'. The round
+    trip here is in-process: no worker runs."""
     refused = member("potential 'V', on a batch of 5 points, reads differently")
     again = pickle.loads(pickle.dumps(refused))
     assert type(again) is member
@@ -134,31 +137,55 @@ _MEMBERS = _members(_TREES)
 #: The one clause the rule allows.
 _ALLOWED = {("utils/validation/functions.py", "_refuse_a_non_finite_source.read", ("NoEntryPerPointError",))}
 
-#: Stage 2 (#3052): the clauses that take `SourceShapeError`, the conversion `_read_source` makes of `_checked_shape`'s
-#: raises, and retype it: to a ``ValueError`` holding it in the Hamiltonian check, at its largest wall node to a read
-#: left to `validate_composed_wall`, and to a ``ValidationError``'s message in the consistency check and the wall's.
-_STAGE_2_CLAUSES = {
+#: Stage 1's by plan v3's rule, left by this PR: the clauses that take `SourceShapeError`, which `_read_source` raises
+#: (stage 1's members), and retype it. The Hamiltonian check raises a ``ValueError`` holding it, or at its largest wall
+#: node leaves it to `validate_composed_wall`; the consistency check and the wall's record it in a `ValidationResult`,
+#: which the accumulator raises as a ``ValidationError`` (#3052 plan v3, 7479394045, *The classes*). They are in the
+#: v0.22 part (v3's approval, 7479504178, amendment 1, as corrected in 7481570452), and stage 2a's PR takes them.
+_STAGE_1_LEFT = {
     ("core/hamiltonian.py", "refuse_a_hamiltonian_whose_reads_disagree"): 4,
     ("utils/validation/functions.py", "validate_hamiltonian_consistency"): 6,
     ("utils/validation/functions.py", "validate_composed_wall"): 2,
 }
 
-#: Stage 2 (#3052): other owners' refusals of a callable, raised as a type outside the base.
+#: Stage 2 (#3052): a sample of other owners' refusals of a callable, raised as a type outside the base; the rest are
+#: plan v3's listing 1.
 _STAGE_2_RAISES = {
     ("core/hamiltonian.py", "_checked_shape"): {"ValueError": 2},
     ("utils/pde_coefficients.py", "CoefficientField._validate_callable_output"): {"ValueError": 1, "TypeError": 1},
     ("types/callable_protocols.py", "bind_user_callable"): {"TypeError": 6},
 }
 
-#: Stage 3 (#3052): the handlers that take ``Exception`` on a path a refusal reaches, before a clause for the base.
+#: Stage 3 (#3052): the functions holding the 28 clauses that take ``Exception``, between a member's raise and the
+#: caller, that plan v3's census 2 finds (listing 1, 7479389511). Stage 3's by its rule, whatever member they take.
 _STAGE_3 = {
-    ("alg/optimization/variational_solvers/variational_mfg_solver.py", "VariationalMFGSolver.solve"),
-    ("alg/optimization/variational_solvers/primal_dual_solver.py", "PrimalDualMFGSolver._solve_primal_subproblem"),
-    ("utils/validation/components.py", "_evaluate_callable_on_grid"),
-    ("utils/validation/components.py", "validate_mass_normalization"),
     ("alg/numerical/coupling/block_iterators.py", "BlockIterator._generate_adjoint_report"),
-    ("utils/numerical/nonlinear_solvers.py", "NewtonRun.step"),
+    ("alg/numerical/fp_solvers/fp_particle.py", "FPParticleSolver._estimate_density_from_particles"),
+    ("alg/numerical/fp_solvers/fp_particle.py", "FPParticleSolver._estimate_density_from_particles_nd"),
     ("alg/numerical/hjb_solvers/hjb_semi_lagrangian.py", "HJBSemiLagrangianSolver._advect_pointwise"),
+    ("alg/numerical/hjb_solvers/hjb_semi_lagrangian.py", "HJBSemiLagrangianSolver._interpolate_value"),
+    ("alg/optimization/optimal_transport/sinkhorn_solver.py", "SinkhornMFGSolver.solve"),
+    ("alg/optimization/optimal_transport/wasserstein_solver.py", "WassersteinMFGSolver.solve"),
+    ("alg/optimization/variational_solvers/primal_dual_solver.py", "PrimalDualMFGSolver._solve_primal_subproblem"),
+    ("alg/optimization/variational_solvers/variational_mfg_solver.py", "VariationalMFGSolver.solve"),
+    ("factory/backend_factory.py", "BackendFactory.benchmark_backends"),
+    ("geometry/meshes/mesh_manager.py", "MeshManager.batch_generate_meshes"),
+    ("geometry/meshes/mesh_manager.py", "MeshPipeline._stage_analyze_quality"),
+    ("geometry/meshes/mesh_manager.py", "MeshPipeline._stage_export_mesh"),
+    ("geometry/meshes/mesh_manager.py", "MeshPipeline._stage_generate_mesh"),
+    ("geometry/meshes/mesh_manager.py", "MeshPipeline._stage_prepare_visualization"),
+    ("utils/cli.py", "load_config_file"),
+    ("utils/cli.py", "run_solver_from_cli"),
+    ("utils/convergence/convergence_monitors.py", "ConvergenceWrapper._particle_aware_solve"),
+    ("utils/data/validation.py", "safe_solution_return"),
+    ("utils/experiment_manager.py", "save_experiment_data"),
+    ("utils/numerical/nonlinear_solvers.py", "NewtonRun.step"),
+    ("utils/performance/monitoring.py", "benchmark_solver"),
+    ("utils/validation/components.py", "_evaluate_callable_on_grid"),
+    ("utils/validation/components.py", "_validate_callable_ic"),
+    ("utils/validation/components.py", "validate_mass_normalization"),
+    ("utils/validation/functions.py", "validate_hamiltonian"),
+    ("utils/validation/functions.py", "validate_hamiltonian_derivative"),
 }
 
 #: Stage 4 (#3052): the clauses that exempt `NonFiniteReadError`, a ``ValueError``, from the guard after them.
@@ -191,7 +218,7 @@ def test_the_members_the_scan_derives_are_the_types():
     assert "NonFiniteReadError" not in _MEMBERS, "stage 4 moves it under the base; _STAGE_4 then covers nothing"
 
 
-def test_no_clause_takes_a_refusal_of_a_callable_but_the_rules_one_and_stage_2s():
+def test_no_clause_takes_a_refusal_of_a_callable_but_the_rules_one_and_the_ones_left():
     found = [c for path, tree in _TREES.items() for c in _clauses(tree, path, _MEMBERS)]
     assert set(found) >= _ALLOWED, "control: the scan finds the rule's own clause"
     counted: dict[tuple[str, str], int] = {}
@@ -200,7 +227,7 @@ def test_no_clause_takes_a_refusal_of_a_callable_but_the_rules_one_and_stage_2s(
             continue
         assert names == ("SourceShapeError",), (path, scope, names)
         counted[path, scope] = counted.get((path, scope), 0) + 1
-    assert counted == _STAGE_2_CLAUSES
+    assert counted == _STAGE_1_LEFT
 
 
 def _function(path: str, scope: str) -> ast.AST:
@@ -539,6 +566,39 @@ def test_the_hamiltonian_checks_batch_clause_raises_a_refusal_whatever_the_decla
     with pytest.raises(ReadsDisagreeError, match="reads differently") as refused:
         hm.refuse_a_hamiltonian_whose_reads_disagree(_Checked(), grid.get_spatial_grid(), (0.0,))
     assert type(refused.value) is ReadsDisagreeError
+
+
+# ------------------------------------------------------------------------------ the two raises review 1 found unpinned
+
+
+def test_a_potential_whose_batch_return_moves_with_the_other_points_is_refused_at_construction():
+    """`_compare_with_others_moved`'s shape raise (#3054's review 1): a potential whose batch return has one column per
+    distinct point, so the comparison's batch with other points moved returns another shape. The problem's construction
+    reads it, and the refusal reaches the caller as a `ReadsDisagreeError`, not a `NoEntryPerPointError`, which the
+    construction check's ``read`` would skip. The same potential returning one value per point constructs."""
+
+    def body(t, x):
+        a = _at(x)
+        return np.ones((a.size, np.unique(a).size)) if a.ndim and a.size > 1 else 1.0
+
+    def honest(t, x):
+        a = _at(x)
+        return np.ones(a.shape) if a.ndim and a.size > 1 else 1.0
+
+    _potential_problem(honest)
+    with pytest.raises(ReadsDisagreeError, match=r"with other points moved, returned shape \(\d+, \d+\)") as refused:
+        _potential_problem(body)
+    assert type(refused.value) is ReadsDisagreeError
+
+
+def test_reads_of_two_sizes_are_refused_as_reads_disagree():
+    """`_refuse_unless_equal`'s size raise (#3054's review 1), called as review 1's probe called it: a batch read of 3
+    values against point reads of 2."""
+    with pytest.raises(
+        ReadsDisagreeError, match=r"reads differently together \(3 values\) and one at a time \(2\)"
+    ) as e:
+        cp._refuse_unless_equal(np.zeros(3), np.zeros((2, 1)), "d", "g", margin=cp.MARGIN_ON_A_BATCH)
+    assert type(e.value) is ReadsDisagreeError
 
 
 # ------------------------------------------------------------------------------------ a source that reads its field whole

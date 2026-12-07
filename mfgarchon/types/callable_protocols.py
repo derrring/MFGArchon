@@ -454,8 +454,10 @@ _UNREADABLE = (TypeError, ValueError, IndexError, ArithmeticError, AttributeErro
 
 class CallableRefusedError(Exception):
     """A refusal the library makes of a callable it was handed (#3052). It derives from neither ``ValueError`` nor
-    any error a guard for a value that could not be computed takes, so no such guard takes it and it reaches the
-    caller as raised."""
+    any error a guard for a value that could not be computed takes, so no such guard takes it. A clause that names it
+    or a subtype, or takes ``Exception``, still can:
+    ``tests/unit/test_core/test_a_refusal_of_a_callable_has_one_owner_3052.py`` lists the one #3052's rule allows, and
+    those its later stages remove, as its plan v3 drew them."""
 
 
 class ReadsDisagreeError(CallableRefusedError):

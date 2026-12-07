@@ -1105,12 +1105,14 @@ you as it is.
   library makes of a callable it was handed, and none of the three is a `ValueError`, so an `except ValueError` does not
   take them. Import them from `mfgarchon.types.callable_protocols`. A raise of one of the six types above is refused as
   a `ValueError` holding it.
-- **Where a refusal is skipped.** The construction check (§ *What construction refuses as non-finite*) reads a source
-  and a volatility at its own probe points, a batch the solve does not hand. A door with a field may return an array
-  for the solve's batch, with no entry per point of the probe's, so there a `NoEntryPerPointError` is skipped and the
-  solve's read of its own batch decides. A `ReadsDisagreeError` is raised there. The particle drift route reads no
-  batch of either source, so there a source's return with no entry per point is not refused (#3052's plan, the cost
-  it accepts).
+- **Where a refusal is skipped.** The construction check (§ *What construction refuses as non-finite*) reads what that
+  section lists at its own probe points, a batch the solve does not hand. A `NoEntryPerPointError` from any of those
+  reads is skipped there, since a door with a field, a source or a volatility, may return an array for the solve's
+  batch with no entry per point of the probe's; the solve's read of its own batch decides. A `ReadsDisagreeError` is
+  raised there. A potential's or a `state_penalty`'s return with no entry per point is still refused at construction,
+  by the comparison of the Hamiltonian's doors (§ *What construction compares*). `FPParticleSolver.solve_fp_system`'s
+  drift route reads no batch of either source, so there a source's return with no entry per point is not refused
+  (#3052's plan, the cost it accepts).
 
 `BoundCallable.check_on` makes the comparison for a callable at its door, and keeps where it agreed
 (#3033). A Hamiltonian's doors are compared with its methods instead, each in the forms its readers hand it, which
