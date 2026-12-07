@@ -157,16 +157,19 @@ def test_every_job_that_runs_the_suite_installs_the_pinned_ruff():
     """
     import yaml
 
-    offenders = []
+    offenders, seen = [], set()
     for wf in sorted((REPO / ".github" / "workflows").glob("*.y*ml")):
         for job_name, job in (yaml.safe_load(wf.read_text()).get("jobs") or {}).items():
             key = f"{wf.name}::{job_name}"
             runs = "\n".join(step.get("run") or "" for step in (job.get("steps") or []))
             if "pytest" not in runs:
                 continue
+            seen.add(key)
             if 'pip install "ruff==$' in runs or "pip install 'ruff==$" in runs:
                 continue
             offenders.append(key)
+    # The scan must reach the job every pull request runs, or an empty or misread workflow set passes.
+    assert "ci.yml::test-suite" in seen, f"the scan saw no ci.yml::test-suite among the jobs that run the suite: {seen}"
     assert not offenders, (
         "these jobs run the test suite without installing the pinned ruff, and 16 test files invoke "
         f"scripts/local_ci.sh, which needs it: {offenders}. Add, reading the one owner:\n"

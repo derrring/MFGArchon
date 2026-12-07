@@ -42,12 +42,7 @@ WRITES = re.compile(
 GOES_THROUGH_OWNER = re.compile(r"update_ruff_version")
 
 # Every exception is a line and a reason. Adding one should take an argument, not a regex tweak.
-ALLOWED = [
-    (
-        "git diff --numstat",
-        "counts changed lines; its `awk` consumes numstat output, not the YAML",
-    ),
-]
+ALLOWED: list[tuple[str, str]] = []
 
 SCANNED_SUFFIXES = {".py", ".sh", ".yml", ".yaml", ".toml", ""}
 
@@ -201,7 +196,7 @@ def test_a_tracked_lock_does_not_become_a_second_pin():
     an unreachable guard read as dead invites deletion. It fires if anyone puts ruff back into a
     resolvable position, which is the state it was written for: measured before #2172, a real
     `uv lock` resolved 0.16.5 against the pinned 0.16.0, because a floor lets the resolver take the
-    newest while the pin moves monthly.
+    newest while the pin moved monthly.
 
     The control is not optional. With no lock present the loop below is vacuous, and a vacuous
     assertion passes just as loudly when the extractor is broken.

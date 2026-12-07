@@ -25,7 +25,6 @@
   `uv sync`" to **five call sites**. They are still not five pins: each reads
   `update_ruff_version.py --print-current`, so they cannot drift from the one owner — which is the
   property that made this preferable to restating the version in `pyproject.toml`.
-- A guard now fails when a job runs pytest without installing the pinned ruff, with one exemption
-  carrying its reason: the bumper installs the *candidate* version, because validating a proposed
-  bump is its job. The exemption is itself asserted to name a job that still exists. Three
-  mutations killed, including a bare unpinned `pip install ruff`.
+- A guard now fails when a job runs pytest without installing the pinned ruff, and when its scan
+  does not reach `ci.yml`'s test-suite job. A bare unpinned `pip install ruff` in that job turns it
+  red.

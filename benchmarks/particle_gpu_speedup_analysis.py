@@ -64,7 +64,9 @@ def benchmark_particle_solver(Nx: int, Nt: int, N_particles: int, device: str = 
     time_cpu = time.time() - start
 
     # GPU solver
-    backend_gpu = TorchBackend(device=device, precision="float32")  # MPS has no float64
+    backend_gpu = TorchBackend(
+        device=device, precision="float32" if device == "mps" else "float64"
+    )  # MPS has no float64
     solver_gpu = FPParticleSolver(
         problem,
         num_particles=N_particles,
