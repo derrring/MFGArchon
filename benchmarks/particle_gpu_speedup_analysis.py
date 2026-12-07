@@ -9,9 +9,10 @@ import time
 
 import numpy as np
 
+from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
 from mfgarchon.backends.torch_backend import TorchBackend
-from mfgarchon.core.mfg_problem import MFGProblem
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
 
@@ -25,18 +26,20 @@ def benchmark_particle_solver(Nx: int, Nt: int, N_particles: int, device: str = 
     print(f"\nProblem: Nx={Nx}, Nt={Nt}, N_particles={N_particles}")
     print("-" * 80)
 
-    # Create problem
+    # Create problem, its initial density of mass 1 on the grid's measure
+    domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1))
+    mass = float(domain.integrate(np.exp(-((domain.coordinates[0] - 0.5) ** 2) / 0.1)))
     problem = MFGProblem(
-        geometry=TensorProductGrid(
-            bounds=[(0.0, 1.0)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1)
+        model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=0.1),
+        domain=domain,
+        conditions=Conditions(
+            u_terminal=lambda x: 0.0 * x[0], m_initial=lambda x: np.exp(-((x[0] - 0.5) ** 2) / 0.1) / mass, T=1.0
         ),
         Nt=Nt,
-        T=1.0,
-        volatility=0.1,
     )
 
     # Initial condition: Gaussian
-    x = problem.geometry.get_spatial_grid()
+    x = problem.geometry.coordinates[0]
     m_initial = np.exp(-((x - 0.5) ** 2) / 0.1)
     dx = problem.geometry.get_grid_spacing()[0]
     Nx_points = problem.geometry.get_grid_shape()[0]
@@ -61,7 +64,7 @@ def benchmark_particle_solver(Nx: int, Nt: int, N_particles: int, device: str = 
     time_cpu = time.time() - start
 
     # GPU solver
-    backend_gpu = TorchBackend(device=device)
+    backend_gpu = TorchBackend(device=device, precision="float32")  # MPS has no float64
     solver_gpu = FPParticleSolver(
         problem,
         num_particles=N_particles,

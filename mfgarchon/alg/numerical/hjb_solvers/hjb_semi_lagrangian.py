@@ -76,7 +76,6 @@ if TYPE_CHECKING:
     from mfgarchon.core.mfg_problem import MFGProblem
     from mfgarchon.geometry.boundary.conditions import BoundaryConditions
 
-from mfgarchon.core.derivatives import DerivativeTensors
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 
 logger = get_logger(__name__)
@@ -2600,126 +2599,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             method="evaluate_dp",
         )
         return u_at_foot + dt * (np.sum(p_arr * H_p, axis=-1) - H_full)
-
-    def _evaluate_hamiltonian(self, x: np.ndarray | float, p: np.ndarray | float, m: float, time_idx: int) -> float:
-        """
-        Evaluate Hamiltonian H(x, p, m) at given point (supports 1D and nD).
-
-        Not called by the solve path, which evaluates the Hamiltonian class in batch. Without a
-        Hamiltonian class this helper builds a DerivativeTensors for the per-point adapter
-        ``problem.H``; see docs/user/CONVENTIONS.md § Derivatives.
-
-        Args:
-            x: Spatial position
-                - 1D: scalar float
-                - nD: array of shape (dimension,)
-            p: Control/momentum value (gradient ∇u)
-                - 1D: scalar float
-                - nD: array of shape (dimension,)
-            m: Density value
-            time_idx: Time index
-
-        Returns:
-            Hamiltonian value
-        """
-        # Compute time value
-        t_value = time_idx * self.problem.T / self.problem.Nt if time_idx is not None else 0.0
-
-        # Issue #902/#1071: route the H value through the single-source batch shim
-        # (eval_H_batch -> HamiltonianBase.evaluate_H) rather than calling H_class
-        # directly, so the batch-call glue (dtype/shape) has one home — matching the
-        # batch SL paths above. Byte-identical: evaluate_H is np.asarray(H_class(...),
-        # dtype=float), so float() of it equals the prior float(H_class(...)).
-        H_class = self.problem.hamiltonian_class
-        if H_class is not None:
-            x_vec = np.atleast_1d(x)
-            p_vec = np.atleast_1d(p)
-            return float(eval_H_batch(H_class, x_vec, m, p_vec, t_value))
-
-        # Legacy fallbacks for problems without hamiltonian_class
-        derivs = self._build_derivative_tensors(p)
-        x_idx = self._position_to_index(x)
-
-        try:
-            return self.problem.H(x_idx, m, derivs=derivs, t_idx=time_idx)
-        except AttributeError:
-            pass
-
-        try:
-            return self.problem.hamiltonian(x_idx, m, derivs=derivs, t=t_value)
-        except (AttributeError, TypeError):
-            pass
-
-        try:
-            return self.problem.hamiltonian(t=t_value, x=point_tuple(x), p=np.atleast_1d(p), m=m)
-        except (AttributeError, TypeError) as e:
-            logger.debug(f"Legacy Hamiltonian signature failed: {e}")
-
-        # Issue #1071 / fail-fast: do NOT silently fall back to the LQ default
-        # H = ½|p|² + C·m. That substitutes the WRONG physics for any non-LQ problem and
-        # returns a plausible-but-incorrect solution with no error (the exact silent-fallback
-        # class this codebase forbids). Fail loud and tell the caller to supply a Hamiltonian.
-        raise ValueError(
-            "HJB semi-Lagrangian: no Hamiltonian available (problem.hamiltonian_class is None "
-            "and no legacy problem.H / problem.hamiltonian succeeded). Specify one explicitly, "
-            "e.g. MFGComponents(hamiltonian=SeparableHamiltonian(...)). The solver will not "
-            "silently substitute the LQ default H=0.5*|p|^2 + C*m (Issue #1071, fail-fast)."
-        )
-
-    def _build_derivative_tensors(self, p: np.ndarray | float) -> DerivativeTensors:
-        """
-        Build DerivativeTensors from gradient array/scalar.
-
-        Args:
-            p: Gradient value(s)
-                - 1D: scalar float
-                - nD: array of shape (dimension,)
-
-        Returns:
-            DerivativeTensors with gradient tensor
-        """
-        if self.dimension == 1:
-            p_scalar = float(p) if np.ndim(p) > 0 else p
-            grad = np.array([p_scalar])
-        else:
-            grad = np.atleast_1d(p).astype(float)
-
-        return DerivativeTensors.from_gradient(grad)
-
-    def _position_to_index(self, x: np.ndarray | float) -> int | tuple[int, ...]:
-        """
-        Convert spatial position to grid index.
-
-        Args:
-            x: Spatial position
-
-        Returns:
-            Grid index (int for 1D, tuple for nD)
-        """
-        # Issue #1056: uniform get_bounds() accessor (was a polymorphic .bounds-primary path with a
-        # get_bounds() fallback; get_bounds() gives the same mins, so this is byte-identical).
-        mins, _maxs = self.problem.geometry.get_bounds()
-        grid_shape = self.problem.geometry.get_grid_shape()
-
-        if self.dimension == 1:
-            x_scalar = float(x) if np.ndim(x) > 0 else x
-            xmin = mins[0]
-            Nx = grid_shape[0] - 1
-            # dx is scalar for 1D
-            dx = self.dx if np.isscalar(self.dx) else self.dx[0]
-            x_idx = int((x_scalar - xmin) / dx)
-            return int(np.clip(x_idx, 0, Nx))
-        else:
-            x_vec = np.atleast_1d(x)
-            indices = []
-            for i in range(self.dimension):
-                xmin_i = mins[i]
-                Nx_i = grid_shape[i] - 1
-                # dx is array for nD
-                dx_i = self.dx[i]
-                idx = int((x_vec[i] - xmin_i) / dx_i)
-                indices.append(int(np.clip(idx, 0, Nx_i)))
-            return tuple(indices)
 
     def _solve_implicit_diffusion_1d(self, U_star: np.ndarray, dt: float, volatility: float) -> np.ndarray:
         """

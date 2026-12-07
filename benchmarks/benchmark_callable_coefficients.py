@@ -16,13 +16,34 @@ import time
 
 import numpy as np
 
+from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling import FixedPointIterator
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.config.damping import DampingPolicy
-from mfgarchon.core.mfg_problem import MFGProblem
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
+
+
+def sample_problem(Nx, Nt):
+    """The one problem every benchmark here solves, with another volatility each: H = |p|^2/2 + m on [0, 1], with
+    no-flux walls, a Gaussian initial density of mass 1 on the grid's measure and a quadratic terminal cost."""
+    domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1))
+    mass = float(domain.integrate(np.exp(-50 * (domain.coordinates[0] - 0.5) ** 2)))
+    return MFGProblem(
+        model=Model(
+            hamiltonian=SeparableHamiltonian(
+                control_cost=QuadraticControlCost(control_cost=1.0), coupling=lambda m: m, coupling_dm=lambda m: 1.0
+            ),
+            volatility=0.1,
+        ),
+        domain=domain,
+        conditions=Conditions(
+            u_terminal=lambda x: (x[0] - 0.5) ** 2, m_initial=lambda x: np.exp(-50 * (x[0] - 0.5) ** 2) / mass, T=1.0
+        ),
+        Nt=Nt,
+    )
 
 
 def benchmark_scalar_diffusion(Nx=100, Nt=100, num_runs=3):
@@ -31,16 +52,7 @@ def benchmark_scalar_diffusion(Nx=100, Nt=100, num_runs=3):
 
     for _ in range(num_runs):
         # Create problem with scalar diffusion
-        problem = MFGProblem(
-            geometry=TensorProductGrid(
-                bounds=[(0.0, 1.0)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1)
-            ),
-            T=1.0,
-            Nt=Nt,
-            volatility=0.1,
-            drift_weight=1.0,
-            coupling_lambda=1.0,
-        )
+        problem = sample_problem(Nx, Nt)
 
         hjb_solver = HJBFDMSolver(problem)
         fp_solver = FPFDMSolver(problem)
@@ -61,16 +73,7 @@ def benchmark_array_diffusion_spatial(Nx=100, Nt=100, num_runs=3):
     times = []
 
     for _ in range(num_runs):
-        problem = MFGProblem(
-            geometry=TensorProductGrid(
-                bounds=[(0.0, 1.0)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1)
-            ),
-            T=1.0,
-            Nt=Nt,
-            volatility=0.1,
-            drift_weight=1.0,
-            coupling_lambda=1.0,
-        )
+        problem = sample_problem(Nx, Nt)
 
         # Create spatially varying diffusion
         x = np.linspace(0, 1, Nx + 1)
@@ -102,16 +105,7 @@ def benchmark_array_diffusion_spatiotemporal(Nx=100, Nt=100, num_runs=3):
     times = []
 
     for _ in range(num_runs):
-        problem = MFGProblem(
-            geometry=TensorProductGrid(
-                bounds=[(0.0, 1.0)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1)
-            ),
-            T=1.0,
-            Nt=Nt,
-            volatility=0.1,
-            drift_weight=1.0,
-            coupling_lambda=1.0,
-        )
+        problem = sample_problem(Nx, Nt)
 
         # Create spatiotemporal diffusion
         x = np.linspace(0, 1, Nx + 1)
@@ -148,16 +142,7 @@ def benchmark_callable_diffusion_scalar(Nx=100, Nt=100, num_runs=3):
         return 0.1
 
     for _ in range(num_runs):
-        problem = MFGProblem(
-            geometry=TensorProductGrid(
-                bounds=[(0.0, 1.0)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1)
-            ),
-            T=1.0,
-            Nt=Nt,
-            volatility=0.1,
-            drift_weight=1.0,
-            coupling_lambda=1.0,
-        )
+        problem = sample_problem(Nx, Nt)
 
         hjb_solver = HJBFDMSolver(problem)
         fp_solver = FPFDMSolver(problem)
@@ -183,16 +168,7 @@ def benchmark_callable_diffusion_porous_medium(Nx=100, Nt=100, num_runs=3):
         return 0.05 * m
 
     for _ in range(num_runs):
-        problem = MFGProblem(
-            geometry=TensorProductGrid(
-                bounds=[(0.0, 1.0)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1)
-            ),
-            T=1.0,
-            Nt=Nt,
-            volatility=0.1,
-            drift_weight=1.0,
-            coupling_lambda=1.0,
-        )
+        problem = sample_problem(Nx, Nt)
 
         hjb_solver = HJBFDMSolver(problem)
         fp_solver = FPFDMSolver(problem)
@@ -219,16 +195,7 @@ def benchmark_callable_diffusion_crowd_dynamics(Nx=100, Nt=100, num_runs=3):
         return 0.05 + 0.05 * (1 - m / m_max)
 
     for _ in range(num_runs):
-        problem = MFGProblem(
-            geometry=TensorProductGrid(
-                bounds=[(0.0, 1.0)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1)
-            ),
-            T=1.0,
-            Nt=Nt,
-            volatility=0.1,
-            drift_weight=1.0,
-            coupling_lambda=1.0,
-        )
+        problem = sample_problem(Nx, Nt)
 
         hjb_solver = HJBFDMSolver(problem)
         fp_solver = FPFDMSolver(problem)

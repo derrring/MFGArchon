@@ -83,11 +83,10 @@ def get_current_version() -> str:
     config_path = Path(".pre-commit-config.yaml")
 
     if not config_path.exists():
-        # stderr, not stdout. `--print-current` is the machine-readable interface four callers
-        # parse, and stdout is its data channel: whatever lands there is the value. Three of the
-        # four call sites clear it on a non-zero exit (`$(cmd) || VAR=""`), so for them this is
-        # prophylactic rather than load-bearing -- `check-ruff-updates.yml`'s post-bump read is the
-        # one that does not, because `$(cmd || true)` captures the stdout of a failing run.
+        # stderr, not stdout. `--print-current` is the machine-readable interface its callers
+        # parse, and stdout is its data channel: whatever lands there is the value. A call site that
+        # assigns it clears it on a non-zero exit (`VAR=$(cmd) || VAR=""`); one that installs from it
+        # in place, as `manage_environments.sh` does (`"ruff==$(cmd)"`), has nothing that does.
         print("❌ Error: .pre-commit-config.yaml not found", file=sys.stderr)
         sys.exit(1)
 
@@ -144,8 +143,7 @@ def update_files(new_version: str) -> list[str]:
     content = config_path.read_text()
     # `RUFF_PIN` rather than `\s+`: a comment between the `repo:` line and its `rev:` is valid
     # YAML and `\s+` cannot span it, so the substitution silently matched nothing and `main()`
-    # printed "No files needed updating" and exited 0. The workflow's `sed` handles that shape
-    # correctly, so the two bumpers disagreed on it. (#2123)
+    # printed "No files needed updating" and exited 0 (#2123).
     # The optional quote group carries `rev: "v0.16.0"` through: `RUFF_PIN` stops at the colon, so
     # without it the substitution meets `"` and matches nothing on a shape the reader accepts.
     # `new_version` reaches the replacement template already validated by `_require_version`, so it

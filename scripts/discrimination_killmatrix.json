@@ -6861,9 +6861,6 @@
       "optimal_control_sign",
       "hjb_marches_forward_in_time"
     ],
-    "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLHamiltonianSingleSource::test_evaluate_hamiltonian_byte_identical_to_inline_call": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLValueUpdateND::test_nd_value_update_matches_analytic_lq[0.5]": [
       "optimal_control_sign"
     ],
@@ -19148,7 +19145,6 @@
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLHJBConsistency::test_matches_analytic_hopf_lax[2.0]",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLHJBConsistency::test_matches_fdm_with_potential[1.0]",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLHJBConsistency::test_matches_fdm_with_potential[2.0]",
-        "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLHamiltonianSingleSource::test_evaluate_hamiltonian_byte_identical_to_inline_call",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLValueUpdateND::test_nd_value_update_matches_analytic_lq[0.5]",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLValueUpdateND::test_nd_value_update_matches_analytic_lq[1.0]",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestSLValueUpdateND::test_nd_value_update_matches_analytic_lq[2.0]",

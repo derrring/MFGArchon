@@ -1,0 +1,9 @@
+- **Small dead code is deleted** (#1919):
+  - `mfgarchon.utils.create_solver_result`. Nothing called it: construct `mfgarchon.utils.SolverResult`, which takes its fields but `tolerance`, and put a `ConvergenceResult` with that tolerance under `metadata["convergence_analysis"]`, as it did. It set `converged` where the last errors of `U` and `M` were both below the tolerance; pass that as `converged`.
+  - `mfgarchon.types.solver_types.NewtonSolver`, a protocol that no class implemented and no signature named. The solver of that name is `mfgarchon.utils.numerical.NewtonSolver`.
+  - `mfgarchon.types.solver_types.ConfigurationError`, which nothing raised. The one the library raises is `mfgarchon.utils.ConfigurationError`.
+  - `HJBConfig.accuracy_order` (user ruling, 2026-12-02). No solver read it: the default was accepted, and any other value was refused as not mapped to a solver. `HJBConfig` refuses the name now. Nothing replaces it: each solver's own parameters set its scheme.
+  - `CLIMFGProblem`, the class `mfgarchon.utils.cli` defined inside its `solve` command. The command builds the same problem through a function.
+  - `HJBSemiLagrangianSolver._evaluate_hamiltonian`, `_build_derivative_tensors` and `_position_to_index`, private methods that its solve does not call.
+- **The monthly workflow `check-ruff-updates.yml` is deleted** (user ruling, 2026-12-02; #1659). Update the pinned Ruff by hand, with `python scripts/update_ruff_version.py --update`.
+- **Three benchmarks are deleted** (#1919), since none of them ran: two could not build their problem, and the third imported a module that is gone: `benchmarks/baseline/weno5_baseline.py`, and, in `benchmarks/solver_comparisons/`, `study_hybrid_mass_conservation.py` and `visualize_stochastic_mass_conservation.py`.

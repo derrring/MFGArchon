@@ -157,27 +157,16 @@ def test_every_job_that_runs_the_suite_installs_the_pinned_ruff():
     """
     import yaml
 
-    # One exemption, with its reason, not a loosened matcher. The bumper installs the CANDIDATE
-    # version on purpose -- validating a proposed bump is the whole job -- so requiring it to read
-    # `--print-current` would require it to test the version it is trying to replace.
-    exempt = {"check-ruff-updates.yml::check-ruff-updates"}
-
-    offenders, seen_exempt = [], set()
+    offenders = []
     for wf in sorted((REPO / ".github" / "workflows").glob("*.y*ml")):
         for job_name, job in (yaml.safe_load(wf.read_text()).get("jobs") or {}).items():
             key = f"{wf.name}::{job_name}"
             runs = "\n".join(step.get("run") or "" for step in (job.get("steps") or []))
             if "pytest" not in runs:
                 continue
-            if key in exempt:
-                seen_exempt.add(key)
-                continue
             if 'pip install "ruff==$' in runs or "pip install 'ruff==$" in runs:
                 continue
             offenders.append(key)
-    # An exemption for a job that no longer exists is a stale claim, and the set is small enough
-    # that letting it rot silently is a choice rather than an oversight.
-    assert seen_exempt == exempt, f"exemption names a job that no longer runs the suite: {exempt - seen_exempt}"
     assert not offenders, (
         "these jobs run the test suite without installing the pinned ruff, and 16 test files invoke "
         f"scripts/local_ci.sh, which needs it: {offenders}. Add, reading the one owner:\n"

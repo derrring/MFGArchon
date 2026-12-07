@@ -207,12 +207,6 @@ class HamiltonianJacobians:
 # === Solver Component Protocols ===
 
 
-class NewtonSolver(Protocol):
-    """Protocol for Newton-type solvers."""
-
-    def solve_step(self, u_current: NDArray, rhs: NDArray) -> NDArray: ...
-
-
 class LinearSolver(Protocol):
     """Protocol for linear system solvers."""
 
@@ -286,13 +280,3 @@ class NetworkSolveResult:
         """Enable indexing like a tuple for backward compatibility."""
         tuple_representation = (self.U, self.M)
         return tuple_representation[index]
-
-
-# === Error Classes ===
-
-
-# The convergence-failure class is `mfgarchon.utils.exceptions.ConvergenceError`, the one every solver raises (#2673).
-
-
-class ConfigurationError(Exception):
-    """Raised when solver configuration is invalid."""

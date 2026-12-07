@@ -117,7 +117,7 @@ def hjb_config_to_kwargs(
             )
 
     # ------------------------------------------------------------------
-    # Top-level fields: method, accuracy_order, boundary_conditions
+    # Top-level fields: method, boundary_conditions
     # ------------------------------------------------------------------
     if "method" in hjb_cfg.model_fields_set:
         # Each scheme maps to the HJBConfig.method literal whose solver it builds.
@@ -159,11 +159,6 @@ def hjb_config_to_kwargs(
     # is not already doing, so refusing it would be noise. A non-default value IS a request the
     # library cannot satisfy, and that still raises.
     _hjb_d = _DefaultHJBConfig()
-    if hjb_cfg.accuracy_order != _hjb_d.accuracy_order:
-        raise NotImplementedError(
-            f"config.hjb.accuracy_order={hjb_cfg.accuracy_order} is not yet mapped to a solver kwarg. Refs #1155."
-        )
-
     if hjb_cfg.boundary_conditions != _hjb_d.boundary_conditions:
         raise NotImplementedError(
             f"config.hjb.boundary_conditions={hjb_cfg.boundary_conditions!r} is "

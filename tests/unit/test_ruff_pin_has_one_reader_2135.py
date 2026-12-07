@@ -285,10 +285,10 @@ def test_every_reader_survives_a_comment_in_the_block(tmp_path):
 def test_a_failure_leaves_stdout_empty(tmp_path):
     """stdout is the data channel; a diagnostic on it is captured as the value.
 
-    All four call sites read this command inside `$(...)`. Three pair it with a fallback outside the
-    substitution (`$(cmd) || VAR=""`), which clears the capture on a non-zero exit, so for them this
-    is prophylactic. `check-ruff-updates.yml`'s post-bump read is the one that is not: `$(cmd ||
-    true)` captures the stdout of a failing run, and a diagnostic there would arrive as a version.
+    The call sites read this command inside `$(...)`. One that assigns it pairs it with a fallback outside
+    the substitution (`VAR=$(cmd) || VAR=""`), which clears the capture on a non-zero exit, so for it this
+    is prophylactic. One that installs from it in place (`"ruff==$(cmd)"`, in `manage_environments.sh`) has
+    no fallback, and a diagnostic there would arrive as a version.
     """
     out = subprocess.run(
         [sys.executable, str(SCRIPT), "--print-current"],
