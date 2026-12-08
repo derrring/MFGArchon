@@ -24,8 +24,9 @@ move the level -- the cell-centred no-flux mirror (#1935) LOWERS it -- so each c
   periodic axis are one point and must come back equal (#2547). On ``periodic_1d`` a level band alone missed a
   one-sided seam shift and caught #1822's exclusive wrap by at most 2.5%.
 
-A level outside its band in either direction is a change in the wall closure. Re-measure and record it, as
-for the discrimination ratchet.
+A level outside its band in either direction means the cell's solve moved, which a change to its exact solution, its
+BC closure or the solver can each cause. Find what changed, then re-measure and record the level, as for the
+discrimination ratchet.
 """
 
 from __future__ import annotations
