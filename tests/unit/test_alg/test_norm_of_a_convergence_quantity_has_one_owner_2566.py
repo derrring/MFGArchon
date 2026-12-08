@@ -30,10 +30,12 @@ CONVENTIONS.md § *What a tolerance bounds*. #2566's plan v2.1, section 6, appro
   - Four problems run through `problem.solve()`'s Auto Mode pairing: a 1-D grid and a 2-D grid (FDM_UPWIND), and a
     `Mesh1D` and a `Mesh2D` (FEM_P1).
   - `GraphMFGSolver` and `RegimeSwitchingIterator` run on two components on [0, 1] and [0, 2], and
-    `MultiPopulationIterator`, which refuses populations off one grid, on two whose data differ.
+    `MultiPopulationIterator`, which refuses populations off one grid, on two on [0, 1] whose data differ and whose
+    measures differ: population 1's weights are doubled on its own geometry.
   - On each, every absolute change `sweep_change` returned equals sqrt(dt Σ_n Σ_i w_i d_{n,i}²) on its component's
     weights w, and every `FPOutputRule` figure equals max_n Σ_i w_i |M_{n,i}|, per component under ``EACH`` and of
-    the sum over components under ``TOTAL``.
+    the sum over components under ``TOTAL``. The same rule's figure on that output with every other node's sign
+    flipped must equal it too, which an integral of M in place of the L1 norm would not.
   - Each expected value is computed from the weights, never through `l1` or `l2`, so a mutant of the owner moves one
     side only. A ratio must be 1 within n·ε for a sum of n terms (`_assert_within_reordering`).
   - Two mutants run in the suite: the owner's `l2` scaled by 1.1, and the route handing `measure.l2` to
@@ -1504,9 +1506,33 @@ def _largest_level_mass(w: np.ndarray, M: np.ndarray) -> float:
     return float(np.max(np.sum(w * np.abs(M), axis=tuple(range(1, M.ndim)))))
 
 
+def _signed(M: np.ndarray) -> np.ndarray:
+    """``M`` with every other node's sign flipped: its level masses of |M| are ``M``'s, and its signed integral is not."""
+    M = np.asarray(M, dtype=float)
+    return M * np.where(np.arange(M[0].size) % 2, -1.0, 1.0).reshape(M.shape[1:])
+
+
+def _flipped_margins(w: list[np.ndarray], M_new: list[np.ndarray], total: bool) -> list[tuple[float, float]]:
+    """The signed fixture's premise, per figure the rule reads: `_signed` leaves |M| as it was, and the figure a rule
+    integrating M itself would read, the max over t of the weights' sum of the signed field, misses the expected figure
+    by more than the pin's bound, n·ε. Returns each figure's relative miss beside that bound."""
+    for M in M_new:
+        assert np.array_equal(np.abs(_signed(M)), np.abs(M)), "flipping signs changed |M|"
+    absolute = [np.sum(wk * np.abs(M), axis=tuple(range(1, M.ndim))) for wk, M in zip(w, M_new, strict=True)]
+    signed = [np.sum(wk * _signed(M), axis=tuple(range(1, M.ndim))) for wk, M in zip(w, M_new, strict=True)]
+    if total:
+        figures = [(np.max(np.sum(signed, axis=0)), np.max(np.sum(absolute, axis=0)), sum(M[0].size for M in M_new))]
+    else:
+        figures = [(np.max(s), np.max(a), M[0].size) for s, a, M in zip(signed, absolute, M_new, strict=True)]
+    margins = [(float(abs(s / a - 1.0)), n * float(np.finfo(float).eps)) for s, a, n in figures]
+    assert all(miss > bound for miss, bound in margins), f"the signed fixture does not discriminate: {margins}"
+    return margins
+
+
 def _solve(name: str, monkeypatch) -> tuple[MFGProblem, list, list]:
     """Three sweeps of ``name``'s problem through `problem.solve()`: each sweep's `sweep_change` arguments and result,
-    and each FP output `FPOutputRule` read with the figures it read."""
+    and each FP output `FPOutputRule` read with the figures it read, and the figures the same rule gives on that output
+    with every other node's sign flipped (`_signed`), where an integral of M and the L1 norm differ."""
     sweeps, outputs = [], []
     measured, figures = coupled_driver.sweep_change, FPOutputRule._figures
 
@@ -1517,7 +1543,7 @@ def _solve(name: str, monkeypatch) -> tuple[MFGProblem, list, list]:
 
     def recording_figures(self, M_new):
         got = figures(self, M_new)
-        outputs.append(([np.array(M, copy=True) for M in M_new], got))
+        outputs.append(([np.array(M, copy=True) for M in M_new], got, figures(self, [_signed(M) for M in M_new])))
         return got
 
     monkeypatch.setattr(coupled_driver, "sweep_change", recording_change)
@@ -1548,11 +1574,13 @@ def _change_ratios(problem: MFGProblem, sweeps: list) -> tuple[np.ndarray, np.nd
 
 
 def _figure_ratios(problem: MFGProblem, outputs: list) -> tuple[np.ndarray, np.ndarray]:
-    """Each figure `FPOutputRule` read over the weights' largest level mass of |M|; and the number of terms one level's
-    mass sums, its nodes. The max over levels adds no rounding."""
+    """Each figure `FPOutputRule` read, and the same rule's on that output signed, over the weights' largest level mass
+    of |M|; and the number of terms one level's mass sums, its nodes. The max over levels adds no rounding."""
     w = _weights(problem)
-    ratios = [got[0] / _largest_level_mass(w, M_new[0]) for M_new, got in outputs]
-    return np.asarray(ratios), np.asarray([np.size(M_new[0][0]) for M_new, _ in outputs])
+    for M_new, *_ in outputs:
+        _flipped_margins([w], M_new, total=False)
+    ratios = [figures[0] / _largest_level_mass(w, M_new[0]) for M_new, *pair in outputs for figures in pair]
+    return np.asarray(ratios), np.asarray([np.size(M_new[0][0]) for M_new, *pair in outputs for _ in pair])
 
 
 def _assert_within_reordering(ratios, target: float, terms) -> None:
@@ -1643,13 +1671,14 @@ def test_on_a_network_the_owners_node_sum_norms_are_the_weights(monkeypatch):
         assert abs(ratios()[2] - 1.0) > 1e-3
 
 
-#: Each component route, the module whose `sweep_change` it calls, and its two components' grid extents. They differ on
-#: Graph and RegimeSwitching, so a route that measured one component with the other's measure is seen; they are one
-#: on MultiPopulation, which refuses populations off one grid, so its components differ in their data only.
+#: Each component route, the module whose `sweep_change` it calls, its two components' grid extents, and the factor on
+#: component 1's measure weights. The two components' measures differ on every route, so a route that measured one
+#: component with the other's measure is seen: by their extents on Graph and RegimeSwitching, and on MultiPopulation,
+#: which refuses populations off one grid, by component 1's weights doubled on its own geometry.
 COMPONENT_ROUTES = {
-    "GraphMFGSolver": (graph_mfg_solver, (1.0, 2.0)),
-    "RegimeSwitchingIterator": (regime_switching_iterator, (1.0, 2.0)),
-    "MultiPopulationIterator": (convergence, (1.0, 1.0)),
+    "GraphMFGSolver": (graph_mfg_solver, (1.0, 2.0), 1.0),
+    "RegimeSwitchingIterator": (regime_switching_iterator, (1.0, 2.0), 1.0),
+    "MultiPopulationIterator": (convergence, (1.0, 1.0), 2.0),
 }
 
 
@@ -1677,9 +1706,14 @@ def _component_problem(right: float, centre: float) -> MFGProblem:
 
 def _component_solve(route: str, monkeypatch) -> tuple[list[MFGProblem], list, list]:
     """Three sweeps of ``route`` on two components: each `sweep_change` call's arguments and result, in the order the
-    route makes them (every component, in order, per sweep), and each FP output `FPOutputRule` read."""
-    module, (right_0, right_1) = COMPONENT_ROUTES[route]
+    route makes them (every component, in order, per sweep), and each FP output `FPOutputRule` read, with the figures
+    it read and those the same rule gives on that output signed (`_signed`)."""
+    module, (right_0, right_1), scale = COMPONENT_ROUTES[route]
     problems = [_component_problem(right_0, 0.3), _component_problem(right_1, 0.6)]
+    if scale != 1.0:
+        scaled = scale * _weights(problems[1])
+        monkeypatch.setattr(problems[1].geometry, "measure_weights", lambda: scaled)
+    assert not np.array_equal(_weights(problems[0]), _weights(problems[1])), "the components' measures must differ"
     sweeps, outputs = [], []
     measured, figures = module.sweep_change, FPOutputRule._figures
 
@@ -1690,7 +1724,7 @@ def _component_solve(route: str, monkeypatch) -> tuple[list[MFGProblem], list, l
 
     def recording_figures(self, M_new):
         got = figures(self, M_new)
-        outputs.append(([np.array(M, copy=True) for M in M_new], got))
+        outputs.append(([np.array(M, copy=True) for M in M_new], got, figures(self, [_signed(M) for M in M_new])))
         return got
 
     monkeypatch.setattr(module, "sweep_change", recording_change)
@@ -1741,19 +1775,21 @@ def test_each_component_routes_change_is_its_own_measures_space_time_l2(route, m
 def test_each_component_routes_blow_up_figure_is_the_weights_level_mass(route, monkeypatch):
     """`FPOutputRule`'s figures on each component route: each component's largest level mass of |M| on its own weights
     under EACH (MultiPopulation), and the largest over t of their sum under TOTAL (Graph, RegimeSwitching), each
-    computed here from the weights alone."""
+    computed here from the weights alone; on each output the route handed the rule, and on that output signed."""
     problems, _, outputs = _component_solve(route, monkeypatch)
     w = [_weights(p) for p in problems]
     ratios, terms = [], []
-    for M_new, got in outputs:
+    for M_new, *pair in outputs:
+        _flipped_margins(w, M_new, total=len(pair[0]) != len(problems))
         levels = [np.sum(w[k] * np.abs(M), axis=tuple(range(1, M.ndim))) for k, M in enumerate(M_new)]
-        if len(got) == len(problems):
-            ratios += [g / float(np.max(level)) for g, level in zip(got, levels, strict=True)]
-            terms += [np.size(M[0]) for M in M_new]
-        else:
-            ratios.append(got[0] / float(np.max(np.sum(levels, axis=0))))
-            terms.append(sum(np.size(M[0]) for M in M_new))
-    assert (len(ratios) == 3 * len(problems)) == (route == "MultiPopulationIterator"), ratios
+        for figures in pair:
+            if len(figures) == len(problems):
+                ratios += [g / float(np.max(level)) for g, level in zip(figures, levels, strict=True)]
+                terms += [np.size(M[0]) for M in M_new]
+            else:
+                ratios.append(figures[0] / float(np.max(np.sum(levels, axis=0))))
+                terms.append(sum(np.size(M[0]) for M in M_new))
+    assert (len(ratios) == 2 * 3 * len(problems)) == (route == "MultiPopulationIterator"), ratios
     _assert_within_reordering(ratios, 1.0, terms)
 
 
@@ -1783,10 +1819,18 @@ def test_the_owners_norms_of_a_history_are_its_weights_per_time_row(measure):
 @pytest.mark.parametrize("norm", ["integrate", "l1", "l2", "linf"])
 def test_each_owner_norm_refuses_a_field_not_shaped_like_its_weights(measure, how, norm):
     """A field whose trailing axes are not the weights' shape is refused with the measure's own message, whether or
-    not numpy could broadcast it against the weights. A ``(4, *shape, 1)`` field broadcasts; one with the trailing axes
-    one node longer does not."""
+    not numpy could broadcast it against the weights. A ``(4, *shape[:-1], 1)`` field broadcasts; one with the trailing
+    axes one node longer does not."""
     shape = measure.weights.shape
-    field = np.ones((4, *shape, 1) if how == "broadcasts" else (4, *shape[:-1], shape[-1] + 1))
+    field = np.ones((4, *shape[:-1], 1) if how == "broadcasts" else (4, *shape[:-1], shape[-1] + 1))
+    try:
+        np.broadcast_shapes(field.shape, shape)
+        broadcasts = True
+    except ValueError:
+        broadcasts = False
+    assert broadcasts == (how == "broadcasts"), (
+        f"numpy's broadcasting of {field.shape} against {shape} is not the case's"
+    )
     with pytest.raises(ValueError, match="do not match the grid measure's weights"):
         getattr(measure, norm)(field)
 
@@ -1796,6 +1840,8 @@ def test_integrate_on_weights_refuses_before_it_multiplies(shape):
     """Every caller of `integrate_on_weights` (a grid's ``integrate``, the flux diagnostics, the mass checks) gets its
     refusal, not numpy's broadcast error, for a field numpy cannot broadcast against the weights."""
     weights = np.ones((13,)) if len(shape) < 2 or shape[-1] != 7 else np.ones((7, 9))
+    with pytest.raises(ValueError, match="shape mismatch"):
+        np.broadcast_shapes(shape, weights.shape)
     with pytest.raises(ValueError, match="do not match the weights"):
         integrate_on_weights(np.ones(shape), weights)
 
