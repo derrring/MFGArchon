@@ -544,13 +544,17 @@ def test_every_declared_bc_type_has_a_cell_in_both_dimensions():
     assert set(CELLS) == set(MEASURED)
 
 
-def outside_band_message(name: str, n: int, got: float, want: float, band: float) -> str:
-    """The message a cell's level outside its recorded band fails with: what can have moved, and what to do (#3064)."""
-    return (
+def outside_band_message(name: str, n: int, got: float, want: float, band: float, retire: str | None = None) -> str:
+    """The message a cell's level outside its recorded band fails with: what can have moved, and what to do (#3064).
+
+    ``retire`` is a defect pin's retirement instruction (AGENTS.md § *Admission*, class 3), appended verbatim: what to
+    do when what changed is the defect's fix."""
+    message = (
         f"{name}: error {got:.4e} at n = {n} is outside [{want / band:.4e}, {want * band:.4e}] around the recorded "
         f"{want:.4e}: the cell's solve moved, which a change to its exact solution, its boundary treatment or the "
         "solver can each cause; find what changed before re-measuring the record"
     )
+    return message if retire is None else f"{message}. {retire}"
 
 
 def assert_cell(
