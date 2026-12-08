@@ -36,6 +36,14 @@ The 2-D cells take the last ladder's (21, 41) / Nt (4, 8), and are ``slow``. **R
 face has its two ratios within 10% of each other, and the Neumann per-face pair, 3.09, sits just inside the band. A
 third level is owed when #1411's analytic speed makes (41, 81) affordable.
 
+**The Neumann per-face pair's low ratio comes from its y_max face under the default WENO weights** (#3064 review 1, S1;
+the runs, their commands and their sha are in #3057 comments 7498237123 and 7500385706). That face converges at 1.611
+from n = 21 to 41. On levels n = 21, 31, 41, 51 with Nt = (n - 1) / 5 its local rates are 1.444, 1.845, 1.925, rising
+toward 2; with ``weno_epsilon=1e8``, which makes the weights linear, they are 1.984 and 2.017 over 21, 31, 41. The
+default weights' error on that face is 0.739 of the linear weights' at n = 21 and 0.967 at 41: they lower the coarse
+error by an amount that fades with h. The uniform cell's data set per face, which reaches the same reflection fill,
+converge at 1.975 to 2.067 on every face over those levels, so the fill is not the cause.
+
 **Rivals.** Each fixture separates its condition from the rival one: periodic for no-flux, no-flux for periodic, and
 Neumann 0 for a nonzero Neumann. ``RIVALS`` records the rival's errors. At one level the test solves the cell and the
 rival live: the cell must reproduce its record there, and the rival's error must lie outside the level band around the

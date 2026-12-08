@@ -109,11 +109,6 @@ pin    hjb_sl/whole_file      tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py
 oracle hjb_weno/neumann_1d  tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_1d]
 oracle hjb_weno/neumann_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_faced_2d]
 oracle hjb_weno/neumann_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_uniform_2d]
-# hjb_weno/neumann_2d stays unmet (#3064 review 1, the approving session's ruling on S1): from n = 21 to 41 the per-face
-# cell converges below the derived order 2 on its y_max face, under the reflection fill, while the uniform cell converges
-# at order 2 or above on every face. The reading, its command and its sha are on #3063, which decides whether that fill
-# is a defect.
-oracle hjb_weno/neumann_2d  -
 oracle hjb_weno/no_flux_1d  tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]
 oracle hjb_weno/no_flux_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]
 oracle hjb_weno/no_flux_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]

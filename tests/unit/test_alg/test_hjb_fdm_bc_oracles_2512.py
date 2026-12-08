@@ -568,7 +568,8 @@ def assert_cell(
     for n, got, want in zip(cell.levels, errors, measured, strict=True):
         assert want / level_band <= got <= want * level_band, (
             f"{name}: error {got:.4e} at n = {n} is outside [{want / level_band:.4e}, {want * level_band:.4e}] "
-            f"around the recorded {want:.4e}; the wall closure moved"
+            f"around the recorded {want:.4e}: the cell's solve moved, which a change to its exact solution, its BC "
+            "closure or the solver can each cause; find what changed before re-measuring the record"
         )
 
     for level in levels:
