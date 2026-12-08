@@ -618,8 +618,12 @@ oracle fp_particle/neumann_1d           slow:tests/unit/test_alg/test_fp_particl
 oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_plus-gate]
 oracle fp_particle/neumann_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_plus-all]
 oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_1d_plus]
-oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[minus]
-oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[plus]
+oracle fp_particle/neumann_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_1d_wall_error_converges_at_order_one_half[no_flux_1d_minus-x_min]
+oracle fp_particle/neumann_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_1d_wall_error_converges_at_order_one_half[no_flux_1d_minus-x_max]
+oracle fp_particle/neumann_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_1d_wall_error_converges_at_order_one_half[no_flux_1d_plus-x_min]
+oracle fp_particle/neumann_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_1d_wall_error_converges_at_order_one_half[no_flux_1d_plus-x_max]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_fifth_of_its_gibbs_density[minus]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_fifth_of_its_gibbs_density[plus]
 oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[1d-neumann_zero]
 oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_every_family_refuses_a_shared_neumann_value[Particle]
 oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_every_explicit_route_refuses_a_neumann[Particle]
@@ -637,8 +641,8 @@ oracle fp_particle/neumann_2d           slow:tests/unit/test_alg/test_fp_particl
 oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_plus-gate]
 oracle fp_particle/neumann_2d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_plus-all]
 oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_2d_plus]
-oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[minus]
-oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[plus]
+oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_fifth_of_its_gibbs_density[minus]
+oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_fifth_of_its_gibbs_density[plus]
 oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[2d-neumann_zero]
 oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_shared_neumann_value_is_refused_naming_both_readings_2d
 oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_neumann_of_its_own_is_refused_2d
@@ -658,8 +662,12 @@ oracle fp_particle/no_flux_1d           slow:tests/unit/test_alg/test_fp_particl
 oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_plus-gate]
 oracle fp_particle/no_flux_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_plus-all]
 oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_1d_plus]
-oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[minus]
-oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[plus]
+oracle fp_particle/no_flux_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_1d_wall_error_converges_at_order_one_half[no_flux_1d_minus-x_min]
+oracle fp_particle/no_flux_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_1d_wall_error_converges_at_order_one_half[no_flux_1d_minus-x_max]
+oracle fp_particle/no_flux_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_1d_wall_error_converges_at_order_one_half[no_flux_1d_plus-x_min]
+oracle fp_particle/no_flux_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_1d_wall_error_converges_at_order_one_half[no_flux_1d_plus-x_max]
+oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_fifth_of_its_gibbs_density[minus]
+oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_fifth_of_its_gibbs_density[plus]
 # fp_particle/no_flux_1d: the mass (#3074; in 1-D also #1557's end-node averaging)
 oracle fp_particle/no_flux_1d           -
 oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_minus-11]
@@ -674,11 +682,17 @@ oracle fp_particle/no_flux_2d           slow:tests/unit/test_alg/test_fp_particl
 oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_plus-gate]
 oracle fp_particle/no_flux_2d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_plus-all]
 oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_2d_plus]
-oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[minus]
-oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[plus]
+oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_fifth_of_its_gibbs_density[minus]
+oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_fifth_of_its_gibbs_density[plus]
 # fp_particle/no_flux_2d: the mass (#3074)
 oracle fp_particle/no_flux_2d           -
 # fp_particle/no_flux_2d: the start at the wall and corner cells (#2760)
+oracle fp_particle/no_flux_2d           -
+# fp_particle/no_flux_2d: the walls (#3074, #2760). On the faces the drift points into, the wall error does not fall
+#   with h at the head; with both issues' fix-like mutants it falls again on each (#3057 comment 7534306683). The fix
+#   that lands second fits each face's order again with both fixes in, on the face mean at seeds 0 to 3 up to n = 41
+#   and at n = 81 with seed 0 if its cost allows; if a face's order is below 1/2 - log2(1.25), that fix files a new
+#   issue, which blocks under #3057's triage rule 3.
 oracle fp_particle/no_flux_2d           -
 oracle fp_particle/periodic_1d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[periodic_1d-21]
 oracle fp_particle/periodic_1d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[periodic_1d-41]
@@ -690,7 +704,7 @@ oracle fp_particle/periodic_1d          tests/unit/test_alg/test_fp_particle_bc_
 oracle fp_particle/periodic_1d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_periodic_reference_is_spectrally_converged
 # fp_particle/periodic_1d: the seam (#2804, #1557)
 oracle fp_particle/periodic_1d          -
-# fp_particle/periodic_1d: the mass (#3074)
+# fp_particle/periodic_1d: the mass (#3074; in 1-D also #1557's end-node averaging)
 oracle fp_particle/periodic_1d          -
 oracle fp_particle/periodic_2d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[periodic_2d-11]
 oracle fp_particle/periodic_2d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[periodic_2d-21]
@@ -717,8 +731,12 @@ oracle fp_particle/reflecting_1d        slow:tests/unit/test_alg/test_fp_particl
 oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_plus-gate]
 oracle fp_particle/reflecting_1d        slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_plus-all]
 oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_1d_plus]
-oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[minus]
-oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[plus]
+oracle fp_particle/reflecting_1d        slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_1d_wall_error_converges_at_order_one_half[no_flux_1d_minus-x_min]
+oracle fp_particle/reflecting_1d        slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_1d_wall_error_converges_at_order_one_half[no_flux_1d_minus-x_max]
+oracle fp_particle/reflecting_1d        slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_1d_wall_error_converges_at_order_one_half[no_flux_1d_plus-x_min]
+oracle fp_particle/reflecting_1d        slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_1d_wall_error_converges_at_order_one_half[no_flux_1d_plus-x_max]
+oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_fifth_of_its_gibbs_density[minus]
+oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_fifth_of_its_gibbs_density[plus]
 oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[1d-reflecting]
 # fp_particle/reflecting_1d awaits fp_particle/no_flux_1d
 oracle fp_particle/reflecting_1d        -
@@ -734,40 +752,44 @@ oracle fp_particle/reflecting_2d        slow:tests/unit/test_alg/test_fp_particl
 oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_plus-gate]
 oracle fp_particle/reflecting_2d        slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_plus-all]
 oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_2d_plus]
-oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[minus]
-oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[plus]
+oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_fifth_of_its_gibbs_density[minus]
+oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_fifth_of_its_gibbs_density[plus]
 oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[2d-reflecting]
 # fp_particle/reflecting_2d awaits fp_particle/no_flux_2d
 oracle fp_particle/reflecting_2d        -
-pin    fp_particle/exit_slope_1557 tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_exit_slope_is_held_near_zero_1557[dirichlet_exit_1d-41]
-pin    fp_particle/exit_slope_1557 tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_exit_slope_is_held_near_zero_1557[dirichlet_exit_1d-81]
-pin    fp_particle/exit_slope_1557 tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_exit_slope_is_held_near_zero_1557[dirichlet_exit_2d-21]
-pin    fp_particle/seam_2804       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_seam_stays_at_its_record_2804[periodic_1d-21]
-pin    fp_particle/seam_2804       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_seam_stays_at_its_record_2804[periodic_1d-41]
-pin    fp_particle/seam_2804       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_seam_stays_at_its_record_2804[periodic_1d-81]
-pin    fp_particle/seam_2804       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_seam_stays_at_its_record_2804[periodic_2d-11]
-pin    fp_particle/seam_2804       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_seam_stays_at_its_record_2804[periodic_2d-21]
-pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_plus-21]
-pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_plus-41]
-pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_plus-81]
-pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_minus-21]
-pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_minus-41]
-pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_minus-81]
-pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_2d_plus-11]
-pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_2d_plus-21]
-pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_2d_minus-11]
-pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_2d_minus-21]
-pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[periodic_1d-21]
-pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[periodic_1d-41]
-pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[periodic_1d-81]
-pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[periodic_2d-11]
-pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[periodic_2d-21]
-pin    fp_particle/start_2760      tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_uniform_start_is_high_at_the_walls_2760[wall-11]
-pin    fp_particle/start_2760      tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_uniform_start_is_high_at_the_walls_2760[wall-21]
-pin    fp_particle/start_2760      tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_uniform_start_is_high_at_the_walls_2760[corner-11]
-pin    fp_particle/start_2760      tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_uniform_start_is_high_at_the_walls_2760[corner-21]
-pin    fp_particle/coverage        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_every_declared_bc_type_has_a_cell_in_both_dimensions
-pin    fp_particle/whole_file      slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py
+pin    fp_particle/exit_slope_1557    tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_exit_slope_is_held_near_zero_1557[dirichlet_exit_1d-41]
+pin    fp_particle/exit_slope_1557    tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_exit_slope_is_held_near_zero_1557[dirichlet_exit_1d-81]
+pin    fp_particle/exit_slope_1557    tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_exit_slope_is_held_near_zero_1557[dirichlet_exit_2d-21]
+pin    fp_particle/seam_2804          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_seam_stays_at_its_record_2804[periodic_1d-21]
+pin    fp_particle/seam_2804          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_seam_stays_at_its_record_2804[periodic_1d-41]
+pin    fp_particle/seam_2804          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_seam_stays_at_its_record_2804[periodic_1d-81]
+pin    fp_particle/seam_2804          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_seam_stays_at_its_record_2804[periodic_2d-11]
+pin    fp_particle/seam_2804          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_seam_stays_at_its_record_2804[periodic_2d-21]
+pin    fp_particle/mass_3074          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_plus-21]
+pin    fp_particle/mass_3074          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_plus-41]
+pin    fp_particle/mass_3074          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_plus-81]
+pin    fp_particle/mass_3074          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_minus-21]
+pin    fp_particle/mass_3074          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_minus-41]
+pin    fp_particle/mass_3074          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_minus-81]
+pin    fp_particle/mass_3074          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_2d_plus-11]
+pin    fp_particle/mass_3074          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_2d_plus-21]
+pin    fp_particle/mass_3074          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_2d_minus-11]
+pin    fp_particle/mass_3074          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_2d_minus-21]
+pin    fp_particle/mass_3074          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[periodic_1d-21]
+pin    fp_particle/mass_3074          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[periodic_1d-41]
+pin    fp_particle/mass_3074          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[periodic_1d-81]
+pin    fp_particle/mass_3074          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[periodic_2d-11]
+pin    fp_particle/mass_3074          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[periodic_2d-21]
+pin    fp_particle/start_2760         tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_uniform_start_is_high_at_the_walls_2760[wall-11]
+pin    fp_particle/start_2760         tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_uniform_start_is_high_at_the_walls_2760[wall-21]
+pin    fp_particle/start_2760         tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_uniform_start_is_high_at_the_walls_2760[corner-11]
+pin    fp_particle/start_2760         tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_uniform_start_is_high_at_the_walls_2760[corner-21]
+pin    fp_particle/walls_2d_3074_2760 tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_2d_wall_error_stays_at_its_record_3074_2760[no_flux_2d_plus-11]
+pin    fp_particle/walls_2d_3074_2760 tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_2d_wall_error_stays_at_its_record_3074_2760[no_flux_2d_plus-21]
+pin    fp_particle/walls_2d_3074_2760 tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_2d_wall_error_stays_at_its_record_3074_2760[no_flux_2d_minus-11]
+pin    fp_particle/walls_2d_3074_2760 tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_2d_wall_error_stays_at_its_record_3074_2760[no_flux_2d_minus-21]
+pin    fp_particle/coverage           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_every_declared_bc_type_has_a_cell_in_both_dimensions
+pin    fp_particle/whole_file         slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py
 
 # The measure cells of #3057's plan, each a `pin` with an issue's `-` part and a change detector on its recorded level.
 # measure/interaction_flat_derivative: int W(x, y) m(y) dy at m = 1 against the exact box integral, order 2 on the

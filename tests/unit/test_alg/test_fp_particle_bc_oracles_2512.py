@@ -16,8 +16,9 @@ on [0, 1]^d up to T = 0.5:
   0.42 at a = 0.4, -0.4, 0.3 and -0.3); the bound is c < 0.329, set by a = -0.4.
 - **Periodic**, U = 0.1 sin 2 pi x (+ 0.05 sin 2 pi y), m0 = prod (1 + 0.4 sin(2 pi x_i + phase_i)), phases 0.7 and 0.3.
   The reference is **spectrally converged, not closed form**: a Fourier-Galerkin solve per axis on modes -24..24, by
-  the matrix exponential, the 2-D one the product. Doubling the modes moves it by 7e-15, and with the drift off it
-  matches the exact decaying mode to rounding; ``test_the_periodic_reference_is_spectrally_converged`` keeps both live.
+  the matrix exponential, the 2-D one the product. Doubling the modes moves it by at most 9e-15 on 41 nodes, and with
+  the drift off it matches the exact decaying mode to rounding; ``test_the_periodic_reference_is_spectrally_converged``
+  keeps both live.
 - **Exit**, the shared ``DIRICHLET(0.7)`` on x_max, which the FP reads as an exit (m = 0, the HJB's exit cost 0.7), and
   NO_FLUX elsewhere, drift-free: m = cos(pi x / 2) (e^{-D k1 t} + 0.5 cos(pi y) e^{-D k2 t}), k1 = (pi / 2)^2,
   k2 = k1 + pi^2, the first mode alone in 1-D.
@@ -31,15 +32,22 @@ The finest levels, 1-D 161 and 2-D 41, take 24 to 33 s a solve in one process an
 to 3, and each reading is their mean, so a record is a change detector: it moves with the solver or with the way the
 solver draws its samples. ``SPREAD`` records each L1 level's range over the seeds. The standard error of a level's mean
 that a range implies, range / (2.06 x 2) over the mean, is at most 0.17 (no_flux_1d_minus at n = 21), inside
-``LEVEL_FACTOR``, FP-FDM's 1.25. A wall reading is one node and noisier, so its record detects a change at these seeds
-only.
+``LEVEL_FACTOR``, FP-FDM's 1.25. A wall reading is noisier, so its record detects a change at these seeds only. In 1-D
+it is the end node. In 2-D a face has two: the mean of |error| over its interior nodes, which keeps a node's order since
+the bias at each node is the exact normal slope times the same power of h (below), and the largest, kept beside it
+since the exact density varies along each face (the product above). The four corners give one reading, the largest.
 
 **Expected orders.** A rate is the least-squares slope of log(mean L1) on log h, one-sided: above
 ``2**order / ORDER_BAND``.
 - **No flux and periodic: 1**, the derivation above.
-- **No flux, the wall node: 1/2, derived.** b ~ h^{1/2}. The even reflection forces the estimate's normal slope to zero
-  at the wall, where the exact slope is (a / D) m, so the pointwise bias is O(b) = O(h^{1/2}); over the layer of width b
-  it weighs O(h) in L1. Each face's error is recorded per level.
+- **No flux, the walls: 1/2, derived.** b ~ h^{1/2}. The even reflection forces the estimate's normal slope to zero at
+  the wall, where the exact slope is (a / D) m, so the pointwise bias is O(b) = O(h^{1/2}); over the layer of width b it
+  weighs O(h) in L1. **1-D meets it.** Fitted over every level, against the floor 1/2 - log2(ORDER_BAND) = 0.18, the
+  wall node's order is 0.45 and 0.46 at no_flux_1d_plus's x_min and x_max and 0.39 and 0.67 at no_flux_1d_minus's, each
+  clear of the floor by more than its standard error over the seeds, at most 0.18 (#3057 comment 7534306683).
+  ``test_the_1d_wall_error_converges_at_order_one_half`` asserts it over every level and is ``@slow``: over the regular
+  gate's three levels the plus fixture's x_min is 0.45 with a standard error of 0.33, which reaches the floor. **2-D
+  does not** (#3074 and #2760, below).
 - **Exit: 1/2.** The exit is checked at the end of each step only, so a path that crosses x_max and comes back within a
   step survives; that costs O(dt^{1/2}), order 1/2 along dt ~ h. Measured at n = 81, N = 64000 with Nt alone refined,
   40, 160 and 640: L1 1.852e-2, 1.196e-2 and 8.415e-3, whose successive differences fall by 1.85 per factor 4 in dt
@@ -64,11 +72,17 @@ estimator the solver calls, ``kde_boundary.reflection_kde``, or for #2760 of the
   trapezoid measure; normalising on the measure takes the drift to rounding in 2-D. In 1-D the smoothing (#1557) leaves
   a residual that closes only with it. #3074's fix also moves the no-flux and periodic L1 levels, so its PR re-records
   them.
+- **#3074 and #2760, the 2-D walls.** On the faces the drift points into, x_max and y_max under "plus" and x_min and
+  y_min under "minus", the face mean's order over every level is 0.12, 0.23, 0.03 and 0.11, each within its standard
+  error of the floor, while the L1 error falls at 0.95; the other four faces fall at 0.61 to 0.87. With #3074's
+  fix-like mutant or #2760's alone, three of the four fall at 0.28 to 0.36 and minus's y_min stays at 0.13 and 0.22;
+  with both, the four fall at 0.30 to 0.38. Each mutant raises those faces' readings at every level (#3057 comment
+  7534306683). ``WALLS_2D`` holds every 2-D wall reading, and the detector bands each at its record.
 - **#2760, the start at the wall**, uniform_2d: the density at t = 0 in the wall and corner cells over its interior
   mean, less 1. The sampler weights a node by m alone, not by its cell's measure: 0.34, 0.27 at the wall and 0.79, 0.64
   at a corner at n = 11, 21. A trapezoid-shaped m_initial, the sampler's fix seen from outside, starts at -0.02 to 0.01
   (#2760's comment 7530332675). The band is on the excess, which the fix takes to 0, and not on the ratio, which the
-  fix moves by a factor of 1.27 at the wall at n = 21, barely past the band's 1.25.
+  fix moves by a factor of 1.26 at the wall at n = 21, barely past the band's 1.25.
 
 **Routes.** NEUMANN(0) and REFLECTING solve as no flux, and the FP's own DIRICHLET(0) as the shared exit, bit for bit.
 An explicit DIRICHLET(g != 0) is a prescribed density, which an absorbing particle wall cannot impose, and is refused
@@ -132,12 +146,19 @@ FIXTURES = {
 }
 ORACLE = [name for name in FIXTURES if not name.startswith("uniform")]
 ORDER = {"no_flux": 1.0, "periodic": 1.0, "exit": 0.5}
-#: The readings each kind meets, recorded per level in MEASURED and asserted in test_each_reading_is_at_its_record.
+WALL_ORDER = 0.5
+#: (kind, dimension): the readings the cell meets, recorded per level in MEASURED and asserted in
+#: test_each_reading_is_at_its_record. The 2-D no-flux walls are not met (#3074, #2760); WALLS_2D holds them.
 MET = {
-    "no_flux": ("l1", "x_min", "x_max", "y_min", "y_max", "corners"),
-    "periodic": ("l1",),
-    "exit": ("l1", "exit |M|"),
+    ("no_flux", 1): ("l1", "x_min", "x_max"),
+    ("no_flux", 2): ("l1",),
+    ("periodic", 1): ("l1",),
+    ("periodic", 2): ("l1",),
+    ("exit", 1): ("l1", "exit |M|"),
+    ("exit", 2): ("l1", "exit |M|"),
 }
+WALLS_2D = (*(f"{face}{stat}" for face in ("x_min", "x_max", "y_min", "y_max") for stat in ("", " mean")), "corners")
+WALL_FACES_1D = ("x_min", "x_max")
 RIVAL = {"no_flux": "periodic", "periodic": "no_flux", "exit": "no_flux"}
 ROUTES = [(d, route) for d in (1, 2) for route in ("neumann_zero", "reflecting")]
 SLOPE_LEVELS = [("dirichlet_exit_1d", 41), ("dirichlet_exit_1d", 81), ("dirichlet_exit_2d", 21)]
@@ -162,6 +183,10 @@ MEASURED: dict[str, dict[str, tuple[float, ...]]] = {
         "x_max": (6.6360e00, 8.4837e00, 6.1587e00),
         "y_min": (2.4166e00, 1.4362e00, 1.0080e00),
         "y_max": (5.1639e00, 7.8549e00, 5.5994e00),
+        "x_min mean": (1.2133e00, 5.6508e-01, 4.1069e-01),
+        "x_max mean": (2.7736e00, 2.6596e00, 2.3483e00),
+        "y_min mean": (1.0438e00, 6.3496e-01, 4.4664e-01),
+        "y_max mean": (1.8027e00, 1.7089e00, 1.3165e00),
         "corners": (1.2081e01, 1.2355e01, 7.8452e00),
         "mass": (8.0579e-02, 3.4805e-02, 1.3696e-02),
     },
@@ -171,6 +196,10 @@ MEASURED: dict[str, dict[str, tuple[float, ...]]] = {
         "x_max": (4.3718e-02, 1.8476e-02, 1.5746e-02),
         "y_min": (7.5355e-02, 1.4054e-01, 1.5482e-01),
         "y_max": (4.2607e-02, 3.2732e-02, 1.7880e-02),
+        "x_min mean": (5.3243e-02, 5.1770e-02, 5.1211e-02),
+        "x_max mean": (2.1659e-02, 8.6519e-03, 6.4495e-03),
+        "y_min mean": (3.2791e-02, 2.8696e-02, 2.8118e-02),
+        "y_max mean": (1.9118e-02, 1.2724e-02, 6.7901e-03),
         "corners": (2.5198e-01, 2.6314e-01, 2.1528e-01),
         "mass": (1.4605e-01, 6.6623e-02, 2.7838e-02),
     },
@@ -362,15 +391,10 @@ def solve(name: str, n: int, seed: int, route: str | None = None) -> dict:
         if d == 1:
             out.update({"x_min": float(e[0]), "x_max": float(e[-1])})
         else:
-            out.update(
-                {
-                    "x_min": float(e[0, 1:-1].max()),
-                    "x_max": float(e[-1, 1:-1].max()),
-                    "y_min": float(e[1:-1, 0].max()),
-                    "y_max": float(e[1:-1, -1].max()),
-                    "corners": float(max(e[0, 0], e[0, -1], e[-1, 0], e[-1, -1])),
-                }
-            )
+            faces = {"x_min": e[0, 1:-1], "x_max": e[-1, 1:-1], "y_min": e[1:-1, 0], "y_max": e[1:-1, -1]}
+            out.update({face: float(f.max()) for face, f in faces.items()})
+            out.update({f"{face} mean": float(f.mean()) for face, f in faces.items()})
+            out["corners"] = float(max(e[0, 0], e[0, -1], e[-1, 0], e[-1, -1]))
     if kind in ("no_flux", "periodic"):
         mass = measure.l1(M)
         out["mass"] = float(np.abs(mass / mass[0] - 1).max())
@@ -455,7 +479,7 @@ def test_the_periodic_reference_is_spectrally_converged():
 
 
 @pytest.mark.parametrize("sign", sorted(DRIFT))
-def test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density(sign: str):
+def test_the_no_flux_density_stays_above_a_fifth_of_its_gibbs_density(sign: str):
     """m / g on every axis over [0, 1] x [0, T]: the positivity bound the docstring states for C_NO_FLUX."""
     x, t = np.linspace(0.0, 1.0, 401), np.linspace(0.0, T, 51)
     for a in DRIFT[sign]:
@@ -473,9 +497,13 @@ def _record_cases():
 @pytest.mark.parametrize(("name", "n"), _record_cases())
 def test_each_reading_is_at_its_record(name: str, n: int):
     """The L1 error and the wall readings the cell meets, at this level, each within LEVEL_FACTOR of its record."""
-    for reading in MET[_kind(name)]:
-        if reading in MEASURED[name]:
-            _band(name, reading, n)
+    for reading in MET[_kind(name), _dim(name)]:
+        _band(name, reading, n)
+
+
+def _fitted_order(levels: tuple[int, ...], errors: list[float]) -> float:
+    """The least-squares slope of log(error) on log h."""
+    return float(np.polyfit(np.log([1.0 / (n - 1) for n in levels]), np.log(errors), 1)[0])
 
 
 def _rate_cases():
@@ -491,7 +519,7 @@ def test_the_l1_error_converges_at_its_order(name: str, span: str):
     """The least-squares order of the mean L1 errors over the regular gate's levels, or over every level."""
     levels = _gate_levels(name) if span == "gate" else LEVELS[_dim(name)]
     errors = [level(name, n)["l1"] for n in levels]
-    order = float(np.polyfit(np.log([1.0 / (n - 1) for n in levels]), np.log(errors), 1)[0])
+    order = _fitted_order(levels, errors)
     expected = ORDER[_kind(name)]
     assert 2**order > 2**expected / ORDER_BAND, (
         f"{name}: the L1 order over n = {levels} is {order:.3f}, at or below {expected} - log2({ORDER_BAND}); "
@@ -506,9 +534,33 @@ def test_the_exit_slope_is_held_near_zero_1557(name: str, n: int):
     slope = level(name, n)["slope"]
     assert slope < SLOPE_CUT, (
         f"{name} n = {n}: the exit slope over the exact one is {slope:.3f}, no longer below {SLOPE_CUT}. "
-        "If #1557's fix has landed, record the slope at each level beside the cell's other readings, delete this test, "
-        "and replace "
-        "the `-` part of fp_particle/dirichlet_exit_1d and _2d in scripts/oracle_pins.txt with that test's targets."
+        "If #1557's fix has landed, record the slope at each level beside the cell's other readings, re-record the "
+        "exit |M| levels in MEASURED, which the fix lowers, delete this test, and replace the `-` part of "
+        "fp_particle/dirichlet_exit_1d and _2d in scripts/oracle_pins.txt with that test's targets. Then send the "
+        "exit's particles to a reflecting wall instead and check that the new records turn red: the 2-D rate alone "
+        "passes that."
+    )
+
+
+def _wall_rate_cases():
+    return [
+        pytest.param(name, face, id=f"{name}-{face}", marks=[pytest.mark.slow])
+        for name in ORACLE
+        if _kind(name) == "no_flux" and _dim(name) == 1
+        for face in WALL_FACES_1D
+    ]
+
+
+@pytest.mark.parametrize(("name", "face"), _wall_rate_cases())
+def test_the_1d_wall_error_converges_at_order_one_half(name: str, face: str):
+    """The least-squares order of the wall node's mean error over every level; the regular gate's three levels leave
+    no_flux_1d_plus's x_min within a seed standard error of the floor, so the gate does not assert it."""
+    levels = LEVELS[_dim(name)]
+    errors = [level(name, n)[face] for n in levels]
+    order = _fitted_order(levels, errors)
+    assert 2**order > 2**WALL_ORDER / ORDER_BAND, (
+        f"{name}: the {face} wall error's order over n = {levels} is {order:.3f}, at or below {WALL_ORDER} - "
+        f"log2({ORDER_BAND}); errors {errors}"
     )
 
 
@@ -535,16 +587,20 @@ def test_the_seam_stays_at_its_record_2804(name: str, n: int):
 @pytest.mark.parametrize(("name", "n"), _detector_cases("no_flux") + _detector_cases("periodic"))
 def test_the_mass_drift_stays_at_its_record_3074(name: str, n: int):
     """A change detector, not an oracle part: the estimator scales each slice on a rectangle sum over every node, not on
-    the problem's measure, so the grid mass drifts where no particle leaves (#3074)."""
-    _band(
-        name,
-        "mass",
-        n,
-        retire="If #3074's fix has landed, re-record the L1 levels of the no_flux and periodic fixtures in MEASURED, "
-        "which it moves too; assert the mass constant in the cell (to rounding in 2-D; in 1-D once #1557's end-node "
-        "averaging is gone as well); delete this test; and replace the mass `-` parts in scripts/oracle_pins.txt "
-        "with that test's targets.",
+    the problem's measure, so the grid mass drifts where no particle leaves (#3074). In 1-D #1557's end-node averaging
+    moves the mass too, and a 1-D case turns red under either fix."""
+    retire = (
+        "If #3074's fix has landed, re-record the L1 levels of the no_flux and periodic fixtures in MEASURED, which it "
+        "moves too. In 2-D, assert the mass constant to rounding in the cell, delete the 2-D cases of this test, and "
+        "replace the mass `-` parts of fp_particle/no_flux_2d and periodic_2d in scripts/oracle_pins.txt with that "
+        "test's targets."
+        if _dim(name) == 2
+        else "In 1-D both #3074's fix and #1557's end-node averaging move the mass. If one has landed, re-record the "
+        "1-D mass levels here (after #3074's, also the L1 levels of the no_flux and periodic fixtures in MEASURED). "
+        "Once both have, assert the mass constant in the cell, delete the 1-D cases of this test, and replace the mass "
+        "`-` parts of fp_particle/no_flux_1d and periodic_1d in scripts/oracle_pins.txt with that test's targets."
     )
+    _band(name, "mass", n, retire=retire)
 
 
 @pytest.mark.parametrize("n", _gate_levels("uniform_2d"))
@@ -560,6 +616,21 @@ def test_a_uniform_start_is_high_at_the_walls_2760(reading: str, n: int):
         "cell, re-record MEASURED, delete this test, and replace the `-` part of fp_particle/no_flux_2d in "
         "scripts/oracle_pins.txt with that test's targets.",
     )
+
+
+@pytest.mark.parametrize(("name", "n"), [case for case in _detector_cases("no_flux") if _dim(case.values[0]) == 2])
+def test_the_2d_wall_error_stays_at_its_record_3074_2760(name: str, n: int):
+    """A change detector, not an oracle part: in 2-D the no-flux wall error does not fall with h at the head; with
+    #3074's and #2760's fix-like mutants together it falls again, and with either alone by less."""
+    retire = (
+        "If #3074's or #2760's fix has landed, re-record the 2-D wall readings in MEASURED. The fix that lands second "
+        "fits each face's order on its mean reading with both fixes in, at seeds 0 to 3 up to n = 41 and at n = 81 "
+        "with seed 0 if the cost allows. If every face is above 1/2 - log2(ORDER_BAND), assert that rate in the cell, "
+        "delete this test, and replace the wall `-` part of fp_particle/no_flux_2d in scripts/oracle_pins.txt with "
+        "that test's targets. If a face is not, file an issue for it, which blocks under #3057's triage rule 3."
+    )
+    for reading in WALLS_2D:
+        _band(name, reading, n, retire=retire)
 
 
 @pytest.mark.parametrize("name", ORACLE)

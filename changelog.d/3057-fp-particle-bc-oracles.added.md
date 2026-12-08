@@ -6,8 +6,8 @@
     - **#1557:** the even image, and in 1-D the end-node averaging, hold the estimate's slope at an absorbing exit near zero (0.19 to 0.45 of the exact slope, against 0.76 to 1.15 with no image).
     - **#2804 and #1557:** the periodic seam stays open.
     - **#3074:** the estimator scales each slice on a rectangle sum rather than the problem's measure, so the grid mass drifts on a box no particle leaves.
-    - **#2760:** a uniform start is 1.27 to 1.34 times its interior value in a 2-D wall cell, and 1.64 to 1.79 times in a corner.
+    - **#2760:** at n = 11 and 21, a uniform start is 1.27 to 1.34 times its interior value in a 2-D wall cell, and 1.64 to 1.79 times in a corner.
   - **Neumann(0) and reflecting solve as no-flux, and the FP's own Dirichlet(0) as the shared exit, bit for bit.** A prescribed density $m = g \ne 0$ is refused, as are a shared Neumann value and a Neumann of the solver's own. These refusals were pinned in 1-D before and are now pinned in 2-D too.
 - **Two measure cells of #3057's plan** enter the manifest as pins, each with its issue's unmet part and a change detector.
-  - `GraphonCouplingOperator`'s automatic path computes $\int W(x,y)\,m(y)\,dy$ with an error of exactly $h/2$ (#2724). `InteractionCost` and `create_nonlocal_source` meet the measure's order 2.
+  - `GraphonCouplingOperator`'s automatic path computes $\int W(x,y)\,m(y)\,dy$ at $m = 1$ with an error of exactly $h/2$, since it gives each end node a whole cell (#2724). `InteractionCost` and `create_nonlocal_source` meet the measure's order 2.
   - A grid whose nodes stop half a cell short of its bounds integrates at first order (#2769).
