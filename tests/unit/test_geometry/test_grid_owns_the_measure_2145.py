@@ -321,3 +321,28 @@ def test_a_geometry_with_integrate_and_no_measure_weights_is_refused():
             conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.1),
             Nt=2,
         )
+
+
+def test_a_grid_whose_nodes_do_not_reach_its_bounds_misses_its_end_strips_2769():
+    """A change detector, not a measure cell (#3057's ``measure/cell_centred_grid``, #2769).
+
+    ``integrate`` of cos(pi x / 2) + x^2 over [0, 1], exact 2 / pi + 1/3, on a grid whose nodes x_k = (k + 1/2) h stop
+    half a cell short of its bounds. The weights cover the nodes' hull alone, so the two end strips are missed and the
+    error is first order, h times the integrand's mean at the ends; on the default grid, whose nodes reach the bounds,
+    it is second order (5.59e-6, 1.40e-6, 3.49e-7 at the same n)."""
+    errors = []
+    for n in (81, 161, 321):
+        nodes = (np.arange(n) + 0.5) / n
+        grid = TensorProductGrid(
+            bounds=[(0.0, 1.0)],
+            Nx_points=[n],
+            boundary_conditions=no_flux_bc(dimension=1),
+            spacing_type="custom",
+            custom_coordinates=[nodes],
+        )
+        errors.append(abs(float(grid.integrate(np.cos(np.pi * nodes / 2) + nodes**2)) - (2 / np.pi + 1 / 3)))
+    assert errors == pytest.approx([1.2332229580e-2, 6.2077533962e-3, 3.1143999043e-3], rel=1e-6), (
+        f"the end strips' error is {errors}, no longer its record. If #2769's fix has landed, assert second order here "
+        "(the error ratio above 4 / 1.25 at each step), rename this test for it, and replace the `-` part of "
+        "measure/cell_centred_grid in scripts/oracle_pins.txt with its target."
+    )

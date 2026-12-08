@@ -43,6 +43,7 @@ MEANING = re.compile(r"moved|cause|closure|treatment|re-?measur", re.IGNORECASE)
 #: assertion's. The meshless defect pins bound a ratio or a sign, not a level band, so they are outside this population.
 READERS = {
     OWNER_FILE,
+    "tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py",
     "tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.py",
     "tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py",
 }

@@ -558,21 +558,228 @@ oracle hjb_gfdm_positive_qp_fan/neumann_2d    tests/unit/test_alg/test_positive_
 oracle hjb_gfdm_positive_qp_fan/neumann_2d    tests/unit/test_alg/test_positive_qp_fan_reflecting_1689.py::test_the_mirror_rows_close_a_reflecting_face_below_the_no_mirror_operator[box-1600-0.0048-190]
 
 # FP-particle (FPParticleSolver), the main pair's FP: 12 cells, each BC it declares in `_SUPPORTED_BC_TYPES` at
-# 2d4736c7 x dimension 1 and 2, on its default configuration (#2512 comment 6395444642).
-oracle fp_particle/dirichlet_exit_1d     -
-oracle fp_particle/dirichlet_exit_2d     -
-oracle fp_particle/dirichlet_density_1d  -
-oracle fp_particle/dirichlet_density_2d  -
-# fp_particle/neumann_1d awaits fp_particle/no_flux_1d.
-oracle fp_particle/neumann_1d            -
-# fp_particle/neumann_2d awaits fp_particle/no_flux_2d.
-oracle fp_particle/neumann_2d            -
-oracle fp_particle/no_flux_1d            -
-oracle fp_particle/no_flux_2d            -
-oracle fp_particle/periodic_1d           -
-oracle fp_particle/periodic_2d           -
-oracle fp_particle/reflecting_1d         -
-oracle fp_particle/reflecting_2d         -
+# 2d4736c7 x dimension 1 and 2, on its default configuration (#2512 comment 6395444642). The fixtures are source-free
+# exact densities, since the solver refuses a source (#2020), along dt ~ h with N ~ h^-(d+4)/2 at the default bandwidth
+# (#3057 comment 7481569689, item 2); each level is the mean over seeds 0 to 3. The finest levels, 1-D 161 and 2-D 41,
+# are slow, so their targets carry `slow:`. A Dirichlet density cell lists the exit's targets, its routing pin (the FP's
+# own DIRICHLET(0) solves as the shared exit, bit for bit) and the refusal of m = g != 0 (#2519). A neumann or reflecting
+# cell lists the no-flux targets and its routing pin, and a neumann cell the shared refusal and the refusal of a NEUMANN
+# of its own: in 1-D from the shared-Neumann file, in 2-D from this one. Each unmet part's issue has a change detector, a
+# `pin` that meets no part, whose failure message is its retirement instruction.
+oracle fp_particle/dirichlet_exit_1d    tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[dirichlet_exit_1d-21]
+oracle fp_particle/dirichlet_exit_1d    tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[dirichlet_exit_1d-41]
+oracle fp_particle/dirichlet_exit_1d    tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[dirichlet_exit_1d-81]
+oracle fp_particle/dirichlet_exit_1d    slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[dirichlet_exit_1d-161]
+oracle fp_particle/dirichlet_exit_1d    tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[dirichlet_exit_1d-gate]
+oracle fp_particle/dirichlet_exit_1d    slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[dirichlet_exit_1d-all]
+oracle fp_particle/dirichlet_exit_1d    tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[dirichlet_exit_1d]
+# fp_particle/dirichlet_exit_1d: the exit slope (#1557)
+oracle fp_particle/dirichlet_exit_1d    -
+oracle fp_particle/dirichlet_exit_2d    tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[dirichlet_exit_2d-11]
+oracle fp_particle/dirichlet_exit_2d    tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[dirichlet_exit_2d-21]
+oracle fp_particle/dirichlet_exit_2d    slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[dirichlet_exit_2d-41]
+oracle fp_particle/dirichlet_exit_2d    tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[dirichlet_exit_2d-gate]
+oracle fp_particle/dirichlet_exit_2d    slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[dirichlet_exit_2d-all]
+oracle fp_particle/dirichlet_exit_2d    tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[dirichlet_exit_2d]
+# fp_particle/dirichlet_exit_2d: the exit slope (#1557)
+oracle fp_particle/dirichlet_exit_2d    -
+oracle fp_particle/dirichlet_density_1d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[dirichlet_exit_1d-21]
+oracle fp_particle/dirichlet_density_1d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[dirichlet_exit_1d-41]
+oracle fp_particle/dirichlet_density_1d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[dirichlet_exit_1d-81]
+oracle fp_particle/dirichlet_density_1d slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[dirichlet_exit_1d-161]
+oracle fp_particle/dirichlet_density_1d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[dirichlet_exit_1d-gate]
+oracle fp_particle/dirichlet_density_1d slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[dirichlet_exit_1d-all]
+oracle fp_particle/dirichlet_density_1d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[dirichlet_exit_1d]
+oracle fp_particle/dirichlet_density_1d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_fps_own_dirichlet_zero_solves_as_the_shared_exit[1]
+oracle fp_particle/dirichlet_density_1d tests/unit/test_alg/test_fp_particle_absorbing_mass_2519.py::test_an_explicit_nonzero_dirichlet_value_is_refused
+# fp_particle/dirichlet_density_1d awaits fp_particle/dirichlet_exit_1d
+oracle fp_particle/dirichlet_density_1d -
+oracle fp_particle/dirichlet_density_2d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[dirichlet_exit_2d-11]
+oracle fp_particle/dirichlet_density_2d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[dirichlet_exit_2d-21]
+oracle fp_particle/dirichlet_density_2d slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[dirichlet_exit_2d-41]
+oracle fp_particle/dirichlet_density_2d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[dirichlet_exit_2d-gate]
+oracle fp_particle/dirichlet_density_2d slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[dirichlet_exit_2d-all]
+oracle fp_particle/dirichlet_density_2d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[dirichlet_exit_2d]
+oracle fp_particle/dirichlet_density_2d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_fps_own_dirichlet_zero_solves_as_the_shared_exit[2]
+oracle fp_particle/dirichlet_density_2d tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_an_explicit_dirichlet_density_is_refused_2d
+# fp_particle/dirichlet_density_2d awaits fp_particle/dirichlet_exit_2d
+oracle fp_particle/dirichlet_density_2d -
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_minus-21]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_minus-41]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_minus-81]
+oracle fp_particle/neumann_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_minus-161]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_minus-gate]
+oracle fp_particle/neumann_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_minus-all]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_1d_minus]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_plus-21]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_plus-41]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_plus-81]
+oracle fp_particle/neumann_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_plus-161]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_plus-gate]
+oracle fp_particle/neumann_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_plus-all]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_1d_plus]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[minus]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[plus]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[1d-neumann_zero]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_every_family_refuses_a_shared_neumann_value[Particle]
+oracle fp_particle/neumann_1d           tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_every_explicit_route_refuses_a_neumann[Particle]
+# fp_particle/neumann_1d awaits fp_particle/no_flux_1d
+oracle fp_particle/neumann_1d           -
+oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_minus-11]
+oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_minus-21]
+oracle fp_particle/neumann_2d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_minus-41]
+oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_minus-gate]
+oracle fp_particle/neumann_2d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_minus-all]
+oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_2d_minus]
+oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_plus-11]
+oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_plus-21]
+oracle fp_particle/neumann_2d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_plus-41]
+oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_plus-gate]
+oracle fp_particle/neumann_2d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_plus-all]
+oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_2d_plus]
+oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[minus]
+oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[plus]
+oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[2d-neumann_zero]
+oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_shared_neumann_value_is_refused_naming_both_readings_2d
+oracle fp_particle/neumann_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_neumann_of_its_own_is_refused_2d
+# fp_particle/neumann_2d awaits fp_particle/no_flux_2d
+oracle fp_particle/neumann_2d           -
+oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_minus-21]
+oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_minus-41]
+oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_minus-81]
+oracle fp_particle/no_flux_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_minus-161]
+oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_minus-gate]
+oracle fp_particle/no_flux_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_minus-all]
+oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_1d_minus]
+oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_plus-21]
+oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_plus-41]
+oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_plus-81]
+oracle fp_particle/no_flux_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_plus-161]
+oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_plus-gate]
+oracle fp_particle/no_flux_1d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_plus-all]
+oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_1d_plus]
+oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[minus]
+oracle fp_particle/no_flux_1d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[plus]
+# fp_particle/no_flux_1d: the mass (#3074; in 1-D also #1557's end-node averaging)
+oracle fp_particle/no_flux_1d           -
+oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_minus-11]
+oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_minus-21]
+oracle fp_particle/no_flux_2d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_minus-41]
+oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_minus-gate]
+oracle fp_particle/no_flux_2d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_minus-all]
+oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_2d_minus]
+oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_plus-11]
+oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_plus-21]
+oracle fp_particle/no_flux_2d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_plus-41]
+oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_plus-gate]
+oracle fp_particle/no_flux_2d           slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_plus-all]
+oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_2d_plus]
+oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[minus]
+oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[plus]
+# fp_particle/no_flux_2d: the mass (#3074)
+oracle fp_particle/no_flux_2d           -
+# fp_particle/no_flux_2d: the start at the wall and corner cells (#2760)
+oracle fp_particle/no_flux_2d           -
+oracle fp_particle/periodic_1d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[periodic_1d-21]
+oracle fp_particle/periodic_1d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[periodic_1d-41]
+oracle fp_particle/periodic_1d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[periodic_1d-81]
+oracle fp_particle/periodic_1d          slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[periodic_1d-161]
+oracle fp_particle/periodic_1d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[periodic_1d-gate]
+oracle fp_particle/periodic_1d          slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[periodic_1d-all]
+oracle fp_particle/periodic_1d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[periodic_1d]
+oracle fp_particle/periodic_1d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_periodic_reference_is_spectrally_converged
+# fp_particle/periodic_1d: the seam (#2804, #1557)
+oracle fp_particle/periodic_1d          -
+# fp_particle/periodic_1d: the mass (#3074)
+oracle fp_particle/periodic_1d          -
+oracle fp_particle/periodic_2d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[periodic_2d-11]
+oracle fp_particle/periodic_2d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[periodic_2d-21]
+oracle fp_particle/periodic_2d          slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[periodic_2d-41]
+oracle fp_particle/periodic_2d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[periodic_2d-gate]
+oracle fp_particle/periodic_2d          slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[periodic_2d-all]
+oracle fp_particle/periodic_2d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[periodic_2d]
+oracle fp_particle/periodic_2d          tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_periodic_reference_is_spectrally_converged
+# fp_particle/periodic_2d: the seam (#2804, #1557)
+oracle fp_particle/periodic_2d          -
+# fp_particle/periodic_2d: the mass (#3074)
+oracle fp_particle/periodic_2d          -
+oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_minus-21]
+oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_minus-41]
+oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_minus-81]
+oracle fp_particle/reflecting_1d        slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_minus-161]
+oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_minus-gate]
+oracle fp_particle/reflecting_1d        slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_minus-all]
+oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_1d_minus]
+oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_plus-21]
+oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_plus-41]
+oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_plus-81]
+oracle fp_particle/reflecting_1d        slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_1d_plus-161]
+oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_plus-gate]
+oracle fp_particle/reflecting_1d        slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_1d_plus-all]
+oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_1d_plus]
+oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[minus]
+oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[plus]
+oracle fp_particle/reflecting_1d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[1d-reflecting]
+# fp_particle/reflecting_1d awaits fp_particle/no_flux_1d
+oracle fp_particle/reflecting_1d        -
+oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_minus-11]
+oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_minus-21]
+oracle fp_particle/reflecting_2d        slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_minus-41]
+oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_minus-gate]
+oracle fp_particle/reflecting_2d        slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_minus-all]
+oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_2d_minus]
+oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_plus-11]
+oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_plus-21]
+oracle fp_particle/reflecting_2d        slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_each_reading_is_at_its_record[no_flux_2d_plus-41]
+oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_plus-gate]
+oracle fp_particle/reflecting_2d        slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_l1_error_converges_at_its_order[no_flux_2d_plus-all]
+oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[no_flux_2d_plus]
+oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[minus]
+oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_no_flux_density_stays_above_a_quarter_of_its_gibbs_density[plus]
+oracle fp_particle/reflecting_2d        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[2d-reflecting]
+# fp_particle/reflecting_2d awaits fp_particle/no_flux_2d
+oracle fp_particle/reflecting_2d        -
+pin    fp_particle/exit_slope_1557 tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_exit_slope_is_held_near_zero_1557[dirichlet_exit_1d-41]
+pin    fp_particle/exit_slope_1557 tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_exit_slope_is_held_near_zero_1557[dirichlet_exit_1d-81]
+pin    fp_particle/exit_slope_1557 tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_exit_slope_is_held_near_zero_1557[dirichlet_exit_2d-21]
+pin    fp_particle/seam_2804       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_seam_stays_at_its_record_2804[periodic_1d-21]
+pin    fp_particle/seam_2804       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_seam_stays_at_its_record_2804[periodic_1d-41]
+pin    fp_particle/seam_2804       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_seam_stays_at_its_record_2804[periodic_1d-81]
+pin    fp_particle/seam_2804       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_seam_stays_at_its_record_2804[periodic_2d-11]
+pin    fp_particle/seam_2804       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_seam_stays_at_its_record_2804[periodic_2d-21]
+pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_plus-21]
+pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_plus-41]
+pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_plus-81]
+pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_minus-21]
+pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_minus-41]
+pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_1d_minus-81]
+pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_2d_plus-11]
+pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_2d_plus-21]
+pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_2d_minus-11]
+pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[no_flux_2d_minus-21]
+pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[periodic_1d-21]
+pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[periodic_1d-41]
+pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[periodic_1d-81]
+pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[periodic_2d-11]
+pin    fp_particle/mass_3074       tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_the_mass_drift_stays_at_its_record_3074[periodic_2d-21]
+pin    fp_particle/start_2760      tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_uniform_start_is_high_at_the_walls_2760[wall-11]
+pin    fp_particle/start_2760      tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_uniform_start_is_high_at_the_walls_2760[wall-21]
+pin    fp_particle/start_2760      tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_uniform_start_is_high_at_the_walls_2760[corner-11]
+pin    fp_particle/start_2760      tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_a_uniform_start_is_high_at_the_walls_2760[corner-21]
+pin    fp_particle/coverage        tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py::test_every_declared_bc_type_has_a_cell_in_both_dimensions
+pin    fp_particle/whole_file      slow:tests/unit/test_alg/test_fp_particle_bc_oracles_2512.py
+
+# The measure cells of #3057's plan, each a `pin` with an issue's `-` part and a change detector on its recorded level.
+# measure/interaction_flat_derivative: int W(x, y) m(y) dy at m = 1 against the exact box integral, order 2 on the
+# problem's measure; GraphonCouplingOperator's automatic path is first order (#2724).
+pin    measure/interaction_flat_derivative   tests/unit/test_operators/test_interaction_energy.py::test_the_flat_derivative_on_the_problems_measure_is_second_order[interaction_cost]
+pin    measure/interaction_flat_derivative   tests/unit/test_operators/test_interaction_energy.py::test_the_flat_derivative_on_the_problems_measure_is_second_order[nonlocal_source]
+# measure/interaction_flat_derivative: GraphonCouplingOperator's automatic path (#2724)
+pin    measure/interaction_flat_derivative   -
+pin    measure/graphon_first_order_2724      tests/unit/test_operators/test_interaction_energy.py::test_the_graphon_operators_automatic_path_is_first_order_2724
+# measure/cell_centred_grid: the measure of a grid whose nodes do not reach its bounds misses the end strips (#2769)
+pin    measure/cell_centred_grid             -
+pin    measure/cell_centred_first_order_2769 tests/unit/test_geometry/test_grid_owns_the_measure_2145.py::test_a_grid_whose_nodes_do_not_reach_its_bounds_misses_its_end_strips_2769
 
 # The (b) rows
 # Row B1 (plan: #2512 comment 6124387645): the guard over every module of the library, with its planted rivals in the
