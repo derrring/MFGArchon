@@ -259,7 +259,7 @@ class MultiPopulationIterator:
         from .fixed_point_utils import check_convergence_criteria
 
         populations = [self.multi_problem.get_population(k) for k in range(K)]
-        integrates = [p.spatial_measure().integrate for p in populations]
+        measures = [p.spatial_measure() for p in populations]
         dts = [p.dt for p in populations]
 
         # Picard iteration. Every sweep run is recorded, a diverged one as NaN, so a diverged solve's final change is not
@@ -271,7 +271,7 @@ class MultiPopulationIterator:
         reason = BUDGET_SPENT
         # The FP-output rule every coupled route reads, on the mass the route conserves (#2997; #3002 class line 1, the
         # user's ruling of 2026-11-27 and review 3's B1). Stage 2b moves it into the coupled driver.
-        fp_output_rule = FPOutputRule(integrates, self.MASS_INVARIANT)
+        fp_output_rule = FPOutputRule([measure.l1 for measure in measures], self.MASS_INVARIANT)
         # The tolerances' one rule (#2922), read before the first sweep
         tolerance = validate_tolerance(tolerance, type(self).__name__)
         absolute_tolerance = validate_tolerance(
@@ -445,7 +445,7 @@ class MultiPopulationIterator:
                 break
 
             per_population = [
-                sweep_change(U_map[k], U_old[k], M_map[k], M_old[k], integrates[k], dts[k]) for k in range(K)
+                sweep_change(U_map[k], U_old[k], M_map[k], M_old[k], dts[k], l2=measures[k].l2) for k in range(K)
             ]
             worst = worst_sweep_change(per_population, "population")
 

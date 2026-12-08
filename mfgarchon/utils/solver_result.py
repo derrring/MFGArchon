@@ -411,7 +411,7 @@ class SolverResult:
 
         # Labels and title
         ax.set_xlabel("Iteration", fontsize=12)
-        ax.set_ylabel("Error (L∞ norm)", fontsize=12)
+        ax.set_ylabel("Absolute space-time L² change (problem's measure)", fontsize=12)
         ax.set_title(f"Convergence History - {self.solver_name}", fontsize=14, fontweight="bold")
         ax.legend(loc="best", fontsize=10)
         ax.grid(True, alpha=0.3)
@@ -693,7 +693,7 @@ print(f"Final Error (M): {self.final_error_M:.6e}")
 # plt.semilogy(iterations, error_history_U, 'o-', label='U error', linewidth=2, markersize=4)
 # plt.semilogy(iterations, error_history_M, 's-', label='M error', linewidth=2, markersize=4)
 # plt.xlabel('Iteration', fontsize=12)
-# plt.ylabel('Error (L∞ norm)', fontsize=12)
+# plt.ylabel("Absolute space-time L² change (problem's measure)", fontsize=12)
 # plt.title('Convergence History', fontsize=14, fontweight='bold')
 # plt.legend(loc='best', fontsize=10)
 # plt.grid(True, alpha=0.3)

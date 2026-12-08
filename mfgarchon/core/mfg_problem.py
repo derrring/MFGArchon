@@ -53,7 +53,7 @@ from mfgarchon.types.callable_protocols import (
     coordinate_tuple,
     refuse_methods_out_of_order,
 )
-from mfgarchon.utils.numerical.quadrature import integrate_on_weights
+from mfgarchon.utils.numerical.quadrature import integrate_on_weights, trailing_axes
 
 # Use unified nD-capable BoundaryConditions from conditions.py
 
@@ -185,6 +185,10 @@ class SpatialMeasure(NamedTuple):
     so a ``(time, *spatial)`` history integrates to one value per time row. It is the measure's only expression,
     and a consumer that needs the weights themselves reads ``weights`` rather than rebuilding them (#1642).
     Returned by :meth:`MFGProblem.spatial_measure`.
+
+    The norms of a field under this measure have one owner, these methods (#2566): :meth:`l1`, :meth:`l2` and
+    :meth:`linf`. Each reduces the trailing axes as :meth:`integrate` does. Code below ``core`` cannot import the
+    measure, so it takes the norm as a capability from its caller, as `sweep_change` takes ``l2``.
     """
 
     weights: NDArray
@@ -192,6 +196,19 @@ class SpatialMeasure(NamedTuple):
 
     def integrate(self, field: NDArray) -> Any:
         return integrate_on_weights(field, self.weights, f"the {self.name} measure's weights")
+
+    def l1(self, field: NDArray) -> Any:
+        """The L1 norm under this measure: ``integrate(|f|)``."""
+        return self.integrate(np.abs(np.asarray(field, dtype=float)))
+
+    def l2(self, field: NDArray) -> Any:
+        """The L2 norm under this measure: ``sqrt(integrate(f**2))``."""
+        return np.sqrt(self.integrate(np.square(np.asarray(field, dtype=float))))
+
+    def linf(self, field: NDArray) -> Any:
+        """The L-infinity norm on this measure's nodes: ``max |f|`` over the trailing axes."""
+        arr = np.asarray(field, dtype=float)
+        return np.max(np.abs(arr), axis=trailing_axes(arr, self.weights, f"the {self.name} measure's weights"))
 
 
 def _same_geometry(a: object, b: object) -> bool:

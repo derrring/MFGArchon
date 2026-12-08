@@ -7,7 +7,6 @@ not just MFG problems. It includes:
 
 - DistributionComparator: Wasserstein, KL divergence, moments
 - RollingConvergenceMonitor: Window-based statistical convergence (renamed from StochasticConvergenceMonitor)
-- calculate_error: Unified error computation (L1, L2, Linf)
 - sweep_change: the change one coupling sweep made, in the problem's measure
 
 These utilities can be used for standalone HJB, FP, heat equation,
@@ -18,7 +17,7 @@ from __future__ import annotations
 
 import math
 from collections import deque
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -289,79 +288,22 @@ class RollingConvergenceMonitor:
         return bool(error_range < stagnation_threshold)
 
 
-# =============================================================================
-# UNIFIED ERROR CALCULATION
-# =============================================================================
-
-
-def calculate_error(
-    new: np.ndarray,
-    old: np.ndarray,
-    dx: float = 1.0,
-    dt: float = 1.0,
-    norm: Literal["l1", "l2", "linf"] = "l2",
-) -> dict[str, float]:
-    """
-    Calculate error between arrays with multiple norm options.
-
-    Args:
-        new, old: Arrays to compare
-        dx, dt: Grid spacing (for proper scaling in L1/L2 norms)
-        norm: 'l1', 'l2', or 'linf'
-
-    Returns:
-        dict with 'absolute' and 'relative' errors
-
-    Notes:
-        - L1: ||f||_1 = integral(|f|)dx  (mass/total variation)
-        - L2: ||f||_2 = sqrt(integral(f^2)dx)  (energy norm)
-        - Linf: ||f||_inf = max|f|  (pointwise, no grid scaling)
-    """
-    diff = new - old
-
-    if norm == "l1":
-        # L1 norm with grid scaling
-        scale = np.sqrt(dx * dt)
-        abs_error = float(np.sum(np.abs(diff)) * scale)
-        norm_new = float(np.sum(np.abs(new)) * scale)
-    elif norm == "l2":
-        # L2 norm with grid scaling
-        scale = np.sqrt(dx * dt)
-        abs_error = float(np.linalg.norm(diff) * scale)
-        norm_new = float(np.linalg.norm(new) * scale)
-    elif norm == "linf":
-        # Linf norm - no grid scaling
-        abs_error = float(np.max(np.abs(diff)))
-        norm_new = float(np.max(np.abs(new)))
-    else:
-        raise ValueError(f"Unknown norm: {norm}. Use 'l1', 'l2', or 'linf'.")
-
-    rel_error = abs_error / norm_new if norm_new > 1e-12 else abs_error
-
-    return {
-        "absolute": abs_error,
-        "relative": rel_error,
-        "norm": norm,
-    }
-
-
 #: Below this norm of the map's output the relative change is undefined, and the absolute change
 #: stands in for it -- so a field that is identically zero converges on its absolute change.
 RELATIVE_CHANGE_FLOOR = 1e-12
 
 
-def l2_change(
-    new: np.ndarray, old: np.ndarray, integrate: Callable[[np.ndarray], Any], dt: float
-) -> tuple[float, float]:
+def l2_change(new: np.ndarray, old: np.ndarray, dt: float, *, l2: Callable[[np.ndarray], Any]) -> tuple[float, float]:
     """The absolute and relative discrete L2 change of a ``(time, *spatial)`` history (#2555).
 
-    ``integrate`` is the problem's spatial measure (:meth:`MFGProblem.spatial_measure`), which reduces
-    the trailing spatial axes; time rows are weighted by ``dt``. So
-    ``absolute = sqrt(dt * sum_n integrate((new - old)[n] ** 2))`` and ``relative`` divides it by the same
-    norm of ``new``, unless that norm is at most :data:`RELATIVE_CHANGE_FLOOR`.
+    ``l2`` is the L2 norm of the problem's spatial measure, ``problem.spatial_measure().l2``, its one owner (#2566),
+    which reduces the trailing spatial axes to one value per time row; time rows are weighted by ``dt``. So
+    ``absolute = sqrt(dt * sum_n l2((new - old)[n]) ** 2)`` and ``relative`` divides it by the same norm of ``new``,
+    unless that norm is at most :data:`RELATIVE_CHANGE_FLOOR`. ``l2`` is keyword-only, so a caller that hands an
+    integral in its place is refused rather than read as a norm.
     """
-    absolute = float(np.sqrt(dt * np.sum(integrate((new - old) ** 2))))
-    norm_new = float(np.sqrt(dt * np.sum(integrate(new**2))))
+    absolute = float(np.sqrt(dt * np.sum(np.square(l2(new - old)))))
+    norm_new = float(np.sqrt(dt * np.sum(np.square(l2(new)))))
     relative = absolute / norm_new if norm_new > RELATIVE_CHANGE_FLOOR else absolute
     return absolute, relative
 
@@ -371,8 +313,9 @@ def sweep_change(
     U_old: np.ndarray,
     M_map: np.ndarray,
     M_old: np.ndarray,
-    integrate: Callable[[np.ndarray], Any],
     dt: float,
+    *,
+    l2: Callable[[np.ndarray], Any],
 ) -> dict[str, float]:
     """The change one coupling sweep made, for U and for M: the one owner of what is compared (#2555).
 
@@ -381,7 +324,7 @@ def sweep_change(
     ``theta * (map - old)``, so measuring it lets a smaller damping factor buy the verdict. Convergence
     is a property of the map; damping is a property of the path.
 
-    Each change is :func:`l2_change` in the problem's spatial measure ``integrate``. The outer tolerance
+    Each change is :func:`l2_change` through ``l2``, the L2 norm of the problem's spatial measure. The outer tolerance
     bounds the relative values (``docs/user/CONVENTIONS.md`` § 9); the absolute values are compared
     only when a caller sets ``absolute_tolerance``.
 
@@ -389,14 +332,13 @@ def sweep_change(
         ``l2distu_abs``, ``l2distu_rel``, ``l2distm_abs``, ``l2distm_rel``.
 
     Example:
-        >>> integrate = problem.spatial_measure().integrate
-        >>> metrics = sweep_change(U_new, U_old, M_new, M_old, integrate, problem.dt)
+        >>> metrics = sweep_change(U_new, U_old, M_new, M_old, problem.dt, l2=problem.spatial_measure().l2)
         >>> converged, reason = check_convergence_criteria(
         ...     metrics["l2distu_rel"], metrics["l2distm_rel"], metrics["l2distu_abs"], metrics["l2distm_abs"], 1e-6
         ... )
     """
-    u_abs, u_rel = l2_change(U_map, U_old, integrate, dt)
-    m_abs, m_rel = l2_change(M_map, M_old, integrate, dt)
+    u_abs, u_rel = l2_change(U_map, U_old, dt, l2=l2)
+    m_abs, m_rel = l2_change(M_map, M_old, dt, l2=l2)
     return {"l2distu_abs": u_abs, "l2distu_rel": u_rel, "l2distm_abs": m_abs, "l2distm_rel": m_rel}
 
 

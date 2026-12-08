@@ -27,7 +27,7 @@ from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
-from mfgarchon.core.mfg_problem import MFGProblem
+from mfgarchon.core.mfg_problem import MFGProblem, SpatialMeasure
 from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.core.regime_switching import RegimeSwitchingConfig
 from mfgarchon.geometry import TensorProductGrid
@@ -428,7 +428,7 @@ def test_the_change_is_the_l2_norm_in_the_geometrys_own_measure(geometry, area):
     )
     shape = (problem.Nt + 1, *problem.geometry.get_grid_shape())
     absolute, relative = l2_change(
-        np.full(shape, 3.0), np.full(shape, 1.0), problem.spatial_measure().integrate, problem.dt
+        np.full(shape, 3.0), np.full(shape, 1.0), problem.dt, l2=problem.spatial_measure().l2
     )
     assert absolute == pytest.approx(2.0 * np.sqrt(area * problem.dt * (problem.Nt + 1)), rel=1e-12)
     assert relative == pytest.approx(2.0 / 3.0, rel=1e-12)
@@ -436,9 +436,9 @@ def test_the_change_is_the_l2_norm_in_the_geometrys_own_measure(geometry, area):
 
 def test_below_the_floor_the_relative_change_is_the_absolute_one():
     """A map whose output has no norm has no relative change; the absolute one stands in for it."""
-    integrate = lambda f: np.sum(f, axis=-1) * 0.1  # noqa: E731
+    l2 = SpatialMeasure(np.full(4, 0.1), "uniform-cell").l2
     new, old = np.zeros((3, 4)), np.full((3, 4), 1e-3)
-    absolute, relative = l2_change(new, old, integrate, 0.5)
+    absolute, relative = l2_change(new, old, 0.5, l2=l2)
     assert RELATIVE_CHANGE_FLOOR == 1e-12
     assert absolute == pytest.approx(np.sqrt(0.5 * 3 * 4 * 0.1 * 1e-6), rel=1e-12)
     assert relative == absolute

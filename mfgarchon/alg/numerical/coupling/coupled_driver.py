@@ -113,7 +113,7 @@ class FixedPointStep:
         self.order = order
         self.site = site
         self.fp_solve = fp_solve
-        self.integrate = iterator.problem.spatial_measure().integrate  # #2555
+        self.measure = iterator.problem.spatial_measure()  # #2555; its norms are #2566's owner
         self.time_step = iterator.problem.dt
 
     def terminal(self, M_in: NDArray) -> NDArray:
@@ -172,7 +172,7 @@ class ResidualMap:
     def __init__(self, residual: MFGResidual, site: str) -> None:
         self.residual = residual
         self.site = site
-        self.integrate = residual.problem.spatial_measure().integrate
+        self.measure = residual.problem.spatial_measure()
         self.time_step = residual.problem.dt
 
     def terminal(self, M_in: NDArray) -> NDArray:
@@ -254,7 +254,7 @@ class CoupledDriver:
         self.density = DensityRecord()
         # The FP-output rule, which holds this solve's references (the user's ruling of 2026-11-27)
         # One component: its own mass and the total are the same mass
-        self.fp_output_rule = FPOutputRule([state.problem.spatial_measure().integrate], MassInvariant.EACH)
+        self.fp_output_rule = FPOutputRule([state.problem.spatial_measure().l1], MassInvariant.EACH)
         self.inner_failures: object = None
         self.rates: list[float] | None = [] if track_rates else None
         # The change of each sweep, NaN until measured, as the routes' l2dist* attributes report it
@@ -372,7 +372,7 @@ class CoupledDriver:
             self.density.fp_outputs_published += 1
             return Evaluation(U_new, M_new, U_terminal, stop=stop, published=(U_new, M_new))
         U_measured, M_measured = the_map.measured(U_new, M_new, U_in, M_in)
-        metrics = sweep_change(U_measured, U_in, M_measured, M_in, the_map.integrate, the_map.time_step)
+        metrics = sweep_change(U_measured, U_in, M_measured, M_in, the_map.time_step, l2=the_map.measure.l2)
         return Evaluation(U_new, M_new, U_terminal, metrics=metrics)
 
     def run_fixed_point(

@@ -34,8 +34,6 @@ from .convergence import (
     RollingConvergenceMonitor,
     SolverTypeDetector,
     adaptive_convergence,
-    calculate_error,
-    compute_norm,
     create_distribution_monitor,
     create_rolling_monitor,
     l2_change,
@@ -147,13 +145,10 @@ __all__ = [
     "DistributionConvergenceMonitor",
     "RollingConvergenceMonitor",
     "SolverTypeDetector",
-    "calculate_error",
     "l2_change",
     "sweep_change",
     "create_distribution_monitor",
     "create_rolling_monitor",
-    # Array norm (#2566)
-    "compute_norm",
     # Exception handling
     "ConfigurationError",
     "ConvergenceError",

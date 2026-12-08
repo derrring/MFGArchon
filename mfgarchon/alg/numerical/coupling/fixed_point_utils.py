@@ -465,17 +465,17 @@ class FPOutputRule:
     """The stop an evaluation's FP output calls for, or None: one rule on every coupled route and every phase (#2997's
     folded item; #3002 class line 1, the approver's rulings 3(a) and 2 of 2026-11-26 and the user's of 2026-11-27).
 
-    One rule serves one solve, since it holds that solve's references. ``integrates`` holds, per component, the
-    integral of that component's problem's own measure, ``problem.spatial_measure().integrate``: the one the verdict
-    path measures through (`sweep_change`, `initial_mass`, #2555), which an FEM mesh has where its geometry has no
-    integral of its own. `stop` runs before the evaluation's change is measured, which refuses a non-finite change
+    One rule serves one solve, since it holds that solve's references. ``l1s`` holds, per component, the L1 norm of
+    that component's problem's own measure, ``problem.spatial_measure().l1``, the norms' one owner (#2566): the
+    measure the verdict path measures through (`sweep_change`, `initial_mass`, #2555), which an FEM mesh has where its
+    geometry has no integral of its own. `stop` runs before the evaluation's change is measured, which refuses a non-finite change
     (#2578). On a stop the caller publishes that evaluation's HJB output and its FP output, bad values kept, as the HJB
     guard publishes its HJB output (#1718; the approver's ruling E).
 
     - **A non-finite FP output** (#688): ``'diverged_nan'``, at any evaluation. The warning names it, and the density
       the evaluation was handed, and guesses no cause (#2845).
-    - **The magnitude** (#1489 S5): a figure is a largest level mass of ``|M|`` over t, the integral of ``|M|``, equal
-      to the mass where the density is non-negative: a conservative scheme can keep the signed integral at its initial
+    - **The magnitude** (#1489 S5): a figure is a largest level mass of ``|M|`` over t, the L1 norm of ``M`` at t,
+      equal to the mass where the density is non-negative: a conservative scheme can keep the signed integral at its initial
       value while the density grows in alternating signs, which an FEM solve does. Which mass is read is the mass the
       route's model conserves, ``invariant``, the `MassInvariant` its result's ``mass_conservation_error`` reads:
       under ``EACH``, one figure per component; under ``TOTAL``, one figure, the max over t of the sum over components
@@ -487,22 +487,22 @@ class FPOutputRule:
       that figure unread for the solve, and a warning says so when the reference is set.
     """
 
-    def __init__(self, integrates: Sequence[Callable[[np.ndarray], Any]], invariant: MassInvariant) -> None:
-        self._integrates = list(integrates)
+    def __init__(self, l1s: Sequence[Callable[[np.ndarray], Any]], invariant: MassInvariant) -> None:
+        self._l1s = list(l1s)
         self._invariant = invariant
         # Per figure, its value in the solve's first FP output; None until that output is judged
         self._references: list[float | None] | None = None
 
     @staticmethod
-    def _level_masses(M: np.ndarray, integrate: Callable[[np.ndarray], Any]) -> np.ndarray | None:
+    def _level_masses(M: np.ndarray, l1: Callable[[np.ndarray], Any]) -> np.ndarray | None:
         try:
-            level_masses = np.asarray(integrate(np.abs(M)), dtype=float).reshape(-1)
+            level_masses = np.asarray(l1(M), dtype=float).reshape(-1)
         except (ValueError, NotImplementedError):
             return None
         return level_masses if level_masses.size else None
 
     def _figures(self, M_new: Sequence[np.ndarray]) -> list[float | None]:
-        levels = [self._level_masses(M, integrate) for M, integrate in zip(M_new, self._integrates, strict=True)]
+        levels = [self._level_masses(M, l1) for M, l1 in zip(M_new, self._l1s, strict=True)]
         if self._invariant is MassInvariant.TOTAL:
             if any(level is None for level in levels):
                 return [None]

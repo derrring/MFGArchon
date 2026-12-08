@@ -19,11 +19,11 @@ approximated by those names, not implemented: a module that receives the toleran
 **A difference** is a binary subtraction of two non-constant operands (a ratio minus 1 is a diagnostic,
 not a change between two states); ``.ravel()``, ``.flatten()`` or ``.reshape(...)`` of one; or a name
 assigned directly from a subtraction in the same function or an enclosing one. **Rivals in the population:**
-- a ``norm`` of a difference;
-- ``max``, ``amax`` or ``nanmax`` of ``abs`` or ``absolute`` of a difference, or ``abs(...).max()``;
-- ``sum``, ``nansum`` or ``mean`` of a squared difference, or of a product with one as a factor
-  (``(a - b)**2 * dx``), as a call or a method, where squared is ``d**2``, ``d * d`` or ``square(d)``;
-- ``d @ d``, ``dot(d, d)`` or ``vdot(d, d)``;
+- a shape of a norm of a difference: each shape `tests/structural_guard.py`'s `norm_shape` lists, its operand a
+  difference and a product's two factors both differences. That predicate is #2566's too, so the two guards hold one
+  definition of what computes a norm (#2566 plan v2.1, section 6). Among its shapes are a ``norm``, a max-abs, a sum
+  or mean of squares or of ``abs`` (``(a - b)**2 * dx`` included), ``d @ d`` and ``dot(d, d)``, a trapezoid and a
+  sum times a spacing;
 - an aggregation of a change over fields, which is `worst_sweep_change`'s (#2578): ``max``, ``min``,
   ``amax``, ``amin``, ``nanmax`` or ``nanmin``, as a call or a method, over a list, set or generator
   comprehension that reads one of `sweep_change`'s keys (``l2distu_rel`` and the rest, by a constant
@@ -38,14 +38,14 @@ assigned directly from a subtraction in the same function or an enclosing one. *
   such as ``tol <= 0``, is a validation of the tolerance, not a verdict, and is skipped. That is a shape,
   not a definition of a verdict: it misses ``err < tol * scale``.
 
-**Anywhere under** `mfgarchon/alg/`: a call to a metric that computes a change its own way. Among them are
-#2566's `calculate_error` and `compute_norm`. `calculate_l2_convergence_metrics` was removed before 1.0, and the
-three checkers `HJBConvergenceChecker`, `FPConvergenceChecker` and `MFGConvergenceChecker`, and their factory
-`create_convergence_checker`, by #2648's ruling 5; they stay on the list as a resurrection guard.
+**Anywhere under** `mfgarchon/alg/`: a call to a metric that computed a change its own way. Each is removed and stays
+on the list as a resurrection guard: `calculate_error` and `compute_norm` by #2566's stage 1;
+`calculate_l2_convergence_metrics` before 1.0; and the three checkers `HJBConvergenceChecker`, `FPConvergenceChecker`
+and `MFGConvergenceChecker`, with their factory `create_convergence_checker`, by #2648's ruling 5.
 
-Every function, method, nested function and lambda is a scope. Other spellings, such as an L1 sum of
-``abs(d)``, a difference passed through a helper or stored on an attribute first, or a tuple or augmented
-assignment, are out of scope: this guard names the shapes it covers and does not claim more.
+Every function, method, nested function and lambda is a scope. Other spellings, such as a difference passed
+through a helper or stored on an attribute first, or a tuple or augmented assignment, are out of scope: this guard
+names the shapes it covers and does not claim more.
 
 **Excluded, by qualified name, each pinned below:**
 - `check_convergence_criteria`, the verdict's owner.
@@ -74,7 +74,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.structural_guard import ALG, FUNCTIONS, REPO, copy_alg, name_of, own_nodes, planted_scan
+from tests.structural_guard import ALG, FUNCTIONS, REPO, copy_alg, name_of, norm_shape, own_nodes, planted_scan
 
 COUPLING = ALG / "numerical" / "coupling"
 OWNERS = frozenset(
@@ -91,7 +91,7 @@ OWNERS = frozenset(
 CHANGE_KEYS = frozenset({"l2distu_rel", "l2distu_abs", "l2distm_rel", "l2distm_abs"})
 _AGGREGATES = frozenset({"max", "min", "amax", "amin", "nanmax", "nanmin"})
 _COMPREHENSIONS = (ast.GeneratorExp, ast.ListComp, ast.SetComp)
-#: Metrics that compute a change their own way: #2566's helpers, and removed ones kept as a resurrection guard.
+#: Metrics that computed a change their own way, each removed and kept here as a resurrection guard.
 RIVAL_METRICS = frozenset(
     {
         "calculate_l2_convergence_metrics",
@@ -199,29 +199,6 @@ class _Scope:
             and self.difference(node.func.value)
         )
 
-    def abs_of_difference(self, node: ast.AST) -> bool:
-        return (
-            isinstance(node, ast.Call)
-            and name_of(node.func) in {"abs", "absolute"}
-            and bool(node.args)
-            and self.difference(node.args[0])
-        )
-
-    def squared_difference(self, node: ast.AST) -> bool:
-        """``d**2``, ``d * d`` or ``square(d)``, alone or times any weight."""
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
-            return self.difference(node.left) and isinstance(node.right, ast.Constant) and node.right.value == 2
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
-            if self.difference(node.left) and self.difference(node.right):
-                return True
-            return self.squared_difference(node.left) or self.squared_difference(node.right)
-        return (
-            isinstance(node, ast.Call)
-            and name_of(node.func) == "square"
-            and bool(node.args)
-            and self.difference(node.args[0])
-        )
-
     def over_fields(self, node: ast.AST) -> bool:
         """``node`` holds one change value per field: a comprehension of key reads, or a name filled with them."""
         if isinstance(node, ast.Name) and node.id in self.per_field:
@@ -240,9 +217,9 @@ class _Scope:
                 running = [a for a in node.value.args if isinstance(a, ast.Name) and a.id in targets]
                 if running and any(_reads_a_change_key(a) for a in node.value.args):
                     found.add((node.lineno, "an aggregation of a change over fields"))
-            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.MatMult):
-                if self.difference(node.left) and self.difference(node.right):
-                    found.add((node.lineno, "d @ d"))
+            shape = norm_shape(node, self.difference, lambda a, b: self.difference(a) and self.difference(b))
+            if shape is not None:
+                found.add((node.lineno, f"{shape} of a difference"))
             if isinstance(node, ast.Compare) and any(isinstance(op, _ORDER) for op in node.ops):
                 sides = [node.left, *node.comparators]
                 if sum(_tol_named(side) for side in sides) == 1 and not any(map(_numeric_constant, sides)):
@@ -251,18 +228,6 @@ class _Scope:
                 continue
             fn, args = name_of(node.func), node.args
             method_of = node.func.value if isinstance(node.func, ast.Attribute) else None
-            if fn == "norm" and args and self.difference(args[0]):
-                found.add((node.lineno, "norm of a difference"))
-            if fn in {"max", "amax", "nanmax"} and args and self.abs_of_difference(args[0]):
-                found.add((node.lineno, "max-abs of a difference"))
-            if fn == "max" and method_of is not None and self.abs_of_difference(method_of):
-                found.add((node.lineno, "max-abs of a difference"))
-            if fn in {"sum", "nansum", "mean"} and args and self.squared_difference(args[0]):
-                found.add((node.lineno, "sum of a squared difference"))
-            if fn in {"sum", "mean"} and method_of is not None and self.squared_difference(method_of):
-                found.add((node.lineno, "sum of a squared difference"))
-            if fn in {"dot", "vdot"} and len(args) == 2 and all(self.difference(a) for a in args):
-                found.add((node.lineno, f"{fn}(d, d)"))
             if fn in _AGGREGATES and (
                 any(self.over_fields(a) for a in args) or (method_of is not None and self.over_fields(method_of))
             ):
@@ -422,14 +387,17 @@ def test_a_new_consumer_outside_coupling_is_in_the_population(alg_copy):
         ("x = np.max(np.abs((a - b).ravel()))", "max-abs of a difference"),
         ("x = np.linalg.norm((a - b).reshape(-1))", "norm of a difference"),
         ("f = lambda u, v: np.linalg.norm(u - v)", "norm of a difference"),
-        ("x = np.sqrt(np.sum((a - b) ** 2) * dx)", "sum of a squared difference"),
-        ("x = np.sum((a - b) ** 2 * dx)", "sum of a squared difference"),
-        ("d = a - b\nx = (d * d).sum()", "sum of a squared difference"),
-        ("x = np.mean(np.square(a - b))", "sum of a squared difference"),
-        ("x = np.nansum((a - b) ** 2)", "sum of a squared difference"),
-        ("d = a - b\nx = d @ d", "d @ d"),
-        ("d = a - b\nx = np.dot(d, d)", "dot(d, d)"),
-        ("d = a - b\nx = np.vdot(d, d)", "vdot(d, d)"),
+        ("x = np.sqrt(np.sum((a - b) ** 2) * dx)", "sum of squares of a difference"),
+        ("x = np.sum((a - b) ** 2 * dx)", "sum of squares of a difference"),
+        ("d = a - b\nx = (d * d).sum()", "sum of squares of a difference"),
+        ("x = np.mean(np.square(a - b))", "sum of squares of a difference"),
+        ("x = np.nansum((a - b) ** 2)", "sum of squares of a difference"),
+        ("d = a - b\nx = d @ d", "inner product of a difference"),
+        ("d = a - b\nx = np.dot(d, d)", "inner product of a difference"),
+        ("d = a - b\nx = np.vdot(d, d)", "inner product of a difference"),
+        ("x = np.sum(np.abs(a - b))", "sum of abs of a difference"),
+        ("x = np.trapezoid((a - b) ** 2, dx=dx)", "quadrature of a difference"),
+        ("x = np.sum(a - b) * dx", "sum times a spacing of a difference"),
         ("x = np.allclose(a, b, atol=tol)", "a verdict by allclose"),
         ('x = max(c["l2distm_rel"] for c in a)', "an aggregation of a change over fields"),
         ('x = min([c["l2distu_abs"] for c in a])', "an aggregation of a change over fields"),
