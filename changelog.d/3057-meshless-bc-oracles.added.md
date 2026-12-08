@@ -5,13 +5,14 @@
     - each × 1-D and 2-D.
 
     They use HJB-FEM's and FP-FEM's exact solutions, along $\delta \propto h$ ($\delta = 4h$), on the configuration the pair's factory builds.
-  - **A cell asserts the returned array,** which is what `problem.solve()` gives a user. The MLS reconstruction $\sum_j \varphi_j(x_i) U_j$ is recorded beside every reading and decides nothing (#2672).
-  - **Each part an issue holds open is a `-` in the manifest, naming the issue whose fix closes it.** Which issue was decided by measuring the default against `n_gauss=8`. Most cells stay unmet:
-    - **#3071:** the default 4-point quadrature loses order next to a wall. This is every 1-D wall reading, and the HJB Dirichlet, HJB no-flux and FP exit field rates. 8 points everywhere restores them; a wall-only strip does not.
+  - **A cell asserts the returned array,** which is what `problem.solve()` gives a user. The MLS reconstruction $\sum_j \varphi_j(x_i) U_j$ is recorded beside every reading, each level within its band, and decides no order part (#2672).
+  - **Each part an issue holds open is a `-` in the manifest, naming the issue whose fix closes it.** Which issue was decided by measuring the default against `n_gauss=8`, and, for #3072, against its consistent-mass candidate $M^{-1} R_d$. Most cells stay unmet:
+    - **#3071:** the default 4-point quadrature loses order next to a wall. This is every 1-D wall reading but the lumped gradient, and the HJB Dirichlet and FP exit field rates. 8 points everywhere restores them; a wall-only strip does not.
     - **#3072:** the lumped nodal gradient H reads is first order at a wall node.
+    - **#3071 and #3072:** HJB no-flux's field rate and its lumped wall gradient need both fixes. With either alone their finest ratios stay below their bounds.
     - **#3070:** the dense assembly keeps 2-D off its asymptotic levels, so every 2-D order part is recorded, not asserted.
     - **#2672:** the 2-D array and the reconstruction stay apart at the HJB Dirichlet wall, the FP exit and the FP no-flux flux.
-    - **#3060:** the 2-D exit's array goes negative at $\delta$ = 4 dx. At the default $\delta$ it stays nonnegative.
+    - **#3060:** the 2-D exit's array goes negative at $\delta$ = 4 dx, pinned by its sign below a rounding tolerance. At the default $\delta$ it stays nonnegative.
     - **#2581 A-4:** a prescribed density, m = g, which the FP refuses.
   - **In 1-D, each unmet rate is pinned by a change detector, whose failure message is its retirement instruction.** FP no-flux's field rate is met.
   - **Reflecting and a Neumann of 0 solve as no-flux, bit for bit.**
@@ -19,9 +20,11 @@
     - The FP refuses a shared Neumann value, and a Neumann of its own.
     - These refusals were pinned in 1-D before and are now pinned in 2-D too.
   - **Each oracle cell separates its condition from the rival one, live, at the coarsest level:** by a factor of 3.2 at least, and up to 17,924.
-  - **Measured against mutations of the wall arms,** each run on the regular gate's 59 tests:
-    - the Nitsche block zeroed, so every Dirichlet wall is natural: 17 tests: the Dirichlet and exit cells, the #3060 pin, and the four rivals that impose a Dirichlet wall on a no-flux cell;
+  - **Measured against mutations of the wall arms,** each run on the regular gate's 62 tests:
+    - the Nitsche block zeroed, so every Dirichlet wall is natural: 19 tests: the Dirichlet and exit cells, the #3060 detector, and the four rivals that impose a Dirichlet wall on a no-flux cell;
     - a reflecting face imposed as Dirichlet 0: the four reflecting routing pins;
-    - a no-flux face imposed as Dirichlet 0: 29, the no-flux cells, the exit cells, whose other faces are no-flux, and the routing pins;
-    - 8 Gauss points everywhere, #3071's fix: the records and the six change detectors naming #3071. The two naming #3072 stay green, and so does FP no-flux's met field rate.
+    - a no-flux face imposed as Dirichlet 0: 30, the no-flux cells, the exit cells, whose other faces are no-flux, and the routing pins;
+    - 8 Gauss points everywhere, #3071's fix: 18 records and the six change detectors naming #3071 alone. The two naming #3071 and #3072 stay green, and so do the #3060 detector and FP no-flux's met field rate;
+    - #3072's consistent-mass candidate alone: the HJB records, and no detector; with 8 points as well, all eight 1-D detectors;
+    - the FP's array clipped at 0, or left at $-10^{-18}$: the #3060 detector and the 2-D exit records.
 - **Both meshless solvers' docstrings now state that `delta` is an absolute support radius,** not a multiple of the cloud's spacing.

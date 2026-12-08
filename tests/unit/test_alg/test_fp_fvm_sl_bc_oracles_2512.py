@@ -10,14 +10,17 @@ The exact densities, drifts and sources, the per-face reading and the level fact
 problem's measure, ``problem.spatial_measure().l1`` (#2566).
 
 **Ladders: dt ~ h.** FP-FDM's file holds Nt fixed, because implicit Euler is exact on its fixtures, which are linear in
-t. FVM's explicit advection, its Strang splitting and SL's step are not exact on them. At Nt = 10 the L1 error of all
-three stops falling with h, its ratio about 1.0 (measured at cf7da4adb). So every ladder refines dt with h:
+t. FVM's explicit advection, its Strang splitting and SL's step are not exact on them. At Nt = 10 FVM's L1 error stops
+falling with h (ratios 0.92 to 1.01; MUSCL's 2-D periodic solve refuses a negative density), and SL's gives no rate
+(ratios 0.92 to 1.74), measured at 501ac0293. So every
+ladder refines dt with h:
 - 1-D, (21, 41, 81) with Nt (10, 20, 40);
 - 2-D, (21, 41, 81) with Nt (20, 40, 80). At (11, 21) the 2-D no-flux pair is pre-asymptotic: FVM upwind's rate there
   is 0.49 (cf7da4adb).
 
 The expected order is 1:
-- for FVM, the one `FPFVMSolver`'s source-term branch records;
+- for FVM, as measured here: the finest pairs' ratios in ``MEASURED`` are 1.84 to 2.00, and on the no-flux cells every
+  pair's is 1.73 to 1.94 with the boundary nodes left out (501ac0293), so the rate is not the wall's;
 - for SL, CONVENTIONS' *A density converges in a named norm*: the wall bias is first order in h, and the theta = 0.5
   excess weighs O(h) in L1.
 
@@ -28,6 +31,8 @@ the seam (periodic), is FP-FDM's ``_faces``, recorded within ``LEVEL_FACTOR``.
 - **FVM.** Its no-flux wall node carries an excess of about K |alpha| dt/h, with K 0.96 for MUSCL and 0.80 to 0.95 for
   upwind. No document states it (#3069). So the FVM no-flux wall part is not met. Its recorded excess is a change
   detector, ``test_fvm_no_flux_wall_carries_the_excess_3069_records``, whose message is the retirement instruction.
+  The no-flux cells' L1 level records carry it too: the boundary nodes hold 0.39 to 0.44 of each L1 level under
+  upwind and 0.51 to 0.53 under MUSCL, against FP-FDM's 0.03 to 0.18 on the same fixtures (501ac0293).
   FVM's seam refines, and that part is met.
 
 **Neumann.** Each family declares NEUMANN. A shared NEUMANN(0) is the no-flux wall (#2512 row B3), and a shared nonzero
@@ -330,9 +335,10 @@ def test_fvm_no_flux_wall_carries_the_excess_3069_records(family: str, name: str
                 got[face],
                 want,
                 LEVEL_FACTOR,
-                retire="If #3069's fix has landed, move these cases to test_the_wall_or_seam_reading_is_at_its_record "
-                "with the refining faces recorded, delete this test, and replace the `-` part of each fp_fvm no_flux and "
-                "neumann label in scripts/oracle_pins.txt with that test's targets.",
+                retire="If #3069's fix has landed, re-record these cases' L1 levels in MEASURED, which carry the excess "
+                "too; move them to test_the_wall_or_seam_reading_is_at_its_record with every face re-recorded (this "
+                "message names the first outside its band); delete this test; and replace the `-` part of each fp_fvm "
+                "no_flux and neumann label in scripts/oracle_pins.txt with that test's targets.",
             )
 
 

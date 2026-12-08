@@ -11,14 +11,14 @@ The exact solutions and sources are HJB-FEM's (``test_hjb_fem_bc_oracles_2512.py
 - Both norms are under the problem's measure, ``problem.spatial_measure()`` (#2566).
 
 **A cell asserts the returned array**, what ``problem.solve()`` gives a user. The MLS reconstruction
-``sum_j phi_j(x_i) U_j`` is recorded beside every reading and decides nothing: which of the two a meshless array holds
-is #2672's.
+``sum_j phi_j(x_i) U_j`` is recorded beside every reading, each level within ``LEVEL_FACTOR``, and decides no order
+part: which of the two a meshless array holds is #2672's.
 
 **Ladders: delta ~ h.** ``delta`` is an absolute support radius, so refining the cloud under a fixed delta is not a
 convergence ladder.
 - 1-D: n = 41, 81, 161, 321 at delta = 4h. n = 41 is the default delta = 0.1.
-- 2-D: 11, 16, 21 nodes per axis at delta = 4 dx, and 26 at the default delta = 0.1 (2.5 dx), ``@slow``.
-  - The FP's 16 and 21 are ``@slow`` too. 11 keeps a 2-D FP level in the regular gate.
+- 2-D: 11, 16, 21 nodes per axis at delta = 4 dx, and 26 at the default delta = 0.1 (2.5 dx).
+- A test over 30 s is ``@slow``: every default-delta cell, and the FP's 21.
 
 **Expected orders**, each written before its first run:
 - **The field: 3** (degree-2 MLS, in L2, and in L1 on a bounded domain). A rate is one-sided: the finest pair's error
@@ -32,16 +32,21 @@ convergence ladder.
   - FP no-flux: ``J_h.n = v.n m_h - D dm_h/dn`` at the wall nodes, order 2.
 
 **Unmet parts** are ``-`` lines in ``scripts/oracle_pins.txt``, each naming the issue whose fix closes it, decided by
-measuring the default against ``n_gauss=8``. In 1-D each is pinned by a change detector whose message is its retirement
+measuring the default against ``n_gauss=8``, and against the consistent-mass projection ``M^-1 R_d`` #3072's plan names,
+with and without 8 points. In 1-D each is pinned by a change detector whose message is its retirement
 instruction; in 2-D the levels are recorded and pin it.
 - **#3071, the quadrature rule along delta ~ h.** At the default 4 points the order is lost next to a wall, and 8
-  points everywhere restores it: every 1-D wall reading except the lumped gradient; the HJB Dirichlet, HJB no-flux and
-  FP exit 1-D field rates; and the 2-D HJB Dirichlet field, whose array stalls (rate -0.33).
+  points everywhere restores it: every 1-D wall reading except the lumped gradient; the HJB Dirichlet and FP exit 1-D
+  field rates; and the 2-D HJB Dirichlet field, whose array stalls (rate -0.33).
 - **#3072, the lumped nodal gradient.** At a wall node it is order 1 at any rule: in 1-D, and in 2-D 0.51, 0.25 and
-  0.17 against an exact 0. HJB no-flux's 1-D field needs both fixes, so that part names #3071 and #3072. The FP
-  cells cannot see #3072: their potential is linear, for which the lumped projection is exact.
+  0.17 against an exact 0. HJB no-flux's 1-D field and its lumped wall gradient need both fixes, so those parts name
+  #3071 and #3072: with the consistent-mass projection alone their finest ratios are 7.92, then 5.06 at 321 -> 641,
+  and 2.47; with 8 points as well, 25.9 and 7.99. The FP cells cannot see #3072: their potential is linear, for which
+  the lumped projection is exact.
 - **#3070, the dense (Q, N) assembly.** It puts the asymptotic 2-D levels out of reach, so every 2-D order part, the
-  field's and each wall reading's, is unmet.
+  field's and each wall reading's, is unmet. A 2-D part also names what its 1-D part names: #3070's fix brings the
+  2-D levels where the 1-D loss shows (from about h = 1/160 in 1-D), and at 26 and 31 nodes the 2-D HJB no-flux field
+  and slope still meet their orders.
 - **#2672, what a meshless array holds.** Where the array and the reconstruction stay apart at ``n_gauss=8``: the 2-D
   HJB Dirichlet wall, the 2-D FP exit reading and the 2-D FP no-flux J.n.
 - **#3060, the FP's negative values.** At delta = 4 dx the 2-D exit's array goes negative on the exit face; at the
@@ -69,7 +74,6 @@ import pytest
 import test_fp_fem_bc_oracles_2512 as ff
 import test_hjb_fem_bc_oracles_2512 as hf
 from test_fp_reads_shared_neumann_as_zero_flux_2512 import OWN_REFUSAL, SHARED_REFUSAL
-from test_hjb_fdm_bc_oracles_2512 import outside_band_message
 
 import numpy as np
 
@@ -86,7 +90,8 @@ LEVELS = {1: (41, 81, 161, 321), 2: (11, 16, 21)}
 RATIO = 4.0  # delta = RATIO * dx along the ladders
 DEFAULT_N = 26  # 2-D nodes per axis at the solvers' default delta
 DEFAULT_DELTA = inspect.signature(MeshlessGalerkinHJBSolver).parameters["delta"].default
-SLOW_FP_2D = (16, 21)
+SLOW_FP_2D = (21,)  # a test over 30 s is @slow
+ROUNDING = 100 * np.finfo(float).eps  # relative to a level's largest value
 LEVEL_FACTOR = 1.25
 ORDER_BAND = 1.25
 FACES = {1: ("x_min", "x_max"), 2: ("x_min", "x_max", "y_min", "y_max")}
@@ -107,15 +112,17 @@ ORDER_MET = [
     ("fp", "no_flux_1d", "field array", 3),
 ]
 # (kind, cell, reading, expected order, bound, the issues whose fix closes it): the finest pair's ratio stays below the
-# bound, 2**order / ORDER_BAND,
-# except FP exit's field, whose rate falls through order 3 along the ladder (3.72, 3.31, 2.71, then 2.25 at 321 -> 641):
-# its bound is order 3's own ratio, 8, which n_gauss=8 (ratios 14 to 16) crosses.
+# bound, 2**order / ORDER_BAND, with two exceptions.
+# - FP exit's field, whose rate falls through order 3 along the ladder (3.72, 3.31, 2.71, then 2.25 at 321 -> 641): its
+#   bound is order 3's own ratio, 8, which n_gauss=8 (ratios 14 to 16) crosses.
+# - HJB no-flux's field, which needs both fixes: its bound, 12, lies above each fix alone (n_gauss=8 4.25, H at the exact
+#   gradient 6.32, the consistent-mass gradient 7.92, whose next pair is 5.06) and below both (23.4 and 25.9).
 ORDER_UNMET = [
     ("hjb", "dirichlet_1d", "field array", 3, 2**3 / ORDER_BAND, "#3071"),
     ("hjb", "dirichlet_1d", "wall array", 3, 2**3 / ORDER_BAND, "#3071"),
-    ("hjb", "no_flux_1d", "field array", 3, 2**3 / ORDER_BAND, "#3071 and #3072"),
+    ("hjb", "no_flux_1d", "field array", 3, 12.0, "#3071 and #3072"),
     ("hjb", "no_flux_1d", "slope", 2, 2**2 / ORDER_BAND, "#3071"),
-    ("hjb", "no_flux_1d", "lumped", 2, 2**2 / ORDER_BAND, "#3072"),
+    ("hjb", "no_flux_1d", "lumped", 2, 2**2 / ORDER_BAND, "#3071 and #3072"),
     ("fp", "dirichlet_exit_1d", "field array", 3, 2**3, "#3071"),
     ("fp", "dirichlet_exit_1d", "wall array", 3, 2**3 / ORDER_BAND, "#3071"),
     ("fp", "no_flux_1d", "flux array", 2, 2**2 / ORDER_BAND, "#3071"),
@@ -202,8 +209,6 @@ DEFAULT_MEASURED: dict[tuple[str, str], dict[str, float]] = {
         "flux recon": 5.2206e-03,
     },
 }
-# The 2-D exit's lowest value over levels 1..Nt at 11, 16, 21 (#3060).
-NEGATIVE_3060: tuple[float, ...] = (-1.9840e-03, -4.4533e-04, -1.3815e-03)
 
 
 @pytest.fixture(autouse=True)
@@ -459,19 +464,18 @@ def test_the_exit_density_stays_nonnegative(n: int, default_delta: bool):
 
 
 @pytest.mark.parametrize("n", [pytest.param(n, marks=[pytest.mark.slow] if n in SLOW_FP_2D else []) for n in LEVELS[2]])
-def test_the_2d_exit_density_goes_negative_3060_records(n: int):
-    """A change detector, not an oracle part: at delta = 4 dx the returned array goes negative at an exit node (#3060)."""
-    lowest = run("fp", "dirichlet_exit_2d", n)["lowest"]
-    want = NEGATIVE_3060[LEVELS[2].index(n)]
-    assert want * LEVEL_FACTOR < lowest < want / LEVEL_FACTOR, outside_band_message(
-        "fp dirichlet_exit_2d, the lowest value #3060 records",
-        n,
-        lowest,
-        want,
-        LEVEL_FACTOR,
-        retire="If #3060's fix has landed, replace this test with a nonnegativity case in "
-        "test_the_exit_density_stays_nonnegative and the `-` positivity part of fp_meshless/dirichlet_exit_2d in "
-        "scripts/oracle_pins.txt with its target.",
+def test_the_2d_exit_density_goes_negative_3060(n: int):
+    """A change detector, not an oracle part: at delta = 4 dx the returned array goes negative at an exit node (#3060).
+
+    Its sign alone, below a rounding tolerance: the level is the cell's ``wall array`` record, and #3071's fix moves that
+    level but leaves the array negative."""
+    reading = run("fp", "dirichlet_exit_2d", n)
+    lowest, tol = reading["lowest"], ROUNDING * float(np.abs(reading["array"][1:]).max())
+    assert lowest < -tol, (
+        f"fp dirichlet_exit_2d n = {n}: the returned array's lowest value over levels 1..Nt is {lowest:.3e}, no longer "
+        f"below -{tol:.1e}, the rounding scale of its largest value. If #3060's fix has landed, replace this test with "
+        "a nonnegativity case in test_the_exit_density_stays_nonnegative and the `-` positivity part of "
+        "fp_meshless/dirichlet_exit_2d in scripts/oracle_pins.txt with its target."
     )
 
 
