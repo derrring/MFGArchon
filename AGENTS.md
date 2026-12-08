@@ -501,6 +501,7 @@ Root-level only: `/*.png`, `/*_analysis.py` (not global `*.png`). Always `!examp
 pytest tests/unit/test_affected_module.py            # iterate on the affected module
 ./scripts/local_ci.sh --fast                         # lint/format/ratchet only — this is the one you run
 ./scripts/local_ci.sh                                # THE GATE — the pre-push hook runs this; see the note below
+./scripts/local_ci.sh --release                      # the gate with @slow; every slow: oracle target must pass — at a version bump
 ruff check mfgarchon/affected_module.py && ruff format --check mfgarchon/affected_module.py
 mypy mfgarchon/affected_module.py
 ```
@@ -553,6 +554,7 @@ but .pre-commit-config.yaml pins <version>`. Treat that WARN as a refusal.
 | Tier | What | Where |
 |:-----|:-----|:------|
 | Gate (authoritative) | fail-fast ratchet, capability matrix, full suite (CI marker set, `-n auto`, no coverage) | **local**, `./scripts/local_ci.sh` |
+| Release gate | the gate with `@slow` included; every `slow:` target of `scripts/oracle_pins.txt` must pass in that run; refuses before any check unless `cvxpy` and `gmsh` import; prints the commit and whether the tree is clean; skips the warning ratchet | **local**, `./scripts/local_ci.sh --release`, once at a version bump's commit, beside the regular gate on the same commit |
 | PR checks | syntax, ruff format+lint, fail-fast ratchet, imports, **smoke subset** (`test_core` + `test_backends`) | GitHub `ci.yml` |
 | Backstop | full suite **incl. `@slow`**, excluding `@manual`; plus the capability matrix + its self-test | GitHub `nightly.yml`, 03:00 |
 | Release | full suite incl. `@slow`, excluding `@manual`, with coverage | GitHub `ci.yml` on `release` |

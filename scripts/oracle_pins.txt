@@ -7,12 +7,12 @@
 # requires every test pytest collects from that file to pass. A target of `-` declares a part nothing
 # pins yet: it counts in the denominator and keeps its label unmet. A label is met only when it has at
 # least one target, no `-` part, and every one of its targets passed. Kinds:
-#   oracle      an oracle cell of #2512 (a), labelled <family>/<cell>; 74 cells: for each family counted so far, each BC
+#   oracle      an oracle cell of #2512 (a), labelled <family>/<cell>; 86 cells: for each family counted so far, each BC
 #               it declares in `_SUPPORTED_BC_TYPES` x dimension 1 and 2, on its default configuration, and HJB-GFDM's
 #               cells for each distinct discrete equation it ships. (a) covers every shipped family (comment
-#               6395444642, user ruling 2026-10-25, confirming 6014400413); an off-default family -- HJB-SL, HJB-WENO,
-#               FP-FVM, FP-SL, meshless -- gains its cells when its batch lands (comment 6217184763, user ruling
-#               2026-10-16). FP-GFDM is withdrawn (#2583) and declares no type, so it has no cells until its rebuild
+#               6395444642, user ruling 2026-10-25, confirming 6014400413); an off-default family gains its cells when
+#               its batch lands (comment 6217184763, user ruling 2026-10-16): HJB-SL and HJB-WENO have (#3057), and
+#               FP-FVM, FP-SL and meshless are to come. FP-GFDM is withdrawn (#2583) and declares no type, so it has no cells until its rebuild
 #               (#2584). The network solvers declare none either (`_SUPPORTED_BC_TYPES` is None); whether their
 #               node-level BCs form cells, a separate type system in 6014400413, is ruled when their batch comes. An FP
 #               family's DIRICHLET is two cells, an exit (the shared BC, m = 0) and a prescribed density (an explicit
@@ -32,6 +32,11 @@
 # `-`. An FP NEUMANN cell awaits the NO_FLUX cell of its family and dimension. Ruled by the audit session,
 # 2026-10-09: #2512 comment 6079979873, superseding the counting subsection of comment 6054006841.
 # A batch replaces its own `-` lines with targets in the PR that counts its cells.
+# A target written `slow:<target>` names a test marked slow, or a file holding some, which the regular gate deselects:
+# there a slow-marked node the run did not hold reads NOT RUN (slow), its label stays unmet and the step does not fail,
+# and any other node of the target is judged as an ordinary target's. `scripts/local_ci.sh --release` runs the slow
+# tests, and there such a target counts only if it passed in that run (#3057; the release-gate mode of comment
+# 7481569689, item 3).
 
 # HJB-FDM, #2546 and #2560: 8 cells, BC type x dimension
 oracle hjb_fdm/dirichlet_1d   tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_1d]
@@ -74,6 +79,45 @@ oracle hjb_fem/robin_2d       tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.p
 pin    hjb_fem/coverage       tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.py::test_every_declared_bc_type_has_a_cell_in_both_dimensions
 pin    hjb_fem/whole_file     tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.py
 pin    hjb_fem/boundary_tags  tests/unit/test_alg/test_fem_boundary_tags_2540.py
+
+# HJB-SL, #3057: 6 cells, BC type x dimension, on its default configuration (SL_LINEAR's HJB half). It honours only a
+# Neumann of 0 (#1936), so each neumann cell lists its routing pin (g = 0 solves as no-flux, to the bit), its refusal pin
+# (a nonzero g is refused, naming the solver) and its dimension's no_flux targets, as fp_fdm's neumann cells do. The
+# no_flux cells land here, so no `-` part waits for them.
+oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]
+oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_of_zero_solves_as_no_flux[1d]
+oracle hjb_sl/neumann_1d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_value_is_refused_naming_the_solver[1d]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_of_zero_solves_as_no_flux[2d_faced]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_of_zero_solves_as_no_flux[2d_uniform]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_value_is_refused_naming_the_solver[2d_faced]
+oracle hjb_sl/neumann_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_a_neumann_value_is_refused_naming_the_solver[2d_uniform]
+oracle hjb_sl/no_flux_1d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]
+oracle hjb_sl/no_flux_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]
+oracle hjb_sl/no_flux_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]
+oracle hjb_sl/periodic_1d   tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]
+oracle hjb_sl/periodic_2d   tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_faced_2d]
+oracle hjb_sl/periodic_2d   tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]
+pin    hjb_sl/coverage        tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_every_declared_bc_type_is_covered_in_both_dimensions
+pin    hjb_sl/whole_file      tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py
+
+# HJB-WENO, #3057: 6 cells. Its 2-D cells are source-free Cole-Hopf solutions, since the multi-D path refuses a source
+# term (#3062; `test_weno_mms_order_1991.py` pins the refusal). periodic_1d and every 2-D cell are marked slow, so their targets carry `slow:`: the
+# regular gate reports them NOT RUN (slow) and leaves them unmet, and `scripts/local_ci.sh --release` meets them. The
+# whole-file pin carries `slow:` for the same reason.
+oracle hjb_weno/neumann_1d  tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_1d]
+oracle hjb_weno/neumann_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_faced_2d]
+oracle hjb_weno/neumann_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_uniform_2d]
+oracle hjb_weno/no_flux_1d  tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]
+oracle hjb_weno/no_flux_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]
+oracle hjb_weno/no_flux_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]
+oracle hjb_weno/periodic_1d slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]
+oracle hjb_weno/periodic_2d slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_faced_2d]
+oracle hjb_weno/periodic_2d slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]
+pin    hjb_weno/coverage      tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_every_declared_bc_type_has_a_cell_in_both_dimensions
+pin    hjb_weno/source_refused tests/unit/test_alg/test_weno_mms_order_1991.py::test_source_term_is_refused_rather_than_dropped_in_multi_d
+pin    hjb_weno/whole_file    slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py
 
 # FP-FDM: 14 cells. Dirichlet is two cells: as an exit (a shared Dirichlet, m = 0) and as a prescribed
 # density (an explicit FP BC, m = g). Each cell's oracle compares the returned density with an exact one and asserts
@@ -198,13 +242,16 @@ oracle hjb_gfdm/robin_2d       tests/unit/test_alg/test_gfdm_bc_oracles_2512.py:
 oracle hjb_gfdm/no_flux_2d_none_howard  tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[howard-42]
 oracle hjb_gfdm/no_flux_2d_none_howard  tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[howard-3]
 oracle hjb_gfdm/no_flux_2d_none_howard  tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_the_default_stencils_converge_at_their_equations_order_on_reflecting_walls[howard-7]
-# joint_socp's solves take minutes, so its pins are marked slow and the gate does not run them; a target the gate does
-# not run fails this check (NOT RUN). Its cells stay `-` here: pinned, but not met in the gate's measure (audit ruling,
-# 2026-10-22). `.github/workflows/nightly.yml` runs them daily with cvxpy installed (ci.yml's release run takes @slow
-# too, without cvxpy, so they skip there):
-# `test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls`.
-oracle hjb_gfdm/no_flux_2d_joint_socp_newton  -
-oracle hjb_gfdm/no_flux_2d_joint_socp_howard  -
+# joint_socp's solves take minutes, so its pins are marked slow and carry `slow:`: the regular gate reports them NOT RUN
+# (slow) and leaves both cells unmet, and `scripts/local_ci.sh --release`, which first checks that cvxpy imports, meets
+# them (#3057). `.github/workflows/nightly.yml` also runs them daily with cvxpy installed (ci.yml's release run takes
+# @slow too, without cvxpy, so they skip there).
+oracle hjb_gfdm/no_flux_2d_joint_socp_newton  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[newton-42]
+oracle hjb_gfdm/no_flux_2d_joint_socp_newton  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[newton-3]
+oracle hjb_gfdm/no_flux_2d_joint_socp_newton  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[newton-7]
+oracle hjb_gfdm/no_flux_2d_joint_socp_howard  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[howard-42]
+oracle hjb_gfdm/no_flux_2d_joint_socp_howard  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[howard-3]
+oracle hjb_gfdm/no_flux_2d_joint_socp_howard  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[howard-7]
 # positive_qp_fan writes boundary rows of its own (mirror and value-copy rows), so it has its own BC cells: the ones it
 # admits, Dirichlet and homogeneous reflecting faces on a 2-D box. Its no_flux_2d cell is also its discretisation cell.
 # Its neumann_2d cell is NEUMANN with a zero datum, which it admits as a reflecting face: a routing cell, listing its

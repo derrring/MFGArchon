@@ -24,8 +24,8 @@ move the level -- the cell-centred no-flux mirror (#1935) LOWERS it -- so each c
   periodic axis are one point and must come back equal (#2547). On ``periodic_1d`` a level band alone missed a
   one-sided seam shift and caught #1822's exclusive wrap by at most 2.5%.
 
-A level outside its band in either direction is a change in the wall closure. Re-measure and record it, as
-for the discrimination ratchet.
+A level outside its band in either direction fails with ``outside_band_message``, which says what can have moved. Find
+what changed, then re-measure and record the level, as for the discrimination ratchet.
 """
 
 from __future__ import annotations
@@ -116,6 +116,10 @@ class Exact:
                 lap += a * th * f[2](X[i]) * others
         return u, ut, grad, lap
 
+    @property
+    def dim(self) -> int:
+        return len(self.terms[0][2])
+
     def u(self, t: float, X: list[np.ndarray]) -> np.ndarray:
         return self.parts(t, X)[0]
 
@@ -140,7 +144,7 @@ class Cell:
 
     @property
     def dim(self) -> int:
-        return len(self.exact.terms[0][2])
+        return self.exact.dim
 
 
 def _faces(dim: int, spec: dict) -> BoundaryConditions:
@@ -434,7 +438,11 @@ def _grid(dim: int, n: int, bc: BoundaryConditions) -> TensorProductGrid:
     return TensorProductGrid(bounds=[(0.0, 1.0), (0.0, LY)], Nx_points=[n, n], boundary_conditions=bc)
 
 
-def solve_level(cell: Cell, n: int, nt: int) -> Level:
+def solve(
+    cell: Cell, n: int, nt: int, solver_cls: type = HJBFDMSolver
+) -> tuple[TensorProductGrid, list[np.ndarray], np.ndarray, object]:
+    """``cell`` solved by ``solver_cls`` on its default configuration: (grid, X, U, solver). An exact solution whose
+    ``source`` is None solves the HJB with no source term, and none is handed to the solver."""
     grid = _grid(cell.dim, n, cell.bc())
     problem = MFGProblem(
         model=Model(
@@ -452,7 +460,7 @@ def solve_level(cell: Cell, n: int, nt: int) -> Level:
     X = list(np.meshgrid(*grid.coordinates, indexing="ij"))
     u_T = cell.exact.u(cell.exact.T, X)
     shape = (nt + 1, *X[0].shape)
-    solver = HJBFDMSolver(problem)
+    solver = solver_cls(problem)
     with warnings.catch_warnings():
         # The 2-D Newton tries JAX autodiff on a NumPy residual and falls back to finite differences, at
         # every step; the warning is hjb_fdm's and is not what this file measures.
@@ -462,9 +470,14 @@ def solve_level(cell: Cell, n: int, nt: int) -> Level:
                 M_density=np.ones(shape),
                 U_terminal=u_T,
                 U_coupling_prev=np.broadcast_to(u_T, shape).copy(),
-                source_term=lambda t, x: cell.exact.source(t, x),
+                source_term=None if cell.exact.source is None else (lambda t, x: cell.exact.source(t, x)),
             )
         )
+    return grid, X, U, solver
+
+
+def solve_level(cell: Cell, n: int, nt: int, solver_cls: type = HJBFDMSolver) -> Level:
+    grid, X, U, solver = solve(cell, n, nt, solver_cls)
     u0 = U[0]
     h = [float(c[1] - c[0]) for c in grid.coordinates]
     seam = 0.0
@@ -483,8 +496,8 @@ def solve_level(cell: Cell, n: int, nt: int) -> Level:
     )
 
 
-def ladder(cell: Cell) -> list[Level]:
-    return [solve_level(cell, n, nt) for n, nt in zip(cell.levels, cell.nts, strict=True)]
+def ladder(cell: Cell, solver_cls: type = HJBFDMSolver) -> list[Level]:
+    return [solve_level(cell, n, nt, solver_cls) for n, nt in zip(cell.levels, cell.nts, strict=True)]
 
 
 # ---------------------------------------------------------------------------------------------- the record
@@ -531,24 +544,38 @@ def test_every_declared_bc_type_has_a_cell_in_both_dimensions():
     assert set(CELLS) == set(MEASURED)
 
 
-@pytest.mark.parametrize("name", sorted(CELLS))
-def test_an_exact_solution_is_reproduced_to_its_order_level_and_wall(name: str):
-    cell = CELLS[name]
-    levels = ladder(cell)
+def outside_band_message(name: str, n: int, got: float, want: float, band: float) -> str:
+    """The message a cell's level outside its recorded band fails with: what can have moved, and what to do (#3064)."""
+    return (
+        f"{name}: error {got:.4e} at n = {n} is outside [{want / band:.4e}, {want * band:.4e}] around the recorded "
+        f"{want:.4e}: the cell's solve moved, which a change to its exact solution, its boundary treatment or the "
+        "solver can each cause; find what changed before re-measuring the record"
+    )
+
+
+def assert_cell(
+    name: str,
+    cell: Cell,
+    levels: list[Level],
+    measured: tuple,
+    slope_measured: float | None,
+    ratio_band: tuple[float, float],
+    level_band: float = LEVEL_BAND,
+) -> None:
+    """Each assertion a cell makes, against its family's record: every inner step converged, the error ratio under
+    refinement within ``ratio_band``, each level's error within ``level_band`` of ``measured``, Dirichlet faces equal to
+    g, a periodic seam closed, and a wall slope that matches its datum and falls at second order."""
     errors = [level.error for level in levels]
 
     failed = [level.failures for level in levels if level.failures]
     assert not failed, f"{name}: inner solves failed: {failed}"
 
-    lo, hi = RATIO_BAND[cell.dim]
+    lo, hi = ratio_band
     ratios = [errors[i] / errors[i + 1] for i in range(len(errors) - 1)]
     assert all(lo < r < hi for r in ratios), f"{name}: error ratios {ratios} outside ({lo}, {hi}); errors {errors}"
 
-    for n, got, want in zip(cell.levels, errors, MEASURED[name], strict=True):
-        assert want / LEVEL_BAND <= got <= want * LEVEL_BAND, (
-            f"{name}: error {got:.4e} at n = {n} is outside [{want / LEVEL_BAND:.4e}, {want * LEVEL_BAND:.4e}] "
-            f"around the recorded {want:.4e}; the wall closure moved"
-        )
+    for n, got, want in zip(cell.levels, errors, measured, strict=True):
+        assert want / level_band <= got <= want * level_band, outside_band_message(name, n, got, want, level_band)
 
     for level in levels:
         for face, miss in level.values.items():
@@ -557,7 +584,13 @@ def test_an_exact_solution_is_reproduced_to_its_order_level_and_wall(name: str):
 
     if cell.slopes:
         fine, coarse = max(levels[-1].slopes.values()), max(levels[-2].slopes.values())
-        assert fine <= 2.0 * SLOPE_MEASURED[name], (
-            f"{name}: the wall slope misses its datum by {fine:.3e} at the finest level, recorded {SLOPE_MEASURED[name]:.3e}"
+        assert fine <= 2.0 * slope_measured, (
+            f"{name}: the wall slope misses its datum by {fine:.3e} at the finest level, recorded {slope_measured:.3e}"
         )
         assert coarse >= 3.0 * fine, f"{name}: wall slope miss {coarse:.3e} -> {fine:.3e} is not second order"
+
+
+@pytest.mark.parametrize("name", sorted(CELLS))
+def test_an_exact_solution_is_reproduced_to_its_order_level_and_wall(name: str):
+    cell = CELLS[name]
+    assert_cell(name, cell, ladder(cell), MEASURED[name], SLOPE_MEASURED.get(name), RATIO_BAND[cell.dim])

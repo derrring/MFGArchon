@@ -22,7 +22,8 @@ beside the spatial one and the ratios are spatial. When this file was written, `
 - Each level's error, two-sided, within a factor of 1.25 either way of the value recorded here.
 - Dirichlet nodes equal ``g`` to 1e-12 at every time.
 
-A level outside its band in either direction is a change in the boundary treatment. Re-measure and record it.
+A level outside its band in either direction fails with HJB-FDM's ``outside_band_message``, which says what can have
+moved. Find what changed, then re-measure and record the level.
 REFLECTING has no code of its own here: it takes the NEUMANN/NO_FLUX arm. Its cells are the NO_FLUX
 solutions under REFLECTING segments, so they pin that the type keeps reaching that arm.
 
@@ -42,6 +43,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 import skfem
+from test_hjb_fdm_bc_oracles_2512 import outside_band_message
 
 import numpy as np
 
@@ -439,9 +441,8 @@ def test_an_exact_solution_is_reproduced_at_second_order(name: str, arm: str):
 
     recorded = MEASURED[name][arm == "newton"]
     for n, got, want in zip(cell.levels, errors, recorded, strict=True):
-        assert want / LEVEL_BAND <= got <= want * LEVEL_BAND, (
-            f"{name} [{arm}]: error {got:.4e} at n = {n} is outside [{want / LEVEL_BAND:.4e}, {want * LEVEL_BAND:.4e}] "
-            f"around the recorded {want:.4e}; the boundary treatment moved"
+        assert want / LEVEL_BAND <= got <= want * LEVEL_BAND, outside_band_message(
+            f"{name} [{arm}]", n, got, want, LEVEL_BAND
         )
 
     for n, (_, wall) in zip(cell.levels, rows, strict=True):
