@@ -26,6 +26,7 @@ import shutil
 from typing import TYPE_CHECKING
 
 import pytest
+from test_hjb_fdm_bc_oracles_2512 import outside_band_message
 
 from tests.structural_guard import REPO, name_of
 
@@ -41,6 +42,8 @@ READERS = {
     OWNER_FILE,
     "tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.py",
     "tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py",
+    "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py",
+    "tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py",
 }
 
 
@@ -121,6 +124,27 @@ def test_a_family_that_stops_calling_the_owner_is_found(tree_copy: Path):
 def test_a_second_definition_of_the_owner_is_found(tree_copy: Path):
     (tree_copy / "scripts" / "rival.py").write_text(f"def {OWNER}(name, n, got, want, band):\n    return name\n")
     assert [d.split(":")[0] for d in scan(tree_copy)[0]] == [OWNER_FILE, "scripts/rival.py"]
+
+
+def test_a_negative_record_prints_its_band_low_end_first():
+    """A defect pin can record a negative level (#3060's lowest value). The printed band is the one its assertion
+    compares against, low end first: a value inside it passes the comparison, and one outside fails it."""
+    want, band = -2.0e-3, 1.25
+    message = outside_band_message("pin", 11, -1.0e-3, want, band)
+    assert "is outside [-2.5000e-03, -1.6000e-03] around the recorded -2.0000e-03" in message
+    assert want * band < -2.0e-3 < want / band
+    assert not want * band < -1.0e-3 < want / band
+    assert "is outside [1.6000e-03, 2.5000e-03] around the recorded 2.0000e-03" in outside_band_message(
+        "cell", 21, 3.0e-3, 2.0e-3, band
+    )
+
+
+def test_a_retirement_is_appended_verbatim_and_only_when_given():
+    """A defect pin's retirement instruction follows the owner's text unchanged; without one the message is as before."""
+    base = outside_band_message("cell", 21, 3.0e-3, 2.0e-3, 1.25)
+    assert outside_band_message("cell", 21, 3.0e-3, 2.0e-3, 1.25, retire=None) == base
+    retire = "If #9999's fix has landed, delete this test and replace its `-` part with the cell's target."
+    assert outside_band_message("cell", 21, 3.0e-3, 2.0e-3, 1.25, retire=retire) == f"{base}. {retire}"
 
 
 def _text(line: str) -> str:

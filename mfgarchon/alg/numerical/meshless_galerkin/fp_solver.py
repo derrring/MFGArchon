@@ -5,6 +5,12 @@ Thin subclass over ``WeakFormFPSolver`` on a scattered collocation cloud. Forwar
 time stepping and mass-conserving structure are inherited; this class supplies the
 discretization, Neumann BC, and the advection matrix.
 
+``delta`` is an absolute support radius, in the domain's units, not a multiple of the cloud's spacing. Refining the
+cloud under a fixed ``delta`` widens each shape function's support in nodes, so it is not a convergence ladder;
+refine with ``delta`` proportional to the spacing (#3057's oracle cells use ``delta = 4h``). The default 0.1 is 4h
+on a 41-node cloud of [0, 1]. On a 21-node one it is 2h, and a Dirichlet wall point then has too few weighted nodes
+for its MLS solve (#1485).
+
 Advection is single-sourced from the Hamiltonian's optimal-control primitive
 (Issue #1528): the velocity alpha* = H.optimal_control(t, x, p, m) is recovered at
 the nodes via the mass-lumped gradient projection and assembled with the protocol's

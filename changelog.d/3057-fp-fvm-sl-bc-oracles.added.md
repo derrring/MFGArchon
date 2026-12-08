@@ -1,0 +1,24 @@
+- **FP-FVM and FP-SL are checked against exact densities on every BC each declares, in 1-D and 2-D** (Issue #3057, #2512 (a)).
+  - **Six cells per family:** no-flux, periodic and Neumann × 1-D and 2-D. They use FP-FDM's exact densities in L¹ under the problem's measure, at order 1 along $\Delta t \propto h$.
+    - FP-FDM's cells hold $N_t$ fixed, because implicit Euler is exact on those fixtures. FVM's and SL's steps are not, and at fixed $N_t$ their $L^1$ error stops falling.
+    - FP-FVM is checked on both reconstructions `problem.solve()` builds, `FVM_UPWIND` and `FVM_MUSCL`. FP-SL is checked on its default configuration.
+  - **FP-FVM's no-flux wall node carries an excess of about $\lvert\alpha\rvert\Delta t/h$, which does not refine along $\Delta t \propto h$ (#3069).** No document states it.
+    - So the FVM no-flux and Neumann cells stay unmet: their rate is met, and their wall part is open until #3069 is resolved.
+    - The measured excess is pinned as a change detector, and its failure message is the retirement instruction.
+    - FP-SL's excess, about $K(1-\theta)\lvert\alpha\rvert\Delta t/h$, is documented in CONVENTIONS, so its wall part is met.
+  - **A Neumann cell has four parts:**
+    - the no-flux oracle;
+    - a pin that a shared Neumann of 0 solves to the same density, bit for bit;
+    - the refusal of a shared nonzero value;
+    - the refusal of a Neumann handed to the solver.
+
+    The refusals were pinned in 1-D before and are now pinned in 2-D too.
+  - **Each fixture separates its condition from the rival one, live.**
+    - Under periodic, a no-flux fixture misses its own record by a factor of 4.7 to 18.7.
+    - Under no-flux, a periodic fixture's sink drives the density negative, and the mass-fabrication gate refuses the solve.
+  - **Measured against mutations of the wall arms.** Each turns its family's cells red, and no other cell:
+    - FVM's wall node divided by a full cell instead of its half cell: 16 tests;
+    - FVM's periodic advection read as a wall: 8;
+    - FVM's advective flux across the seam set to zero: the same 8, the periodic cells' rate, level and seam reading;
+    - SL's departure foot clamped at a no-flux wall instead of reflected: 4, all wall parts, while the rate stays green;
+    - SL's periodic axis folded as a wall: 4.

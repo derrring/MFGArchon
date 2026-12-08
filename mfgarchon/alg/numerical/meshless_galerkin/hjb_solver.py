@@ -7,6 +7,12 @@ radius ``delta`` (mirroring the ``HJBGFDMSolver(problem, collocation_points,
 delta, ...)`` constructor), with interior tensor-Gauss quadrature. Time stepping,
 Picard, and Newton are inherited.
 
+``delta`` is an absolute support radius, in the domain's units, not a multiple of the cloud's spacing. Refining the
+cloud under a fixed ``delta`` widens each shape function's support in nodes, so it is not a convergence ladder;
+refine with ``delta`` proportional to the spacing (#3057's oracle cells use ``delta = 4h``). The default 0.1 is 4h
+on a 41-node cloud of [0, 1]. On a 21-node one it is 2h, and a Dirichlet wall point then has too few weighted nodes
+for its MLS solve (#1485).
+
 Boundary conditions: Neumann / no-flux (the weak form's natural BC, reflecting-wall
 MFG) and Dirichlet ``u = g`` imposed weakly by symmetric Nitsche (#1138) -- the MLS
 basis is non-interpolatory, so nodal condensation is invalid; the Nitsche terms are
