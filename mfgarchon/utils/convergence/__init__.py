@@ -9,7 +9,6 @@ Modules:
 - **convergence_metrics.py**: General-purpose utilities
   - DistributionComparator: Wasserstein, KL divergence, moments
   - RollingConvergenceMonitor: Window-based statistical convergence
-  - calculate_error: Unified L1/L2/Linf error computation
   - sweep_change, l2_change: the change one coupling sweep made, in the problem's measure (#2555)
   - worst_sweep_change, refuse_non_finite_change: the max over a multi-field sweep's fields, and the
     refusal of a non-finite change (#2578)
@@ -19,14 +18,11 @@ Modules:
   - SolverTypeDetector: Detect particle vs grid-based solvers
   - ConvergenceWrapper: Adaptive convergence based on solver type
 
-- **convergence_checkers.py**: `compute_norm`, a plain array norm (#2566). Its checker classes are removed (#2648,
-  ruling 5): no solver used them, and `sweep_change` is the convergence owner.
-
 Usage:
     # General-purpose convergence checking
-    from mfgarchon.utils.convergence import calculate_error, RollingConvergenceMonitor
+    from mfgarchon.utils.convergence import RollingConvergenceMonitor, sweep_change
 
-    error = calculate_error(u_new, u_old, dx=0.01, norm='l2')
+    change = sweep_change(U_new, U_old, M_new, M_old, problem.dt, l2=problem.spatial_measure().l2)
     monitor = RollingConvergenceMonitor(window_size=10)
 
     # MFG-specific monitoring
@@ -39,11 +35,6 @@ Usage:
 from __future__ import annotations
 
 # =============================================================================
-# ARRAY NORMS (convergence_checkers.py)
-# =============================================================================
-from .convergence_checkers import compute_norm
-
-# =============================================================================
 # GENERAL-PURPOSE IMPORTS (convergence_metrics.py)
 # =============================================================================
 from .convergence_metrics import (
@@ -51,7 +42,6 @@ from .convergence_metrics import (
     DistributionComparator,
     MomentConvergenceMonitor,
     RollingConvergenceMonitor,
-    calculate_error,
     # Factory
     create_moment_monitor,
     create_rolling_monitor,
@@ -87,7 +77,6 @@ __all__ = [
     "DistributionComparator",
     "MomentConvergenceMonitor",
     "RollingConvergenceMonitor",
-    "calculate_error",
     "l2_change",
     "refuse_non_finite_change",
     "sweep_change",
@@ -103,6 +92,4 @@ __all__ = [
     "adaptive_convergence",
     "wrap_solver_with_adaptive_convergence",
     "test_particle_detection",
-    # Array norm (convergence_checkers.py)
-    "compute_norm",
 ]

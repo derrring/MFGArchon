@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
-__all__ = ["integrate_on_weights", "quadrature_weights_1d", "quadrature_weights_nd"]
+__all__ = ["integrate_on_weights", "quadrature_weights_1d", "quadrature_weights_nd", "trailing_axes"]
 
 
 def quadrature_weights_1d(coordinates: NDArray) -> NDArray:
@@ -69,15 +69,15 @@ def quadrature_weights_nd(coordinates: Sequence[NDArray]) -> NDArray:
     return weights
 
 
-def integrate_on_weights(field: NDArray, weights: NDArray, what: str = "the weights") -> NDArray | float:
-    """``sum(field * weights)`` over the trailing axes: the one expression of an integral on node weights (#1642).
+def trailing_axes(field: NDArray, weights: NDArray, what: str = "the weights") -> tuple[int, ...]:
+    """The trailing axes of ``field`` that are shaped like ``weights``, which a reduction over the weights' nodes
+    reduces, so that a ``(time, *spatial)`` history gives one value per time row (#1642, #2566).
 
-    ``weights`` is shaped like the spatial field, so a ``(time, *spatial)`` history integrates to one value per time
-    row. A field whose trailing axes are not shaped like ``weights`` is refused rather than broadcast; ``what`` names
-    the weights in that message.
+    A field whose trailing axes are not shaped like ``weights`` is refused rather than broadcast; ``what`` names the
+    weights in that message.
     """
-    arr = np.asarray(field, dtype=float)
-    w = np.asarray(weights, dtype=float)
+    arr = np.asarray(field)
+    w = np.asarray(weights)
     nd = w.ndim
     if arr.ndim < nd or tuple(arr.shape[-nd:]) != w.shape:
         raise ValueError(
@@ -85,4 +85,15 @@ def integrate_on_weights(field: NDArray, weights: NDArray, what: str = "the weig
             f"{w.shape}; integration reduces the TRAILING axes so that a (time, *spatial) history returns one value "
             "per time row"
         )
-    return (arr * w).sum(axis=tuple(range(arr.ndim - nd, arr.ndim)))
+    return tuple(range(arr.ndim - nd, arr.ndim))
+
+
+def integrate_on_weights(field: NDArray, weights: NDArray, what: str = "the weights") -> NDArray | float:
+    """``sum(field * weights)`` over the trailing axes: the one expression of an integral on node weights (#1642).
+
+    ``weights`` is shaped like the spatial field, so a ``(time, *spatial)`` history integrates to one value per time
+    row. A field whose trailing axes are not shaped like ``weights`` is refused (`trailing_axes`).
+    """
+    arr = np.asarray(field, dtype=float)
+    w = np.asarray(weights, dtype=float)
+    return (arr * w).sum(axis=trailing_axes(arr, w, what))

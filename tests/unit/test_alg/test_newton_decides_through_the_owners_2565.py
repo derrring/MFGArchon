@@ -52,7 +52,7 @@ def _solve(solve_kw: dict, **ctor_kw):
     newton_result = solver.solve(max_iterations=30, verbose=False, **solve_kw)
     U, M = newton_result.U, newton_result.M
     _, F_HJB, F_FP = solver.mfg_residual.compute_residual(U, M, return_components=True)
-    change = sweep_change(U + F_HJB, U, M + F_FP, M, problem.spatial_measure().integrate, problem.dt)
+    change = sweep_change(U + F_HJB, U, M + F_FP, M, problem.dt, l2=problem.spatial_measure().l2)
     return U, M, newton_result, max(change["l2distu_rel"], change["l2distm_rel"])
 
 

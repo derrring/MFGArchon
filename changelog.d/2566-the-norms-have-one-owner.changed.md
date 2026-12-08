@@ -1,0 +1,6 @@
+- **A convergence quantity's norm comes from one owner, `SpatialMeasure.l1`, `l2` and `linf`** (#2566, stage 1). `problem.spatial_measure()` now carries the norms beside `integrate`.
+  - `l2_change(new, old, dt, *, l2)` and `sweep_change(U_new, U_old, M_new, M_old, dt, *, l2)` take the measure's L2 norm as the keyword-only `l2`, where they took `integrate` as the third or fifth positional argument. A caller that still passes `integrate` there gets a `TypeError`, rather than having its integral read as a norm. Pass `l2=problem.spatial_measure().l2`.
+  - `FPOutputRule` takes `l1s`, one L1 norm per component, where it took `integrates`. Its blow-up figure, the largest level mass of `|M|`, is the same integral as before.
+  - The coupled routes hold each component's `SpatialMeasure` and hand its `l2` to `sweep_change` and its `l1` to `FPOutputRule`.
+  - `l2_change` now squares each level's `l2`, where it summed the integral of the square. So a change can move in its last bits: on 6000 random fields over three measures, 19% moved, by at most 3.1e-16 relative. `FPOutputRule`'s figure is computed as before.
+  - `SolverResult.plot_convergence` labels its y-axis "Absolute space-time L² change (problem's measure)", the quantity it plots.

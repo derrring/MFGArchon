@@ -1467,8 +1467,8 @@ axes and refused. The sequence form is the convention, and library code uses it.
   per problem (#2555). It returns the measure as per-node `weights`, and its `integrate` is their
   weighted sum in every branch. A consumer that needs the weights reads them there rather than
   rebuilding them, and a geometry with an `integrate` but no `measure_weights` is refused (#1642).
-  *Not yet met (#2429, #2566): live sites outside that fallback still measure with `np.sum(m) * dx`,
-  mostly particle/KDE diagnostics and the public convergence helpers #2566 lists.*
+  *Not yet met (#2429): live sites outside that fallback still measure with `np.sum(m) * dx`,
+  mostly particle/KDE diagnostics, among them the mass figures #3067 lists.*
 - **Mass conservation needs both the boundary condition and a conservative discretisation.** Under
   no-flux and periodic boundaries the divergence-form schemes, FVM and the splatting semi-Lagrangian
   solver conserve mass to rounding; FP-FDM's `gradient_upwind` and `gradient_centered` schemes did not,
@@ -1519,6 +1519,23 @@ each iterate its Newton loop evaluates, it decides through `sweep_change` and
 `HomotopyContinuation`'s corrector, with its own `corr_tol`, and `PrimalDualMFGSolver`, which stops on an
 optimisation residual and its own density change, are separate algorithms with their own tolerances.
 This convention does not govern them (#2573).
+
+**The norm of a convergence quantity has one owner**: `SpatialMeasure`'s `l1`, `l2` and `linf`, on the
+measure `MFGProblem.spatial_measure()` returns and under the name it gives that measure: `grid`,
+`uniform-cell`, `point-average` or `node-sum` (#2566). Each reduces the trailing spatial axes, so a
+`(time, *spatial)` history gives one value per time row; `linf` is $\max|f|$ over the measure's nodes. Code
+below `core` cannot import the measure and takes the norm from its caller, as `sweep_change` takes `l2=`.
+Each criterion that reads it, with its quantity:
+- the outer coupling tolerance: the change above, $\sqrt{\Delta t \sum_n \lVert f_n \rVert_{L^2}^2}$ over every
+  time row, through `l2`;
+- the FP-output rule's blow-up stop (`FPOutputRule`, #1489): the largest $L^1$ norm of $m$ at one time level,
+  through `l1`, against `FP_MASS_BLOWUP_FACTOR` times the same figure in the solve's first FP output.
+
+*Not yet met (#2566): the inner Newton and fixed-point stops below are its stage 2 (#1885). The other
+iterations' own stops, the reports and public utilities that compute a norm of their own, $W_1$ and the test
+oracles are its stages 3 and 4 (#3067).
+`tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py` allows each by qualified
+name, with the stage that removes it, and fails on a place it has not classified.*
 
 **The inner Newton tolerance bounds the grid-scaled residual norm**, and
 `base_hjb.hjb_residual_norm` is its owner on every Newton path (ruled 2026-10-08). So a tolerance means

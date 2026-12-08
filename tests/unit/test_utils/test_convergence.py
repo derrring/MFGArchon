@@ -19,6 +19,7 @@ import pytest
 import numpy as np
 
 # Use the new import path (old path mfgarchon.utils.numerical.convergence is deprecated)
+from mfgarchon.core.mfg_problem import SpatialMeasure
 from mfgarchon.utils.convergence import (
     # Canonical class names
     ConvergenceWrapper,
@@ -592,7 +593,14 @@ def test_sweep_change():
     Dx = 0.1
     Dt = 0.01
 
-    metrics = sweep_change(u_curr, u_prev, m_curr, m_prev, lambda f: f.sum(axis=-1) * Dx, Dt)
+    metrics = sweep_change(
+        u_curr,
+        u_prev,
+        m_curr,
+        m_prev,
+        Dt,
+        l2=SpatialMeasure(np.full(10, Dx), "uniform-cell").l2,
+    )
 
     assert "l2distu_abs" in metrics
     assert "l2distm_abs" in metrics
@@ -610,7 +618,7 @@ def test_sweep_change_identical():
     Dx = 0.1
     Dt = 0.01
 
-    metrics = sweep_change(u, u, m, m, lambda f: f.sum(axis=-1) * Dx, Dt)
+    metrics = sweep_change(u, u, m, m, Dt, l2=SpatialMeasure(np.full(15, Dx), "uniform-cell").l2)
 
     assert metrics["l2distu_abs"] < 1e-10
     assert metrics["l2distm_abs"] < 1e-10
@@ -626,7 +634,14 @@ def test_sweep_change_large_change():
     Dx = 0.1
     Dt = 0.01
 
-    metrics = sweep_change(u_curr, u_prev, m_curr, m_prev, lambda f: f.sum(axis=-1) * Dx, Dt)
+    metrics = sweep_change(
+        u_curr,
+        u_prev,
+        m_curr,
+        m_prev,
+        Dt,
+        l2=SpatialMeasure(np.full(10, Dx), "uniform-cell").l2,
+    )
 
     assert metrics["l2distu_abs"] > 0
     assert metrics["l2distm_abs"] > 0
