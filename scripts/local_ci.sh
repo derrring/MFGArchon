@@ -277,8 +277,19 @@ for name in ("cvxpy", "gmsh"):
         bad.append(f"{name} ({type(exc).__name__}: {exc})")
 print("; ".join(bad) or "ok")' 2>/dev/null | tail -n 1)
   [[ "$imported" == "ok" ]] || cannot_run "--release needs cvxpy and gmsh to import in $PY; did not import: ${imported:-the import check printed nothing}"
-  # The commit a release verdict is about, and whether the tree measured is that commit.
-  GATE_COMMIT="$(git rev-parse HEAD) ($([[ -z "$(git status --porcelain)" ]] && printf 'clean' || printf 'dirty: git status --porcelain lists %s path(s)' "$(git status --porcelain | wc -l | tr -d ' ')"))"
+  # The commit a release verdict is about, and whether the tree is that commit: measured here, before the first step,
+  # and again when the run ends. A git that fails is reported as failed, not as a clean tree.
+  gate_commit() {
+    local sha status
+    sha="$(git rev-parse HEAD 2>&1)" || { printf 'unknown (git rev-parse HEAD failed: %s)' "${sha%%$'\n'*}"; return; }
+    status="$(git status --porcelain 2>&1)" || { printf '%s (unknown: git status failed: %s)' "$sha" "${status%%$'\n'*}"; return; }
+    if [[ -z "$status" ]]; then
+      printf '%s (clean)' "$sha"
+    else
+      printf '%s (dirty: git status --porcelain lists %s path(s))' "$sha" "$(printf '%s\n' "$status" | wc -l | tr -d ' ')"
+    fi
+  }
+  GATE_COMMIT="$(gate_commit)"
   printf 'gate mode        : --release (@slow included; cvxpy and gmsh import)\n'
   printf 'gate commit      : %s\n' "$GATE_COMMIT"
   printf 'gate mode        : a release verdict also needs a regular-gate run (./scripts/local_ci.sh) on the same commit, which holds the warning ratchet this run skips\n'
@@ -776,7 +787,14 @@ if [[ -n "$RUFF_PIN" && -n "$RUFF_HAVE" && "$RUFF_PIN" != "$RUFF_HAVE" ]]; then
   printf '\033[33mWARN\033[0m ruff %s ran, but .pre-commit-config.yaml pins %s\n' "$RUFF_HAVE" "$RUFF_PIN"
 fi
 [[ $RELEASE -eq 1 ]] && printf 'gate mode        : --release; a release verdict also needs a regular-gate run (./scripts/local_ci.sh) on the same commit, which holds the warning ratchet this run skips\n'
-[[ $RELEASE -eq 1 ]] && printf 'gate commit      : %s\n' "$GATE_COMMIT"
+if [[ $RELEASE -eq 1 ]]; then
+  GATE_COMMIT_END="$(gate_commit)"
+  if [[ "$GATE_COMMIT_END" == "$GATE_COMMIT" ]]; then
+    printf 'gate commit      : %s, measured again at the end\n' "$GATE_COMMIT_END"
+  else
+    printf 'gate commit      : at the end %s; at the start %s: the two measurements differ\n' "$GATE_COMMIT_END" "$GATE_COMMIT"
+  fi
+fi
 if [[ $fail -eq 0 ]]; then
   printf '\033[32mGATE GREEN\033[0m -- safe to push.\n'
 else
