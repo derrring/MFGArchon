@@ -31,11 +31,12 @@ CONVENTIONS.md § *What a tolerance bounds*. #2566's plan v2.1, section 6, appro
     `Mesh1D` and a `Mesh2D` (FEM_P1).
   - `GraphMFGSolver` and `RegimeSwitchingIterator` run on two components on [0, 1] and [0, 2], and
     `MultiPopulationIterator`, which refuses populations off one grid, on two on [0, 1] whose data differ and whose
-    measures differ: population 1's weights are doubled on its own geometry.
+    measures differ: population 1's weights are doubled on its own geometry. Each component test asserts that a route
+    handing every component component 0's measure would miss each value a pin reads by more than its bound.
   - On each, every absolute change `sweep_change` returned equals sqrt(dt Σ_n Σ_i w_i d_{n,i}²) on its component's
     weights w, and every `FPOutputRule` figure equals max_n Σ_i w_i |M_{n,i}|, per component under ``EACH`` and of
     the sum over components under ``TOTAL``. The same rule's figure on that output with every other node's sign
-    flipped must equal it too, which an integral of M in place of the L1 norm would not.
+    flipped must equal it too, which an integral of M in place of the L1 norm would not, nor its absolute value.
   - Each expected value is computed from the weights, never through `l1` or `l2`, so a mutant of the owner moves one
     side only. A ratio must be 1 within n·ε for a sum of n terms (`_assert_within_reordering`).
   - Two mutants run in the suite: the owner's `l2` scaled by 1.1, and the route handing `measure.l2` to
@@ -1515,16 +1516,21 @@ def _signed(M: np.ndarray) -> np.ndarray:
 def _flipped_margins(w: list[np.ndarray], M_new: list[np.ndarray], total: bool) -> list[tuple[float, float]]:
     """The signed fixture's premise, per figure the rule reads: `_signed` leaves |M| as it was, and the figure a rule
     integrating M itself would read, the max over t of the weights' sum of the signed field, misses the expected figure
-    by more than the pin's bound, n·ε. Returns each figure's relative miss beside that bound."""
+    by more than the pin's bound, n·ε, and so does the figure a rule reading that sum's absolute value would read.
+    Returns each figure's smaller relative miss beside that bound."""
     for M in M_new:
         assert np.array_equal(np.abs(_signed(M)), np.abs(M)), "flipping signs changed |M|"
     absolute = [np.sum(wk * np.abs(M), axis=tuple(range(1, M.ndim))) for wk, M in zip(w, M_new, strict=True)]
     signed = [np.sum(wk * _signed(M), axis=tuple(range(1, M.ndim))) for wk, M in zip(w, M_new, strict=True)]
     if total:
-        figures = [(np.max(np.sum(signed, axis=0)), np.max(np.sum(absolute, axis=0)), sum(M[0].size for M in M_new))]
+        read = [(np.sum(signed, axis=0), np.sum(np.abs(signed), axis=0))]
+        absolute, terms = [np.sum(absolute, axis=0)], [sum(M[0].size for M in M_new)]
     else:
-        figures = [(np.max(s), np.max(a), M[0].size) for s, a, M in zip(signed, absolute, M_new, strict=True)]
-    margins = [(float(abs(s / a - 1.0)), n * float(np.finfo(float).eps)) for s, a, n in figures]
+        read, terms = [(s, np.abs(s)) for s in signed], [M[0].size for M in M_new]
+    margins = [
+        (float(min(abs(np.max(s) / np.max(a) - 1.0), abs(np.max(r) / np.max(a) - 1.0))), n * float(np.finfo(float).eps))
+        for (s, r), a, n in zip(read, absolute, terms, strict=True)
+    ]
     assert all(miss > bound for miss, bound in margins), f"the signed fixture does not discriminate: {margins}"
     return margins
 
@@ -1713,7 +1719,6 @@ def _component_solve(route: str, monkeypatch) -> tuple[list[MFGProblem], list, l
     if scale != 1.0:
         scaled = scale * _weights(problems[1])
         monkeypatch.setattr(problems[1].geometry, "measure_weights", lambda: scaled)
-    assert not np.array_equal(_weights(problems[0]), _weights(problems[1])), "the components' measures must differ"
     sweeps, outputs = [], []
     measured, figures = module.sweep_change, FPOutputRule._figures
 
@@ -1754,12 +1759,47 @@ def _component_solve(route: str, monkeypatch) -> tuple[list[MFGProblem], list, l
     return problems, sweeps, outputs
 
 
+def _component_zero_change_margins(w: list[np.ndarray], sweeps: list) -> list[tuple[float, float]]:
+    """The component change pin's premise: on each change a component k ≥ 1 reads, the space-time L2 on component 0's
+    weights misses the one on k's own by more than the pin's bound, n·ε, so a route measuring every component on
+    component 0's measure is seen. Returns each change's relative miss beside that bound."""
+    margins = []
+    for i, ((U_map, U_old, M_map, M_old), dt, _) in enumerate(sweeps):
+        if i % len(w):
+            for change in (U_map - U_old, M_map - M_old):
+                own = _space_time_l2(w[i % len(w)], change, dt)
+                miss = abs(_space_time_l2(w[0], change, dt) / own - 1.0)
+                margins.append((float(miss), np.size(change) * float(np.finfo(float).eps)))
+    assert margins, "no component k ≥ 1 was read"
+    assert all(m > b for m, b in margins), f"the components' measures do not discriminate: {margins}"
+    return margins
+
+
+def _component_zero_figure_margins(
+    w: list[np.ndarray], M_new: list[np.ndarray], total: bool
+) -> list[tuple[float, float]]:
+    """The component figure pin's premise: the figure a rule handed component 0's L1 for every component would read
+    misses each expected figure by more than the pin's bound, n·ε: under ``EACH`` each component k ≥ 1's, under
+    ``TOTAL`` the sum's. Returns each figure's relative miss beside that bound."""
+    own = [np.sum(wk * np.abs(M), axis=tuple(range(1, M.ndim))) for wk, M in zip(w, M_new, strict=True)]
+    zero = [np.sum(w[0] * np.abs(M), axis=tuple(range(1, M.ndim))) for M in M_new]
+    if total:
+        figures = [(np.sum(zero, axis=0), np.sum(own, axis=0), sum(M[0].size for M in M_new))]
+    else:
+        figures = list(zip(zero[1:], own[1:], [M[0].size for M in M_new[1:]], strict=True))
+    margins = [(float(abs(np.max(z) / np.max(o) - 1.0)), n * float(np.finfo(float).eps)) for z, o, n in figures]
+    assert margins, "no component k ≥ 1 was read"
+    assert all(m > b for m, b in margins), f"the components' measures do not discriminate: {margins}"
+    return margins
+
+
 @pytest.mark.parametrize("route", list(COMPONENT_ROUTES))
 def test_each_component_routes_change_is_its_own_measures_space_time_l2(route, monkeypatch):
     """Each component's absolute change in u and in m, as its route's `sweep_change` returned it, equals the space-time
     L2 on that component's own weights, computed here from the weights alone."""
     problems, sweeps, _ = _component_solve(route, monkeypatch)
     w = [_weights(p) for p in problems]
+    _component_zero_change_margins(w, sweeps)
     ratios, terms = [], []
     for i, ((U_map, U_old, M_map, M_old), dt, got) in enumerate(sweeps):
         k = i % len(problems)
@@ -1781,6 +1821,7 @@ def test_each_component_routes_blow_up_figure_is_the_weights_level_mass(route, m
     ratios, terms = [], []
     for M_new, *pair in outputs:
         _flipped_margins(w, M_new, total=len(pair[0]) != len(problems))
+        _component_zero_figure_margins(w, M_new, total=len(pair[0]) != len(problems))
         levels = [np.sum(w[k] * np.abs(M), axis=tuple(range(1, M.ndim))) for k, M in enumerate(M_new)]
         for figures in pair:
             if len(figures) == len(problems):
@@ -1789,7 +1830,7 @@ def test_each_component_routes_blow_up_figure_is_the_weights_level_mass(route, m
             else:
                 ratios.append(figures[0] / float(np.max(np.sum(levels, axis=0))))
                 terms.append(sum(np.size(M[0]) for M in M_new))
-    assert (len(ratios) == 2 * 3 * len(problems)) == (route == "MultiPopulationIterator"), ratios
+    assert len(ratios) == 2 * 3 * (len(problems) if route == "MultiPopulationIterator" else 1), ratios
     _assert_within_reordering(ratios, 1.0, terms)
 
 
