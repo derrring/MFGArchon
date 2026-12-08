@@ -67,6 +67,7 @@ from test_hjb_fdm_bc_oracles_2512 import (
     _faces,
     assert_cell,
     ladder,
+    outside_band_message,
     solve_level,
 )
 
@@ -397,10 +398,8 @@ def test_the_rival_condition_misses_the_record(name: str):
     rival_name, rival_bc = RIVALS[name]
     n, nt, recorded = RIVAL_BELOW.get(name, (cell.levels[0], cell.nts[0], MEASURED[name][0]))
     own = solve_level(cell, n, nt, WENO).error
-    assert recorded / LEVEL_BAND <= own <= recorded * LEVEL_BAND, (
-        f"{name}: at n = {n} the cell's error is {own:.4e}, outside the band around the recorded {recorded:.4e}: the "
-        "cell's solve moved, which a change to its exact solution, its BC closure or the solver can each cause; find "
-        "what changed, then re-measure the cell and its rival there"
+    assert recorded / LEVEL_BAND <= own <= recorded * LEVEL_BAND, outside_band_message(
+        name, n, own, recorded, LEVEL_BAND
     )
     got = solve_level(replace(cell, bc=rival_bc), n, nt, WENO).error
     assert not (own / LEVEL_BAND <= got <= own * LEVEL_BAND), (

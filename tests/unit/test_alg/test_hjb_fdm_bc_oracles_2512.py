@@ -24,9 +24,8 @@ move the level -- the cell-centred no-flux mirror (#1935) LOWERS it -- so each c
   periodic axis are one point and must come back equal (#2547). On ``periodic_1d`` a level band alone missed a
   one-sided seam shift and caught #1822's exclusive wrap by at most 2.5%.
 
-A level outside its band in either direction means the cell's solve moved, which a change to its exact solution, its
-BC closure or the solver can each cause. Find what changed, then re-measure and record the level, as for the
-discrimination ratchet.
+A level outside its band in either direction fails with ``outside_band_message``, which says what can have moved. Find
+what changed, then re-measure and record the level, as for the discrimination ratchet.
 """
 
 from __future__ import annotations
@@ -545,6 +544,15 @@ def test_every_declared_bc_type_has_a_cell_in_both_dimensions():
     assert set(CELLS) == set(MEASURED)
 
 
+def outside_band_message(name: str, n: int, got: float, want: float, band: float) -> str:
+    """The message a cell's level outside its recorded band fails with: what can have moved, and what to do (#3064)."""
+    return (
+        f"{name}: error {got:.4e} at n = {n} is outside [{want / band:.4e}, {want * band:.4e}] around the recorded "
+        f"{want:.4e}: the cell's solve moved, which a change to its exact solution, its boundary treatment or the "
+        "solver can each cause; find what changed before re-measuring the record"
+    )
+
+
 def assert_cell(
     name: str,
     cell: Cell,
@@ -567,11 +575,7 @@ def assert_cell(
     assert all(lo < r < hi for r in ratios), f"{name}: error ratios {ratios} outside ({lo}, {hi}); errors {errors}"
 
     for n, got, want in zip(cell.levels, errors, measured, strict=True):
-        assert want / level_band <= got <= want * level_band, (
-            f"{name}: error {got:.4e} at n = {n} is outside [{want / level_band:.4e}, {want * level_band:.4e}] "
-            f"around the recorded {want:.4e}: the cell's solve moved, which a change to its exact solution, its BC "
-            "closure or the solver can each cause; find what changed before re-measuring the record"
-        )
+        assert want / level_band <= got <= want * level_band, outside_band_message(name, n, got, want, level_band)
 
     for level in levels:
         for face, miss in level.values.items():
