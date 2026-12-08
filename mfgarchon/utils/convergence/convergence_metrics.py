@@ -324,7 +324,7 @@ def sweep_change(
     ``theta * (map - old)``, so measuring it lets a smaller damping factor buy the verdict. Convergence
     is a property of the map; damping is a property of the path.
 
-    Each change is :func:`l2_change` under the problem's spatial measure, whose norm ``l2`` is. The outer tolerance
+    Each change is :func:`l2_change` through ``l2``, the L2 norm of the problem's spatial measure. The outer tolerance
     bounds the relative values (``docs/user/CONVENTIONS.md`` § 9); the absolute values are compared
     only when a caller sets ``absolute_tolerance``.
 

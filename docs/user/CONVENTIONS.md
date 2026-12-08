@@ -1529,11 +1529,15 @@ Each criterion that reads it, with its quantity:
 - the outer coupling tolerance: the change above, $\sqrt{\Delta t \sum_n \lVert f_n \rVert_{L^2}^2}$ over every
   time row, through `l2`;
 - the FP-output rule's blow-up stop (`FPOutputRule`, #1489): the largest $L^1$ norm of $m$ at one time level,
-  through `l1`, against `FP_MASS_BLOWUP_FACTOR` times the same figure in the solve's first FP output.
+  through `l1`, against `FP_MASS_BLOWUP_FACTOR` times the same figure in the solve's first FP output. A route
+  whose components exchange mass (`MassInvariant.TOTAL`: `GraphMFGSolver`, `RegimeSwitchingIterator`) reads one
+  figure, the largest over $t$ of the sum over components of each one's $L^1$ norm at $t$; the others read one
+  figure per component.
 
 *Not yet met (#2566): the inner Newton and fixed-point stops below are its stage 2 (#1885). The other
 iterations' own stops, the reports and public utilities that compute a norm of their own, $W_1$ and the test
-oracles are its stages 3 and 4 (#3067).
+oracles are its stages 3 and 4 (#3067). The coupled routes' reported mass drift (`coupled_result._drift`) reads
+a mass history whose source, and on a mesh whose measure, #3065 decides.
 `tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py` allows each by qualified
 name, with the stage that removes it, and fails on a place it has not classified.*
 

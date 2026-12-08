@@ -6,7 +6,8 @@ CONVENTIONS.md § *What a tolerance bounds*. #2566's plan v2.1, section 6, appro
   - A candidate is a node that `tests/structural_guard.py`'s `norm_shape` matches, the predicate #2566's census read.
   - Its place is its file and the qualified name of the defs and classes around it (``<module>`` at top level).
   - Each place is one of three things: the owner (`OWNER`); a member a later stage removes (`ALLOWED`, naming the
-    issue that holds it); or excluded with a reason class (`EXCLUDED`).
+    issue that holds it); or excluded with a reason class (`EXCLUDED`). Each entry also holds the shapes its place
+    holds, so a norm added inside a classified function fails: an entry covers the norms it was made for.
   - Exclusions are by qualified name only, never by file or directory. An exclusion of a whole directory hid
     `extract_mass_history` from #2566's first census.
   - A place no entry names fails, and so does an entry that names no place.
@@ -14,27 +15,35 @@ CONVENTIONS.md § *What a tolerance bounds*. #2566's plan v2.1, section 6, appro
 - **Planted cases,** each of which fails:
   - a norm in a new solver function;
   - a new norm in a file whose other places are excluded;
+  - a norm compared with a tolerance inside an excluded place, and a second norm inside an allowed one;
   - an allowance whose place is gone;
   - a second `l2` that delegates, which no shape matches;
   - `FPOutputRule._level_masses` as it read at 03b003eb6, ``integrate(np.abs(M))``, which the census found (N9's
     control);
   - one function holding each shape.
-- **The pins.** The outer loop and `FPOutputRule` take their norms as capabilities, which the finder cannot follow.
-  Four problems run through `problem.solve()`'s Auto Mode pairing: a 1-D grid and a 2-D grid (FDM_UPWIND), and a
-  `Mesh1D` and a `Mesh2D` (FEM_P1). On each:
-  - each sweep's absolute change, as `sweep_change` returned it, equals sqrt(dt Σ_n Σ_i w_i d_{n,i}²) on the measure's
-    weights w;
-  - `FPOutputRule`'s figure equals max_n Σ_i w_i |M_{n,i}|.
-
-  Each expected value is computed from the weights, never through `l1` or `l2`, so a mutant of the owner moves one
-  side only. Two mutants turn the pins red:
-  - the owner's `l2` scaled by 1.1;
-  - the route handing `measure.l2` to `FPOutputRule` in place of `l1`, the error the second draw named.
+- **The owner, called directly,** on a measure of each name `spatial_measure()` gives, with random weights:
+  - `l1`, `l2` and `linf` of a ``(time, *spatial)`` history give one value per time row, each equal to the weights'
+    sum of |f|, the root of their sum of f², and max |f| over the row's nodes;
+  - each refuses a field whose trailing axes are not the weights' shape, with the measure's own message, whether or
+    not numpy could broadcast it, and so does `integrate_on_weights` itself.
+- **The pins.** The coupled routes take the norms as capabilities, which the finder cannot follow.
+  - Four problems run through `problem.solve()`'s Auto Mode pairing: a 1-D grid and a 2-D grid (FDM_UPWIND), and a
+    `Mesh1D` and a `Mesh2D` (FEM_P1).
+  - `GraphMFGSolver` and `RegimeSwitchingIterator` run on two components on [0, 1] and [0, 2], and
+    `MultiPopulationIterator`, which refuses populations off one grid, on two whose data differ.
+  - On each, every absolute change `sweep_change` returned equals sqrt(dt Σ_n Σ_i w_i d_{n,i}²) on its component's
+    weights w, and every `FPOutputRule` figure equals max_n Σ_i w_i |M_{n,i}|, per component under ``EACH`` and of
+    the sum over components under ``TOTAL``.
+  - Each expected value is computed from the weights, never through `l1` or `l2`, so a mutant of the owner moves one
+    side only. A ratio must be 1 within n·ε for a sum of n terms (`_assert_within_reordering`).
+  - Two mutants run in the suite: the owner's `l2` scaled by 1.1, and the route handing `measure.l2` to
+    `FPOutputRule` in place of `l1`.
 - **The network.** No coupled route accepts a network: the iterators refuse it by name (#2923), and `problem.solve()`
   has no FDM route there. So its pins hold the owner on the node-sum branch, called directly, and not a route.
-- **The blow-up stop.** On all five problems, the rule is handed outputs 10, 100, 1e3, 5e3, 2e4 and 1e6 times the
-  first. It stops at 2e4, the first output whose figure passes `FP_MASS_BLOWUP_FACTOR` (1e4) times the first output's,
-  and at every output after it. That figure is read by the weights, as 03b003eb6's ``integrate(np.abs(M))`` read it.
+- **The blow-up stop.** On all five problems, the rule is handed m(0) at every t, then a spike on one node scaled so
+  that its figure is 10, 100, 1e3, 5e3, 2e4 and 1e6 times the first. It stops at 2e4, the first output whose L1
+  figure passes `FP_MASS_BLOWUP_FACTOR` (1e4) times the first output's, and at every output after it. The spike's L2
+  passes that factor at an earlier output, which the test asserts, so a rule reading L2 fails it.
 """
 
 from __future__ import annotations
@@ -49,16 +58,26 @@ import pytest
 import numpy as np
 
 import mfgarchon.alg.numerical.coupling.coupled_driver as coupled_driver
+import mfgarchon.alg.numerical.coupling.graph_mfg_solver as graph_mfg_solver
+import mfgarchon.alg.numerical.coupling.regime_switching_iterator as regime_switching_iterator
+import mfgarchon.utils.convergence as convergence
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.coupled_result import MassInvariant
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import FP_MASS_BLOWUP_FACTOR, FPOutputRule
+from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
+from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopulationIterator
+from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_problem import SpatialMeasure
+from mfgarchon.core.multi_population import MultiPopulationProblem
+from mfgarchon.core.regime_switching import RegimeSwitchingConfig
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.graph.network_geometry import GridNetwork
 from mfgarchon.geometry.meshes.mesh_1d import Mesh1D
 from mfgarchon.utils.convergence import sweep_change
+from mfgarchon.utils.numerical.quadrature import integrate_on_weights
 from tests.conftest import NETWORK_VOLATILITY, network_model_form
 from tests.structural_guard import REPO, norm_shape
 
@@ -67,12 +86,18 @@ from tests.structural_guard import REPO, norm_shape
 #: The owner: `SpatialMeasure`'s norms, and `l2_change`, which composes the space-time L2 from the ``l2`` it is handed.
 OWNER = {
     "mfgarchon/core/mfg_problem.py": {
-        "SpatialMeasure.l1": "the L1 norm, integrate(|f|)",
-        "SpatialMeasure.l2": "the L2 norm, sqrt(integrate(f**2))",
-        "SpatialMeasure.linf": "the L-infinity norm on the measure's nodes",
+        "SpatialMeasure.l1": ("the L1 norm, integrate(|f|)", ("integral of abs or square",)),
+        "SpatialMeasure.l2": ("the L2 norm, sqrt(integrate(f**2))", ("integral of abs or square",)),
+        "SpatialMeasure.linf": ("the L-infinity norm on the measure's nodes", ("max-abs",)),
     },
     "mfgarchon/utils/convergence/convergence_metrics.py": {
-        "l2_change": "the space-time L2: dt times the sum over t of the owner's l2 squared",
+        "l2_change": (
+            "the space-time L2: dt times the sum over t of the owner's l2 squared",
+            (
+                "sum of squares",
+                "sum of squares",
+            ),
+        ),
     },
 }
 
@@ -94,481 +119,1015 @@ REPORT = "a reported mass or statistic, not an error"
 #: The members later stages remove, by qualified name, each with the issue that holds it.
 ALLOWED = {
     "mfgarchon/alg/numerical/adjoint/verification.py": {
-        "verify_duality": STAGES_3_AND_4,
+        "verify_discrete_adjoint": (
+            STAGES_3_AND_4,
+            (
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
+        "verify_duality": (
+            STAGES_3_AND_4,
+            (
+                "max-abs",
+                "sum times a spacing",
+                "sum times a spacing",
+            ),
+        ),
     },
     "mfgarchon/alg/numerical/continuation/homotopy.py": {
-        "HomotopyContinuation._corrector": STAGES_3_AND_4,
+        "HomotopyContinuation._corrector": (STAGES_3_AND_4, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/coupling/anderson_acceleration.py": {
-        "AndersonAccelerator.update": STAGES_3_AND_4,
+        "AndersonAccelerator.update": (
+            STAGES_3_AND_4,
+            (
+                "norm",
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
     },
     "mfgarchon/alg/numerical/coupling/coupled_result.py": {
-        "_drift": MESH_MEASURE,
+        "_drift": (MESH_MEASURE, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/coupling/mfg_residual.py": {
-        "MFGResidual.compute_residual_norm": STAGES_3_AND_4,
+        "MFGResidual.compute_residual_norm": (
+            STAGES_3_AND_4,
+            (
+                "max-abs",
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
     },
     "mfgarchon/alg/numerical/fp_solvers/fp_particle.py": {
-        "FPParticleSolver._estimate_density_from_particles_nd": STAGES_3_AND_4,
-        "FPParticleSolver._solve_fp_system_cpu": STAGES_3_AND_4,
-        "FPParticleSolver.mass_conservation_error_override": STAGES_3_AND_4,
+        "FPParticleSolver._estimate_density_from_particles_nd": (STAGES_3_AND_4, ("sum times a spacing",)),
+        "FPParticleSolver._solve_fp_system_cpu": (STAGES_3_AND_4, ("sum times a spacing",)),
+        "FPParticleSolver.mass_conservation_error_override": (STAGES_3_AND_4, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/hjb_solvers/base_hjb.py": {
-        "hjb_residual_norm": STAGE_2,
-        "newton_hjb_step": STAGE_2,
+        "hjb_residual_norm": (STAGE_2, ("norm",)),
+        "newton_hjb_step": (
+            STAGE_2,
+            (
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
     },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_gfdm.py": {
-        "HJBGFDMSolver._solve_backward_howard": STAGES_3_AND_4,
-        "HJBGFDMSolver._solve_timestep._residual": STAGE_2,
+        "HJBGFDMSolver._solve_backward_howard": (
+            STAGES_3_AND_4,
+            (
+                "max-abs",
+                "max-abs",
+                "max-abs",
+                "norm",
+                "norm",
+            ),
+        ),
+        "HJBGFDMSolver._solve_timestep._residual": (STAGE_2, ("norm",)),
     },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_howard.py": {
-        "HJBHowardSolver._howard_step": STAGES_3_AND_4,
+        "HJBHowardSolver._howard_step": (
+            STAGES_3_AND_4,
+            (
+                "norm",
+                "norm",
+                "sum of squares",
+            ),
+        ),
     },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_semi_lagrangian.py": {
-        "HJBSemiLagrangianSolver.solve_hjb_system": STAGES_3_AND_4,
+        "HJBSemiLagrangianSolver.solve_hjb_system": (STAGES_3_AND_4, ("norm",)),
     },
     "mfgarchon/alg/numerical/weak_form_hjb_solver.py": {
-        "WeakFormHJBSolver._solve_timestep_newton": STAGE_2,
+        "WeakFormHJBSolver._solve_timestep_newton": (STAGE_2, ("sqrt",)),
     },
     "mfgarchon/alg/optimization/optimal_transport/sinkhorn_solver.py": {
-        "SinkhornMFGSolver._check_mfg_convergence": STAGES_3_AND_4,
-        "SinkhornMFGSolver._sinkhorn_log_domain": STAGES_3_AND_4,
-        "SinkhornMFGSolver._sinkhorn_standard": STAGES_3_AND_4,
+        "SinkhornMFGSolver._check_mfg_convergence": (STAGES_3_AND_4, ("norm",)),
+        "SinkhornMFGSolver._sinkhorn_log_domain": (
+            STAGES_3_AND_4,
+            (
+                "max-abs",
+                "max-abs",
+            ),
+        ),
+        "SinkhornMFGSolver._sinkhorn_standard": (STAGES_3_AND_4, ("max-abs",)),
     },
     "mfgarchon/alg/optimization/optimal_transport/wasserstein_solver.py": {
-        "WassersteinMFGSolver._compute_wasserstein_distance": STAGES_3_AND_4,
+        "WassersteinMFGSolver._compute_wasserstein_distance": (STAGES_3_AND_4, ("transport distance",)),
     },
     "mfgarchon/alg/optimization/variational_solvers/base_variational.py": {
-        "BaseVariationalSolver.check_continuity_equation": STAGES_3_AND_4,
+        "BaseVariationalSolver.check_continuity_equation": (STAGES_3_AND_4, ("norm",)),
     },
     "mfgarchon/alg/optimization/variational_solvers/primal_dual_solver.py": {
-        "PrimalDualMFGSolver.solve": STAGES_3_AND_4,
+        "PrimalDualMFGSolver._evaluate_all_constraints": (STAGES_3_AND_4, ("quadrature",)),
+        "PrimalDualMFGSolver.solve": (
+            STAGES_3_AND_4,
+            (
+                "norm",
+                "norm",
+            ),
+        ),
     },
     "mfgarchon/alg/optimization/variational_solvers/variational_mfg_solver.py": {
-        "VariationalMFGSolver.solve": STAGES_3_AND_4,
+        "VariationalMFGSolver.solve": (STAGES_3_AND_4, ("norm",)),
     },
     "mfgarchon/config/array_validation.py": {
-        "MFGArrays.validate_M_solution": STAGES_3_AND_4,
+        "MFGArrays.validate_M_solution": (STAGES_3_AND_4, ("quadrature",)),
+        "MFGArrays.validate_all_arrays": (
+            STAGES_3_AND_4,
+            (
+                "max-abs",
+                "max-abs",
+                "quadrature",
+            ),
+        ),
     },
     "mfgarchon/core/measure.py": {
-        "ParticleMeasure._sinkhorn_distance": STAGES_3_AND_4,
-        "ParticleMeasure._wasserstein_1d_weighted": STAGES_3_AND_4,
-        "ParticleMeasure.wasserstein_distance": STAGES_3_AND_4,
+        "ParticleMeasure._sinkhorn_distance": (STAGES_3_AND_4, ("max-abs",)),
+        "ParticleMeasure._wasserstein_1d_weighted": (STAGES_3_AND_4, ("weighted accumulation",)),
+        "ParticleMeasure.wasserstein_distance": (
+            STAGES_3_AND_4,
+            (
+                "sum of abs",
+                "sum of squares",
+            ),
+        ),
     },
     "mfgarchon/core/measure_field.py": {
-        "GridMeasureField.lions_derivative_fd": STAGES_3_AND_4,
-        "GridMeasureField.wasserstein_continuity_estimate": STAGES_3_AND_4,
+        "GridMeasureField.lions_derivative_fd": (STAGES_3_AND_4, ("sum of squares",)),
+        "GridMeasureField.wasserstein_continuity_estimate": (
+            STAGES_3_AND_4,
+            (
+                "max-abs",
+                "sum of squares",
+            ),
+        ),
     },
     "mfgarchon/geometry/boundary/invariants.py": {
-        "bc_residual": STAGES_3_AND_4,
-        "mass_drift": STAGES_3_AND_4,
-        "seam": STAGES_3_AND_4,
+        "bc_residual": (
+            STAGES_3_AND_4,
+            (
+                "max-abs",
+                "max-abs",
+            ),
+        ),
+        "mass_drift": (
+            STAGES_3_AND_4,
+            (
+                "quadrature",
+                "quadrature",
+            ),
+        ),
+        "seam": (STAGES_3_AND_4, ("max-abs",)),
     },
     "mfgarchon/geometry/boundary/nitsche_1d.py": {
-        "Nitsche1DPoissonSolver.compute_l2_error": STAGES_3_AND_4,
+        "Nitsche1DPoissonSolver.compute_l2_error": (STAGES_3_AND_4, ("quadrature",)),
     },
     "mfgarchon/utils/acceleration/jax_utils.py": {
-        "compute_convergence_error": STAGES_3_AND_4,
+        "compute_convergence_error": (
+            STAGES_3_AND_4,
+            (
+                "norm",
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
     },
     "mfgarchon/utils/convergence/convergence_metrics.py": {
-        "DistributionComparator.statistical_moments": STAGES_3_AND_4,
-        "DistributionComparator.wasserstein_1d": STAGES_3_AND_4,
-        "MomentConvergenceMonitor.add_iteration": STAGES_3_AND_4,
+        "DistributionComparator.statistical_moments": (STAGES_3_AND_4, ("sum of squares",)),
+        "DistributionComparator.wasserstein_1d": (STAGES_3_AND_4, ("sum times a spacing",)),
+        "MomentConvergenceMonitor.add_iteration": (
+            STAGES_3_AND_4,
+            (
+                "sum of squares",
+                "sum of squares",
+                "sum of squares",
+                "sum times a spacing",
+                "sum times a spacing",
+                "sum times a spacing",
+                "sum times a spacing",
+                "sum times a spacing",
+            ),
+        ),
     },
     "mfgarchon/utils/convergence/convergence_monitors.py": {
-        "DistributionConvergenceMonitor.update": STAGES_3_AND_4,
+        "DistributionConvergenceMonitor.update": (
+            STAGES_3_AND_4,
+            (
+                "norm",
+                "transport distance",
+            ),
+        ),
     },
     "mfgarchon/utils/functional_calculus.py": {
-        "verify_functional_derivative_accuracy": STAGES_3_AND_4,
+        "verify_functional_derivative_accuracy": (
+            STAGES_3_AND_4,
+            (
+                "max-abs",
+                "max-abs",
+                "norm",
+                "sum of abs",
+            ),
+        ),
     },
     "mfgarchon/utils/manufactured.py": {
-        "_relative": STAGES_3_AND_4,
+        "_relative": (
+            STAGES_3_AND_4,
+            (
+                "max-abs",
+                "max-abs",
+            ),
+        ),
     },
     "mfgarchon/utils/numerical/flux_diagnostics.py": {
-        "FluxDiagnostics._compute_flux_nd": STAGES_3_AND_4,
+        "FluxDiagnostics._compute_flux_nd": (
+            STAGES_3_AND_4,
+            (
+                "sum times a spacing",
+                "sum times a spacing",
+                "sum times a spacing",
+                "sum times a spacing",
+                "sum times a spacing",
+                "sum times a spacing",
+                "sum times a spacing",
+            ),
+        ),
+        "FluxDiagnostics.get_summary": (STAGES_3_AND_4, ("max-abs",)),
     },
     "mfgarchon/utils/numerical/hjb_policy_iteration.py": {
-        "policy_iteration_hjb": STAGES_3_AND_4,
+        "policy_iteration_hjb": (STAGES_3_AND_4, ("norm",)),
     },
     "mfgarchon/utils/numerical/nonlinear_solvers.py": {
-        "FixedPointSolver.solve": STAGE_2,
-        "NewtonRun.accept": STAGE_2,
-        "NewtonRun.exhausted": STAGE_2,
-        "NewtonSolver._backtracking_line_search": STAGE_2,
-        "PolicyIterationSolver.solve": STAGES_3_AND_4,
+        "FixedPointSolver.solve": (
+            STAGE_2,
+            (
+                "norm",
+                "norm",
+            ),
+        ),
+        "NewtonRun.accept": (STAGE_2, ("norm",)),
+        "NewtonRun.exhausted": (STAGE_2, ("norm",)),
+        "NewtonSolver._backtracking_line_search": (
+            STAGE_2,
+            (
+                "norm",
+                "norm",
+            ),
+        ),
+        "PolicyIterationSolver.solve": (STAGES_3_AND_4, ("norm",)),
     },
     "mfgarchon/utils/solver_result.py": {
-        "ComparisonReport.from_solver_results": STAGES_3_AND_4,
+        "ComparisonReport.from_solver_results": (
+            STAGES_3_AND_4,
+            (
+                "max-abs",
+                "max-abs",
+                "norm",
+                "norm",
+            ),
+        ),
+    },
+    "mfgarchon/utils/validation/components.py": {
+        "_compute_mass_cartesian": (STAGES_3_AND_4, ("quadrature",)),
     },
     "mfgarchon/visualization/extract.py": {
-        "extract_mass_history": STAGES_3_AND_4,
+        "extract_mass_history": (STAGES_3_AND_4, ("quadrature",)),
     },
 }
 #: The places that are not a convergence quantity's norm, by qualified name, each with its reason class.
 EXCLUDED = {
     "mfgarchon/alg/numerical/adjoint/diagnostics.py": {
-        "diagnose_adjoint_error": OPERATOR,
+        "diagnose_adjoint_error": (
+            OPERATOR,
+            (
+                "norm",
+                "norm",
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
     },
     "mfgarchon/alg/numerical/adjoint/operators.py": {
-        "check_operator_adjoint": OPERATOR,
+        "check_operator_adjoint": (
+            OPERATOR,
+            (
+                "norm",
+                "norm",
+            ),
+        ),
     },
     "mfgarchon/alg/numerical/adjoint/verification.py": {
-        "compute_adjoint_error_profile": OPERATOR,
-        "verify_discrete_adjoint": OPERATOR,
+        "compute_adjoint_error_profile": (OPERATOR, ("norm",)),
     },
     "mfgarchon/alg/numerical/coupling/fixed_point_utils.py": {
-        "compute_fp_velocity_field": OPERATOR,
+        "compute_fp_velocity_field": (OPERATOR, ("weighted accumulation",)),
     },
     "mfgarchon/alg/numerical/coupling/multi_population_iterator.py": {
-        "refuse_what_the_doors_cannot_pair": GEOMETRY,
+        "refuse_what_the_doors_cannot_pair": (GEOMETRY, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/fem/bc_adapter.py": {
-        "_read_boundary_facets": GEOMETRY,
+        "_read_boundary_facets": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/alg/numerical/fp_solvers/fp_fdm_time_stepping.py": {
-        "_build_diffusion_matrix_with_bc": STEP,
-        "solve_timestep_explicit_with_drift": STEP,
-        "solve_timestep_tensor_explicit": STEP,
+        "_build_diffusion_matrix_with_bc": (
+            STEP,
+            (
+                "weighted accumulation",
+                "weighted accumulation",
+            ),
+        ),
+        "solve_timestep_explicit_with_drift": (STEP, ("weighted accumulation",)),
+        "solve_timestep_tensor_explicit": (STEP, ("weighted accumulation",)),
     },
     "mfgarchon/alg/numerical/fp_solvers/fp_fvm.py": {
-        "FPFVMSolver._strang_step": STEP,
+        "FPFVMSolver._strang_step": (STEP, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/fp_solvers/fp_particle.py": {
-        "FPParticleSolver._refuse_what_the_obstacle_placement_cannot_do": GEOMETRY,
-        "_same_box": GEOMETRY,
+        "FPParticleSolver._refuse_what_the_obstacle_placement_cannot_do": (GEOMETRY, ("norm",)),
+        "_same_box": (GEOMETRY, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/fp_solvers/fp_particle_bc.py": {
-        "_offset_landings": GEOMETRY,
-        "_offset_restarts": GEOMETRY,
-        "reflect_at_first_contacts": GEOMETRY,
+        "_offset_landings": (GEOMETRY, ("norm",)),
+        "_offset_restarts": (GEOMETRY, ("norm",)),
+        "reflect_at_first_contacts": (
+            GEOMETRY,
+            (
+                "norm",
+                "norm",
+                "norm",
+                "norm",
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
     },
     "mfgarchon/alg/numerical/fp_solvers/fp_particle_density.py": {
-        "normalize_density": DENSITY,
+        "normalize_density": (DENSITY, ("sum times a spacing",)),
     },
     "mfgarchon/alg/numerical/fp_solvers/fp_semi_lagrangian_adjoint.py": {
-        "FPSLSolver.solve_fp_system": STEP,
+        "FPSLSolver.solve_fp_system": (
+            STEP,
+            (
+                "max-abs",
+                "max-abs",
+                "weighted accumulation",
+                "weighted accumulation",
+            ),
+        ),
     },
     "mfgarchon/alg/numerical/fp_solvers/particle_density_query.py": {
-        "ParticleDensityQuery._query_kernel": DENSITY,
+        "ParticleDensityQuery._query_kernel": (DENSITY, ("norm",)),
     },
     "mfgarchon/alg/numerical/gfdm_components/boundary_handler.py": {
-        "BoundaryHandler.apply_ghost_nodes_to_neighborhoods": OPERATOR,
-        "BoundaryHandler.apply_local_coordinate_rotation": OPERATOR,
-        "BoundaryHandler.build_neumann_bc_weights": OPERATOR,
-        "BoundaryHandler.build_rotation_matrix": OPERATOR,
+        "BoundaryHandler.apply_ghost_nodes_to_neighborhoods": (OPERATOR, ("norm",)),
+        "BoundaryHandler.apply_local_coordinate_rotation": (OPERATOR, ("norm",)),
+        "BoundaryHandler.build_neumann_bc_weights": (OPERATOR, ("weighted accumulation",)),
+        "BoundaryHandler.build_rotation_matrix": (
+            OPERATOR,
+            (
+                "inner product",
+                "norm",
+                "norm",
+            ),
+        ),
     },
     "mfgarchon/alg/numerical/gfdm_components/gfdm_strategies.py": {
-        "LocalRBFOperator._build_neighborhoods": OPERATOR,
-        "LocalRBFOperator._build_rbf_matrix": OPERATOR,
-        "TaylorOperator._build_neighborhoods": OPERATOR,
-        "UpwindOperator._build_neighborhoods": OPERATOR,
+        "LocalRBFOperator._build_neighborhoods": (
+            OPERATOR,
+            (
+                "norm",
+                "norm",
+            ),
+        ),
+        "LocalRBFOperator._build_rbf_matrix": (OPERATOR, ("norm",)),
+        "TaylorOperator._build_neighborhoods": (
+            OPERATOR,
+            (
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
+        "UpwindOperator._build_neighborhoods": (
+            OPERATOR,
+            (
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
     },
     "mfgarchon/alg/numerical/gfdm_components/joint_socp.py": {
-        "PrecomputedJointSocpStencils._build_stencil_arrays": OPERATOR,
-        "solve_joint_socp_at_stencil": OPERATOR,
-        "solve_relaxed_joint_socp_at_stencil": OPERATOR,
-        "wendland_stencil_weights": OPERATOR,
+        "PrecomputedJointSocpStencils._build_stencil_arrays": (OPERATOR, ("norm",)),
+        "solve_joint_socp_at_stencil": (
+            OPERATOR,
+            (
+                "norm",
+                "norm",
+                "norm",
+                "sum of squares",
+            ),
+        ),
+        "solve_relaxed_joint_socp_at_stencil": (
+            OPERATOR,
+            (
+                "norm",
+                "norm",
+                "sum of squares",
+            ),
+        ),
+        "wendland_stencil_weights": (OPERATOR, ("norm",)),
     },
     "mfgarchon/alg/numerical/gfdm_components/monotonicity_enforcer.py": {
-        "critical_drift_for_dmp": OPERATOR,
-        "verify_assembled_m_matrix": OPERATOR,
+        "critical_drift_for_dmp": (OPERATOR, ("sqrt",)),
+        "verify_assembled_m_matrix": (OPERATOR, ("sum of abs",)),
     },
     "mfgarchon/alg/numerical/gfdm_components/neighborhood_builder.py": {
-        "NeighborhoodBuilder._count_deep_neighbors_fallback": OPERATOR,
+        "NeighborhoodBuilder._count_deep_neighbors_fallback": (OPERATOR, ("norm",)),
     },
     "mfgarchon/alg/numerical/gfdm_components/positive_qp_fan.py": {
-        "PositiveQPFan.__init__": OPERATOR,
-        "PositiveQPFan._mirror": OPERATOR,
-        "_mirror_row": OPERATOR,
-        "_positive_laplacian_row": OPERATOR,
-        "_positive_laplacian_row.relative_residual": OPERATOR,
-        "select_guarded_rays": OPERATOR,
+        "PositiveQPFan.__init__": (
+            OPERATOR,
+            (
+                "norm",
+                "norm",
+            ),
+        ),
+        "PositiveQPFan._mirror": (OPERATOR, ("norm",)),
+        "_mirror_row": (
+            OPERATOR,
+            (
+                "max-abs",
+                "sum of abs",
+            ),
+        ),
+        "_positive_laplacian_row": (OPERATOR, ("max-abs",)),
+        "_positive_laplacian_row.relative_residual": (OPERATOR, ("sum of abs",)),
+        "select_guarded_rays": (OPERATOR, ("norm",)),
     },
     "mfgarchon/alg/numerical/hjb_solvers/base_hjb.py": {
-        "_advection_bands": OPERATOR,
-        "_extract_bands": OPERATOR,
-        "_extract_bands.pack": OPERATOR,
+        "_advection_bands": (OPERATOR, ("max-abs",)),
+        "_extract_bands": (
+            OPERATOR,
+            (
+                "max-abs",
+                "max-abs",
+            ),
+        ),
+        "_extract_bands.pack": (OPERATOR, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_fdm.py": {
-        "HJBFDMSolver.solve_hjb_system": INPUT,
-        "is_diagonal_tensor": OPERATOR,
+        "HJBFDMSolver.solve_hjb_system": (
+            INPUT,
+            (
+                "max-abs",
+                "max-abs",
+            ),
+        ),
+        "is_diagonal_tensor": (
+            OPERATOR,
+            (
+                "norm",
+                "norm",
+                "sum of abs",
+                "sum of abs",
+                "sum of abs",
+            ),
+        ),
     },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_gfdm.py": {
-        "HJBGFDMSolver._maybe_warn_dmp": OPERATOR,
-        "HJBGFDMSolver._solve_backward_howard._kinetic_ref": OBJECTIVE,
+        "HJBGFDMSolver._maybe_warn_dmp": (OPERATOR, ("norm",)),
+        "HJBGFDMSolver._solve_backward_howard._kinetic_ref": (OBJECTIVE, ("inner product",)),
     },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_howard.py": {
-        "_build_per_axis_upwind_pair": OPERATOR,
-        "_build_upwind_projection": OPERATOR,
+        "_build_per_axis_upwind_pair": (
+            OPERATOR,
+            (
+                "sum of squares",
+                "sum of squares",
+            ),
+        ),
+        "_build_upwind_projection": (
+            OPERATOR,
+            (
+                "norm",
+                "sum of squares",
+            ),
+        ),
     },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_semi_lagrangian.py": {
-        "HJBSemiLagrangianSolver._canonical_cs_step.phi_nd": OBJECTIVE,
-        "HJBSemiLagrangianSolver._clip_gradient_with_monitoring": STEP,
-        "HJBSemiLagrangianSolver._foot_cfl": STEP,
+        "HJBSemiLagrangianSolver._canonical_cs_step.phi_nd": (OBJECTIVE, ("inner product",)),
+        "HJBSemiLagrangianSolver._clip_gradient_with_monitoring": (STEP, ("sum of squares",)),
+        "HJBSemiLagrangianSolver._foot_cfl": (
+            STEP,
+            (
+                "max-abs",
+                "sum of squares",
+            ),
+        ),
     },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_sl_adi.py": {
-        "_implicit_diffusion_periodic_1d": INPUT,
-        "apply_cross_diffusion_explicit": STEP,
-        "solve_1d_diffusion_along_axis": INPUT,
+        "_implicit_diffusion_periodic_1d": (INPUT, ("max-abs",)),
+        "apply_cross_diffusion_explicit": (STEP, ("weighted accumulation",)),
+        "solve_1d_diffusion_along_axis": (
+            INPUT,
+            (
+                "max-abs",
+                "max-abs",
+            ),
+        ),
     },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_weno.py": {
-        "HJBWENOSolver._compute_dt_stable_1d": STEP,
-        "HJBWENOSolver._compute_dt_stable_nd": STEP,
+        "HJBWENOSolver._compute_dt_stable_1d": (STEP, ("max-abs",)),
+        "HJBWENOSolver._compute_dt_stable_nd": (STEP, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/meshless_galerkin/discretization.py": {
-        "MeshlessGalerkinDiscretization.streamline_diffusion": OPERATOR,
+        "MeshlessGalerkinDiscretization.streamline_diffusion": (OPERATOR, ("sum of squares",)),
     },
     "mfgarchon/alg/numerical/meshless_galerkin/mls_basis.py": {
-        "shape_functions_and_grads_jax.phi_at": OPERATOR,
-        "shape_functions_and_grads_numpy": OPERATOR,
+        "shape_functions_and_grads_jax.phi_at": (
+            OPERATOR,
+            (
+                "sum of squares",
+                "sum times a spacing",
+            ),
+        ),
+        "shape_functions_and_grads_numpy": (OPERATOR, ("norm",)),
     },
     "mfgarchon/alg/numerical/meshless_galerkin/scni_discretization.py": {
-        "MeshlessSCNIDiscretization._build_smoothed_gradients": OPERATOR,
+        "MeshlessSCNIDiscretization._build_smoothed_gradients": (OPERATOR, ("norm",)),
     },
     "mfgarchon/alg/numerical/meshless_galerkin/voronoi_cells.py": {
-        "_cell_edges": OPERATOR,
-        "clipped_voronoi_cells": OPERATOR,
+        "_cell_edges": (OPERATOR, ("norm",)),
+        "clipped_voronoi_cells": (OPERATOR, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/network_solvers/fp_network.py": {
-        "FPNetworkSolver._explicit_step": STEP,
-        "FPNetworkSolver._implicit_step": STEP,
+        "FPNetworkSolver._explicit_step": (STEP, ("weighted accumulation",)),
+        "FPNetworkSolver._implicit_step": (STEP, ("weighted accumulation",)),
     },
     "mfgarchon/alg/numerical/pde_solvers/implicit_heat.py": {
-        "ImplicitHeatSolver.solve_step": OBJECTIVE,
+        "ImplicitHeatSolver.solve_step": (
+            OBJECTIVE,
+            (
+                "sum times a spacing",
+                "weighted accumulation",
+            ),
+        ),
     },
     "mfgarchon/alg/optimization/optimal_transport/sinkhorn_solver.py": {
-        "SinkhornMFGSolver._compute_entropic_cost": OBJECTIVE,
-        "SinkhornMFGSolver._compute_mfg_cost": OBJECTIVE,
+        "SinkhornMFGSolver._compute_entropic_cost": (OBJECTIVE, ("sum times a spacing",)),
+        "SinkhornMFGSolver._compute_mfg_cost": (
+            OBJECTIVE,
+            (
+                "sum times a spacing",
+                "weighted accumulation",
+            ),
+        ),
     },
     "mfgarchon/alg/optimization/optimal_transport/wasserstein_solver.py": {
-        "WassersteinMFGSolver._compute_total_cost": OBJECTIVE,
-        "WassersteinMFGSolver._compute_transport_sequence": OBJECTIVE,
+        "WassersteinMFGSolver._compute_total_cost": (
+            OBJECTIVE,
+            (
+                "sum times a spacing",
+                "weighted accumulation",
+                "weighted accumulation",
+            ),
+        ),
+        "WassersteinMFGSolver._compute_transport_sequence": (OBJECTIVE, ("transport distance",)),
     },
     "mfgarchon/alg/optimization/variational_solvers/base_variational.py": {
-        "BaseVariationalSolver.create_initial_guess": DENSITY,
-        "BaseVariationalSolver.evaluate_cost_functional": OBJECTIVE,
-    },
-    "mfgarchon/alg/optimization/variational_solvers/primal_dual_solver.py": {
-        "PrimalDualMFGSolver._evaluate_all_constraints": REPORT,
+        "BaseVariationalSolver.create_initial_guess": (
+            DENSITY,
+            (
+                "quadrature",
+                "quadrature",
+            ),
+        ),
+        "BaseVariationalSolver.evaluate_cost_functional": (
+            OBJECTIVE,
+            (
+                "weighted accumulation",
+                "weighted accumulation",
+            ),
+        ),
     },
     "mfgarchon/alg/optimization/variational_solvers/variational_mfg_solver.py": {
-        "VariationalMFGSolver._compute_penalty_terms": OBJECTIVE,
-        "VariationalMFGSolver._compute_representative_trajectory": OBJECTIVE,
-        "VariationalMFGSolver._evaluate_constraints": REPORT,
+        "VariationalMFGSolver._compute_penalty_terms": (
+            OBJECTIVE,
+            (
+                "quadrature",
+                "sum of squares",
+                "weighted accumulation",
+                "weighted accumulation",
+                "weighted accumulation",
+            ),
+        ),
+        "VariationalMFGSolver._compute_representative_trajectory": (
+            OBJECTIVE,
+            (
+                "quadrature",
+                "quadrature",
+            ),
+        ),
+        "VariationalMFGSolver._evaluate_constraints": (REPORT, ("quadrature",)),
     },
     "mfgarchon/backends/numpy_backend.py": {
-        "NumPyBackend.trapezoid": PRIMITIVE,
+        "NumPyBackend.trapezoid": (PRIMITIVE, ("quadrature",)),
     },
     "mfgarchon/backends/torch_backend.py": {
-        "TorchBackend.trapezoid": PRIMITIVE,
+        "TorchBackend.trapezoid": (
+            PRIMITIVE,
+            (
+                "quadrature",
+                "quadrature",
+            ),
+        ),
     },
     "mfgarchon/config/array_validation.py": {
-        "MFGArrays.get_solution_statistics": REPORT,
-        "MFGArrays.validate_U_solution": INPUT,
-        "MFGArrays.validate_all_arrays": INPUT,
+        "MFGArrays.get_solution_statistics": (REPORT, ("quadrature",)),
+        "MFGArrays.validate_U_solution": (
+            INPUT,
+            (
+                "max-abs",
+                "max-abs",
+            ),
+        ),
     },
     "mfgarchon/core/derivatives.py": {
-        "DerivativeTensors.grad_norm_squared": OBJECTIVE,
+        "DerivativeTensors.grad_norm_squared": (OBJECTIVE, ("sum of squares",)),
     },
     "mfgarchon/core/hamiltonian.py": {
-        "BoundedControlCost.lagrangian": OBJECTIVE,
-        "L1ControlCost.lagrangian": OBJECTIVE,
-        "LagrangianBase.proximal.objective_nd": OBJECTIVE,
-        "QuadraticControlCost.evaluate": OBJECTIVE,
-        "QuadraticControlCost.lagrangian": OBJECTIVE,
-        "_MoreauYosidaControlCost.evaluate": OBJECTIVE,
-        "_MoreauYosidaControlCost.lagrangian": OBJECTIVE,
-        "refuse_a_hamiltonian_whose_reads_disagree": INPUT,
+        "BoundedControlCost.lagrangian": (OBJECTIVE, ("sum of squares",)),
+        "L1ControlCost.lagrangian": (OBJECTIVE, ("sum of abs",)),
+        "LagrangianBase.proximal.objective_nd": (OBJECTIVE, ("sum of squares",)),
+        "QuadraticControlCost.evaluate": (OBJECTIVE, ("sum of squares",)),
+        "QuadraticControlCost.lagrangian": (OBJECTIVE, ("sum of squares",)),
+        "_MoreauYosidaControlCost.evaluate": (OBJECTIVE, ("sum of squares",)),
+        "_MoreauYosidaControlCost.lagrangian": (OBJECTIVE, ("sum of squares",)),
+        "refuse_a_hamiltonian_whose_reads_disagree": (INPUT, ("max-abs",)),
     },
     "mfgarchon/core/measure.py": {
-        "ParticleMeasure._kde_nd": DENSITY,
+        "ParticleMeasure._kde_nd": (
+            DENSITY,
+            (
+                "sum of squares",
+                "weighted accumulation",
+            ),
+        ),
     },
     "mfgarchon/core/measure_field.py": {
-        "GridMeasureField._find_nearest_snapshot": GEOMETRY,
+        "GridMeasureField._find_nearest_snapshot": (GEOMETRY, ("sum of squares",)),
     },
     "mfgarchon/core/mfg_problem.py": {
-        "_apart": GEOMETRY,
+        "_apart": (
+            GEOMETRY,
+            (
+                "max-abs",
+                "max-abs",
+            ),
+        ),
     },
     "mfgarchon/extensions/multi_population.py": {
-        "MultiPopulationMFGProblem.hamiltonian_k": OBJECTIVE,
+        "MultiPopulationMFGProblem.hamiltonian_k": (OBJECTIVE, ("sum of squares",)),
     },
     "mfgarchon/extensions/topology.py": {
-        "NetworkHamiltonian._default_hamiltonian": OBJECTIVE,
+        "NetworkHamiltonian._default_hamiltonian": (OBJECTIVE, ("weighted accumulation",)),
     },
     "mfgarchon/factory/backend_factory.py": {
-        "BackendFactory.benchmark_backends": PRIMITIVE,
+        "BackendFactory.benchmark_backends": (PRIMITIVE, ("quadrature",)),
     },
     "mfgarchon/geometry/base.py": {
-        "Geometry.get_boundary_normal": GEOMETRY,
-        "GraphGeometry.get_interpolator.interpolate_nearest_neighbor": GEOMETRY,
-        "UnstructuredMesh._compute_triangle_quality": GEOMETRY,
-        "UnstructuredMesh.get_interpolator.interpolate_nearest": GEOMETRY,
+        "Geometry.get_boundary_normal": (
+            GEOMETRY,
+            (
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
+        "GraphGeometry.get_interpolator.interpolate_nearest_neighbor": (GEOMETRY, ("norm",)),
+        "UnstructuredMesh._compute_triangle_quality": (
+            GEOMETRY,
+            (
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
+        "UnstructuredMesh.get_interpolator.interpolate_nearest": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/boundary/applicator_meshfree.py": {
-        "SDFParticleBCHandler._compute_normal": GEOMETRY,
+        "SDFParticleBCHandler._compute_normal": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/boundary/applicator_particle.py": {
-        "ParticleApplicator.refuse_segments_it_would_drop": GEOMETRY,
+        "ParticleApplicator.refuse_segments_it_would_drop": (
+            GEOMETRY,
+            (
+                "max-abs",
+                "norm",
+            ),
+        ),
     },
     "mfgarchon/geometry/boundary/conditions.py": {
-        "BoundaryConditions.get_outward_normal": GEOMETRY,
-        "BoundaryConditions.identify_boundary_face": GEOMETRY,
+        "BoundaryConditions.get_outward_normal": (GEOMETRY, ("norm",)),
+        "BoundaryConditions.identify_boundary_face": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/boundary/corner/velocity.py": {
-        "_get_boundary_normal": GEOMETRY,
-        "reflect_velocity": GEOMETRY,
+        "_get_boundary_normal": (
+            GEOMETRY,
+            (
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
+        "reflect_velocity": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/boundary/ghost.py": {
-        "compute_normal_from_bounds": GEOMETRY,
-        "compute_normal_from_sdf": GEOMETRY,
+        "compute_normal_from_bounds": (GEOMETRY, ("norm",)),
+        "compute_normal_from_sdf": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/boundary/periodic.py": {
-        "periodic_distance": GEOMETRY,
+        "periodic_distance": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/boundary/types.py": {
-        "BCSegment.matches_point": GEOMETRY,
-        "_compute_sdf_gradient": GEOMETRY,
-        "normal_holds": GEOMETRY,
+        "BCSegment.matches_point": (
+            GEOMETRY,
+            (
+                "norm",
+                "norm",
+            ),
+        ),
+        "_compute_sdf_gradient": (GEOMETRY, ("norm",)),
+        "normal_holds": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/boundary/validation/spectral.py": {
-        "spectral_diagnostics": GEOMETRY,
+        "spectral_diagnostics": (GEOMETRY, ("max-abs",)),
     },
     "mfgarchon/geometry/collocation.py": {
-        "CartesianGridCollocation._compute_corner_normals": GEOMETRY,
-        "CartesianGridCollocation._refine_lloyd_cartesian": GEOMETRY,
-        "ImplicitDomainCollocation._compute_normals": GEOMETRY,
-        "ImplicitDomainCollocation._project_to_boundary": GEOMETRY,
-        "ImplicitDomainCollocation._refine_boundary_repulsion": GEOMETRY,
-        "ImplicitDomainCollocation._refine_lloyd_cvt": GEOMETRY,
-        "ImplicitDomainCollocation._refine_particle_repulsion": GEOMETRY,
-        "_lloyd_relaxation_interior_only": GEOMETRY,
-        "_lloyd_relaxation_pass": GEOMETRY,
-        "_optimize_mesh_ratio_interior": GEOMETRY,
+        "CartesianGridCollocation._compute_corner_normals": (GEOMETRY, ("norm",)),
+        "CartesianGridCollocation._refine_lloyd_cartesian": (
+            GEOMETRY,
+            (
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
+        "ImplicitDomainCollocation._compute_normals": (GEOMETRY, ("norm",)),
+        "ImplicitDomainCollocation._project_to_boundary": (
+            GEOMETRY,
+            (
+                "max-abs",
+                "sum of squares",
+            ),
+        ),
+        "ImplicitDomainCollocation._refine_boundary_repulsion": (
+            GEOMETRY,
+            (
+                "norm",
+                "norm",
+            ),
+        ),
+        "ImplicitDomainCollocation._refine_lloyd_cvt": (
+            GEOMETRY,
+            (
+                "max-abs",
+                "norm",
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
+        "ImplicitDomainCollocation._refine_particle_repulsion": (
+            GEOMETRY,
+            (
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
+        "_lloyd_relaxation_interior_only": (
+            GEOMETRY,
+            (
+                "max-abs",
+                "norm",
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
+        "_lloyd_relaxation_pass": (
+            GEOMETRY,
+            (
+                "max-abs",
+                "norm",
+                "norm",
+                "norm",
+                "norm",
+            ),
+        ),
+        "_optimize_mesh_ratio_interior": (
+            GEOMETRY,
+            (
+                "norm",
+                "norm",
+                "norm",
+                "weighted accumulation",
+            ),
+        ),
     },
     "mfgarchon/geometry/graph/network_geometry.py": {
-        "NetworkGeometry.get_euclidean_distance": GEOMETRY,
+        "NetworkGeometry.get_euclidean_distance": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/grids/tensor_grid.py": {
-        "TensorProductGrid.get_outward_normal": GEOMETRY,
+        "TensorProductGrid.get_outward_normal": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/implicit/hyperrectangle.py": {
-        "Hyperrectangle.get_boundary_normals": GEOMETRY,
+        "Hyperrectangle.get_boundary_normals": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/implicit/hypersphere.py": {
-        "Hypersphere._face_normal": GEOMETRY,
-        "Hypersphere._line_sets": GEOMETRY,
-        "Hypersphere.sample_surface": GEOMETRY,
-        "Hypersphere.signed_distance": GEOMETRY,
+        "Hypersphere._face_normal": (GEOMETRY, ("norm",)),
+        "Hypersphere._line_sets": (GEOMETRY, ("norm",)),
+        "Hypersphere.sample_surface": (GEOMETRY, ("norm",)),
+        "Hypersphere.signed_distance": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/implicit/implicit_domain.py": {
-        "ImplicitDomain._join_seams": GEOMETRY,
+        "ImplicitDomain._join_seams": (GEOMETRY, ("max-abs",)),
     },
     "mfgarchon/geometry/level_set/core.py": {
-        "LevelSetEvolver.evolve_step": GEOMETRY,
-        "LevelSetFunction.get_normal": GEOMETRY,
+        "LevelSetEvolver.evolve_step": (GEOMETRY, ("max-abs",)),
+        "LevelSetFunction.get_normal": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/level_set/curvature.py": {
-        "compute_curvature": GEOMETRY,
+        "compute_curvature": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/level_set/reinitialization.py": {
-        "_reinitialize_pde": GEOMETRY,
+        "_reinitialize_pde": (
+            GEOMETRY,
+            (
+                "max-abs",
+                "max-abs",
+            ),
+        ),
     },
     "mfgarchon/geometry/meshes/mesh_3d.py": {
-        "Mesh3D._compute_circumradius": GEOMETRY,
-        "Mesh3D._compute_inradius": GEOMETRY,
+        "Mesh3D._compute_circumradius": (GEOMETRY, ("norm",)),
+        "Mesh3D._compute_inradius": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/predicates.py": {
-        "sphere_region.predicate": GEOMETRY,
+        "sphere_region.predicate": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/operators/differential/diffusion.py": {
-        "DiffusionOperator._process_coefficient": OPERATOR,
+        "DiffusionOperator._process_coefficient": (OPERATOR, ("max-abs",)),
     },
     "mfgarchon/operators/differential/directional.py": {
-        "NormalDerivOperator._validate_unit_normal": OPERATOR,
-        "NormalDerivOperator.from_sdf": OPERATOR,
+        "NormalDerivOperator._validate_unit_normal": (
+            OPERATOR,
+            (
+                "max-abs",
+                "norm",
+                "norm",
+            ),
+        ),
+        "NormalDerivOperator.from_sdf": (OPERATOR, ("norm",)),
     },
     "mfgarchon/operators/differential/function_gradient.py": {
-        "_unit_normal": OPERATOR,
+        "_unit_normal": (
+            OPERATOR,
+            (
+                "norm",
+                "norm",
+            ),
+        ),
     },
     "mfgarchon/operators/differential/gradient.py": {
-        "GradientOperator.magnitude": OPERATOR,
+        "GradientOperator.magnitude": (OPERATOR, ("norm",)),
     },
     "mfgarchon/operators/interaction/convolution.py": {
-        "ConvolutionCouplingOperator._build_kernel_samples": OPERATOR,
+        "ConvolutionCouplingOperator._build_kernel_samples": (OPERATOR, ("sqrt",)),
     },
     "mfgarchon/operators/interpolation/projection.py": {
-        "GeometryProjector._project_particles_to_grid_kde": DENSITY,
+        "GeometryProjector._project_particles_to_grid_kde": (DENSITY, ("sum times a spacing",)),
     },
     "mfgarchon/utils/acceleration/jax_utils.py": {
-        "mass_conservation_constraint": OBJECTIVE,
+        "mass_conservation_constraint": (OBJECTIVE, ("sum times a spacing",)),
     },
     "mfgarchon/utils/data/polars_integration.py": {
-        "MFGTimeSeriesAnalyzer.analyze_convergence_rate": REPORT,
+        "MFGTimeSeriesAnalyzer.analyze_convergence_rate": (
+            REPORT,
+            (
+                "sum of squares",
+                "sum of squares",
+                "sum of squares",
+            ),
+        ),
     },
     "mfgarchon/utils/exceptions.py": {
-        "check_numerical_stability": INPUT,
+        "check_numerical_stability": (INPUT, ("max-abs",)),
     },
     "mfgarchon/utils/experiment_manager.py": {
-        "calculate_total_mass": REPORT,
+        "calculate_total_mass": (REPORT, ("sum times a spacing",)),
     },
     "mfgarchon/utils/manufactured.py": {
-        "_drift_coefficient": INPUT,
-    },
-    "mfgarchon/utils/numerical/flux_diagnostics.py": {
-        "FluxDiagnostics.get_summary": REPORT,
+        "_drift_coefficient": (INPUT, ("max-abs",)),
     },
     "mfgarchon/utils/numerical/particle/density_estimation.py": {
-        "gaussian_kde_gpu_nd": DENSITY,
+        "gaussian_kde_gpu_nd": (
+            DENSITY,
+            (
+                "sum of squares",
+                "sum of squares",
+            ),
+        ),
     },
     "mfgarchon/utils/numerical/particle/interpolation.py": {
-        "_lattice_spacings": GEOMETRY,
-        "interpolate_particles_to_grid": DENSITY,
+        "_lattice_spacings": (GEOMETRY, ("max-abs",)),
+        "interpolate_particles_to_grid": (DENSITY, ("sum times a spacing",)),
     },
     "mfgarchon/utils/numerical/particle/kde_boundary.py": {
-        "reflection_kde": DENSITY,
-        "renormalization_kde": DENSITY,
+        "reflection_kde": (DENSITY, ("sum times a spacing",)),
+        "renormalization_kde": (DENSITY, ("sum times a spacing",)),
     },
     "mfgarchon/utils/numerical/particle/mcmc.py": {
-        "LangevinDynamics.sample": STEP,
-        "bayesian_neural_network_sampling.log_posterior": OBJECTIVE,
+        "LangevinDynamics.sample": (STEP, ("norm",)),
+        "bayesian_neural_network_sampling.log_posterior": (
+            OBJECTIVE,
+            (
+                "sum of squares",
+                "sum of squares",
+            ),
+        ),
     },
     "mfgarchon/utils/numerical/particle/sampling.py": {
-        "PoissonDiskSampler._generate_annulus_point": GEOMETRY,
-        "PoissonDiskSampler._is_valid_point": GEOMETRY,
-        "integrate_gaussian_quadrature_mc": PRIMITIVE,
+        "PoissonDiskSampler._generate_annulus_point": (GEOMETRY, ("norm",)),
+        "PoissonDiskSampler._is_valid_point": (GEOMETRY, ("sum of squares",)),
+        "integrate_gaussian_quadrature_mc": (PRIMITIVE, ("sum of squares",)),
     },
     "mfgarchon/utils/numerical/volatility.py": {
-        "validate_symmetric_psd": OPERATOR,
+        "validate_symmetric_psd": (OPERATOR, ("max-abs",)),
     },
     "mfgarchon/utils/numpy_compat.py": {
-        "numpy_trapezoid": PRIMITIVE,
-        "trapezoid": PRIMITIVE,
+        "numpy_trapezoid": (PRIMITIVE, ("quadrature",)),
+        "trapezoid": (
+            PRIMITIVE,
+            (
+                "quadrature",
+                "quadrature",
+            ),
+        ),
     },
     "mfgarchon/utils/particle_utils.py": {
-        "sample_from_density_gpu": DENSITY,
-        "sample_from_density_numpy": DENSITY,
+        "sample_from_density_gpu": (DENSITY, ("sum times a spacing",)),
+        "sample_from_density_numpy": (DENSITY, ("sum times a spacing",)),
     },
     "mfgarchon/utils/pde_coefficients.py": {
-        "CoefficientField._tensor_has_off_diagonal": OPERATOR,
-        "check_adi_compatibility": OPERATOR,
+        "CoefficientField._tensor_has_off_diagonal": (OPERATOR, ("max-abs",)),
+        "check_adi_compatibility": (
+            OPERATOR,
+            (
+                "max-abs",
+                "max-abs",
+            ),
+        ),
     },
     "mfgarchon/utils/performance/optimization.py": {
-        "AdvancedSparseOperations.fast_matrix_powers": OPERATOR,
-        "AdvancedSparseOperations.matrix_exponential_sparse": OPERATOR,
+        "AdvancedSparseOperations.fast_matrix_powers": (OPERATOR, ("inner product",)),
+        "AdvancedSparseOperations.matrix_exponential_sparse": (OPERATOR, ("max-abs",)),
     },
     "mfgarchon/utils/sparse_operations.py": {
-        "estimate_sparsity": OPERATOR,
-    },
-    "mfgarchon/utils/validation/components.py": {
-        "_compute_mass_cartesian": REPORT,
+        "estimate_sparsity": (OPERATOR, ("max-abs",)),
     },
     "mfgarchon/utils/validation/functions.py": {
-        "_FDComparison.is_inconsistent": INPUT,
-        "_FDComparison.is_witness": INPUT,
-        "_compare_derivative": INPUT,
-        "_probe_nodes": GEOMETRY,
-        "_report_control": INPUT,
-        "validate_composed_wall": INPUT,
+        "_FDComparison.is_inconsistent": (INPUT, ("max-abs",)),
+        "_FDComparison.is_witness": (INPUT, ("max-abs",)),
+        "_compare_derivative": (
+            INPUT,
+            (
+                "max-abs",
+                "max-abs",
+            ),
+        ),
+        "_probe_nodes": (
+            GEOMETRY,
+            (
+                "sum of squares",
+                "sum of squares",
+            ),
+        ),
+        "_report_control": (INPUT, ("max-abs",)),
+        "validate_composed_wall": (INPUT, ("max-abs",)),
     },
 }
 
@@ -623,9 +1182,19 @@ def _classes() -> dict[tuple[str, str], str]:
     return named
 
 
-def _scan(planted: dict[str, str] | None = None) -> tuple[dict, list, list]:
-    """The places none names, the entries that name no place, and the norm defs outside the owner; ``planted`` maps a
-    file to the text that replaces it."""
+def _held() -> dict[tuple[str, str], tuple[str, ...]]:
+    """Each named place, and the shapes its entry says it holds."""
+    return {
+        (rel, q): tuple(sorted(v[1]))
+        for t in (OWNER, ALLOWED, EXCLUDED)
+        for rel, ps in t.items()
+        for q, v in ps.items()
+    }
+
+
+def _scan(planted: dict[str, str] | None = None) -> tuple[dict, list, list, dict]:
+    """The places none names, the entries that name no place, the norm defs outside the owner, and the named places
+    whose norms are not the shapes their entry holds; ``planted`` maps a file to the text that replaces it."""
     read = dict(_read_all())
     for rel, text in (planted or {}).items():
         read[rel] = _read(rel, text)
@@ -635,7 +1204,10 @@ def _scan(planted: dict[str, str] | None = None) -> tuple[dict, list, list]:
     stale = sorted(place for place in named if place not in places)
     owner = {(rel, qualname) for rel, entries in OWNER.items() for qualname in entries}
     rivals = sorted(d for _, definitions in read.values() for d in definitions if d not in owner)
-    return unnamed, stale, rivals
+    held = _held()
+    found = {place: tuple(sorted(site.split(": ", 1)[1] for site in sites)) for place, sites in places.items()}
+    changed = {place: (held[place], found[place]) for place in held if place in found and found[place] != held[place]}
+    return unnamed, stale, rivals, changed
 
 
 def _plant(rel: str, planted: str, anchor: str | None = None) -> dict[str, str]:
@@ -650,10 +1222,13 @@ def _plant(rel: str, planted: str, anchor: str | None = None) -> dict[str, str]:
 
 
 def test_every_norm_under_mfgarchon_is_the_owner_a_remaining_member_or_excluded():
-    unnamed, stale, rivals = _scan()
+    unnamed, stale, rivals, changed = _scan()
     assert not unnamed, f"a norm no entry names; classify it, or read it through the owner: {unnamed}"
     assert not stale, f"an entry whose place has no norm left; delete it: {stale}"
     assert not rivals, f"only the owner defines l1, l2 or linf: {rivals}"
+    assert not changed, (
+        f"a named place holds other norms than its entry, (held, found); classify the new one: {changed}"
+    )
 
 
 def test_each_place_is_named_once_by_qualified_name():
@@ -665,10 +1240,13 @@ def test_each_place_is_named_once_by_qualified_name():
             assert rel.endswith(".py"), rel
             assert places, rel
             assert all(places), rel
+            for label, shapes in places.values():
+                assert label, rel
+                assert shapes, rel
     issues = {STAGE_2, STAGES_3_AND_4, MESH_MEASURE}
-    assert {issue for places in ALLOWED.values() for issue in places.values()} == issues
+    assert {issue for places in ALLOWED.values() for issue, _ in places.values()} == issues
     reasons = {GEOMETRY, OPERATOR, INPUT, STEP, OBJECTIVE, DENSITY, PRIMITIVE, REPORT}
-    assert {reason for places in EXCLUDED.values() for reason in places.values()} <= reasons
+    assert {reason for places in EXCLUDED.values() for reason, _ in places.values()} <= reasons
 
 
 _SOLVER = "mfgarchon/alg/numerical/coupling/fixed_point_iterator.py"
@@ -707,16 +1285,55 @@ def test_a_planted_norm_no_entry_names_fails(rel, planted, anchor, qualname):
         assert rel in EXCLUDED
         assert rel not in ALLOWED
         assert rel not in OWNER
-    unnamed, stale, rivals = _scan(_plant(rel, planted, anchor))
+    unnamed, stale, rivals, changed = _scan(_plant(rel, planted, anchor))
     assert list(unnamed) == [(rel, qualname)], unnamed
+    assert stale == []
+    assert rivals == []
+    assert changed == {}
+
+
+@pytest.mark.parametrize(
+    ("rel", "qualname", "anchor", "planted"),
+    [
+        pytest.param(
+            "mfgarchon/alg/numerical/hjb_solvers/hjb_fdm.py",
+            "HJBFDMSolver.solve_hjb_system",
+            "u_terminal = np.asarray(U_terminal, dtype=float)\n",
+            "u_terminal = np.asarray(U_terminal, dtype=float)\n"
+            "            _changed = np.linalg.norm(u_terminal - U_terminal) < self.newton_tolerance\n",
+            id="a norm compared with a tolerance inside an excluded place",
+        ),
+        pytest.param(
+            "mfgarchon/utils/acceleration/jax_utils.py",
+            "compute_convergence_error",
+            None,
+            None,
+            id="a second norm inside an allowed place",
+        ),
+    ],
+)
+def test_a_norm_planted_inside_a_classified_place_fails(rel, qualname, anchor, planted):
+    """An entry holds its place's shapes, so a norm added inside an excluded or allowed function fails as an unnamed
+    place would: the exclusion covers the norms it was made for, not the function's later ones."""
+    held = _held()[(rel, qualname)]
+    if anchor is None:
+        text = _sources()[rel]
+        body = text[text.index(f"def {qualname}(") :]
+        last = body.index("\n    return ")
+        anchor = body[last : body.index("\n", last + 1)]
+        planted = "\n    _second = float(np.max(np.abs(error)))" + anchor
+    unnamed, stale, rivals, changed = _scan(_plant(rel, planted, anchor))
+    assert list(changed) == [(rel, qualname)], changed
+    assert len(changed[(rel, qualname)][1]) == len(held) + 1, changed
+    assert unnamed == {}
     assert stale == []
     assert rivals == []
 
 
 def test_an_allowance_whose_place_is_gone_fails():
     rel = "mfgarchon/utils/acceleration/jax_utils.py"
-    assert ALLOWED[rel]["compute_convergence_error"] == STAGES_3_AND_4
-    unnamed, stale, rivals = _scan({rel: ""})
+    assert ALLOWED[rel]["compute_convergence_error"][0] == STAGES_3_AND_4
+    unnamed, stale, rivals, _ = _scan({rel: ""})
     assert (rel, "compute_convergence_error") in stale, stale
     assert {place[0] for place in stale} == {rel}, stale
     assert unnamed == {}
@@ -732,10 +1349,11 @@ def test_a_second_definition_of_l2_fails_though_it_computes_nothing():
         "    def l2(self, field):\n"
         "        return self._measure.l2(field)\n"
     )
-    unnamed, stale, rivals = _scan(_plant(rel, rival))
+    unnamed, stale, rivals, changed = _scan(_plant(rel, rival))
     assert rivals == [(rel, "_RivalMeasure.l2")], rivals
     assert unnamed == {}
     assert stale == []
+    assert changed == {}
 
 
 #: One line per shape `norm_shape` lists, in its order, and the label each is found under.
@@ -756,7 +1374,7 @@ _EACH_SHAPE = [
 
 def test_a_function_holding_each_shape_is_one_place_with_every_shape():
     body = "def _rival(self, f, g, w, dx, x):\n" + "".join(f"    {line}\n" for line, _ in _EACH_SHAPE)
-    unnamed, _, _ = _scan(_plant(_SOLVER, body))
+    unnamed, _, _, _ = _scan(_plant(_SOLVER, body))
     first = _sources()[_SOLVER].count("\n") + 4  # the plant follows two blank lines and its def line
     assert list(unnamed) == [(_SOLVER, "_rival")], unnamed
     expected = {f"{first + k}: {shape}" for k, (_, shape) in enumerate(_EACH_SHAPE)}
@@ -917,20 +1535,35 @@ def _solve(name: str, monkeypatch) -> tuple[MFGProblem, list, list]:
     return problem, sweeps, outputs
 
 
-def _change_ratios(problem: MFGProblem, sweeps: list) -> np.ndarray:
-    """Each sweep's absolute change in u and in m, as `sweep_change` returned it, over the weights' space-time L2."""
+def _change_ratios(problem: MFGProblem, sweeps: list) -> tuple[np.ndarray, np.ndarray]:
+    """Each sweep's absolute change in u and in m, as `sweep_change` returned it, over the weights' space-time L2; and
+    the number of terms each change sums, every time row's nodes."""
     w = _weights(problem)
-    ratios = []
+    ratios, terms = [], []
     for (U_map, U_old, M_map, M_old), dt, got in sweeps:
         ratios.append(got["l2distu_abs"] / _space_time_l2(w, U_map - U_old, dt))
         ratios.append(got["l2distm_abs"] / _space_time_l2(w, M_map - M_old, dt))
-    return np.asarray(ratios)
+        terms += [np.size(U_map), np.size(M_map)]
+    return np.asarray(ratios), np.asarray(terms)
 
 
-def _figure_ratios(problem: MFGProblem, outputs: list) -> np.ndarray:
-    """Each figure `FPOutputRule` read over the weights' largest level mass of |M|."""
+def _figure_ratios(problem: MFGProblem, outputs: list) -> tuple[np.ndarray, np.ndarray]:
+    """Each figure `FPOutputRule` read over the weights' largest level mass of |M|; and the number of terms one level's
+    mass sums, its nodes. The max over levels adds no rounding."""
     w = _weights(problem)
-    return np.asarray([got[0] / _largest_level_mass(w, M_new[0]) for M_new, got in outputs])
+    ratios = [got[0] / _largest_level_mass(w, M_new[0]) for M_new, got in outputs]
+    return np.asarray(ratios), np.asarray([np.size(M_new[0][0]) for M_new, _ in outputs])
+
+
+def _assert_within_reordering(ratios, target: float, terms) -> None:
+    """Each ratio equals ``target`` up to the rounding of its sums, n·ε for a sum of n terms (#2566).
+
+    The two sides sum the same n nonnegative terms in different orders, which differ by at most about (n − 1)·ε; the
+    products, ``dt`` and the square root add a few ε more, and the root halves the L2 value's relative error.
+    """
+    ratios, terms = np.asarray(ratios, dtype=float), np.asarray(terms, dtype=float)
+    bound = terms * np.finfo(float).eps
+    assert np.all(np.abs(ratios / target - 1.0) <= bound), (ratios / target - 1.0, bound)
 
 
 def _owner_l2_times_1_1(monkeypatch) -> None:
@@ -950,27 +1583,31 @@ def _rule_handed_l2(monkeypatch) -> None:
 @pytest.mark.parametrize("name", list(ROUTES))
 def test_the_outer_change_is_the_owners_space_time_l2(name, monkeypatch):
     problem, sweeps, _ = _solve(name, monkeypatch)
-    np.testing.assert_allclose(_change_ratios(problem, sweeps), 1.0, rtol=1e-12)
+    ratios, terms = _change_ratios(problem, sweeps)
+    _assert_within_reordering(ratios, 1.0, terms)
 
 
 @pytest.mark.parametrize("name", list(ROUTES))
 def test_the_owners_l2_scaled_by_1_1_moves_the_outer_change(name, monkeypatch):
     _owner_l2_times_1_1(monkeypatch)
     problem, sweeps, _ = _solve(name, monkeypatch)
-    np.testing.assert_allclose(_change_ratios(problem, sweeps), 1.1, rtol=1e-12)
+    ratios, terms = _change_ratios(problem, sweeps)
+    _assert_within_reordering(ratios, 1.1, terms)
 
 
 @pytest.mark.parametrize("name", list(ROUTES))
 def test_the_fp_output_rules_figure_is_the_owners_l1(name, monkeypatch):
     problem, _, outputs = _solve(name, monkeypatch)
-    np.testing.assert_allclose(_figure_ratios(problem, outputs), 1.0, rtol=1e-12)
+    ratios, terms = _figure_ratios(problem, outputs)
+    _assert_within_reordering(ratios, 1.0, terms)
 
 
 @pytest.mark.parametrize("name", list(ROUTES))
 def test_a_route_handing_the_rule_l2_moves_its_figure(name, monkeypatch):
     _rule_handed_l2(monkeypatch)
     problem, _, outputs = _solve(name, monkeypatch)
-    assert np.all(np.abs(_figure_ratios(problem, outputs) - 1.0) > 1e-3), _figure_ratios(problem, outputs)
+    ratios, _ = _figure_ratios(problem, outputs)
+    assert np.all(np.abs(ratios - 1.0) > 1e-3), ratios
 
 
 def _network_fields(problem: MFGProblem) -> list[np.ndarray]:
@@ -996,28 +1633,201 @@ def test_on_a_network_the_owners_node_sum_norms_are_the_weights(monkeypatch):
             figure / _largest_level_mass(w, M_map),
         )
 
-    np.testing.assert_allclose(ratios(), 1.0, rtol=1e-12)
+    terms = (np.size(U_map), np.size(M_map), np.size(M_map[0]))
+    _assert_within_reordering(ratios(), 1.0, terms)
     with monkeypatch.context() as mutant:
         _owner_l2_times_1_1(mutant)
-        np.testing.assert_allclose(ratios()[:2], 1.1, rtol=1e-12)
+        _assert_within_reordering(ratios()[:2], 1.1, terms[:2])
     with monkeypatch.context() as mutant:
         _rule_handed_l2(mutant)
         assert abs(ratios()[2] - 1.0) > 1e-3
 
 
-#: The first output, then outputs that many times it; 5e3 and 2e4 sit either side of `FP_MASS_BLOWUP_FACTOR`, 1e4.
+#: Each component route, the module whose `sweep_change` it calls, and its two components' grid extents. They differ on
+#: Graph and RegimeSwitching, so a route that measured one component with the other's measure is seen; they are one
+#: on MultiPopulation, which refuses populations off one grid, so its components differ in their data only.
+COMPONENT_ROUTES = {
+    "GraphMFGSolver": (graph_mfg_solver, (1.0, 2.0)),
+    "RegimeSwitchingIterator": (regime_switching_iterator, (1.0, 2.0)),
+    "MultiPopulationIterator": (convergence, (1.0, 1.0)),
+}
+
+
+def _component_problem(right: float, centre: float) -> MFGProblem:
+    """A bump at ``centre`` of [0, ``right``] on 13 nodes, built with its warnings off as `_problem` is."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        logging.disable(logging.WARNING)
+        try:
+            return MFGProblem(
+                model=_model(),
+                domain=TensorProductGrid(
+                    bounds=[(0.0, right)], Nx_points=[13], boundary_conditions=no_flux_bc(dimension=1)
+                ),
+                conditions=Conditions(
+                    m_initial=lambda x: np.exp(-10 * (_coordinates(x)[0] / right - centre) ** 2),
+                    u_terminal=lambda x: (_coordinates(x)[0] / right - 0.7) ** 2,
+                    T=0.2,
+                ),
+                Nt=5,
+            )
+        finally:
+            logging.disable(logging.NOTSET)
+
+
+def _component_solve(route: str, monkeypatch) -> tuple[list[MFGProblem], list, list]:
+    """Three sweeps of ``route`` on two components: each `sweep_change` call's arguments and result, in the order the
+    route makes them (every component, in order, per sweep), and each FP output `FPOutputRule` read."""
+    module, (right_0, right_1) = COMPONENT_ROUTES[route]
+    problems = [_component_problem(right_0, 0.3), _component_problem(right_1, 0.6)]
+    sweeps, outputs = [], []
+    measured, figures = module.sweep_change, FPOutputRule._figures
+
+    def recording_change(U_map, U_old, M_map, M_old, dt, *, l2):
+        got = measured(U_map, U_old, M_map, M_old, dt, l2=l2)
+        sweeps.append(([np.array(a, copy=True) for a in (U_map, U_old, M_map, M_old)], dt, got))
+        return got
+
+    def recording_figures(self, M_new):
+        got = figures(self, M_new)
+        outputs.append(([np.array(M, copy=True) for M in M_new], got))
+        return got
+
+    monkeypatch.setattr(module, "sweep_change", recording_change)
+    monkeypatch.setattr(FPOutputRule, "_figures", recording_figures)
+    hjbs, fps = [HJBFDMSolver(p) for p in problems], [FPFDMSolver(p) for p in problems]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        logging.disable(logging.WARNING)
+        try:
+            if route == "GraphMFGSolver":
+                coupling = AdjacencyCoupling(np.ones((2, 2)) - np.eye(2), alpha=0.05, beta=0.02)
+                graph_mfg_solver.GraphMFGSolver(
+                    problems, coupling, hjbs, fps, max_iterations=3, tolerance=1e-12
+                ).solve()
+            elif route == "RegimeSwitchingIterator":
+                config = RegimeSwitchingConfig(transition_matrix=np.array([[-0.6, 0.6], [0.4, -0.4]]))
+                regime_switching_iterator.RegimeSwitchingIterator(
+                    problems, config, hjbs, fps, max_iterations=3, tolerance=1e-12
+                ).solve()
+            else:
+                populations = MultiPopulationProblem(populations=problems, population_names=["a", "b"])
+                MultiPopulationIterator(populations, hjbs, fps).solve(max_iterations=3, tolerance=1e-12)
+        finally:
+            logging.disable(logging.NOTSET)
+    assert len(sweeps) == 3 * len(problems)
+    assert len(outputs) == 3
+    return problems, sweeps, outputs
+
+
+@pytest.mark.parametrize("route", list(COMPONENT_ROUTES))
+def test_each_component_routes_change_is_its_own_measures_space_time_l2(route, monkeypatch):
+    """Each component's absolute change in u and in m, as its route's `sweep_change` returned it, equals the space-time
+    L2 on that component's own weights, computed here from the weights alone."""
+    problems, sweeps, _ = _component_solve(route, monkeypatch)
+    w = [_weights(p) for p in problems]
+    ratios, terms = [], []
+    for i, ((U_map, U_old, M_map, M_old), dt, got) in enumerate(sweeps):
+        k = i % len(problems)
+        ratios += [
+            got["l2distu_abs"] / _space_time_l2(w[k], U_map - U_old, dt),
+            got["l2distm_abs"] / _space_time_l2(w[k], M_map - M_old, dt),
+        ]
+        terms += [np.size(U_map), np.size(M_map)]
+    _assert_within_reordering(ratios, 1.0, terms)
+
+
+@pytest.mark.parametrize("route", list(COMPONENT_ROUTES))
+def test_each_component_routes_blow_up_figure_is_the_weights_level_mass(route, monkeypatch):
+    """`FPOutputRule`'s figures on each component route: each component's largest level mass of |M| on its own weights
+    under EACH (MultiPopulation), and the largest over t of their sum under TOTAL (Graph, RegimeSwitching), each
+    computed here from the weights alone."""
+    problems, _, outputs = _component_solve(route, monkeypatch)
+    w = [_weights(p) for p in problems]
+    ratios, terms = [], []
+    for M_new, got in outputs:
+        levels = [np.sum(w[k] * np.abs(M), axis=tuple(range(1, M.ndim))) for k, M in enumerate(M_new)]
+        if len(got) == len(problems):
+            ratios += [g / float(np.max(level)) for g, level in zip(got, levels, strict=True)]
+            terms += [np.size(M[0]) for M in M_new]
+        else:
+            ratios.append(got[0] / float(np.max(np.sum(levels, axis=0))))
+            terms.append(sum(np.size(M[0]) for M in M_new))
+    assert (len(ratios) == 3 * len(problems)) == (route == "MultiPopulationIterator"), ratios
+    _assert_within_reordering(ratios, 1.0, terms)
+
+
+#: A measure of each name `spatial_measure()` gives, on 1-D and on 2-D weights that are not uniform.
+_MEASURES = [
+    SpatialMeasure(np.random.default_rng(1).uniform(0.01, 0.2, shape), name)
+    for shape in ((13,), (7, 9))
+    for name in ("grid", "uniform-cell", "point-average", "node-sum")
+]
+
+
+@pytest.mark.parametrize("measure", _MEASURES, ids=lambda m: f"{m.name}-{m.weights.ndim}d")
+def test_the_owners_norms_of_a_history_are_its_weights_per_time_row(measure):
+    """`l1`, `l2` and `linf` of a ``(time, *spatial)`` history give one value per time row: the weights' sum of |f| and
+    the root of their sum of f², and max |f| over the row's nodes, each computed here from the weights alone."""
+    w = measure.weights
+    f = np.random.default_rng(2).normal(size=(6, *w.shape))
+    rows = tuple(range(1, f.ndim))
+    nodes = np.full(f.shape[0], w.size)
+    _assert_within_reordering(measure.l1(f) / np.sum(w * np.abs(f), axis=rows), 1.0, nodes)
+    _assert_within_reordering(measure.l2(f) / np.sqrt(np.sum(w * f**2, axis=rows)), 1.0, nodes)
+    np.testing.assert_array_equal(measure.linf(f), np.max(np.abs(f), axis=rows))
+
+
+@pytest.mark.parametrize("measure", _MEASURES[::4], ids=lambda m: f"{m.weights.ndim}d")
+@pytest.mark.parametrize("how", ["broadcasts", "does not broadcast"])
+@pytest.mark.parametrize("norm", ["integrate", "l1", "l2", "linf"])
+def test_each_owner_norm_refuses_a_field_not_shaped_like_its_weights(measure, how, norm):
+    """A field whose trailing axes are not the weights' shape is refused with the measure's own message, whether or
+    not numpy could broadcast it against the weights. A ``(4, *shape, 1)`` field broadcasts; one with the trailing axes
+    one node longer does not."""
+    shape = measure.weights.shape
+    field = np.ones((4, *shape, 1) if how == "broadcasts" else (4, *shape[:-1], shape[-1] + 1))
+    with pytest.raises(ValueError, match="do not match the grid measure's weights"):
+        getattr(measure, norm)(field)
+
+
+@pytest.mark.parametrize("shape", [(6, 14), (14,), (9, 7)])
+def test_integrate_on_weights_refuses_before_it_multiplies(shape):
+    """Every caller of `integrate_on_weights` (a grid's ``integrate``, the flux diagnostics, the mass checks) gets its
+    refusal, not numpy's broadcast error, for a field numpy cannot broadcast against the weights."""
+    weights = np.ones((13,)) if len(shape) < 2 or shape[-1] != 7 else np.ones((7, 9))
+    with pytest.raises(ValueError, match="do not match the weights"):
+        integrate_on_weights(np.ones(shape), weights)
+
+
+#: Each output's figure as a multiple of the first's; 5e3 and 2e4 sit either side of `FP_MASS_BLOWUP_FACTOR`, 1e4.
 _SCALES = (1.0, 10.0, 100.0, 1e3, 5e3, 2e4, 1e6)
 
 
+def _largest_level_l2(w: np.ndarray, M: np.ndarray) -> float:
+    return float(np.max(np.sqrt(np.sum(w * M**2, axis=tuple(range(1, M.ndim))))))
+
+
+def _first_past_the_factor(figures: list[float]) -> int:
+    return next(k for k in range(1, len(figures)) if figures[k] > FP_MASS_BLOWUP_FACTOR * figures[0])
+
+
 @pytest.mark.parametrize("name", [*ROUTES, "network"])
-def test_the_blow_up_stop_fires_where_the_weights_integral_passes_its_factor(name):
+def test_the_blow_up_stop_fires_where_the_weights_l1_passes_its_factor(name):
+    """External oracle: the first output is m(0) at every t; each later one is a spike on the node of least weight,
+    scaled so that its largest level mass of |M| on the weights is `_SCALES` times the first output's. A spike's L2
+    grows against a spread density's faster than its L1 does, so the outputs pass the factor at different indices by
+    the two norms, both computed here from the weights alone; the stop fires where the L1 passes it."""
     problem = _problem(name)
     w = _weights(problem)
     first = np.broadcast_to(np.asarray(problem.m_initial, dtype=float), (problem.Nt + 1, *w.shape)).copy()
-    outputs = [scale * first for scale in _SCALES]
-    by_the_weights = [_largest_level_mass(w, M) for M in outputs]
-    expected = next(k for k in range(1, 7) if by_the_weights[k] > FP_MASS_BLOWUP_FACTOR * by_the_weights[0])
+    spike = np.zeros_like(first)
+    spike[(slice(None), *np.unravel_index(np.argmin(w), w.shape))] = 1.0
+    unit = _largest_level_mass(w, first) / _largest_level_mass(w, spike)
+    outputs = [first] + [scale * unit * spike for scale in _SCALES[1:]]
+    expected = _first_past_the_factor([_largest_level_mass(w, M) for M in outputs])
     assert expected == 5
+    assert _first_past_the_factor([_largest_level_l2(w, M) for M in outputs]) < expected
     rule = FPOutputRule([problem.spatial_measure().l1], MassInvariant.EACH)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -1026,4 +1836,4 @@ def test_the_blow_up_stop_fires_where_the_weights_integral_passes_its_factor(nam
             stops = [rule.stop([M], [first], site="test", iteration=k) for k, M in enumerate(outputs)]
         finally:
             logging.disable(logging.NOTSET)
-    assert stops == [None] * expected + ["diverged_mass_blowup"] * (7 - expected), stops
+    assert stops == [None] * expected + ["diverged_mass_blowup"] * (len(outputs) - expected), stops

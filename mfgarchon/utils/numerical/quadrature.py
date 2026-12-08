@@ -96,4 +96,7 @@ def integrate_on_weights(field: NDArray, weights: NDArray, what: str = "the weig
     """
     arr = np.asarray(field, dtype=float)
     w = np.asarray(weights, dtype=float)
-    return (arr * w).sum(axis=trailing_axes(arr, w, what))
+    # Refuse before the product: a shape that cannot broadcast against the weights would otherwise raise numpy's
+    # broadcast error, and the refusal below it would never be reached.
+    axes = trailing_axes(arr, w, what)
+    return (arr * w).sum(axis=axes)

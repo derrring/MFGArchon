@@ -7,7 +7,7 @@
     - The checkers read the other six, and no solver used them.
     - Each solver takes its own `tolerance` and `max_iterations`. The change a coupling sweep made is `sweep_change`'s.
     - #2657 records one convergence configuration across solvers, built on those.
-    - `compute_norm` stays (#2566).
+    - `compute_norm`, the module's one other function, is removed later in this release (#2566).
   - `mfgarchon.geometry.graph.maze_config`: `MazeConfig`, exported from `mfgarchon.geometry` and
     `mfgarchon.geometry.graph`, with its `maze_Config` alias. Also removed: `PlacementStrategy`, `MazeTopology`,
     `PhysicalDimensions`, and the three `create_*_config` factories.
