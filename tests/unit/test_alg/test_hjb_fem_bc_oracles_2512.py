@@ -22,7 +22,8 @@ beside the spatial one and the ratios are spatial. When this file was written, `
 - Each level's error, two-sided, within a factor of 1.25 either way of the value recorded here.
 - Dirichlet nodes equal ``g`` to 1e-12 at every time.
 
-A level outside its band in either direction is a change in the boundary treatment. Re-measure and record it.
+A level outside its band in either direction means the cell's solve moved, which a change to its exact solution, its
+boundary treatment or the solver can each cause. Find what changed, then re-measure and record the level.
 REFLECTING has no code of its own here: it takes the NEUMANN/NO_FLUX arm. Its cells are the NO_FLUX
 solutions under REFLECTING segments, so they pin that the type keeps reaching that arm.
 
@@ -441,7 +442,8 @@ def test_an_exact_solution_is_reproduced_at_second_order(name: str, arm: str):
     for n, got, want in zip(cell.levels, errors, recorded, strict=True):
         assert want / LEVEL_BAND <= got <= want * LEVEL_BAND, (
             f"{name} [{arm}]: error {got:.4e} at n = {n} is outside [{want / LEVEL_BAND:.4e}, {want * LEVEL_BAND:.4e}] "
-            f"around the recorded {want:.4e}; the boundary treatment moved"
+            f"around the recorded {want:.4e}: the cell's solve moved, which a change to its exact solution, its "
+            "boundary treatment or the solver can each cause; find what changed before re-measuring the record"
         )
 
     for n, (_, wall) in zip(cell.levels, rows, strict=True):
