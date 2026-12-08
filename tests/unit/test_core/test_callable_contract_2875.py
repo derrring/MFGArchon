@@ -40,6 +40,7 @@ from mfgarchon.geometry.implicit import ImplicitDomain
 from mfgarchon.geometry.level_set.core import LevelSetEvolver
 from mfgarchon.operators.interaction import PotentialEnergy
 from mfgarchon.types import callable_protocols as cp
+from mfgarchon.types.callable_protocols import NoEntryPerPointError, ReadsDisagreeError
 from mfgarchon.utils.pde_coefficients import CoefficientField, resolve_diffusion_source
 
 A, B = np.array([0.1, 0.35, 0.8, 0.95, 0.2]), np.array([0.6, 0.15, 0.4, 0.05, 0.9])
@@ -124,19 +125,21 @@ def test_a_body_that_reads_both_ways_the_same_is_accepted_and_returns_what_it_re
 
 
 @pytest.mark.parametrize(
-    "body",
+    ("body", "refused_as"),
     [
-        lambda x: x**2,
-        lambda x: x - 0.5,
-        lambda x: x[:, 0],
-        lambda x: x[..., 0],
-        lambda x: np.asarray(x)[:, 0],
-        lambda x: np.asarray(x)[..., 0],
-        lambda x: x[0][0],
-        lambda x: float(x[0]),
-        lambda x: np.linalg.norm(x),
-        lambda x: np.sum(x),
-        lambda x: np.max(x[0]),
+        # A body that raises reading the batch or a point is refused as a ValueError holding its raise; a return with no
+        # entry per point as NoEntryPerPointError; a difference as ReadsDisagreeError (#3052).
+        (lambda x: x**2, ValueError),
+        (lambda x: x - 0.5, ValueError),
+        (lambda x: x[:, 0], ValueError),
+        (lambda x: x[..., 0], ValueError),
+        (lambda x: np.asarray(x)[:, 0], NoEntryPerPointError),
+        (lambda x: np.asarray(x)[..., 0], NoEntryPerPointError),
+        (lambda x: x[0][0], ValueError),
+        (lambda x: float(x[0]), ValueError),
+        (lambda x: np.linalg.norm(x), ReadsDisagreeError),
+        (lambda x: np.sum(x), ReadsDisagreeError),
+        (lambda x: np.max(x[0]), ReadsDisagreeError),
     ],
     ids=[
         "x**2",
@@ -152,9 +155,10 @@ def test_a_body_that_reads_both_ways_the_same_is_accepted_and_returns_what_it_re
         "np.max of a coordinate",
     ],
 )
-def test_a_body_that_reads_a_batch_and_a_point_differently_is_refused(body):
-    with pytest.raises(ValueError, match="on a batch of 5 points"):
+def test_a_body_that_reads_a_batch_and_a_point_differently_is_refused(body, refused_as):
+    with pytest.raises(refused_as, match="on a batch of 5 points") as refused:
         _read(body)
+    assert type(refused.value) is refused_as
 
 
 def test_a_misread_is_seen_on_a_uniform_grid_where_a_periodic_term_vanishes_at_the_ends_and_the_middle():
@@ -169,7 +173,9 @@ def test_a_misread_is_seen_on_a_uniform_grid_where_a_periodic_term_vanishes_at_t
 
     at_old_samples = np.sin(2 * np.pi * nodes[[0, 10, 20]])
     assert np.max(np.abs(at_old_samples - at_old_samples[0])) < 1e-14, "control: these three read the same"
-    with pytest.raises(ValueError, match=r"_Misread\.evaluate_H at t=0, a batch of \d+ rows, .* reads differently"):
+    with pytest.raises(
+        ReadsDisagreeError, match=r"_Misread\.evaluate_H at t=0, a batch of \d+ rows, .* reads differently"
+    ):
         refuse_a_hamiltonian_whose_reads_disagree(_Misread(), nodes)
 
 
@@ -252,17 +258,17 @@ def test_a_grid_shaped_batch_is_compared_at_multi_indices():
     ids=["a point's own extra axis", "shapes that share nothing"],
 )
 def test_a_return_with_no_entry_to_compare_is_refused_by_name(body):
-    with pytest.raises(ValueError, match=r"has no entry|no entry per point"):
+    with pytest.raises(NoEntryPerPointError, match=r"has no entry|no entry per point"):
         _read(body)
 
 
 def test_a_door_that_reads_a_fixed_array_refuses_one_that_changes_shape_at_a_point():
-    with pytest.raises(ValueError, match=r"a return of shape \(7,\) has no entry per point"):
+    with pytest.raises(NoEntryPerPointError, match=r"a return of shape \(7,\) has no entry per point"):
         _read(lambda x: np.zeros(3) if np.ndim(x[0]) == 0 else np.zeros(7), slots=cp.VOLATILITY_SLOTS)
 
 
 def test_a_fixed_array_with_the_wrong_values_at_a_point_is_refused():
-    with pytest.raises(ValueError, match="reads differently"):
+    with pytest.raises(ReadsDisagreeError, match="reads differently"):
         _read(lambda x: np.array([1.0, 2.0, 3.0]) * (1.0 if np.ndim(x[0]) else x[0]), slots=cp.VOLATILITY_SLOTS)
 
 
@@ -280,7 +286,7 @@ def test_a_field_door_hands_a_point_read_the_field_whole():
 
 def test_a_field_door_refuses_a_body_written_to_x_as_a_field():
     m = np.array([0.5, 2.0, 1.0, 0.25, 0.75])
-    with pytest.raises(ValueError, match="on a batch of 5 points"):
+    with pytest.raises(ReadsDisagreeError, match="on a batch of 5 points"):
         _read(lambda x, m: np.gradient(m, x[0]), x=(np.linspace(0.0, 1.0, 5),), slots=cp.COEFFICIENT_SLOTS, m=m, t=0.0)
 
 
@@ -310,7 +316,7 @@ def test_a_per_point_slot_is_cut_with_x():
     ids=["N=1, d=1", "N=1, d=2", "N=d=2", "N=d=3"],
 )
 def test_a_batch_too_small_to_compare_is_cycled_so_none_is_returned_unchecked(x, count):
-    with pytest.raises(ValueError, match="on a batch of"):
+    with pytest.raises(ReadsDisagreeError, match="on a batch of"):
         _read(lambda x: np.linalg.norm(x), x=x)
     np.testing.assert_allclose(_read(lambda x: sum(x), x=x), sum(x), rtol=0, atol=1e-14)
 
@@ -320,7 +326,7 @@ def test_a_coordinate_axis_cannot_pass_as_a_batch_of_exactly_d_points():
     so only a count other than d can tell them apart."""
     x = (np.array([0.2, 0.7]), np.array([0.7, 0.4]))
     np.testing.assert_allclose(np.linalg.norm(x, axis=-1), np.hypot(*x), rtol=0, atol=1e-14)
-    with pytest.raises(ValueError, match=r"a return of shape \(2,\) has no entry per point"):
+    with pytest.raises(NoEntryPerPointError, match=r"a return of shape \(2,\) has no entry per point"):
         _read(lambda x: np.linalg.norm(x, axis=-1), x=x)
     np.testing.assert_allclose(_read(lambda x: np.linalg.norm(x, axis=0), x=x), np.hypot(*x), rtol=0, atol=1e-14)
 
@@ -337,7 +343,7 @@ def test_a_door_that_hands_one_point_has_nothing_to_compare_and_the_first_batch_
     bound = cp.bind_user_callable(lambda x: np.sum(x), cp.REGION_SLOTS, role="r")
     assert bound(x=(0.3, 0.6)) == pytest.approx(0.9)
     assert bound.state.compared == ()
-    with pytest.raises(ValueError, match="on a batch of 5 points"):
+    with pytest.raises(ReadsDisagreeError, match="on a batch of 5 points"):
         bound(x=(A, B))
 
 
@@ -377,7 +383,7 @@ def test_a_drift_that_agrees_on_its_first_cloud_is_compared_again_as_the_cloud_m
     coordinate reads the same both ways, and that agreement stood for every later step, of that solve and of later ones.
     The particles move, so each step's cloud is compared (#3033), and a step whose cloud has left the zone refuses the
     body. The body that reads its own point is the control."""
-    with pytest.raises(ValueError, match="reads differently"):
+    with pytest.raises(ReadsDisagreeError, match="reads differently"):
         _particle_solve(_dead_zone(), high=0.4)
     _particle_solve(lambda t, x, m: np.maximum(np.abs(x[0]) - 0.5, 0.0), high=0.4)
 
@@ -395,7 +401,7 @@ def test_a_drift_that_agrees_on_its_first_cloud_is_compared_again_as_the_cloud_m
 )
 def test_a_body_written_to_per_axis_vectors_is_refused_at_fp_fdm(body):
     problem = _problem(dimension=2, n=6)
-    with pytest.raises((ValueError, IndexError), match=r"on a batch of|no entry|too many indices"):
+    with pytest.raises(NoEntryPerPointError, match=r"no entry per point"):
         FPFDMSolver(problem).solve_fp_system(np.ones((6, 6)) / 36.0, drift_field=body, show_progress=False)
 
 
@@ -424,7 +430,7 @@ def test_a_users_source_is_read_as_a_tuple_and_refused_at_its_own_door():
         rtol=0,
         atol=1e-14,
     )
-    with pytest.raises(ValueError, match=r"source_term .*, on a batch of 7 points"):
+    with pytest.raises(ReadsDisagreeError, match=r"source_term .*, on a batch of 7 points"):
         cp.evaluate_solver_source(lambda t, x: np.max(x[0]), t=0.5, x=points, dimension=1)
 
 
@@ -644,7 +650,7 @@ def test_the_gradient_of_an_sdf_reads_it_as_a_tuple():
     np.testing.assert_allclose(sdf_gradient(points, lambda x: np.hypot(x[0], x[1]) - 1.0), expected, rtol=0, atol=1e-6)
     disk = Hypersphere(center=[0.0, 0.0], radius=1.0)
     np.testing.assert_allclose(sdf_gradient(points, disk.signed_distance), expected, rtol=0, atol=1e-6)
-    with pytest.raises(ValueError, match=r"sdf_func .*, on a batch of 3 points"):
+    with pytest.raises(NoEntryPerPointError, match=r"sdf_func .*, on a batch of 3 points"):
         sdf_gradient(points, lambda x: np.linalg.norm(x, axis=1) - 1.0)
 
 
@@ -727,7 +733,7 @@ class _DpAcrossTheBatch(_RowWise):
 
 
 def test_the_check_reads_a_hamiltonians_dp_as_well_as_its_value():
-    with pytest.raises(ValueError, match=r"_DpAcrossTheBatch\.evaluate_dp at t=0, a batch of \d+ rows"):
+    with pytest.raises(ReadsDisagreeError, match=r"_DpAcrossTheBatch\.evaluate_dp at t=0, a batch of \d+ rows"):
         refuse_a_hamiltonian_whose_reads_disagree(_DpAcrossTheBatch(), np.linspace(0.0, 1.0, 11))
 
 
@@ -745,14 +751,16 @@ def test_a_lagrangians_proximal_hands_its_stand_in_x_as_a_tuple():
     assert set(seen) == {tuple}
 
 
-@pytest.mark.parametrize("dimension", [1, 2, 3])
-def test_a_problem_refuses_a_point_only_hamiltonian_whichever_path_would_read_it(dimension):
+@pytest.mark.parametrize(("dimension", "refused_as"), [(1, ReadsDisagreeError), (2, ValueError), (3, ValueError)])
+def test_a_problem_refuses_a_point_only_hamiltonian_whichever_path_would_read_it(dimension, refused_as):
     """#2481: HJB-FDM in d >= 2, the GFDM batch path and the semi-Lagrangian solver never read a check. It is one check now,
-    where a problem takes the Hamiltonian, so none of them can be reached with one that disagrees."""
+    where a problem takes the Hamiltonian, so none of them can be reached with one that disagrees. In 1-D its batch read
+    returns a row that disagrees, refused as itself; in 2-D and 3-D it raises, refused as a ValueError (#3052)."""
     with pytest.raises(
-        ValueError, match=r"_PointOnly\.evaluate_H (could not be evaluated )?at t=0, a batch of \d+ rows"
-    ):
+        refused_as, match=r"_PointOnly\.evaluate_H (could not be evaluated )?at t=0, a batch of \d+ rows"
+    ) as refused:
         _problem(dimension=dimension, n=5, hamiltonian=_PointOnly())
+    assert type(refused.value) is refused_as
 
 
 @pytest.mark.parametrize(
@@ -814,7 +822,7 @@ def test_a_condition_holding_an_array_is_refused_whatever_its_shape(door, shape)
     """A condition is taken by its size, so a transposed array would be read in C order with no error, and `Conditions`
     holds a function of the continuum, not a projection onto one grid."""
     held = np.resize(_HELD, shape)
-    with pytest.raises(ValueError, match="no entry per point"):
+    with pytest.raises(NoEntryPerPointError, match="no entry per point"):
         _on_five_by_three(**{door: lambda x: held})
 
 
@@ -822,7 +830,7 @@ def test_a_condition_holding_an_array_is_refused_whatever_its_shape(door, shape)
 @pytest.mark.parametrize("shape", [(3, 5), (15,), (5, 1), (2,)])
 def test_a_problem_source_returning_no_entry_per_point_is_refused(door, shape):
     held = np.resize(_HELD, shape)
-    with pytest.raises(ValueError, match="no entry per point"):
+    with pytest.raises(NoEntryPerPointError, match="no entry per point"):
         _on_five_by_three(**{door: lambda t, x: held}).solve(max_iterations=1, tolerance=1e-3, verbose=False)
 
 
@@ -850,7 +858,7 @@ _NO_FIELD = [cp.CONDITION_SLOTS, cp.POTENTIAL_SLOTS, cp.REGION_SLOTS, cp.SOLVER_
 def test_a_door_with_no_field_reads_no_entry_from_a_batch_shaped_return(slots):
     x = (np.linspace(0.0, 1.0, 7),)
     held = np.linspace(0.1, 0.9, 7)
-    with pytest.raises(ValueError, match="no entry per point"):
+    with pytest.raises(NoEntryPerPointError, match="no entry per point"):
         cp.bind_user_callable(lambda x: held, slots, role="r")(x=x, t=0.0)
 
 
@@ -862,13 +870,13 @@ def test_a_door_with_no_field_reads_no_entry_from_a_batch_shaped_return(slots):
 def test_a_door_that_does_not_say_so_reads_no_fixed_array(slots):
     x = (np.linspace(0.0, 1.0, 7), np.linspace(1.0, 2.0, 7))
     held = np.array([[0.3, 0.1], [0.1, 0.2]])
-    with pytest.raises(ValueError, match=r"a return of shape \(2, 2\) has no entry per point"):
+    with pytest.raises(NoEntryPerPointError, match=r"a return of shape \(2, 2\) has no entry per point"):
         cp.bind_user_callable(lambda x: held, slots, role="r")(x=x, t=0.0)
 
 
 def test_a_constant_vector_drift_is_refused_by_the_check():
     x = (np.linspace(0.0, 1.0, 7), np.linspace(1.0, 2.0, 7))
-    with pytest.raises(ValueError, match=r"a return of shape \(2,\) has no entry per point"):
+    with pytest.raises(NoEntryPerPointError, match=r"a return of shape \(2,\) has no entry per point"):
         cp.bind_user_callable(lambda t, x, m: np.array([0.1, 0.2]), cp.COEFFICIENT_SLOTS, role="drift_field")(
             x=x, t=0.0, m=np.ones(7)
         )
@@ -1124,7 +1132,7 @@ def test_a_refused_body_is_compared_again_at_its_next_read(door):
     *The record*)."""
     read = _doors_that_keep_a_body()[door]
     for _ in range(2):
-        with pytest.raises(ValueError, match="reads differently"):
+        with pytest.raises(ReadsDisagreeError, match="reads differently"):
             read(_BATCH)
     np.testing.assert_allclose(np.ravel(read(_SAME)), 0.5, rtol=0, atol=1e-15)
 
@@ -1138,7 +1146,7 @@ def test_a_batch_that_differs_at_one_row_of_many_is_refused_at_that_row():
     first = np.r_[np.full(20, 0.5), 0.9]
     assert set(first[cp.spread_samples(first.size, 3)]) == {0.5}, "the rows a sample would read"
     with pytest.raises(
-        ValueError, match=re.escape("at 1 of 21 rows compared, by up to 0.4 where") + ".*at x=\\(0.9,\\)"
+        ReadsDisagreeError, match=re.escape("at 1 of 21 rows compared, by up to 0.4 where") + ".*at x=\\(0.9,\\)"
     ):
         bound(x=(first,))
 
@@ -1233,7 +1241,7 @@ def test_the_meshfree_particle_handler_reads_its_sdf_at_one_point_as_numbers():
 def test_a_batch_of_one_point_leaves_a_body_uncompared_and_the_next_batch_is_compared(door):
     read = _doors_that_keep_a_body()[door]
     read(_BATCH[:1])
-    with pytest.raises(ValueError, match="reads differently"):
+    with pytest.raises(ReadsDisagreeError, match="reads differently"):
         read(_BATCH)
 
 
@@ -1241,7 +1249,7 @@ def test_a_batch_of_one_point_leaves_a_body_uncompared_and_the_next_batch_is_com
 def test_an_empty_batch_reads_empty_and_the_next_batch_is_compared(door):
     read = _doors_that_keep_a_body()[door]
     assert np.size(read(np.zeros((0, 1)))) == 0
-    with pytest.raises(ValueError, match="reads differently"):
+    with pytest.raises(ReadsDisagreeError, match="reads differently"):
         read(_BATCH)
 
 
@@ -1531,7 +1539,7 @@ def _state_penalty(points):
 def test_each_door_that_compares_at_its_first_batch_refuses_a_misread(door):
     """Each of these doors' comparisons could be switched off with every test passing (review 1's survivors D03, D07, D11,
     D12, D13); the measure field, the manufactured pair and the drift are pinned with the doors that keep a body."""
-    with pytest.raises(ValueError, match="reads differently") as refused:
+    with pytest.raises(ReadsDisagreeError, match="reads differently") as refused:
         door(_BATCH)
     if door is _state_penalty:
         # Composed into the potential, it is refused inside the Hamiltonian's check, whose message wraps the
@@ -1541,7 +1549,7 @@ def test_each_door_that_compares_at_its_first_batch_refuses_a_misread(door):
 
 def test_a_difference_far_below_a_misread_is_still_refused():
     """The comparison's tolerance is round-off: a relative difference of 1e-5 is refused (review 1's survivor K17)."""
-    with pytest.raises(ValueError, match="reads differently"):
+    with pytest.raises(ReadsDisagreeError, match="reads differently"):
         _read(lambda x: x[0] * (1.0 + 1e-5 * (np.ndim(x[0]) > 0)), x=(np.linspace(1.0, 2.0, 7),))
 
 

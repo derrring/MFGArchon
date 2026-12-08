@@ -451,6 +451,26 @@ def _defined_by_the_library(fn: Any) -> bool:
 # such as x.shape (AttributeError), or a key looked up in it (KeyError). Anything else propagates as it is.
 _UNREADABLE = (TypeError, ValueError, IndexError, ArithmeticError, AttributeError, KeyError)
 
+
+class CallableRefusedError(Exception):
+    """A refusal the library makes of a callable it was handed (#3052). It derives from neither ``ValueError`` nor
+    any error a guard for a value that could not be computed takes, so no such guard takes it. A clause that names it
+    or a subtype, or takes ``Exception``, still can:
+    ``tests/unit/test_core/test_a_refusal_of_a_callable_has_one_owner_3052.py`` lists the one #3052's rule allows, and
+    those its later stages remove, as its plan v3 drew them."""
+
+
+class ReadsDisagreeError(CallableRefusedError):
+    """A body read a batch and its points differently: true of the body on any batch, so it is raised wherever the
+    comparison is made, a construction probe included (#2875, #3052)."""
+
+
+class NoEntryPerPointError(ReadsDisagreeError):
+    """A return with no entry per point of the batch it was handed, which a door with a field may return on another
+    batch: a probe on a batch the library chose and the solve does not hand skips it, and the solve's read of its own
+    batch decides (#3052)."""
+
+
 # The diagnostic of #3047: past `BoundCallable.check_on`'s returns for one point, an empty batch, a jax tracer and a
 # closure the library wrote, a batch is compared at every row, with no samples, no re-reads and the record not consulted.
 # Read from the environment at each call, so a worker process the library starts, which imports this module afresh, reads
@@ -512,7 +532,7 @@ def _refuse_unless_equal(
     each, where the caller gives them."""
     alone = np.atleast_2d(alone)
     if together.size != alone.size:
-        raise ValueError(
+        raise ReadsDisagreeError(
             f"{described}, reads differently {first} ({together.size} values) and {second} ({alone.size}). {guidance}"
         )
     together = together.reshape(alone.shape)
@@ -537,7 +557,7 @@ def _refuse_unless_equal(
         f"{np.squeeze(together[i])} and {np.squeeze(alone[i])} at {f'row {i}' if points is None else f'x={tuple(points[i].tolist())}'}"
         for i in worst[:3]
     )
-    raise ValueError(
+    raise ReadsDisagreeError(
         f"{described}, reads differently {first} and {second} at {differ.size} of {len(alone)} rows compared, "
         f"{how_far}: {shown}. {guidance}"
     )
@@ -659,7 +679,9 @@ def _compare_reads(
     together = _coordinates_last(together, shape, d)
     fixed = together.ndim > 0 and together.size != 1 and together.shape[: len(shape)] != shape
     if fixed and not slots.fixed_return:
-        raise ValueError(f"{described}: a return of shape {together.shape} has no entry per point. {guidance}")
+        raise NoEntryPerPointError(
+            f"{described}: a return of shape {together.shape} has no entry per point. {guidance}"
+        )
     rows_together, rows_alone = [], []
     picked = np.arange(count) if every_row else spread_samples(count, samples, turn)
     for flat in picked:
@@ -675,17 +697,25 @@ def _compare_reads(
             raise ValueError(f"{described}, one point at a time, raised {type(e).__name__}: {e}. {guidance}") from e
         alone = _coordinates_last(alone, shape, d)  # as a batch read may return it
         if fixed and alone.shape != together.shape:
-            raise ValueError(f"{described}: a return of shape {together.shape} has no entry per point. {guidance}")
+            raise NoEntryPerPointError(
+                f"{described}: a return of shape {together.shape} has no entry per point. {guidance}"
+            )
         own = together.shape if fixed else together.shape[len(shape) :]
         entry = np.ravel(alone) if fixed else _entry_at(alone, shape, own, index, slots)
         if entry is None:
-            raise ValueError(
+            raise NoEntryPerPointError(
                 f"{described}: one point's read returned shape {alone.shape}, which has no entry per point to compare "
                 f"with a batch's {together.shape}. {guidance}"
             )
         rows_alone.append(entry)
         rows_together.append(np.ravel(together) if fixed or together.size == 1 else np.ravel(together[index]))
-    width = max(row.size for row in (*rows_together, *rows_alone))
+    sizes = sorted({row.size for row in (*rows_together, *rows_alone)})
+    width = sizes[-1]
+    if not set(sizes) <= {1, width}:
+        raise ReadsDisagreeError(
+            f"{described}, reads differently together and one at a time: rows of {sizes} values, where each row is "
+            f"one value or {width}. {guidance}"
+        )
     _refuse_unless_equal(
         np.vstack([np.broadcast_to(row, (width,)) for row in rows_together]),
         np.vstack([np.broadcast_to(row, (width,)) for row in rows_alone]),
@@ -735,7 +765,9 @@ def _compare_with_others_moved(
             raise ValueError(f"{others}, raised {type(e).__name__}: {e}. {guidance}") from e
         again = _coordinates_last(again, shape, len(entries))
         if again.shape != together.shape:
-            raise ValueError(f"{others}, returned shape {again.shape}, and {together.shape} as handed. {guidance}")
+            raise ReadsDisagreeError(
+                f"{others}, returned shape {again.shape}, and {together.shape} as handed. {guidance}"
+            )
         whole = fixed or together.size == 1  # one value, or one array, for every point
         _refuse_unless_equal(
             np.ravel(again) if whole else again.reshape(count, -1)[kept],
@@ -788,7 +820,9 @@ class BoundCallable:
           at every row, whatever the record holds: the diagnostic of #3047, which docs/user/CONVENTIONS.md § A body must
           read a batch and a point the same, *What is compared*, states.
 
-        A difference, or one of `_UNREADABLE`'s raises, is refused. A refusal is not remembered: a later read compares again.
+        A difference is refused as `ReadsDisagreeError`, a return with no entry per point of the batch as its subtype
+        `NoEntryPerPointError`, and one of `_UNREADABLE`'s raises as a ``ValueError`` holding it (#3052). A refusal is
+        not remembered: a later read compares again.
         """
         x = values["x"]
         if all(np.ndim(entry) == 0 for entry in x) or _defined_by_the_library(self.fn):

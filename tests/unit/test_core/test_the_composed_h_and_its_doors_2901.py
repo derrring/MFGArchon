@@ -19,6 +19,7 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.core import hamiltonian as hm
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
+from mfgarchon.types.callable_protocols import ReadsDisagreeError
 from mfgarchon.utils.validation import ValidationError
 
 
@@ -163,7 +164,7 @@ def test_a_door_that_reads_another_hamiltonian_than_its_method_is_refused(hamilt
     # An infinite H differenced in the base class's methods is numpy's invalid value, not the subject here.
     with (
         np.errstate(invalid="ignore"),
-        pytest.raises(ValueError, match=r"\.evaluate_(H|dp|optimal_control) .*reads differently"),
+        pytest.raises(ReadsDisagreeError, match=r"\.evaluate_(H|dp|optimal_control) .*reads differently"),
     ):
         _problem(hamiltonian(hm.QuadraticControlCost(), coupling=_coupling))
 
@@ -190,7 +191,7 @@ class _ControlOffAtOnePair(hm.SeparableHamiltonian):
 
 def test_every_readable_pair_reaches_a_batch():
     """A control door off at one (node, probe) pair, on a Hamiltonian whose method can be read at some probes of a node."""
-    with pytest.raises(ValueError, match="evaluate_optimal_control"):
+    with pytest.raises(ReadsDisagreeError, match="evaluate_optimal_control"):
         _problem(_ControlOffAtOnePair(hm.QuadraticControlCost(), coupling=_coupling))
 
 
@@ -261,7 +262,7 @@ class _CallIgnoresPotential(hm.SeparableHamiltonian):
 @pytest.mark.parametrize(
     ("hamiltonian", "wall", "refusal"),
     [
-        (_BatchDropsPotential, _interior_wall, (ValueError, r"evaluate_H .*reads differently")),
+        (_BatchDropsPotential, _interior_wall, (ReadsDisagreeError, r"evaluate_H .*reads differently")),
         (_CallIgnoresPotential, _edge_wall, (ValidationError, r"does not reach its __call__")),
     ],
     ids=["the largest-wall node", "the wall read back"],
@@ -302,5 +303,5 @@ def test_reads_a_batch_false_excuses_a_raise_and_not_a_wrong_answer():
         warnings.simplefilter("always")
         _problem(_PointOnly(hm.QuadraticControlCost(), coupling=_coupling))
     assert not [str(w.message) for w in caught if "_PointOnly" in str(w.message)]
-    with pytest.raises(ValueError, match=r"evaluate_H .*reads differently"):
+    with pytest.raises(ReadsDisagreeError, match=r"evaluate_H .*reads differently"):
         _problem(_PointOnlyBatchWrong(hm.QuadraticControlCost(), coupling=_coupling))

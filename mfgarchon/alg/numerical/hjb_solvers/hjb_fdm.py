@@ -786,8 +786,9 @@ class HJBFDMSolver(BaseHJBSolver):
 
             # The step's own evaluation at its start state, run again: Newton's handler below takes a ValueError or
             # RuntimeError from it as a failed step, so the same error here decides nothing, and the step's own failure
-            # stands, to the owner's policy (#2644). Each read only the naming makes runs through the same owner, in
-            # `_refuse_a_non_finite_hjb_term` (#2981's reviews 3 and 4).
+            # stands, to the owner's policy (#2644). A refusal of a callable is neither, and leaves the step (#3052).
+            # Each read only the naming makes runs through the same owner, in `_refuse_a_non_finite_hjb_term` (#2981's
+            # reviews 3 and 4).
             evaluated = run_a_naming_read(start_state)
             if evaluated is None:
                 return
