@@ -398,8 +398,9 @@ def test_the_rival_condition_misses_the_record(name: str):
     n, nt, recorded = RIVAL_BELOW.get(name, (cell.levels[0], cell.nts[0], MEASURED[name][0]))
     own = solve_level(cell, n, nt, WENO).error
     assert recorded / LEVEL_BAND <= own <= recorded * LEVEL_BAND, (
-        f"{name}: at n = {n} the cell's error is {own:.4e}, outside the band around the recorded {recorded:.4e}; the "
-        f"fixture or the solver moved, so re-measure the cell and its rival there"
+        f"{name}: at n = {n} the cell's error is {own:.4e}, outside the band around the recorded {recorded:.4e}: the "
+        "cell's solve moved, which a change to its exact solution, its BC closure or the solver can each cause; find "
+        "what changed, then re-measure the cell and its rival there"
     )
     got = solve_level(replace(cell, bc=rival_bc), n, nt, WENO).error
     assert not (own / LEVEL_BAND <= got <= own * LEVEL_BAND), (
