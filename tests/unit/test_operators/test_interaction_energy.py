@@ -27,12 +27,15 @@ import numpy as np
 from scipy.special import erf
 
 from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.coupling.lions_correction import create_nonlocal_source
 from mfgarchon.core.coupling_costs import InteractionCost
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import GeometryProtocol, TensorProductGrid
 from mfgarchon.geometry.base import CartesianGrid
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc, periodic_bc
 from mfgarchon.geometry.implicit import Hyperrectangle
+from mfgarchon.operators.integro_diff.graphon_coupling import GraphonCouplingOperator
+from mfgarchon.operators.integro_diff.graphon_kernels import GeometricGraphon
 from mfgarchon.operators.interaction.convolution import ConvolutionCouplingOperator
 from mfgarchon.operators.interaction.energy_functionals import (
     CombinedEnergy,
@@ -810,3 +813,47 @@ def test_interaction_cost_binds_on_the_grid_the_measure_and_the_topology(case):
             match=r"GridPointMeasure: the problem's geometry is a Hyperrectangle, which is not a CartesianGrid",
         ):
             cost.bind(problem)
+
+
+# The measure cell measure/interaction_flat_derivative (#3057, #2724): the flat derivative int_0^1 W(x, y) m(y) dy at
+# m = 1, W = exp(-|x - y|^2 / (2 s^2)), s = 0.1, against its exact box integral, in L-infinity over the nodes of n = 81,
+# 161 and 321. Each path that integrates on the problem's measure meets the measure's order, 2.
+FLAT_S = 0.1
+FLAT_LEVELS = (81, 161, 321)
+
+
+def _flat_errors(path: str) -> list[float]:
+    errors = []
+    for n in FLAT_LEVELS:
+        x, m = np.linspace(0.0, 1.0, n), np.ones(n)
+        if path == "graphon_automatic":
+            got = GraphonCouplingOperator(x, GeometricGraphon(bandwidth=FLAT_S * np.sqrt(2))) @ m
+        else:
+            grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=no_flux_bc(dimension=1))
+            problem = _problem(grid)
+            if path == "interaction_cost":
+                got = InteractionCost(GaussianKernel(length_scale=FLAT_S)).bind(problem).flat_derivative(m)
+            else:
+                kernel = np.exp(-((x[:, None] - x[None, :]) ** 2) / (2 * FLAT_S**2))
+                got = create_nonlocal_source(kernel, problem.spatial_measure().weights)(0.0, x, np.zeros(n), m)
+        exact = FLAT_S * np.sqrt(np.pi / 2) * (erf(x / (FLAT_S * np.sqrt(2))) + erf((1 - x) / (FLAT_S * np.sqrt(2))))
+        errors.append(float(np.abs(np.asarray(got).ravel() - exact).max()))
+    return errors
+
+
+@pytest.mark.parametrize("path", ["interaction_cost", "nonlocal_source"])
+def test_the_flat_derivative_on_the_problems_measure_is_second_order(path):
+    errors = _flat_errors(path)
+    ratios = [errors[i] / errors[i + 1] for i in range(len(errors) - 1)]
+    assert all(r > 4 / 1.25 for r in ratios), f"{path}: errors {errors}, ratios {ratios}"
+
+
+def test_the_graphon_operators_automatic_path_is_first_order_2724():
+    """A change detector, not a measure cell: GraphonCouplingOperator's automatic path, the FFT for a translational
+    kernel, counts each end node as a whole cell, so its error is h / 2 at every level (#2724)."""
+    errors = _flat_errors("graphon_automatic")
+    assert errors == pytest.approx([6.25e-3, 3.125e-3, 1.5625e-3], rel=1e-6), (
+        f"the graphon operator's automatic path reads {errors}, no longer h / 2. If #2724's fix has landed, add the "
+        "path to test_the_flat_derivative_on_the_problems_measure_is_second_order, delete this test, and replace the "
+        "`-` part of measure/interaction_flat_derivative in scripts/oracle_pins.txt with that test's new case."
+    )
