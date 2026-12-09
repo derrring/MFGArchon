@@ -157,6 +157,8 @@ MET = {
     ("exit", 1): ("l1", "exit |M|"),
     ("exit", 2): ("l1", "exit |M|"),
 }
+#: The 2-D wall readings. Their n = 41 records are read by no test: they are the baseline the fix that lands second
+#: re-fits each face's order from (test_the_2d_wall_error_stays_at_its_record_3074_2760).
 WALLS_2D = (*(f"{face}{stat}" for face in ("x_min", "x_max", "y_min", "y_max") for stat in ("", " mean")), "corners")
 WALL_FACES_1D = ("x_min", "x_max")
 RIVAL = {"no_flux": "periodic", "periodic": "no_flux", "exit": "no_flux"}
@@ -596,9 +598,9 @@ def test_the_mass_drift_stays_at_its_record_3074(name: str, n: int):
         "with that test's targets. If only #2760's fix has landed, which lowers the 2-D mass drift without closing "
         "it, re-record the 2-D mass levels here."
         if _dim(name) == 2
-        else "In 1-D both #3074's fix and #1557's end-node averaging move the mass. If one has landed, re-record the "
-        "1-D mass levels here (after #3074's, also every level in MEASURED it moves). Once both have, assert the mass "
-        "constant in the cell, delete the 1-D cases of this test, and replace the mass `-` parts of "
+        else "In 1-D #3074's fix and the removal of #1557's end-node averaging each move the mass. If one has landed, "
+        "re-record the 1-D mass levels here (after #3074's, also every level in MEASURED it moves). Once both have, "
+        "assert the mass constant in the cell, delete the 1-D cases of this test, and replace the mass `-` parts of "
         "fp_particle/no_flux_1d and periodic_1d in scripts/oracle_pins.txt with that test's targets."
     )
     _band(name, "mass", n, retire=retire)
@@ -614,15 +616,16 @@ def test_a_uniform_start_is_high_at_the_walls_2760(reading: str, n: int):
         reading,
         n,
         retire="If #2760's fix has landed, assert the start uniform at the wall and corner cells in the no_flux_2d "
-        "cell, re-record MEASURED, delete this test, and replace the `-` part of fp_particle/no_flux_2d in "
+        "cell, re-record MEASURED, delete this test, and replace the start `-` part of fp_particle/no_flux_2d in "
         "scripts/oracle_pins.txt with that test's targets.",
     )
 
 
 @pytest.mark.parametrize(("name", "n"), [case for case in _detector_cases("no_flux") if _dim(case.values[0]) == 2])
 def test_the_2d_wall_error_stays_at_its_record_3074_2760(name: str, n: int):
-    """A change detector, not an oracle part: in 2-D the no-flux wall error does not fall with h at the head; with
-    #3074's and #2760's fix-like mutants together it falls again, and with either alone by less."""
+    """A change detector, not an oracle part: in 2-D, on the faces the drift points into, the no-flux wall error's
+    fitted order is 0.03 to 0.23 at the head, none clearing 1/2 - log2(ORDER_BAND) by its seed standard error; with
+    #3074's and #2760's fix-like mutants together it is 0.30 to 0.38 on each (#3057 comment 7534306683)."""
     retire = (
         "If #3074's or #2760's fix has landed, re-record the 2-D wall readings in MEASURED. The fix that lands second "
         "fits each face's order on its mean reading with both fixes in, at seeds 0 to 3 up to n = 41 and at n = 81 "

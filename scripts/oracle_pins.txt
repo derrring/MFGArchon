@@ -688,8 +688,9 @@ oracle fp_particle/no_flux_2d           tests/unit/test_alg/test_fp_particle_bc_
 oracle fp_particle/no_flux_2d           -
 # fp_particle/no_flux_2d: the start at the wall and corner cells (#2760)
 oracle fp_particle/no_flux_2d           -
-# fp_particle/no_flux_2d: the walls (#3074, #2760). On the faces the drift points into, the wall error does not fall
-#   with h at the head; with both issues' fix-like mutants it falls again on each (#3057 comment 7534306683). The fix
+# fp_particle/no_flux_2d: the walls (#3074, #2760). On the faces the drift points into, the wall error's fitted order
+#   is 0.03 to 0.23 at the head, none clearing 1/2 - log2(1.25) by its seed standard error; with both issues'
+#   fix-like mutants it is 0.30 to 0.38 on each (#3057 comment 7534306683). The fix
 #   that lands second fits each face's order again with both fixes in, on the face mean at seeds 0 to 3 up to n = 41
 #   and at n = 81 with seed 0 if its cost allows; if a face's order is below 1/2 - log2(1.25), that fix files a new
 #   issue, which blocks under #3057's triage rule 3.
