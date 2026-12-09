@@ -70,8 +70,8 @@ estimator the solver calls, ``kde_boundary.reflection_kde``, or for #2760 of the
 - **#3074, the mass**, max over steps of |mass(t) / mass(0) - 1| under the problem's measure, in the no-flux and
   periodic cells. ``reflection_kde`` scales each slice on a rectangle sum over every node, not on the problem's
   trapezoid measure; normalising on the measure takes the drift to rounding in 2-D. In 1-D the smoothing (#1557) leaves
-  a residual that closes only with it. #3074's fix also moves the no-flux and periodic L1 levels, so its PR re-records
-  them.
+  a residual that closes only with it. #3074's fix also moves L1 levels, the 2-D exit's among them, so its PR
+  re-records them. #2760's fix lowers the 2-D mass drift without closing it, so the 2-D cases turn red under it too.
 - **#3074 and #2760, the 2-D walls.** On the faces the drift points into, x_max and y_max under "plus" and x_min and
   y_min under "minus", the face mean's order over every level is 0.12, 0.23, 0.03 and 0.11, each within its standard
   error of the floor, while the L1 error falls at 0.95; the other four faces fall at 0.61 to 0.87. With #3074's
@@ -588,17 +588,18 @@ def test_the_seam_stays_at_its_record_2804(name: str, n: int):
 def test_the_mass_drift_stays_at_its_record_3074(name: str, n: int):
     """A change detector, not an oracle part: the estimator scales each slice on a rectangle sum over every node, not on
     the problem's measure, so the grid mass drifts where no particle leaves (#3074). In 1-D #1557's end-node averaging
-    moves the mass too, and a 1-D case turns red under either fix."""
+    moves the mass too, and in 2-D #2760's fix lowers it; a case turns red under any of these fixes."""
     retire = (
-        "If #3074's fix has landed, re-record the L1 levels of the no_flux and periodic fixtures in MEASURED, which it "
-        "moves too. In 2-D, assert the mass constant to rounding in the cell, delete the 2-D cases of this test, and "
-        "replace the mass `-` parts of fp_particle/no_flux_2d and periodic_2d in scripts/oracle_pins.txt with that "
-        "test's targets."
+        "If #3074's fix has landed, re-record every level in MEASURED it moves, the no_flux, periodic and 2-D exit L1 "
+        "levels among them. In 2-D, assert the mass constant to rounding in the cell, delete the 2-D cases of this "
+        "test, and replace the mass `-` parts of fp_particle/no_flux_2d and periodic_2d in scripts/oracle_pins.txt "
+        "with that test's targets. If only #2760's fix has landed, which lowers the 2-D mass drift without closing "
+        "it, re-record the 2-D mass levels here."
         if _dim(name) == 2
         else "In 1-D both #3074's fix and #1557's end-node averaging move the mass. If one has landed, re-record the "
-        "1-D mass levels here (after #3074's, also the L1 levels of the no_flux and periodic fixtures in MEASURED). "
-        "Once both have, assert the mass constant in the cell, delete the 1-D cases of this test, and replace the mass "
-        "`-` parts of fp_particle/no_flux_1d and periodic_1d in scripts/oracle_pins.txt with that test's targets."
+        "1-D mass levels here (after #3074's, also every level in MEASURED it moves). Once both have, assert the mass "
+        "constant in the cell, delete the 1-D cases of this test, and replace the mass `-` parts of "
+        "fp_particle/no_flux_1d and periodic_1d in scripts/oracle_pins.txt with that test's targets."
     )
     _band(name, "mass", n, retire=retire)
 
