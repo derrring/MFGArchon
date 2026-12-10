@@ -18,11 +18,12 @@ constructors.
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
 if TYPE_CHECKING:
+    from mfgarchon.alg.numerical.meshless_galerkin.discretization import MeshlessGalerkinDiscretization
     from mfgarchon.alg.numerical.meshless_galerkin.fp_solver import MeshlessGalerkinFPSolver
     from mfgarchon.alg.numerical.meshless_galerkin.hjb_solver import MeshlessGalerkinHJBSolver
 
@@ -76,7 +77,9 @@ def pair_mismatch(hjb: Any, fp: Any) -> str | None:
 
 
 def _difference(hjb: MeshlessGalerkinHJBSolver, fp: MeshlessGalerkinFPSolver) -> str | None:
-    h, f = hjb._disc, fp._disc
+    # Both halves build theirs with discretization_from_cloud; the weak-form base types it as its own base class.
+    h = cast("MeshlessGalerkinDiscretization", hjb._disc)
+    f = cast("MeshlessGalerkinDiscretization", fp._disc)
     found: list[str] = []
     same_nodes = hjb.dof_points.shape == fp.dof_points.shape and np.array_equal(hjb.dof_points, fp.dof_points)
     if not same_nodes:
