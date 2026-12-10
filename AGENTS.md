@@ -37,7 +37,7 @@ Novel/experimental algorithms, unpublished methods. **Key principle**: MFG-Resea
 | Documentation | Comprehensive | Minimal |
 | Testing | Admitted tests only (§ *Admission*) | Exploratory |
 
-**Migration (research → infra)**: when research matures — add tests, write docs, ensure API consistency, open a PR in MFGArchon.
+**Migration (research → infra)**: when research matures — verify it by a run that would go red if it were wrong and commit only what § *Admission* admits, write docs, ensure API consistency, open a PR in MFGArchon.
 
 ### Bug fixes from research ⚠️ CRITICAL
 Before modifying MFGArchon for a bug found in mfg-research:
@@ -144,7 +144,8 @@ Anchor output paths to **project root**, never CWD: ✅ `Path(__file__).resolve(
 Before a stable version, write few tests; a necessary oracle is exempt (user ruling, 2026-09-10).
 
 **Verifying a change and committing a test are two acts** (user ruling, 2026-12-10). Every change is
-verified, and its run goes into the evidence comment with its command and sha. A committed test is
+verified by a run that would go red if the change were wrong, and that run goes into the evidence
+comment with its command and sha. A committed test is
 one every later change must pass, so before 1.0 a test is committed only in the four classes below.
 For each assertion, name the change that would turn it red, and ask whether that change is a defect
 or a redesign. A rename, a moved owner, a narrowed input contract, a reworded message and a
@@ -160,12 +161,15 @@ unauditable; adding to it casually is how it got there.
    error, and under that regression the test's own assertion turns red while the committed oracles
    stay green (user ruling, 2026-12-10). A mutation the library does not refuse is such a regression.
    `scripts/discrimination_killmatrix.json` maps node ID → mutations killed, over the non-`slow`
-   selection only: a kill there is a candidate, confirmed by running the test under the mutation and
-   reading its own assertion fail, and whether the committed oracles stay green is read from a run,
-   under the mutation, of the oracles the mutated code reaches, `slow` ones included. A refusal test
+   selection only: a kill there is a candidate, confirmed by running the test under the mutation (its
+   `old`→`new` in `MUTATIONS`, `scripts/test_discrimination.py`, applied in a detached worktree) and
+   reading its own assertion fail: the traceback's last frame is an `assert` in the test or
+   `DID NOT RAISE`, and one under `mfgarchon/` is not a kill. Whether the committed oracles stay green
+   is read from a run, under the mutation, of the oracles the mutated code reaches, `slow` ones
+   included, with that selection's command in the evidence comment. A refusal test
    is in this class when removing the refusal would let its input return a wrong result, and so is
-   the committed check of § *Local patches are the anti-pattern*, item 4. **A confirmed kill of a mutation no committed oracle kills is evidence FOR keeping a test; the matrix's complement is not a delete-list.** A
-   sweep validates this ground and only this one, while a test earns its place on any of the four
+   the committed check of § *Local patches are the anti-pattern*, item 4. **A confirmed kill of a mutation no committed oracle kills is evidence FOR keeping a test; the matrix's complement is not a delete-list.** The
+   kill-matrix sweep validates this ground and only this one, while a test earns its place on any of the four
    here, so the zero-killer set is full of classes 2–4 that are invisible to it. `test_discrimination_ratchet.py`
    must be subtracted from any such count: `--ignore={SELF_TESTS}` removes it from every run, because it
    fails under *every* mutation and would add +1 to every kill count. Deleting on a zero count is the
@@ -250,21 +254,22 @@ unauditable; adding to it casually is how it got there.
    `M(0) @ expm(Qt)`, `rho_i * exp(v_n*dx/D)`, an LQG closed form, an Itô isometry. These do not rot
    when the API moves, because they pin mathematics rather than signatures.
 3. **It is a labelled defect pin** carrying its own retirement condition, so fixing the defect trips
-   it and the failure message is the instruction.
+   it and the failure message is the instruction. An xfail is one when its reason names the defect's
+   issue and says to remove the mark, and `raises=` names the exception the defect produces;
+   `xfail_strict = true` in `pytest.ini` trips it once the defect is fixed.
 4. **It guards an instrument the gate runs** — the capability matrix, the ratchets, their baselines in `scripts/`.
-
-`hasattr`, a signature, `raises(TypeError)`: these rot the first time the API moves, and they rot
-**silently**, still passing while measuring nothing.
 
 **A test that passes when the library is wrong is never committed** (user ruling, 2026-12-10). Its
 forms:
-- it cannot fail: both sides come from one path, it calls nothing in `mfgarchon`, its input cannot
+- it cannot fail: both sides come from one path, it never calls the code under test, its input cannot
   express the property (§ *The dimension must be able to express the property under test*), its
   bound is looser than the defect it names, or it asserts an absence through a channel that can
   miss what it looks for (a captured log, a filter, a lookup by name) with no presence assertion
   through the same channel (§ *Capturing a log record in a test*);
 - its expected value has no source: a captured current output, or a constant the library
   hard-codes, asserted as the right answer;
+- it rots silently when the interface moves: `hasattr`, a signature, the `TypeError` a wrong
+  argument raises, each still passing while measuring nothing;
 - for numerical code, it checks only that the code runs, returns finite values or has a shape.
   Whether a configuration can solve at all is the capability matrix's question.
 
@@ -278,8 +283,7 @@ findings are what the change is verified against, not a list of tests to commit.
 and not a broader one, and which input the message names, by a token a reader can grep for.** It
 does not assert the message's wording.
 
-**An existing test is judged when a change forces an edit to it, and once in the sweep of the whole
-suite against these rules (user ruling, 2026-12-10), assertion by assertion:**
+**An existing test is judged when a change forces an edit to it, assertion by assertion:**
 - an assertion on a name, a signature, a message's wording or a call path that the change turned red
   is deleted, not updated, unless it is in one of the four classes or another assertion the test
   keeps reads through it: a count of the recorded calls its values come from, the table a one-owner
@@ -294,8 +298,22 @@ suite against these rules (user ruling, 2026-12-10), assertion by assertion:**
 - an updated assertion owes the red run a committed one owes. One whose red run cannot be produced
   passes when the library is wrong, and is deleted;
 - the test stays while an assertion in one of the four classes remains. The PR body lists each
-  assertion it deletes, and each test it deletes whole, with the mutations that assertion turned red,
-  or says there were none.
+  assertion it deletes, and each test it deletes whole, with the mutations the kill matrix credits
+  to its test, each confirmed or refuted by running it as class 1 says, or says there were none.
+
+**The suite sweep** (user ruling, 2026-12-10, adopting the two layers the approving session
+proposed) deletes, assertion by assertion, what falls in either layer:
+- never committed at any stage: the forms listed above;
+- not committed before 1.0: an assertion on a message's wording, on which internal function was
+  called, or through a patched private function; a source scan with an exemption list; a one-off
+  before/after comparison kept as a test.
+
+An assertion in neither layer stays until a change forces an edit to its test. A test left with no
+assertion is deleted whole, with any fixture or helper that only deleted tests used. A class-1
+refusal test that matches the message's wording is rewritten to the form above, not deleted. A
+target of `scripts/oracle_pins.txt` or a test an open issue names is listed in the sweep PR's body
+and is not deleted without the user. The sweep's PRs go by area, and the kill matrix is re-recorded
+once, after the last.
 
 **Three questions, three sections. None overrules another.**
 
@@ -305,9 +323,10 @@ suite against these rules (user ruling, 2026-12-10), assertion by assertion:**
 | does a proposed **test** earn its place? | here |
 | **where** does an admitted test live? | the table below, under this same `##`. It says which *kind* a thing gets **if** a test is written; it does not oblige one |
 
-This section and § *Closing out a fix* differ in order and in membership. A happy-path run can
-be an honest way to **close** a fix, recorded and saying what it would not catch; it is not a reason
-to **add** a test, and it is never committed. Writing one anyway is the moment to file the "no oracle yet" issue instead.
+This section and § *Closing out a fix* differ in order and in membership. A happy-path run that
+went red with the fix reverted can be an honest way to **close** a fix, recorded and saying what it
+would not catch; it is not a reason to **add** a test, and it is never committed. Committing a test for it
+anyway is the moment to file the "no oracle yet" issue instead.
 
 **"Which convention does it defend" is a question, not a lookup.** The Joplin `[Principle]
 Conventions Index` and the mutations in `scripts/discrimination_baseline.json` are nearly disjoint (#2227),
@@ -349,7 +368,7 @@ passing one.
 **The discriminator is measurable, so do not argue it.** Write a mutation that breaks the property,
 run it in 1D, and read the difference.
 
-**`max|diff| = 0` in 1D means the test must go up a dimension. It does not mean going up is
+**`max|diff| = 0` in 1D means a test § *Admission* admits must go up a dimension. It does not mean going up is
 sufficient.** A 2D fixture that is symmetric in the relevant variable cannot express a defect in
 that variable either, and it looks exactly as healthy as one that can.
 
@@ -431,8 +450,8 @@ So state which of these the fix ends with, in the PR body, in this order of pref
    § *Admission* admits it; otherwise its run stays in the evidence comment.
 3. **A capability cell** — when the question is "can this configuration solve at all". Deliberately
    fixed-size: the matrix must not grow with the library.
-4. **A happy-path run** — recorded in the evidence comment and not committed, saying what it would
-   not catch.
+4. **A happy-path run that went red with the fix reverted** — recorded in the evidence comment and
+   not committed, saying what it would not catch.
 
 "There is no oracle for this yet" is an acceptable close-out and a fileable issue. A green suite is not evidence: independent review has found defects with the full local gate green (#1802).
 
@@ -442,10 +461,10 @@ the relevant disagreement, not merely on validity; every defect above sat on a c
 **Each behaviour the change gives the library, as the PR body states it, meets a mutant** (user
 ruling, 2026-11-26). Before review 1, and before the next review for a sentence a fix round adds: for
 each sentence that says what the change makes the library do on some input, alter the code it
-describes, in a detached worktree as § *Admission* runs the sweep, and name the test that turns red,
-a `slow` one run by path included. The test is committed only when § *Admission* admits it.
+describes, in a detached worktree as § *Admission* runs the kill-matrix sweep, and name the test that turns red,
+a `slow` one run by path included. The test is committed only when § *Admission* admits it (user ruling, 2026-12-10).
 Otherwise it stays in scratch, and the evidence comment holds its source, the mutant, and its
-command and output under the mutant and at the head, with the sha (user ruling, 2026-12-10). The body gives them as a table: the sentence, the
+command and output under the mutant and at the head, with the sha. The body gives them as a table: the sentence, the
 mutant, the test it turns red, and whether that test is committed. A
 sentence that carries its own command and sha (a reach case, a fuzz result) is
 evidence already, and this does not apply to it. A sentence with no red test goes under the body's
@@ -524,7 +543,7 @@ Do **not** edit: `mfgarchon/utils/version.py` (reads `importlib.metadata`; `mfga
 - **Changelog per PR (#1521)**: add a `changelog.d/<slug>.<category>.md` fragment (category ∈ `added/changed/removed/fixed`) — do **not** edit `CHANGELOG.md`. Fragments are separate files, so PRs never conflict on the changelog (batched or not). See `changelog.d/README.md`.
 - **Before merge**: the **local** full suite is authoritative — `./scripts/local_ci.sh` (see *Pre-commit / pre-merge checks*). GitHub's PR checks are a fast tier only and green there is **not** sufficient.
 - **Review before merge (MANDATORY)**: run an **independent adversarial review** of the PR before merging — a fresh reviewer (subagent / cross-model / worktree-isolated), *not* just author self-review. Merge only when it returns MERGE-OK, or after fixing every blocker it raises and re-reviewing. Local-green ≠ correct. A review blocks only on substance (user ruling, 2026-10-08):
-  - **Blocker**: a behaviour defect in the diff; a user-facing false statement (docs, error message, changelog) that would lead a user to solve a different problem; or a claimed fix with no test that goes red without it, committed where § *Admission* admits it and otherwise kept in scratch with its run in the evidence comment, unless the body lists it under *Known pin gaps* as having no oracle yet, with the issue that records it (user rulings, 2026-11-26 and 2026-12-10); or a partial fix that no admission in § *Local patches are the anti-pattern* covers, whatever its class line says. Fix it, then re-review. For a user-facing false statement, the re-review reads only the corrected text, since a corrected statement needs a second reader too. It counts as the next of the PR's three reviews.
+  - **Blocker**: a behaviour defect in the diff; a user-facing false statement (docs, error message, changelog) that would lead a user to solve a different problem; or a claimed fix with no test that goes red without it, committed only where § *Admission* admits it and otherwise kept in scratch with its run in the evidence comment, unless the body lists it under *Known pin gaps* as having no oracle yet, with the issue that records it (user rulings, 2026-11-26 and 2026-12-10); or a partial fix that no admission in § *Local patches are the anti-pattern* covers, whatever its class line says. Fix it, then re-review. For a user-facing false statement, the re-review reads only the corrected text, since a corrected statement needs a second reader too. It counts as the next of the PR's three reviews.
   - **A refusal, a warning and the advice in either say what was run**: what has cleared the case, and on what. They state no universal ("any", "always", a mechanism given as the reason for every case), because one input nobody ran refutes it, and the review then rebuilds the sentence rather than the fix.
   - **Must-fix, no re-review**: a false number or claim in a test docstring, a comment or the PR body, or in user-facing text where it would not lead a user to solve a different problem; or a missing or incomplete class line. Correct it, re-run the check, state the command and its output in the PR, and merge without another review round.
   - **Should-fix**: wording, clarity, style. Fix it or file it; it never blocks.
@@ -535,7 +554,7 @@ Do **not** edit: `mfgarchon/utils/version.py` (reads `importlib.metadata`; `mfga
   - **A boundary or geometric-kernel PR is fuzzed before review 1** (user rulings, 2026-10-26 and 2026-10-27). Its author runs a seeded fuzz with an oracle written from the rules, not from the code, and at least one rival that must fire on it. Its inputs are aimed at the edge of each branch condition the diff adds, removes or alters. For a boundary, that means starts and ends, each exactly on the face, inside the tolerance, just past it or clear, with every BC kind and priority the code reads. For a kernel, it means n, d, the sample's shape, scale per axis and placement, and the bandwidth, with samples at the edge of each refusal (a point, a line, a plane, a sample thin in its own units) and against walls and corners. The PR's plan names the population against the code's branch table, and the rival it must catch. When a correction after a review adds kernel or predicate logic, that logic gets a fuzz of its own before the next review, whose population reaches the branches it adds. The fuzz stays in scratch; a pin it motivates is committed only when § *Admission* admits it.
   - **A defect that predates the PR stays out of its fix rounds** (user ruling, 2026-10-20). A defect present at the base sha, found once review 1 has begun, goes through § *GitHub issue/PR management*'s *Before filing an issue*, unless its fix is a class fix with its own class line (§ *Local patches are the anti-pattern*) that the approver admits under § *A PR stays at its plan*. A defect the diff newly exposes is a behaviour defect in the diff.
   - **The PR body carries claims, not tallies** (user ruling, 2026-10-13). It states what changed, the class line where the PR fixes a defect, and the evidence for each claim that gates the merge. A class line there is its fact with its tracking issue, its owner, the check that holds it, and class or partial fix with the admission and the open issue that lists the remaining members; the census's runs stay in the plan and the evidence comment. Every number in it sits beside the command that printed it and the sha it ran at; a number with no command is not written, except the one-line record of each review (its number, verdict and tokens), which stays in the body. Measurements no gating claim rests on go in a comment on an issue the PR addresses, which the body links. A review rebuilds the claims that gate the merge. A number no gating claim rests on is not rebuilt: it moves to the issue comment or is deleted, as a must-fix.
-  - **An evidence comment carries what a claim reads, once** (user rulings, 2026-11-27 and 2026-11-30; #3002). A comment on an issue the PR or its plan addresses holds the command, the sha or shas, the output rows a claim in it reads and the control rows the claim rests on, and no other rows; a reader who wants the rest runs the cited command at the cited sha. A count or a universal claim quotes the total its script prints, how many members the claim covers and how many satisfy it, and a script that prints none gets a new version that does; of the rows behind the total, the comment posts, besides its control rows, only those that contradict the claim and those a rule in this file lists, such as a census's members. A re-run of the same script version at another sha posts the rows whose output differs from the cited run at its sha, its control rows and the number of rows that agree; a census's members, and a case or a control that a rule in this file requires at each sha, are posted at each. A script's source goes up once per version and is cited after that by its comment id, the number in the comment's URL. A comment superseded whole starts with `[SUPERSEDED <date>] SUPERSEDED-BY: <comment id>`, its successor names it, and it is then minimized (`gh api graphql`, mutation `minimizeComment` on its `node_id`, classifier `OUTDATED`); a comment that a re-run of the same script version cites is not superseded, and one superseded in part starts with `[PARTIALLY-SUPERSEDED <date>] SUPERSEDED-BY: <comment id>` and stays shown. Such a comment restates no ruling, plan or earlier comment, and links them instead, because a copy costs each reader who opens it and does not follow its source. In such a comment a count, and in such a comment or the body a universal claim (one over every member of a set, such as "all", "each", "every", "any", "always", "none", "never" or "no") or a claim that something was checked or confirmed, is written after its command has run and sits beside that command and its sha or shas; the review record's line in the body keeps the exemption the bullet above gives it.
+  - **An evidence comment carries what a claim reads, once** (user rulings, 2026-11-27 and 2026-11-30; #3002). A comment on an issue the PR or its plan addresses, or on the PR where it addresses none, holds the command, the sha or shas, the output rows a claim in it reads and the control rows the claim rests on, and no other rows; a reader who wants the rest runs the cited command at the cited sha. A count or a universal claim quotes the total its script prints, how many members the claim covers and how many satisfy it, and a script that prints none gets a new version that does; of the rows behind the total, the comment posts, besides its control rows, only those that contradict the claim and those a rule in this file lists, such as a census's members. A re-run of the same script version at another sha posts the rows whose output differs from the cited run at its sha, its control rows and the number of rows that agree; a census's members, and a case or a control that a rule in this file requires at each sha, are posted at each. A script's source goes up once per version and is cited after that by its comment id, the number in the comment's URL. A comment superseded whole starts with `[SUPERSEDED <date>] SUPERSEDED-BY: <comment id>`, its successor names it, and it is then minimized (`gh api graphql`, mutation `minimizeComment` on its `node_id`, classifier `OUTDATED`); a comment that a re-run of the same script version cites is not superseded, and one superseded in part starts with `[PARTIALLY-SUPERSEDED <date>] SUPERSEDED-BY: <comment id>` and stays shown. Such a comment restates no ruling, plan or earlier comment, and links them instead, because a copy costs each reader who opens it and does not follow its source. In such a comment a count, and in such a comment or the body a universal claim (one over every member of a set, such as "all", "each", "every", "any", "always", "none", "never" or "no") or a claim that something was checked or confirmed, is written after its command has run and sits beside that command and its sha or shas; the review record's line in the body keeps the exemption the bullet above gives it.
   - **A review's checkouts are worktrees, not copies, and they leave with the review** (user ruling, 2026-11-11). Whoever puts a review's base or head on disk, the reviewer or the session that dispatches it, takes `git worktree add --detach <scratch>/<name> <sha>`, or `mkdir -p <dir> && git archive <sha> | tar -x -C <dir>` where it needs no git, and the session that opened it removes it once the review has returned: `git worktree remove <scratch>/<name>`, or `rm -rf <dir>` for an archive. `git worktree remove` deletes ignored caches without `--force` and refuses only on a tracked change or an untracked file, which a read-only review should not have made, so read `git -C <scratch>/<name> status` before adding `--force`. A script run there imports the main checkout unless `PYTHONPATH` names the worktree (#1868). A recursive copy of a working tree carries its ignored directories along (`.venv`, `.mypy_cache`, `__pycache__`), and macOS's daily `/usr/libexec/tmp_cleaner` deletes a file under `/tmp` only once its access, modification and change times are all more than three days old, so a long session's copies outlive their reviews.
 
 ### GitHub issue/PR management ⚠️ MANDATORY
@@ -551,7 +570,7 @@ gh issue edit N --add-label "priority: medium,area: algorithms,size: small,type:
 git checkout -b feature/descriptive-name
 gh pr create --title "…" --body "Fixes #N" --label "priority: medium,area: algorithms,size: small,type: enhancement,status: in-review"
 ```
-Feature process: issue (labelled) → branch → core code in `mfgarchon/<sub>` → examples → tests → docs → benchmarks → label PR to match.
+Feature process: issue (labelled) → branch → core code in `mfgarchon/<sub>` → examples → verification (§ *Admission*) → docs → benchmarks → label PR to match.
 
 **Before filing an issue** (user rulings, 2026-10-09, 2026-10-18, 2026-10-19 and 2026-12-07). Search issues by family label, `gh issue list --label "family: <name>" --state all --limit 1000`, and by code site or owner, `gh issue list --search "<name>" --state all --limit 1000`. Leave out any `in:` qualifier, so the search reads comments too: folds and ledger entries sit in comments. `--state all` brings in the closed issues the reopen case needs. 1000 is the search API's cap. Piped or with `--json`, a smaller limit truncates without any sign, and so does the cap, so a result as long as its limit may have been cut off. Then take the first of these that applies:
 1. **Open a new issue** when the finding needs a separate decision, or when folding would lose its priority or size, even if an open issue's fix or approved staged plan covers it. A default-path wrong result "pre-empts as before" (#2573), so folding it into a lower-priority issue loses its priority. During the #2512 phase, a low-priority behaviour defect off the default path that this case would open is ledgered instead (case 4), and its decision is made when the ledger is triaged (user ruling, 2026-12-07).
