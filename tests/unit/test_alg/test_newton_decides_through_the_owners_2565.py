@@ -107,7 +107,7 @@ def test_a_newton_solver_given_no_verdict_keeps_its_norm_test():
     F = lambda x: x**2 - 2.0  # noqa: E731
     # The residuals from 1.0 are 0.25, 6.9e-3, 6.0e-6, 4.5e-12: at 1e-6 the stop falls between the last two,
     # so a threshold moved by a factor of 10 stops one iterate early.
-    x, info = NewtonSolver(tolerance=1e-6, line_search=False).solve(F, 1.0)
+    x, info = NewtonSolver(tolerance=1e-6, line_search=False, norm=np.linalg.norm).solve(F, 1.0)
     assert info.converged
     assert info.residual_history[-1] < 1e-6 <= info.residual_history[-2]
     assert abs(x - np.sqrt(2.0)) < 1e-9
@@ -118,6 +118,6 @@ def test_a_newton_solver_given_no_verdict_keeps_its_norm_test():
         seen.append((float(x_k), float(F_k)))
         return len(seen) == 2, "second iterate"
 
-    _, info = NewtonSolver(tolerance=1e-10, line_search=False).solve(F, 1.0, converged=verdict)
+    _, info = NewtonSolver(tolerance=1e-10, line_search=False, norm=np.linalg.norm).solve(F, 1.0, converged=verdict)
     assert info.iterations == 2
     assert all(f == x_k**2 - 2.0 for x_k, f in seen)

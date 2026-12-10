@@ -293,6 +293,13 @@ class RollingConvergenceMonitor:
 RELATIVE_CHANGE_FLOOR = 1e-12
 
 
+def space_time_l2(history: np.ndarray, dt: float, *, l2: Callable[[np.ndarray], Any]) -> float:
+    """The discrete L2 norm of a ``(time, *spatial)`` history, ``sqrt(dt * sum_n l2(history[n]) ** 2)``, with ``l2`` the
+    spatial measure's (#2555, #2566). :func:`l2_change` measures a change in it, and the outer Newton phase its residual
+    (#1885)."""
+    return float(np.sqrt(dt * np.sum(np.square(l2(history)))))
+
+
 def l2_change(new: np.ndarray, old: np.ndarray, dt: float, *, l2: Callable[[np.ndarray], Any]) -> tuple[float, float]:
     """The absolute and relative discrete L2 change of a ``(time, *spatial)`` history (#2555).
 
@@ -302,8 +309,8 @@ def l2_change(new: np.ndarray, old: np.ndarray, dt: float, *, l2: Callable[[np.n
     unless that norm is at most :data:`RELATIVE_CHANGE_FLOOR`. ``l2`` is keyword-only, so a caller that hands an
     integral in its place is refused rather than read as a norm.
     """
-    absolute = float(np.sqrt(dt * np.sum(np.square(l2(new - old)))))
-    norm_new = float(np.sqrt(dt * np.sum(np.square(l2(new)))))
+    absolute = space_time_l2(new - old, dt, l2=l2)
+    norm_new = space_time_l2(new, dt, l2=l2)
     relative = absolute / norm_new if norm_new > RELATIVE_CHANGE_FLOOR else absolute
     return absolute, relative
 

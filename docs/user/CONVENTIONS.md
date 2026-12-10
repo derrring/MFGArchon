@@ -1532,24 +1532,54 @@ Each criterion that reads it, with its quantity:
   through `l1`, against `FP_MASS_BLOWUP_FACTOR` times the same figure in the solve's first FP output. A route
   whose components exchange mass (`MassInvariant.TOTAL`: `GraphMFGSolver`, `RegimeSwitchingIterator`) reads one
   figure, the largest over $t$ of the sum over components of each one's $L^1$ norm at $t$; the others read one
-  figure per component.
+  figure per component;
+- the inner HJB stop below: the residual through `l2`, and its bound through `osc` and `l2` (#1885).
 
-*Not yet met (#2566): the inner Newton and fixed-point stops below are its stage 2 (#1885). The other
-iterations' own stops, the reports and public utilities that compute a norm of their own, $W_1$ and the test
-oracles are its stages 3 and 4 (#3067). The coupled routes' reported mass drift (`coupled_result._drift`) reads
+*Not yet met (#2566): the other iterations' own stops, the reports and public utilities that compute a norm
+of their own, $W_1$ and the test oracles are its stages 3 and 4 (#3067). The coupled routes' reported mass drift (`coupled_result._drift`) reads
 a mass history whose source, and on a mesh whose measure, #3065 decides.
 `tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py` allows each by qualified
 name, with the stage that removes it, and fails on a place it has not classified.*
 
-**The inner Newton tolerance bounds the grid-scaled residual norm**, and
-`base_hjb.hjb_residual_norm` is its owner on every Newton path (ruled 2026-10-08). So a tolerance means
-the same thing under refinement and across schemes. *Not yet met (#2429, #1885): the owner's one caller
-is the 1-D FDM path's `newton_hjb_step`. The n-D FDM and GFDM Newton paths compare an unscaled
-`np.linalg.norm(residual)` against the same `DEFAULT_NEWTON_TOLERANCE`. The weak-form Newton path, which
-`HJBFEMSolver` and `MeshlessGalerkinHJBSolver` take with `use_newton=True`, stops on the mass-matrix norm
-of the Newton step rather than on a residual, against its own default of `1e-6`. And the owner takes a
-scalar `dx`, which can carry a uniform grid's cell volume but not a graded grid's or a scattered point
-set's weights.*
+**The inner Newton tolerance bounds the stop's share of $u$'s error relative to $u$'s oscillation.** A step
+from $U^{n+1}$ to $U^n$ stops at the first iterate $u$ with
+$\lVert F_n(u)\rVert \le \tau_n = \mathrm{rtol}\,(\operatorname{osc} U^{n+1} + \Delta t\,\operatorname{osc}_P F_n(U^{n+1}))/T + \rho_n$,
+`newton_tolerance` being rtol. Here $\lVert\cdot\rVert$ is the measure's `l2` and
+$\operatorname{osc} v = \lVert v - \bar v\rVert$, with $\bar v$ the measure's mean; $\operatorname{osc}_P$ is taken
+over the rows $P$ that hold the PDE, those the boundary condition does not replace, in the measure restricted to
+them. $F_n(u) = (u - U^{n+1})/\Delta t + H - S$ on $P$, so a step's error in $u$ is about
+$\Delta t\,\lVert F_n\rVert$, and a stable backward sweep accumulates about $T \max_n \lVert F_n\rVert$: the stop adds
+about rtol to $u$'s error relative to its oscillation. **The stop is scale- and gauge-invariant:** scaling $u$ scales
+$\tau_n$, and a constant added to $u$, from a source, a running cost or a terminal cost, moves neither oscillation,
+since it reaches $F_n$ only on $P$ and uniformly there.
+$\rho_n = 100\,\varepsilon\,(\lVert U^{n+1}\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$, with
+$\varepsilon$ double precision's, holds the bound above rounding where both oscillations vanish. It grows with a
+constant, and binds, the threshold then being $\rho_n$, once $u$'s size exceeds
+$\mathrm{rtol}\,\Delta t/(100\,\varepsilon\,T)$ times its oscillation: $2.3 \times 10^6$ at rtol $10^{-6}$ and
+$N_t = 20$, a constant of about $10^6$ on #1885's case. That is double precision's limit, not the stop's. **The solve
+as a whole is not gauge-invariant, in three places:** 1-D FDM's Newton step cap is absolute (#3076); n-D FDM's
+finite-difference Jacobian perturbs $u$ by an absolute $10^{-7}$ (#3077); and the outer Picard stop is relative to
+$\lVert U\rVert$, so $U$'s constant mode lags (#2573). The norm is the measure's `l2`, through
+`base_hjb.hjb_residual_norm` on every path, and the line searches' merits and the 1-D step cap read it too; the
+2026-10-08 ruling settled the norm and its owner (#2429 comment 6056719248, C2), and the 2026-12-10 ruling settled
+the form (#1885). `base_hjb.hjb_step_threshold` forms $\tau_n$, and `base_hjb.checked_inner_tolerance` refuses a
+`newton_tolerance` that is not a finite number greater than 0, on 1-D and n-D FDM and on GFDM.
+
+**The fixed-point path** recovers $F_n(u)$ from $G(u) - u$ row by row, $-(G(u) - u)/\Delta t$ on $P$ and
+$-(G(u) - u)$ on the replaced rows, and stops on the same $\lVert F_n(u)\rVert \le \tau_n$. The bound certifies the
+iterate it measured, $u$; the point the solver returns is one relaxed step from it,
+$u + \mathrm{relaxation}\,(G(u) - u)$, which is $G(u)$ itself at `HJBFDMSolver`'s default `relaxation=1.0`.
+
+**GFDM's measure** is built once, at construction. When the collocation points are the grid's nodes, row for row in
+C order to $10^{-9}$ of the finest spacing (`tensor_grid.points_are_grid_nodes`, which GFDM's density reading also
+uses), it is the problem's `spatial_measure()`, its weights flattened in C order. Otherwise, shuffled grid nodes
+included, it is the point-average measure over the collocation points, weights $1/n$, so no grid weight is applied by
+index to a node it does not belong to. GFDM's stop, its Armijo merit, its $\tau_n$ and its failure record read it.
+
+**The weak-form Newton path** (`WeakFormHJBSolver`, which `HJBFEMSolver` and `MeshlessGalerkinHJBSolver` take with
+`use_newton=True`) stops on the mass-matrix norm of the Newton step instead, against its own `newton_tolerance`, an
+absolute bound with its own default of $10^{-6}$: its residual's consistent norm needs $M^{-1}$, and the mesh's
+measure is #3065's.
 
 ### A kernel density bandwidth is a factor
 

@@ -153,7 +153,9 @@ _STAGE_1_LEFT = {
 
 #: Stage 2 (#3052): plan v3's 474 members of stage 2 (its member list at 0bc02ab3f), one row per function and type:
 #: ``members`` of the function's ``raises`` raises of ``type`` are members. A row fails when that number of raises
-#: changes, so a member retyped or gone fails it, and so does a raise of the type added beside them.
+#: changes, so a member retyped or gone fails it, and so does a raise of the type added beside them. One member has
+#: moved since: `HJBFDMSolver.__init__`'s refusal of its ``newton_tolerance`` is `base_hjb.checked_inner_tolerance`'s,
+#: still a ``ValueError`` (#1885, ruling 7575160952).
 _STAGE_2 = json.loads((Path(__file__).resolve().parent / "fixtures" / "stage_2_members_3052.json").read_text())
 
 #: Stage 3 (#3052): the clauses taking ``Exception`` that plan v3's census 2 finds between a member's raise and the caller

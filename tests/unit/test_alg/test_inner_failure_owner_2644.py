@@ -145,7 +145,8 @@ def test_newtons_reason_says_how_it_stopped(stop, max_iterations, monkeypatch):
 
 
 def _terminal_problem(terminal):
-    """The 1-D problem of `_problem` with the given terminal: steep (30(x-0.7)^2) fails 2 steps at a 3-step budget."""
+    """The 1-D problem of `_problem` with the given terminal: steep (30(x-0.7)^2) fails 1 step at a 3-step budget
+    (2 under the absolute stop #1885 replaced)."""
     model = Model(
         hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0), coupling=lambda m: m),
         volatility=0.4,
@@ -164,7 +165,7 @@ def _terminal_problem(terminal):
 @pytest.mark.parametrize("coupler", ["graph", "regime switching", "multi-population"])
 def test_one_hjb_solver_in_two_slots_is_refused(coupler):
     """The repo built `GraphMFGSolver([p, p], ..., [h, h], ...)`: one HJB solver object for two nodes. A solver's record
-    is its latest solve, so with a steep terminal at node 0 (2 failed steps at a 3-step budget) and a flat one at node
+    is its latest solve, so with a steep terminal at node 0 (a failed step at a 3-step budget) and a flat one at node
     1, reading the solver's record certified the result, converged=True at 658d143f (#2644 review 1, M1). One object in
     several slots is refused by name before the solve, on every coupler, and its policy is left as it was (#2644).
     With one solver per slot the same solve is taken, and its result lists what each slot's solver reports."""
@@ -201,7 +202,7 @@ def test_one_hjb_solver_in_two_slots_is_refused(coupler):
     reported = [failure for hjb in own for failure in hjb.inner_solve_failures()]
     assert not result.converged
     assert result.metadata["inner_hjb_failures"] == reported
-    assert len(reported) == 2, len(reported)
+    assert len(reported) == 1, len(reported)
     hjb = HJBFDMSolver(steep, max_newton_iterations=3)
     with pytest.raises(ValueError, match="Pass one HJB solver per slot"):
         build([hjb, hjb]).solve()
@@ -350,7 +351,8 @@ def test_the_weak_form_newton_refuses_an_exhausted_budget_and_records_it_when_as
 
 def test_hjb_gfdm_records_the_residual_of_the_step_it_returns():
     """The recorded residual is the returned step's, with its boundary rows, recomputed here outside the step: at the
-    recorded level, from the returned values (#2599's fixture, the constant terminal, one Newton iteration a step)."""
+    recorded level, from the returned values (#2599's fixture, the constant terminal, one Newton iteration a step), as
+    the problem's measure's L2 norm (#1885)."""
     L, T, NX, NT = 2.0, 1.0, 21, 10
     x = np.linspace(0.0, L, NX)
     bc = BoundaryConditions(
@@ -391,5 +393,6 @@ def test_hjb_gfdm_records_the_residual_of_the_step_it_returns():
         grad, lap = solver._compute_derivatives_vectorized(U[n])
         pde = solver._compute_hjb_residual_hamiltonian(U[n], U[n + 1], M[n], grad, lap, H, n * T / NT)
         _, residual = solver._apply_boundary_conditions_to_sparse_system(None, pde, n, U[n])
-        np.testing.assert_allclose(failure.residual, np.linalg.norm(residual), rtol=1e-12)
-        assert failure.residual >= solver.newton_tolerance
+        # The collocation points are the grid's nodes, so the norm is the problem's measure's L2 (#1885)
+        np.testing.assert_allclose(failure.residual, problem.spatial_measure().l2(residual), rtol=1e-12)
+        assert failure.residual > failure.tolerance

@@ -1,7 +1,7 @@
 {
   "_comment": "Every keyword argument in a docstring example must be a real parameter of the callee it names.",
-  "checked": 973,
-  "blocks": 558,
+  "checked": 979,
+  "blocks": 550,
   "findings": [
     "mfgarchon.geometry.protocol.detect_geometry_type: NetworkGeometry(n_nodes=...)",
     "mfgarchon.geometry.protocol.detect_geometry_type: NetworkGeometry(topology=...)",
@@ -14,8 +14,6 @@
     "mfgarchon.operators.interpolation.projection._grid_to_mesh_interpolation: TensorProductGrid(resolution=...)",
     "mfgarchon.operators.interpolation.projection._mesh_to_grid_delaunay: TensorProductGrid(resolution=...)",
     "mfgarchon.operators.reconstruction: compute_weno5_derivative_1d(direction=...)",
-    "mfgarchon.utils.numerical.nonlinear_solvers.FixedPointSolver: FixedPointSolver(tol=...)",
-    "mfgarchon.utils.numerical.nonlinear_solvers.NewtonSolver: NewtonSolver(tol=...)",
     "mfgarchon.utils.sparse_operations.SparseMatrixBuilder: SparseMatrixBuilder(format=...)"
   ]
 }
