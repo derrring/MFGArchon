@@ -1283,12 +1283,15 @@ class HJBGFDMSolver(BaseHJBSolver):
     def _positive_qp_fan_bc_rows(self, time_idx: int) -> dict[int, tuple[np.ndarray, float]]:
         """positive_qp_fan's boundary rows ``{i: (row_coeffs, bc_target)}`` for HJBHowardSolver (#1689 PR 4): a
         Dirichlet point's value-form row (`_bc_row_for_point`, as `_value_form_bc_rows` builds it), and a reflecting
-        point's value-copy row ``u_b - u_j = 0`` to its nearest interior node (`PositiveQPFan.copy_rows`)."""
+        point's value-copy row ``u_b - u_j = 0`` to its nearest interior node (`PositiveQPFan.copy_rows`). A point whose
+        PDE row `_keeps_pde_row` keeps gets none, as in `_value_form_bc_rows` (#1885)."""
         n = self.n_points
         current_time = time_idx * (self.problem.T / self.problem.Nt) if getattr(self.problem, "Nt", 0) > 0 else 0.0
         copy_rows = self._positive_qp_fan.copy_rows
         rows: dict[int, tuple[np.ndarray, float]] = {}
         for i, bc_enum, segment, normal in self._classified_boundary_points():
+            if self._keeps_pde_row(i, bc_enum):
+                continue
             if i in copy_rows:
                 row = np.zeros(n)
                 row[i], row[copy_rows[i]] = 1.0, -1.0
