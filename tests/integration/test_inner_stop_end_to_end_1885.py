@@ -7,10 +7,11 @@ one inner solve per call of the bound's owner.
 - **The scale** (pin 4): on the exact family ``U_s = s U_1`` (terminal cost, coupling and control cost all times ``s``,
   so the density is unchanged), every inner solve evaluates the same number of norms at ``s = 1`` and ``s = 0.01``, on
   1-D FDM, 2-D FDM and GFDM.
-- **The gauge** (pin 2): a constant ``c = 1e4`` in the potential, which enters the HJB as a source does, shifts U by ``c (T - t)`` and leaves the density alone;
-  on GFDM every inner solve both runs make evaluates the same number of norms at ``c = 0`` and ``c = 1e4``. The outer
-  stop is relative to ``||U||``, so the larger U can end the coupling sooner (#2573). n-D FDM's finite-difference
-  Jacobian perturbs U by an absolute step, so its decisions move with ``c`` (#3077); its pin is the density (pin 3).
+- **The gauge** (pin 2): a constant ``c = 1e4`` in the potential, which enters the HJB as a source does, shifts U by
+  ``c (T - t)`` and leaves the density alone; on GFDM every inner solve both runs make evaluates the same number of
+  norms at ``c = 0`` and ``c = 1e4``. The outer change is relative to ``||U||`` (``l2_change``, #2555), so the larger U
+  can end the coupling sooner. n-D FDM's finite-difference Jacobian perturbs U by an absolute step, so its decisions
+  move with ``c`` (#3077); its pin is the density (pin 3).
 - **The density under a large constant** (pin 3): on 2-D FDM, M at ``c = 1e4`` and at ``c = 0`` is within ``1e-6`` of the
   ``c = 0`` problem's M at ``newton_tolerance = 1e-11``.
 - **A large constant converges** (pin 7): at ``c = 1e4`` the coupled solve converges on 2-D FDM and GFDM, which a stop on a
