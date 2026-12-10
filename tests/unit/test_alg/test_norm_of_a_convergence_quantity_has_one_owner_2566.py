@@ -194,6 +194,9 @@ ALLOWED = {
     "mfgarchon/alg/numerical/hjb_solvers/hjb_semi_lagrangian.py": {
         "HJBSemiLagrangianSolver.solve_hjb_system": (STAGES_3_AND_4, ("norm",)),
     },
+    "mfgarchon/alg/numerical/weak_form_hjb_solver.py": {
+        "WeakFormHJBSolver._solve_timestep_newton": (MESH_MEASURE, ("sqrt",)),
+    },
     "mfgarchon/alg/optimization/optimal_transport/sinkhorn_solver.py": {
         "SinkhornMFGSolver._check_mfg_convergence": (STAGES_3_AND_4, ("norm",)),
         "SinkhornMFGSolver._sinkhorn_log_domain": (
@@ -653,10 +656,6 @@ EXCLUDED = {
                 "weighted accumulation",
             ),
         ),
-    },
-    "mfgarchon/alg/numerical/weak_form_hjb_solver.py": {
-        # The weak form keeps its own absolute step criterion (#1885 plan v1.3, section 0)
-        "WeakFormHJBSolver._solve_timestep_newton": (STEP, ("sqrt",)),
     },
     "mfgarchon/alg/optimization/optimal_transport/sinkhorn_solver.py": {
         "SinkhornMFGSolver._compute_entropic_cost": (OBJECTIVE, ("sum times a spacing",)),
