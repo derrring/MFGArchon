@@ -315,7 +315,8 @@ target of `scripts/oracle_pins.txt` or a test an open issue names is listed in t
 and is not deleted without the user. A `test_*_has_one_owner_*` scan is deleted once its fact is
 found held by one of the first two guarantees of § *Local patches are the anti-pattern*, item 4;
 where only the scan holds it, an issue moving the fact to one of them is filed first, and the scan
-stays until that issue closes. The sweep's PRs go by area, and the kill matrix is re-recorded
+stays until that issue closes. A scan that a change edits is held by the same rule, not by the edit-time list above: it stays
+while only it holds its fact, and the change updates its allowances. The sweep's PRs go by area, and the kill matrix is re-recorded
 once, after the last.
 
 **Three questions, three sections. None overrules another.**
