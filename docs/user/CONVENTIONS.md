@@ -1371,13 +1371,14 @@ cells under a comment naming its issue.
 - **`streamline_diffusion_scale` is the SUPG strength $c$, a finite $c \ge 0$.** 0, the default on both solvers, turns it
   off, and 1 is the canonical value. A positive scale on the HJB requires `use_newton=True`, since it enters only the
   Newton Jacobian.
-  - **Without it, a coupled solve's density went negative** (#3060). On #3060's case at d85451207 (21 nodes on a line,
-    $\sigma = 0.2$, $T = 0.5$, Nt 5, three coupling iterations), the FP returned values down to $-20.8$ from $m_0 = 1$,
-    the negative part of a level up to 80% of its positive part. The solve reports them, as § *The measure* says of the
+  - **Without it, a coupled solve's density went negative** (#3060). On #3060's case at d85451207 (21 nodes on a line
+    between no-flux walls, `delta` 0.15, $\sigma = 0.2$, $T = 0.5$, $u(T) = \sin(\pi x)$, Nt 5, three coupling
+    iterations), the FP returned values down to $-20.8$ from $m_0 = 1$, the negative part of a level up to 80% of its
+    positive part. The solve reports them, as § *The measure* says of the
     meshless FP, and does not refuse them: the scale is the caller's to choose (user ruling, 2026-12-10).
   - On the same case at Nt 50, equal scales of 0.001, 0.1 and 0.3 on the two halves left negative parts of 66%, 31%
     and 1.1% of a level's positive part, and 0.5, 0.7, 1 and 2 left none. No positive scale run on #3060's three other
-    cases left one: 0.3, 0.5, 0.7, 1 and 2 on each, and 0.001 and 0.1 at Nt 5 too. `measure_sd.py` and
+    cases left one: 0.3, 0.5, 0.7, 1 and 2 on each, and 0.001 and 0.1 on the first case too. `measure_sd.py` and
     `scale_sweep.py`, attached to #3057 (comment 7584566798), ran them at d85451207.
   - Nothing has been run in 2-D (#3058).
 
