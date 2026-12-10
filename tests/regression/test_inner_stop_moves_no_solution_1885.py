@@ -37,8 +37,9 @@ from mfgarchon.geometry.boundary import no_flux_bc
 
 FIXTURE = Path(__file__).parent / "fixtures" / "inner_stop_before_1885.json"
 
-#: The largest relative move each recorded quantity may show.
-BOUND = 1e-12
+#: The largest relative move each recorded quantity may show: at least 5 times the largest move #1885's change makes
+#: (U at 1-D's nodes), and orders under the discretisation error.
+BOUND = 1e-6
 
 #: The recorded nodes, as indices into U's spatial axes: a wall node, m0's centre and the terminal cost's centre.
 NODES = {1: [(0,), (12,), (28,)], 2: [(0, 0), (6, 12), (14, 8)]}

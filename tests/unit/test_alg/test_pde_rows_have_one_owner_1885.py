@@ -1,0 +1,178 @@
+"""#1885: the rows of an HJB step's residual that hold the PDE, P, have one owner per path, and the stop's bound reads it.
+
+CONVENTIONS.md § *The measure*, *What a tolerance bounds*. #1885 plan v1.3, approved in 7575160952; its section 1 states
+the fact and its owners:
+
+- on a tensor grid (1-D and n-D FDM, Newton and fixed point), the complement of `applicator_fdm.dirichlet_wall_rows`;
+- on GFDM's point set, the complement of the rows its BC writer replaces, which `HJBGFDMSolver._keeps_pde_row` decides
+  for the writer and for `_pde_rows` alike.
+
+The check reads both sides at the first step of a solve, where U^{n+1} is the terminal value. The P the bound reads is
+`hjb_step_threshold`'s ``pde_rows``. The writer's is read from the residual handed beside it: a constant ``c`` in the
+potential reaches the residual as ``-c`` on exactly the rows that hold the PDE, and not at all on a row the BC replaced.
+On every path and BC kind the two must be the same rows, every interior row must be reached (the positive control), and
+no row may be reached in part. Robin is refused by all three paths and is not a kind here.
+
+The axes the census names: the path (FDM 1-D; n-D Newton; n-D fixed point; GFDM with ghost nodes off and on), the BC
+kind (no-flux, Neumann g, Dirichlet g, periodic, Dirichlet g on x_min with Neumann elsewhere), and a BC the geometry is
+given after the solver was built (#1885's draw, D2), which GFDM re-reads at the solve.
+
+The planted cases each fail it: the stop reading the nodes off the box's faces as P, which disagrees with the writer on
+FDM's no-flux rows and on GFDM's periodic and ghost-node rows.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.hjb_solvers import base_hjb, hjb_gfdm
+from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.geometry import TensorProductGrid
+from mfgarchon.geometry.boundary import BCSegment, BCType, dirichlet_bc, mixed_bc, neumann_bc, no_flux_bc, periodic_bc
+
+pytestmark = pytest.mark.filterwarnings("ignore:initial density mass")
+
+C, G = 7.0, 0.5
+KINDS = ("no-flux", "neumann", "dirichlet", "periodic", "mixed")
+PATHS = {  # name: (dimension, nodes per axis)
+    "fdm_1d": (1, 11),
+    "fdm_nd_newton": (2, 9),
+    "fdm_nd_fixed_point": (2, 9),
+    "gfdm": (2, 9),
+    "gfdm_ghost_nodes": (2, 9),
+}
+
+
+class _Captured(BaseException):
+    """Raised from the bound's owner on its first call, carrying what it was handed; a BaseException, so no handler in
+    the solver can hold it."""
+
+    def __init__(self, pde_rows, residual):
+        self.pde_rows = np.asarray(pde_rows, dtype=bool).ravel().copy()
+        self.residual = np.asarray(residual, dtype=float).ravel().copy()
+
+
+def _bc(kind: str, dim: int, g: float):
+    if kind == "no-flux":
+        return no_flux_bc(dimension=dim)
+    if kind == "neumann":
+        return neumann_bc(value=g, dimension=dim)
+    if kind == "dirichlet":
+        return dirichlet_bc(value=g, dimension=dim)
+    if kind == "periodic":
+        return periodic_bc(dimension=dim)
+    left = BCSegment(name="L", bc_type=BCType.DIRICHLET, value=g, boundary="x_min")
+    return mixed_bc([left], dimension=dim, default_bc=BCType.NEUMANN, default_value=0.0)
+
+
+def _problem(dim: int, n: int, bc, c: float) -> MFGProblem:
+    def potential(t, x):
+        return c + sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim))
+
+    return MFGProblem(
+        model=Model(
+            hamiltonian=SeparableHamiltonian(
+                control_cost=QuadraticControlCost(control_cost=1.0),
+                coupling=lambda m: np.asarray(m),
+                coupling_dm=lambda m: np.ones_like(np.asarray(m)),
+                potential=potential,
+            ),
+            volatility=0.3,
+        ),
+        domain=TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, boundary_conditions=bc),
+        conditions=Conditions(
+            u_terminal=lambda x: 0.1 * sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim)),
+            m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0], dtype=float),
+            T=1.0,
+        ),
+        Nt=4,
+    )
+
+
+def _solver(path: str, problem: MFGProblem):
+    if path.startswith("fdm"):
+        return HJBFDMSolver(problem, solver_type="fixed_point" if "fixed_point" in path else "newton")
+    extra = {"use_ghost_nodes": True, "monotonicity_scheme": "none"} if path == "gfdm_ghost_nodes" else {}
+    return HJBGFDMSolver(problem, collocation_points=problem.geometry.get_collocation_points(), **extra)
+
+
+def _edge(problem: MFGProblem) -> np.ndarray:
+    nodes = np.asarray(problem.geometry.get_spatial_grid(), dtype=float).reshape(
+        -1, len(problem.geometry.get_grid_shape())
+    )
+    return np.any(np.isclose(nodes, 0.0) | np.isclose(nodes, 1.0), axis=1)
+
+
+def _first_bound(path: str, problem: MFGProblem, monkeypatch, *, swap_to=None, plant=False) -> _Captured:
+    """What the first step's bound is handed: its P and the residual at U^{n+1}. ``swap_to`` gives the geometry that BC
+    after the solver is built; ``plant`` hands the bound the nodes off the box's faces as P."""
+    edge = _edge(problem)
+
+    def spy(rtol, measure, u_next, residual_at_u_next, pde_rows, prob):
+        raise _Captured(~edge if plant else pde_rows, residual_at_u_next)
+
+    monkeypatch.setattr(base_hjb, "hjb_step_threshold", spy)
+    monkeypatch.setattr(hjb_gfdm, "hjb_step_threshold", spy)
+    solver = _solver(path, problem)
+    if swap_to is not None:
+        problem.geometry.set_boundary_conditions(swap_to)
+    shape = tuple(problem.geometry.get_grid_shape())
+    nodes = np.asarray(problem.geometry.get_spatial_grid(), dtype=float).reshape(-1, len(shape))
+    terminal = 0.1 * np.cos(np.pi * nodes).sum(axis=1)
+    nt = problem.Nt
+    try:
+        solver.solve_hjb_system(
+            M_density=np.ones((nt + 1, *shape)),
+            U_terminal=terminal if path.startswith("gfdm") else terminal.reshape(shape),
+            U_coupling_prev=np.zeros((nt + 1, *shape)),
+        )
+    except _Captured as captured:
+        monkeypatch.undo()
+        return captured
+    raise AssertionError(f"{path}: the solve never handed its bound a step")
+
+
+def _disagreement(path: str, kind: str, monkeypatch, *, swap_from=None, plant=False) -> np.ndarray:
+    """The rows where the P the bound reads and the rows the constant reaches differ."""
+    dim, n = PATHS[path]
+    reads = []
+    for c in (0.0, C):
+        build = _bc(swap_from, dim, G) if swap_from else _bc(kind, dim, G)
+        problem = _problem(dim, n, build, c)
+        reads.append(
+            _first_bound(path, problem, monkeypatch, swap_to=_bc(kind, dim, G) if swap_from else None, plant=plant)
+        )
+    (zero, shifted), edge = reads, _edge(_problem(dim, n, _bc(kind, dim, G), 0.0))
+    assert np.array_equal(zero.pde_rows, shifted.pde_rows), f"{path}, {kind}: P moved with the constant"
+    moved = shifted.residual - zero.residual
+    reached = np.abs(moved + C) < 1e-9 * C
+    untouched = np.abs(moved) < 1e-9 * C
+    assert reached[~edge].all(), f"{path}, {kind}: c reaches {int(reached[~edge].sum())} of the interior rows; void"
+    assert (reached | untouched).all(), f"{path}, {kind}: {int((~reached & ~untouched).sum())} rows reached in part"
+    return np.flatnonzero(zero.pde_rows != reached)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("path", list(PATHS))
+def test_the_rows_the_bound_reads_as_the_pde_are_the_rows_the_writer_left(path, kind, monkeypatch):
+    assert _disagreement(path, kind, monkeypatch).tolist() == []
+
+
+@pytest.mark.parametrize(
+    ("swap_from", "kind"), [("no-flux", "dirichlet"), ("dirichlet", "no-flux"), ("no-flux", "mixed")]
+)
+@pytest.mark.parametrize("path", ["fdm_nd_newton", "gfdm_ghost_nodes"])
+def test_a_bc_the_geometry_is_given_after_the_solver_is_built_moves_both(path, swap_from, kind, monkeypatch):
+    assert _disagreement(path, kind, monkeypatch, swap_from=swap_from).tolist() == []
+
+
+@pytest.mark.parametrize(
+    ("path", "kind", "rows"),
+    [("fdm_nd_newton", "no-flux", 32), ("gfdm", "periodic", 32), ("gfdm_ghost_nodes", "no-flux", 32)],
+)
+def test_the_faces_of_the_box_read_as_p_fail_it(path, kind, rows, monkeypatch):
+    assert len(_disagreement(path, kind, monkeypatch, plant=True)) == rows

@@ -1,0 +1,419 @@
+"""#1885: the inner HJB stop, ``||F_n(u)|| <= tau_n``, at the stop's own level.
+
+CONVENTIONS.md § *The measure*, *What a tolerance bounds*, states the stop; #1885 plan v1.3 (approved in 7575160952),
+section 6, names these pins. With ``||.||`` the problem's measure's ``l2``, ``osc v = ||v - mean v||`` and ``P`` the rows
+that hold the PDE,
+
+    tau_n = rtol (osc U^{n+1} + dt osc_P F_n(U^{n+1})) / T + rho_n,  rho_n = 100 eps (||U^{n+1}|| + dt ||F_n(U^{n+1})||) / dt.
+
+- **The hand oracle** (pin 8, an external oracle): the weights are written by hand, ``h`` inside and ``h/2`` at the two
+  walls of the unit interval, ``h^2``, ``h^2/2`` and ``h^2/4`` inside, on an edge and at a corner of the unit square, and
+  ``1/n`` on a point set; ``P`` from plan v1.2's table; ``T = 1/2``, so a lost ``/T`` is seen. On each path the bound the
+  owner returns is the hand one, at the ``U^{n+1}`` the step was solved from; every norm the stop reads is the hand
+  norm; the accepted read is under the hand bound and the first read above it.
+- **The gauge and the scale** (pin 1): at a step's ``U^{n+1}`` and ``F_n(U^{n+1})``, on every path and BC kind, the
+  bound's relative part is unchanged when a constant is added to ``U^{n+1}`` and its ``-c`` to ``F_n`` on ``P``, and
+  scales by ``s`` under ``(sU, sF)``, as ``rho_n`` does.
+- **The degenerate step** (pin 6): both oscillations vanish, so ``tau_n = rho_n``, and the step still stops.
+- **The fixed point's walls** (pin 9): the norm the fixed point hands its solver, applied to ``G(u) - u``, is Newton's
+  ``||F_n(u)||``, on Dirichlet walls as on ``P``.
+- **The contracts** (pin 10): the tolerance's one refusal on each of its four readers, by that reader's name, ``rows``,
+  GFDM's measure, and the generic solvers' bound per solve.
+- Every comparison here passes ``abs=0``: ``pytest.approx`` given only ``rel`` keeps an absolute tolerance of 1e-12,
+  under which rho_n, about 1e-13 on these cases, cannot be seen.
+- **A fine 1-D grid** (the ``fixed`` fragment): below a spacing of 1e-12 the 1-D step measured its residual with a
+  spacing of 1.0; the norm it reads on a grid of spacing 5e-13 is the hand one.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.hjb_solvers import base_hjb, hjb_gfdm
+from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
+from mfgarchon.config.mfg_methods import NewtonConfig
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.core.mfg_problem import SpatialMeasure
+from mfgarchon.geometry import TensorProductGrid
+from mfgarchon.geometry.boundary import BCSegment, BCType, dirichlet_bc, mixed_bc, neumann_bc, no_flux_bc, periodic_bc
+from mfgarchon.utils.numerical import nonlinear_solvers as nls
+
+pytestmark = pytest.mark.filterwarnings("ignore:initial density mass")
+
+EPS = np.finfo(float).eps
+KINDS = ("no-flux", "neumann", "dirichlet", "periodic", "mixed")
+
+
+def _bc(kind: str, dim: int, g: float = 0.5):
+    if kind == "no-flux":
+        return no_flux_bc(dimension=dim)
+    if kind == "neumann":
+        return neumann_bc(value=g, dimension=dim)
+    if kind == "dirichlet":
+        return dirichlet_bc(value=g, dimension=dim)
+    if kind == "periodic":
+        return periodic_bc(dimension=dim)
+    left = BCSegment(name="L", bc_type=BCType.DIRICHLET, value=g, boundary="x_min")
+    return mixed_bc([left], dimension=dim, default_bc=BCType.NEUMANN, default_value=0.0)
+
+
+def _problem(dim: int, n: int, bc, *, T: float = 1.0, Nt: int = 4, potential=None, length: float = 1.0) -> MFGProblem:
+    def cosines(t, x):
+        return sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim))
+
+    return MFGProblem(
+        model=Model(
+            hamiltonian=SeparableHamiltonian(
+                control_cost=QuadraticControlCost(control_cost=1.0),
+                coupling=lambda m: np.asarray(m),
+                coupling_dm=lambda m: np.ones_like(np.asarray(m)),
+                potential=cosines if potential is None else potential,
+            ),
+            volatility=0.3,
+        ),
+        domain=TensorProductGrid(bounds=[(0.0, length)] * dim, Nx_points=[n] * dim, boundary_conditions=bc),
+        conditions=Conditions(
+            u_terminal=lambda x: 0.1 * sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim)),
+            m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0], dtype=float),
+            T=T,
+        ),
+        Nt=Nt,
+    )
+
+
+def _nodes(problem: MFGProblem) -> np.ndarray:
+    shape = tuple(problem.geometry.get_grid_shape())
+    return np.asarray(problem.geometry.get_spatial_grid(), dtype=float).reshape(-1, len(shape))
+
+
+def _solver(path: str, problem: MFGProblem, points=None):
+    if path.startswith("fdm"):
+        return HJBFDMSolver(problem, solver_type="fixed_point" if "fixed_point" in path else "newton")
+    extra = {"use_ghost_nodes": True, "monotonicity_scheme": "none"} if path == "gfdm_ghost_nodes" else {}
+    return HJBGFDMSolver(
+        problem, collocation_points=problem.geometry.get_collocation_points() if points is None else points, **extra
+    )
+
+
+def _solve(path: str, problem: MFGProblem, solver, points=None) -> np.ndarray:
+    """The HJB alone, with a density that is not uniform, at the grid's nodes or at GFDM's ``points``."""
+    shape = tuple(problem.geometry.get_grid_shape())
+    nodes = _nodes(problem) if points is None else np.asarray(points, dtype=float)
+    terminal = 0.1 * np.cos(np.pi * nodes).sum(axis=1) + 0.05 * nodes[:, 0]
+    density = np.broadcast_to(1.0 + 0.5 * nodes[:, 0], (problem.Nt + 1, nodes.shape[0])).copy()
+    if path.startswith("gfdm"):
+        return solver.solve_hjb_system(M_density=density, U_terminal=terminal, U_coupling_prev=np.zeros_like(density))
+    return solver.solve_hjb_system(
+        M_density=density.reshape(problem.Nt + 1, *shape),
+        U_terminal=terminal.reshape(shape),
+        U_coupling_prev=np.zeros((problem.Nt + 1, *shape)),
+    )
+
+
+# ------------------------------------------------------------------------------------------------- the hand oracle
+
+
+def _hand_weights(dim: int, n: int) -> np.ndarray:
+    h = 1.0 / (n - 1)
+    axis = np.full(n, h)
+    axis[[0, -1]] = h / 2
+    return axis if dim == 1 else np.outer(axis, axis).ravel()
+
+
+def _hand_l2(f, w):
+    return float(np.sqrt(np.sum(w * np.square(f))))
+
+
+def _hand_osc(f, w, rows):
+    w = np.where(rows, w, 0.0)
+    return float(np.sqrt(np.sum(w * np.square(f - np.sum(w * f) / np.sum(w)))))
+
+
+def _hand_bound(u, f, w, rows, *, rtol, dt, T):
+    relative = rtol * (_hand_osc(u, w, np.ones_like(rows)) + dt * _hand_osc(f, w, rows)) / T
+    return relative + 100 * EPS * (_hand_l2(u, w) + dt * _hand_l2(f, w)) / dt
+
+
+ORACLE = {  # path: (dimension, nodes per axis); every one under no-flux
+    "fdm_1d": (1, 11),
+    "fdm_nd_newton": (2, 7),
+    "fdm_nd_fixed_point": (2, 7),
+    "gfdm": (2, 7),
+    "gfdm_point_set": (2, 7),
+}
+
+
+@pytest.mark.parametrize("path", list(ORACLE))
+def test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones(path, monkeypatch):
+    dim, n = ORACLE[path]
+    T, Nt = 0.5, 16  # dt = 1/32; at dt = 1/8 the n-D fixed point diverges on this case
+    problem = _problem(dim, n, no_flux_bc(dimension=dim), T=T, Nt=Nt)
+    dt, nodes, points = T / Nt, _nodes(problem), None
+    weights = _hand_weights(dim, n)
+    if path == "gfdm_point_set":  # the grid's nodes and one more point: not the grid's nodes, so weighted 1/n
+        nodes = points = np.vstack([nodes, [[0.41, 0.53]]])
+        weights = np.full(nodes.shape[0], 1.0 / nodes.shape[0])
+    edge = np.any(np.isclose(nodes, 0.0) | np.isclose(nodes, 1.0), axis=1)
+    rows = ~edge if path.startswith("gfdm") else np.ones(nodes.shape[0], dtype=bool)  # GFDM replaces its edge rows
+
+    events: list[tuple] = []
+    bound, norm = base_hjb.hjb_step_threshold, base_hjb.hjb_residual_norm
+
+    def recorded_bound(rtol, measure, u_next, residual, pde_rows, prob):
+        tau = bound(rtol, measure, u_next, residual, pde_rows, prob)
+        events.append(("bound", np.array(u_next, dtype=float).ravel(), np.array(residual, dtype=float).ravel(), tau))
+        return tau
+
+    def recorded_norm(residual, measure):
+        value = norm(residual, measure)
+        events.append(("read", np.array(residual, dtype=float).ravel(), value))
+        return value
+
+    for module in (base_hjb, hjb_gfdm):
+        monkeypatch.setattr(module, "hjb_step_threshold", recorded_bound)
+        monkeypatch.setattr(module, "hjb_residual_norm", recorded_norm)
+    U = np.asarray(_solve(path, problem, _solver(path, problem, points), points), dtype=float).reshape(Nt + 1, -1)
+    monkeypatch.undo()
+
+    if path.startswith("gfdm"):  # GFDM reads the start before it forms the bound: that read is the step's
+        for i in range(1, len(events)):
+            if events[i][0] == "bound" and events[i - 1][0] == "read":
+                events[i - 1], events[i] = events[i], events[i - 1]
+    steps = []
+    for event in events:
+        if event[0] == "bound":
+            steps.append((event, []))
+        else:
+            steps[-1][1].append(event)
+    assert len(steps) == Nt, f"{path}: {len(steps)} bounds for {Nt} steps"
+    for k, ((_, u_next, residual, tau), reads) in enumerate(steps):
+        level = Nt - 1 - k
+        assert np.array_equal(u_next, U[level + 1]), f"{path}: step {level}'s bound was not formed at U^(n+1)"
+        hand = _hand_bound(u_next, residual, weights, rows, rtol=1e-6, dt=dt, T=T)
+        assert tau == pytest.approx(hand, rel=1e-12, abs=0), (
+            f"{path}: step {level}'s bound {tau:.6e}, by hand {hand:.6e}"
+        )
+        assert len(reads) >= 2, f"{path}: step {level} read {len(reads)} norms; the case would not discriminate"
+        for _, r, value in reads:
+            assert value == pytest.approx(_hand_l2(r, weights), rel=1e-12, abs=0), (
+                f"{path}: a read is not the hand norm"
+            )
+        assert _hand_l2(reads[-1][1], weights) <= hand, f"{path}: step {level} accepted a read above the bound"
+        assert _hand_l2(reads[0][1], weights) > hand, f"{path}: step {level}'s first read was already under it"
+        if path in ("fdm_1d", "fdm_nd_fixed_point"):  # every read is a stop's: the one before the last was above
+            assert _hand_l2(reads[-2][1], weights) > hand, f"{path}: step {level} stopped one read late"
+
+
+# --------------------------------------------------------------------------------------- the gauge and the scale
+
+
+class _Captured(BaseException):
+    def __init__(self, *values):
+        self.values = values
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("path", ["fdm_1d", "fdm_nd_newton", "fdm_nd_fixed_point", "gfdm", "gfdm_ghost_nodes"])
+def test_the_bounds_relative_part_has_the_gauge_and_the_scale_of_u(path, kind, monkeypatch):
+    dim, n = (1, 11) if path == "fdm_1d" else (2, 9)
+    problem = _problem(dim, n, _bc(kind, dim))
+
+    def spy(rtol, measure, u_next, residual, pde_rows, prob):
+        raise _Captured(measure, np.asarray(u_next, dtype=float), np.asarray(residual, dtype=float), pde_rows, prob)
+
+    monkeypatch.setattr(base_hjb, "hjb_step_threshold", spy)
+    monkeypatch.setattr(hjb_gfdm, "hjb_step_threshold", spy)
+    with pytest.raises(_Captured) as captured:
+        _solve(path, problem, _solver(path, problem))
+    monkeypatch.undo()
+    measure, u, f, rows, prob = captured.value.values
+    on_p = np.ones_like(u, dtype=bool) if rows is None else np.asarray(rows, dtype=bool).reshape(u.shape)
+
+    def parts(u_, f_):
+        floor = base_hjb.hjb_step_threshold(0.0, measure, u_, f_, rows, prob)
+        return base_hjb.hjb_step_threshold(1e-6, measure, u_, f_, rows, prob) - floor, floor
+
+    relative, floor = parts(u, f)
+    c, s = 1e4, 0.01
+    shifted, _ = parts(u + c, f - c * on_p)
+    scaled, scaled_floor = parts(s * u, s * f)
+    assert shifted == pytest.approx(relative, rel=1e-8, abs=0), f"{path}, {kind}: a constant moved the relative part"
+    assert scaled == pytest.approx(s * relative, rel=1e-12, abs=0), (
+        f"{path}, {kind}: the relative part did not scale with U"
+    )
+    assert scaled_floor == pytest.approx(s * floor, rel=1e-12, abs=0), f"{path}, {kind}: rho did not scale with U"
+
+
+# ----------------------------------------------------------------------------------------- the degenerate step
+
+
+def test_a_step_whose_oscillations_vanish_stops_on_the_arithmetics_floor(monkeypatch):
+    """The HJB alone with a fixed density, no coupling, a zero terminal cost and a constant source ``c``: H vanishes at
+    grad u = 0, F_n is -c on every row at U^{n+1}, and both oscillations vanish, so tau_n is rho_n alone. Each step
+    stops after one Newton step, and U = c (T - t). With rho dropped the bound is 0, which no step reaches."""
+    # c is not a binary fraction, so the step leaves a rounding residual; dt c is under the 1-D step cap (#3076)
+    c, T, Nt = 1e2 / 3, 1.0, 10
+    problem = MFGProblem(
+        model=Model(
+            hamiltonian=SeparableHamiltonian(
+                control_cost=QuadraticControlCost(control_cost=1.0), potential=lambda t, x: c + 0.0 * np.asarray(x[0])
+            ),
+            volatility=0.3,
+        ),
+        domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1)),
+        conditions=Conditions(u_terminal=lambda x: 0.0 * np.asarray(x[0]), m_initial=lambda x: 1.0 + 0.0 * x[0], T=T),
+        Nt=Nt,
+    )
+    reads, norm = [], base_hjb.hjb_residual_norm
+    monkeypatch.setattr(base_hjb, "hjb_residual_norm", lambda r, m: reads.append(norm(r, m)) or reads[-1])
+    U = HJBFDMSolver(problem).solve_hjb_system(
+        M_density=np.ones((Nt + 1, 21)), U_terminal=np.zeros(21), U_coupling_prev=np.zeros((Nt + 1, 21))
+    )
+    t = np.linspace(0.0, T, Nt + 1)
+    np.testing.assert_allclose(U, np.broadcast_to((c * (T - t))[:, None], U.shape), rtol=1e-12, atol=0)
+    assert len(reads) == 2 * Nt, f"{len(reads)} reads over {Nt} steps; each step is one Newton step"
+    assert all(r > 0 for r in reads[1::2]), "a step left no rounding residual, so tau = 0 would also stop it"
+
+
+# -------------------------------------------------------------------------------------- the fixed point's walls
+
+
+def test_the_fixed_points_norm_is_newtons_on_the_walls_as_on_p(monkeypatch):
+    problem = _problem(2, 9, dirichlet_bc(value=0.5, dimension=2))
+    grabbed = {}
+
+    def newton(self, F, x0, jacobian=None, converged=None, *, tolerance=None):
+        grabbed["F"], grabbed["x0"] = F, np.array(x0, dtype=float)
+        raise _Captured()
+
+    def fixed_point(self, G, x0, *, tolerance=None):
+        grabbed["G"], grabbed["norm"] = G, self.norm_of
+        raise _Captured()
+
+    monkeypatch.setattr(nls.NewtonSolver, "solve", newton)
+    monkeypatch.setattr(nls.FixedPointSolver, "solve", fixed_point)
+    for path in ("fdm_nd_newton", "fdm_nd_fixed_point"):
+        solver = _solver(path, problem)
+        with pytest.raises(_Captured):
+            _solve(path, problem, solver)
+    monkeypatch.undo()
+    nodes = _nodes(problem).reshape(9, 9, 2)
+    u = grabbed["x0"] + 0.3 * np.sin(2.0 * nodes[..., 0] + nodes[..., 1])  # u - g is not 0 on the walls
+    wall = np.zeros((9, 9), dtype=bool)
+    wall[[0, -1], :] = wall[:, [0, -1]] = True
+    assert np.abs(u - 0.5)[wall].min() > 1e-3, "the walls hold g; the case would not discriminate"
+    measure = problem.spatial_measure()
+    newtons = base_hjb.hjb_residual_norm(grabbed["F"](u), measure)
+    step = grabbed["G"](u) - u
+    assert grabbed["norm"](step) == pytest.approx(newtons, rel=1e-12, abs=0)
+    every_row = base_hjb.hjb_residual_norm(-step / problem.dt, measure)  # the rival: -(G(u) - u)/dt on the walls too
+    assert abs(every_row - newtons) > 1e-3 * newtons, "the walls do not separate the rival; the case is void"
+
+
+# --------------------------------------------------------------------------------------------------- the contracts
+
+REFUSED = [0.0, -1e-6, float("nan"), float("inf")]
+MESSAGE = r"newton_tolerance is .*; the inner stop's relative tolerance must be a finite number greater than 0"
+
+
+def _readers(problem):
+    nodes = _nodes(problem)
+    terminal = np.zeros(nodes.shape[0])
+    density = np.ones((problem.Nt + 1, nodes.shape[0]))
+    return {
+        "HJBFDMSolver": lambda tol: HJBFDMSolver(problem, newton_tolerance=tol).newton_tolerance,
+        "HJBGFDMSolver": lambda tol: (
+            HJBGFDMSolver(
+                problem, collocation_points=problem.geometry.get_collocation_points(), newton_tolerance=tol
+            ).newton_tolerance
+        ),
+        "solve_hjb_timestep_newton": lambda tol: base_hjb.solve_hjb_timestep_newton(
+            terminal, terminal, density[0], problem, max_newton_iterations=0, newton_tolerance=tol, t_idx_n=0
+        ),
+        "solve_hjb_system_backward": lambda tol: base_hjb.solve_hjb_system_backward(
+            density, terminal, density * 0.0, problem, max_newton_iterations=1, newton_tolerance=tol
+        ),
+    }
+
+
+@pytest.mark.parametrize("tolerance", REFUSED, ids=["zero", "negative", "nan", "inf"])
+@pytest.mark.parametrize(
+    "reader", ["HJBFDMSolver", "HJBGFDMSolver", "solve_hjb_timestep_newton", "solve_hjb_system_backward"]
+)
+def test_each_reader_of_the_tolerance_refuses_it_by_its_one_owner(reader, tolerance):
+    problem = _problem(1, 11, no_flux_bc(dimension=1))
+    with pytest.raises(ValueError, match=f"^{reader}: {MESSAGE}"):
+        _readers(problem)[reader](tolerance)
+
+
+@pytest.mark.parametrize("reader", ["HJBFDMSolver", "HJBGFDMSolver"])
+def test_no_tolerance_is_the_configs_default(reader):
+    assert _readers(_problem(1, 11, no_flux_bc(dimension=1)))[reader](None) == NewtonConfig().tolerance == 1e-6
+
+
+def test_rows_is_a_boolean_mask_of_the_weights_shape_and_an_empty_one_has_no_mean():
+    measure = SpatialMeasure(np.array([0.25, 0.5, 0.25]), "probe")
+    f = np.array([1.0, 2.0, 4.0])
+    with pytest.raises(ValueError, match="rows must be a boolean mask"):
+        measure.osc(f, rows=np.array([1, 0, 1]))
+    with pytest.raises(ValueError, match="rows must be a boolean mask"):
+        measure.mean(f, rows=np.array([True, False]))
+    with pytest.raises(ValueError, match="has no mass, so no mean"):
+        measure.mean(f, rows=np.zeros(3, dtype=bool))
+    assert measure.osc(f, rows=np.zeros(3, dtype=bool)) == 0.0
+    np.testing.assert_array_equal(measure.osc(np.ones((4, 3)), rows=np.zeros(3, dtype=bool)), np.zeros(4))
+    rows = np.array([True, True, False])
+    assert measure.mean(f, rows=rows) == pytest.approx((0.25 * 1 + 0.5 * 2) / 0.75, rel=1e-15, abs=0)
+
+
+def test_gfdm_weighs_the_grids_nodes_by_the_problem_and_a_point_set_by_one_over_n():
+    problem = _problem(1, 11, no_flux_bc(dimension=1))
+    points = problem.geometry.get_collocation_points()
+    in_order = HJBGFDMSolver(problem, collocation_points=points)._measure
+    np.testing.assert_array_equal(in_order.weights, np.asarray(problem.spatial_measure().weights).ravel())
+    shuffled = HJBGFDMSolver(problem, collocation_points=points[np.random.default_rng(3).permutation(11)])._measure
+    assert shuffled.name == "point-average"
+    np.testing.assert_array_equal(shuffled.weights, np.full(11, 1.0 / 11))
+
+
+def test_a_1d_grid_finer_than_1e_12_is_measured_by_its_weights():
+    n, length = 11, 5e-12
+    problem = _problem(1, n, no_flux_bc(dimension=1), length=length)
+    x = np.linspace(0.0, length, n)
+    U, M = 0.1 * np.cos(np.pi * x / length), 1.0 + 0.5 * x / length
+    F = np.asarray(base_hjb.compute_hjb_residual(U.copy(), U, M, problem, 0), dtype=float)
+    _, _, read = base_hjb.newton_hjb_step(U.copy(), U, U, M, problem, 0)
+    h = length / (n - 1)
+    weights = np.full(n, h)
+    weights[[0, -1]] = h / 2
+    assert read == pytest.approx(_hand_l2(F, weights), rel=1e-12, abs=0)
+    assert _hand_l2(F, weights) < 1e-5 * float(np.linalg.norm(F)), "a spacing of 1.0 would read the same norm"
+
+
+@pytest.mark.parametrize("kind", ["fixed_point", "newton"])
+def test_a_solve_stops_on_the_bound_it_is_handed_and_a_solver_built_without_one_refuses_none(kind):
+    def norm(v):
+        return float(np.abs(np.asarray(v, dtype=float)).max())
+
+    if kind == "fixed_point":  # G halves the distance to its fixed point, 2, at each step
+
+        def make(tol):
+            return nls.FixedPointSolver(max_iterations=200, tolerance=tol, norm_type="absolute", norm=norm)
+
+        problem = (lambda x: 0.5 * x + 1.0, np.zeros(1))
+    else:  # F has the root 2, reached quadratically from 3
+
+        def make(tol):
+            return nls.NewtonSolver(max_iterations=50, tolerance=tol, sparse=False, use_jax_autodiff=False, norm=norm)
+
+        problem = (lambda x: x**3 - 8.0, np.array([3.0]))
+    handed = make(1e-14).solve(*problem, tolerance=1e-2)[1]
+    own = make(1e-14).solve(*problem)[1]
+    assert handed.converged
+    assert own.converged
+    assert handed.iterations < own.iterations, f"{kind}: the solve did not stop on the bound it was handed"
+    with pytest.raises(ValueError, match="was built with tolerance=None, so each solve is handed its bound"):
+        make(None).solve(*problem)
