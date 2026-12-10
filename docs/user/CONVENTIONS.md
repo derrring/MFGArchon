@@ -145,7 +145,8 @@ not claimed for them, and the library does not check it either way.
   binds it on its own points and weights: HJB-FEM P1 on its dofs with the consistent mass matrix's
   row sums, on a triangle or tetrahedron mesh or a generated `Mesh1D` (#1642 stage 1b-2). HJB-FEM
   refuses it at construction at a higher order, and on a mesh with no element volumes, such as a quad
-  or hexahedron mesh; the meshless Galerkin solver refuses it at construction. A solver or loop that
+  or hexahedron mesh; the meshless Galerkin solver, which is experimental (§ *The meshless Galerkin pair is experimental*), refuses it at
+  construction. A solver or loop that
   binds none refuses it by name at solve time. On a network it is refused when the problem is built.
 - **`Model(terminal_coupling=...)` is its terminal counterpart G** (#1642). It takes the same
   specifications. The terminal condition is then $u(T, x) = g(x) + \delta G/\delta m$ at $m(T, \cdot)$,
@@ -258,7 +259,7 @@ derives that Hamiltonian only for the Lagrangian as the library ships it.
 
 The Fokker–Planck drift has one owner, the Hamiltonian's control cost, and no solver keeps its own
 copy. Solvers that advect with $-c\,\nabla u$ read $c$ from `fp_drift_coefficient(problem)`; FVM, FEM,
-meshless-Galerkin and, for a separable $H$, the particle solver take $\alpha^*$ from `H.optimal_control`
+meshless-Galerkin (experimental, § *The meshless Galerkin pair is experimental*) and, for a separable $H$, the particle solver take $\alpha^*$ from `H.optimal_control`
 on their own basis.
 
 `fp_drift_coefficient(problem)` resolves in this order:
@@ -295,7 +296,7 @@ are the
 returns of another shape that once read right by accident: on FEM a transposed one; $(N,)$ for $p$
 of shape $(N, 1)$; $(1, N)$ for $p$ of shape $(N,)$ or $(N, 1)$; and on the network solvers a longer
 return, of which they read the first entries. So are those that were silently wrong: on FEM a return
-of another size, on meshless Galerkin a transposed one, and on the network policy-iteration HJB a
+of another size, on meshless Galerkin (experimental, § *The meshless Galerkin pair is experimental*) a transposed one, and on the network policy-iteration HJB a
 shorter one. For `dp`, refused are the returns that read right by accident on HJB-FDM, HJB-SL, the
 weak-form FEM Newton and HJB-GFDM's `joint_socp` Newton: $(N,)$ for $p$ of shape $(N, 1)$; $(1, N, d)$
 for $(N, d)$; $(1, N)$ for $(N, 1)$; and, at construction, where `validate_hamiltonian_consistency`
@@ -621,7 +622,7 @@ Stated limits:
   build; how the HJB namings ask the step is #2993's.
 
 Not read here yet (#2975, stage 2): FP-SL, HJB-FEM, the weak-form FP, WENO, GFDM, Howard and the meshless solvers
-beyond their doors; HJB-SL's source in either dimension (`_source_increment`, added after the value update), its
+(experimental, § *The meshless Galerkin pair is experimental*) beyond their doors; HJB-SL's source in either dimension (`_source_increment`, added after the value update), its
 one-dimensional path and its stochastic, Carlini–Silva and DPP steps; and a constraint's obstacle, which HJB-FDM's
 projection reads after the step. There a non-finite value reaches the solution and comes back non-finite, or the solve
 raises naming something else.
@@ -678,7 +679,8 @@ Two channels, and each FP solver declares which one it reads (`_drift_convention
   forms $-c\,\nabla u$ itself: the semi-Lagrangian solver, FP-FDM handed `potential_field=U`
   directly, `FPFDMSolver.build_advection_operator` (which `BlockIterator(adjoint_verify=True)`
   checks against), `HJBFDMSolver.build_advection_matrix`, and
-  the meshless Galerkin HJB solver's streamline diffusion when `streamline_diffusion_scale > 0`.
+  the meshless Galerkin HJB solver's streamline diffusion when `streamline_diffusion_scale > 0` (experimental,
+  § *The meshless Galerkin pair is experimental*).
   A plain subclass of a shipped class is refused there too, though it serves the library's
   control: the rule checks types (#2914). Each of these refusals states what was run and on
   what, and why it refuses, and names no other scheme. FP-FDM's #1632 guard, which refuses a
@@ -999,7 +1001,7 @@ control $\alpha$ occupies the $Du$ slot, being its conjugate variable.
 | volatility, diffusion, drift and PDE coefficient callables | `(t, x, m)` |
 | a measure field's `field_fn` / `gradient_fn` | `(t, x, mu)` |
 | a boundary value: `BCSegment.value`, `BoundaryConditions.default_value`, a meshfree `bc_value` | `(t, x)` |
-| a region: `sdf_region`, `domain_sdf`, `obstacle_sdf`, a `predicate`, meshless Galerkin's `domain`; `state_penalty`; `Mesh1D`'s `refinement_function` | `(x)` |
+| a region: `sdf_region`, `domain_sdf`, `obstacle_sdf`, a `predicate`, meshless Galerkin's `domain` (experimental, § *The meshless Galerkin pair is experimental*); `state_penalty`; `Mesh1D`'s `refinement_function` | `(x)` |
 | `u_terminal`, `m_initial` on a network | `(t, x)`, `x` a node, an `int`, as below |
 | a graph condition's `NodeBC.nodes` | `(num_nodes)` |
 | a variational `state_constraints` / `velocity_constraints` entry | `(t, x)` / `(t, x, v)` |
@@ -1341,6 +1343,44 @@ damping given to both the constructor and the config is refused. The Block itera
 config: their solves take no `config=`, which is Python's own `TypeError` there (#2997), so their damping is the
 constructor's alone, as on the three component routes, which take no config.
 
+### The meshless Galerkin pair is experimental
+
+`MeshlessGalerkinHJBSolver`, `MeshlessGalerkinFPSolver` and `NumericalScheme.MESHLESS_GALERKIN` are experimental (user
+ruling, 2026-12-10; #3057). They ship with their limits stated here, and #2512's oracle count leaves their 18 cells out:
+the gate prints them on a line of their own, `experimental:`. `scripts/oracle_pins.txt` records each unmet part of those
+cells under a comment naming its issue.
+
+- **What the cells have not met**, on clouds with `delta` four times the spacing:
+  - on a line: the field's convergence rate, $|U - g|$ at a Dirichlet wall, the MLS slope and the lumped gradient at a
+    no-flux wall, $|M|$ at the FP's exit and $J_h \cdot n$ at its no-flux wall (#3071, #3072);
+  - in the plane: the field's order, the readings at a wall and at the exit (#3070, #2672), and the sign of the exit
+    density (#3060);
+  - a prescribed density $m = g$ on a Dirichlet wall is refused, since no oracle checks a meshless density (#2581).
+- **Their arrays are MLS coefficients, not values at the nodes** (#2672). A source term or $H(m)$ that reads $M$ as
+  values reads the coefficients.
+- **Safe Mode refuses the scheme**, since `problem.solve(scheme=NumericalScheme.MESHLESS_GALERKIN)` has no way to pass
+  the nodes (#2569). Build the two solvers with `collocation_points=` and hand them over:
+  `problem.solve(hjb_solver=..., fp_solver=...)`.
+- **A coupled solve on a 2-D grid problem does not run**: the HJB is handed $u(T)$ in the grid's shape and refuses it
+  with numpy's broadcast error (#3058).
+- **A coupled solve refuses a pair whose two halves were built differently** (#3080): in their nodes, `delta`,
+  `degree`, `n_gauss`, a `domain` that clips different quadrature points, a `nitsche_penalty` where the pair assembles a
+  Nitsche block, or `streamline_diffusion_scale`. Each coupler and `MFGResidual` refuses it at construction, slot by slot
+  on the multi-population, regime-switching and graph couplers, and so does `create_paired_solvers`;
+  `check_solver_duality` reports it `NOT_DUAL`. `backend` is not compared.
+- **`streamline_diffusion_scale` is the SUPG strength $c$, a finite $c \ge 0$.** 0, the default on both solvers, turns it
+  off, and 1 is the canonical value. A positive scale on the HJB requires `use_newton=True`, since it enters only the
+  Newton Jacobian.
+  - **Without it, a coupled solve's density went negative** (#3060). On #3060's case at d85451207 (21 nodes on a line,
+    $\sigma = 0.2$, $T = 0.5$, Nt 5, three coupling iterations), the FP returned values down to $-20.8$ from $m_0 = 1$,
+    the negative part of a level up to 80% of its positive part. The solve reports them, as § *The measure* says of the
+    meshless FP, and does not refuse them: the scale is the caller's to choose (user ruling, 2026-12-10).
+  - On the same case at Nt 50, equal scales of 0.001, 0.1 and 0.3 on the two halves left negative parts of 66%, 31%
+    and 1.1% of a level's positive part, and 0.5, 0.7, 1 and 2 left none. No positive scale run on #3060's three other
+    cases left one: 0.3, 0.5, 0.7, 1 and 2 on each, and 0.001 and 0.1 at Nt 5 too. `measure_sd.py` and
+    `scale_sweep.py`, attached to #3057 (comment 7584566798), ran them at d85451207.
+  - Nothing has been run in 2-D (#3058).
+
 ---
 
 ## 8. Arrays, grids and time
@@ -1438,7 +1478,8 @@ axes and refused. The sequence form is the convention, and library code uses it.
   not repair data*). A value is not moved to where the code would like it to be: no clip, floor, shift, regularization or
   renormalization of a density. A callable may do so at its own choice, which changes the equation being solved. The
   census of the sites that do not meet this yet is open under #2485.
-  - **FP-FEM and the meshless FP keep a step's negative values.** Nothing is added to the mass. Their size goes in a
+  - **FP-FEM and the meshless FP keep a step's negative values.** The meshless FP is experimental
+    (§ *The meshless Galerkin pair is experimental*). Nothing is added to the mass. Their size goes in a
     logged warning, one per FP solver in a solve, and a `warnings` filter does not see it, and in
     `result.metadata["fp_negative_density"]`: per time level, `fraction`, the negative part against that level's positive
     part, and `minimum`; then `cumulative`, `largest`, `largest_level`, `lowest`, `lowest_level`, `levels_negative` and
@@ -1546,7 +1587,7 @@ name, with the stage that removes it, and fails on a place it has not classified
 the same thing under refinement and across schemes. *Not yet met (#2429, #1885): the owner's one caller
 is the 1-D FDM path's `newton_hjb_step`. The n-D FDM and GFDM Newton paths compare an unscaled
 `np.linalg.norm(residual)` against the same `DEFAULT_NEWTON_TOLERANCE`. The weak-form Newton path, which
-`HJBFEMSolver` and `MeshlessGalerkinHJBSolver` take with `use_newton=True`, stops on the mass-matrix norm
+`HJBFEMSolver` and `MeshlessGalerkinHJBSolver` (experimental, § *The meshless Galerkin pair is experimental*) take with `use_newton=True`, stops on the mass-matrix norm
 of the Newton step rather than on a residual, against its own default of `1e-6`. And the owner takes a
 scalar `dx`, which can carry a uniform grid's cell volume but not a graded grid's or a scattered point
 set's weights.*

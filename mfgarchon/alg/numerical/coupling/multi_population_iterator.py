@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, ClassVar
 import numpy as np
 
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import verdict_reads_inner_failures
+from mfgarchon.alg.numerical.meshless_galerkin.pairing import refuse_a_pair_a_coupled_solve_does_not_accept
 from mfgarchon.config.core import validate_budget, validate_tolerance
 from mfgarchon.config.damping import DampingPolicy, damping_argument
 from mfgarchon.core.hamiltonian import _terms_reading_every_population, _why_not_as_it_ships
@@ -174,6 +175,9 @@ class MultiPopulationIterator:
                 fp_solvers[_k],
                 f"MultiPopulationIterator[population {_k}]",
                 problem=multi_problem.get_population(_k),
+            )
+            refuse_a_pair_a_coupled_solve_does_not_accept(
+                hjb_solvers[_k], fp_solvers[_k], f"MultiPopulationIterator[population {_k}]"
             )
 
         # Issue #1043: each FP solver's solve_fp_system signature, so the drift/potential convention is resolved via the

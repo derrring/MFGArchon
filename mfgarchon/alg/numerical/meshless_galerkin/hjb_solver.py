@@ -31,6 +31,10 @@ import numpy as np
 from mfgarchon.alg.base_solver import SchemeFamily
 from mfgarchon.alg.numerical.meshless_galerkin.discretization import discretization_from_cloud
 from mfgarchon.alg.numerical.meshless_galerkin.nitsche import _dirichlet_faces, refuse_what_nitsche_cannot_place
+from mfgarchon.alg.numerical.meshless_galerkin.pairing import (
+    checked_streamline_diffusion_scale,
+    refuse_a_scale_the_inner_solver_drops,
+)
 from mfgarchon.alg.numerical.weak_form_hjb_solver import WeakFormHJBSolver
 from mfgarchon.geometry.boundary.types import BCType, _declares_time
 from mfgarchon.utils.pde_coefficients import fp_drift_coefficient
@@ -46,7 +50,8 @@ if TYPE_CHECKING:
 
 
 class MeshlessGalerkinHJBSolver(WeakFormHJBSolver):
-    """HJB on a scattered point cloud via Galerkin MLS (Type-A discrete duality)."""
+    """HJB on a scattered point cloud via Galerkin MLS (Type-A discrete duality). Experimental: its limits are
+    stated in docs/user/CONVENTIONS.md, "The meshless Galerkin pair is experimental"."""
 
     _scheme_family = SchemeFamily.MESHLESS_GALERKIN
 
@@ -91,17 +96,10 @@ class MeshlessGalerkinHJBSolver(WeakFormHJBSolver):
         # streamline_diffusion_scale is the SUPG strength c: 0 = off (default), 1 = canonical
         # SUPG, >1 over-diffuses (smears the density), <1 under-stabilises.
         self._use_newton_default = use_newton
-        self._sd_scale = float(streamline_diffusion_scale)
-        # streamline_diffusion_scale and use_newton are duality-coupled: the SD block S is
-        # added to the HJB only via the Newton Jacobian, so stabilising with Picard would
-        # leave the HJB without S while the paired FP carries it -> A_FP = A_HJB^T breaks
-        # (and Picard's explicit Hamiltonian self-amplifies anyway). Fail fast.
-        if self._sd_scale > 0.0 and not self._use_newton_default:
-            raise ValueError(
-                "MeshlessGalerkinHJBSolver: streamline_diffusion_scale > 0 requires use_newton=True. "
-                "Streamline diffusion enters only the Newton Jacobian; with Picard the HJB block "
-                "omits S and the Type-A duality A_FP = A_HJB^T is lost."
-            )
+        self._sd_scale = checked_streamline_diffusion_scale(streamline_diffusion_scale, "MeshlessGalerkinHJBSolver")
+        # The SD block S is added to the HJB only via the Newton Jacobian, so a positive scale under Picard is refused
+        # (and Picard's explicit Hamiltonian self-amplifies anyway).
+        refuse_a_scale_the_inner_solver_drops(self._sd_scale, self._use_newton_default)
 
     def _stabilization_terms(self, u: NDArray, D: float):
         """Streamline-diffusion block ``S`` for the HJB Newton path (added to residual and

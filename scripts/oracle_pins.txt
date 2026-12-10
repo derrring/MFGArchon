@@ -7,12 +7,12 @@
 # requires every test pytest collects from that file to pass. A target of `-` declares a part nothing
 # pins yet: it counts in the denominator and keeps its label unmet. A label is met only when it has at
 # least one target, no `-` part, and every one of its targets passed. Kinds:
-#   oracle      an oracle cell of #2512 (a), labelled <family>/<cell>; 116 cells: for each family counted so far, each BC
+#   oracle      an oracle cell of #2512 (a), labelled <family>/<cell>; 98 cells: for each family counted so far, each BC
 #               it declares in `_SUPPORTED_BC_TYPES` x dimension 1 and 2, on its default configuration, and HJB-GFDM's
 #               cells for each distinct discrete equation it ships. (a) covers every shipped family (comment
 #               6395444642, user ruling 2026-10-25, confirming 6014400413); an off-default family gains its cells when
-#               its batch lands (comment 6217184763, user ruling 2026-10-16): HJB-SL, HJB-WENO, FP-FVM, FP-SL and the
-#               meshless Galerkin pair have (#3057). FP-GFDM is withdrawn (#2583) and declares no type, so it has no cells until its rebuild
+#               its batch lands (comment 6217184763, user ruling 2026-10-16): HJB-SL, HJB-WENO, FP-FVM and FP-SL have
+#               (#3057). FP-GFDM is withdrawn (#2583) and declares no type, so it has no cells until its rebuild
 #               (#2584). The network solvers declare none either (`_SUPPORTED_BC_TYPES` is None); whether their
 #               node-level BCs form cells, a separate type system in 6014400413, is ruled when their batch comes. An FP
 #               family's DIRICHLET is two cells, an exit (the shared BC, m = 0) and a prescribed density (an explicit
@@ -20,6 +20,10 @@
 #               complementarity m >= 0, J.n <= c, m (c - J.n) = 0, that no type's cell reaches, so it is two more cells,
 #               capped_exit x dimension, on the DIRICHLET exit/density split's precedent (#2581, the approver's ruling
 #               on PR 2a's plan, 2026-10-31)
+#   experimental  an oracle cell, as `oracle` defines one, of a family ruled experimental, counted on its own line and not in
+#               the oracle total #3057 item 1 reads: the meshless Galerkin pair's 18 cells, experimental by user ruling
+#               2026-12-10 (#3057, comment 7583820465). Their `-` parts and the comments above them record the pair's
+#               limits
 #   row         a (b) row of #2512 (comment 6054006841), labelled <grid|network>/<row>
 #   convention  a convention ruled 2026-10-08, labelled C1-C6 as #2429 numbers them
 #   pin         a pin a batch rests on that is not a cell itself
@@ -339,159 +343,159 @@ pin    fp_fvm_sl/whole_file    tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_251
 # prescribed density. In 1-D an unmet rate is pinned by a change detector, a `pin` that meets no part. A neumann or
 # reflecting cell lists the no_flux targets, its routing pin (bit for bit), and its refusals, and awaits the no_flux
 # cell of its kind and dimension.
-oracle hjb_meshless/dirichlet_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_1d-41]
-oracle hjb_meshless/dirichlet_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_1d-81]
-oracle hjb_meshless/dirichlet_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_1d-161]
-oracle hjb_meshless/dirichlet_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_1d-321]
-oracle hjb_meshless/dirichlet_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-dirichlet_1d]
+experimental hjb_meshless/dirichlet_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_1d-41]
+experimental hjb_meshless/dirichlet_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_1d-81]
+experimental hjb_meshless/dirichlet_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_1d-161]
+experimental hjb_meshless/dirichlet_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_1d-321]
+experimental hjb_meshless/dirichlet_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-dirichlet_1d]
 # hjb_meshless/dirichlet_1d: the field rate (#3071); |U - g| at the wall (#3071)
-oracle hjb_meshless/dirichlet_1d    -
-oracle hjb_meshless/dirichlet_1d    -
-oracle hjb_meshless/dirichlet_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_2d-11]
-oracle hjb_meshless/dirichlet_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_2d-16]
-oracle hjb_meshless/dirichlet_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_2d-21]
-oracle hjb_meshless/dirichlet_2d    slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[hjb-dirichlet_2d]
-oracle hjb_meshless/dirichlet_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-dirichlet_2d]
+experimental hjb_meshless/dirichlet_1d    -
+experimental hjb_meshless/dirichlet_1d    -
+experimental hjb_meshless/dirichlet_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_2d-11]
+experimental hjb_meshless/dirichlet_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_2d-16]
+experimental hjb_meshless/dirichlet_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-dirichlet_2d-21]
+experimental hjb_meshless/dirichlet_2d    slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[hjb-dirichlet_2d]
+experimental hjb_meshless/dirichlet_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-dirichlet_2d]
 # hjb_meshless/dirichlet_2d: the field order (#3070; its array stalls, #3071); the wall order (#3070; the array's wall, #2672)
-oracle hjb_meshless/dirichlet_2d    -
-oracle hjb_meshless/dirichlet_2d    -
-oracle hjb_meshless/no_flux_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-41]
-oracle hjb_meshless/no_flux_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-81]
-oracle hjb_meshless/no_flux_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-161]
-oracle hjb_meshless/no_flux_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-321]
-oracle hjb_meshless/no_flux_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-no_flux_1d]
+experimental hjb_meshless/dirichlet_2d    -
+experimental hjb_meshless/dirichlet_2d    -
+experimental hjb_meshless/no_flux_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-41]
+experimental hjb_meshless/no_flux_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-81]
+experimental hjb_meshless/no_flux_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-161]
+experimental hjb_meshless/no_flux_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-321]
+experimental hjb_meshless/no_flux_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-no_flux_1d]
 # hjb_meshless/no_flux_1d: the field rate (#3071 and #3072); the MLS wall slope (#3071); the lumped wall gradient (#3071
 # and #3072)
-oracle hjb_meshless/no_flux_1d      -
-oracle hjb_meshless/no_flux_1d      -
-oracle hjb_meshless/no_flux_1d      -
-oracle hjb_meshless/no_flux_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-11]
-oracle hjb_meshless/no_flux_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-16]
-oracle hjb_meshless/no_flux_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-21]
-oracle hjb_meshless/no_flux_2d      slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[hjb-no_flux_2d]
-oracle hjb_meshless/no_flux_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-no_flux_2d]
+experimental hjb_meshless/no_flux_1d      -
+experimental hjb_meshless/no_flux_1d      -
+experimental hjb_meshless/no_flux_1d      -
+experimental hjb_meshless/no_flux_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-11]
+experimental hjb_meshless/no_flux_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-16]
+experimental hjb_meshless/no_flux_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-21]
+experimental hjb_meshless/no_flux_2d      slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[hjb-no_flux_2d]
+experimental hjb_meshless/no_flux_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-no_flux_2d]
 # hjb_meshless/no_flux_2d: the field order (#3070; then as in 1-D, #3071 and #3072); the slope (#3070; then as in 1-D,
 # #3071); the lumped wall gradient (#3070; then as in 1-D, #3071 and #3072)
-oracle hjb_meshless/no_flux_2d      -
-oracle hjb_meshless/no_flux_2d      -
-oracle hjb_meshless/no_flux_2d      -
-oracle hjb_meshless/neumann_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-41]
-oracle hjb_meshless/neumann_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-81]
-oracle hjb_meshless/neumann_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-161]
-oracle hjb_meshless/neumann_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-321]
-oracle hjb_meshless/neumann_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-no_flux_1d]
-oracle hjb_meshless/neumann_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[hjb-1-neumann_zero]
-oracle hjb_meshless/neumann_1d      tests/unit/test_alg/test_meshless_galerkin_declares_bcs.py::test_an_unhonoured_bc_is_refused_at_construction[neumann_nonzero-MeshlessGalerkinHJBSolver]
+experimental hjb_meshless/no_flux_2d      -
+experimental hjb_meshless/no_flux_2d      -
+experimental hjb_meshless/no_flux_2d      -
+experimental hjb_meshless/neumann_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-41]
+experimental hjb_meshless/neumann_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-81]
+experimental hjb_meshless/neumann_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-161]
+experimental hjb_meshless/neumann_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-321]
+experimental hjb_meshless/neumann_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-no_flux_1d]
+experimental hjb_meshless/neumann_1d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[hjb-1-neumann_zero]
+experimental hjb_meshless/neumann_1d      tests/unit/test_alg/test_meshless_galerkin_declares_bcs.py::test_an_unhonoured_bc_is_refused_at_construction[neumann_nonzero-MeshlessGalerkinHJBSolver]
 # hjb_meshless/neumann_1d awaits hjb_meshless/no_flux_1d
-oracle hjb_meshless/neumann_1d      -
-oracle hjb_meshless/reflecting_1d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-41]
-oracle hjb_meshless/reflecting_1d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-81]
-oracle hjb_meshless/reflecting_1d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-161]
-oracle hjb_meshless/reflecting_1d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-321]
-oracle hjb_meshless/reflecting_1d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-no_flux_1d]
-oracle hjb_meshless/reflecting_1d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[hjb-1-reflecting]
+experimental hjb_meshless/neumann_1d      -
+experimental hjb_meshless/reflecting_1d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-41]
+experimental hjb_meshless/reflecting_1d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-81]
+experimental hjb_meshless/reflecting_1d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-161]
+experimental hjb_meshless/reflecting_1d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_1d-321]
+experimental hjb_meshless/reflecting_1d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-no_flux_1d]
+experimental hjb_meshless/reflecting_1d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[hjb-1-reflecting]
 # hjb_meshless/reflecting_1d awaits hjb_meshless/no_flux_1d
-oracle hjb_meshless/reflecting_1d   -
-oracle hjb_meshless/neumann_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-11]
-oracle hjb_meshless/neumann_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-16]
-oracle hjb_meshless/neumann_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-21]
-oracle hjb_meshless/neumann_2d      slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[hjb-no_flux_2d]
-oracle hjb_meshless/neumann_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-no_flux_2d]
-oracle hjb_meshless/neumann_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[hjb-2-neumann_zero]
-oracle hjb_meshless/neumann_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_hjb_refuses_a_neumann_value_2d
+experimental hjb_meshless/reflecting_1d   -
+experimental hjb_meshless/neumann_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-11]
+experimental hjb_meshless/neumann_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-16]
+experimental hjb_meshless/neumann_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-21]
+experimental hjb_meshless/neumann_2d      slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[hjb-no_flux_2d]
+experimental hjb_meshless/neumann_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-no_flux_2d]
+experimental hjb_meshless/neumann_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[hjb-2-neumann_zero]
+experimental hjb_meshless/neumann_2d      tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_hjb_refuses_a_neumann_value_2d
 # hjb_meshless/neumann_2d awaits hjb_meshless/no_flux_2d
-oracle hjb_meshless/neumann_2d      -
-oracle hjb_meshless/reflecting_2d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-11]
-oracle hjb_meshless/reflecting_2d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-16]
-oracle hjb_meshless/reflecting_2d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-21]
-oracle hjb_meshless/reflecting_2d   slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[hjb-no_flux_2d]
-oracle hjb_meshless/reflecting_2d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-no_flux_2d]
-oracle hjb_meshless/reflecting_2d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[hjb-2-reflecting]
+experimental hjb_meshless/neumann_2d      -
+experimental hjb_meshless/reflecting_2d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-11]
+experimental hjb_meshless/reflecting_2d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-16]
+experimental hjb_meshless/reflecting_2d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[hjb-no_flux_2d-21]
+experimental hjb_meshless/reflecting_2d   slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[hjb-no_flux_2d]
+experimental hjb_meshless/reflecting_2d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[hjb-no_flux_2d]
+experimental hjb_meshless/reflecting_2d   tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[hjb-2-reflecting]
 # hjb_meshless/reflecting_2d awaits hjb_meshless/no_flux_2d
-oracle hjb_meshless/reflecting_2d   -
-oracle fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-dirichlet_exit_1d-41]
-oracle fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-dirichlet_exit_1d-81]
-oracle fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-dirichlet_exit_1d-161]
-oracle fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-dirichlet_exit_1d-321]
-oracle fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-dirichlet_exit_1d]
-oracle fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_exit_density_stays_nonnegative[1d-41]
-oracle fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_exit_density_stays_nonnegative[1d-81]
-oracle fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_exit_density_stays_nonnegative[1d-161]
-oracle fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_exit_density_stays_nonnegative[1d-321]
+experimental hjb_meshless/reflecting_2d   -
+experimental fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-dirichlet_exit_1d-41]
+experimental fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-dirichlet_exit_1d-81]
+experimental fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-dirichlet_exit_1d-161]
+experimental fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-dirichlet_exit_1d-321]
+experimental fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-dirichlet_exit_1d]
+experimental fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_exit_density_stays_nonnegative[1d-41]
+experimental fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_exit_density_stays_nonnegative[1d-81]
+experimental fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_exit_density_stays_nonnegative[1d-161]
+experimental fp_meshless/dirichlet_exit_1d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_exit_density_stays_nonnegative[1d-321]
 # fp_meshless/dirichlet_exit_1d: the field rate (#3071); |M| at the exit (#3071)
-oracle fp_meshless/dirichlet_exit_1d -
-oracle fp_meshless/dirichlet_exit_1d -
-oracle fp_meshless/dirichlet_exit_2d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-dirichlet_exit_2d-11]
-oracle fp_meshless/dirichlet_exit_2d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-dirichlet_exit_2d-16]
-oracle fp_meshless/dirichlet_exit_2d slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-dirichlet_exit_2d-21]
-oracle fp_meshless/dirichlet_exit_2d slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[fp-dirichlet_exit_2d]
-oracle fp_meshless/dirichlet_exit_2d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-dirichlet_exit_2d]
-oracle fp_meshless/dirichlet_exit_2d slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_exit_density_stays_nonnegative[2d-default-delta]
+experimental fp_meshless/dirichlet_exit_1d -
+experimental fp_meshless/dirichlet_exit_1d -
+experimental fp_meshless/dirichlet_exit_2d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-dirichlet_exit_2d-11]
+experimental fp_meshless/dirichlet_exit_2d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-dirichlet_exit_2d-16]
+experimental fp_meshless/dirichlet_exit_2d slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-dirichlet_exit_2d-21]
+experimental fp_meshless/dirichlet_exit_2d slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[fp-dirichlet_exit_2d]
+experimental fp_meshless/dirichlet_exit_2d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-dirichlet_exit_2d]
+experimental fp_meshless/dirichlet_exit_2d slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_exit_density_stays_nonnegative[2d-default-delta]
 # fp_meshless/dirichlet_exit_2d: the field order (#3070; then as in 1-D, #3071); the exit reading (#3070, #2672);
 # positivity at delta = 4 dx (#3060)
-oracle fp_meshless/dirichlet_exit_2d -
-oracle fp_meshless/dirichlet_exit_2d -
-oracle fp_meshless/dirichlet_exit_2d -
+experimental fp_meshless/dirichlet_exit_2d -
+experimental fp_meshless/dirichlet_exit_2d -
+experimental fp_meshless/dirichlet_exit_2d -
 # fp_meshless/dirichlet_density: m = g is refused; no oracle checks a meshless density (#2581, A-4)
-oracle fp_meshless/dirichlet_density_1d tests/unit/test_alg/test_weak_form_fp_explicit_bc_2532.py::test_meshless_refuses_an_explicit_density[number]
-oracle fp_meshless/dirichlet_density_1d tests/unit/test_alg/test_weak_form_fp_explicit_bc_2532.py::test_meshless_refuses_an_explicit_density[callable]
-oracle fp_meshless/dirichlet_density_1d -
-oracle fp_meshless/dirichlet_density_2d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_fp_refuses_a_dirichlet_density_2d
-oracle fp_meshless/dirichlet_density_2d -
-oracle fp_meshless/no_flux_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-41]
-oracle fp_meshless/no_flux_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-81]
-oracle fp_meshless/no_flux_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-161]
-oracle fp_meshless/no_flux_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-321]
-oracle fp_meshless/no_flux_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-no_flux_1d]
-oracle fp_meshless/no_flux_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_reading_converges_at_its_order[fp-no_flux_1d-field_array]
+experimental fp_meshless/dirichlet_density_1d tests/unit/test_alg/test_weak_form_fp_explicit_bc_2532.py::test_meshless_refuses_an_explicit_density[number]
+experimental fp_meshless/dirichlet_density_1d tests/unit/test_alg/test_weak_form_fp_explicit_bc_2532.py::test_meshless_refuses_an_explicit_density[callable]
+experimental fp_meshless/dirichlet_density_1d -
+experimental fp_meshless/dirichlet_density_2d tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_fp_refuses_a_dirichlet_density_2d
+experimental fp_meshless/dirichlet_density_2d -
+experimental fp_meshless/no_flux_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-41]
+experimental fp_meshless/no_flux_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-81]
+experimental fp_meshless/no_flux_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-161]
+experimental fp_meshless/no_flux_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-321]
+experimental fp_meshless/no_flux_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-no_flux_1d]
+experimental fp_meshless/no_flux_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_reading_converges_at_its_order[fp-no_flux_1d-field_array]
 # fp_meshless/no_flux_1d: J_h.n at the wall (#3071)
-oracle fp_meshless/no_flux_1d       -
-oracle fp_meshless/no_flux_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-11]
-oracle fp_meshless/no_flux_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-16]
-oracle fp_meshless/no_flux_2d       slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-21]
-oracle fp_meshless/no_flux_2d       slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[fp-no_flux_2d]
-oracle fp_meshless/no_flux_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-no_flux_2d]
+experimental fp_meshless/no_flux_1d       -
+experimental fp_meshless/no_flux_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-11]
+experimental fp_meshless/no_flux_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-16]
+experimental fp_meshless/no_flux_2d       slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-21]
+experimental fp_meshless/no_flux_2d       slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[fp-no_flux_2d]
+experimental fp_meshless/no_flux_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-no_flux_2d]
 # fp_meshless/no_flux_2d: the field order (#3070); J_h.n (#3070, #2672)
-oracle fp_meshless/no_flux_2d       -
-oracle fp_meshless/no_flux_2d       -
-oracle fp_meshless/neumann_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-41]
-oracle fp_meshless/neumann_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-81]
-oracle fp_meshless/neumann_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-161]
-oracle fp_meshless/neumann_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-321]
-oracle fp_meshless/neumann_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-no_flux_1d]
-oracle fp_meshless/neumann_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_reading_converges_at_its_order[fp-no_flux_1d-field_array]
-oracle fp_meshless/neumann_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[fp-1-neumann_zero]
-oracle fp_meshless/neumann_1d       tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_every_family_refuses_a_shared_neumann_value[Meshless]
-oracle fp_meshless/neumann_1d       tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_every_explicit_route_refuses_a_neumann[Meshless]
+experimental fp_meshless/no_flux_2d       -
+experimental fp_meshless/no_flux_2d       -
+experimental fp_meshless/neumann_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-41]
+experimental fp_meshless/neumann_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-81]
+experimental fp_meshless/neumann_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-161]
+experimental fp_meshless/neumann_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-321]
+experimental fp_meshless/neumann_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-no_flux_1d]
+experimental fp_meshless/neumann_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_reading_converges_at_its_order[fp-no_flux_1d-field_array]
+experimental fp_meshless/neumann_1d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[fp-1-neumann_zero]
+experimental fp_meshless/neumann_1d       tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_every_family_refuses_a_shared_neumann_value[Meshless]
+experimental fp_meshless/neumann_1d       tests/unit/test_alg/test_fp_reads_shared_neumann_as_zero_flux_2512.py::test_every_explicit_route_refuses_a_neumann[Meshless]
 # fp_meshless/neumann_1d awaits fp_meshless/no_flux_1d
-oracle fp_meshless/neumann_1d       -
-oracle fp_meshless/reflecting_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-41]
-oracle fp_meshless/reflecting_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-81]
-oracle fp_meshless/reflecting_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-161]
-oracle fp_meshless/reflecting_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-321]
-oracle fp_meshless/reflecting_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-no_flux_1d]
-oracle fp_meshless/reflecting_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_reading_converges_at_its_order[fp-no_flux_1d-field_array]
-oracle fp_meshless/reflecting_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[fp-1-reflecting]
+experimental fp_meshless/neumann_1d       -
+experimental fp_meshless/reflecting_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-41]
+experimental fp_meshless/reflecting_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-81]
+experimental fp_meshless/reflecting_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-161]
+experimental fp_meshless/reflecting_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_1d-321]
+experimental fp_meshless/reflecting_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-no_flux_1d]
+experimental fp_meshless/reflecting_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_reading_converges_at_its_order[fp-no_flux_1d-field_array]
+experimental fp_meshless/reflecting_1d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[fp-1-reflecting]
 # fp_meshless/reflecting_1d awaits fp_meshless/no_flux_1d
-oracle fp_meshless/reflecting_1d    -
-oracle fp_meshless/neumann_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-11]
-oracle fp_meshless/neumann_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-16]
-oracle fp_meshless/neumann_2d       slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-21]
-oracle fp_meshless/neumann_2d       slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[fp-no_flux_2d]
-oracle fp_meshless/neumann_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-no_flux_2d]
-oracle fp_meshless/neumann_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[fp-2-neumann_zero]
-oracle fp_meshless/neumann_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_fp_refuses_a_shared_neumann_value_naming_both_readings_2d
-oracle fp_meshless/neumann_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_fp_refuses_a_neumann_of_its_own_2d
+experimental fp_meshless/reflecting_1d    -
+experimental fp_meshless/neumann_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-11]
+experimental fp_meshless/neumann_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-16]
+experimental fp_meshless/neumann_2d       slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-21]
+experimental fp_meshless/neumann_2d       slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[fp-no_flux_2d]
+experimental fp_meshless/neumann_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-no_flux_2d]
+experimental fp_meshless/neumann_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[fp-2-neumann_zero]
+experimental fp_meshless/neumann_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_fp_refuses_a_shared_neumann_value_naming_both_readings_2d
+experimental fp_meshless/neumann_2d       tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_fp_refuses_a_neumann_of_its_own_2d
 # fp_meshless/neumann_2d awaits fp_meshless/no_flux_2d
-oracle fp_meshless/neumann_2d       -
-oracle fp_meshless/reflecting_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-11]
-oracle fp_meshless/reflecting_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-16]
-oracle fp_meshless/reflecting_2d    slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-21]
-oracle fp_meshless/reflecting_2d    slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[fp-no_flux_2d]
-oracle fp_meshless/reflecting_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-no_flux_2d]
-oracle fp_meshless/reflecting_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[fp-2-reflecting]
+experimental fp_meshless/neumann_2d       -
+experimental fp_meshless/reflecting_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-11]
+experimental fp_meshless/reflecting_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-16]
+experimental fp_meshless/reflecting_2d    slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_each_reading_is_at_its_record[fp-no_flux_2d-21]
+experimental fp_meshless/reflecting_2d    slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_default_delta_reading_is_at_its_record[fp-no_flux_2d]
+experimental fp_meshless/reflecting_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fp-no_flux_2d]
+experimental fp_meshless/reflecting_2d    tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_a_routed_condition_solves_as_no_flux[fp-2-reflecting]
 # fp_meshless/reflecting_2d awaits fp_meshless/no_flux_2d
-oracle fp_meshless/reflecting_2d    -
+experimental fp_meshless/reflecting_2d    -
 pin    meshless/below_order_3071 tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_an_unmet_reading_stays_below_its_order[hjb-dirichlet_1d-field_array]
 pin    meshless/below_order_3071 tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_an_unmet_reading_stays_below_its_order[hjb-dirichlet_1d-wall_array]
 pin    meshless/below_order_3071_3072 tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py::test_an_unmet_reading_stays_below_its_order[hjb-no_flux_1d-field_array]

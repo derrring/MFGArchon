@@ -258,6 +258,34 @@ def check_solver_duality(
                 ),
             )
 
+    # Case 3c: a meshless Galerkin pair of instances whose two halves built different operators. Its one owner compares
+    # what each half built (#3080).
+    if (
+        hjb_family == SchemeFamily.MESHLESS_GALERKIN
+        and not isinstance(hjb_solver, type)
+        and not isinstance(fp_solver, type)
+    ):
+        from mfgarchon.alg.numerical.meshless_galerkin.pairing import pair_mismatch
+
+        mismatch = pair_mismatch(hjb_solver, fp_solver)
+        if mismatch is not None:
+            msg = f"Meshless Galerkin pair built differently on its two sides: {mismatch}"
+            if warn_on_mismatch:
+                warnings.warn(
+                    f"{msg}. A coupled solve refuses this pair at construction (#3080).", UserWarning, stacklevel=2
+                )
+            return DualityValidationResult(
+                status=DualityStatus.NOT_DUAL,
+                hjb_family=hjb_family,
+                fp_family=fp_family,
+                message=msg,
+                recommendation=(
+                    "Build both halves with the same values, or build the pair with "
+                    "create_paired_solvers(problem, NumericalScheme.MESHLESS_GALERKIN, hjb_config=...), which "
+                    "threads a key given in one config to the other"
+                ),
+            )
+
     # Case 4: Same family → Check duality type
     # Type A families: Discrete transpose (exact). MESHLESS_GALERKIN is the meshfree Type-A
     # member (Galerkin MLS, A_FP = A_HJB^T exact; Issue #1131); FEM is its mesh-based sibling
@@ -278,9 +306,9 @@ def check_solver_duality(
         # L_FP = L_HJB^T is opt-in via the iterator's adjoint_mode="jacobian_transpose".
         # SL (splatting = transpose of interpolation, #708) and MESHLESS_GALERKIN (Galerkin
         # MLS, #1131) are exact transposes by construction.
-        # NOTE: apart from the SL sub-step switch (Case 3b), this check matches only the
-        # _scheme_family enum, not the actual scheme pairing, so it does not detect a mismatched
-        # same-family pair -- a different interpolation_method, for one (#1812).
+        # NOTE: apart from the SL sub-step switch (Case 3b) and the meshless Galerkin pair's built operators
+        # (Case 3c), this check matches only the _scheme_family enum, not the actual scheme pairing, so it does
+        # not detect a mismatched same-family pair -- a different interpolation_method, for one (#1812).
         if hjb_family == SchemeFamily.FDM:
             message = (
                 "Valid discrete dual pair: FDM schemes (structure-preserving; exact "
