@@ -143,9 +143,10 @@ Anchor output paths to **project root**, never CWD: ✅ `Path(__file__).resolve(
 
 Before a stable version, write few tests; a necessary oracle is exempt (user ruling, 2026-09-10).
 
-**Verifying a change and committing a test are two acts** (user ruling, 2026-12-10). Every change is
-verified by a run that would go red if the change were wrong, and that run goes into the evidence
-comment with its command and sha. A committed test is
+**Verifying a change and committing a test are two acts** (user ruling, 2026-12-10). Every change to
+code is verified by a run that would go red if the change were wrong, and that run goes into the evidence
+comment with its command and sha; a fix whose symptom cannot be reproduced closes instead under
+*Known pin gaps* (§ *Closing out a fix*). A committed test is
 one every later change must pass, so before 1.0 a test is committed only in the four classes below.
 For each assertion, name the change that would turn it red, and ask whether that change is a defect
 or a redesign. A rename, a moved owner, a narrowed input contract, a reworded message and a
@@ -197,7 +198,7 @@ unauditable; adding to it casually is how it got there.
    part of the set gives no per-test figure, and does not license widening the marker filter.
 
    So `kill_count: 2` means two defenders *in that selection*, and the marker filter is not a knob
-   that could be widened. Re-running the sweep is not the price of
+   that could be widened. Re-running the kill-matrix sweep is not the price of
    admission, so re-measure only when adding a mutation. It leaves mutations in the tree when killed
    (#1849, #2229), and it is **expensive**. Derive its current cost, which is a property of the file
    beside it:
@@ -301,8 +302,8 @@ does not assert the message's wording.
   assertion it deletes, and each test it deletes whole, with the mutations the kill matrix credits
   to its test, each confirmed or refuted by running it as class 1 says, or says there were none.
 
-**The suite sweep** (user ruling, 2026-12-10, adopting the two layers the approving session
-proposed) deletes, assertion by assertion, what falls in either layer:
+**The suite sweep** deletes what falls in either layer (user ruling, 2026-12-10, adopting the two
+layers the approving session proposed), judging assertion by assertion:
 - never committed at any stage: the forms listed above;
 - not committed before 1.0: an assertion on a message's wording, on which internal function was
   called, or through a patched private function; a source scan with an exemption list; a one-off
@@ -312,11 +313,21 @@ An assertion in neither layer stays until a change forces an edit to its test. A
 assertion is deleted whole, with any fixture or helper that only deleted tests used. A class-1
 refusal test that matches the message's wording is rewritten to the form above, not deleted. A
 target of `scripts/oracle_pins.txt` or a test an open issue names is listed in the sweep PR's body
-and is not deleted without the user. A `test_*_has_one_owner_*` scan is deleted once its fact is
-found held by one of the first two guarantees of § *Local patches are the anti-pattern*, item 4;
-where only the scan holds it, an issue moving the fact to one of them is filed first, and the scan
-stays until that issue closes. A scan that a change edits is held by the same rule, not by the edit-time list above: it stays
-while only it holds its fact, and the change updates its allowances. The sweep's PRs go by area, and the kill matrix is re-recorded
+and is not deleted without the user. A sentence under `docs/` that names a deleted test is corrected
+in the same PR.
+
+**A one-owner scan** is an assertion that reads `mfgarchon/` source and fails when a place other than
+the owner decides a fact, whatever its file is called; the other assertions in its file are judged
+like any other. It is deleted only once its fact is held by guarantee 1 or 2 of § *Local patches are
+the anti-pattern*, item 4; where only the scan holds it, an issue moving the fact to one of them is
+filed first, and the scan stays until that issue closes (user ruling, 2026-12-10). A change that edits
+such a scan deletes the allowance of each member it removes and follows what it renames or moves. It
+adds no allowance or exclusion, and moves no place from an allowance to an exclusion, unless a
+partial-fix admission of that section or the plan approver's ruling covers the place; the PR body
+names which. In place of a class, the PR body names this rule and the issue that holds the fact, and
+the evidence comment holds the scan's run at the head and on one planted decider.
+
+The sweep's PRs go by area, and the kill matrix is re-recorded
 once, after the last.
 
 **Three questions, three sections. None overrules another.**
@@ -339,7 +350,8 @@ own merits. The index is a private Joplin note that a reader outside this machin
 the convention in the test rather than cite the index.
 
 **Nothing here licenses deleting a test on a count.** The deletable sets are the structurally
-tautological one, found by **reading**, and the assertions an edit's judgement deletes (above); inert-by-counting is a different set, and #1715 records five
+tautological one, found by **reading**, the assertions an edit's judgement deletes, and what the
+suite sweep deletes by its two layers (above); inert-by-counting is a different set, and #1715 records five
 genuine cross-path pins inside it. The four classes are judgements: apply them by reading the candidate, and for class 1 by running
 it under its regression, never by matching a keyword.
 
@@ -440,7 +452,8 @@ distinct-test figure the gate prints is in `scripts/discrimination_killmatrix.js
 else; summing the baseline's counts does not give it, because a test that kills several mutations is
 counted in each.
 **Inert is not the same as worthless.** The deletable sets are the **structurally tautological**
-one, found by reading, and the assertions § *Admission* deletes at an edit; never the inert one,
+one, found by reading, the assertions § *Admission* deletes at an edit, and what its suite sweep
+deletes; never the inert one,
 found by counting (#1901, #1715).
 
 So state which of these the fix ends with, in the PR body, in this order of preference:
@@ -466,14 +479,16 @@ the relevant disagreement, not merely on validity; every defect above sat on a c
 ruling, 2026-11-26). Before review 1, and before the next review for a sentence a fix round adds: for
 each sentence that says what the change makes the library do on some input, alter the code it
 describes, in a detached worktree as § *Admission* runs the kill-matrix sweep, and name the test that turns red,
-a `slow` one run by path included. The test is committed only when § *Admission* admits it (user ruling, 2026-12-10).
-Otherwise it stays in scratch, and the evidence comment holds its source, the mutant, and its
+a `slow` one run by path included. The test is committed only when § *Admission* admits it, and otherwise stays in scratch with its
+run in the evidence comment (user ruling, 2026-12-10), which holds its source, the mutant, and its
 command and output under the mutant and at the head, with the sha. The body gives them as a table: the sentence, the
 mutant, the test it turns red, and whether that test is committed. A
 sentence that carries its own command and sha (a reach case, a fuzz result) is
 evidence already, and this does not apply to it. A sentence with no red test goes under the body's
 *Known pin gaps*: there is no oracle yet, with the issue that records it. That closes the sentence
-out, for a claimed fix too (§ *Review before merge*). A named mutant catches what a
+out, for a claimed fix too (§ *Review before merge*), once the evidence comment holds a run of the
+symptom the fix addresses, red at the base and green at the head, wherever the symptom can be
+reproduced (user ruling, 2026-12-10). A named mutant catches what a
 reviewer would otherwise find a round later.
 
 ---
@@ -501,7 +516,7 @@ The paragraph above states the target. A **local patch** fixes a defect where it
 1. the fact the defect is about — the quantity, meaning, layout or decision several components must agree on — named, with its tracking issue;
 2. its owner, and its members: a member is a place that decides the fact on its own, other than the owner, or a reader that disagrees with the owner. A place that reads the owner and agrees with it is not a member; a place that decides on its own is a member even when it agrees today. The census in item 3 finds them; its list, each place with the source it asks and whether it agrees with the owner on identical inputs, goes in the plan, and its head run in an evidence comment the PR body links. The plan's author opens the fact's tracking issue if none exists, one issue per fact;
 3. a census selected by what is called, handed or held, or by input and route, not by the found defect's own predicate. Its candidates also include, drawn by script, every caller and reader of each symbol (a function, method, class, attribute or module-level name) that the change deletes, moves or alters in behaviour (a docstring or comment alone is not a change in behaviour): direct callers under `mfgarchon/`, followed up to a name the public API exports. The symbols are named at plan and read again from the diff at the head; their callers are drawn at the base sha, and at the head for those still present. Item 2's definition decides which candidates are members. The census states what its finder cannot follow (a `getattr`, a registry, a method name several classes share), and it must find, at both shas, a place known to decide or read the fact, reached through a re-export, as its control. A list of the routes or classes the fact is thought to reach is not enough on its own, because it holds only the places its author expected. The plan names the inputs, configurations and uses the census holds constant, its axes (user ruling, 2026-11-26). The axes are drawn, by script, from every source of the values the fact's deciders and readers take in (what computes, updates, initialises or returns them), not from the cases found so far (user ruling, 2026-11-27; #3002 plan v1.2). The plan's approver names the census, and runs it if the author has not. Before approving, the approver has the census drawn a second time by a fresh read-only reviewer, neither the plan's author nor its approver, at the base sha, and at the PR's head for a plan revised once code exists, given the plan's statement of the change (item 1's fact, the owner, and the symbols named at plan) but not its census, so that a census drawn only from the author's model of the change is checked by another reader before code is built on it. Each place or axis it finds goes into the plan, with how the plan treats it, before the plan is approved. A plan revised after a review, or whose statement of the change changes, owes a fresh draw by a new reviewer, but writing in the places or axes a second or fresh draw found does not. The drawer is not one of the PR's three reviews (user ruling, 2026-11-28);
-4. what holds the fact to one owner (user rulings, 2026-12-10, taken as a trial). In this order of preference: the fact made once, by the owner, and handed to every component that needs it, so that no second place can decide it; where the components are built apart, a refusal by the owner where they meet; the census of item 3 at each change that touches the fact; and a committed pin. The plan says which the fix gives. Before 1.0 a pin is committed only where a second place deciding the fact would return a wrong result without an error that no committed oracle catches, which is § *Admission*'s class 1, and it is behavioural: each row is an input the census's axes name on which a second place deciding returns a wrong result, and the pin moves when the owner's answer changes. A structural check, one that fails when a second place decides and is shown to fail on a planted one, belongs to the census: it runs at the head in scratch, its output goes in the evidence comment beside the census's, and it is not committed before 1.0. In it, an allowance that covers nothing fails it. For a partial fix, a remaining member's pin is a strict xfail naming the stage, ruling or issue that removes it, and the remaining members are listed in item 5's issue. A fork found later in a fact this item held is recorded on its tracking issue, with whether the structural check of the census would have caught it: that record is how the trial is judged. Where a committed pin is owed and cannot be written yet, the body lists it under *Known pin gaps* as having no oracle yet, with the issue that records it, the one reason § *Closing out a fix* accepts for a claimed fix. A count of members is not a committed check: it holds only at the sha it ran at;
+4. what holds the fact to one owner. In this order of preference (user ruling, 2026-12-10, taken as a trial, #3087): the fact made once, by the owner, and handed to every component that needs it, so that no second place can decide it; where the components are built apart, a refusal by the owner where they meet; the census of item 3, re-run by each change whose diff touches a file #3087 lists for the fact; and a committed pin. The plan says which the fix gives. Before 1.0 a pin is committed only where a second place deciding the fact would return a wrong result without an error that no committed oracle catches, which is § *Admission*'s class 1, and it is behavioural: each row is an input the census's axes name on which a second place deciding returns a wrong result, and the pin moves when the owner's answer changes. A structural check, one that fails when a second place decides and is shown to fail on a planted one, where the census's finder can follow the deciding places (otherwise the plan says so), belongs to the census: it runs at the head in scratch, its output goes in the evidence comment beside the census's, and it is not committed before 1.0 (user ruling, 2026-12-10). In it, an allowance that covers nothing fails it. Where a partial fix pins a remaining member, the pin is a class-3 xfail (§ *Admission*), and the remaining members are listed in item 5's issue. A PR whose class line gives guarantee 1, 2 or 3 records its fact on #3087, and whoever files or fixes a second place deciding a fact listed there records it there, as that issue says; whether this item stays is the user's decision, made from that issue. An existing one-owner scan is kept or deleted as § *Admission*'s sweep paragraph says. Where a committed pin is owed and cannot be written yet, the body lists it under *Known pin gaps* as having no oracle yet, with the issue that records it, the one reason § *Closing out a fix* accepts for a claimed fix. A count of members is not a committed check: it holds only at the sha it ran at;
 5. class fix (no member left at the head: the others deleted or made readers of the owner) or partial fix; for a partial fix, which admission below holds, and an open issue this PR does not close that lists the remaining members.
 
 A partial fix is admitted only when:
@@ -547,7 +562,7 @@ Do **not** edit: `mfgarchon/utils/version.py` (reads `importlib.metadata`; `mfga
 - **Changelog per PR (#1521)**: add a `changelog.d/<slug>.<category>.md` fragment (category ∈ `added/changed/removed/fixed`) — do **not** edit `CHANGELOG.md`. Fragments are separate files, so PRs never conflict on the changelog (batched or not). See `changelog.d/README.md`.
 - **Before merge**: the **local** full suite is authoritative — `./scripts/local_ci.sh` (see *Pre-commit / pre-merge checks*). GitHub's PR checks are a fast tier only and green there is **not** sufficient.
 - **Review before merge (MANDATORY)**: run an **independent adversarial review** of the PR before merging — a fresh reviewer (subagent / cross-model / worktree-isolated), *not* just author self-review. Merge only when it returns MERGE-OK, or after fixing every blocker it raises and re-reviewing. Local-green ≠ correct. A review blocks only on substance (user ruling, 2026-10-08):
-  - **Blocker**: a behaviour defect in the diff; a user-facing false statement (docs, error message, changelog) that would lead a user to solve a different problem; or a claimed fix with no test that goes red without it, committed only where § *Admission* admits it and otherwise kept in scratch with its run in the evidence comment, unless the body lists it under *Known pin gaps* as having no oracle yet, with the issue that records it (user rulings, 2026-11-26 and 2026-12-10); or a partial fix that no admission in § *Local patches are the anti-pattern* covers, whatever its class line says. Fix it, then re-review. For a user-facing false statement, the re-review reads only the corrected text, since a corrected statement needs a second reader too. It counts as the next of the PR's three reviews.
+  - **Blocker**: a behaviour defect in the diff; a user-facing false statement (docs, error message, changelog) that would lead a user to solve a different problem; or a claimed fix with no test that goes red without it, committed only where § *Admission* admits it and otherwise kept in scratch with its run in the evidence comment, unless the body lists it under *Known pin gaps* as having no oracle yet, with the issue that records it, and the evidence comment holds a run of its symptom red at the base and green at the head wherever the symptom can be reproduced (user rulings, 2026-11-26 and 2026-12-10); or a partial fix that no admission in § *Local patches are the anti-pattern* covers, whatever its class line says. Fix it, then re-review. For a user-facing false statement, the re-review reads only the corrected text, since a corrected statement needs a second reader too. It counts as the next of the PR's three reviews.
   - **A refusal, a warning and the advice in either say what was run**: what has cleared the case, and on what. They state no universal ("any", "always", a mechanism given as the reason for every case), because one input nobody ran refutes it, and the review then rebuilds the sentence rather than the fix.
   - **Must-fix, no re-review**: a false number or claim in a test docstring, a comment or the PR body, or in user-facing text where it would not lead a user to solve a different problem; or a missing or incomplete class line. Correct it, re-run the check, state the command and its output in the PR, and merge without another review round.
   - **Should-fix**: wording, clarity, style. Fix it or file it; it never blocks.
@@ -576,7 +591,7 @@ gh pr create --title "…" --body "Fixes #N" --label "priority: medium,area: alg
 ```
 Feature process: issue (labelled) → branch → core code in `mfgarchon/<sub>` → examples → verification (§ *Admission*) → docs → benchmarks → label PR to match.
 
-**Before filing an issue** (user rulings, 2026-10-09, 2026-10-18, 2026-10-19 and 2026-12-07). Search issues by family label, `gh issue list --label "family: <name>" --state all --limit 1000`, and by code site or owner, `gh issue list --search "<name>" --state all --limit 1000`. Leave out any `in:` qualifier, so the search reads comments too: folds and ledger entries sit in comments. `--state all` brings in the closed issues the reopen case needs. 1000 is the search API's cap. Piped or with `--json`, a smaller limit truncates without any sign, and so does the cap, so a result as long as its limit may have been cut off. Then take the first of these that applies:
+**Before filing an issue** (user rulings, 2026-10-09, 2026-10-18, 2026-10-19 and 2026-12-07). Search issues by family label, `gh issue list --label "family: <name>" --state all --limit 1000`, and by code site or owner, `gh issue list --search "<name>" --state all --limit 1000`. Leave out any `in:` qualifier, so the search reads comments too: folds and ledger entries sit in comments. `--state all` brings in the closed issues the reopen case needs. 1000 is the search API's cap. Piped or with `--json`, a smaller limit truncates without any sign, and so does the cap, so a result as long as its limit may have been cut off. A second place deciding a fact #3087 lists is also recorded there (§ *Local patches are the anti-pattern*, item 4). Then take the first of these that applies:
 1. **Open a new issue** when the finding needs a separate decision, or when folding would lose its priority or size, even if an open issue's fix or approved staged plan covers it. A default-path wrong result "pre-empts as before" (#2573), so folding it into a lower-priority issue loses its priority. During the #2512 phase, a low-priority behaviour defect off the default path that this case would open is ledgered instead (case 4), and its decision is made when the ledger is triaged (user ruling, 2026-12-07).
 2. **Fold it** when an open issue's fix would also fix the finding, or when an open issue carries an approved staged plan for the finding's family whose change would remove it. Being in the same family is not enough: the fix or the plan must cover it. Comment there with the reproducer, and add a checklist line (`- [ ]`) under `## Folded findings` in that issue's body, creating the heading if it is absent and leaving the rest of the body unchanged.
 3. **Reopen** a closed issue with the same cause, rather than filing a new one.
