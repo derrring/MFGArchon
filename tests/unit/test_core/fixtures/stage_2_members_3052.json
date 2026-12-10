@@ -82,7 +82,7 @@
 {"path": "alg/numerical/hjb_solvers/base_hjb.py", "qualname": "solve_hjb_system_backward", "type": "NotImplementedError", "members": 1, "raises": 1},
 {"path": "alg/numerical/hjb_solvers/base_hjb.py", "qualname": "solve_hjb_timestep_newton", "type": "ValueError", "members": 2, "raises": 2},
 {"path": "alg/numerical/hjb_solvers/hjb_fdm.py", "qualname": "HJBFDMSolver.__init__", "type": "TypeError", "members": 1, "raises": 1},
-{"path": "alg/numerical/hjb_solvers/hjb_fdm.py", "qualname": "HJBFDMSolver.__init__", "type": "ValueError", "members": 5, "raises": 5},
+{"path": "alg/numerical/hjb_solvers/hjb_fdm.py", "qualname": "HJBFDMSolver.__init__", "type": "ValueError", "members": 5, "raises": 6},
 {"path": "alg/numerical/hjb_solvers/hjb_fdm.py", "qualname": "HJBFDMSolver._solve_hjb_nd", "type": "NotImplementedError", "members": 3, "raises": 3},
 {"path": "alg/numerical/hjb_solvers/hjb_fdm.py", "qualname": "HJBFDMSolver.build_linearized_operator", "type": "NotImplementedError", "members": 1, "raises": 1},
 {"path": "alg/numerical/hjb_solvers/hjb_gfdm.py", "qualname": "HJBGFDMSolver._bc_row_for_point", "type": "NotImplementedError", "members": 2, "raises": 3},

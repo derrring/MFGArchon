@@ -11,11 +11,13 @@ The check reads both sides at the first step of a solve, where U^{n+1} is the te
 `hjb_step_threshold`'s ``pde_rows``. The writer's is read from the residual handed beside it: a constant ``c`` in the
 potential reaches the residual as ``-c`` on exactly the rows that hold the PDE, and not at all on a row the BC replaced.
 On every path and BC kind the two must be the same rows, every interior row must be reached (the positive control), and
-no row may be reached in part. Robin is refused by all three paths and is not a kind here.
+no row may be reached in part. FDM refuses Robin, and GFDM refuses it unless alpha = 0 and beta = 1, which it writes as
+the Neumann row n.grad u = g in place of the PDE row, ghost nodes off or on; that case is checked on both GFDM paths.
 
 The axes the census names: the path (FDM 1-D; n-D Newton; n-D fixed point; GFDM with ghost nodes off and on), the BC
-kind (no-flux, Neumann g, Dirichlet g, periodic, Dirichlet g on x_min with Neumann elsewhere), and a BC the geometry is
-given after the solver was built (#1885's draw, D2), which GFDM re-reads at the solve.
+kind (no-flux, Neumann g, Dirichlet g, periodic, Dirichlet g on x_min with Neumann elsewhere; on GFDM, Robin(0, 1) with
+g, alone and on x_min with Neumann elsewhere), and a BC the geometry is given after the solver was built (#1885's draw,
+D2), which GFDM re-reads at the solve.
 
 The planted cases each fail it: the stop reading the nodes off the box's faces as P, which disagrees with the writer on
 FDM's no-flux rows and on GFDM's periodic and ghost-node rows.
@@ -33,7 +35,16 @@ from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import BCSegment, BCType, dirichlet_bc, mixed_bc, neumann_bc, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import (
+    BCSegment,
+    BCType,
+    dirichlet_bc,
+    mixed_bc,
+    neumann_bc,
+    no_flux_bc,
+    periodic_bc,
+    robin_bc,
+)
 
 pytestmark = pytest.mark.filterwarnings("ignore:initial density mass")
 
@@ -66,6 +77,11 @@ def _bc(kind: str, dim: int, g: float):
         return dirichlet_bc(value=g, dimension=dim)
     if kind == "periodic":
         return periodic_bc(dimension=dim)
+    if kind == "robin":
+        return robin_bc(dimension=dim, alpha=0.0, beta=1.0, value=g)
+    if kind == "mixed_robin":
+        left = BCSegment(name="L", bc_type=BCType.ROBIN, alpha=0.0, beta=1.0, value=g, boundary="x_min")
+        return mixed_bc([left], dimension=dim, default_bc=BCType.NEUMANN, default_value=0.0)
     left = BCSegment(name="L", bc_type=BCType.DIRICHLET, value=g, boundary="x_min")
     return mixed_bc([left], dimension=dim, default_bc=BCType.NEUMANN, default_value=0.0)
 
@@ -162,6 +178,12 @@ def _disagreement(path: str, kind: str, monkeypatch, *, swap_from=None, plant=Fa
 @pytest.mark.parametrize("kind", KINDS)
 @pytest.mark.parametrize("path", list(PATHS))
 def test_the_rows_the_bound_reads_as_the_pde_are_the_rows_the_writer_left(path, kind, monkeypatch):
+    assert _disagreement(path, kind, monkeypatch).tolist() == []
+
+
+@pytest.mark.parametrize("kind", ["robin", "mixed_robin"])
+@pytest.mark.parametrize("path", ["gfdm", "gfdm_ghost_nodes"])
+def test_gfdm_reads_robin_with_alpha_0_and_beta_1_as_its_writer_does(path, kind, monkeypatch):
     assert _disagreement(path, kind, monkeypatch).tolist() == []
 
 

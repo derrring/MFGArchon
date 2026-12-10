@@ -238,7 +238,7 @@ class HJBFDMSolver(BaseHJBSolver):
 
         Args:
             problem: MFG problem (1D or MFGProblem with spatial_bounds for nD)
-            solver_type: 'fixed_point' or 'newton' (nD only, 1D always uses Newton)
+            solver_type: 'fixed_point' or 'newton' (nD only, 1D always uses Newton); any other value is refused
             advection_scheme: Discretization scheme for advection term:
                 - 'gradient_upwind': monotone upwind numerical Hamiltonian (default, first-order)
                 - 'gradient_centered': Central differences (second-order, may oscillate)
@@ -341,6 +341,8 @@ class HJBFDMSolver(BaseHJBSolver):
         # Validate
         if not 0 < relaxation <= 1.0:
             raise ValueError(f"relaxation must be in (0,1], got {relaxation}")
+        if solver_type not in ("fixed_point", "newton"):
+            raise ValueError(f"HJBFDMSolver: solver_type must be 'fixed_point' or 'newton', got {solver_type!r}")
 
         # Backward compatibility: Store Newton config
         self._newton_config = {

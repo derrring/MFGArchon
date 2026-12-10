@@ -23,6 +23,11 @@ that hold the PDE,
   under which rho_n, about 1e-13 on these cases, cannot be seen.
 - **A fine 1-D grid** (the ``fixed`` fragment): below a spacing of 1e-12 the 1-D step measured its residual with a
   spacing of 1.0; the norm it reads on a grid of spacing 5e-13 is the hand one.
+- **GFDM's measure on a grid of 7 by 11 nodes over [0, 1] x [0, 2]**: each node's weight is its two axes' hand
+  weights, which a square grid cannot tell from the weights read in F order.
+- **n-D FDM's ``solver_type``**: a value other than ``"fixed_point"`` or ``"newton"`` is refused at construction, in
+  1-D as in 2-D; n-D built no solver for it and failed at the first step.
+- **The outer Newton phase's norm**: each norm it records is the hand space-time L2 of the residual it read.
 """
 
 from __future__ import annotations
@@ -386,6 +391,73 @@ def test_gfdm_weighs_the_grids_nodes_by_the_problem_and_a_point_set_by_one_over_
     )._measure
     assert shuffled.name == "point-average"
     np.testing.assert_array_equal(shuffled.weights, np.full(11, 1.0 / 11))
+    # A grid whose axes differ in node count and length: each node's weight is its two axes' hand weights. On a square
+    # grid the weights are symmetric, so reading them in F order is not seen.
+    wide = MFGProblem(
+        model=Model(
+            hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=0.3
+        ),
+        domain=TensorProductGrid(
+            bounds=[(0.0, 1.0), (0.0, 2.0)], Nx_points=[7, 11], boundary_conditions=no_flux_bc(dimension=2)
+        ),
+        conditions=Conditions(u_terminal=lambda x: 0.0 * x[0], m_initial=lambda x: 1.0 + 0.0 * x[0], T=1.0),
+        Nt=4,
+    )
+    points = wide.geometry.get_collocation_points()
+
+    def axis_weight(v, length, n):
+        return np.where(np.isclose(v, 0.0) | np.isclose(v, length), length / (n - 1) / 2, length / (n - 1))
+
+    hand = axis_weight(points[:, 0], 1.0, 7) * axis_weight(points[:, 1], 2.0, 11)
+    weighed = HJBGFDMSolver(wide, collocation_points=points, delta=1.0, monotonicity_scheme="none")._measure
+    np.testing.assert_allclose(weighed.weights, hand, rtol=1e-14, atol=0)
+
+
+@pytest.mark.parametrize("dim", [1, 2])
+def test_hjb_fdm_refuses_a_solver_type_it_does_not_name(dim):
+    with pytest.raises(ValueError, match="solver_type must be 'fixed_point' or 'newton', got 'Newton'"):
+        HJBFDMSolver(_problem(dim, 5, no_flux_bc(dimension=dim)), solver_type="Newton")
+
+
+def test_the_outer_newton_phases_norm_is_the_packed_residuals_space_time_l2(monkeypatch):
+    """Each norm the outer Newton phase records is the hand one of the residual it read: ``hypot`` of
+    ``sqrt(dt sum_n sum_i w_i F_U[n, i]^2)`` and the same of ``F_M``, with the hand weights."""
+    from mfgarchon.alg.numerical.coupling import newton_mfg_solver
+    from mfgarchon.alg.numerical.coupling.newton_mfg_solver import NewtonMFGSolver
+    from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
+
+    read = []
+
+    class Recording(nls.NewtonSolver):
+        def run(self, F, x0, jacobian=None):
+            run = super().run(F, x0, jacobian)
+            accept = run.accept
+
+            def recording_accept(F_current):
+                read.append(np.array(F_current, dtype=float, copy=True))
+                return accept(F_current)
+
+            run.accept = recording_accept
+            return run
+
+    monkeypatch.setattr(newton_mfg_solver, "NewtonSolver", Recording)
+    n, T, Nt = 6, 0.15, 3
+    problem = _problem(1, n, no_flux_bc(dimension=1), T=T, Nt=Nt)
+    solver = NewtonMFGSolver(
+        problem, HJBFDMSolver(problem), FPFDMSolver(problem), picard_warmup=2, newton_max_iterations=3, line_search=True
+    )
+    solver.solve(max_iterations=5, tolerance=1e-10, verbose=False)
+    assert read, "the outer Newton phase never ran"
+    assert len(read) == len(solver.newton_residuals)
+    weights, dt = _hand_weights(1, n), T / Nt
+
+    def space_time(F):
+        return np.sqrt(dt * np.sum(weights * np.square(F)))
+
+    for k, (F, recorded) in enumerate(zip(read, solver.newton_residuals, strict=True)):
+        F_U, F_M = solver.mfg_residual.unpack_state(F)
+        hand = float(np.hypot(space_time(F_U), space_time(F_M)))
+        assert recorded == pytest.approx(hand, rel=1e-12, abs=0), f"read {k}: {recorded!r}, by hand {hand!r}"
 
 
 # On this grid, spacing 5e-13, the step's matrix has a condition number of 5.6e16, past 1/eps, and its solve warns

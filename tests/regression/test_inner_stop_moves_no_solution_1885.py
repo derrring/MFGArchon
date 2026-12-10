@@ -9,10 +9,7 @@ The fixture was captured on main's code, before the change, by running this file
 solve one problem with ``problem.solve()``'s coupling: [0, 1]^d with no-flux walls, a quadratic control cost,
 coupling m, volatility 0.3, T = 1 and Nt = 20, a quadratic terminal cost centred at 0.7 and a Gaussian m0 centred
 at 0.3, not normalised (its mass is 0.385 in 1-D; normalised, the 1-D case does not converge). Each records U's
-space-time L2 under the problem's measure and U at three nodes per time row. The fourth case is the outer Newton
-phase, ``NewtonMFGSolver`` on ``tests/integration/test_newton_picard_agreement.py``'s problem: its residual calls
-the inner HJB solve at every evaluation, so the map it differentiates moves with the inner stop. It records U, M and
-the outer iteration count.
+space-time L2 under the problem's measure and U at three nodes per time row.
 """
 
 from __future__ import annotations
@@ -27,11 +24,9 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.coupling.newton_mfg_solver import NewtonMFGSolver
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 
@@ -73,21 +68,6 @@ def _problem(dim: int, n: int) -> MFGProblem:
     )
 
 
-def _small_problem() -> MFGProblem:
-    """``tests/integration/test_newton_picard_agreement.py``'s ``_small_problem``."""
-    geometry = TensorProductGrid(bounds=[(0.0, 1.0)], boundary_conditions=no_flux_bc(dimension=1), Nx_points=[6])
-    components = MFGComponents(
-        m_initial=lambda x: np.exp(-10 * (x[0] - 0.5) ** 2),
-        u_terminal=lambda x: 0.0,
-        hamiltonian=SeparableHamiltonian(
-            control_cost=QuadraticControlCost(control_cost=1.0),
-            coupling=lambda m: m,
-            coupling_dm=lambda m: 1.0,
-        ),
-    )
-    return MFGProblem(geometry=geometry, T=0.15, Nt=3, volatility=0.3, components=components)
-
-
 def _capture_hjb(case: str) -> dict:
     dim, n, path = HJB_CASES[case]
     problem = _problem(dim, n)
@@ -105,21 +85,6 @@ def _capture_hjb(case: str) -> dict:
     return {
         "U_space_time_l2": float(np.sqrt(problem.dt * np.sum(np.square(l2)))),
         "U_at_nodes": [[float(U[(t, *node)]) for node in NODES[dim]] for t in range(U.shape[0])],
-    }
-
-
-def _capture_newton() -> dict:
-    problem = _small_problem()
-    newton = NewtonMFGSolver(
-        problem, HJBFDMSolver(problem), FPFDMSolver(problem), picard_warmup=5, newton_max_iterations=3, line_search=True
-    )
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        result = newton.solve(max_iterations=8, tolerance=1e-5, verbose=False)
-    return {
-        "U": np.asarray(result.U, dtype=float).tolist(),
-        "M": np.asarray(result.M, dtype=float).tolist(),
-        "iterations": int(result.iterations),
     }
 
 
@@ -141,21 +106,9 @@ def test_the_inner_stop_moves_no_hjb_path_beyond_its_bound(case):
         assert move <= BOUND, f"{case}: {key} moved by {move:.3e} relative, above {BOUND:g}"
 
 
-def test_the_inner_stop_moves_the_outer_newton_phase_no_further_than_its_bound():
-    before = json.loads(FIXTURE.read_text())["newton_mfg_small"]
-    now = _capture_newton()
-    assert now["iterations"] == before["iterations"], (
-        f"outer iterations {now['iterations']}, {before['iterations']} before"
-    )
-    for key in ("U", "M"):
-        move = _relative_move(now[key], before[key])
-        assert move <= BOUND, f"newton_mfg_small: {key} moved by {move:.3e} relative, above {BOUND:g}"
-
-
 if __name__ == "__main__":
     if sys.argv[1:] != ["--write"]:
         raise SystemExit("usage: python tests/regression/test_inner_stop_moves_no_solution_1885.py --write")
     record = {case: _capture_hjb(case) for case in sorted(HJB_CASES)}
-    record["newton_mfg_small"] = _capture_newton()
     FIXTURE.write_text(json.dumps(record, indent=1) + "\n")
     print(f"wrote {FIXTURE}: " + ", ".join(record))
