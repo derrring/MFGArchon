@@ -38,7 +38,6 @@ from mfgarchon import MFGProblem
 from mfgarchon.alg.numerical.hjb_solvers import base_hjb
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import _get_bc_info_1d
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import (
@@ -50,6 +49,7 @@ from mfgarchon.geometry.boundary import (
     no_flux_bc,
     robin_bc,
 )
+from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
 
 BOUNDS = np.array([[0.0, 1.0]])
 

@@ -812,6 +812,7 @@ class HJBFDMSolver(BaseHJBSolver):
             )
 
         used_fallback = False
+        threshold: float | None = None
         if self.solver_type == "fixed_point":
             # Define fixed-point map G: u → u
             # HJB uses H which includes viscosity term (σ²/2)|∇u|²
@@ -849,7 +850,6 @@ class HJBFDMSolver(BaseHJBSolver):
             newton_failed = False
             newton_error: Exception | None = None
             # Evaluated inside the handlers below, so an error F raises at U^{n+1} is taken as Newton's (#1885)
-            threshold: float | None = None
             try:
                 threshold = self._step_threshold(U_next, F(U_next), wall)
                 U_solution, info = self.nonlinear_solver.solve(F, U_guess, tolerance=threshold)

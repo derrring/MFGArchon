@@ -20,8 +20,9 @@ one inner solve per call of the bound's owner.
 
 from __future__ import annotations
 
-import numpy as np
 import pytest
+
+import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver

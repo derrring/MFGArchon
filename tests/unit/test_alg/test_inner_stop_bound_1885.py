@@ -27,8 +27,9 @@ that hold the PDE,
 
 from __future__ import annotations
 
-import numpy as np
 import pytest
+
+import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.hjb_solvers import base_hjb, hjb_gfdm
@@ -92,9 +93,12 @@ def _nodes(problem: MFGProblem) -> np.ndarray:
 def _solver(path: str, problem: MFGProblem, points=None):
     if path.startswith("fdm"):
         return HJBFDMSolver(problem, solver_type="fixed_point" if "fixed_point" in path else "newton")
-    extra = {"use_ghost_nodes": True, "monotonicity_scheme": "none"} if path == "gfdm_ghost_nodes" else {}
+    extra = {"use_ghost_nodes": True} if path == "gfdm_ghost_nodes" else {}
     return HJBGFDMSolver(
-        problem, collocation_points=problem.geometry.get_collocation_points() if points is None else points, **extra
+        problem,
+        collocation_points=problem.geometry.get_collocation_points() if points is None else points,
+        monotonicity_scheme="none",
+        **extra,
     )
 
 
@@ -327,7 +331,10 @@ def _readers(problem):
         "HJBFDMSolver": lambda tol: HJBFDMSolver(problem, newton_tolerance=tol).newton_tolerance,
         "HJBGFDMSolver": lambda tol: (
             HJBGFDMSolver(
-                problem, collocation_points=problem.geometry.get_collocation_points(), newton_tolerance=tol
+                problem,
+                collocation_points=problem.geometry.get_collocation_points(),
+                monotonicity_scheme="none",
+                newton_tolerance=tol,
             ).newton_tolerance
         ),
         "solve_hjb_timestep_newton": lambda tol: base_hjb.solve_hjb_timestep_newton(
@@ -372,13 +379,18 @@ def test_rows_is_a_boolean_mask_of_the_weights_shape_and_an_empty_one_has_no_mea
 def test_gfdm_weighs_the_grids_nodes_by_the_problem_and_a_point_set_by_one_over_n():
     problem = _problem(1, 11, no_flux_bc(dimension=1))
     points = problem.geometry.get_collocation_points()
-    in_order = HJBGFDMSolver(problem, collocation_points=points)._measure
+    in_order = HJBGFDMSolver(problem, collocation_points=points, monotonicity_scheme="none")._measure
     np.testing.assert_array_equal(in_order.weights, np.asarray(problem.spatial_measure().weights).ravel())
-    shuffled = HJBGFDMSolver(problem, collocation_points=points[np.random.default_rng(3).permutation(11)])._measure
+    shuffled = HJBGFDMSolver(
+        problem, collocation_points=points[np.random.default_rng(3).permutation(11)], monotonicity_scheme="none"
+    )._measure
     assert shuffled.name == "point-average"
     np.testing.assert_array_equal(shuffled.weights, np.full(11, 1.0 / 11))
 
 
+# Below a spacing of 1e-12 the step's matrix, entries near 1/h^2, has a condition number near 1/eps, so its solve warns
+# that it is singular. The read is of the residual at the step's start, before that solve.
+@pytest.mark.filterwarnings("ignore:Matrix is exactly singular")
 def test_a_1d_grid_finer_than_1e_12_is_measured_by_its_weights():
     n, length = 11, 5e-12
     problem = _problem(1, n, no_flux_bc(dimension=1), length=length)

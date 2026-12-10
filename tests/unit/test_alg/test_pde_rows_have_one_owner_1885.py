@@ -23,8 +23,9 @@ FDM's no-flux rows and on GFDM's periodic and ghost-node rows.
 
 from __future__ import annotations
 
-import numpy as np
 import pytest
+
+import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.hjb_solvers import base_hjb, hjb_gfdm
@@ -96,8 +97,10 @@ def _problem(dim: int, n: int, bc, c: float) -> MFGProblem:
 def _solver(path: str, problem: MFGProblem):
     if path.startswith("fdm"):
         return HJBFDMSolver(problem, solver_type="fixed_point" if "fixed_point" in path else "newton")
-    extra = {"use_ghost_nodes": True, "monotonicity_scheme": "none"} if path == "gfdm_ghost_nodes" else {}
-    return HJBGFDMSolver(problem, collocation_points=problem.geometry.get_collocation_points(), **extra)
+    extra = {"use_ghost_nodes": True} if path == "gfdm_ghost_nodes" else {}
+    return HJBGFDMSolver(
+        problem, collocation_points=problem.geometry.get_collocation_points(), monotonicity_scheme="none", **extra
+    )
 
 
 def _edge(problem: MFGProblem) -> np.ndarray:

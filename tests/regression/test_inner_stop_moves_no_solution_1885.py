@@ -35,6 +35,8 @@ from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 
+pytestmark = pytest.mark.filterwarnings("ignore:initial density mass")
+
 FIXTURE = Path(__file__).parent / "fixtures" / "inner_stop_before_1885.json"
 
 #: The largest relative move each recorded quantity may show: at least 5 times the largest move #1885's change makes
