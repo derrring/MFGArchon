@@ -143,8 +143,8 @@ Anchor output paths to **project root**, never CWD: ✅ `Path(__file__).resolve(
 
 Before a stable version, write few tests; a necessary oracle is exempt (user ruling, 2026-09-10).
 
-**Verifying a change and committing a test are two acts** (user ruling, 2026-12-10). Every change to
-code is verified by a run that would go red if the change were wrong, and that run goes into the evidence
+**Verifying a change and committing a test are two acts** (user ruling, 2026-12-10). Every change other
+than to prose alone (this file, text under `docs/`, a changelog fragment, a comment) is verified by a run that would go red if the change were wrong, and that run goes into the evidence
 comment with its command and sha; a fix whose symptom cannot be reproduced closes instead under
 *Known pin gaps* (§ *Closing out a fix*). A committed test is
 one every later change must pass, so before 1.0 a test is committed only in the four classes below.
@@ -306,7 +306,8 @@ does not assert the message's wording.
 layers the approving session proposed), judging assertion by assertion:
 - never committed at any stage: the forms listed above;
 - not committed before 1.0: an assertion on a message's wording, on which internal function was
-  called, or through a patched private function; a source scan with an exemption list; a one-off
+  called, or through a patched private function; a source scan with an exemption list, other than a
+one-owner scan (below); a one-off
   before/after comparison kept as a test.
 
 An assertion in neither layer stays until a change forces an edit to its test. A test left with no
@@ -320,11 +321,11 @@ in the same PR.
 the owner decides a fact, whatever its file is called; the other assertions in its file are judged
 like any other. It is deleted only once its fact is held by guarantee 1 or 2 of § *Local patches are
 the anti-pattern*, item 4; where only the scan holds it, an issue moving the fact to one of them is
-filed first, and the scan stays until that issue closes (user ruling, 2026-12-10). A change that edits
-such a scan deletes the allowance of each member it removes and follows what it renames or moves. It
-adds no allowance or exclusion, and moves no place from an allowance to an exclusion, unless a
-partial-fix admission of that section or the plan approver's ruling covers the place; the PR body
-names which. In place of a class, the PR body names this rule and the issue that holds the fact, and
+filed first, and the scan stays until that issue closes (user ruling, 2026-12-10). This paragraph,
+not layer 2 or the edit-time list, decides such a scan. A change that edits it deletes the allowance
+of each member it removes and follows what it renames or moves. It adds no allowance unless a
+partial-fix admission of that section covers the place, and adds or moves no exclusion unless the
+plan approver rules that the place is not a member (item 2); the PR body names which. In place of a class, the PR body names this rule and the issue that holds the fact, and
 the evidence comment holds the scan's run at the head and on one planted decider.
 
 The sweep's PRs go by area, and the kill matrix is re-recorded
@@ -334,7 +335,7 @@ once, after the last.
 
 | question | answered by |
 |---|---|
-| what does a **fix** end with? | § *Closing out a fix* — and *"there is no oracle for this yet"* plus a filed issue is an accepted close-out that writes **no test** |
+| what does a **fix** end with? | § *Closing out a fix* — and *"there is no oracle for this yet"* plus a filed issue is an accepted close-out that writes **no test**, with the symptom's run where it can be reproduced |
 | does a proposed **test** earn its place? | here |
 | **where** does an admitted test live? | the table below, under this same `##`. It says which *kind* a thing gets **if** a test is written; it does not oblige one |
 
@@ -470,7 +471,7 @@ So state which of these the fix ends with, in the PR body, in this order of pref
 4. **A happy-path run that went red with the fix reverted** — recorded in the evidence comment and
    not committed, saying what it would not catch.
 
-"There is no oracle for this yet" is an acceptable close-out and a fileable issue. A green suite is not evidence: independent review has found defects with the full local gate green (#1802).
+"There is no oracle for this yet" is an acceptable close-out and a fileable issue; for a fix whose symptom can be reproduced, that run, red at the base and green at the head, is still owed. A green suite is not evidence: independent review has found defects with the full local gate green (#1802).
 
 Adding tests must be justified by a failure they discriminate, not by "should test more". Assert on
 the relevant disagreement, not merely on validity; every defect above sat on a covered line.
@@ -480,15 +481,15 @@ ruling, 2026-11-26). Before review 1, and before the next review for a sentence 
 each sentence that says what the change makes the library do on some input, alter the code it
 describes, in a detached worktree as § *Admission* runs the kill-matrix sweep, and name the test that turns red,
 a `slow` one run by path included. The test is committed only when § *Admission* admits it, and otherwise stays in scratch with its
-run in the evidence comment (user ruling, 2026-12-10), which holds its source, the mutant, and its
+run in the evidence comment (user ruling, 2026-12-10). That comment holds its source, the mutant, and its
 command and output under the mutant and at the head, with the sha. The body gives them as a table: the sentence, the
 mutant, the test it turns red, and whether that test is committed. A
 sentence that carries its own command and sha (a reach case, a fuzz result) is
 evidence already, and this does not apply to it. A sentence with no red test goes under the body's
-*Known pin gaps*: there is no oracle yet, with the issue that records it. That closes the sentence
-out, for a claimed fix too (§ *Review before merge*), once the evidence comment holds a run of the
-symptom the fix addresses, red at the base and green at the head, wherever the symptom can be
-reproduced (user ruling, 2026-12-10). A named mutant catches what a
+*Known pin gaps*: there is no oracle yet, with the issue that records it. That closes the sentence's row,
+for a claimed fix too (§ *Review before merge*). The change still owes the run § *Admission* requires;
+for a claimed fix with no oracle, that run is of the symptom the fix addresses, red at the base and
+green at the head, wherever the symptom can be reproduced (user ruling, 2026-12-10). A named mutant catches what a
 reviewer would otherwise find a round later.
 
 ---
@@ -516,7 +517,7 @@ The paragraph above states the target. A **local patch** fixes a defect where it
 1. the fact the defect is about — the quantity, meaning, layout or decision several components must agree on — named, with its tracking issue;
 2. its owner, and its members: a member is a place that decides the fact on its own, other than the owner, or a reader that disagrees with the owner. A place that reads the owner and agrees with it is not a member; a place that decides on its own is a member even when it agrees today. The census in item 3 finds them; its list, each place with the source it asks and whether it agrees with the owner on identical inputs, goes in the plan, and its head run in an evidence comment the PR body links. The plan's author opens the fact's tracking issue if none exists, one issue per fact;
 3. a census selected by what is called, handed or held, or by input and route, not by the found defect's own predicate. Its candidates also include, drawn by script, every caller and reader of each symbol (a function, method, class, attribute or module-level name) that the change deletes, moves or alters in behaviour (a docstring or comment alone is not a change in behaviour): direct callers under `mfgarchon/`, followed up to a name the public API exports. The symbols are named at plan and read again from the diff at the head; their callers are drawn at the base sha, and at the head for those still present. Item 2's definition decides which candidates are members. The census states what its finder cannot follow (a `getattr`, a registry, a method name several classes share), and it must find, at both shas, a place known to decide or read the fact, reached through a re-export, as its control. A list of the routes or classes the fact is thought to reach is not enough on its own, because it holds only the places its author expected. The plan names the inputs, configurations and uses the census holds constant, its axes (user ruling, 2026-11-26). The axes are drawn, by script, from every source of the values the fact's deciders and readers take in (what computes, updates, initialises or returns them), not from the cases found so far (user ruling, 2026-11-27; #3002 plan v1.2). The plan's approver names the census, and runs it if the author has not. Before approving, the approver has the census drawn a second time by a fresh read-only reviewer, neither the plan's author nor its approver, at the base sha, and at the PR's head for a plan revised once code exists, given the plan's statement of the change (item 1's fact, the owner, and the symbols named at plan) but not its census, so that a census drawn only from the author's model of the change is checked by another reader before code is built on it. Each place or axis it finds goes into the plan, with how the plan treats it, before the plan is approved. A plan revised after a review, or whose statement of the change changes, owes a fresh draw by a new reviewer, but writing in the places or axes a second or fresh draw found does not. The drawer is not one of the PR's three reviews (user ruling, 2026-11-28);
-4. what holds the fact to one owner. In this order of preference (user ruling, 2026-12-10, taken as a trial, #3087): the fact made once, by the owner, and handed to every component that needs it, so that no second place can decide it; where the components are built apart, a refusal by the owner where they meet; the census of item 3, re-run by each change whose diff touches a file #3087 lists for the fact; and a committed pin. The plan says which the fix gives. Before 1.0 a pin is committed only where a second place deciding the fact would return a wrong result without an error that no committed oracle catches, which is § *Admission*'s class 1, and it is behavioural: each row is an input the census's axes name on which a second place deciding returns a wrong result, and the pin moves when the owner's answer changes. A structural check, one that fails when a second place decides and is shown to fail on a planted one, where the census's finder can follow the deciding places (otherwise the plan says so), belongs to the census: it runs at the head in scratch, its output goes in the evidence comment beside the census's, and it is not committed before 1.0 (user ruling, 2026-12-10). In it, an allowance that covers nothing fails it. Where a partial fix pins a remaining member, the pin is a class-3 xfail (§ *Admission*), and the remaining members are listed in item 5's issue. A PR whose class line gives guarantee 1, 2 or 3 records its fact on #3087, and whoever files or fixes a second place deciding a fact listed there records it there, as that issue says; whether this item stays is the user's decision, made from that issue. An existing one-owner scan is kept or deleted as § *Admission*'s sweep paragraph says. Where a committed pin is owed and cannot be written yet, the body lists it under *Known pin gaps* as having no oracle yet, with the issue that records it, the one reason § *Closing out a fix* accepts for a claimed fix. A count of members is not a committed check: it holds only at the sha it ran at;
+4. what holds the fact to one owner. In this order of preference: the fact made once, by the owner, and handed to every component that needs it, so that no second place can decide it; where the components are built apart, a refusal by the owner where they meet; the census of item 3 at each change; and a committed pin (user ruling, 2026-12-10, taken as a trial, #3087). A change re-runs the census when its diff touches a file #3087 lists for the fact. The plan says which the fix gives. Before 1.0 a pin is committed only where a second place deciding the fact would return a wrong result without an error that no committed oracle catches, which is § *Admission*'s class 1, and it is behavioural: each row is an input the census's axes name on which a second place deciding returns a wrong result, and the pin moves when the owner's answer changes. A structural check, one that fails when a second place decides and is shown to fail on a planted one, where the census's finder can follow the deciding places (otherwise the plan says so), belongs to the census: it runs at the head in scratch, its output goes in the evidence comment beside the census's, and it is not committed before 1.0 (user ruling, 2026-12-10). In it, an allowance that covers nothing fails it. Where a partial fix pins a remaining member, the pin is a class-3 xfail (§ *Admission*), and the remaining members are listed in item 5's issue. A PR whose class line gives guarantee 1, 2 or 3 records its fact on #3087, and whoever files or fixes a second place deciding a fact listed there records it there, as that issue says; whether this item stays is the user's decision, made from that issue. An existing one-owner scan is kept or deleted as § *Admission*'s paragraph on a one-owner scan says. Where a committed pin is owed and cannot be written yet, the body lists it under *Known pin gaps* as having no oracle yet, with the issue that records it and, where the symptom can be reproduced, that run, the one reason § *Closing out a fix* accepts for a claimed fix. A count of members is not a committed check: it holds only at the sha it ran at;
 5. class fix (no member left at the head: the others deleted or made readers of the owner) or partial fix; for a partial fix, which admission below holds, and an open issue this PR does not close that lists the remaining members.
 
 A partial fix is admitted only when:
@@ -598,7 +599,7 @@ Feature process: issue (labelled) → branch → core code in `mfgarchon/<sub>` 
 4. **Ledger it**, during the #2512 phase, when it is a low-priority behaviour defect off the default path, a duplicate or a dead surface: one line in the phase ledger, #2573, with the command that shows it. A pin gap, where the code is right and only the pin could be stronger, and a sentence § *Closing out a fix* sends there, go under "Known pin gaps" in the body of the PR they concern. Anything where `problem.solve()` with the default scheme can return a wrong result without an error, and any medium-or-higher behaviour defect, is never a ledger line.
 5. Otherwise **open a new issue**: the finding needs a fix that no open issue makes (different code or owner).
 
-**Before merging** (user ruling, 2026-10-18). Search open issues for the functions and files the diff changes (`gh issue list --search "<name>" --limit 1000`, again with no `in:` qualifier), and judge each hit as still live or fixed. An issue the diff fixes is closed by reference (`Fixes #N`) or, found at merge, closed with the commit named. Report each issue the merge closed beyond the PR's `Fixes` list, or that there was none.
+**Before merging** (user ruling, 2026-10-18). Search open issues for the functions and files the diff changes (`gh issue list --search "<name>" --limit 1000`, again with no `in:` qualifier), and judge each hit as still live or fixed. A hit on #3087 for a file the diff changes re-runs that fact's census (§ *Local patches are the anti-pattern*, item 4). An issue the diff fixes is closed by reference (`Fixes #N`) or, found at merge, closed with the commit named. Report each issue the merge closed beyond the PR's `Fixes` list, or that there was none.
 
 ### Ruff pinning
 Pin the ruff version (reproducible formatting, no surprise CI failures). Update it by hand, with `python scripts/update_ruff_version.py --update`.
