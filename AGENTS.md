@@ -418,6 +418,8 @@ A partial fix is admitted only when:
 
 Urgency is not an admission: it changes the order of work, not its level. Nor is "keep changes minimal + focused" (§ *Bug fixes from research*): that bounds a change to its defect's class.
 
+**A correction to test text alone carries no class line** (user ruling, 2026-12-10). A diff confined to `tests/` that changes only what an assertion or `pytest.fail` prints, a docstring or a comment, and no statement a test executes or value it asserts (a `match=` pattern is an asserted value), names no fact, owner or census and adds no structural test. It corrects every copy of the false wording that a search finds, and the PR body gives the search's command and the sha it ran at. A number or a universal claim in a corrected sentence still sits beside the command that shows it and that command's sha. Library code, user-facing text (documentation, the library's error and warning messages, the changelog) and what a test executes or asserts keep the full process; a false message or comment in library code is the one-line truth repair above. The cost accepted: a copy the search missed can stay wrong, which misleads a developer reading the test and changes no result a user gets.
+
 The class line is checked when the plan is approved, and again at review (§ *Review before merge*).
 
 How soon a class is searched follows its worst known member. Wrong with no error on `problem.solve()`'s default scheme, warned or not: class fix and census now. Off it: an issue and its own plan, unless *Before filing an issue* ledgers it as low priority. A raise: *Before filing an issue*.
