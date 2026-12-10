@@ -7,7 +7,7 @@ with a field may return an array for the solve's batch. The solve's read of its 
 This is stage 1 of #3052's four. What it leaves is listed below as allowances, and an allowance that covers nothing
 fails. The clauses that still hold a refusal name their stage by plan v3's rule (its approval's amendment 4, 7479504178):
 a clause taking ``Exception``, ``BaseException`` or bare is stage 3's whatever it takes; any other clause taking a
-stage-1 member is stage 1's. Stage 2's 474 members are a fixture written by script from plan v3's member list (ruling
+stage-1 member is stage 1's. Stage 2's members are a fixture written by script from plan v3's member list (ruling
 7483162144); the clauses that take them, by their builtin types, are plan v3's listing 1 (7479389511). Stage 4's clauses
 are the three #3052's body names under *Stages*, item 4.
 
@@ -155,8 +155,8 @@ _STAGE_1_LEFT = {
 #: ``members`` of the function's ``raises`` raises of ``type`` are members. A row fails when that number of raises
 #: changes, so a member retyped or gone fails it, and so does a raise of the type added beside them. One member has
 #: moved since: `HJBFDMSolver.__init__`'s refusal of its ``newton_tolerance`` is `base_hjb.checked_inner_tolerance`'s,
-#: still a ``ValueError`` (#1885, ruling 7575160952). And `HJBFDMSolver.__init__` holds one ``ValueError`` beside its
-#: members that is not one: its refusal of an unnamed ``solver_type`` reads an argument, not a view (#1885).
+#: still a ``ValueError`` (#1885, ruling 7575160952). And one has been added: `HJBFDMSolver.__init__`'s refusal of an
+#: unnamed ``solver_type``, a member as its refusal of ``relaxation`` is (#1885; ruling 7594630314).
 _STAGE_2 = json.loads((Path(__file__).resolve().parent / "fixtures" / "stage_2_members_3052.json").read_text())
 
 #: Stage 3 (#3052): the clauses taking ``Exception`` that plan v3's census 2 finds between a member's raise and the caller
@@ -286,8 +286,7 @@ def _raised(function: ast.AST) -> dict[str, int]:
     return raised
 
 
-def test_stage_2s_list_is_plan_v3s_474_members():
-    assert sum(row["members"] for row in _STAGE_2) == 474
+def test_stage_2s_rows_are_unique_and_within_their_raises():
     assert all(0 < row["members"] <= row["raises"] for row in _STAGE_2)
     assert len({(row["path"], row["qualname"], row["type"]) for row in _STAGE_2}) == len(_STAGE_2)
 

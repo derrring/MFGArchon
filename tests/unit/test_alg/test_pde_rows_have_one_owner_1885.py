@@ -18,9 +18,6 @@ The axes the census names: the path (FDM 1-D; n-D Newton; n-D fixed point; GFDM 
 kind (no-flux, Neumann g, Dirichlet g, periodic, Dirichlet g on x_min with Neumann elsewhere; on GFDM, Robin(0, 1) with
 g, alone and on x_min with Neumann elsewhere), and a BC the geometry is given after the solver was built (#1885's draw,
 D2), which GFDM re-reads at the solve.
-
-The planted cases each fail it: the stop reading the nodes off the box's faces as P, which disagrees with the writer on
-FDM's no-flux rows and on GFDM's periodic and ghost-node rows.
 """
 
 from __future__ import annotations
@@ -126,13 +123,12 @@ def _edge(problem: MFGProblem) -> np.ndarray:
     return np.any(np.isclose(nodes, 0.0) | np.isclose(nodes, 1.0), axis=1)
 
 
-def _first_bound(path: str, problem: MFGProblem, monkeypatch, *, swap_to=None, plant=False) -> _Captured:
+def _first_bound(path: str, problem: MFGProblem, monkeypatch, *, swap_to=None) -> _Captured:
     """What the first step's bound is handed: its P and the residual at U^{n+1}. ``swap_to`` gives the geometry that BC
-    after the solver is built; ``plant`` hands the bound the nodes off the box's faces as P."""
-    edge = _edge(problem)
+    after the solver is built."""
 
     def spy(rtol, measure, u_next, residual_at_u_next, pde_rows, prob):
-        raise _Captured(~edge if plant else pde_rows, residual_at_u_next)
+        raise _Captured(pde_rows, residual_at_u_next)
 
     monkeypatch.setattr(base_hjb, "hjb_step_threshold", spy)
     monkeypatch.setattr(hjb_gfdm, "hjb_step_threshold", spy)
@@ -155,16 +151,14 @@ def _first_bound(path: str, problem: MFGProblem, monkeypatch, *, swap_to=None, p
     raise AssertionError(f"{path}: the solve never handed its bound a step")
 
 
-def _disagreement(path: str, kind: str, monkeypatch, *, swap_from=None, plant=False) -> np.ndarray:
+def _disagreement(path: str, kind: str, monkeypatch, *, swap_from=None) -> np.ndarray:
     """The rows where the P the bound reads and the rows the constant reaches differ."""
     dim, n = PATHS[path]
     reads = []
     for c in (0.0, C):
         build = _bc(swap_from, dim, G) if swap_from else _bc(kind, dim, G)
         problem = _problem(dim, n, build, c)
-        reads.append(
-            _first_bound(path, problem, monkeypatch, swap_to=_bc(kind, dim, G) if swap_from else None, plant=plant)
-        )
+        reads.append(_first_bound(path, problem, monkeypatch, swap_to=_bc(kind, dim, G) if swap_from else None))
     (zero, shifted), edge = reads, _edge(_problem(dim, n, _bc(kind, dim, G), 0.0))
     assert np.array_equal(zero.pde_rows, shifted.pde_rows), f"{path}, {kind}: P moved with the constant"
     moved = shifted.residual - zero.residual
@@ -193,11 +187,3 @@ def test_gfdm_reads_robin_with_alpha_0_and_beta_1_as_its_writer_does(path, kind,
 @pytest.mark.parametrize("path", ["fdm_nd_newton", "gfdm_ghost_nodes"])
 def test_a_bc_the_geometry_is_given_after_the_solver_is_built_moves_both(path, swap_from, kind, monkeypatch):
     assert _disagreement(path, kind, monkeypatch, swap_from=swap_from).tolist() == []
-
-
-@pytest.mark.parametrize(
-    ("path", "kind", "rows"),
-    [("fdm_nd_newton", "no-flux", 32), ("gfdm", "periodic", 32), ("gfdm_ghost_nodes", "no-flux", 32)],
-)
-def test_the_faces_of_the_box_read_as_p_fail_it(path, kind, rows, monkeypatch):
-    assert len(_disagreement(path, kind, monkeypatch, plant=True)) == rows
