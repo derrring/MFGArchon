@@ -388,8 +388,8 @@ def test_gfdm_weighs_the_grids_nodes_by_the_problem_and_a_point_set_by_one_over_
     np.testing.assert_array_equal(shuffled.weights, np.full(11, 1.0 / 11))
 
 
-# Below a spacing of 1e-12 the step's matrix, entries near 1/h^2, has a condition number near 1/eps, so its solve warns
-# that it is singular. The read is of the residual at the step's start, before that solve.
+# On this grid, spacing 5e-13, the step's matrix has a condition number of 5.6e16, past 1/eps, and its solve warns
+# that the matrix is exactly singular. The pin reads the residual at the step's start, before that solve.
 @pytest.mark.filterwarnings("ignore:Matrix is exactly singular")
 def test_a_1d_grid_finer_than_1e_12_is_measured_by_its_weights():
     n, length = 11, 5e-12
