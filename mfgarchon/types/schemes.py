@@ -165,7 +165,8 @@ class NumericalScheme(Enum):
     # Type B: Continuous duality schemes (asymptotic adjoint)
     GFDM = "gfdm"
 
-    # Type A (meshfree): discrete duality via Galerkin weak form on MLS (Issue #1131)
+    # Type A (meshfree): discrete duality via Galerkin weak form on MLS (Issue #1131). Experimental (user ruling,
+    # 2026-12-10; docs/user/CONVENTIONS.md, "The meshless Galerkin pair is experimental").
     MESHLESS_GALERKIN = "meshless_galerkin"
 
     # Conservative finite-volume FP schemes (Issue #422). Mass-exact by construction (flux
@@ -239,7 +240,10 @@ class NumericalScheme(Enum):
         Example:
             >>> NumericalScheme.SL_CUBIC.is_experimental
             True
+            >>> NumericalScheme.MESHLESS_GALERKIN.is_experimental
+            True
             >>> NumericalScheme.FDM_UPWIND.is_experimental
             False
         """
-        return self == self.SL_CUBIC  # Issue #583
+        # SL_CUBIC: Issue #583. MESHLESS_GALERKIN: user ruling 2026-12-10 (#3057; docs/user/CONVENTIONS.md, "The meshless Galerkin pair is experimental").
+        return self in {self.SL_CUBIC, self.MESHLESS_GALERKIN}

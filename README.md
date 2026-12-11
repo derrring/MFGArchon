@@ -106,12 +106,14 @@ print(f"Converged: {result.converged} in {result.iterations} iterations")
 - **Semi-Lagrangian** - Adaptive time-stepping with periodic BC support
 - **WENO** - High-order (5th) shock-capturing with high-order ghost nodes
 - **FEM** - scikit-fem based P1/P2 finite elements on unstructured meshes
+- **Meshless Galerkin (experimental)** - MLS Galerkin weak form on a point cloud; its limits are in `docs/user/CONVENTIONS.md`, *The meshless Galerkin pair is experimental*
 - **Neural (DGM, PINN)** - ⛔ Frozen design prototype — see `CLAUDE.md`
 
 ### Fokker-Planck Solvers
 - **FDM** - Conservative finite difference with dict-dispatched BC
 - **Particle Methods** - Monte Carlo, KDE, MCMC sampling
 - **FEM** - Mass-conserving Galerkin weak form
+- **Meshless Galerkin (experimental)** - The MLS Galerkin HJB's transpose pair; its limits are in `docs/user/CONVENTIONS.md`, *The meshless Galerkin pair is experimental*
 - **Semi-Lagrangian Adjoint** - Structure-preserving forward splatting
 
 ### Coupling Methods

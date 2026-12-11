@@ -187,7 +187,7 @@ def test_recipe_coupled_matches_fdm_on_wellposed_problem(use_newton, sd_scale):
 
     BOTH inner solvers, since #2023. This is the only test that compares the weak-form family
     against an independent discretization, and it ran `use_newton=True` only -- while
-    `meshless_galerkin/hjb_solver.py:51` and `WeakFormHJBSolver.solve_hjb_system` both DEFAULT to
+    `MeshlessGalerkinHJBSolver.__init__`'s `use_newton` and `WeakFormHJBSolver.solve_hjb_system` both DEFAULT to
     Picard. The one cross-implementation oracle in the suite was pointed at the branch that is not
     shipped, and the shipped branch carried an inverted Hamiltonian from #773 until #2023.
 

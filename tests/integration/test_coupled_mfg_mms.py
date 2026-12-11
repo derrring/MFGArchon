@@ -60,9 +60,9 @@ sigma vs D: D = sigma^2/2 -- `diffusion_from_volatility` is the one converter. P
 
 FALSE-SAFETY GUARDS encoded here
 --------------------------------
-* S_HJB and S_FP depend ONLY on (x, t); they ignore the (m, v) arguments. This is
-  mandatory: FixedPointIterator hardcodes v = zeros for the HJB source
-  (fixed_point_iterator.py:263), so a v-dependent S_HJB would silently be wrong.
+* S_HJB and S_FP depend ONLY on (t, x). This is mandatory: a source is called as
+  ``source_term(t, x)`` (the convention `resolve_source_kwarg` in coupling/base_mfg.py owns),
+  so it is handed neither m nor v.
 * The coupling is ACTIVE: c_f > 0 so the HJB residual genuinely contains f(m_current)
   (cancelled by the -c_f*m* term in S_HJB at the fixed point), and the FP drift
   genuinely contains grad U (cross term in S_FP). With c_f = 0 the test would
@@ -165,7 +165,7 @@ class CoupledSinusoid1D(ManufacturedSolution):
     def solution(self, t: float, x: np.ndarray) -> np.ndarray:
         return self.m_star(t, x)
 
-    # --- source terms (signature the iterator expects: (x, m, v, t)) ------
+    # --- source terms (signature the iterator expects: (t, x)) ------
     # The ASSEMBLY is owned by `mfgarchon.utils.manufactured` (#2201). What stays here is the pair
     # and its analytic derivatives; what left is the arithmetic that turned them into S_HJB / S_FP,
     # which this file used to state alongside the sign conventions in its own header -- two

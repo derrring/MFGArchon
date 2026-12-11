@@ -37,6 +37,7 @@ import numpy as np
 import scipy.sparse as sparse
 
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import verdict_reads_inner_failures
+from mfgarchon.alg.numerical.meshless_galerkin.pairing import refuse_a_pair_a_coupled_solve_does_not_accept
 from mfgarchon.config.damping import DampingPolicy, damping_argument
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import NonFiniteReadError
@@ -141,6 +142,7 @@ class BlockIterator(BaseCouplingIterator):
         self.fp_solver = fp_solver
         assert_paired_solver_sigma(hjb_solver, fp_solver, "BlockIterator", problem=problem, override=volatility)
         assert_paired_solver_geometry(hjb_solver, fp_solver, "BlockIterator", problem=problem)
+        refuse_a_pair_a_coupled_solve_does_not_accept(hjb_solver, fp_solver, "BlockIterator")
 
         # Parse method
         if isinstance(method, str):

@@ -33,8 +33,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
-
 from mfgarchon.types import NumericalScheme
 from mfgarchon.utils.adjoint_validation import DualityStatus, check_solver_duality
 
@@ -74,13 +72,14 @@ def create_paired_solvers(
         advection_scheme="divergence_centered", for one -- is built without a duality report.
 
     Raises:
-        ValueError: If MESHLESS_GALERKIN gets different values for one of its duality-critical keys
-            in hjb_config and fp_config (#1489)
+        ValueError: If the two MESHLESS_GALERKIN halves built differently, as compared by
+            ``pairing.pair_mismatch`` (#3080)
         ValueError: If, with validate_duality on, the factory itself built solvers of different
             families outside FVM, or a pair check_solver_duality cannot classify
             (VALIDATION_SKIPPED) -- a bug in either case
         NotImplementedError: For NumericalScheme.GFDM, whose FP half is withdrawn (#2583), before either
-            half is built; or if the scheme is not implemented in the factory
+            half is built; for MESHLESS_GALERKIN when neither config holds ``collocation_points`` (#2569);
+            or if the scheme is not implemented in the factory
 
     Examples:
         >>> # Safe Mode: Automatic dual pairing
@@ -127,7 +126,7 @@ def create_paired_solvers(
         raise NotImplementedError(
             f"Scheme {scheme.value} is defined but not yet implemented in factory. "
             f"Available schemes: FDM_UPWIND, FDM_CENTERED, SL_LINEAR, SL_CUBIC, "
-            f"FEM_P1, FEM_P2, MESHLESS_GALERKIN, FVM_UPWIND, FVM_MUSCL"
+            f"FEM_P1, FEM_P2, MESHLESS_GALERKIN (experimental), FVM_UPWIND, FVM_MUSCL"
         )
 
     # FVM is an FP-only conservative scheme with no HJB-FVM partner yet: it is paired with the
@@ -313,21 +312,30 @@ def _create_meshless_galerkin_pair(
     hjb_config: dict[str, Any],
     fp_config: dict[str, Any],
 ) -> tuple[BaseHJBSolver, BaseFPSolver]:
-    """Create the meshless Galerkin (MLS) HJB-FP solver pair.
+    """Create the meshless Galerkin (MLS) HJB-FP solver pair, which is experimental (docs/user/CONVENTIONS.md, "The
+    meshless Galerkin pair is experimental").
 
-    Discrete duality (Type A): the FP operator is the exact transpose of the
-    Galerkin HJB operator, so no renormalization is needed. Requires
-    ``collocation_points`` (and typically ``delta``) in the configs; these are
-    threaded across HJB/FP for consistency.
+    Discrete duality (Type A): the FP operator is the transpose of the Galerkin HJB operator when both halves are
+    built alike. ``collocation_points`` must be in one of the configs, and a key given in one config is threaded to
+    the other. The pair is then compared by its one owner, ``pairing.refuse_a_pair_a_coupled_solve_does_not_accept``
+    (#3080), which compares what the two halves built.
     """
     from mfgarchon.alg.numerical.meshless_galerkin import (
         MeshlessGalerkinFPSolver,
         MeshlessGalerkinHJBSolver,
     )
+    from mfgarchon.alg.numerical.meshless_galerkin.pairing import refuse_a_pair_a_coupled_solve_does_not_accept
 
-    # Thread shared keys across HJB/FP so the pair builds the SAME operators.
-    # domain (#1139) and nitsche_penalty (#1138) MUST match too, or the clipped /
-    # Nitsche blocks differ between HJB and FP and the Type-A transpose identity breaks.
+    if "collocation_points" not in hjb_config and "collocation_points" not in fp_config:
+        raise NotImplementedError(
+            "NumericalScheme.MESHLESS_GALERKIN needs the solvers' collocation_points, which neither config holds; "
+            "problem.solve(scheme=...) has no way to pass them (#2569). Build the pair with them and pass it in "
+            "Expert Mode: problem.solve(hjb_solver=MeshlessGalerkinHJBSolver(problem, collocation_points=...), "
+            "fp_solver=MeshlessGalerkinFPSolver(problem, collocation_points=...)). The pair is experimental "
+            '(docs/user/CONVENTIONS.md, "The meshless Galerkin pair is experimental").'
+        )
+
+    # A key given in one config only is threaded to the other, so the pair builds the same operators from it.
     for key in (
         "delta",
         "collocation_points",
@@ -338,28 +346,14 @@ def _create_meshless_galerkin_pair(
         "nitsche_penalty",
         "streamline_diffusion_scale",
     ):
-        in_hjb = key in hjb_config
-        in_fp = key in fp_config
-        if in_hjb and not in_fp:
+        if key in hjb_config and key not in fp_config:
             fp_config[key] = hjb_config[key]
-        elif in_fp and not in_hjb:
+        elif key in fp_config and key not in hjb_config:
             hjb_config[key] = fp_config[key]
-        elif in_hjb and in_fp:
-            # Issue #1489: the key is set in BOTH configs. If the values conflict, the pair would build
-            # DIFFERENT operators and the Type-A transpose identity A_FP = A_HJB^T breaks silently. The
-            # former fill-missing loop only handled the "present in one" case; a conflict fell through
-            # both branches and was kept. Fail loud instead.
-            a, b = hjb_config[key], fp_config[key]
-            same = np.array_equal(a, b) if isinstance(a, np.ndarray) or isinstance(b, np.ndarray) else a == b
-            if not same:
-                raise ValueError(
-                    f"create_paired_solvers: conflicting '{key}' across the HJB/FP pair (hjb={a!r}, "
-                    f"fp={b!r}). This duality-critical key must match, or A_FP = A_HJB^T breaks. Pass it "
-                    f"in one config (it threads to the other) or set the same value in both (Issue #1489)."
-                )
 
     hjb_solver = MeshlessGalerkinHJBSolver(problem, **hjb_config)
     fp_solver = MeshlessGalerkinFPSolver(problem, **fp_config)
+    refuse_a_pair_a_coupled_solve_does_not_accept(hjb_solver, fp_solver, "create_paired_solvers")
     return hjb_solver, fp_solver
 
 

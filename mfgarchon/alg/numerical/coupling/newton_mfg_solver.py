@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from mfgarchon.alg.numerical.meshless_galerkin.pairing import refuse_a_pair_a_coupled_solve_does_not_accept
 from mfgarchon.config.core import validate_budget
 from mfgarchon.config.damping import DampingPolicy, damping_argument
 from mfgarchon.utils.mfg_logging import get_logger
@@ -163,6 +164,7 @@ class NewtonMFGSolver(BaseCouplingIterator):
         self.fp_solver = fp_solver
         assert_paired_solver_sigma(hjb_solver, fp_solver, "NewtonMFGSolver", problem=problem, override=volatility)
         assert_paired_solver_geometry(hjb_solver, fp_solver, "NewtonMFGSolver", problem=problem)
+        refuse_a_pair_a_coupled_solve_does_not_accept(hjb_solver, fp_solver, "NewtonMFGSolver")
 
         # Picard warm-up parameters
         self.picard_warmup = picard_warmup

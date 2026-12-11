@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Fail if a test that #2512's progress counts did not pass in the gate's own run (#1875).
 
-`scripts/oracle_pins.txt` declares the oracle cells, (b) rows, conventions and pins #2512 counts.
+`scripts/oracle_pins.txt` declares the oracle cells, (b) rows, conventions and pins #2512 counts, and the oracle cells of
+a family ruled experimental, which it counts on their own line (#3057).
 `scripts/local_ci.sh` runs the suite with `-o junit_family=xunit1 -o junit_suite_name=<nonce>
 --junitxml=<file>`, and this reads that run's own results: a target counts only if it PASSED there.
 It reports, per target:
@@ -55,7 +56,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 MANIFEST = REPO / "scripts" / "oracle_pins.txt"
-KIND_ORDER = ("oracle", "row", "convention", "pin")
+KIND_ORDER = ("oracle", "experimental", "row", "convention", "pin")
 UNPINNED = "-"
 SLOW = "slow:"
 SLOW_NOT_RUN = "NOT RUN (slow)"
@@ -310,6 +311,12 @@ def self_test() -> int:
         _, lines = evaluate(cell, results, population)
         if lines[-1] != "oracle: 0/3 (c 0/3)":
             failures.append(f"a line not run, a `-` cell, and a `-` part beside a passing line must count 0/3: {lines}")
+        # An experimental label, met or with a `-` part, leaves the oracle line as it was and has its own (#3057).
+        status, lines = evaluate(
+            [*cell, ("experimental", "e/x", "t/a.py::test_p"), ("experimental", "e/y", UNPINNED)], results, population
+        )
+        if status != 1 or lines[-2:] != ["oracle: 0/3 (c 0/3)", "experimental: 1/2 (e 1/2)"]:
+            failures.append(f"an experimental label must count on its own line, not under oracle: {status}, {lines}")
         status, lines = evaluate(
             [("convention", "C1", "t/a.py::test_p"), ("convention", "C2", UNPINNED)], results, population
         )

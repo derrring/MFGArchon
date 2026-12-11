@@ -1,0 +1,1 @@
+- **`problem.solve(scheme=NumericalScheme.MESHLESS_GALERKIN)` refuses with `NotImplementedError`, naming the scheme** (Issue #2569). Safe Mode has no way to pass the solvers' `collocation_points`; the refusal names the Expert Mode call that does, `problem.solve(hjb_solver=..., fp_solver=...)`. Python's `TypeError` for the missing argument was raised before.

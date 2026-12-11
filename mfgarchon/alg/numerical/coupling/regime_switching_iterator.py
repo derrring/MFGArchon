@@ -49,6 +49,7 @@ from mfgarchon.alg.numerical.coupling.fixed_point_utils import (
     verdict_reads_inner_failures,
 )
 from mfgarchon.alg.numerical.coupling.source_composition import compose_fp_source, compose_hjb_source
+from mfgarchon.alg.numerical.meshless_galerkin.pairing import refuse_a_pair_a_coupled_solve_does_not_accept
 from mfgarchon.config.core import validate_budget, validate_tolerance
 from mfgarchon.config.damping import DampingPolicy, damping_argument
 from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
@@ -223,6 +224,9 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
             assert_paired_solver_sigma(hjb_solvers[_k], fp_solvers[_k], f"RegimeSwitchingIterator[regime {_k}]")
             assert_paired_solver_geometry(
                 hjb_solvers[_k], fp_solvers[_k], f"RegimeSwitchingIterator[regime {_k}]", problem=problems[_k]
+            )
+            refuse_a_pair_a_coupled_solve_does_not_accept(
+                hjb_solvers[_k], fp_solvers[_k], f"RegimeSwitchingIterator[regime {_k}]"
             )
 
         regime_config.validate()
