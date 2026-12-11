@@ -332,7 +332,7 @@ fi
 # A discrimination sweep mutates production source in place and restores it in a `finally`.
 # That survives an exception and SIGINT; it does not survive SIGKILL or a harness timeout, and
 # what a killed sweep leaves behind is a silently wrong solver -- `bc_type_to_geometric_operation`
-# answering "clamp" for no_flux, or `hjb_residual_norm` with its load-bearing sqrt(dx) deleted.
+# answering "clamp" for no_flux, or `hjb_residual_norm` with its grid scaling deleted.
 # Both observed (#1849, and again 2026-08-13 in the MAIN checkout).
 #
 # The script's own `_assert_clean_tree()` runs at ITS startup, so it protects the next SWEEP and

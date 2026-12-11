@@ -57,6 +57,7 @@ class _MockProblem:
         self.Nt = Nt
         self.Dx = 0.1
         self.Dt = T / Nt
+        self.dt = T / Nt  # MFGProblem's name, which the inner stop's bound reads (#1885)
         self.volatility = sigma  # the MFGProblem surface (#2375 ruling 6)
         self.volatility_kind = None
         self.T = T

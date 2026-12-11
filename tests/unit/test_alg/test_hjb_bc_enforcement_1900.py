@@ -49,6 +49,7 @@ from mfgarchon.geometry.boundary import (
     no_flux_bc,
     robin_bc,
 )
+from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
 
 BOUNDS = np.array([[0.0, 1.0]])
 
@@ -80,7 +81,8 @@ def _problem(bc, nx: int = 21, sigma: float = 0.3):
 
 
 def _solve_and_measure(bc, nx: int = 21, tol: float = 1e-9):
-    """Run one backward Newton solve; return (reported_converged, residual_of_returned_array)."""
+    """Run one backward Newton solve; return (reported_converged, residual_of_returned_array, the array, the step's
+    bound). The residual is the problem's measure's L2, and the bound the step's tau_n from the owner (#1885)."""
     problem = _problem(bc, nx)
     dx = float(problem.geometry.get_grid_spacing()[0])
     x = np.linspace(0.0, 1.0, nx)
@@ -108,23 +110,33 @@ def _solve_and_measure(bc, nx: int = 21, tol: float = 1e-9):
             on_failure="record",  # the entry raises by default; this measures the iterate it returns either way
         )
     warned = any("inner Newton did not converge" in str(w.message) for w in caught)
-    residual = base_hjb.compute_hjb_residual(
-        np.asarray(returned, dtype=float),
-        u_next,
-        m,
-        problem,
-        5,
-        None,
-        0.3,
-        True,
-        bc=bc,
-        domain_bounds=BOUNDS,
-        current_time=0.5,
-    )
+
+    def residual_at(u):
+        return np.asarray(
+            base_hjb.compute_hjb_residual(
+                np.asarray(u, dtype=float),
+                u_next,
+                m,
+                problem,
+                5,
+                None,
+                0.3,
+                True,
+                bc=bc,
+                domain_bounds=BOUNDS,
+                current_time=0.5,
+            ),
+            dtype=float,
+        )
+
+    measure = problem.spatial_measure()
+    wall, _ = dirichlet_wall_rows(bc, (nx,), 0.5, problem.geometry)
+    bound = base_hjb.hjb_step_threshold(tol, measure, u_next, residual_at(u_next), ~wall, problem)
     return (
         (not warned),
-        base_hjb.hjb_residual_norm(np.asarray(residual, dtype=float), dx),
+        base_hjb.hjb_residual_norm(residual_at(returned), measure),
         np.asarray(returned, dtype=float),
+        bound,
     )
 
 
@@ -144,12 +156,12 @@ def test_a_solve_that_reports_converged_returns_a_root(bc_name: str):
     solve that converged.
     """
     tol = 1e-9
-    converged, residual, _ = _solve_and_measure(BCS[bc_name](), tol=tol)
+    converged, residual, _, bound = _solve_and_measure(BCS[bc_name](), tol=tol)
     if not converged:
         pytest.skip(f"{bc_name}: this solve does not converge, so the law has nothing to bind")
-    assert residual < tol, (
+    assert residual <= bound, (
         f"{bc_name}: reported converged, but the returned array has residual {residual:.3e} "
-        f"against the tolerance {tol:.3e} it certified"
+        f"against the bound {bound:.3e} it certified"
     )
 
 
@@ -162,9 +174,9 @@ def test_the_case_actually_converges_here_so_the_law_is_not_vacuous(bc_name: str
     residual or Jacobian wall row going wrong stops Newton converging and would otherwise turn the
     law into a skip.
     """
-    converged, residual, _ = _solve_and_measure(BCS[bc_name](), tol=1e-9)
+    converged, residual, _, bound = _solve_and_measure(BCS[bc_name](), tol=1e-9)
     assert converged, f"{bc_name} no longer converges on this fixture; the law above would be vacuous"
-    assert residual < 1e-9
+    assert residual <= bound
 
 
 @pytest.mark.parametrize("nx", [21, 41, 81])
@@ -178,7 +190,7 @@ def test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied(n
     bounded and the solution not developing a boundary layer as h shrinks.
     """
     bc = no_flux_bc(dimension=1)
-    converged, _, u = _solve_and_measure(bc, nx=nx, tol=1e-9)
+    converged, _, u, _ = _solve_and_measure(bc, nx=nx, tol=1e-9)
     assert converged, f"nx={nx}: did not converge, cannot judge the boundary"
 
     dx = 1.0 / (nx - 1)
@@ -219,7 +231,7 @@ def test_the_surviving_enforcement_uses_the_grids_own_spacing():
         f"the faced segment's coefficients did not arrive: alpha={got_alpha}, beta={got_beta}"
     )
 
-    _, _, u = _solve_and_measure(bc, nx=nx, tol=1e-9)
+    _, _, u, _ = _solve_and_measure(bc, nx=nx, tol=1e-9)
     true_dx = 1.0 / (nx - 1)
     wrong_dx = 1.0 / nx
     expected_true = (g + beta * u[1] / true_dx) / (alpha + beta / true_dx)

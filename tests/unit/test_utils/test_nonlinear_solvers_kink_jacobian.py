@@ -75,7 +75,9 @@ def _selecting(u: np.ndarray) -> np.ndarray:
 
 
 def _jacobian(sparse: bool, epsilon: float = 1e-7) -> np.ndarray:
-    J = NewtonSolver(sparse=sparse, finite_diff_epsilon=epsilon)._finite_difference_jacobian(_selecting, TIE)
+    J = NewtonSolver(sparse=sparse, finite_diff_epsilon=epsilon, norm=np.linalg.norm)._finite_difference_jacobian(
+        _selecting, TIE
+    )
     return np.asarray(J.toarray() if sparse else J)
 
 
@@ -144,7 +146,9 @@ def test_a_step_no_halving_accepts_stops_the_solve_by_name():
     steps of 2^-20 and runs out the budget; stopping on the stepped iterate returns 2 x0."""
     x0 = np.array([1.0, -2.0, 0.5])
     with pytest.warns(RuntimeWarning, match="Newton stopped: line_search_failed"):
-        x, info = NewtonSolver(max_iterations=10, tolerance=1e-12).solve(lambda x: x, x0, jacobian=lambda x: -np.eye(3))
+        x, info = NewtonSolver(max_iterations=10, tolerance=1e-12, norm=np.linalg.norm).solve(
+            lambda x: x, x0, jacobian=lambda x: -np.eye(3)
+        )
     assert info.extra["reason"] == "line_search_failed", info.extra
     assert info.iterations == 1, info.iterations
     assert np.array_equal(x, x0), x

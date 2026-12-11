@@ -86,7 +86,8 @@ from tests.structural_guard import REPO, norm_shape
 
 # --- The classification ---------------------------------------------------------------------------------------------
 
-#: The owner: `SpatialMeasure`'s norms, and `l2_change`, which composes the space-time L2 from the ``l2`` it is handed.
+#: The owner: `SpatialMeasure`'s norms, and `space_time_l2`, which composes the space-time L2 from the ``l2`` it is
+#: handed; `l2_change` and the outer Newton phase's norm read it (#1885).
 OWNER = {
     "mfgarchon/core/mfg_problem.py": {
         "SpatialMeasure.l1": ("the L1 norm, integrate(|f|)", ("integral of abs or square",)),
@@ -94,18 +95,14 @@ OWNER = {
         "SpatialMeasure.linf": ("the L-infinity norm on the measure's nodes", ("max-abs",)),
     },
     "mfgarchon/utils/convergence/convergence_metrics.py": {
-        "l2_change": (
+        "space_time_l2": (
             "the space-time L2: dt times the sum over t of the owner's l2 squared",
-            (
-                "sum of squares",
-                "sum of squares",
-            ),
+            ("sum of squares",),
         ),
     },
 }
 
 #: The issue that holds each remaining member.
-STAGE_2 = "#1885"  # #2566's stage 2: the inner Newton and fixed-point stops
 STAGES_3_AND_4 = "#3067"  # the other iterations' stops, the reports, the public utilities, W1 and the oracles
 MESH_MEASURE = "#3065"  # the measure on a mesh, which also decides `_mass_history`'s source, `geometry.integrate`
 
@@ -172,17 +169,6 @@ ALLOWED = {
         "FPParticleSolver._solve_fp_system_cpu": (STAGES_3_AND_4, ("sum times a spacing",)),
         "FPParticleSolver.mass_conservation_error_override": (STAGES_3_AND_4, ("max-abs",)),
     },
-    "mfgarchon/alg/numerical/hjb_solvers/base_hjb.py": {
-        "hjb_residual_norm": (STAGE_2, ("norm",)),
-        "newton_hjb_step": (
-            STAGE_2,
-            (
-                "norm",
-                "norm",
-                "norm",
-            ),
-        ),
-    },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_gfdm.py": {
         "HJBGFDMSolver._solve_backward_howard": (
             STAGES_3_AND_4,
@@ -194,7 +180,6 @@ ALLOWED = {
                 "norm",
             ),
         ),
-        "HJBGFDMSolver._solve_timestep._residual": (STAGE_2, ("norm",)),
     },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_howard.py": {
         "HJBHowardSolver._howard_step": (
@@ -208,9 +193,6 @@ ALLOWED = {
     },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_semi_lagrangian.py": {
         "HJBSemiLagrangianSolver.solve_hjb_system": (STAGES_3_AND_4, ("norm",)),
-    },
-    "mfgarchon/alg/numerical/weak_form_hjb_solver.py": {
-        "WeakFormHJBSolver._solve_timestep_newton": (STAGE_2, ("sqrt",)),
     },
     "mfgarchon/alg/optimization/optimal_transport/sinkhorn_solver.py": {
         "SinkhornMFGSolver._check_mfg_convergence": (STAGES_3_AND_4, ("norm",)),
@@ -370,22 +352,6 @@ ALLOWED = {
         "policy_iteration_hjb": (STAGES_3_AND_4, ("norm",)),
     },
     "mfgarchon/utils/numerical/nonlinear_solvers.py": {
-        "FixedPointSolver.solve": (
-            STAGE_2,
-            (
-                "norm",
-                "norm",
-            ),
-        ),
-        "NewtonRun.accept": (STAGE_2, ("norm",)),
-        "NewtonRun.exhausted": (STAGE_2, ("norm",)),
-        "NewtonSolver._backtracking_line_search": (
-            STAGE_2,
-            (
-                "norm",
-                "norm",
-            ),
-        ),
         "PolicyIterationSolver.solve": (STAGES_3_AND_4, ("norm",)),
     },
     "mfgarchon/utils/solver_result.py": {
@@ -687,6 +653,10 @@ EXCLUDED = {
                 "weighted accumulation",
             ),
         ),
+    },
+    "mfgarchon/alg/numerical/weak_form_hjb_solver.py": {
+        # The weak form keeps its own absolute step criterion (#1885 plan v1.3, section 0)
+        "WeakFormHJBSolver._solve_timestep_newton": (STEP, ("sqrt",)),
     },
     "mfgarchon/alg/optimization/optimal_transport/sinkhorn_solver.py": {
         "SinkhornMFGSolver._compute_entropic_cost": (OBJECTIVE, ("sum times a spacing",)),
@@ -1246,7 +1216,7 @@ def test_each_place_is_named_once_by_qualified_name():
             for label, shapes in places.values():
                 assert label, rel
                 assert shapes, rel
-    issues = {STAGE_2, STAGES_3_AND_4, MESH_MEASURE}
+    issues = {STAGES_3_AND_4, MESH_MEASURE}
     assert {issue for places in ALLOWED.values() for issue, _ in places.values()} == issues
     reasons = {GEOMETRY, OPERATOR, INPUT, STEP, OBJECTIVE, DENSITY, PRIMITIVE, REPORT}
     assert {reason for places in EXCLUDED.values() for reason, _ in places.values()} <= reasons

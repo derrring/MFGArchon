@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import numbers
 from abc import abstractmethod
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ import scipy.sparse as sparse
 
 from mfgarchon.alg.base_solver import BaseNumericalSolver, SchemeFamily
 from mfgarchon.backends.compat import backend_aware_assign, backend_aware_copy, has_nan_or_inf, to_numpy
+from mfgarchon.config.mfg_methods import NewtonConfig
 from mfgarchon.core.hamiltonian import HEvalState, _population_rows, checked_control
 from mfgarchon.types.callable_protocols import coordinate_tuple, evaluate_solver_source
 from mfgarchon.utils.mfg_logging import get_logger
@@ -28,6 +30,7 @@ if TYPE_CHECKING:
 # Issue #638: Import Robin BC ghost cell computation
 # Issue #625: Migrated from tensor_calculus to operators/stencils (tensor_calculus deprecated v0.18.0)
 from mfgarchon.geometry.boundary import pad_array_with_ghosts
+from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
 from mfgarchon.operators.stencils.finite_difference import (
     DEFAULT_NUMERICAL_HAMILTONIAN,
     NumericalHamiltonian,
@@ -47,13 +50,16 @@ logger = get_logger(__name__)
 if TYPE_CHECKING:
     from mfgarchon.backends.base_backend import BaseBackend
     from mfgarchon.config import BaseConfig
-    from mfgarchon.core.mfg_problem import MFGProblem
+    from mfgarchon.core.mfg_problem import MFGProblem, SpatialMeasure
 
     # from mfgarchon.utils.aux_func import npart, ppart # Not needed here if problem provides jacobian parts
 
 # Default Newton solver parameters shared across HJB solvers (Issue #966)
 DEFAULT_NEWTON_MAX_ITERATIONS: int = 30
-DEFAULT_NEWTON_TOLERANCE: float = 1e-6
+#: The inner stop's default rtol, stated once, as `NewtonConfig.tolerance`'s default (#1885).
+DEFAULT_NEWTON_TOLERANCE: float = NewtonConfig.model_fields["tolerance"].default
+#: kappa in the inner stop's arithmetic floor, kappa * eps * (||U^{n+1}|| + dt ||F_n(U^{n+1})||) / dt (#1885).
+ARITHMETIC_FLOOR_FACTOR: float = 100.0
 
 
 @dataclass(frozen=True)
@@ -100,6 +106,24 @@ def checked_inner_budget(budget: object, name: str, solver: str, minimum: int = 
             f"{solver}: {name} is {budget!r}; an inner iteration needs a budget of at least {minimum} (#2644)."
         )
     return int(budget)
+
+
+def checked_inner_tolerance(tolerance: object, name: str, solver: str) -> float:
+    """An inner HJB solve's relative tolerance, the rtol of `hjb_step_threshold` (#1885): None takes
+    ``DEFAULT_NEWTON_TOLERANCE``, and anything but a finite number greater than 0 is refused by name. NaN compared
+    false with every bound, so a check of ``<= 0`` let it through.
+    """
+    if tolerance is None:
+        return DEFAULT_NEWTON_TOLERANCE
+    value = math.nan
+    if isinstance(tolerance, numbers.Real) and not isinstance(tolerance, (bool, np.bool_)):
+        value = float(tolerance)
+    if not (math.isfinite(value) and value > 0):
+        raise ValueError(
+            f"{solver}: {name} is {tolerance!r}; the inner stop's relative tolerance must be a finite number "
+            "greater than 0 (#1885)."
+        )
+    return value
 
 
 def report_inner_solve_failure(
@@ -1247,12 +1271,14 @@ def _impose_dirichlet_rows(
     Phi_U: np.ndarray, U: np.ndarray, bc: BoundaryConditions | None, time: float, geometry: Any = None
 ) -> np.ndarray:
     """Replace each Dirichlet wall row of the residual with ``u_wall - g`` (see `_dirichlet_wall_values`)."""
-    for idx, g in _dirichlet_wall_values(bc, time, geometry):
+    for idx, g in _dirichlet_wall_values(bc, time, geometry, Phi_U.shape[0]):
         Phi_U[idx] = U[idx] - g
     return Phi_U
 
 
-def _dirichlet_wall_values(bc: BoundaryConditions | None, time: float, geometry: Any = None) -> list[tuple[int, float]]:
+def _dirichlet_wall_values(
+    bc: BoundaryConditions | None, time: float, geometry: Any, n: int
+) -> list[tuple[int, float]]:
     """``(index, g)`` for each 1-D wall node carrying a Dirichlet condition.
 
     A prescribed node has no PDE row: its equation is ``u_wall - g = 0``. The residual and the
@@ -1260,17 +1286,12 @@ def _dirichlet_wall_values(bc: BoundaryConditions | None, time: float, geometry:
     the post-solve write of ``g`` is a no-op. Solving the PDE row there and overwriting afterwards
     returned an array that was not the root Newton certified: the #1900 law failed by 4.2e+01 (at `93c490ba`) on
     `dirichlet_bc` (#2515), the same shape #1900 removed for Neumann.
-    """
-    if bc is None:
-        return []
-    from mfgarchon.geometry.boundary.types import BCType
 
-    walls = []
-    for idx, side in ((0, "left"), (-1, "right")):
-        bc_type, value, _, _ = _get_bc_info_1d(bc, side, time, geometry)
-        if bc_type == BCType.DIRICHLET:
-            walls.append((idx, float(value)))
-    return walls
+    Read from `dirichlet_wall_rows` on the ``n`` nodes, the tensor grid's one statement of which rows a Dirichlet
+    condition replaces, which the inner stop's PDE rows also read (#1885).
+    """
+    wall, values = dirichlet_wall_rows(bc, (n,), time, geometry)
+    return [(int(idx), float(values[idx])) for idx in np.flatnonzero(wall)]
 
 
 def _extract_bands(Nx: int, apply, label: str):
@@ -1708,7 +1729,7 @@ def compute_hjb_jacobian(
             Jac[_i, _j] += _v
         Jac = Jac.tocsr()
 
-    dirichlet_walls = _dirichlet_wall_values(bc, current_time, problem.geometry)
+    dirichlet_walls = _dirichlet_wall_values(bc, current_time, problem.geometry, Nx)
     if dirichlet_walls:
         Jac = Jac.tolil()
         for idx, _ in dirichlet_walls:
@@ -1719,24 +1740,41 @@ def compute_hjb_jacobian(
     return Jac
 
 
-def hjb_residual_norm(residual: np.ndarray, dx: float) -> float:
-    """The one owner of "how large is this HJB residual".
+def hjb_residual_norm(residual: np.ndarray, measure: SpatialMeasure) -> float:
+    """The one owner of "how large is this HJB residual": the problem's measure's L2 norm over every row (#1885).
 
-    The grid-scaled discrete L2 norm, ``||F||_2 * sqrt(dx)``, so the number does not change
-    meaning under refinement. It is a function rather than an inline expression because the
-    ``sqrt(dx)`` is load-bearing and silently omissible: a second caller that drops it compares
-    its own residual against this one on a scale 4.5x apart at Nx=21, and on the wrong side of
-    that comparison an iteration rejects every step, returns its input unchanged, and reports
-    the residual at the starting iterate -- which reads as a five-order-of-magnitude
-    improvement. Measured, during #1878.
-
-    NOT yet the only site. ``HJBFDMSolver``'s nD path and ``HJBGFDMSolver`` compare an
-    UNSCALED 2-norm against ``DEFAULT_NEWTON_TOLERANCE``, the same constant this scaled norm is
-    tested against -- so the same tolerance means different things on different paths. Closing
-    that is a behaviour change on those paths and is tracked separately; this docstring is here
-    so the next reader does not assume the consolidation is finished.
+    Every inner HJB stop compares it with `hjb_step_threshold`, and the line searches and step caps on those paths read
+    the same measure, so a merit decreases the quantity the stop reads. It is the measure's, not ``||F||_2 * sqrt(dx)``:
+    that weighted a wall node as a whole cell, and a path with no ``dx`` had nothing to scale by (#2566).
     """
-    return float(np.linalg.norm(residual) * np.sqrt(dx))
+    return float(measure.l2(residual))
+
+
+def hjb_step_threshold(
+    rtol: float,
+    measure: SpatialMeasure,
+    u_next: np.ndarray,
+    residual_at_u_next: np.ndarray,
+    pde_rows: np.ndarray | None,
+    problem: MFGProblem,
+) -> float:
+    """The bound tau_n of the inner HJB stop on the step from U^{n+1} to U^n, the one place it is formed (#1885):
+
+        tau_n = rtol (osc U^{n+1} + dt osc_P F_n(U^{n+1})) / T + kappa eps (||U^{n+1}|| + dt ||F_n(U^{n+1})||) / dt.
+
+    ``residual_at_u_next`` is the step's residual F_n at U^{n+1}, and ``pde_rows`` the rows P that hold the PDE, the
+    complement of those the path's boundary writer replaces (None for every row). The norm, ``osc`` and ``osc_P`` are
+    ``measure``'s, ``osc_P`` in the measure restricted to P. dt and T are the problem's. The first term scales with U and
+    no constant added to U changes it; the second is the arithmetic's floor, F's terms including U^n / dt, with eps
+    double precision's and kappa `ARITHMETIC_FLOOR_FACTOR`. What the bound certifies is stated in CONVENTIONS,
+    § *The measure*, *What a tolerance bounds*.
+    """
+    dt, horizon = float(problem.dt), float(problem.T)
+    u = np.asarray(u_next, dtype=float)
+    f = np.asarray(residual_at_u_next, dtype=float)
+    relative = rtol * (measure.osc(u) + dt * measure.osc(f, rows=pde_rows)) / horizon
+    floor = ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * (measure.l2(u) + dt * measure.l2(f)) / dt
+    return float(relative + floor)
 
 
 def newton_hjb_step(
@@ -1758,8 +1796,7 @@ def newton_hjb_step(
     cross_density_at_n: np.ndarray | None = None,  # Issue #1071: stacked (K*Nx,) cross-density at this timestep
     numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,  # Issue #2313
 ) -> tuple[np.ndarray, float, float]:
-    dx = problem.geometry.get_grid_spacing()[0]
-    dx_norm = dx if abs(dx) > 1e-12 else 1.0
+    measure = problem.spatial_measure()
 
     if has_nan_or_inf(U_n_current_newton_iterate, backend):
         return U_n_current_newton_iterate, np.inf, np.inf
@@ -1785,7 +1822,7 @@ def newton_hjb_step(
     # Issue #1745: the residual at the CURRENT iterate is already in hand for the linear
     # solve. Returning it costs nothing and gives the caller the quantity that actually says
     # whether this is a root; the step norm below says only that the iteration stopped moving.
-    residual_norm = hjb_residual_norm(residual_F_U, dx_norm)
+    residual_norm = hjb_residual_norm(to_numpy(residual_F_U, backend), measure)
 
     if has_nan_or_inf(residual_F_U, backend):
         return U_n_current_newton_iterate, np.inf, np.inf
@@ -1826,7 +1863,7 @@ def newton_hjb_step(
         if np.any(np.isnan(delta_U)) or np.any(np.isinf(delta_U)):
             delta_U = np.zeros_like(U_n_current_newton_iterate)
         else:
-            l2_error_of_step = np.linalg.norm(delta_U) * np.sqrt(dx_norm)
+            l2_error_of_step = float(measure.l2(delta_U))
 
     except (ValueError, RuntimeError) as e:
         # Issue #547: Replace silent fallback with logged warning
@@ -1840,14 +1877,14 @@ def newton_hjb_step(
         # delta_U already initialized to zeros above, l2_error_of_step = inf
 
     max_delta_u_norm = 1e2
-    current_delta_u_norm = np.linalg.norm(delta_U) * np.sqrt(dx_norm)
+    current_delta_u_norm = float(measure.l2(delta_U))
     if not np.isfinite(current_delta_u_norm):
         # A finite step whose norm overflows: clipping would scale it by 1e2/inf = 0 and report a zero step
         # norm, so the caller would re-measure the same point until its budget ran out (#1878).
         return U_n_current_newton_iterate, np.inf, residual_norm
     if current_delta_u_norm > max_delta_u_norm and current_delta_u_norm > 1e-9:
         delta_U = delta_U * (max_delta_u_norm / current_delta_u_norm)
-        l2_error_of_step = np.linalg.norm(delta_U) * np.sqrt(dx_norm)
+        l2_error_of_step = float(measure.l2(delta_U))
 
     U_n_next_newton_iterate = U_n_current_newton_iterate + delta_U
 
@@ -1885,7 +1922,8 @@ def solve_hjb_timestep_newton(
         M_density_at_n_plus_1: Density at next time step
         problem: MFG problem instance
         max_newton_iterations: Maximum Newton iterations (new parameter name)
-        newton_tolerance: Newton convergence tolerance (new parameter name)
+        newton_tolerance: The inner stop's relative tolerance, rtol in `hjb_step_threshold`'s bound (#1885); None
+            is ``DEFAULT_NEWTON_TOLERANCE``
         t_idx_n: Time index for current solution
         bc_values: Per-boundary BC values (Issue #574)
     """
@@ -1898,8 +1936,9 @@ def solve_hjb_timestep_newton(
     max_newton_iterations = checked_inner_budget(
         max_newton_iterations, "max_newton_iterations", "solve_hjb_timestep_newton", minimum=0
     )
-    if newton_tolerance is None:
-        newton_tolerance = DEFAULT_NEWTON_TOLERANCE
+    newton_tolerance = checked_inner_tolerance(newton_tolerance, "newton_tolerance", "solve_hjb_timestep_newton")
+    if t_idx_n is None:
+        t_idx_n = 0
 
     # Initial guess for Newton for U_n is U_{n+1} (from current HJB backward step)
     # Use backend-aware copy from compatibility layer
@@ -1907,6 +1946,36 @@ def solve_hjb_timestep_newton(
 
     if has_nan_or_inf(U_n_current_newton_iterate, backend):
         return U_n_current_newton_iterate
+
+    # The stop's bound, from the residual at U^{n+1}, the start, and the rows its Dirichlet walls do not replace (#1885).
+    residual_at_start = compute_hjb_residual(
+        backend_aware_copy(U_n_plus_1_from_hjb_step, backend),
+        U_n_plus_1_from_hjb_step,
+        M_density_at_n_plus_1,
+        problem,
+        t_idx_n,
+        backend,
+        volatility_at_n,
+        use_upwind,
+        bc=bc,
+        domain_bounds=domain_bounds,
+        current_time=current_time,
+        bc_values=bc_values,
+        source_term=source_term,
+        source_callable=source_callable,
+        cross_density_at_n=cross_density_at_n,
+        numerical_hamiltonian=numerical_hamiltonian,
+    )
+    U_next = np.asarray(to_numpy(U_n_plus_1_from_hjb_step, backend), dtype=float)
+    wall, _ = dirichlet_wall_rows(bc, U_next.shape, current_time, problem.geometry)
+    threshold = hjb_step_threshold(
+        newton_tolerance,
+        problem.spatial_measure(),
+        U_next,
+        to_numpy(residual_at_start, backend),
+        ~wall,
+        problem,
+    )
 
     final_residual_norm = np.inf
     converged = False
@@ -1917,10 +1986,6 @@ def solve_hjb_timestep_newton(
     # that spends its budget reports that iterate's residual rather than its predecessor's. It assembles a
     # Jacobian nobody uses, and only on a solve that did not converge.
     for iiter in range(max_newton_iterations + 1):
-        # Ensure t_idx_n is not None
-        if t_idx_n is None:
-            t_idx_n = 0  # Default time index
-
         U_n_next_newton_iterate, step_norm, residual_norm = newton_hjb_step(
             U_n_current_newton_iterate,
             U_n_plus_1_from_hjb_step,
@@ -1952,7 +2017,7 @@ def solve_hjb_timestep_newton(
         # imply a root -- a stalled iteration produces one, and so does a large Jacobian. Measured before
         # that change, on 1-D FDM_UPWIND solves, the step criterion accepted iterates whose HJB residual
         # was 59-77x the requested tolerance at N=21 and 267-402x at N=41, worse under refinement.
-        if residual_norm < newton_tolerance:
+        if residual_norm <= threshold:
             converged = True
             break
 
@@ -2025,10 +2090,10 @@ def solve_hjb_timestep_newton(
             InnerSolveFailure(
                 t_idx=int(t_idx_n) if t_idx_n is not None else -1,
                 residual=float(final_residual_norm),
-                tolerance=float(newton_tolerance),
+                tolerance=threshold,
                 steps=steps,
                 reason=stop_reason,
-                measure="the grid-scaled residual norm of the returned iterate",
+                measure="the measure's L2 norm of the returned iterate's residual, against the step's bound tau_n",
             ),
             policy=on_failure,
             record=failures,
@@ -2183,7 +2248,8 @@ def solve_hjb_system_backward(
         U_from_prev_picard: Value function from previous Picard iteration
         problem: MFG problem instance
         max_newton_iterations: Maximum Newton iterations (new parameter name)
-        newton_tolerance: Newton convergence tolerance (new parameter name)
+        newton_tolerance: The inner stop's relative tolerance, rtol in `hjb_step_threshold`'s bound (#1885); None
+            is ``DEFAULT_NEWTON_TOLERANCE``
         bc_values: Per-boundary Neumann BC values (Issue #574):
             {"x_min": gradient_left, "x_max": gradient_right}
             Default: None (standard BC with 0 gradient).
@@ -2206,8 +2272,7 @@ def solve_hjb_system_backward(
     # Set defaults if still None
     if max_newton_iterations is None:
         max_newton_iterations = DEFAULT_NEWTON_MAX_ITERATIONS
-    if newton_tolerance is None:
-        newton_tolerance = DEFAULT_NEWTON_TOLERANCE
+    newton_tolerance = checked_inner_tolerance(newton_tolerance, "newton_tolerance", "solve_hjb_system_backward")
 
     Nt = problem.Nt + 1
     Nx = problem.geometry.get_grid_shape()[0]

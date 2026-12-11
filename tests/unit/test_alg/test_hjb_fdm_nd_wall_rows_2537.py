@@ -123,18 +123,18 @@ def _solver(bc, n: int = N, solver_type: str = "newton") -> tuple[HJBFDMSolver, 
 def _solve(
     bc, n: int = N, solver_type: str = "newton", source_term=None, terminal=_terminal
 ) -> tuple[np.ndarray, list]:
-    """Solve, recording each step's (map, root, info) as the inner solver returned them."""
+    """Solve, recording each step's (map, root, info, bound, measure) as the inner solver returned and was handed them."""
     solver, X, Y = _solver(bc, n, solver_type)
     steps = []
     inner = solver.nonlinear_solver.solve
 
-    def spy(F, U0):
+    def spy(F, U0, *, tolerance):
         with warnings.catch_warnings():
             # NewtonSolver warns at stacklevel 2, which this wrapper would become. The warning is hjb_fdm's
             # and is recorded under that file; this test is not about it.
             warnings.filterwarnings("ignore", message="JAX autodiff failed", category=RuntimeWarning)
-            root, info = inner(F, U0)
-        steps.append((F, np.array(root, copy=True), info))
+            root, info = inner(F, U0, tolerance=tolerance)
+        steps.append((F, np.array(root, copy=True), info, tolerance, solver.problem.spatial_measure()))
         return root, info
 
     solver.nonlinear_solver.solve = spy
@@ -159,14 +159,15 @@ def test_a_converged_step_returns_the_root_it_certified(arm: str):
     """
     U, steps = _solve(ARMS[arm]())
     assert len(steps) == NT
-    for k, (F, root, info) in enumerate(steps):
+    for k, (F, root, info, bound, measure) in enumerate(steps):
         assert info.converged, f"{arm}: step {k} did not converge; the law has nothing to bind"
         returned = U[NT - 1 - k]
         assert np.array_equal(returned, root), (
             f"{arm}: step {k} returned an array that differs from Newton's root by "
             f"{np.abs(returned - root).max():.3e}; something wrote to it after the solve"
         )
-        assert np.abs(F(returned)).max() < 1e-6
+        # Its residual is within the bound the step was handed, in the problem's measure (#1885)
+        assert measure.l2(F(returned)) <= bound
 
 
 def _apply_once(outputs: list):
@@ -174,7 +175,7 @@ def _apply_once(outputs: list):
     recorded, so the test can tell what the map returned from what the step handed back."""
     from mfgarchon.utils.numerical import SolverInfo
 
-    def solve(self, G, U0):
+    def solve(self, G, U0, *, tolerance):
         outputs.append(np.array(G(U0), copy=True))
         return outputs[-1].copy(), SolverInfo(converged=True, iterations=1, residual=0.0, residual_history=[])
 
@@ -215,7 +216,7 @@ def test_the_value_iteration_fallback_also_returns_g_at_a_dirichlet_node(monkeyp
     solver, X, Y = _solver(dirichlet_bc(dimension=2, value=0.4))
     solver.on_inner_failure = "fallback"
     failed = SolverInfo(converged=False, iterations=1, residual=1.0, residual_history=[1.0])
-    solver.nonlinear_solver.solve = lambda F, U0: (U0, failed)
+    solver.nonlinear_solver.solve = lambda F, U0, tolerance: (U0, failed)
     u_T = _terminal(X, Y)
     shape = (NT + 1, N, N)
     with pytest.warns(UserWarning, match="Falling back to Value Iteration"):

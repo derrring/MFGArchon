@@ -17,7 +17,6 @@ from mfgarchon.alg.numerical.gfdm_components import (
     NeighborhoodBuilder,
 )
 from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import (
-    DirectCollocationHandler,
     TaylorOperator,
     create_operator,
 )
@@ -44,10 +43,12 @@ from mfgarchon.utils.pde_coefficients import resolve_diffusion_source, resolve_v
 
 from .base_hjb import (
     DEFAULT_NEWTON_MAX_ITERATIONS,
-    DEFAULT_NEWTON_TOLERANCE,
     BaseHJBSolver,
     InnerSolveFailure,
     checked_inner_budget,
+    checked_inner_tolerance,
+    hjb_residual_norm,
+    hjb_step_threshold,
 )
 
 logger = get_logger(__name__)
@@ -60,7 +61,7 @@ if TYPE_CHECKING:
 
     from mfgarchon.config.mfg_methods import GFDMConfig
     from mfgarchon.core.derivatives import DerivativeTensors
-    from mfgarchon.core.mfg_problem import MFGProblem
+    from mfgarchon.core.mfg_problem import MFGProblem, SpatialMeasure
 
 
 def _joint_socp_refusal(unplaced: dict[int, str], points: np.ndarray) -> str:
@@ -384,7 +385,8 @@ class HJBGFDMSolver(BaseHJBSolver):
             weight_function: Weight function type ("wendland", "cubic_spline", "gaussian", "inverse_distance", "uniform")
             weight_scale: Scale parameter for weight function
             max_newton_iterations: Maximum Newton iterations (new parameter name)
-            newton_tolerance: Newton convergence tolerance.
+            newton_tolerance: The inner stop's relative tolerance, rtol in `base_hjb.hjb_step_threshold` (#1885).
+                Default 1e-6.
             on_inner_failure: What a time step whose Newton, or Howard, exhausts its budget does (#2644): "raise" (the
                 default) refuses it; "record" keeps the iterate, records the step in ``inner_solve_failures()`` and warns.
             inner_solver: The solver of each time level's equation (#1118). ``"newton"``, the default, is Newton with an
@@ -637,8 +639,6 @@ class HJBGFDMSolver(BaseHJBSolver):
         # Set defaults if still None
         if max_newton_iterations is None:
             max_newton_iterations = DEFAULT_NEWTON_MAX_ITERATIONS
-        if newton_tolerance is None:
-            newton_tolerance = DEFAULT_NEWTON_TOLERANCE
 
         # Collocation parameters
         self.collocation_points = collocation_points
@@ -654,7 +654,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             max_newton_iterations, "max_newton_iterations", "HJBGFDMSolver"
         )
         self.on_inner_failure = on_inner_failure
-        self.newton_tolerance = newton_tolerance
+        self.newton_tolerance = checked_inner_tolerance(newton_tolerance, "newton_tolerance", "HJBGFDMSolver")
 
         # Issue #1118: inner-solver selector (Newton default; Howard policy iteration opt-in)
         if inner_solver not in ("newton", "howard"):
@@ -901,9 +901,6 @@ class HJBGFDMSolver(BaseHJBSolver):
         else:
             raise ValueError(f"Unknown derivative_method: {derivative_method}")
 
-        # Initialize BC handler with Row Replacement pattern
-        self._bc_handler = DirectCollocationHandler()
-
         # Initialize BoundaryHandler component (Issue #545: composition over mixins)
         # This component handles boundary normals, LCR, ghost nodes, etc.
         self._boundary_handler = BoundaryHandler(
@@ -986,6 +983,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             )
             grid_nodes = np.stack([g.ravel() for g in np.meshgrid(*grid_axes, indexing="ij")], axis=1)
             self._points_are_grid_nodes = points_are_grid_nodes(collocation_points, grid_nodes)
+        self._measure = self._collocation_measure()
         if self.llf_augmentation:
             self._llf_sigma_eff = self._compute_llf_sigma_eff()
 
@@ -2567,6 +2565,37 @@ class HJBGFDMSolver(BaseHJBSolver):
                 )
         return new_row, float(bc_target)
 
+    def _keeps_pde_row(self, i: int, bc_enum: BCType) -> bool:
+        """Whether boundary point ``i``, classified ``bc_enum``, keeps its PDE row rather than taking the BC's: a NEUMANN
+        or NO_FLUX point under ghost nodes, whose symmetric ghost stencil enforces the condition. The one statement
+        the Newton writer, `_value_form_bc_rows` and the stop's PDE rows (`_pde_rows`) read (#1885)."""
+        return (
+            bc_enum in (BCType.NEUMANN, BCType.NO_FLUX)
+            and self._use_ghost_nodes
+            and self._boundary_handler is not None
+            and i in self._boundary_handler.ghost_node_map
+        )
+
+    def _pde_rows(self) -> np.ndarray:
+        """The rows of the step residual that hold the PDE: every point but the boundary points whose row the BC
+        writer replaces (#1885)."""
+        rows = np.ones(self.n_points, dtype=bool)
+        for i, bc_enum, _, _ in self._classified_boundary_points():
+            if not self._keeps_pde_row(i, bc_enum):
+                rows[i] = False
+        return rows
+
+    def _collocation_measure(self) -> SpatialMeasure:
+        """The measure the inner stop's norms read, over the collocation points (#1885). On the grid's nodes, in C order,
+        the problem's weights; otherwise the point average, 1/n each, which no weight of the grid's can be applied to by
+        index."""
+        from mfgarchon.core.mfg_problem import SpatialMeasure
+
+        if self._points_are_grid_nodes:
+            measure = self.problem.spatial_measure()
+            return SpatialMeasure(np.asarray(measure.weights, dtype=float).ravel(), measure.name)
+        return SpatialMeasure.point_average(self.n_points)
+
     def _value_form_bc_rows(self, time_idx: int) -> dict[int, tuple[np.ndarray, float]]:
         """Value-form boundary rows ``{i: (row_coeffs, bc_target)}`` for the Howard inner
         solver (Issue #1118 PR2).
@@ -2585,13 +2614,8 @@ class HJBGFDMSolver(BaseHJBSolver):
 
         rows: dict[int, tuple[np.ndarray, float]] = {}
         for i, bc_enum, segment, normal in self._classified_boundary_points():
-            if (
-                bc_enum in (BCType.NEUMANN, BCType.NO_FLUX)
-                and self._use_ghost_nodes
-                and self._boundary_handler is not None
-                and i in self._boundary_handler.ghost_node_map
-            ):
-                continue  # symmetric ghost stencils enforce the BC structurally; PDE row stands
+            if self._keeps_pde_row(i, bc_enum):
+                continue
             row, target = self._bc_row_for_point(i, bc_enum, segment, normal, dimension, n, current_time)
             rows[i] = (row, target)
         return rows
@@ -2670,15 +2694,8 @@ class HJBGFDMSolver(BaseHJBSolver):
                 i, local_idx, use_per_point_bc, global_bc_type, legacy_normals
             )
 
-            # --- Ghost-nodes structural BC: keep PDE row intact ---
-            if bc_enum in (BCType.NEUMANN, BCType.NO_FLUX):
-                if (
-                    self._use_ghost_nodes
-                    and self._boundary_handler is not None
-                    and i in self._boundary_handler.ghost_node_map
-                ):
-                    # Symmetric ghost stencils enforce BC structurally; leave row.
-                    continue
+            if self._keeps_pde_row(i, bc_enum):
+                continue
 
             # --- Build replacement row + value-form target, then form the Newton residual. ---
             # `_bc_row_for_point` returns (row coefficients, BC target) WITHOUT the residual
@@ -3769,8 +3786,8 @@ class HJBGFDMSolver(BaseHJBSolver):
         # descend it: the search backtracked to its floor and steps ran out of iterations, with any BC. On the no-flux
         # regression golden, 290 of 300 iterations ended there, and no projection moved a trial. Returns the
         # derivatives the PDE residual was computed from, the PDE residual (whose boundary rows the Jacobian's row
-        # replacement overwrites), and the norm of the residual with its boundary rows.
-        def _residual(u_trial: np.ndarray) -> tuple[Any, np.ndarray, float]:
+        # replacement overwrites), the residual with its boundary rows, and its norm under the solver's measure (#1885).
+        def _residual(u_trial: np.ndarray) -> tuple[Any, np.ndarray, np.ndarray, float]:
             derivs: Any
             if use_hamiltonian_batch:
                 grad_u, lap_u = self._compute_derivatives_vectorized(u_trial)
@@ -3797,16 +3814,23 @@ class HJBGFDMSolver(BaseHJBSolver):
                     additive_source=additive_source,
                 )
             _, residual_with_bc = self._apply_boundary_conditions_to_sparse_system(None, pde, time_idx, u_trial)
-            return derivs, pde, float(np.linalg.norm(residual_with_bc))
+            return derivs, pde, residual_with_bc, hjb_residual_norm(residual_with_bc, self._measure)
 
         # Armijo backtracking parameters (Nocedal-Wright §3.1)
         ARMIJO_C1 = 1e-4  # sufficient-decrease constant
         BACKTRACK_FACTOR = 0.5  # geometric step reduction
         MIN_ALPHA = 1e-6  # give up below this α
 
+        # The stop's bound, from the residual at U^{n+1}, which is the start, and the rows the BC writer does not replace
+        # (#1885)
+        derivs, residual, residual_at_start, r0_norm = _residual(u_current)
+        threshold = hjb_step_threshold(
+            self.newton_tolerance, self._measure, u_n_plus_1, residual_at_start, self._pde_rows(), self.problem
+        )
         for _newton_iter in range(self.max_newton_iterations):
-            derivs, residual, r0_norm = _residual(u_current)
-            if r0_norm < self.newton_tolerance:
+            if _newton_iter:
+                derivs, residual, _, r0_norm = _residual(u_current)
+            if r0_norm <= threshold:
                 break
             if use_hamiltonian_batch:
                 # Batch Hamiltonian path: H(t, x, p, m) vectorized (Issue #775)
@@ -3847,7 +3871,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             alpha = 1.0
             u_trial = u_current + alpha * delta_u
             u_trial = self._apply_boundary_conditions_to_solution(u_trial, time_idx)
-            r_trial_norm = _residual(u_trial)[2]
+            r_trial_norm = _residual(u_trial)[3]
             # Guard against NaN/Inf from too-aggressive steps
             if not np.isfinite(r_trial_norm):
                 r_trial_norm = float("inf")
@@ -3855,7 +3879,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 alpha *= BACKTRACK_FACTOR
                 u_trial = u_current + alpha * delta_u
                 u_trial = self._apply_boundary_conditions_to_solution(u_trial, time_idx)
-                r_trial_norm = _residual(u_trial)[2]
+                r_trial_norm = _residual(u_trial)[3]
                 if not np.isfinite(r_trial_norm):
                     r_trial_norm = float("inf")
 
@@ -3865,16 +3889,16 @@ class HJBGFDMSolver(BaseHJBSolver):
             u_current = u_trial
         else:
             # Ran out of iterations: the iterate is not a root (#2599), and the owner decides what that means (#2644).
-            r0_norm = _residual(u_current)[2]
-            if not r0_norm < self.newton_tolerance:
+            r0_norm = _residual(u_current)[3]
+            if not r0_norm <= threshold:
                 self._inner_solve_failed(
                     InnerSolveFailure(
                         t_idx=int(time_idx),
                         residual=float(r0_norm),
-                        tolerance=float(self.newton_tolerance),
+                        tolerance=threshold,
                         steps=self.max_newton_iterations,
                         reason="HJB-GFDM Newton iteration budget exhausted",
-                        measure="the residual 2-norm of the returned step, its boundary rows included",
+                        measure="the measure's L2 norm of the returned step's residual, its boundary rows included",
                     )
                 )
 
@@ -3956,41 +3980,3 @@ class HJBGFDMSolver(BaseHJBSolver):
                 u[i] = self._eval_bc_dirichlet_value(i, segment, current_time)
 
         return u
-
-    def _apply_boundary_conditions_to_system(
-        self, jacobian: np.ndarray, residual: np.ndarray, time_idx: int
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """
-        Apply boundary conditions to the linear system J·δu = -R.
-
-        For Dirichlet BC: Set row to identity and residual to zero.
-        For Neumann BC: Row Replacement with normal derivative operator.
-        """
-        if len(self.boundary_indices) == 0:
-            return jacobian, residual
-
-        jacobian_bc = jacobian.copy()
-        residual_bc = residual.copy()
-
-        # The DirectCollocationHandler rows
-        if self._bc_handler is not None:
-            self._bc_handler.apply_to_matrix(
-                A=jacobian_bc,
-                b=residual_bc,
-                boundary_indices=self.boundary_indices,
-                operator=self._gfdm_operator,
-                bc_config=self._bc_config,
-            )
-            return jacobian_bc, residual_bc
-
-        # Legacy path (deprecated) - BC required if boundary points exist
-        bc_type_val = self._get_boundary_condition_property("type")
-        bc_type = bc_type_val.lower() if isinstance(bc_type_val, str) else bc_type_val
-
-        if bc_type == "dirichlet":
-            for i in self.boundary_indices:
-                jacobian_bc[i, :] = 0.0
-                jacobian_bc[i, i] = 1.0
-                residual_bc[i] = 0.0
-
-        return jacobian_bc, residual_bc

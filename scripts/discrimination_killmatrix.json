@@ -6953,7 +6953,8 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_hjb_gfdm_records_the_residual_of_the_step_it_returns": [
-      "optimal_control_sign"
+      "optimal_control_sign",
+      "newton_residual_grid_scaling_dropped"
     ],
     "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_newtons_reason_says_how_it_stopped[a named stop-20]": [
       "optimal_control_sign",
@@ -6971,18 +6972,21 @@
     ],
     "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[graph]": [
       "optimal_control_sign",
+      "newton_residual_grid_scaling_dropped",
       "engquist_osher_magnitude_is_the_larger_branch",
       "engquist_osher_derivative_drops_the_forward_branch",
       "hjb_marches_forward_in_time"
     ],
     "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[multi-population]": [
       "optimal_control_sign",
+      "newton_residual_grid_scaling_dropped",
       "engquist_osher_magnitude_is_the_larger_branch",
       "engquist_osher_derivative_drops_the_forward_branch",
       "hjb_marches_forward_in_time"
     ],
     "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[regime switching]": [
       "optimal_control_sign",
+      "newton_residual_grid_scaling_dropped",
       "engquist_osher_magnitude_is_the_larger_branch",
       "engquist_osher_derivative_drops_the_forward_branch",
       "hjb_marches_forward_in_time"
@@ -6992,6 +6996,24 @@
     ],
     "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_the_weak_form_newton_refuses_an_exhausted_budget_and_records_it_when_asked": [
       "optimal_control_sign"
+    ],
+    "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_a_1d_grid_finer_than_1e_12_is_measured_by_its_weights": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[fdm_1d]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[fdm_nd_fixed_point]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[fdm_nd_newton]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[gfdm]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[gfdm_point_set]": [
+      "newton_residual_grid_scaling_dropped"
     ],
     "tests/unit/test_alg/test_issue1285_newton_fail_loud.py::test_mfg_residual_plain_problem_does_not_raise": [
       "optimal_control_sign"
@@ -7805,6 +7827,33 @@
       "picard_criterion_reads_as_or",
       "terminal_condition_pinned_at_initial_index",
       "fp_initial_condition_written_at_final_index"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_function_holding_each_shape_is_one_place_with_every_shape": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_norm_planted_inside_a_classified_place_fails[a norm compared with a tolerance inside an excluded place]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_norm_planted_inside_a_classified_place_fails[a second norm inside an allowed place]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_planted_norm_no_entry_names_fails[a new norm in a file whose other places are excluded]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_planted_norm_no_entry_names_fails[a norm in a new solver function]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_planted_norm_no_entry_names_fails[the rule's level masses as at 03b003eb6]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_second_definition_of_l2_fails_though_it_computes_nothing": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_an_allowance_whose_place_is_gone_fails": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_every_norm_under_mfgarchon_is_the_owner_a_remaining_member_or_excluded": [
+      "newton_residual_grid_scaling_dropped"
     ],
     "tests/unit/test_alg/test_one_bc_owner_2530.py::test_a_bc_declared_without_a_dimension_agrees_with_its_bound_copy": [
       "optimal_control_sign"
@@ -17218,18 +17267,37 @@
       "verify": "pad_array_with_ghosts(np.array([1.0, 2.0, 3.0]), neumann_bc(dimension=1, value=2.0), ghost_depth=1, spacing=0.05)[0] == 1.8"
     },
     "newton_residual_grid_scaling_dropped": {
-      "kill_count": 5,
+      "kill_count": 24,
       "killed": [
+        "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_hjb_gfdm_records_the_residual_of_the_step_it_returns",
+        "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[graph]",
+        "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[multi-population]",
+        "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[regime switching]",
+        "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_a_1d_grid_finer_than_1e_12_is_measured_by_its_weights",
+        "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[fdm_1d]",
+        "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[fdm_nd_fixed_point]",
+        "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[fdm_nd_newton]",
+        "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[gfdm]",
+        "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[gfdm_point_set]",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_function_holding_each_shape_is_one_place_with_every_shape",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_norm_planted_inside_a_classified_place_fails[a norm compared with a tolerance inside an excluded place]",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_norm_planted_inside_a_classified_place_fails[a second norm inside an allowed place]",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_planted_norm_no_entry_names_fails[a new norm in a file whose other places are excluded]",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_planted_norm_no_entry_names_fails[a norm in a new solver function]",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_planted_norm_no_entry_names_fails[the rule's level masses as at 03b003eb6]",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_second_definition_of_l2_fails_though_it_computes_nothing",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_an_allowance_whose_place_is_gone_fails",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_every_norm_under_mfgarchon_is_the_owner_a_remaining_member_or_excluded",
         "tests/unit/test_convention_agreement.py::TestHJBResidualNormGridScaling::test_the_scaled_norm_converges_to_the_continuum_l2_norm[201]",
         "tests/unit/test_convention_agreement.py::TestHJBResidualNormGridScaling::test_the_scaled_norm_converges_to_the_continuum_l2_norm[3201]",
         "tests/unit/test_convention_agreement.py::TestHJBResidualNormGridScaling::test_the_scaled_norm_converges_to_the_continuum_l2_norm[51]",
         "tests/unit/test_convention_agreement.py::TestHJBResidualNormGridScaling::test_the_scaled_norm_converges_to_the_continuum_l2_norm[801]",
         "tests/unit/test_convention_agreement.py::TestHJBResidualNormGridScaling::test_the_scaling_is_what_makes_two_resolutions_comparable"
       ],
-      "owner": "The HJB Newton residual is the grid-scaled discrete L2 norm ||F||_2 * sqrt(dx). Owner: hjb_residual_norm, base_hjb.py:1362, whose docstring says verbatim 'The one owner of \"how large is this HJB residual\".' and 'It is a function rather than an inline expression because the ``sqrt(dx)`` is load-beari",
-      "seconds": 311.7,
+      "owner": "The inner HJB stop's residual is the problem's measure's L2 norm, sqrt(sum_i w_i F_i^2), over every row (#1885). Owner: hjb_residual_norm in base_hjb.py, which every inner HJB stop compares with hjb_step_threshold. RETARGETED from ||F||_2 * sqrt(dx), the norm #1885 replaced: without the weights the residual grows with the node count and is compared with a bound in the measure.",
+      "seconds": 383.8,
       "status": "ok",
-      "verify": "hjb_residual_norm(np.array([1.0, 0.0]), 0.25) == 1.0"
+      "verify": "hjb_residual_norm(np.array([1.0, 0.0]), SpatialMeasure(np.array([0.25, 0.25]), \"probe\")) == 1.0"
     },
     "non_finite_read_owner_passes_a_nan": {
       "kill_count": 170,
