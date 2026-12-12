@@ -5369,9 +5369,6 @@
     "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverInitialization::test_invalid_max_iterations": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverInitialization::test_invalid_tolerance": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverIntegration::test_solver_with_gaussian_density": [
       "optimal_control_sign",
       "engquist_osher_derivative_drops_the_forward_branch"
@@ -17479,7 +17476,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3820,
+      "kill_count": 3819,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -18822,7 +18819,6 @@
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverInitialization::test_basic_initialization",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverInitialization::test_custom_newton_parameters",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverInitialization::test_invalid_max_iterations",
-        "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverInitialization::test_invalid_tolerance",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverIntegration::test_solver_with_gaussian_density",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverIntegration::test_solver_with_uniform_density",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverNewtonFallback::test_on_inner_failure_default_is_raise",
