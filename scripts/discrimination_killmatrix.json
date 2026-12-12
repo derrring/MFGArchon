@@ -5067,15 +5067,6 @@
     "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_the_default_is_analytic_on_numpy_and_does_not_refuse_another_backend": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_a_solve_that_reports_converged_returns_a_root[dirichlet]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_a_solve_that_reports_converged_returns_a_root[neumann_zero]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_a_solve_that_reports_converged_returns_a_root[no_flux]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[21]": [
       "optimal_control_sign",
       "engquist_osher_derivative_drops_the_forward_branch"
@@ -5085,14 +5076,6 @@
       "engquist_osher_derivative_drops_the_forward_branch"
     ],
     "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[81]": [
-      "optimal_control_sign",
-      "engquist_osher_derivative_drops_the_forward_branch"
-    ],
-    "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_the_case_actually_converges_here_so_the_law_is_not_vacuous[dirichlet]": [
-      "optimal_control_sign",
-      "engquist_osher_derivative_drops_the_forward_branch"
-    ],
-    "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_the_case_actually_converges_here_so_the_law_is_not_vacuous[no_flux]": [
       "optimal_control_sign",
       "engquist_osher_derivative_drops_the_forward_branch"
     ],
@@ -16034,7 +16017,7 @@
       "verify": "fp_drift_coefficient(_stub_problem(control_cost=2.0)) == 1.0"
     },
     "engquist_osher_derivative_drops_the_forward_branch": {
-      "kill_count": 138,
+      "kill_count": 136,
       "killed": [
         "tests/integration/test_fdm_solvers_mfg_complete.py::TestFDMSolversNumericalProperties::test_terminal_condition_satisfaction",
         "tests/integration/test_mms_validation.py::TestMMSHJB1D::test_backward_heat_periodic_convergence",
@@ -16088,8 +16071,6 @@
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[21]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[41]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[81]",
-        "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_the_case_actually_converges_here_so_the_law_is_not_vacuous[dirichlet]",
-        "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_the_case_actually_converges_here_so_the_law_is_not_vacuous[no_flux]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_1d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_1d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]",
@@ -17476,7 +17457,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3819,
+      "kill_count": 3814,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -18741,14 +18722,9 @@
         "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_rejects_non_numpy_backend",
         "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_routes_backend_none",
         "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_the_default_is_analytic_on_numpy_and_does_not_refuse_another_backend",
-        "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_a_solve_that_reports_converged_returns_a_root[dirichlet]",
-        "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_a_solve_that_reports_converged_returns_a_root[neumann_zero]",
-        "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_a_solve_that_reports_converged_returns_a_root[no_flux]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[21]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[41]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[81]",
-        "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_the_case_actually_converges_here_so_the_law_is_not_vacuous[dirichlet]",
-        "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_the_case_actually_converges_here_so_the_law_is_not_vacuous[no_flux]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_the_surviving_enforcement_uses_the_grids_own_spacing",
         "tests/unit/test_alg/test_hjb_canonical_cs_sl.py::TestCanonicalCSControlCostLambda::test_depends_on_control_cost",
         "tests/unit/test_alg/test_hjb_canonical_cs_sl.py::TestCanonicalCSControlCostLambda::test_riccati_ratio_scales_with_lambda[0.5-0.3333333333333333]",

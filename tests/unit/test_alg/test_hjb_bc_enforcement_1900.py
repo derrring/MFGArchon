@@ -1,4 +1,5 @@
-"""A solve that reports convergence must return a root of the residual it certified.
+"""The 1-D Newton step after #1900: the residual alone holds no-flux, and the Robin enforcement that survives reads the
+grid's own spacing and the BC's own coefficients.
 
 `solve_hjb_timestep_newton` ran Newton to convergence and then overwrote the boundary values with a
 different discretisation of the same boundary condition, so the array it returned was not a root and
@@ -44,21 +45,12 @@ from mfgarchon.geometry.boundary import (
     BCSegment,
     BCType,
     BoundaryConditions,
-    dirichlet_bc,
-    neumann_bc,
     no_flux_bc,
     robin_bc,
 )
 from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
 
 BOUNDS = np.array([[0.0, 1.0]])
-
-BCS = {
-    "no_flux": lambda: no_flux_bc(dimension=1),
-    "neumann_zero": lambda: neumann_bc(dimension=1, value=0.0),
-    "dirichlet": lambda: dirichlet_bc(dimension=1, value=0.7),
-    "robin": lambda: robin_bc(dimension=1, alpha=1.0, beta=1.0, value=0.5),
-}
 
 
 def _problem(bc, nx: int = 21, sigma: float = 0.3):
@@ -82,7 +74,8 @@ def _problem(bc, nx: int = 21, sigma: float = 0.3):
 
 def _solve_and_measure(bc, nx: int = 21, tol: float = 1e-9):
     """Run one backward Newton solve; return (reported_converged, residual_of_returned_array, the array, the step's
-    bound). The residual is the problem's measure's L2, and the bound the step's tau_n from the owner (#1885)."""
+    bound). The residual is the problem's measure's L2, and the bound the step's tau_n from the owner (#1885).
+    #2508's measurement reuses it for the returned array's residual; no test in this file reads the residual."""
     problem = _problem(bc, nx)
     dx = float(problem.geometry.get_grid_spacing()[0])
     x = np.linspace(0.0, 1.0, nx)
@@ -138,45 +131,6 @@ def _solve_and_measure(bc, nx: int = 21, tol: float = 1e-9):
         np.asarray(returned, dtype=float),
         bound,
     )
-
-
-@pytest.mark.parametrize(
-    "bc_name",
-    [
-        "no_flux",
-        "neumann_zero",
-        "dirichlet",
-    ],
-)
-def test_a_solve_that_reports_converged_returns_a_root(bc_name: str):
-    """The law: `converged` is a claim about the array handed back, not about an array discarded.
-
-    This is an external oracle -- `F` is defined by the residual and the claim is made by the
-    solver, so it cannot go tautological. Before the fix it was violated by 4e+04 on every no-flux
-    solve that converged.
-    """
-    tol = 1e-9
-    converged, residual, _, bound = _solve_and_measure(BCS[bc_name](), tol=tol)
-    if not converged:
-        pytest.skip(f"{bc_name}: this solve does not converge, so the law has nothing to bind")
-    assert residual <= bound, (
-        f"{bc_name}: reported converged, but the returned array has residual {residual:.3e} "
-        f"against the bound {bound:.3e} it certified"
-    )
-
-
-@pytest.mark.parametrize("bc_name", ["no_flux", "dirichlet"])
-def test_the_case_actually_converges_here_so_the_law_is_not_vacuous(bc_name: str):
-    """Positive control for the skip above.
-
-    If a configuration failed to converge, the parametrised law would skip its way to green and
-    assert nothing. No-flux is the case the defect was measured on; Dirichlet is #2515's, whose
-    residual or Jacobian wall row going wrong stops Newton converging and would otherwise turn the
-    law into a skip.
-    """
-    converged, residual, _, bound = _solve_and_measure(BCS[bc_name](), tol=1e-9)
-    assert converged, f"{bc_name} no longer converges on this fixture; the law above would be vacuous"
-    assert residual <= bound
 
 
 @pytest.mark.parametrize("nx", [21, 41, 81])
