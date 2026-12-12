@@ -28,6 +28,8 @@ from mfgarchon.geometry import TensorProductGrid, no_flux_bc
 class _ShiftedQuadraticL(LagrangianBase):
     """``L = |alpha - beta|^2 / 2 - offset``, minimised at ``alpha = beta``; ``offset`` adds to ``H``."""
 
+    convex_in_alpha = True
+
     def __init__(self, beta: float, offset: float = 0.0):
         super().__init__()
         self.beta = beta

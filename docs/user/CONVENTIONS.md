@@ -250,9 +250,38 @@ a Hamiltonian-defined problem's `MFGProblem.lagrangian_class` is `None` elsewher
 Hamiltonian), HJB-GFDM's `inner_solver='howard'` and `monotonicity_scheme='positive_qp_fan'`, and
 `HJBHowardSolver(discretisation='guarded_fan')` read the cost, or the Lagrangian built on it, there only,
 and refuse a subclass or a user's cost elsewhere, stating what was run. *Not yet met (#2901, stage 2): a
-Lagrangian-defined problem's own methods.* A `SeparableLagrangian` subclass is read on the DPP path
-through its own `__call__`, while the Hamiltonian derived from it reads the cost; the stage-2 change
-derives that Hamiltonian only for the Lagrangian as the library ships it.
+Lagrangian-defined problem's own methods.* A `SeparableLagrangian` subclass that overrides `__call__` or a method
+the derived Hamiltonian does not read is refused at class creation (§ *A Lagrangian's numerical Legendre step*);
+the stage-2 change derives that Hamiltonian only for the Lagrangian as the library ships it.
+
+### A Lagrangian's numerical Legendre step
+
+A `LagrangianBase` subclass gives the library its $H$ in one of two ways (#3092; user ruling, 2026-12-11, #3088
+comment 7615370272):
+
+- **The closed form.** Override `conjugate_argmax`, which returns $\partial H/\partial p$ and which
+  `optimal_control`, `evaluate_hamiltonian` and `DualHamiltonian` read. Overriding it does not admit `proximal`'s
+  search: override `proximal` as well for its closed form. `SeparableLagrangian` is this case, from its control cost.
+- **The declaration.** Set `convex_in_alpha = True` on the class, or on an instance whose convexity depends on a
+  parameter. The default bodies of `conjugate_argmax` and `proximal` then run the numerical step, a local search over
+  $\alpha$ (bounded Brent in 1-D, L-BFGS-B in $d \geq 2$) over `control_bounds()`, or over the fallback box
+  $(-10, 10)$ when it returns `None`.
+
+A local search finds the supremum of $-p\cdot\alpha - L$ when $L$ is convex in $\alpha$, and can stop at a local
+maximum when it is not. So without the declaration the step is refused, with a `TypeError` naming the class, the
+routine and both ways in: where the problem is built, by `DualHamiltonian` for a Lagrangian that does not override
+`conjugate_argmax`, and at each call of a default body. Only `True` or `False` is read; another value, `numpy.True_`
+or `1` among them, is refused by name. **A false declaration is its author's** (user ruling, 2026-12-12, on the same
+comment): the library does not check convexity.
+
+The step reads one point: a `p` (for `proximal`, a `z`) of two or more dimensions is refused with a `ValueError`,
+and `DualHamiltonian` declares `reads_a_batch` False. A maximiser on the edge of the fallback box is refused, since
+that box is not the control set. `DualLagrangian` declares itself convex: its $L$ is a supremum over $p$ of
+functions affine in $\alpha$.
+
+A `SeparableLagrangian` subclass that overrides `__call__`, `optimal_control`, `evaluate_hamiltonian`, `proximal` or
+`conjugate_argmax` is refused at class creation: the $H$ a problem derives from it is `as_hamiltonian()`'s, built
+from its control cost, potential and coupling, and reads none of them. `as_hamiltonian` stays overridable.
 
 ### One drift, one owner
 
@@ -762,7 +791,7 @@ function's. A member of any other kind, and a method added after the class is cr
 from a `SeparableLagrangian`, `MFGComponents(lagrangian=...)`, is solved through the `SeparableHamiltonian` it converts
 to, which shares the Lagrangian's coupling, so a coupling that declares `cross_density` is handed every population's
 rows at the doors; the Lagrangian's own `__call__` and `evaluate_hamiltonian` hand it its own row. `DualHamiltonian`
-cannot evaluate a batch (#2315).
+declares `reads_a_batch` False: the numerical Legendre step it reads refuses a batch (#2315, #3092).
 
 The doors that hand every population's rows are the 1-D HJB residual and Jacobian of `HJBFDMSolver`, and the 1-D FP
 velocity, `compute_fp_velocity_field`. At two or more populations the state a door hands a Hamiltonian's primitive
@@ -1222,8 +1251,8 @@ covers its batch against its points (§ *What construction compares*).
   transposed array in C order. So a body holding an array is refused at a condition, a potential, a solver's `source_term`,
   a region, a measure field, `PotentialCost` and an exact solution's field, and a constant vector is refused at a drift.
 - **A Hamiltonian's doors are compared with its methods at the consistency check's probes** (§ *What construction
-  compares*), never on a solve's first values, where a problem takes it (#3044). A `DualHamiltonian`'s doors raise on a
-  batch (#2315), and its batch is not compared; on a network geometry no door is read (§ *What construction compares*).
+  compares*), never on a solve's first values, where a problem takes it (#3044). A `DualHamiltonian` declares
+  `reads_a_batch` False (#2315, #3092), and its batch is not compared; on a network geometry no door is read (§ *What construction compares*).
 - **A closure the library wrote is not compared.** The user's callable it wraps has its own door.
 
 **What this does not catch.**
@@ -1280,8 +1309,8 @@ inputs are given to its constructor*).
 *Not yet met (#2429): the per-point adapter `problem.H` / `problem.dH_dm` is not time-first and
 defaults its time to 0, and some per-point solver paths call it without one.
 `LagrangianBase.proximal(tau, z, *, t=0.0, x=None, m=None)` puts its step arguments first and defaults
-its time to 0, and several private helpers put `t` last: the finite-difference ones and
-`DualHamiltonian._find_optimal_alpha` take `(x, m, p, t)`, `DualLagrangian._find_optimal_p` takes
+its time to 0, and several private helpers put `t` last: the finite-difference ones take `(x, m, p, t)`,
+`DualLagrangian._find_optimal_p` takes
 `(x, alpha, m, t)`, and `NetworkHamiltonian._default_hamiltonian` takes `(node, m, p, t)`. `p` and a vector return are
 next, in #2875's stage 3: `p` is `(N, d)` or `(d,)`, with the coordinate axis last.*
 

@@ -742,6 +742,8 @@ def test_a_lagrangians_proximal_hands_its_stand_in_x_as_a_tuple():
     seen = []
 
     class _Recording(LagrangianBase):
+        convex_in_alpha = True
+
         def __call__(self, t, x, alpha, m):
             seen.append(type(x))
             return 0.5 * float(np.sum(np.asarray(alpha) ** 2))
@@ -787,7 +789,13 @@ def test_each_batch_path_solves_with_the_row_wise_form_of_it(solver):
 
 
 def test_a_hamiltonian_that_never_reads_a_batch_is_not_read_on_one():
-    dual = DualHamiltonian(lambda t, x, alpha, m: 0.5 * float(np.sum(np.asarray(alpha) ** 2)) + float(np.ravel(m)[0]))
+    class _PointL(LagrangianBase):
+        convex_in_alpha = True
+
+        def __call__(self, t, x, alpha, m):
+            return 0.5 * float(np.sum(np.asarray(alpha) ** 2)) + float(np.ravel(m)[0])
+
+    dual = DualHamiltonian(_PointL())
     assert dual.reads_a_batch is False
     refuse_a_hamiltonian_whose_reads_disagree(dual, np.linspace(0.0, 1.0, 11))
 

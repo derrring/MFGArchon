@@ -177,6 +177,8 @@ class TestLagrangianBase:
         """Create a quadratic Lagrangian for testing."""
 
         class QuadraticLagrangian(LagrangianBase):
+            convex_in_alpha = True
+
             def __init__(self, lam=1.0):
                 super().__init__()
                 self.lam = lam
@@ -241,6 +243,8 @@ class TestLegendreDuality:
         """Test L -> H -> L recovers original."""
 
         class QuadraticLagrangian(LagrangianBase):
+            convex_in_alpha = True
+
             def __init__(self, lam=1.0):
                 super().__init__()
                 self.lam = lam
@@ -276,6 +280,8 @@ class TestLegendreDuality:
         """
 
         class _QuadL(LagrangianBase):
+            convex_in_alpha = True
+
             def __init__(self, lam):
                 super().__init__()
                 self.lam = lam
@@ -1154,6 +1160,8 @@ class TestLagrangianBaseNumerical:
         from mfgarchon.core.hamiltonian import LagrangianBase
 
         class QuarticLagrangian(LagrangianBase):
+            convex_in_alpha = True
+
             def __call__(self, t, x, alpha, m):
                 return 0.25 * np.sum(alpha**4)
 
@@ -1169,6 +1177,8 @@ class TestLagrangianBaseNumerical:
         from mfgarchon.core.hamiltonian import LagrangianBase
 
         class QuadLagrangian(LagrangianBase):
+            convex_in_alpha = True
+
             def __call__(self, t, x, alpha, m):
                 return 0.5 * np.sum(alpha**2)
 

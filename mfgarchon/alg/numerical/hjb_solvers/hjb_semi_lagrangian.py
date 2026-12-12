@@ -2072,7 +2072,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         L_class = self.problem.lagrangian_class
         t_value = time_idx * self.problem.T / self.problem.Nt
 
-        bounds = L_class.control_bounds() or (-10.0, 10.0)
+        # The owner's box: `control_bounds()`, or the fallback box when it returns None (#3092). Its fallback-edge
+        # truncation check is not run here: the 1-D search below reads only the minimum, not the minimiser.
+        bounds, _used_fallback = L_class._resolve_search_bounds()
 
         if self.dimension == 1:
             Nx = len(U_next)

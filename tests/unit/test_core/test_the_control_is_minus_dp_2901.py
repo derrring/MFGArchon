@@ -191,6 +191,8 @@ def _control_raising(where, error, wrong):
 class _QuadraticLagrangian(hm.LagrangianBase):
     """A user's Lagrangian, not a SeparableLagrangian, so the library forms its Hamiltonian numerically."""
 
+    convex_in_alpha = True
+
     def __call__(self, t, x, alpha, m):
         return 0.5 * np.sum(_a(alpha) ** 2, axis=-1)
 

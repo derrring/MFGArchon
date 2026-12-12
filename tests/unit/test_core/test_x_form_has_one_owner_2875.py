@@ -66,10 +66,6 @@ RELAYS = {
     "core/hamiltonian.py": [
         "CongestionHamiltonian._value",
         "CongestionHamiltonian.optimal_control",
-        "DualHamiltonian.__call__",
-        "DualHamiltonian.__call__.neg_objective",
-        "DualHamiltonian._find_optimal_alpha",
-        "DualHamiltonian._find_optimal_alpha.neg_objective",
         "DualLagrangian.__call__",
         "DualLagrangian.__call__.neg_objective",
         "DualLagrangian._find_optimal_p",

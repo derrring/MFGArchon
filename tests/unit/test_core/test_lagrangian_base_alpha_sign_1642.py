@@ -47,6 +47,8 @@ class PlainQuadraticL(LagrangianBase):
     Exercises the base-class numerical path that SeparableLagrangian bypasses.
     """
 
+    convex_in_alpha = True
+
     def __init__(self, lam: float):
         super().__init__()
         self.lam = lam
@@ -64,6 +66,8 @@ class AsymmetricL(LagrangianBase):
 
     Closed form: argmax_alpha {p.alpha - L} = p - 0.3, so L*(p) = 0.5 (p-0.3)^2.
     """
+
+    convex_in_alpha = True
 
     OFFSET = 0.3
 

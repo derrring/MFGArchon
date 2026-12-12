@@ -126,6 +126,8 @@ class TestCapabilityDispatchBehavior:
         from mfgarchon.core.hamiltonian import DualHamiltonian, LagrangianBase
 
         class _SimpleLagrangian(LagrangianBase):
+            convex_in_alpha = True
+
             def __call__(self, t, x, alpha, m):
                 return 0.5 * np.sum(alpha**2)
 

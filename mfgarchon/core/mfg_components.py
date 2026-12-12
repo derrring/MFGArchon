@@ -103,6 +103,8 @@ class MFGComponents:
     from mfgarchon.core.hamiltonian import LagrangianBase
 
     class MyLagrangian(LagrangianBase):
+        convex_in_alpha = True  # the numerical Legendre step's precondition, the author's to state (#3092)
+
         def __call__(self, t, x, alpha, m):
             return 0.5 * np.sum(alpha**2)
 

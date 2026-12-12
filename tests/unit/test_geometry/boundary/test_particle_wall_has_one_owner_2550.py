@@ -105,8 +105,6 @@ ALLOWED = {
     # held to the grid, a step factor, a maze door's width, and the geometry API's projections.
     ("mfgarchon/core/hamiltonian.py", "LagrangianBase.conjugate_argmax"): "a control's bounds",
     ("mfgarchon/core/hamiltonian.py", "LagrangianBase.proximal"): "a control's bounds",
-    ("mfgarchon/core/hamiltonian.py", "DualHamiltonian.__call__"): "a control's bounds",
-    ("mfgarchon/core/hamiltonian.py", "DualHamiltonian._find_optimal_alpha"): "a control's bounds",
     ("mfgarchon/core/hamiltonian.py", "DualLagrangian.__call__"): "a control's bounds",
     ("mfgarchon/core/hamiltonian.py", "DualLagrangian._find_optimal_p"): "a control's bounds",
     ("mfgarchon/geometry/boundary/constraints.py", "BilateralConstraint.project"): "a field's obstacle bounds",

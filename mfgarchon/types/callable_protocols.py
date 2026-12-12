@@ -59,9 +59,9 @@ class Slots:
 
 
 # What each user callable the library invokes may read: time, then space, then the u-derivative family, then the
-# measure, then further parameters (#2375 ruling 8). These are the one statement of it. `DualHamiltonian`,
-# `DualLagrangian` and the validators' reading of a family's method call a callable by name with no binding, and read
-# `refuse_overridden` (#2869).
+# measure, then further parameters (#2375 ruling 8). These are the one statement of it. `DualLagrangian` and the
+# validators' reading of a family's method call a callable by name with no binding, and read `refuse_overridden`
+# (#2869).
 POTENTIAL_SLOTS = Slots(("t", "x"))
 # A density term reads the own density, and every population's if it declares `cross_density` (#2335).
 DENSITY_SLOTS = Slots(("m", "cross_density"))

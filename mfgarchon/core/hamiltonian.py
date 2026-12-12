@@ -54,7 +54,8 @@ need the **Hamiltonian** and **optimal control formula**. This module:
 4. Auto-computes derivatives when not provided (Issue #667)
 
 For common cases (quadratic, L1), closed-form formulas are provided.
-For general cases, numerical Legendre transform is available.
+For a Lagrangian with no closed form, the numerical Legendre transform runs when it declares
+``convex_in_alpha = True`` (#3092).
 """
 
 from __future__ import annotations
@@ -2053,6 +2054,17 @@ class HamiltonianBase(MFGOperatorBase):
 _FALLBACK_CONTROL_BOUNDS: tuple[float, float] = (-10.0, 10.0)
 
 
+def _refuse_a_batch(lagrangian: Any, routine: str, name: str, value: NDArray) -> None:
+    """Refuse ``value`` of two or more dimensions: the numerical Legendre step reads one point (#3092). Before #3092 the
+    search ran at row 0 alone of a batch of shape (N, 1), with no error. A ``ValueError``, the class the batch readers meet
+    from a Hamiltonian that does not read a batch (``reads_a_batch`` False)."""
+    if value.ndim >= 2:
+        raise ValueError(
+            f"{type(lagrangian).__name__}.{routine} reads one point, and {name} has shape {value.shape}: its numerical "
+            "Legendre step is one search per point (#3092)."
+        )
+
+
 class LagrangianBase(MFGOperatorBase):
     """
     Abstract base for Lagrangian (running cost) L(t, x, alpha, m).
@@ -2068,9 +2080,19 @@ class LagrangianBase(MFGOperatorBase):
 
     Duality: H(t, x, p, m) = sup_alpha { -p . alpha - L(t, x, alpha, m) }
 
+    The numerical Legendre step, the default bodies of ``conjugate_argmax`` and ``proximal``, is a local search over
+    alpha, which can stop at a local optimum unless L is convex in alpha. So it runs only for a subclass that declares
+    ``convex_in_alpha = True``, on the class or on an instance; the declaration is its author's (#3092). A subclass
+    that overrides ``conjugate_argmax`` with the closed form needs no declaration for ``DualHamiltonian``, and one that
+    overrides ``proximal`` needs none for it. See docs/user/CONVENTIONS.md, "A Lagrangian's numerical Legendre step".
+
     Parameters
     ----------
     """
+
+    #: Whether L is convex in alpha, the precondition of the numerical Legendre step (#3092). Only ``True`` or
+    #: ``False`` is read: any other value is refused by name where the step would run.
+    convex_in_alpha: bool = False
 
     # The caller-supplied sources this class holds, by constructor parameter: the attribute that holds each and the
     # slots it is read with. `_refuse_a_non_finite_source` reads every one where a problem is built, and refuses a
@@ -2106,6 +2128,35 @@ class LagrangianBase(MFGOperatorBase):
     ) -> float | NDArray:
         """Evaluate L(t, x, alpha, m)."""
         ...
+
+    # === The precondition of the numerical Legendre step: one predicate (#3092) ===
+
+    def _refusal_of_the_numerical_step(self, routine: str) -> TypeError | None:
+        """None when this Lagrangian declares ``convex_in_alpha = True``; otherwise the refusal ``routine`` raises.
+
+        The one reader of the declaration: the default bodies of ``conjugate_argmax`` and ``proximal`` read it each
+        time they run, and ``DualHamiltonian.__init__`` reads it for a Lagrangian that does not override
+        ``conjugate_argmax``. A ``TypeError``, since it concerns the object's declared protocol and not a value."""
+        declared = self.convex_in_alpha
+        if declared is True:
+            return None
+        name = type(self).__name__
+        ways_in = (
+            f"Declare `convex_in_alpha = True` on {name} (or on the instance) if L is convex in alpha, or override "
+            f'{routine} with the closed form (docs/user/CONVENTIONS.md, "A Lagrangian\'s numerical Legendre step"; '
+            "#3092)."
+        )
+        if not isinstance(declared, bool):
+            kind = type(declared)
+            kind_name = kind.__qualname__ if kind.__module__ == "builtins" else f"{kind.__module__}.{kind.__qualname__}"
+            return TypeError(
+                f"{name}.{routine}: convex_in_alpha is {declared!r}, of type {kind_name}, where True or False is read. "
+                f"{ways_in}"
+            )
+        return TypeError(
+            f"{name}.{routine}: the numerical Legendre step is a local search over alpha, which can stop at a local "
+            f"optimum unless L is convex in alpha, and {name} does not declare convex_in_alpha. {ways_in}"
+        )
 
     # === Numerical search box: one owner for the control_bounds() fallback ===
 
@@ -2178,13 +2229,18 @@ class LagrangianBase(MFGOperatorBase):
         before #1642 they held opposite ones, and only the two errors cancelling
         made evaluate_hamiltonian() return the right number.
 
-        Default: 1D scalar optimization via scipy, L-BFGS-B in nD. Raises if the
-        search terminates on the edge of the control_bounds() fallback box.
+        Default: 1D scalar optimization via scipy, L-BFGS-B in nD. It runs only when the class declares
+        ``convex_in_alpha = True`` (#3092), reads one point (a ``p`` of two or more dimensions is refused), and raises
+        if the search terminates on the edge of the control_bounds() fallback box.
         """
         from scipy.optimize import minimize_scalar
 
+        refusal = self._refusal_of_the_numerical_step("conjugate_argmax")
+        if refusal is not None:
+            raise refusal
         p_arr = np.atleast_1d(p)
-        d = p_arr.shape[-1] if p_arr.ndim >= 2 else (1 if p_arr.ndim == 0 else len(p_arr))
+        _refuse_a_batch(self, "conjugate_argmax", "p", p_arr)
+        d = len(p_arr)
 
         bounds, used_fallback = self._resolve_search_bounds()
 
@@ -2297,13 +2353,18 @@ class LagrangianBase(MFGOperatorBase):
         For separable L, only the control cost term matters (V, f don't
         depend on alpha), so x and m are unused.
 
-        Raises if the search terminates on the edge of the control_bounds()
-        fallback box -- the same truncation hazard as conjugate_argmax().
+        It runs only when the class declares ``convex_in_alpha = True`` (#3092): overriding ``conjugate_argmax`` does
+        not admit it. It reads one point, so a ``z`` of two or more dimensions is refused. Raises if the search
+        terminates on the edge of the control_bounds() fallback box -- the same truncation hazard as conjugate_argmax().
         """
         from scipy.optimize import minimize_scalar
 
+        refusal = self._refusal_of_the_numerical_step("proximal")
+        if refusal is not None:
+            raise refusal
         z_arr = np.atleast_1d(z)
-        d = len(z_arr) if z_arr.ndim == 1 else 1
+        _refuse_a_batch(self, "proximal", "z", z_arr)
+        d = len(z_arr)
         bounds, used_fallback = self._resolve_search_bounds()
 
         # Dummy x, m if not provided
@@ -2352,23 +2413,11 @@ class LagrangianBase(MFGOperatorBase):
 
     # === Legacy: Legendre transform ===
 
-    def legendre_transform(
-        self,
-        alpha_bounds: tuple[float, float] | None = None,
-        n_search: int = 100,
-    ) -> HamiltonianBase:
-        """Convert Lagrangian to Hamiltonian via numerical Legendre transform.
-
-        .. note::
-            For common control costs, prefer using ``evaluate_hamiltonian()``
-            or ``optimal_control()`` directly instead of constructing a
-            DualHamiltonian object.
-        """
-        return DualHamiltonian(
-            lagrangian=self,
-            alpha_bounds=alpha_bounds or (-10.0, 10.0),
-            n_search=n_search,
-        )
+    def legendre_transform(self) -> HamiltonianBase:
+        """The Hamiltonian of this Lagrangian, ``DualHamiltonian(self)``, which reads its ``evaluate_hamiltonian`` and
+        ``conjugate_argmax``: the closed form where the subclass overrides ``conjugate_argmax``, and otherwise the
+        numerical step, which needs ``convex_in_alpha = True`` (#3092)."""
+        return DualHamiltonian(self)
 
 
 class SeparableLagrangian(LagrangianBase):
@@ -2389,12 +2438,38 @@ class SeparableLagrangian(LagrangianBase):
         V(t, x). If None, V = 0.
     coupling : callable or None
         f(m). If None, f = 0.
+
+    A problem's H is ``as_hamiltonian()``'s, built from the control cost, the potential and the coupling, so it reads
+    none of ``__call__``, ``optimal_control``, ``evaluate_hamiltonian``, ``proximal`` and ``conjugate_argmax``. A
+    subclass that overrides one of them is refused at class creation (#3092): subclass ``LagrangianBase`` with
+    ``convex_in_alpha = True`` for a Lagrangian of your own, or give this class a control cost.
     """
 
     HELD_SOURCES: ClassVar[dict[str, tuple[str, Slots]]] = {
         "potential": ("_potential", POTENTIAL_SLOTS),
         "coupling": ("_coupling", DENSITY_SLOTS),
     }
+
+    _CLOSED_FORMS: ClassVar[tuple[str, ...]] = (
+        "__call__",
+        "optimal_control",
+        "evaluate_hamiltonian",
+        "proximal",
+        "conjugate_argmax",
+    )
+
+    def __init_subclass__(cls, **kwargs):
+        """Refuse a subclass whose MRO overrides one of ``_CLOSED_FORMS`` before reaching this class (#3092, D1)."""
+        super().__init_subclass__(**kwargs)
+        for name in SeparableLagrangian._CLOSED_FORMS:
+            if getattr(cls, name) is not getattr(SeparableLagrangian, name):
+                raise TypeError(
+                    f"{cls.__qualname__} overrides {name}, which a problem's H does not read: the H a problem derives "
+                    "from a SeparableLagrangian is as_hamiltonian()'s, built from its control cost, potential and "
+                    "coupling. Subclass LagrangianBase with convex_in_alpha = True for a Lagrangian of your own, or "
+                    "give SeparableLagrangian a control cost (docs/user/CONVENTIONS.md, \"A Lagrangian's numerical "
+                    'Legendre step"; #3092).'
+                )
 
     def __init__(
         self,
@@ -2423,6 +2498,10 @@ class SeparableLagrangian(LagrangianBase):
         V = np.asarray(_bound_potential(self)(x=x, t=t)).item() if self._potential is not None else 0.0
         f_m = _read_of_the_density(self, "_coupling", m, _own_rows(m)) if self._coupling is not None else 0.0
         return L_ctrl + V + f_m
+
+    def conjugate_argmax(self, t, x, p, m):
+        """dH/dp = -alpha*, the control cost's closed form: minus ``control_cost.optimal_control(p)`` (#3092)."""
+        return -self.control_cost.optimal_control(np.atleast_1d(p))
 
     def optimal_control(self, t, x, p, m):
         """Delegates to control_cost.optimal_control(p). Analytic."""
@@ -2462,29 +2541,19 @@ class SeparableLagrangian(LagrangianBase):
 
 class DualHamiltonian(HamiltonianBase):
     """
-    Hamiltonian defined via Legendre transform of a Lagrangian.
+    The Hamiltonian of a Lagrangian, H(t, x, p, m) = sup_α { -p·α - L(t, x, α, m) }   (#2375 ruling 5).
 
-    This class computes H(t, x, p, m) = sup_α { -p·α - L(t, x, α, m) }   (#2375 ruling 5)
-    numerically for general Lagrangians. It is the "dual" of a given
-    Lagrangian in the sense of Legendre/convex duality.
+    It keeps no search of its own: ``__call__`` reads the Lagrangian's ``evaluate_hamiltonian`` and ``dp`` its
+    ``conjugate_argmax``, the one owner of the Legendre step, over the Lagrangian's ``control_bounds()`` (#3092). It
+    takes a ``LagrangianBase`` that either overrides ``conjugate_argmax`` with the closed form or declares
+    ``convex_in_alpha = True``, and refuses any other where it is built.
 
-    For separable quadratic Lagrangians, use SeparableHamiltonian instead
-    which has analytic formulas.
+    For separable Lagrangians, ``SeparableLagrangian.as_hamiltonian()`` gives the analytic SeparableHamiltonian.
 
     Parameters
     ----------
     lagrangian : LagrangianBase
         The Lagrangian to transform
-    alpha_bounds : tuple[float, float]
-        Bounds on control for optimization
-    n_search : int
-        Number of points for initial grid search
-
-    Notes
-    -----
-    The numerical Legendre transform uses a two-stage approach:
-    1. Grid search to find approximate optimum
-    2. Local refinement using scipy.optimize (if available)
 
     See Also
     --------
@@ -2492,25 +2561,21 @@ class DualHamiltonian(HamiltonianBase):
     LagrangianBase.legendre_transform : Symmetric operation (L → H)
     """
 
-    NOT_HELD: ClassVar[dict[str, str]] = {
-        "alpha_bounds": "a search interval of the numerical Legendre transform: a setting",
-        "n_search": "the size of that search: a setting",
-    }
-
-    # One optimization per point: its doors raise on a batch (#2315), which a problem does not compare (#2901).
+    # The owner's numerical step reads one point and refuses a batch (#3092), which a problem does not compare (#2901).
     reads_a_batch = False
 
-    def __init__(
-        self,
-        lagrangian: LagrangianBase,
-        alpha_bounds: tuple[float, float] = (-10.0, 10.0),
-        n_search: int = 100,
-    ):
+    def __init__(self, lagrangian: LagrangianBase):
         super().__init__()
-        refuse_overridden(lagrangian, ("t", "x", "alpha", "m"), role="lagrangian")
+        if not isinstance(lagrangian, LagrangianBase):
+            raise TypeError(
+                f"DualHamiltonian takes a LagrangianBase, and was handed a {type(lagrangian).__name__}: subclass "
+                "LagrangianBase, or give a SeparableLagrangian a control cost (#3092)."
+            )
+        if type(lagrangian).conjugate_argmax is LagrangianBase.conjugate_argmax:
+            refusal = lagrangian._refusal_of_the_numerical_step("conjugate_argmax")
+            if refusal is not None:
+                raise refusal
         self.lagrangian = lagrangian
-        self.alpha_bounds = alpha_bounds
-        self.n_search = n_search
 
     def __call__(
         self,
@@ -2519,60 +2584,8 @@ class DualHamiltonian(HamiltonianBase):
         p: NDArray,
         m: float | NDArray,
     ) -> float | NDArray:
-        """
-        Compute H via numerical Legendre transform.
-
-        H(t, x, p, m) = sup_α { -p·α - L(t, x, α, m) }   (#2375 ruling 5)
-        """
-        d = p.shape[0] if p.ndim > 0 else 1
-        p_flat = np.atleast_1d(p)
-
-        # For 1D, use simple grid search + refinement
-        if d == 1:
-            alpha_grid = np.linspace(self.alpha_bounds[0], self.alpha_bounds[1], self.n_search)
-            values = np.array(
-                [-float(p_flat[0]) * a - float(self.lagrangian(x=x, alpha=np.array([a]), m=m, t=t)) for a in alpha_grid]
-            )
-
-            # H is the convex conjugate evaluated at -p: L*(-p) = sup_alpha { -p.alpha - L(alpha) },
-            # direction-free (matches the d>1 branch below, the
-            # always-sup ControlCostBase.evaluate, and dp's argmax). Issue #1185.
-            return float(np.max(values))
-
-        # For higher dimensions, use scipy if available
-        try:
-            from scipy.optimize import minimize as scipy_minimize
-
-            def neg_objective(alpha):
-                # Minimize negative of (-p·α - L)
-                return -(-np.dot(p_flat, alpha) - float(self.lagrangian(x=x, alpha=alpha, m=m, t=t)))
-
-            # Initial guess: -p, because the maximiser of {-p.a - L} sits near -p/lambda, not
-            # +p/lambda (#2375 ruling 5). Under the old pairing `clip(p)` started ON the optimum;
-            # leaving it after the flip starts the LOCAL scipy search a full 2p/lambda away and it
-            # settles in the wrong basin on a non-convex L -- measured, 5 of 6 probes missed the
-            # global sup by up to 13.0. The 1-D and fallback branches grid-search globally and are
-            # unaffected; only this branch is seeded.
-            x0 = np.clip(-p_flat, self.alpha_bounds[0], self.alpha_bounds[1])
-            bounds = [self.alpha_bounds] * d
-
-            result = scipy_minimize(neg_objective, x0, bounds=bounds, method="L-BFGS-B")
-            _check_minimiser(result, f"{type(self).__name__}.__call__", "minimize (L-BFGS-B)", f"p={p_flat.tolist()}")
-            return float(-result.fun)
-
-        except ImportError:
-            # Fallback: grid search in each dimension
-            from itertools import product
-
-            alpha_1d = np.linspace(self.alpha_bounds[0], self.alpha_bounds[1], 20)
-            best_val = -np.inf
-
-            for alpha_tuple in product(alpha_1d, repeat=d):
-                alpha = np.array(alpha_tuple)
-                val = -np.dot(p_flat, alpha) - float(self.lagrangian(x=x, alpha=alpha, m=m, t=t))
-                best_val = max(best_val, val)
-
-            return float(best_val)
+        """H(t, x, p, m) = sup_α { -p·α - L(t, x, α, m) }, the Lagrangian's ``evaluate_hamiltonian`` (#3092)."""
+        return self.lagrangian.evaluate_hamiltonian(t=t, x=x, p=p, m=m)
 
     def dp(
         self,
@@ -2582,74 +2595,12 @@ class DualHamiltonian(HamiltonianBase):
         m: float | NDArray,
     ) -> NDArray:
         """
-        Compute ∂H/∂p = -α*.
+        Compute ∂H/∂p = -α*, the Lagrangian's ``conjugate_argmax`` (#3092).
 
         By the envelope theorem applied to H = sup_α { -p·α - L }, ∂H/∂p is the NEGATIVE
         of the maximiser, so ``optimal_control`` (= -dp on ``HamiltonianBase``) returns α*.
-
-        The previous docstring said ∂H/∂p == α*, which could not hold alongside
-        ``optimal_control`` returning ``-dp``; under the old ``+p·α`` pairing the maximiser
-        was ∂H/∂p and the two statements had opposite signs. Corrected with the convention.
         """
-        return self._find_optimal_alpha(x, m, p, t)
-
-    def _find_optimal_alpha(
-        self,
-        x: tuple[Any, ...],
-        m: float | NDArray,
-        p: NDArray,
-        t: float,
-    ) -> NDArray:
-        """Return ∂H/∂p for H = sup_α { -p·α - L }, i.e. MINUS the maximising α (#2375 ruling 5).
-
-        Named for what it locates, not for what it returns: the grid/scipy search finds the
-        maximiser α*, and the sign is applied before returning so that this and
-        ``LagrangianBase.conjugate_argmax`` hand their callers the same quantity. ``dp``
-        returns this unchanged and ``optimal_control`` negates it back to α*.
-        """
-        d = p.shape[0] if p.ndim > 0 else 1
-        p_flat = np.atleast_1d(p)
-
-        if d == 1:
-            alpha_grid = np.linspace(self.alpha_bounds[0], self.alpha_bounds[1], self.n_search)
-            values = np.array(
-                [-float(p_flat[0]) * a - float(self.lagrangian(x=x, alpha=np.array([a]), m=m, t=t)) for a in alpha_grid]
-            )
-            best_idx = np.argmax(values)
-            # np.argmax takes the first NaN as the maximum. The maximiser is then undefined, as H's value (np.max) is, so
-            # dp is NaN with it rather than a grid point (#2975).
-            return -np.array([alpha_grid[best_idx] if np.isfinite(values[best_idx]) else np.nan])
-
-        # Higher dimensions: scipy or grid
-        try:
-            from scipy.optimize import minimize as scipy_minimize
-
-            def neg_objective(alpha):
-                return -(-np.dot(p_flat, alpha) - float(self.lagrangian(x=x, alpha=alpha, m=m, t=t)))
-
-            x0 = np.clip(-p_flat, self.alpha_bounds[0], self.alpha_bounds[1])
-            bounds = [self.alpha_bounds] * d
-            result = scipy_minimize(neg_objective, x0, bounds=bounds, method="L-BFGS-B")
-            _check_minimiser(
-                result, f"{type(self).__name__}._find_optimal_alpha", "minimize (L-BFGS-B)", f"p={p_flat.tolist()}"
-            )
-            return -result.x
-
-        except ImportError:
-            from itertools import product
-
-            alpha_1d = np.linspace(self.alpha_bounds[0], self.alpha_bounds[1], 20)
-            best_val = -np.inf
-            best_alpha = np.zeros(d)
-
-            for alpha_tuple in product(alpha_1d, repeat=d):
-                alpha = np.array(alpha_tuple)
-                val = -np.dot(p_flat, alpha) - float(self.lagrangian(x=x, alpha=alpha, m=m, t=t))
-                if val > best_val:
-                    best_val = val
-                    best_alpha = alpha
-
-            return -best_alpha
+        return self.lagrangian.conjugate_argmax(t=t, x=x, p=p, m=m)
 
 
 class DualLagrangian(LagrangianBase):
@@ -2677,6 +2628,10 @@ class DualLagrangian(LagrangianBase):
     DualHamiltonian : Hamiltonian created from Lagrangian via Legendre transform
     HamiltonianBase.legendre_transform : Symmetric operation (H → L)
     """
+
+    # A supremum over p of functions affine in alpha, so convex in alpha: its numerical Legendre step is admitted (#3092).
+    # Its n-D search over p is the true supremum only where H is convex in p (#1644).
+    convex_in_alpha = True
 
     NOT_HELD: ClassVar[dict[str, str]] = {
         "p_bounds": "a search interval of the numerical Legendre transform: a setting",
@@ -2804,7 +2759,7 @@ class DualLagrangian(LagrangianBase):
                 ]
             )
             best_idx = np.argmax(values)
-            # As in `DualHamiltonian._find_optimal_alpha`: the maximiser of a NaN value is undefined (#2975).
+            # The maximiser of a NaN value is undefined (#2975), so the argmax is NaN with it rather than a grid point.
             return -np.array([p_grid[best_idx] if np.isfinite(values[best_idx]) else np.nan])
 
         # Higher dimensions: scipy or grid

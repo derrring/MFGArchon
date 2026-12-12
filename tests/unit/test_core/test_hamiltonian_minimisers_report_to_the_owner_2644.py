@@ -1,12 +1,12 @@
-"""core/hamiltonian.py's nine scipy minimiser calls hand a failed search to the one owner, which raises (#2644 B2, rows
-16-24, stage 1). Before, each read ``res.x`` or ``res.fun`` and returned it whatever scipy said.
+"""core/hamiltonian.py's seven scipy minimiser calls hand a failed search to the one owner, which raises (#2644 B2, rows
+16-20, 23 and 24, stage 1; rows 21 and 22 were `DualHamiltonian`'s own searches, which #3092 deleted). Before, each read ``res.x`` or ``res.fun`` and returned it whatever scipy said.
 
 Each member is driven so that its own call fails, through a cost, Lagrangian or Hamiltonian a user can write:
 - the bounded scalar searches (rows 17 and 19) spend their evaluation budget on a V-shaped L over a box of +-1e150;
 - Brent's search in the Moreau-Yosida prox (row 16) finds no bracket for the middle of three momenta, [2, 0, 2], under a
   cost that is NaN below -1; the searches before and after it succeed, so a check of only the first search, or of only
   the last, would not raise;
-- each L-BFGS-B search (rows 18 and 20-24) starts where a barrier L or H is NaN, and stops ABNORMAL.
+- each L-BFGS-B search (rows 18, 20, 23 and 24) starts where a barrier L or H is NaN, and stops ABNORMAL.
 
 The message is the failure's own, compared field by field: the library's parts (the member, its input, the routine,
 the counts) literally, and scipy's message as the member's own call returned it, captured through a pass-through
@@ -34,10 +34,8 @@ from mfgarchon.core.hamiltonian import (
     ControlCostBase,
     DualHamiltonian,
     DualLagrangian,
-    L1ControlCost,
     LagrangianBase,
     SeparableHamiltonian,
-    SeparableLagrangian,
 )
 from mfgarchon.utils import exceptions
 from mfgarchon.utils.exceptions import ConvergenceError
@@ -96,6 +94,8 @@ class HalfLineCost(ControlCostBase):
 class VeeLagrangian(LagrangianBase):
     """L(alpha) = |alpha - 0.3| on a control set of +-1e150."""
 
+    convex_in_alpha = True
+
     def __init__(self):
         super().__init__()
 
@@ -108,6 +108,8 @@ class VeeLagrangian(LagrangianBase):
 
 class BarrierLagrangian(LagrangianBase):
     """L(alpha) = -log(1 - |alpha|^2), NaN outside the unit ball, on a declared box of [-2, 2]."""
+
+    convex_in_alpha = True
 
     def __init__(self):
         super().__init__()
@@ -130,10 +132,6 @@ def _abnormal(res):
 
 def _budget(res):
     return res.status == 1 and res.nit == res.nfev  # the bounded search's evaluation budget ran out
-
-
-def _dual_h():
-    return DualHamiltonian(BarrierLagrangian(), alpha_bounds=(-2.0, 2.0))
 
 
 def _dual_l():
@@ -180,20 +178,6 @@ MEMBERS = {
         lambda: BarrierLagrangian().proximal(1.0, OUTSIDE, x=X2),
         LBFGSB,
         "BarrierLagrangian.proximal at z=[1.5, 0.5], tau=1.0",
-        _abnormal,
-        lambda x, value: x == OUTSIDE.tolist() and math.isnan(value),
-    ),
-    "row 21 DualHamiltonian.__call__": (
-        lambda: _dual_h()(t=0.0, x=X2, p=-OUTSIDE, m=1.0),
-        LBFGSB,
-        "DualHamiltonian.__call__ at p=[-1.5, -0.5]",
-        _abnormal,
-        lambda x, value: x == OUTSIDE.tolist() and math.isnan(value),
-    ),
-    "row 22 DualHamiltonian._find_optimal_alpha": (
-        lambda: _dual_h().dp(t=0.0, x=X2, p=-OUTSIDE, m=1.0),
-        LBFGSB,
-        "DualHamiltonian._find_optimal_alpha at p=[-1.5, -0.5]",
         _abnormal,
         lambda x, value: x == OUTSIDE.tolist() and math.isnan(value),
     ),
@@ -297,6 +281,8 @@ class QuarticCost(ControlCostBase):
 class SmoothLagrangian(LagrangianBase):
     """L(alpha) = |alpha|^2 / 2 + |alpha|^4 / 4 on a box of [-5, 5]."""
 
+    convex_in_alpha = True
+
     def __init__(self):
         super().__init__()
 
@@ -306,6 +292,15 @@ class SmoothLagrangian(LagrangianBase):
 
     def control_bounds(self):
         return (-5.0, 5.0)
+
+
+class L1Lagrangian(LagrangianBase):
+    """L(alpha) = |alpha_1| + |alpha_2|: convex, and not differentiable at alpha = 0."""
+
+    convex_in_alpha = True
+
+    def __call__(self, t, x, alpha, m):
+        return float(np.sum(np.abs(np.asarray(alpha, dtype=float))))
 
 
 P = np.array([0.7, -0.4])
@@ -328,16 +323,6 @@ CAPPED = {
     "row 20 LagrangianBase.proximal, n-D": (
         lambda: SmoothLagrangian().proximal(1.0, P, x=X2),
         "SmoothLagrangian.proximal at z=[0.7, -0.4], tau=1.0",
-        LBFGSB_SPENT,
-    ),
-    "row 21 DualHamiltonian.__call__": (
-        lambda: DualHamiltonian(SmoothLagrangian(), alpha_bounds=(-5.0, 5.0))(t=0.0, x=X2, p=P, m=1.0),
-        "DualHamiltonian.__call__ at p=[0.7, -0.4]",
-        LBFGSB_SPENT,
-    ),
-    "row 22 DualHamiltonian._find_optimal_alpha": (
-        lambda: DualHamiltonian(SmoothLagrangian(), alpha_bounds=(-5.0, 5.0)).dp(t=0.0, x=X2, p=P, m=1.0),
-        "DualHamiltonian._find_optimal_alpha at p=[0.7, -0.4]",
         LBFGSB_SPENT,
     ),
     "row 23 DualLagrangian.__call__": (
@@ -372,14 +357,15 @@ def test_a_search_that_spends_its_budget_is_raised_by_the_owner(member, monkeypa
 
 
 def test_a_non_smooth_lagrangian_in_2d_is_refused_at_p_0_until_stage_2(monkeypatch):
-    """What #2939 ships for a Lagrangian that is not differentiable, in 2-D: the library's L1 cost through
-    DualHamiltonian, at p = 0. The maximiser is alpha = 0, where L-BFGS-B starts, and its line search stops ABNORMAL at
-    the kink there, so the search is refused, although the point it stopped at is the maximiser. L is minimised on its
-    kink at alpha = 0, where the search starts for p = 0, so every evaluation of this H at p = 0 is refused.
+    """What #2939 ships for a Lagrangian that is not differentiable, in 2-D: a declared-convex L = |alpha_1| + |alpha_2|
+    through DualHamiltonian, at p = 0. The maximiser is alpha = 0, where L-BFGS-B starts, and its line search stops
+    ABNORMAL at the kink there, so the search is refused, although the point it stopped at is the maximiser. L is
+    minimised on its kink at alpha = 0, where the search starts for p = 0, so every evaluation of this H at p = 0 is
+    refused.
 
-    This holds until #2644 stage 2 changes the method for rows 18 and 20-24 to one whose verdict means something for a
-    non-smooth objective. If H at p = 0 returns, this test fails with RETIRE in its output, which says what to check."""
-    H = DualHamiltonian(SeparableLagrangian(L1ControlCost(lambda_=1.0)))
+    This holds until #2644 stage 2 changes the method for rows 18, 20, 23 and 24 to one whose verdict means something for
+    a non-smooth objective. If H at p = 0 returns, this test fails with RETIRE in its output, which says what to check."""
+    H = DualHamiltonian(L1Lagrangian())
     results = _spy(monkeypatch, "minimize")
     try:
         H(t=0.0, x=(0.5, 0.5), p=np.zeros(2), m=1.0)
@@ -389,15 +375,16 @@ def test_a_non_smooth_lagrangian_in_2d_is_refused_at_p_0_until_stage_2(monkeypat
         assert _abnormal(results[0])
         assert np.array_equal(np.abs(results[0].x), np.zeros(2))  # the point it stopped at is the maximiser
         _raised_by_the_owner(error)
-        _carries(str(error), "DualHamiltonian.__call__ at p=[0.0, 0.0]", "minimize (L-BFGS-B)", results[0])
+        _carries(str(error), "L1Lagrangian.conjugate_argmax at p=[0.0, 0.0]", "minimize (L-BFGS-B)", results[0])
     else:
         pytest.fail(RETIRE)
 
 
 #: What the non-smooth pin prints when H at p = 0 returns.
 RETIRE = (
-    "H at p = 0 returned with no ConvergenceError. If #2644 stage 2 has changed the method for rows 18 and 20-24, this "
-    "pin is retired: delete test_a_non_smooth_lagrangian_in_2d_is_refused_at_p_0_until_stage_2, and replace it with "
-    "stage 2's pin of the value at p = 0 against the exact maximum. If it has not, read row 21's own pins in this file, "
-    "the failure pin and the exhaustion pin of DualHamiltonian.__call__: red there means row 21's check is gone."
+    "H at p = 0 returned with no ConvergenceError. If #2644 stage 2 has changed the method for rows 18, 20, 23 and 24, "
+    "this pin is retired: delete test_a_non_smooth_lagrangian_in_2d_is_refused_at_p_0_until_stage_2, and replace it "
+    "with stage 2's pin of the value at p = 0 against the exact maximum. If it has not, read row 18's own pins in this "
+    "file, the failure pin and the exhaustion pin of LagrangianBase.conjugate_argmax, n-D: red there means row 18's "
+    "check is gone."
 )
