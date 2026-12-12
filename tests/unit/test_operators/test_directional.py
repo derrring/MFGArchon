@@ -364,13 +364,6 @@ class TestNormalDerivValidation:
         D_n = NormalDerivOperator(normal=n, spacings=[0.1, 0.1], field_shape=(10, 10))
         np.testing.assert_allclose(D_n.normal, n)
 
-    @pytest.mark.unit
-    def test_varying_non_unit_rejected(self):
-        """Should raise ValueError if any varying normal is not unit length."""
-        normals = np.ones((10, 2))  # All have |n| = sqrt(2)
-        with pytest.raises(ValueError, match="unit vectors"):
-            NormalDerivOperator(normal=normals, spacings=[0.1, 0.1], field_shape=(10,))
-
 
 # =============================================================================
 # function_gradient

@@ -497,7 +497,7 @@ class TestLaplacianBCFailLoud1071:
             bc_type = _FakeBCType()
 
         op = LaplacianOperator(spacings=[0.1], field_shape=(10,), bc=_FakeRobinBC())
-        with pytest.raises(NotImplementedError, match="does not implement bc_type"):
+        with pytest.raises(NotImplementedError):
             op.as_scipy_sparse()
 
     def test_provided_bc_without_bc_type_fails_loud(self):

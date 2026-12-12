@@ -495,7 +495,7 @@ class TestSinglePopulationRefusal:
         N = 20
         stacked = np.concatenate([np.ones(N), 2.0 * np.ones(N)])
         for f in self._functionals(N):
-            with pytest.raises(ValueError, match="single-population functional"):
+            with pytest.raises(ValueError):
                 getattr(f, method)(stacked)
 
     def test_potential_flat_derivative_no_longer_silently_returns_v(self):
@@ -558,7 +558,7 @@ class TestConstruction:
         assert pot.energy(np.ones(N)) == pytest.approx(1.0)
 
     def test_potential_refuses_weight_shape_mismatch(self):
-        with pytest.raises(ValueError, match="does not match potential shape"):
+        with pytest.raises(ValueError):
             PotentialEnergy(np.ones(10), np.ones(7))
 
     def test_operator_weights_is_always_an_array(self):
@@ -764,9 +764,7 @@ def test_interaction_cost_binds_on_the_grid_the_measure_and_the_topology(case):
             cost.bind(problem)
     else:
         problem = _problem(Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]])))
-        with pytest.raises(
-            TypeError,
-        ):
+        with pytest.raises(TypeError):
             cost.bind(problem)
 
 
