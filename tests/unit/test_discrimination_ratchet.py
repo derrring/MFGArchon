@@ -143,7 +143,8 @@ def test_every_killer_node_id_still_resolves(td):
 
     ~~Reported, not gated at zero: staleness accumulates legitimately between re-records, and
     failing the suite for it would push someone to re-record rather than to look.~~
-    **[SUPERSEDED 2026-09-11, #2285]** Gated at zero, because the alternative was never built.
+    **[SUPERSEDED 2026-09-11, #2285]** Gated at zero, because the alternative was never built; since #3092,
+    gated at equality with the IDs a deletion has orphaned, listed below with their PR.
     Measured: with a tolerance of 3, planting 1, 2 or 3 unresolvable killer IDs leaves this test
     GREEN and emits nothing -- the assertion message is the only channel and it is switched off
     below the bound. Nothing else reports stale killer node IDs either: no print or warn path in
@@ -243,20 +244,26 @@ def test_every_killer_node_id_still_resolves(td):
         f"Check whether addopts changed the output format (see the `-q -q` note above)"
     )
 
-    #: 0, and there is no tolerance to tune. #2285 re-recorded the matrix at `2c923694`, so the three
-    #: #2176 entries are gone and the measured count is 0 -- main's matrix has exactly those three
-    #: against this tree, the new one none. A non-zero bound denoted three specific entries; once
-    #: they went it denoted nothing, and it was kept at 3 only because it had been 3.
-    #:
-    #: This constant was the blocker in two consecutive review rounds and the loop below it in
-    #: none. Setting it to 0 removes the only tunable thing here, which is the point: see the
-    #: superseded paragraph above for the measurement that says a tolerance buys silence rather
-    #: than a report.
-    known = 0
-    assert len(stale) <= known, (
-        f"{len(stale)} killer node IDs no longer resolve, above the {known} recorded in #2176: "
-        f"{stale[:8]}. Either a deletion took a killer -- check before merging it -- or the "
-        f"killmatrix needs re-recording and this bound needs moving WITH a note saying why."
+    #: Every killer node ID a deletion has orphaned since the matrix was recorded, each with the PR that
+    #: orphaned it. Equality, not a bound: an ID that goes stale unlisted fails, and so does a listed ID
+    #: that resolves again, so the set holds no dead line. A count would pass whenever the same number of
+    #: other IDs went stale: a bound of 3 once denoted three specific entries, and once they went it
+    #: denoted nothing (#2285). The re-record that AGENTS.md § *Admission* schedules after the suite
+    #: sweep's last PR empties this set (the approving session's ruling, 2026-12-12, #3092).
+    known_stale = {
+        "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[coupling_singular_at_vacuum-<lambda>-1]": "#3092",
+        "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[coupling_singular_at_vacuum-<lambda>-2]": "#3092",
+        "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[separable_quadratic-_quadratic-1]": "#3092",
+        "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[separable_quadratic-_quadratic-2]": "#3092",
+        "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_base_agrees_with_analytic_separable_override[p0]": "#3092",
+        "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_base_agrees_with_analytic_separable_override[p1]": "#3092",
+        "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_base_agrees_with_analytic_separable_override[p2]": "#3092",
+    }
+    stale_ids = {nid for nid, _ in stale}
+    assert stale_ids == set(known_stale), (
+        f"stale killer node IDs not listed: {sorted(stale_ids - set(known_stale))[:8]}; listed IDs that resolve "
+        f"again: {sorted(set(known_stale) - stale_ids)[:8]}. A deletion that takes a killer -- check it before "
+        f"merging -- lists its IDs here with its PR; a listed ID that resolves again is removed."
     )
 
 

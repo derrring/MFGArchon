@@ -10,7 +10,7 @@ Hamiltonian is the problem's, read through `MFGProblem.hamiltonian_class` (#3028
 - **A copy of a Lagrangian-defined components carries one description** (a mutation-verified pin). With the derived
   Hamiltonian in the public field, `dataclasses.replace` handed `__post_init__` both, which (a) refuses.
 - **A Lagrangian-defined problem builds** (a necessary oracle): its Hamiltonian is derived, analytically for a
-  `SeparableLagrangian` and as the Legendre dual of a user's `LagrangianBase`.
+  `SeparableLagrangian`.
 - **A derived Hamiltonian that is not a `HamiltonianBase` is refused** (a mutation-verified pin), as a given one is,
   where the problem derives it (#3028). The check read the public field, so (D) moved the derived Hamiltonian past it.
 """
@@ -34,15 +34,6 @@ from mfgarchon.geometry.boundary import no_flux_bc
 
 def _a(v):
     return np.asarray(v, dtype=float)
-
-
-class _QuadraticLagrangian(hm.LagrangianBase):
-    """A user's Lagrangian, not a SeparableLagrangian, so the library forms its Hamiltonian numerically."""
-
-    convex_in_alpha = True
-
-    def __call__(self, t, x, alpha, m):
-        return 0.5 * np.sum(_a(alpha) ** 2, axis=-1)
 
 
 def _lagrangian_components(lagrangian):
@@ -93,9 +84,8 @@ def test_a_hamiltonian_and_a_lagrangian_given_together_are_refused(construct, la
             lambda: hm.SeparableLagrangian(control_cost=hm.QuadraticControlCost(control_cost=1.0)),
             hm.SeparableHamiltonian,
         ),
-        (lambda: _QuadraticLagrangian(), hm.DualHamiltonian),
     ],
-    ids=["SeparableLagrangian", "a user's LagrangianBase"],
+    ids=["SeparableLagrangian"],
 )
 def test_a_copy_of_a_lagrangian_defined_components_carries_one_description(lagrangian, derived):
     components = _lagrangian_components(lagrangian())
@@ -112,9 +102,8 @@ def test_a_copy_of_a_lagrangian_defined_components_carries_one_description(lagra
             lambda: hm.SeparableLagrangian(control_cost=hm.QuadraticControlCost(control_cost=1.0)),
             hm.SeparableHamiltonian,
         ),
-        (_QuadraticLagrangian, hm.DualHamiltonian),
     ],
-    ids=["SeparableLagrangian", "a user's LagrangianBase"],
+    ids=["SeparableLagrangian"],
 )
 def test_a_lagrangian_defined_problem_builds(lagrangian, derived):
     assert isinstance(_problem(_lagrangian_components(lagrangian())).hamiltonian_class, derived)

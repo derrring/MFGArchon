@@ -17,7 +17,7 @@ leave as `None`, so over the fallback box `(-10, 10)`. A local search finds the 
 
     A run whose even-`L` control does not return -2.0000 has measured its search, not the library.
 
-That is what `test_the_even_lagrangian_pins_the_grid_before_anything_else_is_believed` is for: it is
+That is what `test_the_even_lagrangian_pins_the_search_before_anything_else_is_believed` is for: it is
 the only thing separating "the convention is wrong" from "the search stopped short". Both produce a
 number near -2 and neither announces which.
 """
@@ -73,7 +73,7 @@ def _dual(lagrangian):
     return DualHamiltonian(lagrangian)
 
 
-def test_the_even_lagrangian_pins_the_grid_before_anything_else_is_believed():
+def test_the_even_lagrangian_pins_the_search_before_anything_else_is_believed():
     """MANDATORY CONTROL, and it must be read before the rows below.
 
     The two conventions agree exactly on an even `L`, so this asserts the search resolves the optimum
