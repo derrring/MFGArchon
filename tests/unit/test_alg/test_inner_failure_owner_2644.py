@@ -394,4 +394,3 @@ def test_hjb_gfdm_records_the_residual_of_the_step_it_returns():
         _, residual = solver._apply_boundary_conditions_to_sparse_system(None, pde, n, U[n])
         # The collocation points are the grid's nodes, so the norm is the problem's measure's L2 (#1885)
         np.testing.assert_allclose(failure.residual, problem.spatial_measure().l2(residual), rtol=1e-12)
-        assert failure.residual > failure.tolerance

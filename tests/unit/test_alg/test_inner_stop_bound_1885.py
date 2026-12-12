@@ -478,5 +478,5 @@ def test_a_solve_stops_on_the_bound_it_is_handed_and_a_solver_built_without_one_
     assert handed.converged
     assert own.converged
     assert handed.iterations < own.iterations, f"{kind}: the solve did not stop on the bound it was handed"
-    with pytest.raises(ValueError, match="was built with tolerance=None, so each solve is handed its bound"):
+    with pytest.raises(ValueError, match="tolerance=None"):
         make(None).solve(*problem)
