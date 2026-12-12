@@ -13,6 +13,8 @@ potential reaches the residual as ``-c`` on exactly the rows that hold the PDE, 
 On every path and BC kind the two must be the same rows, every interior row must be reached (the positive control), and
 no row may be reached in part. FDM refuses Robin, and GFDM refuses it unless alpha = 0 and beta = 1, which it writes as
 the Neumann row n.grad u = g in place of the PDE row, ghost nodes off or on; that case is checked on both GFDM paths.
+`base_hjb.solve_hjb_system_backward` called directly (R1') has no BC gate and runs Robin: its writer replaces no row
+there before the stop, so P is every row; that case is checked on R1' (`r1prime`).
 
 The axes the census names: the path (FDM 1-D; n-D Newton; n-D fixed point; GFDM with ghost nodes off and on), the BC
 kind (no-flux, Neumann g, Dirichlet g, periodic, Dirichlet g on x_min with Neumann elsewhere; on GFDM, Robin(0, 1) with
@@ -53,6 +55,7 @@ PATHS = {  # name: (dimension, nodes per axis)
     "fdm_nd_fixed_point": (2, 9),
     "gfdm": (2, 9),
     "gfdm_ghost_nodes": (2, 9),
+    "r1prime": (1, 11),
 }
 
 
@@ -132,7 +135,7 @@ def _first_bound(path: str, problem: MFGProblem, monkeypatch, *, swap_to=None) -
 
     monkeypatch.setattr(base_hjb, "hjb_step_threshold", spy)
     monkeypatch.setattr(hjb_gfdm, "hjb_step_threshold", spy)
-    solver = _solver(path, problem)
+    solver = None if path == "r1prime" else _solver(path, problem)
     if swap_to is not None:
         problem.geometry.set_boundary_conditions(swap_to)
     shape = tuple(problem.geometry.get_grid_shape())
@@ -140,11 +143,23 @@ def _first_bound(path: str, problem: MFGProblem, monkeypatch, *, swap_to=None) -
     terminal = 0.1 * np.cos(np.pi * nodes).sum(axis=1)
     nt = problem.Nt
     try:
-        solver.solve_hjb_system(
-            M_density=np.ones((nt + 1, *shape)),
-            U_terminal=terminal if path.startswith("gfdm") else terminal.reshape(shape),
-            U_coupling_prev=np.zeros((nt + 1, *shape)),
-        )
+        if solver is None:
+            base_hjb.solve_hjb_system_backward(
+                np.ones((nt + 1, *shape)),
+                terminal.reshape(shape),
+                np.zeros((nt + 1, *shape)),
+                problem,
+                volatility=0.3,
+                bc=problem.geometry.get_boundary_conditions(),
+                on_failure="record",
+                failures=[],
+            )
+        else:
+            solver.solve_hjb_system(
+                M_density=np.ones((nt + 1, *shape)),
+                U_terminal=terminal if path.startswith("gfdm") else terminal.reshape(shape),
+                U_coupling_prev=np.zeros((nt + 1, *shape)),
+            )
     except _Captured as captured:
         monkeypatch.undo()
         return captured
@@ -170,7 +185,7 @@ def _disagreement(path: str, kind: str, monkeypatch, *, swap_from=None) -> np.nd
 
 
 @pytest.mark.parametrize("kind", KINDS)
-@pytest.mark.parametrize("path", list(PATHS))
+@pytest.mark.parametrize("path", [p for p in PATHS if p != "r1prime"])
 def test_the_rows_the_bound_reads_as_the_pde_are_the_rows_the_writer_left(path, kind, monkeypatch):
     assert _disagreement(path, kind, monkeypatch).tolist() == []
 
@@ -179,6 +194,11 @@ def test_the_rows_the_bound_reads_as_the_pde_are_the_rows_the_writer_left(path, 
 @pytest.mark.parametrize("path", ["gfdm", "gfdm_ghost_nodes"])
 def test_gfdm_reads_robin_with_alpha_0_and_beta_1_as_its_writer_does(path, kind, monkeypatch):
     assert _disagreement(path, kind, monkeypatch).tolist() == []
+
+
+@pytest.mark.parametrize("kind", ["robin", "mixed_robin"])
+def test_solve_hjb_system_backward_called_directly_reads_robin_as_its_writer_does(kind, monkeypatch):
+    assert _disagreement("r1prime", kind, monkeypatch).tolist() == []
 
 
 @pytest.mark.parametrize(
