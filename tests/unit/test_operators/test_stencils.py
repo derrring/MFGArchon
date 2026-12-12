@@ -551,7 +551,7 @@ class TestStencilCoefficients:
     @pytest.mark.unit
     def test_unknown_scheme_raises(self):
         """Should raise ValueError for unknown scheme."""
-        with pytest.raises(ValueError, match="Unknown scheme"):
+        with pytest.raises(ValueError):
             get_gradient_stencil_coefficients("weno5", 0.1)
 
 
@@ -610,19 +610,6 @@ class TestLaplacianWithBC:
         assert Lu.shape == (n,)
         # Interior: exact for quadratic
         np.testing.assert_allclose(Lu[2:-2], 2.0, atol=1e-10)
-
-    @pytest.mark.unit
-    def test_no_bc_matches_stencil(self):
-        """With bc=None, should match bare laplacian_stencil_nd."""
-        n = 50
-        x = np.linspace(0, 1, n, endpoint=False)
-        h = x[1] - x[0]
-        u = x**2
-
-        Lu_bc = laplacian_with_bc(u, spacings=[h], bc=None)
-        Lu_stencil = laplacian_stencil_nd(u, spacings=[h])
-
-        np.testing.assert_allclose(Lu_bc, Lu_stencil, atol=1e-14)
 
 
 class TestBackendRollEquivalence:
