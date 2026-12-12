@@ -5428,18 +5428,6 @@
     "tests/unit/test_alg/test_hjb_fdm_solver.py::TestRemovedSolveHJBSystemKwargs::test_removed_kwarg_raises_type_error[tensor_volatility_field]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[coupling_singular_at_vacuum-<lambda>-1]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[coupling_singular_at_vacuum-<lambda>-2]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[separable_quadratic-_quadratic-1]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[separable_quadratic-_quadratic-2]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_hjb_fdm_upwind_minimum_2308.py::test_a_coarse_grid_solve_is_not_wrecked_at_the_minimum[11-0.2-0.5]": [
       "optimal_control_sign",
       "hjb_marches_forward_in_time"
@@ -12704,15 +12692,6 @@
     "tests/unit/test_core/test_initial_density_mass_1888.py::TestTheThreeTiers::test_tier_3_warns_off_one_and_says_how_to_silence_it": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_base_agrees_with_analytic_separable_override[p0]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_base_agrees_with_analytic_separable_override[p1]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_base_agrees_with_analytic_separable_override[p2]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_dual_lagrangian_alpha_star_matches_its_source_hamiltonian[p0]": [
       "optimal_control_sign"
     ],
@@ -17457,7 +17436,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3814,
+      "kill_count": 3807,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -18818,10 +18797,6 @@
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestRemovedSolveHJBSystemKwargs::test_removed_kwarg_raises_type_error[U_from_prev_picard]",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestRemovedSolveHJBSystemKwargs::test_removed_kwarg_raises_type_error[bc_values]",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestRemovedSolveHJBSystemKwargs::test_removed_kwarg_raises_type_error[tensor_volatility_field]",
-        "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[coupling_singular_at_vacuum-<lambda>-1]",
-        "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[coupling_singular_at_vacuum-<lambda>-2]",
-        "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[separable_quadratic-_quadratic-1]",
-        "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[separable_quadratic-_quadratic-2]",
         "tests/unit/test_alg/test_hjb_fdm_upwind_minimum_2308.py::test_a_coarse_grid_solve_is_not_wrecked_at_the_minimum[11-0.2-0.5]",
         "tests/unit/test_alg/test_hjb_fdm_upwind_minimum_2308.py::test_a_coarse_grid_solve_is_not_wrecked_at_the_minimum[21-0.1-0.25]",
         "tests/unit/test_alg/test_hjb_fdm_upwind_minimum_2308.py::test_a_coarse_grid_solve_is_not_wrecked_at_the_minimum[41-0.05-0.12]",
@@ -20726,9 +20701,6 @@
         "tests/unit/test_core/test_initial_density_mass_1888.py::TestTheThreeTiers::test_tier_1_refuses_a_zero_mass_density",
         "tests/unit/test_core/test_initial_density_mass_1888.py::TestTheThreeTiers::test_tier_3_is_silent_on_a_density_that_already_integrates_to_one",
         "tests/unit/test_core/test_initial_density_mass_1888.py::TestTheThreeTiers::test_tier_3_warns_off_one_and_says_how_to_silence_it",
-        "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_base_agrees_with_analytic_separable_override[p0]",
-        "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_base_agrees_with_analytic_separable_override[p1]",
-        "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_base_agrees_with_analytic_separable_override[p2]",
         "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_dual_lagrangian_alpha_star_matches_its_source_hamiltonian[p0]",
         "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_dual_lagrangian_alpha_star_matches_its_source_hamiltonian[p1]",
         "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_dual_lagrangian_alpha_star_matches_its_source_hamiltonian[p2]",
