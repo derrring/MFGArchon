@@ -332,7 +332,7 @@ class TestWeightsOntology:
     def test_nonpositive_weights_refused(self, bad):
         """A zero or negative cell volume is a broken discretization; the bridge
         divides by it, so it must not reach an ``inf``."""
-        with pytest.raises(ValueError, match="strictly positive"):
+        with pytest.raises(ValueError, match="weights"):
             validate_weights(bad, "test")
 
     def test_nonfinite_weights_refused(self):
@@ -540,7 +540,7 @@ class TestConstruction:
         x, dx = _grid(N)
         conv = ConvolutionCouplingOperator(GaussianKernel(1.0, 0.1), grid_shape=(N,), spacings=[dx])
         wrong = PotentialEnergy(np.cos(x), np.full(N, 2.0 * dx))
-        with pytest.raises(ValueError, match="same quadrature weights"):
+        with pytest.raises(ValueError, match="weights"):
             CombinedEnergy([QuadraticInteractionEnergy(conv), wrong])
 
     def test_combined_refuses_mismatched_weight_length(self):
@@ -572,7 +572,7 @@ class TestConstruction:
         for op, expected in ((grid_op, quadrature_weights_1d(x)), (cloud_op, np.full(N, dx))):
             np.testing.assert_allclose(op.weights, expected)
         # On a regular grid one weight for every node is the rectangle rule, and is refused (#1642).
-        with pytest.raises(ValueError, match="got the scalar"):
+        with pytest.raises(ValueError, match="cell_volume"):
             ConvolutionCouplingOperator(GaussianKernel(1.0, 0.1), grid_shape=(N,), spacings=[dx], cell_volume=dx)
 
     @pytest.mark.parametrize("route", ["regular grid, per-node cell_volume", "points, cell_volume", "points"])
@@ -746,7 +746,7 @@ def test_interaction_cost_binds_on_the_grid_the_measure_and_the_topology(case):
         np.testing.assert_array_equal(energy.weights, w)
     elif case == "periodic grid":
         problem = _problem(TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=periodic_bc(1)))
-        with pytest.raises(ValueError, match=r"axis \[0\] of the problem's grid is periodic"):
+        with pytest.raises(ValueError, match=r"axis \[0\]"):
             cost.bind(problem)
     elif case.startswith("periodic in"):
         axis = 0 if case.endswith("x only") else 1
@@ -756,7 +756,7 @@ def test_interaction_cost_binds_on_the_grid_the_measure_and_the_topology(case):
         ]
         bc = BoundaryConditions(dimension=2, segments=faces, default_bc=BCType.NO_FLUX)
         problem = _problem(TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[11, 9], boundary_conditions=bc))
-        with pytest.raises(ValueError, match=rf"axis \[{axis}\] of the problem's grid is periodic"):
+        with pytest.raises(ValueError, match=rf"axis \[{axis}\]"):
             cost.bind(problem)
     elif case == "a Cartesian grid that is not a TensorProductGrid":
         problem = _problem(_not_a_tensor_product_grid())

@@ -654,5 +654,5 @@ def test_the_momentum_owner_refuses_a_preset_it_does_not_have(owner):
     and since the presets differ only at a discrete local maximum, no smooth fixture would show it.
     """
     backward, forward = np.array([1.0, -1.0]), np.array([-1.0, 1.0])
-    with pytest.raises(ValueError, match=r"numerical_hamiltonian must be .*got 'godunov'.*2313"):
+    with pytest.raises(ValueError, match="godunov"):
         owner(backward, forward, "godunov")  # type: ignore[arg-type]

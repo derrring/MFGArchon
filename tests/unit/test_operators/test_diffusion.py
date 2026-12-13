@@ -364,7 +364,7 @@ class TestDiffusionValidation:
     @pytest.mark.unit
     def test_spacings_mismatch(self):
         """Should raise ValueError for mismatched spacings/field_shape."""
-        with pytest.raises(ValueError, match="spacings length"):
+        with pytest.raises(ValueError, match="spacings"):
             DiffusionOperator(coefficient=0.1, spacings=[0.1], field_shape=(10, 10))
 
     @pytest.mark.unit

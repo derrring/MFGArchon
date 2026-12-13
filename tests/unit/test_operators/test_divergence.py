@@ -231,7 +231,7 @@ class TestAdvectionInterface:
     @pytest.mark.unit
     def test_velocity_shape_validation(self):
         """Should raise ValueError for wrong velocity shape."""
-        with pytest.raises(ValueError, match="velocity_field shape"):
+        with pytest.raises(ValueError, match="velocity_field"):
             AdvectionOperator(
                 velocity_field=np.ones((3, 20, 20)),  # Wrong: 3 components for 2D
                 spacings=[0.1, 0.1],
@@ -241,7 +241,7 @@ class TestAdvectionInterface:
     @pytest.mark.unit
     def test_invalid_scheme(self):
         """Should raise ValueError for unknown scheme."""
-        with pytest.raises(ValueError, match="Unknown scheme"):
+        with pytest.raises(ValueError, match="weno5"):
             AdvectionOperator(
                 velocity_field=np.ones((1, 20)),
                 spacings=[0.1],

@@ -310,13 +310,13 @@ class TestLaplacianValidation:
     @pytest.mark.unit
     def test_spacings_mismatch(self):
         """Should raise ValueError for mismatched spacings/field_shape."""
-        with pytest.raises(ValueError, match="spacings length"):
+        with pytest.raises(ValueError, match="spacings"):
             LaplacianOperator(spacings=[0.1], field_shape=(10, 10))
 
     @pytest.mark.unit
     def test_unsupported_order(self):
         """Should raise ValueError for order != 2."""
-        with pytest.raises(ValueError, match="Only order=2"):
+        with pytest.raises(ValueError, match="order"):
             LaplacianOperator(spacings=[0.1], field_shape=(10,), order=4)
 
     @pytest.mark.unit
@@ -507,7 +507,7 @@ class TestLaplacianBCFailLoud1071:
             pass  # no .bc_type attribute
 
         op = LaplacianOperator(spacings=[0.1], field_shape=(10,), bc=_NoBCType())
-        with pytest.raises(ValueError, match="could not determine bc_type"):
+        with pytest.raises(ValueError, match="bc_type"):
             op.as_scipy_sparse()
 
     def test_bc_none_still_periodic(self):

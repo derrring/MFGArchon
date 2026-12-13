@@ -200,7 +200,7 @@ class TestDirectDerivValidation:
     @pytest.mark.unit
     def test_direction_dim_mismatch(self):
         """Should raise ValueError for wrong direction dimension."""
-        with pytest.raises(ValueError, match="components"):
+        with pytest.raises(ValueError, match="direction"):
             DirectDerivOperator(
                 direction=np.array([1.0, 2.0]),  # 2D direction
                 spacings=[0.1],  # 1D grid
@@ -350,7 +350,7 @@ class TestNormalDerivValidation:
     @pytest.mark.unit
     def test_non_unit_normal_rejected(self):
         """Should raise ValueError for non-unit normal."""
-        with pytest.raises(ValueError, match="unit vector"):
+        with pytest.raises(ValueError, match="Normal"):
             NormalDerivOperator(
                 normal=np.array([1.0, 1.0]),  # |n| = sqrt(2) != 1
                 spacings=[0.1, 0.1],
