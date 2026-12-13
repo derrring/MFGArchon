@@ -267,8 +267,10 @@ comment 7615370272):
   $\alpha$ (bounded Brent in 1-D, L-BFGS-B in $d \geq 2$) over `control_bounds()`, or over the fallback box
   $(-10, 10)$ when it returns `None`.
 
-A local search finds the supremum of $-p\cdot\alpha - L$ when $L$ is convex in $\alpha$, and can stop at a local
-maximum when it is not. So without the declaration the step is refused, with a `TypeError` naming the class, the
+On an $L$ convex in $\alpha$, every local maximum of $-p\cdot\alpha - L$ is the supremum, so a search that converges
+finds it; on a non-convex $L$ it can stop at a local maximum. In $d \geq 2$, L-BFGS-B can also stop without
+converging on a convex $L$ with a kink, such as $\sum_i \lvert\alpha_i\rvert$ at $p = 0$, and the owner then raises
+`ConvergenceError` (#2644). So without the declaration the step is refused, with a `TypeError` naming the class, the
 routine and both ways in: where the problem is built, by `DualHamiltonian` for a Lagrangian that does not override
 `conjugate_argmax`, and at each call of a default body. Only `True` or `False` is read; another value, `numpy.True_`
 or `1` among them, is refused by name. **A false declaration is its author's** (user ruling, 2026-12-12, on the same

@@ -71,8 +71,9 @@ def test_a_problem_built_from_an_undeclared_non_convex_lagrangian_is_refused_by_
 
 def test_a_declared_lagrangians_h_is_the_supremum_over_its_control_set():
     """Class 2. For L = a²/2 on (-1, 1), H(p) = sup_{|a|<1} {-p a - a²/2} is p²/2 for |p| <= 1 and |p| - 1/2 beyond:
-    H(3) = 2.5 and H(0.2) = 0.02, a closed form. A search over another box gives H(3) = 4.5. The tolerance is the
-    bounded search's: it stops within its default ``xatol`` of the edge, and that moves H(3) by under 1e-4."""
+    H(3) = 2.5 and H(0.2) = 0.02, a closed form. The fallback box (-10, 10), or any box containing -3, gives
+    H(3) = 4.5. The tolerance is the bounded search's: it stops within its default ``xatol`` of the edge, and that
+    moves H(3) by under 1e-4."""
     h = _problem(_BoxedQuadraticL()).hamiltonian_class
     x, m = (0.5,), 1.0
     assert h(t=0.0, x=x, p=np.array([3.0]), m=m) == pytest.approx(2.5, abs=1e-4)

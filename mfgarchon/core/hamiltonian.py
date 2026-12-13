@@ -2545,8 +2545,9 @@ class DualHamiltonian(HamiltonianBase):
 
     It keeps no search of its own: ``__call__`` reads the Lagrangian's ``evaluate_hamiltonian`` and ``dp`` its
     ``conjugate_argmax``, the one owner of the Legendre step, over the Lagrangian's ``control_bounds()`` (#3092). It
-    takes a ``LagrangianBase`` that either overrides ``conjugate_argmax`` with the closed form or declares
-    ``convex_in_alpha = True``, and refuses any other where it is built.
+    takes a ``LagrangianBase``. Where it is built, it refuses one that neither declares ``convex_in_alpha = True`` nor
+    overrides ``conjugate_argmax``. An override that hands the call to the default body with ``super()`` is admitted
+    there, and an undeclared Lagrangian is then refused at the first default body it reaches.
 
     For separable Lagrangians, ``SeparableLagrangian.as_hamiltonian()`` gives the analytic SeparableHamiltonian.
 
