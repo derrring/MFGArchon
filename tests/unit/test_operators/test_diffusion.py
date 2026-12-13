@@ -236,6 +236,54 @@ class TestVaryingTensorDiffusion:
     """Tests for spatially varying tensor: div(Sigma(x) * grad(u))."""
 
     @pytest.mark.unit
+    def test_no_nan_in_output(self):
+        """Genuinely varying 2D tensor reproduces its closed form, and pins the axis convention.
+
+        This is the only test that feeds a tensor that actually varies in space
+        (``test_constant_tensor_broadcast_consistency`` broadcasts a CONSTANT tensor through the
+        varying path, so its coefficient-gradient terms are zero), and finiteness cannot see a
+        dropped coefficient gradient or a swapped axis.
+
+        ``Sigma[..., 0, 0]`` is paired with ``spacings[0]`` and array axis **0**, i.e. the
+        ``indexing="ij"`` order these fixtures build their meshgrids with. With
+        ``Sigma_xx = 0.1(1+X)``, ``Sigma_yy = 0.05(1+Y)`` and ``u = X^2 + Y^2``,
+        ``div(Sigma grad u) = d_x(0.2X + 0.2X^2) + d_y(0.1Y + 0.1Y^2) = 0.3 + 0.4X + 0.2Y``.
+
+        ~~this is the "xy" (matrix/image) axis order, the reverse of ``indexing="ij"``~~
+        [SUPERSEDED 2026-09-03 by #1911] Until then this test asserted ``0.3 + 0.2X + 0.1Y``
+        and its docstring recorded the swap as the kernel's contract, noting that the "ij"
+        reading "gives 0.3 + 0.4X + 0.2Y, which is off by 0.27 here". That was the defect,
+        measured correctly and pinned without a label saying so: tensor index and spacing did
+        travel together, onto the wrong axis, and the caller's array is ``[x, y]``. The library
+        consequence was that the direction with the larger sigma diffused less. What made the
+        swap invisible elsewhere is unchanged and still worth knowing: the diagonal test sums
+        2a + 2b, the identity test uses the identity, and the broadcast test compares two paths
+        -- all three are invariant under an axis swap.
+        """
+        X, Y, dx, dy = _2d_grid(30, 30)
+        u = X**2 + Y**2
+
+        Sigma_field = np.zeros((30, 30, 2, 2))
+        Sigma_field[..., 0, 0] = 0.1 * (1 + X)
+        Sigma_field[..., 1, 1] = 0.05 * (1 + Y)
+
+        bc = neumann_bc(dimension=2)
+        D = DiffusionOperator(coefficient=Sigma_field, spacings=[dx, dy], field_shape=(30, 30), bc=bc)
+        Du = D(u)
+
+        # ROUND-OFF, not truncation, and the distinction matters for reading this number. The
+        # scheme is exact for this fixture -- u is quadratic and each Sigma component affine,
+        # so the two-point face average is the exact midpoint value -- and the residual is
+        # amplified by 1/h^2, so it GROWS under refinement: 8.660e-15 (n=15), 1.245e-13 (30),
+        # 5.685e-13 (60), 2.181e-12 (120), 1.131e-11 (240). The margin against atol 1e-10 falls
+        # 11548x -> 803x -> 176x -> 46x -> 8.8x with it, so it is a property of n=30 alone and
+        # this assertion would fail on round-off somewhere above n~700. An earlier revision of
+        # this line quoted the n=30 and n=60 values side by side, which reads as a convergence
+        # check and is its exact opposite.
+        expected = 0.3 + 0.4 * X + 0.2 * Y
+        np.testing.assert_allclose(Du[3:-3, 3:-3], expected[3:-3, 3:-3], atol=1e-10)
+
+    @pytest.mark.unit
     def test_constant_tensor_broadcast_consistency(self):
         """Constant tensor broadcast to field should match varying path.
 
