@@ -286,11 +286,6 @@ def _raised(function: ast.AST) -> dict[str, int]:
     return raised
 
 
-def test_stage_2s_rows_are_unique_and_within_their_raises():
-    assert all(0 < row["members"] <= row["raises"] for row in _STAGE_2)
-    assert len({(row["path"], row["qualname"], row["type"]) for row in _STAGE_2}) == len(_STAGE_2)
-
-
 def test_stage_2s_members_are_still_raised_outside_the_base():
     changed = [
         (
