@@ -28,9 +28,10 @@
 # committed only where AGENTS.md § Admission's class 1 holds. This manifest counts committed targets only, so a
 # row or convention held by a guarantee that commits nothing keeps its `-` part, under a comment naming the
 # guarantee and its evidence comment, until the user rules how #2512 counts it. No structural guard is added as
-# a target before 1.0 (user ruling, 2026-12-10, replacing on the structural guard the audit session's ruling of
-# 2026-10-09, #2512 comment 6073690080). A guard already listed is a target, which AGENTS.md § Admission's
-# sweep lists for the user and does not delete.
+# a target before 1.0 (user ruling, 2026-12-10, replacing both parts of the audit session's ruling of
+# 2026-10-09, #2512 comment 6073690080: the pins over every consumer through item 4's class-1 condition, the
+# structural guard through its structural check). A guard or pin already listed is a target, which AGENTS.md
+# § Admission does not let any change delete without the user.
 # A routing pin proves only that a cell solves as another one, so a cell pinned that way also carries a `-`
 # part, under a comment naming the cell it awaits, until that cell is met; the PR that meets it replaces the
 # `-`. An FP NEUMANN cell awaits the NO_FLUX cell of its family and dimension. Ruled by the audit session,
