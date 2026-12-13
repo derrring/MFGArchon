@@ -60,6 +60,7 @@ class TestIsotropicDiffusion:
         D = DiffusionOperator(coefficient=D_coef, spacings=[dx], field_shape=(100,), bc=bc)
         Du = D(u)
 
+        assert Du.shape == (100,)
         expected = D_coef * 2.0
         error = np.max(np.abs(Du[5:-5] - expected))
         assert error < 1e-8
@@ -90,6 +91,7 @@ class TestIsotropicDiffusion:
         D = DiffusionOperator(coefficient=D_coef, spacings=[dx, dy], field_shape=(50, 50), bc=bc)
         Du = D(u)
 
+        assert Du.shape == (50, 50)
         expected = D_coef * 4.0
         error = np.max(np.abs(Du[5:-5, 5:-5] - expected))
         assert error < 1e-8

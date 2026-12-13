@@ -570,6 +570,7 @@ class TestConstruction:
         grid_op = ConvolutionCouplingOperator(GaussianKernel(1.0, 0.1), grid_shape=(N,), spacings=[dx])
         cloud_op = ConvolutionCouplingOperator(GaussianKernel(1.0, 0.1), points=x, cell_volume=dx)
         for op, expected in ((grid_op, quadrature_weights_1d(x)), (cloud_op, np.full(N, dx))):
+            assert op.weights.shape == (N,)
             np.testing.assert_allclose(op.weights, expected)
         # On a regular grid one weight for every node is the rectangle rule, and is refused (#1642).
         with pytest.raises(ValueError, match="cell_volume"):
@@ -738,6 +739,7 @@ def test_interaction_cost_binds_on_the_grid_the_measure_and_the_topology(case):
             )
         problem = _problem(grid)
         energy = cost.bind(problem)
+        assert energy._conv.uses_fft == (case == "uniform grid")
         nodes = problem.geometry.get_spatial_grid().reshape(problem.geometry.num_spatial_points, -1)
         w = problem.spatial_measure().weights.ravel()
         m = 1.0 + nodes[:, 0] + 2.0 * nodes[:, -1] ** 2
