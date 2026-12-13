@@ -12,7 +12,9 @@ Two pins for the first:
   same step length. That reruns the same step function, so it is a structural pin, not an external oracle. It
   holds because the fixture is autonomous: the one-step solve starts at t = 0 and the sweep's step n at n*dt,
   which differ once the data depend on time. A post-hoc clip breaks it wherever the obstacle binds at t_{n+1},
-  because its U^n came from the unprojected U^{n+1}.
+  because its U^n came from the unprojected U^{n+1}. The inner stop divides by the horizon (#1885), so N, whose
+  horizon is one step, stops NT times looser than the sweep's step: both solves take ``newton_tolerance=1e-12``,
+  under which the two stops differ on this fixture by 1.4e-14, against 2.3e-9 at the default.
 - the nD path, which no fast test covered: a 2-D solve whose data do not depend on y must reproduce the 1-D
   solve at every y. Measured on this fixture, 1.4e-8 after #2036 and 3.45e-3 before, when only the nD half
   projected per step.
@@ -39,6 +41,7 @@ from mfgarchon.geometry.boundary import ObstacleConstraint, no_flux_bc
 NX, NT, T = 41, 20, 1.0
 X = np.linspace(0.0, 1.0, NX)
 M = np.ones((NT + 1, NX))
+TIGHT = 1e-12
 
 
 def _problem(dim=1, nt=NT, horizon=T, points=None):
@@ -73,7 +76,9 @@ def test_each_returned_step_is_the_projection_of_one_step_from_the_next():
     ceiling = ObstacleConstraint(0.02 + 0.0 * X, constraint_type="upper")
     u_terminal = np.zeros(NX)
     U = _quiet(
-        lambda: HJBFDMSolver(_problem(), constraint=ceiling).solve_hjb_system(M, u_terminal, np.zeros((NT + 1, NX)))
+        lambda: HJBFDMSolver(_problem(), constraint=ceiling, newton_tolerance=TIGHT).solve_hjb_system(
+            M, u_terminal, np.zeros((NT + 1, NX))
+        )
     )
     assert np.sum(np.abs(U[0] - 0.02) < 1e-12) >= 5, "the ceiling never binds, so the test cannot see a clip"
 
@@ -81,7 +86,9 @@ def test_each_returned_step_is_the_projection_of_one_step_from_the_next():
     worst = 0.0
     for n in range(NT):
         unconstrained = _quiet(
-            lambda n=n: HJBFDMSolver(one_step).solve_hjb_system(np.ones((2, NX)), U[n + 1], np.zeros((2, NX)))
+            lambda n=n: HJBFDMSolver(one_step, newton_tolerance=TIGHT).solve_hjb_system(
+                np.ones((2, NX)), U[n + 1], np.zeros((2, NX))
+            )
         )[0]
         worst = max(worst, float(np.max(np.abs(U[n] - ceiling.project(unconstrained)))))
     assert worst < 1e-10, (

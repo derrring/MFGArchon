@@ -252,11 +252,12 @@ class FixedPointIterator(BaseCouplingIterator):
         verbose = setting("verbose", verbose, should_show_progress(None))
         policy = setting("damping", self.damping, DampingPolicy.constant(0.5), "the constructor's damping=")
 
-        # Issue #1081: Picard cannot converge below the inner Newton-solve floor. When the
-        # HJB Newton tolerance is looser than the Picard tolerance, each inner solve injects
-        # a ~newton_tolerance residual, so the outer Picard residual plateaus there and the
-        # run reports "max iterations reached" without ever converging. Warn (strictly
-        # looser; equal default tolerances of 1e-6 are fine).
+        # Issue #1081: Picard cannot converge below the inner solve's floor. Both bounds are
+        # relative: the HJB newton_tolerance bounds the error each inner step adds to u against
+        # u's oscillation (#1885), the Picard tolerance a sweep's change against its size. When
+        # the inner one is looser, the outer change can plateau on the inner error and the run
+        # reports "max iterations reached" without ever converging. Warn (strictly looser;
+        # equal default tolerances of 1e-6 are fine).
         _newton_tol = getattr(self.hjb_solver, "newton_tolerance", None)
         if (
             isinstance(_newton_tol, (int, float))

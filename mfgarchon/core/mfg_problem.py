@@ -188,7 +188,9 @@ class SpatialMeasure(NamedTuple):
 
     The norms of a field under this measure have one owner, these methods (#2566): :meth:`l1`, :meth:`l2` and
     :meth:`linf`. Each reduces the trailing axes as :meth:`integrate` does. Code below ``core`` cannot import the
-    measure, so it takes the norm as a capability from its caller, as `sweep_change` takes ``l2``.
+    measure, so it takes the norm as a capability from its caller, as `sweep_change` takes ``l2``. :meth:`mean` and
+    :meth:`osc` take ``rows``, a boolean mask of the weights' shape, and are then the measure restricted to those
+    rows (#1885).
     """
 
     weights: NDArray
@@ -209,6 +211,46 @@ class SpatialMeasure(NamedTuple):
         """The L-infinity norm on this measure's nodes: ``max |f|`` over the trailing axes."""
         arr = np.asarray(field, dtype=float)
         return np.max(np.abs(arr), axis=trailing_axes(arr, self.weights, f"the {self.name} measure's weights"))
+
+    def mean(self, field: NDArray, rows: NDArray | None = None) -> Any:
+        """The mean under this measure, ``integrate(f) / integrate(1)``; with ``rows``, over those rows in the
+        measure restricted to them (#1885). An empty ``rows`` has no mean and is refused."""
+        weights = self._restricted_weights(rows)
+        if not np.any(weights):
+            raise ValueError(f"the {self.name} measure restricted to rows {rows!r} has no mass, so no mean (#1885)")
+        what = f"the {self.name} measure's weights"
+        return integrate_on_weights(field, weights, what) / float(np.sum(weights))
+
+    def osc(self, field: NDArray, rows: NDArray | None = None) -> Any:
+        """The oscillation under this measure, ``l2(f - mean(f))``, which no constant changes; with ``rows``, in the
+        measure restricted to them (#1885). Over an empty ``rows`` it is 0, the norm in the zero measure."""
+        weights = self._restricted_weights(rows)
+        arr = np.asarray(field, dtype=float)
+        what = f"the {self.name} measure's weights"
+        axes = trailing_axes(arr, weights, what)
+        if not np.any(weights):
+            return np.zeros(arr.shape[: axes[0]]) if axes[0] else 0.0
+        centred = arr - np.expand_dims(integrate_on_weights(arr, weights, what) / float(np.sum(weights)), axes)
+        return np.sqrt(integrate_on_weights(np.square(centred), weights, what))
+
+    def _restricted_weights(self, rows: NDArray | None) -> NDArray:
+        """The weights on ``rows`` and 0 elsewhere, or the weights themselves for None. ``rows`` must be a boolean
+        array of the weights' shape."""
+        weights = np.asarray(self.weights, dtype=float)
+        if rows is None:
+            return weights
+        mask = np.asarray(rows)
+        if mask.dtype != np.bool_ or mask.shape != weights.shape:
+            raise ValueError(
+                f"rows must be a boolean mask of the {self.name} measure's weights' shape {weights.shape}; got dtype "
+                f"{mask.dtype} and shape {mask.shape} (#1885)"
+            )
+        return np.where(mask, weights, 0.0)
+
+    @classmethod
+    def point_average(cls, n: int) -> SpatialMeasure:
+        """The point-average measure on ``n`` points: weight 1/n each, so a field's integral is its mean."""
+        return cls(np.full(n, 1.0 / n), "point-average")
 
 
 def _same_geometry(a: object, b: object) -> bool:
@@ -2830,7 +2872,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             return SpatialMeasure(
                 np.full(tuple(self.geometry.get_grid_shape()), float(np.prod(spacing))), "uniform-cell"
             )
-        return SpatialMeasure(np.full(n, 1.0 / n), "point-average")
+        return SpatialMeasure.point_average(n)
 
     def _grid_measure_weights(self) -> Callable[[], NDArray] | None:
         """The geometry's ``measure_weights``, when :meth:`spatial_measure` is its ``"grid"`` branch, else None: that

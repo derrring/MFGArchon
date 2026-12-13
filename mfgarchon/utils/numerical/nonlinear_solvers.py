@@ -114,6 +114,16 @@ class NonlinearSolver(ABC):
         """
 
 
+def _solve_bound(tolerance: float | None, own: float | None, solver: str) -> float:
+    """The bound one solve's norm test reads: the one it is handed, else the solver's own; a solver built with
+    ``tolerance=None`` and handed none is refused (#1885)."""
+    if tolerance is not None:
+        return tolerance
+    if own is None:
+        raise ValueError(f"{solver} was built with tolerance=None, so each solve is handed its bound as tolerance=")
+    return own
+
+
 class FixedPointSolver(NonlinearSolver):
     """
     Damped fixed-point iteration solver.
@@ -129,7 +139,7 @@ class FixedPointSolver(NonlinearSolver):
 
     Example:
         >>> G = lambda x: np.cos(x)  # Solve x = cos(x)
-        >>> solver = FixedPointSolver(relaxation=0.8, tol=1e-6)
+        >>> solver = FixedPointSolver(relaxation=0.8, tolerance=1e-6, norm=np.linalg.norm)
         >>> x, info = solver.solve(G, x0=0.5)
         >>> print(f"Solution: {x}, converged: {info.converged}")
 
@@ -143,8 +153,10 @@ class FixedPointSolver(NonlinearSolver):
         self,
         relaxation: float = 1.0,
         max_iterations: int = 100,
-        tolerance: float = 1e-6,
+        tolerance: float | None = 1e-6,
         norm_type: Literal["relative", "absolute"] = "relative",
+        *,
+        norm: Callable[[NDArray], float],
     ):
         """
         Initialize fixed-point solver.
@@ -153,26 +165,30 @@ class FixedPointSolver(NonlinearSolver):
             relaxation: Under-relaxation factor ω ∈ (0, 1].
                 ω = 1.0 applies the full update; ω < 1 averages new and old iterates.
             max_iterations: Maximum iterations
-            tolerance: Convergence tolerance
+            tolerance: Convergence tolerance, or None for a solver that is handed its bound per solve
             norm_type: 'relative' or 'absolute' residual norm
+            norm: The norm of ``G(x) - x``, shaped like ``x0`` (#1885). It is required: a caller whose residual lives
+                on a measure, or is a scaled copy of the quantity its tolerance bounds, says so here.
         """
         if not 0 < relaxation <= 1.0:
             raise ValueError(f"relaxation must be in (0,1], got {relaxation}")
         if max_iterations < 1:
             raise ValueError(f"max_iterations must be >= 1, got {max_iterations}")
-        if tolerance <= 0:
+        if tolerance is not None and tolerance <= 0:
             raise ValueError(f"tolerance must be > 0, got {tolerance}")
 
         self.relaxation = relaxation
         self.max_iterations = max_iterations
         self.tolerance = tolerance
         self.norm_type = norm_type
+        self.norm_of = norm
 
     def solve(  # type: ignore[override]
         self,
         G: Callable[[NDArray], NDArray],
         x0: NDArray,
-        **kwargs: Any,
+        *,
+        tolerance: float | None = None,
     ) -> tuple[NDArray, SolverInfo]:
         """
         Solve fixed-point problem x = G(x).
@@ -180,6 +196,8 @@ class FixedPointSolver(NonlinearSolver):
         Args:
             G: Fixed-point map G: x → x
             x0: Initial guess (any shape)
+            tolerance: This solve's bound on the residual, in place of the solver's own (#1885). A solver built with
+                ``tolerance=None`` refuses a solve that hands it none.
 
         Returns:
             x: Solution (same shape as x0)
@@ -191,6 +209,7 @@ class FixedPointSolver(NonlinearSolver):
         """
         import time
 
+        bound = _solve_bound(tolerance, self.tolerance, "FixedPointSolver")
         start_time = time.time()
         # Convert to numpy array to handle scalars
         x_current = np.asarray(x0, dtype=float).copy()
@@ -214,17 +233,17 @@ class FixedPointSolver(NonlinearSolver):
             # x = 0.001, while relaxation 0.1 reported FAILURE at x = 8.66 -- success at the
             # worse answer, on the same problem.
             diff = x_new - x_current
-            residual_abs = np.linalg.norm(diff.flatten())
+            residual_abs = self.norm_of(diff)
 
             if self.norm_type == "relative":
-                residual = residual_abs / (np.linalg.norm(x_current.flatten()) + 1e-10)
+                residual = residual_abs / (self.norm_of(x_current) + 1e-10)
             else:  # absolute
                 residual = residual_abs
 
             residual_history.append(float(residual))
 
             # Check convergence
-            if residual < self.tolerance:
+            if residual <= bound:
                 solver_time = time.time() - start_time
                 result = x_updated.item() if is_scalar else x_updated
                 return result, SolverInfo(
@@ -271,7 +290,7 @@ class NewtonSolver(NonlinearSolver):
 
     Example:
         >>> F = lambda x: x**2 - 4  # Solve x^2 = 4
-        >>> solver = NewtonSolver(tol=1e-8)
+        >>> solver = NewtonSolver(tolerance=1e-8, norm=np.linalg.norm)
         >>> x, info = solver.solve(F, x0=1.0)
         >>> print(f"Solution: {x}, iterations: {info.iterations}")
 
@@ -284,20 +303,25 @@ class NewtonSolver(NonlinearSolver):
     def __init__(
         self,
         max_iterations: int = 30,
-        tolerance: float = 1e-6,
+        tolerance: float | None = 1e-6,
         jacobian: Callable[[NDArray], NDArray | sparse.spmatrix] | None = None,
         sparse: bool = True,
         line_search: bool = True,
         divergence_tolerance: float = 1e4,
         finite_diff_epsilon: float = 1e-7,
         use_jax_autodiff: bool | Literal["auto"] = "auto",
+        *,
+        norm: Callable[[NDArray], float],
     ):
         """
         Initialize Newton solver.
 
         Args:
             max_iterations: Maximum Newton iterations
-            tolerance: Convergence tolerance on ||F(x)||
+            tolerance: Convergence tolerance on ||F(x)||, or None for a solver that is handed its bound per solve
+            norm: ||F(x)||, for F shaped like x0 (#1885). The stop, the line search's merit and the reported residuals
+                all read it, so the merit decreases the quantity the stop bounds. It is required: a caller whose
+                residual lives on a measure says so here.
             jacobian: Optional Jacobian function J: x → ∂F/∂x
                      If None, uses autodiff (if JAX available) or finite differences
             sparse: Use sparse linear solver (for large systems)
@@ -319,13 +343,14 @@ class NewtonSolver(NonlinearSolver):
         """
         if max_iterations < 1:
             raise ValueError(f"max_iterations must be >= 1, got {max_iterations}")
-        if tolerance <= 0:
+        if tolerance is not None and tolerance <= 0:
             raise ValueError(f"tolerance must be > 0, got {tolerance}")
         if finite_diff_epsilon <= 0:
             raise ValueError(f"finite_diff_epsilon must be > 0, got {finite_diff_epsilon}")
 
         self.max_iterations = max_iterations
         self.tolerance = tolerance
+        self.norm_of = norm
         self.jacobian_func = jacobian
         self.use_sparse = sparse
         self.line_search = line_search
@@ -350,7 +375,8 @@ class NewtonSolver(NonlinearSolver):
         x0: NDArray,
         jacobian: Callable[[NDArray], NDArray | sparse.spmatrix] | None = None,
         converged: Callable[[NDArray, NDArray], tuple[bool, str]] | None = None,
-        **kwargs: Any,
+        *,
+        tolerance: float | None = None,
     ) -> tuple[NDArray, SolverInfo]:
         """
         Solve F(x) = 0 using Newton's method.
@@ -360,8 +386,10 @@ class NewtonSolver(NonlinearSolver):
             x0: Initial guess (any shape)
             jacobian: Optional Jacobian (overrides self.jacobian_func)
             converged: Optional stopping verdict ``(x, F(x)) -> (stop, reason)``, which replaces
-                ``||F(x)|| < tolerance``. Only the verdict moves: F, and so the Jacobian, are untouched.
+                ``||F(x)|| <= tolerance``. Only the verdict moves: F, and so the Jacobian, are untouched.
                 ``None`` keeps the norm test.
+            tolerance: This solve's bound on ``||F(x)||``, in place of the solver's own (#1885). A solver built with
+                ``tolerance=None`` refuses a norm test that hands it none.
 
         Returns:
             x: Solution (same shape as x0)
@@ -371,10 +399,11 @@ class NewtonSolver(NonlinearSolver):
             Parameter names 'F' and 'jacobian' intentionally differ from
             base class 'func' for better API clarity in Newton context.
         """
+        bound = _solve_bound(tolerance, self.tolerance, "NewtonSolver") if converged is None else None
         run = self.run(F, x0, jacobian)
         for iteration in range(self.max_iterations):
             F_current, residual_norm = run.evaluate()
-            stop = residual_norm < self.tolerance if converged is None else converged(run.x, F_current)[0]
+            stop = residual_norm <= bound if converged is None else converged(run.x, F_current)[0]
             if stop:
                 return run.converged(iteration, residual_norm)
             stopped = run.step(F_current, residual_norm, iteration)
@@ -511,19 +540,21 @@ class NewtonSolver(NonlinearSolver):
         alpha_init: float = 1.0,
         rho: float = 0.5,
         c: float = 1e-4,
+        *,
+        norm_of: Callable[[NDArray], float],
     ) -> float:
         """
-        Backtracking line search (Armijo rule).
+        Backtracking line search (Armijo rule), on ``norm_of``, the norm the solve's stop reads (#1885).
 
-        Finds α such that: ||F(x + α·δx)|| < ||F(x)|| - c·α·||δx||²
+        Finds α such that: ||F(x + α·δx)|| <= (1 - c·α)·||F(x)||
         """
         alpha = alpha_init
-        norm_F_x = np.linalg.norm(F_x.flatten())
+        norm_F_x = norm_of(F_x)
 
         for _ in range(20):  # Max 20 backtracking steps
             x_trial = x + alpha * delta_x
             F_trial = F(x_trial)
-            norm_F_trial = np.linalg.norm(F_trial.flatten())
+            norm_F_trial = norm_of(F_trial)
 
             # Armijo sufficient decrease, in the standard form for a residual norm:
             #   ||F(x + a*d)|| <= (1 - c*a) * ||F(x)||
@@ -582,8 +613,8 @@ class NewtonRun:
 
     def accept(self, F_current: NDArray) -> float:
         """The norm of ``F_current``, F at the iterate as its caller evaluated it, appended to the residual history."""
-        residual_norm = np.linalg.norm(F_current.flatten())
-        self.residual_history.append(float(residual_norm))
+        residual_norm = float(self.solver.norm_of(F_current))
+        self.residual_history.append(residual_norm)
         return residual_norm
 
     def converged(self, iteration: int, residual_norm: float) -> tuple[Any, SolverInfo]:
@@ -636,7 +667,7 @@ class NewtonRun:
 
         # Line search (on by default; Issue #1745)
         if solver.line_search:
-            alpha = solver._backtracking_line_search(self.F, self.x, delta_x, F_current)
+            alpha = solver._backtracking_line_search(self.F, self.x, delta_x, F_current, norm_of=solver.norm_of)
             if alpha == 0.0:
                 return solver._stop(
                     self.x,
@@ -687,7 +718,7 @@ class NewtonRun:
         """The iterate once the budget is spent: F evaluated there for its residual, without a stop test."""
         solver_time = time.time() - self.start_time
         F_final = self.F(self.x)
-        residual_final = np.linalg.norm(F_final.flatten())
+        residual_final = self.solver.norm_of(F_final)
 
         result = self.x.item() if self.is_scalar else self.x
         return result, SolverInfo(

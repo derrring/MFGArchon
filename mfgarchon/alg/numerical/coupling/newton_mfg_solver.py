@@ -26,10 +26,12 @@ References:
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any
 
 from mfgarchon.config.core import validate_budget
 from mfgarchon.config.damping import DampingPolicy, damping_argument
+from mfgarchon.utils.convergence.convergence_metrics import space_time_l2
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.numerical.nonlinear_solvers import NewtonSolver, SolverInfo
 
@@ -340,12 +342,20 @@ class NewtonMFGSolver(BaseCouplingIterator):
                 return self._create_result(converged=True, reason="Converged during Picard warm-up")
 
             # Phase 2: Newton iterations. Newton's own norm tolerance is not consulted: the stop is the outer verdict
-            # (#2565), so it keeps its default.
+            # (#2565), so it keeps its default. Its norm, which the line search and the residual history read, is the
+            # packed residual's space-time L2 under the measure the verdict reads (#1885).
+            dt, l2 = residual_map.time_step, residual_map.measure.l2
+
+            def packed_l2(F: NDArray) -> float:
+                F_U, F_M = self.mfg_residual.unpack_state(F)
+                return math.hypot(space_time_l2(F_U, dt, l2=l2), space_time_l2(F_M, dt, l2=l2))
+
             newton_solver = NewtonSolver(
                 max_iterations=remaining,
                 sparse=True,
                 line_search=self.line_search,
                 use_jax_autodiff=self.use_jax_autodiff,
+                norm=packed_l2,
             )
             self.mfg_residual.reset_evaluation_count()
             newton = newton_solver.run(self.mfg_residual.residual_function, self.mfg_residual.pack_state(U, M))

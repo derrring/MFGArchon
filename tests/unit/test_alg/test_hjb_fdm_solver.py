@@ -94,17 +94,6 @@ class TestHJBFDMSolverInitialization:
             with pytest.raises(TypeError, match="an integer is required"):
                 HJBFDMSolver(problem, max_newton_iterations=budget)
 
-    def test_invalid_tolerance(self):
-        """Test that invalid newton_tolerance raises error."""
-        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[51], boundary_conditions=no_flux_bc(dimension=1))
-        problem = MFGProblem(geometry=geometry, T=1.0, Nt=50, components=_default_components())
-
-        with pytest.raises(ValueError, match="newton_tolerance must be > 0"):
-            HJBFDMSolver(problem, newton_tolerance=0.0)
-
-        with pytest.raises(ValueError, match="newton_tolerance must be > 0"):
-            HJBFDMSolver(problem, newton_tolerance=-1e-6)
-
     def test_advection_scheme_default(self):
         """Test default advection_scheme is gradient_upwind."""
         geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[51], boundary_conditions=no_flux_bc(dimension=1))

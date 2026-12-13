@@ -269,10 +269,10 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         name="newton_residual_grid_scaling_dropped",
         path="mfgarchon/alg/numerical/hjb_solvers/base_hjb.py",
-        old="    return float(np.linalg.norm(residual) * np.sqrt(dx))",
-        new="    return float(np.linalg.norm(residual))  # MUTATED: sqrt(dx) grid scaling dropped",
-        owner="The HJB Newton residual is the grid-scaled discrete L2 norm ||F||_2 * sqrt(dx). Owner: hjb_residual_norm, base_hjb.py:1362, whose docstring says verbatim 'The one owner of \"how large is this HJB residual\".' and 'It is a function rather than an inline expression because the ``sqrt(dx)`` is load-beari",
-        verify="hjb_residual_norm(np.array([1.0, 0.0]), 0.25) == 1.0",
+        old="    return float(measure.l2(residual))",
+        new="    return float(np.linalg.norm(residual))  # MUTATED: the measure's weights dropped",
+        owner="The inner HJB stop's residual is the problem's measure's L2 norm, sqrt(sum_i w_i F_i^2), over every row (#1885). Owner: hjb_residual_norm in base_hjb.py, which every inner HJB stop compares with hjb_step_threshold. RETARGETED from ||F||_2 * sqrt(dx), the norm #1885 replaced: without the weights the residual grows with the node count and is compared with a bound in the measure.",
+        verify='hjb_residual_norm(np.array([1.0, 0.0]), SpatialMeasure(np.array([0.25, 0.25]), "probe")) == 1.0',
     ),
     Mutation(
         name="rouy_tourin_branch_swap",
@@ -764,6 +764,7 @@ from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import hjb_residual_norm
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import solve_hjb_system_backward
 from mfgarchon.core.mfg_components import MFGComponents
+from mfgarchon.core.mfg_problem import SpatialMeasure
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import dirichlet_bc, periodic_bc, robin_bc
 from mfgarchon.geometry.boundary import no_flux_bc

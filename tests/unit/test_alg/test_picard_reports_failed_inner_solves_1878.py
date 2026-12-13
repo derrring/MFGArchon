@@ -105,7 +105,9 @@ def test_a_fixed_point_over_inner_solves_that_cannot_converge_is_not_reported_co
     problem = _smoke_problem()
     iterator = FixedPointIterator(
         problem,
-        hjb_solver=HJBFDMSolver(problem, newton_tolerance=1e-300, max_newton_iterations=3),
+        # At rtol 1e-300 the bound is the arithmetic floor (#1885); three Newton steps reach it at two of the ten
+        # steps, two reach it at none.
+        hjb_solver=HJBFDMSolver(problem, newton_tolerance=1e-300, max_newton_iterations=2),
         fp_solver=FPFDMSolver(problem),
     )
     with warnings.catch_warnings():
