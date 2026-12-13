@@ -11,16 +11,23 @@
     - a test restating the code's formula is not an independent oracle; class 4 covers a tool a tracked workflow
       runs or a rules file requires maintainers to run; each public constructor with a retired keyword gets a
       `TypeError` test naming it;
-    - the suite sweep only deletes, apart from replacing a band that is the only detector of a named rival; it
+    - a change touches a test, and the test is judged, when the change forces an edit to it or edits a fixture or
+      helper the test reads so that what the test receives from it, or what an assertion inside it checks,
+      changes;
+    - a finiteness assertion in a test that names a regression giving a NaN or an infinity is judged by class 1
+      rather than never committed;
+    - the suite sweep only deletes, apart from replacing a band that is the only detector of a named rival,
+      rewriting a class-1 refusal test that matches wording, and moving a marker to the narrowest scope; it
       deletes no duplicate, and deletes an unconditionally skipped test;
     - the pickle layout migrations stay, with their tests;
     - item 4: a comparison of a user's callable at sampled points holds no fact unless a structure the protocol
-      states bounds the callable between the points.
+      states bounds the callable between the points;
+    - `scripts/oracle_pins.txt`: a behavioural pin over a convention's consumer is committed only where class 1
+      holds.
   - Proposed by the approving session:
-    - the sweep may also rewrite a class-1 refusal test and move a marker;
     - a deletion searches for its dependents, lists what it leaves unnamed under *Known pin gaps*, and removes the
       deleted test's kill-matrix node by script; a test an open issue names as evidence is not deleted without
-      the user, and neither is a mutation's only credited node;
+      the user, and neither is a mutation's only credited node; a deletion touches no other test;
     - what a kept assertion reads through is judged with it;
     - a refusal test is judged for the one defect it names, through a token that discriminates;
     - an oracle's red that is the library refusing the mutated configuration on its own input does not count
