@@ -350,8 +350,9 @@ value, not wording.
 parametrized test or a loop over inputs.** A change touches a test when it forces an edit to it, and
 also when it edits a fixture or helper the test reads so that a value the test receives from it, or
 what an assertion inside it checks, changes; an edit that changes neither, such as a refactor that
-hands every reader the same values, touches no reader (user ruling, 2026-12-13). A touched test is
-judged as follows:
+hands every reader the same values, touches no reader through the fixture or helper (user ruling,
+2026-12-13). A reader whose own text such an edit forces to change, as a rename does, is touched by
+that forced edit. A touched test is judged as follows:
 - an assertion on a name, a signature, a message's wording or a call path that the change turned red
   is deleted, not updated, unless it is in one of the four classes;
 - an assertion on a value that the change turned red is a changed result, and the change is wrong
@@ -362,7 +363,8 @@ judged as follows:
 - a fixture or a call in the test's own text that the change broke is updated, since the test's
   subject did not move; the test is then updated, owes its class and red run like any updated test
   (above), and is deleted if no assertion of it is in one of the four classes. A test the change
-  touches through a fixture or helper it reads, outside its own text, is updated in the same way;
+  touches through a fixture or helper it reads, outside its own text, is judged as an updated one
+  (user ruling, 2026-12-13);
 - an updated assertion owes the red run a committed one owes. One whose red run cannot be produced
   passes when the library is wrong, and is deleted;
 - where a change touches two tests that pin one property, the covered one goes; the one whose
@@ -416,11 +418,13 @@ only deletes: it changes no test's input and tightens no tolerance, which wait f
 touches the test, and it deletes no duplicate (user rulings, 2026-12-11); what touches a test is
 said before the edit-time list. The sweep's exceptions are three: the band replacement of the
 never-committed forms (user ruling, 2026-12-11); the refusal-test rewrite above; and moving a
-marker, since a marker that takes tests out of a gate tier applies at the narrowest scope that
-needs it, so that a test needing nothing the marker names stays in the gate (user ruling,
+marker that takes tests out of a gate tier to the narrowest scope that needs it (user ruling,
 2026-12-13, for the last two). Deleting a row, or a case of a loop over inputs, is a deletion and
-not a change of input, and the corrections a deletion owes (above) are not changes to a test. A
-deletion this section makes touches no other test.
+not a change of input, and the corrections a deletion owes (above) are not changes to a test. An
+assertion inside a fixture or helper, or a row that a fixture's parameters give, belongs to every
+test that reads it, and is deleted only where the judgement of each of those tests deletes it. A
+deletion made under § *Admission*, at an edit or in the suite sweep, touches no other test, and
+neither do the corrections it owes.
 
 **A one-owner scan** is an assertion that reads `mfgarchon/` source and fails when a place other than
 the owner decides a fact, whatever its file is called; the other assertions in its file are judged
