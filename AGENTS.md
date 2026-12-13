@@ -166,10 +166,18 @@ unauditable; adding to it casually is how it got there.
    `old`→`new` in `MUTATIONS`, `scripts/test_discrimination.py`, applied in a detached worktree) and
    reading its own assertion fail: the traceback's last frame is an `assert` in the test or
    `DID NOT RAISE`, and one under `mfgarchon/` is not a kill. Whether the committed oracles stay green
-   is read from a run, under the mutation, of the oracles the mutated code reaches, `slow` ones
-   included, with that selection's command in the evidence comment. A refusal test
-   is in this class when removing the refusal would let its input return a wrong result, and so is
-   a pin that item 4 of § *Local patches are the anti-pattern* commits. **A confirmed kill of a mutation no committed oracle kills is evidence FOR keeping a test; the matrix's complement is not a delete-list.** The
+   is read from a run, under the mutation, of every test the mutated code reaches, `slow` ones
+   included, with that selection's command in the evidence comment: the committed oracles are the
+   class-2 tests, wherever they live, and each red outside the test under judgement is read for
+   whether it is one (user ruling, 2026-12-13). A selection drawn by coverage cannot see code that
+   runs at import or at class definition, so for such code the run takes every test; and a worker
+   that dies takes its contexts with it, so what it held is re-run before the selection is read.
+   A refusal test is in this class when its input would return a wrong result without an error,
+   either let through every refusal on its route or handed to the fallback the refusal replaced
+   where the repository records one (a docstring, an issue or a changelog fragment) (user ruling,
+   2026-12-11), and so is a pin that item 4 of § *Local patches are the anti-pattern* commits. A
+   refusal test is judged for the one defect it names: where its input also carries a second, that
+   is decided on an input that carries the named defect alone. **A confirmed kill of a mutation no committed oracle kills is evidence FOR keeping a test; the matrix's complement is not a delete-list.** The
    kill-matrix sweep validates this ground and only this one, while a test earns its place on any of the four
    here, so the zero-killer set is full of classes 2–4 that are invisible to it. `test_discrimination_ratchet.py`
    must be subtracted from any such count: `--ignore={SELF_TESTS}` removes it from every run, because it
@@ -182,7 +190,8 @@ unauditable; adding to it casually is how it got there.
    `FAILED` or `ERROR` node, and every test of a module that fails to collect, as a kill
    (`_FAILED` and `killed = set(run.failed)` in `scripts/test_discrimination.py`), so it cannot tell
    the two apart. A kill that admits a test is confirmed by running the test under the mutation and
-   reading its own assertion fail.
+   reading its own assertion fail. A `match=` that misses on a refusal that still raises, or an exact
+   comparison that differs by rounding, is not the property failing either.
 
    **Kill count is a property column, not a criterion**, neither sufficient nor necessary. Not
    sufficient: a test can kill a mutation incidentally while pinning nothing it claims. Not necessary,
@@ -251,14 +260,30 @@ unauditable; adding to it casually is how it got there.
    And **do not let two sessions write these files**: they are one artifact pair recorded by one run,
    `git status` shows no sign of another checkout mid-sweep, and the second writer silently wins.
 
+   A PR that deletes a test the matrix credits removes that test's node from both files by script,
+   changes no other entry, and lists in its body each credit it removes, with its verdict. That is
+   not a re-record, which the one-run rule above governs, and the re-record after the sweep
+   supersedes it. Where two open PRs remove nodes, the second to merge re-runs its removal on the
+   merged files.
+
 2. **It is an external oracle** — a law the scheme must reproduce, computed independently of it.
    `M(0) @ expm(Qt)`, `rho_i * exp(v_n*dx/D)`, an LQG closed form, an Itô isometry. These do not rot
-   when the API moves, because they pin mathematics rather than signatures.
+   when the API moves, because they pin mathematics rather than signatures. A test that restates the
+   code's formula is not an external oracle (user ruling, 2026-12-11).
 3. **It is a labelled defect pin** carrying its own retirement condition, so fixing the defect trips
    it and the failure message is the instruction. An xfail is one when its reason names the defect's
    issue and says to remove the mark, and `raises=` names the exception the defect produces;
    `xfail_strict = true` in `pytest.ini` trips it once the defect is fixed.
-4. **It guards an instrument the gate runs** — the capability matrix, the ratchets, their baselines in `scripts/`.
+4. **It guards an instrument the gate runs** — the capability matrix, the ratchets, their baselines in `scripts/` —
+   or a tool that a tracked workflow runs or that a rules file requires maintainers to run (user ruling, 2026-12-11).
+
+**A wrong result** (user rulings, 2026-12-11) is a value computed by another valid method than the one
+selected, or with a value the caller handed ignored, or with one of two readings of an input chosen
+silently; a NaN; a seed that does not take effect; an in-place change to the caller's input; and a hang
+that ignores a budget the caller set. Cost and route are not wrong results, and returning `None` is an
+honest report. A loosened tolerance is judged by what it lets through. A warning that is the only
+signal is not a refusal: it becomes one, or the decision is returned as a value. A name the package
+exports and documents is public interface even with no caller in the library.
 
 **A test that passes when the library is wrong is never committed** (user ruling, 2026-12-10). Its
 forms:
@@ -268,9 +293,17 @@ forms:
   miss what it looks for (a captured log, a filter, a lookup by name) with no presence assertion
   through the same channel (§ *Capturing a log record in a test*);
 - its expected value has no source: a captured current output, or a constant the library
-  hard-codes, asserted as the right answer;
+  hard-codes, asserted as the right answer. A constant that a published definition, a user ruling or
+  `docs/user/CONVENTIONS.md` fixes has that source; a seeded stochastic count has none. A recorded
+  level band of an oracle cell that is the only detector of a named rival is replaced by a one-sided
+  bound with a source, the rival's measured error over a stated factor, with a run under that rival
+  that turns it red; the other bands are retired (user ruling, 2026-12-11);
 - it rots silently when the interface moves: `hasattr`, a signature, the `TypeError` a wrong
-  argument raises, each still passing while measuring nothing;
+  argument raises, each still passing while measuring nothing. An assertion of one of these forms
+  that a named silent defect turns red is judged by the four classes instead: each public
+  constructor with a retired keyword keeps one parametrized test asserting `TypeError` and the
+  keyword's name, since a `**kwargs` added later would swallow the keyword silently (#2419) (user
+  ruling, 2026-12-11);
 - for numerical code, it checks only that the code runs, returns finite values or has a shape.
   Whether a configuration can solve at all is the capability matrix's question.
 
@@ -282,28 +315,50 @@ findings are what the change is verified against, not a list of tests to commit.
 
 **A refusal test asserts that the input is refused, through the exception class the refusal raises
 and not a broader one, and which input the message names, by a token a reader can grep for.** It
-does not assert the message's wording.
+does not assert the message's wording. The token is one the input would not produce once the refusal
+is removed; where none exists (an empty call, a refusal Python raises), the exception class alone is
+asserted, and the PR body says why. A verdict label an instrument prints, an enumerated status, or a
+number the test computes and a message carries is a value, not wording. A check that executes the
+advice a message gives is not a wording assertion, and it stays; an empirical claim that a library
+message makes with no source is removed from the message (user ruling, 2026-12-11).
 
-**An existing test is judged when a change forces an edit to it, assertion by assertion:**
+**An existing test is judged when a change forces an edit to it, assertion by assertion, and row by row
+for a parametrized test:**
 - an assertion on a name, a signature, a message's wording or a call path that the change turned red
   is deleted, not updated, unless it is in one of the four classes or another assertion the test
   keeps reads through it: a count of the recorded calls its values come from, the table a one-owner
-  check reads. Such an assertion is updated, or deleted together with the assertions that read
-  through it;
+  check reads, a precondition that lets a kept assertion fail (a shape or convergence check before
+  an oracle), a check that the input reaches the path a kept assertion pins, a non-vacuity guard, a
+  refusal test's no-raise control. Such an assertion is updated, or deleted together with the
+  assertions that read through it;
 - an assertion on a value that the change turned red is a changed result, and the change is wrong
   until its evidence shows the result was meant to change. Then the assertion is updated if it is
   itself in one of the four classes, its expected value having a source outside the library or its
   regression named, and deleted if not. A value captured from the library's own output, such as a
   table of measured errors recorded at a sha, is not re-captured: it is deleted;
-- a fixture or a call that the change broke is updated, since the test's subject did not move;
+- a fixture or a call that the change broke is updated, since the test's subject did not move; the
+  test is then updated, and owes its class and red run like any updated test (above);
 - an updated assertion owes the red run a committed one owes. One whose red run cannot be produced
   passes when the library is wrong, and is deleted;
+- of two tests pinning one property, the one the change touches is judged against the other: the
+  covered one goes; the one whose expected value has a source outside the library stays, and failing
+  that, the cheaper one (user ruling, 2026-12-11);
 - the test stays while an assertion in one of the four classes remains. The PR body lists each
   assertion it deletes, and each test it deletes whole, with the mutations the kill matrix credits
   to its test, each confirmed or refuted by running it as class 1 says, or says there were none.
 
+A deletion, at an edit or in the sweep, that leaves an input, a door, a branch or a confirmed defect
+with nothing reaching it lists that under the body's *Known pin gaps*, with the issue that records
+it; one that makes a `scripts/oracle_pins.txt` claim false corrects the claim. Before a test, helper
+or fixture is deleted, the PR searches the tracked tree and the open issues for its name and its
+file's stem; a hit that reads it either keeps it or is corrected in the PR, and the body says which
+for each hit. A target of `scripts/oracle_pins.txt`, or a test or test file an open issue names, is
+not deleted without the user, whether the sweep or an edit's judgement would delete it, and the PR
+body lists it.
+
 **The suite sweep** deletes what falls in either layer (user ruling, 2026-12-10, adopting the two
-layers the approving session proposed), judging assertion by assertion:
+layers the approving session proposed), judging assertion by assertion, and row by row for a parametrized
+test:
 - never committed at any stage: the forms listed above;
 - not committed before 1.0: an assertion on a message's wording, on which internal function was
   called, or through a patched private function; a source scan with an exemption list, other than a
@@ -313,9 +368,14 @@ one-owner scan (below); a one-off
 An assertion in neither layer stays until a change forces an edit to its test. A test left with no
 assertion is deleted whole, with any fixture or helper that only deleted tests used. A class-1
 refusal test that matches the message's wording is rewritten to the form above, not deleted. A
-target of `scripts/oracle_pins.txt` or a test an open issue names is listed in the sweep PR's body
-and is not deleted without the user. A sentence under `docs/` that names a deleted test is corrected
-in the same PR.
+sentence under `docs/` that names a deleted test is corrected in the same PR. An unconditionally
+skipped test is deleted; where its skip records a suspected defect, an issue is filed first. A marker
+that takes tests out of a gate tier applies at the narrowest scope that needs it, so that a test
+needing nothing the marker names stays in the gate. The sweep deletes no duplicate, changes no
+test's input and tightens no bound: those wait for a change that forces an edit to the test, where
+a new input or bound owes the red run an updated assertion owes. The one exception is the band
+replacement of the never-committed forms, made in the sweep's area PRs, which can run it (user
+rulings, 2026-12-11).
 
 **A one-owner scan** is an assertion that reads `mfgarchon/` source and fails when a place other than
 the owner decides a fact, whatever its file is called; the other assertions in its file are judged
@@ -502,6 +562,7 @@ A rule here states what to do and why. An incident, a measurement or a figure th
 Before 1.0 nothing is deprecated. A name, parameter, keyword or value the library no longer wants is deleted in the PR that replaces it, with a `removed` changelog fragment naming it and what replaces it. It is not kept behind a warning, an alias, a redirect, or a stub that raises.
 - No `DeprecationWarning` or `PendingDeprecationWarning` is added, and no deprecation or retirement decorator. A retired name is not refused by name: Python's own `TypeError`, `AttributeError` or `ImportError` names it. The exception is a function that swallows unknown keywords (`**kwargs`): drop the `**kwargs` if no caller needs it; otherwise refuse the retired keyword by name, inline, and the PR says which.
 - A symbol another of the user's repositories uses is deleted only on the user's ruling, and that repository's migration is the user's.
+- A pickle saved by a released version still loads: a layout migration stays, with its test (user ruling, 2026-12-11).
 - The `removed` fragment is the record, and git history is the archive.
 
 The input contract is `docs/user/CONVENTIONS.md`. Code that reads a user's input accepts no form the contract does not name. A defect in reading a form is fixed by refusing it there, and widening the contract is the user's ruling, written there before the code.
@@ -517,7 +578,7 @@ The paragraph above states the target. A **local patch** fixes a defect where it
 1. the fact the defect is about — the quantity, meaning, layout or decision several components must agree on — named, with its tracking issue;
 2. its owner, and its members: a member is a place that decides the fact on its own, other than the owner, or a reader that disagrees with the owner. A place that reads the owner and agrees with it is not a member; a place that decides on its own is a member even when it agrees today. The census in item 3 finds them; its list, each place with the source it asks and whether it agrees with the owner on identical inputs, goes in the plan, and its head run in an evidence comment the PR body links. The plan's author opens the fact's tracking issue if none exists, one issue per fact;
 3. a census selected by what is called, handed or held, or by input and route, not by the found defect's own predicate. Its candidates also include, drawn by script, every caller and reader of each symbol (a function, method, class, attribute or module-level name) that the change deletes, moves or alters in behaviour (a docstring or comment alone is not a change in behaviour): direct callers under `mfgarchon/`, followed up to a name the public API exports. The symbols are named at plan and read again from the diff at the head; their callers are drawn at the base sha, and at the head for those still present. Item 2's definition decides which candidates are members. The census states what its finder cannot follow (a `getattr`, a registry, a method name several classes share), and it must find, at both shas, a place known to decide or read the fact, reached through a re-export, as its control. A list of the routes or classes the fact is thought to reach is not enough on its own, because it holds only the places its author expected. The plan names the inputs, configurations and uses the census holds constant, its axes (user ruling, 2026-11-26). The axes are drawn, by script, from every source of the values the fact's deciders and readers take in (what computes, updates, initialises or returns them), not from the cases found so far (user ruling, 2026-11-27; #3002 plan v1.2). The plan's approver names the census, and runs it if the author has not. Before approving, the approver has the census drawn a second time by a fresh read-only reviewer, neither the plan's author nor its approver, at the base sha, and at the PR's head for a plan revised once code exists, given the plan's statement of the change (item 1's fact, the owner, and the symbols named at plan) but not its census, so that a census drawn only from the author's model of the change is checked by another reader before code is built on it. Each place or axis it finds goes into the plan, with how the plan treats it, before the plan is approved. A plan revised after a review, or whose statement of the change changes, owes a fresh draw by a new reviewer, but writing in the places or axes a second or fresh draw found does not. The drawer is not one of the PR's three reviews (user ruling, 2026-11-28);
-4. what holds the fact to one owner. In this order of preference: the fact made once, by the owner, and handed to every component that needs it, so that no second place can decide it; where the components are built apart, a refusal by the owner where they meet; the census of item 3 at each change; and a committed pin (user ruling, 2026-12-10, taken as a trial, #3087). A change re-runs the census when its diff touches a file #3087 lists for the fact. The plan says which the fix gives. Before 1.0 a pin is committed only where a second place deciding the fact would return a wrong result without an error that no committed oracle catches, which is § *Admission*'s class 1, and it is behavioural: each row is an input the census's axes name on which a second place deciding returns a wrong result, and the pin moves when the owner's answer changes. A structural check, one that fails when a second place decides and is shown to fail on a planted one, where the census's finder can follow the deciding places (otherwise the plan says so), belongs to the census: it runs at the head in scratch, its output goes in the evidence comment beside the census's, and it is not committed before 1.0 (user ruling, 2026-12-10). In it, an allowance that covers nothing fails it. Where a partial fix pins a remaining member, the pin is a class-3 xfail (§ *Admission*), and the remaining members are listed in item 5's issue. A PR whose class line gives guarantee 1, 2 or 3 records its fact on #3087, and whoever files or fixes a second place deciding a fact listed there records it there, as that issue says; whether this item stays is the user's decision, made from that issue. An existing one-owner scan is kept or deleted as § *Admission*'s paragraph on a one-owner scan says. Where a committed pin is owed and cannot be written yet, the body lists it under *Known pin gaps* as having no oracle yet, with the issue that records it and, where the symptom can be reproduced, that run, the one reason § *Closing out a fix* accepts for a claimed fix. A count of members is not a committed check: it holds only at the sha it ran at;
+4. what holds the fact to one owner. In this order of preference: the fact made once, by the owner, and handed to every component that needs it, so that no second place can decide it; where the components are built apart, a refusal by the owner where they meet; the census of item 3 at each change; and a committed pin (user ruling, 2026-12-10, taken as a trial, #3087). A change re-runs the census when its diff touches a file #3087 lists for the fact. The plan says which the fix gives. Before 1.0 a pin is committed only where a second place deciding the fact would return a wrong result without an error that no committed oracle catches, which is § *Admission*'s class 1, and it is behavioural: each row is an input the census's axes name on which a second place deciding returns a wrong result, and the pin moves when the owner's answer changes. A structural check, one that fails when a second place decides and is shown to fail on a planted one, where the census's finder can follow the deciding places (otherwise the plan says so), belongs to the census: it runs at the head in scratch, its output goes in the evidence comment beside the census's, and it is not committed before 1.0 (user ruling, 2026-12-10). In it, an allowance that covers nothing fails it. Where a partial fix pins a remaining member, the pin is a class-3 xfail (§ *Admission*), and the remaining members are listed in item 5's issue. A PR whose class line gives guarantee 1, 2 or 3 records its fact on #3087, and whoever files or fixes a second place deciding a fact listed there records it there, as that issue says; whether this item stays is the user's decision, made from that issue. An existing one-owner scan is kept or deleted as § *Admission*'s paragraph on a one-owner scan says. Where a committed pin is owed and cannot be written yet, the body lists it under *Known pin gaps* as having no oracle yet, with the issue that records it and, where the symptom can be reproduced, that run, the one reason § *Closing out a fix* accepts for a claimed fix. A comparison of a user's callable at sampled points, at construction or at a read, is none of these four unless a structure the protocol states bounds the callable between the points: it refuses what shows at its points and passes what lies between them, so a class line does not name it as what holds a fact, and a defect found between its points is answered by the fact made once by its owner (guarantee 1), a check at every read, or the user's stated responsibility, not by another point (user ruling, 2026-12-11). A count of members is not a committed check: it holds only at the sha it ran at;
 5. class fix (no member left at the head: the others deleted or made readers of the owner) or partial fix; for a partial fix, which admission below holds, and an open issue this PR does not close that lists the remaining members.
 
 A partial fix is admitted only when:
