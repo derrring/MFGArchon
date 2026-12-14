@@ -274,9 +274,9 @@ description and a new problem from it. A subclass's instances are not judged.
 - a `__call__` assigned on the instance of a Lagrangian of another class than those four, since Python reads
   `__call__` on the type;
 - an `effective_domain` or `lagrangian` assigned on a control cost's instance. The cost is then not as shipped, so
-  no Lagrangian is built beside its Hamiltonian: HJB-SL refuses that Hamiltonian where it is non-smooth, Howard and
-  the positive-QP fan refuse it, and the other routes read the Hamiltonian's closed forms. `effective_domain()` then
-  reports a set no route reads.
+  no Lagrangian is built beside its Hamiltonian: HJB-SL refuses that Hamiltonian where it is non-smooth, HJB-GFDM's
+  `inner_solver='howard'` and `monotonicity_scheme='positive_qp_fan'` refuse it, and the other routes read the
+  Hamiltonian's closed forms. `effective_domain()` then reports a set no route reads.
 
 ### A Lagrangian's numerical Legendre step
 
