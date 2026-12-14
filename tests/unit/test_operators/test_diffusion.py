@@ -1,5 +1,5 @@
 """
-Unit tests for DiffusionOperator and apply_diffusion.
+Unit tests for DiffusionOperator.
 
 Tests the unified diffusion operator div(D * grad(u)) that handles (RFC #1596, Path A: the
 coefficient is the PDE diffusion tensor D, applied directly with no internal squaring):
@@ -343,16 +343,6 @@ class TestVaryingTensorDiffusion:
         # Measured interior error 3.6e-12; margin ~2800x to the tolerance.
         expected = 2.0 + 4.0 * x
         np.testing.assert_allclose(Du[5:-5], expected[5:-5], atol=1e-8)
-
-
-# =============================================================================
-# scipy Interface
-# =============================================================================
-
-
-# =============================================================================
-# Convenience Function
-# =============================================================================
 
 
 # =============================================================================

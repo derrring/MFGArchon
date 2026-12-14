@@ -1,7 +1,7 @@
 """
 Unit tests for Backend Factory.
 
-Tests backend registration, discovery, creation, and auto-selection logic.
+Tests backend registration, discovery and creation.
 """
 
 import sys
@@ -61,7 +61,7 @@ class TestBackendRegistration:
 
 
 class TestCreateBackend:
-    """Test backend creation and auto-selection."""
+    """Test backend creation."""
 
     def test_create_numpy_backend_explicit(self):
         """Test explicit numpy backend creation."""
