@@ -90,10 +90,10 @@ def test_the_numerical_step_refuses_a_batch_by_name():
 
 
 def test_a_separable_lagrangian_subclass_overriding_call_is_refused_where_it_is_defined():
-    """Class 1. Regression: the subclass builds. Its problem's H is then ``as_hamiltonian()``'s, from the control
-    cost, and the override changes no result; the evidence comment on #3092 prints that H against the override's
-    conjugate. The refusal is a ``TypeError`` naming the class and the method."""
-    with pytest.raises(TypeError, match=r"_OwnCall.*__call__"):
+    """Class 1. Regression: the subclass builds. Its problem's H is then the one built on its control cost, potential
+    and coupling, and the override changes no result; the evidence comment on #3092 prints that H against the
+    override's conjugate. The refusal is a ``TypeError`` naming the class: every subclass is refused."""
+    with pytest.raises(TypeError, match=r"_OwnCall"):
 
         class _OwnCall(hm.SeparableLagrangian):
             def __call__(self, t, x, alpha, m):

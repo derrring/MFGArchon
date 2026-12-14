@@ -109,33 +109,17 @@ def test_a_lagrangian_defined_problem_builds(lagrangian, derived):
     assert isinstance(_problem(_lagrangian_components(lagrangian())).hamiltonian_class, derived)
 
 
-class _NotAHamiltonianLagrangian(hm.LagrangianBase):
-    """A user's Lagrangian whose Legendre transform returns something that is not a Hamiltonian."""
+def test_a_legendre_transform_the_problem_does_not_read_is_refused_where_it_is_defined():
+    """Class 1. Regression: the subclass builds. A problem built from it solves ``DualHamiltonian(L)``, the
+    Hamiltonian the derivation builds (#3092), and the override is a value no route reads. The Lagrangian declares
+    itself convex, so the override is its one defect. The refusal is a ``TypeError`` naming the class."""
+    with pytest.raises(TypeError, match="_OwnLegendreTransform"):
 
-    def __call__(self, t, x, alpha, m):
-        return 0.5 * np.sum(_a(alpha) ** 2, axis=-1)
+        class _OwnLegendreTransform(hm.LagrangianBase):
+            convex_in_alpha = True
 
-    def legendre_transform(self):
-        return "not a Hamiltonian"
+            def __call__(self, t, x, alpha, m):
+                return 0.5 * np.sum(_a(alpha) ** 2, axis=-1)
 
-
-class _NotAHamiltonianSeparableLagrangian(hm.SeparableLagrangian):
-    """A SeparableLagrangian subclass whose analytic conversion returns something that is not a Hamiltonian."""
-
-    def as_hamiltonian(self):
-        return "not a Hamiltonian"
-
-
-@pytest.mark.parametrize(
-    "lagrangian",
-    [
-        lambda: _NotAHamiltonianLagrangian(),
-        lambda: _NotAHamiltonianSeparableLagrangian(control_cost=hm.QuadraticControlCost(control_cost=1.0)),
-    ],
-    ids=["legendre_transform", "as_hamiltonian"],
-)
-def test_a_derived_hamiltonian_that_is_not_one_is_refused(lagrangian):
-    """Refused where the problem derives it, from the components' fields as they are when it is built (#3028)."""
-    components = _lagrangian_components(lagrangian())
-    with pytest.raises(TypeError, match=r"hamiltonian must be a HamiltonianBase instance, got str"):
-        _problem(components)
+            def legendre_transform(self):
+                return "not a Hamiltonian"

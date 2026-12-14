@@ -33,7 +33,8 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
-from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.core.hamiltonian import HamiltonianBase, QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.core.model import derive_the_hamiltonian_and_lagrangian
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.grids import TensorProductGrid
 
@@ -114,20 +115,15 @@ def test_the_retired_obstacle_keyword_is_refused():
 
 
 def test_a_hamiltonian_that_cannot_carry_a_potential_refuses():
-    """Fail loud rather than skip. A soft wall quietly not applied is the whole of #2002."""
+    """Class 1. Fail loud rather than skip: a soft wall quietly not applied is the whole of #2002, and skipping is the
+    fallback the refusal replaced. The refusal is a ``NotImplementedError`` naming the Hamiltonian's class."""
 
-    class _NoPotential:
+    class _NoPotential(HamiltonianBase):
         def __call__(self, t, x, p, m):  # pragma: no cover - never invoked
             return 0.0
 
-    problem = _problem()
-    # Deliberate writes, which #3018's stage 2 excludes (line 65), to reach the composition's refusal directly: the
-    # problem's Hamiltonian and its state_penalty are written only by MFGProblem.__init__ (#3028)
-    object.__setattr__(problem, "_hamiltonian", _NoPotential())
-    object.__setattr__(problem, "state_penalty", _wall)
-
-    with pytest.raises(NotImplementedError, match="carries a potential"):
-        problem._compose_state_penalty_into_potential()
+    with pytest.raises(NotImplementedError, match="_NoPotential"):
+        derive_the_hamiltonian_and_lagrangian(_NoPotential(), None, state_penalty=_wall)
 
 
 # ---------------------------------------------------------------------------------------------

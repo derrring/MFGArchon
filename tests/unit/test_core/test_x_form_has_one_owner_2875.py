@@ -92,8 +92,8 @@ RELAYS = {
     "core/mfg_problem.py": [
         "MFGProblem.__init__.vola_value",
         "MFGProblem.diffusion.diffusion",
-        "MFGProblem._compose_state_penalty_into_potential.composed_potential",
     ],
+    "core/model.py": ["_walled.composed_potential"],
     "core/stochastic/stochastic_problem.py": [
         "StochasticMFGProblem.H_conditional",
         "StochasticMFGProblem.g_conditional",

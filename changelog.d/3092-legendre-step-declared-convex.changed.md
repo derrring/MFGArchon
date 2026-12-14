@@ -24,7 +24,26 @@
     returned one number for the batch, pairing that row's maximiser with every row.
   - **The semi-Lagrangian DPP reads the Lagrangian's box from its owner.** A box that is not `None` is read as given,
     where an empty one was replaced by (-10, 10).
-  - **A `SeparableLagrangian` subclass that overrides one of its methods is refused at class creation.** The methods
-    are `__call__`, `optimal_control`, `evaluate_hamiltonian`, `proximal` and `conjugate_argmax`. The problem's H,
-    built by `as_hamiltonian()` from the control cost, reads none of the overridden methods. `as_hamiltonian` stays
-    overridable.
+  - **Every `SeparableLagrangian` subclass is refused at class creation,** and so is a `LagrangianBase` subclass
+    that defines `legendre_transform`: a problem reads neither.
+- **A problem described by a Lagrangian solves the Hamiltonian the library builds from it** (Issue #3092): the
+  `SeparableHamiltonian` on a `SeparableLagrangian`'s control cost, potential and coupling, and `DualHamiltonian(L)`
+  for any other `LagrangianBase`. `as_hamiltonian()` and `legendre_transform()` return that Hamiltonian, so
+  `SeparableLagrangian.legendre_transform()` returns a `SeparableHamiltonian`, where it returned a `DualHamiltonian`.
+- **`MFGProblem.lagrangian_class` is the Lagrangian one rule chooses, not the object given** (Issue #3092). For a
+  separable game it is a `SeparableLagrangian` the library builds on the Hamiltonian's control cost, potential and
+  coupling, where the cost is of a class the library ships, as before for a problem described by a Hamiltonian; a
+  problem described by a `SeparableLagrangian` held the object given. For another `LagrangianBase` it is the one given,
+  only where neither its class nor its instance overrides `conjugate_argmax` or `evaluate_hamiltonian`; otherwise
+  `None`.
+- **A `SeparableHamiltonian`, `QuadraticMFGHamiltonian`, `SeparableLagrangian` or `DualHamiltonian` refuses every
+  attribute write once constructed,** on an instance of that class exactly, with a `TypeError` naming the attribute
+  (Issue #3092). Build a new description, and a new problem from it.
+- **An instance attribute that shadows its class makes a Hamiltonian or a control cost not as shipped** (Issue
+  #3092), where a list of family methods decided it: an instance `_value` or `is_smooth`, which the list did not name,
+  passed. The readers that require "as the library ships it" refuse such an instance.
+- **The default `LagrangianBase.evaluate_hamiltonian` refuses a `p` of two or more dimensions** with a `ValueError`,
+  before it reads `conjugate_argmax` (Issue #3092). It summed a batch into one number where `conjugate_argmax` is a
+  closed form that reads a batch.
+- **The semi-Lagrangian DPP reads a `SeparableLagrangian`'s box from its control cost's `effective_domain()`** in
+  both dimensions (Issue #3092), the set its Hamiltonian reads, with the fallback box where it is `None`.

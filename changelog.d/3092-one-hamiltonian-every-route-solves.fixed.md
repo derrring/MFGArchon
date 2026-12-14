@@ -1,0 +1,11 @@
+- **Every route of a problem solves one Hamiltonian** (Issue #3092). Each of these gave the semi-Lagrangian DPP
+  another game than the one every other route solved, with no error:
+  - a problem described by a `SeparableLagrangian` handed the DPP the object given, so an `as_hamiltonian` or
+    `legendre_transform` override, or one assigned on the instance, changed the Hamiltonian the other routes
+    solved and not the Lagrangian the DPP priced;
+  - a write after construction to the Lagrangian's control cost, potential or coupling reached the DPP and not the
+    Hamiltonian;
+  - an instance `_value` on a `SeparableHamiltonian` changed what its `__call__` returned while the DPP priced a
+    Lagrangian built on its cost;
+  - in 1-D, a bounded or L1 control cost was priced at its cheapest of 11 or 3 sample controls, not at the minimum
+    over its box. The DPP now runs a bounded search over the box.

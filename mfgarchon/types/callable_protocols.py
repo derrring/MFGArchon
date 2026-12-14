@@ -890,14 +890,16 @@ def bound_attribute(owner: Any, attr: str, slots: Slots, *, role: str) -> BoundC
 
     Keyed on identity rather than bound once at construction, because the attribute can be
     replaced afterwards (``MFGProblem`` composes a soft wall into a copy's ``_potential``), and a
-    binding cached earlier would silently keep evaluating the old callable.
+    binding cached earlier would silently keep evaluating the old callable. The cache is written
+    into ``owner.__dict__``, past an owner's write refusal (#3092): it is not a value the owner
+    was given.
     """
     fn = getattr(owner, attr)
     key = f"_{attr.lstrip('_')}_binding"
     cached = owner.__dict__.get(key)
     if cached is None or cached.fn is not fn:
         cached = bind_user_callable(fn, slots, role=role)
-        setattr(owner, key, cached)
+        owner.__dict__[key] = cached
     return cached
 
 

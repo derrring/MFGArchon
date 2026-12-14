@@ -66,7 +66,7 @@ import numbers
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
 
 import numpy as np
 
@@ -1168,42 +1168,23 @@ def _population_rows(stack: Any, count: int, where: str) -> NDArray:
     return flat.reshape(rows, count)
 
 
-#: The family methods and primitives an instance may not hold in its own ``__dict__`` to be read as it ships (#2335).
-_FAMILY_METHODS = (
-    "__call__",
-    "dp",
-    "dm",
-    "dx",
-    "optimal_control",
-    "evaluate_H",
-    "evaluate_dp",
-    "evaluate_optimal_control",
-)
-
-
-#: The control cost's family methods, which a cost read as it ships may not hold in its own ``__dict__`` (#2914), with
-#: ``effective_domain``, which HJB-SL's DPP path reads as the control set (#2901).
-_COST_FAMILY_METHODS = (
-    "optimal_control",
-    "evaluate",
-    "dp",
-    "lagrangian",
-    "hamiltonian",
-    "proximal",
-    "effective_domain",
-)
+def _shadows(held: Any) -> list[str]:
+    """The names ``held``'s instance holds in its own ``__dict__`` that its type also resolves along its MRO: instance
+    attributes standing in for what its class defines, a family method or anything else a reader reads (#3092)."""
+    own = getattr(held, "__dict__", {})
+    return sorted(name for name in own if any(name in vars(kind) for kind in type(held).__mro__))
 
 
 def _why_the_cost_is_not_as_it_ships(held: Any, cost: type | tuple[type, ...]) -> str | None:
     """Why the control cost ``held`` is not one of ``cost`` as the library ships it, or ``None`` if it is: its type one of
-    ``cost`` exactly, compared by identity, and no family method of its own on its instance. A regularized cost
+    ``cost`` exactly, compared by identity, and no instance attribute that shadows its class (`_shadows`). A regularized cost
     (``regularize()``'s Moreau-Yosida envelope) is as shipped only when the cost it wraps is: a user's cost wrapped is
     still a user's cost (#2901). The cost half of `_why_not_as_it_ships`, which a reader that holds a cost and no
     Hamiltonian reads directly (#2901)."""
     costs = cost if isinstance(cost, tuple) else (cost,)
     if not any(type(held) is shipped for shipped in costs):
         return f"its control cost is a {type(held).__name__}, not a {' or '.join(c.__name__ for c in costs)}"
-    own = [name for name in _COST_FAMILY_METHODS if name in getattr(held, "__dict__", {})]
+    own = _shadows(held)
     if own:
         return f"its control cost's instance holds {own} of its own"
     if type(held) is _MoreauYosidaControlCost:
@@ -1233,8 +1214,8 @@ def _why_not_as_it_ships(
     "as the library ships it" (#2335, #2914).
 
     A Hamiltonian ships as it is when its type is one of ``classes`` exactly, compared by identity, and its instance
-    holds no family method in its own ``__dict__``. With ``cost``, its control cost must also be of that type exactly,
-    with no family method of its own (one type, or any of a tuple). ``classes`` defaults to ``SeparableHamiltonian`` and ``CongestionHamiltonian``,
+    holds no attribute in its own ``__dict__`` that its class also defines (`_shadows`, #3092). With ``cost``, its
+    control cost must also be of that type exactly, with no such attribute of its own (one type, or any of a tuple). ``classes`` defaults to ``SeparableHamiltonian`` and ``CongestionHamiltonian``,
     the set a library primitive reads its terms at a door's rows for (`_takes_the_rows_path`); `drift_is_the_control_costs`
     asks it with the classes whose drift is their control cost's. The check is by type, not by what a method reports,
     so a wrapper or a subclass reads as not shipped whatever it serves (#2915 review 1).
@@ -1243,7 +1224,7 @@ def _why_not_as_it_ships(
     kind = type(hamiltonian)
     if not any(kind is shipped for shipped in classes):
         return f"its class is {kind.__name__}"
-    own = [name for name in _FAMILY_METHODS if name in getattr(hamiltonian, "__dict__", {})]
+    own = _shadows(hamiltonian)
     if own:
         return f"its instance holds {own} of its own"
     if cost is not None:
@@ -1505,13 +1486,6 @@ class HamiltonianBase(MFGOperatorBase):
 
     # === SINGLE-SOURCE CONTRACT (Issue #1071) ===
 
-    # Physical volatility σ for the convenience evaluate(); ``None`` until the
-    # σ-source unification (#1071 Phase 6) wires it from the problem/coefficient
-    # field. The implicit-Newton hot path does NOT use this — base_hjb resolves σ
-    # at timestep scope and passes it to the stencil. Set explicitly to call
-    # evaluate(). Class-level default keeps object shape stable.
-    physical_sigma: float | NDArray | None = None
-
     def evaluate_H(self, state: HEvalState) -> NDArray:
         """Hamiltonian value ``H`` over a batch (Issue #1071 granular primitive).
 
@@ -1547,41 +1521,22 @@ class HamiltonianBase(MFGOperatorBase):
         """
         return np.asarray(self.dm(x=_state_x(state), m=state.m, p=state.p, t=state.t), dtype=float)
 
-    def evaluate(self, state: HEvalState) -> HamiltonianValues:
-        """Convenience: ``H``, ``∂H/∂p`` and physical σ in one bundle (Issue #1071).
+    def evaluate(self, state: HEvalState, volatility: float | NDArray) -> HamiltonianValues:
+        """Convenience: ``H``, ``∂H/∂p`` and the physical volatility σ in one bundle (Issue #1071).
 
-        THIN wrapper composing :meth:`evaluate_H` + :meth:`evaluate_dp` + the
-        physical volatility, for explicit solvers (WENO/SL Lax–Friedrichs speed) and
-        the future JAX spec. NOT used by the implicit-Newton hot path, which calls
-        the granular primitives so the residual never computes ``∂H/∂p`` and the
-        Jacobian never recomputes ``H``.
+        THIN wrapper composing :meth:`evaluate_H` + :meth:`evaluate_dp` + ``volatility``, for explicit solvers
+        (WENO/SL Lax–Friedrichs speed) and the future JAX spec. NOT used by the implicit-Newton hot path, which calls
+        the granular primitives so the residual never computes ``∂H/∂p`` and the Jacobian never recomputes ``H``.
+
+        ``volatility`` is σ, a scalar, broadcast to one value per point of ``state``, or an array, returned as given. A
+        non-finite value, ``None`` among them, is refused.
         """
-        return HamiltonianValues(
-            H=self.evaluate_H(state),
-            dH_dp=self.evaluate_dp(state),
-            volatility=self._resolve_physical_sigma(state),
-        )
-
-    def _resolve_physical_sigma(self, state: HEvalState) -> NDArray:
-        """Resolve :attr:`physical_sigma` to a batch array for :meth:`evaluate`.
-
-        Fail-fast when σ has not been set: the σ-source unification (#1071 Phase 6)
-        will wire it from the problem; until then, callers of the convenience
-        ``evaluate()`` must set ``physical_sigma`` explicitly.
-        """
-        if self.physical_sigma is None:
-            raise ValueError(
-                "HamiltonianBase.evaluate() needs a physical volatility but "
-                "`physical_sigma` is None. Set it before calling evaluate(); the "
-                "σ-source unification (Issue #1071 Phase 6) will wire it from the "
-                "problem. The implicit-Newton hot path uses evaluate_H/evaluate_dp "
-                "and does not require this."
-            )
-        sig = np.asarray(self.physical_sigma, dtype=float)
+        sig = np.asarray(volatility, dtype=float)
+        if not np.all(np.isfinite(sig)):
+            raise ValueError(f"HamiltonianBase.evaluate: volatility must be finite, got {volatility!r} (#3092)")
         if sig.ndim == 0:
-            n = int(np.asarray(state.x).shape[0])
-            return np.full(n, float(sig))
-        return sig
+            sig = np.full(int(np.asarray(state.x).shape[0]), float(sig))
+        return HamiltonianValues(H=self.evaluate_H(state), dH_dp=self.evaluate_dp(state), volatility=sig)
 
     def with_regularizer(self, reg: Regularizer) -> HamiltonianBase:
         """Compose a PHYSICS-ONLY regularizer, returning a NEW Hamiltonian (Issue #1071).
@@ -2054,6 +2009,41 @@ class HamiltonianBase(MFGOperatorBase):
 _FALLBACK_CONTROL_BOUNDS: tuple[float, float] = (-10.0, 10.0)
 
 
+def search_box(declared: tuple[float, float] | None) -> tuple[tuple[float, float], bool]:
+    """The box a numerical search over alpha runs on, and whether it is the fallback stand-in: ``declared``, the control
+    set, or ``_FALLBACK_CONTROL_BOUNDS`` when it is ``None`` (A = R^d). The one owner of that decision, read by the
+    numerical Legendre step and by HJB-SL's DPP (#3092)."""
+    if declared is None:
+        return _FALLBACK_CONTROL_BOUNDS, True
+    return declared, False
+
+
+#: The mark the constructor of a class that refuses writes once built sets on an instance of exactly that class (#3092).
+_BUILT_AS_SHIPPED = "_built_as_shipped"
+
+
+class _RefusesWritesOnceBuilt:
+    """Refuses every attribute write once the constructor has returned, on an instance whose type is exactly the class
+    whose constructor marked it (`_seal`): ``SeparableHamiltonian``, ``QuadraticMFGHamiltonian``, ``SeparableLagrangian``
+    and ``DualHamiltonian`` (#3092). A problem's Hamiltonian and the Lagrangian a route prices beside it are built on one
+    set of objects (`derive_the_hamiltonian_and_lagrangian`), and a write to one of them afterwards would change what
+    some routes read and not others. A subclass's instances are never marked, since a subclass is not as the library
+    ships it in any case. A copy or an unpickled instance carries the mark in its ``__dict__``."""
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if self.__dict__.get(_BUILT_AS_SHIPPED):
+            raise TypeError(
+                f"{type(self).__name__} refuses a write to {name} after construction (#3092): build a new "
+                f"{type(self).__name__} with the value you want, and a new problem from it."
+            )
+        object.__setattr__(self, name, value)
+
+    def _seal(self, cls: type) -> None:
+        """Mark this instance as built, where its type is exactly ``cls``, the class whose constructor is returning."""
+        if type(self) is cls:
+            self.__dict__[_BUILT_AS_SHIPPED] = True
+
+
 def _refuse_a_batch(lagrangian: Any, routine: str, name: str, value: NDArray) -> None:
     """Refuse ``value`` of two or more dimensions: the numerical Legendre step reads one point (#3092). Before #3092 the
     search ran at row 0 alone of a batch of shape (N, 1), with no error. A ``ValueError``, the class the batch readers meet
@@ -2110,6 +2100,18 @@ class LagrangianBase(MFGOperatorBase):
         "population_index": "which population's rows a stacked density holds: an index, not a value",
     }
 
+    def __init_subclass__(cls, **kwargs):
+        """Refuse a subclass that defines ``legendre_transform``: a problem's Hamiltonian is built by the derivation,
+        which reads no ``legendre_transform`` (`the_hamiltonian_of`, #3092), so an override would be a Hamiltonian no
+        route of a problem solves."""
+        super().__init_subclass__(**kwargs)
+        if "legendre_transform" in cls.__dict__:
+            raise TypeError(
+                f"{cls.__qualname__} defines legendre_transform, which a problem does not read: the Hamiltonian of a "
+                "LagrangianBase is DualHamiltonian(L), which reads its conjugate_argmax and evaluate_hamiltonian. Give "
+                "the closed form as conjugate_argmax, or describe the game as a Hamiltonian (#3092)."
+            )
+
     @property
     def is_hamiltonian(self) -> bool:
         return False
@@ -2161,16 +2163,10 @@ class LagrangianBase(MFGOperatorBase):
     # === Numerical search box: one owner for the control_bounds() fallback ===
 
     def _resolve_search_bounds(self) -> tuple[tuple[float, float], bool]:
-        """Return ((a_min, a_max), used_fallback) for the numerical routines.
-
-        Single owner of the ``control_bounds() or _FALLBACK_CONTROL_BOUNDS``
-        decision, shared by conjugate_argmax() and proximal() so the two cannot
-        drift apart on either the box or the truncation check.
-        """
-        declared = self.control_bounds()
-        if declared is None:
-            return _FALLBACK_CONTROL_BOUNDS, True
-        return declared, False
+        """Return ((a_min, a_max), used_fallback) for the numerical routines: ``control_bounds()`` through
+        `search_box`, shared by conjugate_argmax() and proximal() so the two cannot drift apart on either the box or
+        the truncation check."""
+        return search_box(self.control_bounds())
 
     def _reject_fallback_truncation(
         self,
@@ -2321,8 +2317,11 @@ class LagrangianBase(MFGOperatorBase):
         Hamiltonian's sign under MINIMIZE (Issue #1642). Analytic subclasses
         therefore override ``conjugate_argmax``, which both consumers read.
 
-        Computes the Hamiltonian value on-the-fly without DualHamiltonian.
+        Computes the Hamiltonian value on-the-fly without DualHamiltonian. It forms one number, so it refuses a ``p`` of
+        two or more dimensions before it reads ``conjugate_argmax``, which a subclass may override with a closed form
+        that reads a batch (#3092).
         """
+        _refuse_a_batch(self, "evaluate_hamiltonian", "p", np.asarray(p))
         dH_dp = self.conjugate_argmax(x=x, m=m, p=p, t=t)
         # THE MAXIMISER IS -dH_dp, NOT dH_dp (#2375 ruling 5). H = sup{-p.a - L} is attained at
         # alpha* = -dH/dp, so L must be evaluated THERE. The pairing term is unaffected --
@@ -2414,13 +2413,15 @@ class LagrangianBase(MFGOperatorBase):
     # === Legacy: Legendre transform ===
 
     def legendre_transform(self) -> HamiltonianBase:
-        """The Hamiltonian of this Lagrangian, ``DualHamiltonian(self)``, which reads its ``evaluate_hamiltonian`` and
-        ``conjugate_argmax``: the closed form where the subclass overrides ``conjugate_argmax``, and otherwise the
-        numerical step, which needs ``convex_in_alpha = True`` (#3092)."""
-        return DualHamiltonian(self)
+        """The Hamiltonian of this Lagrangian, the one a problem described by it solves (`the_hamiltonian_of`, #3092):
+        ``DualHamiltonian(self)``, which reads its ``evaluate_hamiltonian`` and ``conjugate_argmax``, the closed form
+        where the subclass overrides ``conjugate_argmax`` and otherwise the numerical step, which needs
+        ``convex_in_alpha = True``; for a ``SeparableLagrangian``, the ``SeparableHamiltonian`` on its control cost,
+        potential and coupling."""
+        return the_hamiltonian_of(self)
 
 
-class SeparableLagrangian(LagrangianBase):
+class SeparableLagrangian(_RefusesWritesOnceBuilt, LagrangianBase):
     """Separable Lagrangian: L(t, x, alpha, m) = L_control(alpha) + V(t, x) + f(m), V and f costs.
 
     The non-kinetic terms carry the OPPOSITE sign to the Hamiltonian's, so that this
@@ -2439,9 +2440,10 @@ class SeparableLagrangian(LagrangianBase):
     coupling : callable or None
         f(m). If None, f = 0.
 
-    A problem's H is ``as_hamiltonian()``'s, built from the control cost, the potential and the coupling, so it reads
-    none of ``__call__``, ``optimal_control``, ``evaluate_hamiltonian``, ``proximal`` and ``conjugate_argmax``. A
-    subclass that overrides one of them is refused at class creation (#3092): subclass ``LagrangianBase`` with
+    A problem described by it solves the ``SeparableHamiltonian`` built on its control cost, potential and coupling, and
+    the routes that price a Lagrangian read one the library builds on that Hamiltonian's own objects
+    (`derive_the_hamiltonian_and_lagrangian`, #3092). No method of this object is read on a problem's route, so a
+    subclass is refused at class creation, and a write after construction is refused: subclass ``LagrangianBase`` with
     ``convex_in_alpha = True`` for a Lagrangian of your own, or give this class a control cost.
     """
 
@@ -2450,26 +2452,17 @@ class SeparableLagrangian(LagrangianBase):
         "coupling": ("_coupling", DENSITY_SLOTS),
     }
 
-    _CLOSED_FORMS: ClassVar[tuple[str, ...]] = (
-        "__call__",
-        "optimal_control",
-        "evaluate_hamiltonian",
-        "proximal",
-        "conjugate_argmax",
-    )
-
     def __init_subclass__(cls, **kwargs):
-        """Refuse a subclass whose MRO overrides one of ``_CLOSED_FORMS`` before reaching this class (#3092, D1)."""
+        """Refuse every subclass (#3092): a problem reads no method of a ``SeparableLagrangian``, only its control cost,
+        potential and coupling, so whatever a subclass defines would be a value no route reads."""
         super().__init_subclass__(**kwargs)
-        for name in SeparableLagrangian._CLOSED_FORMS:
-            if getattr(cls, name) is not getattr(SeparableLagrangian, name):
-                raise TypeError(
-                    f"{cls.__qualname__} overrides {name}, which a problem's H does not read: the H a problem derives "
-                    "from a SeparableLagrangian is as_hamiltonian()'s, built from its control cost, potential and "
-                    "coupling. Subclass LagrangianBase with convex_in_alpha = True for a Lagrangian of your own, or "
-                    "give SeparableLagrangian a control cost (docs/user/CONVENTIONS.md, \"A Lagrangian's numerical "
-                    'Legendre step"; #3092).'
-                )
+        raise TypeError(
+            f"{cls.__qualname__} subclasses SeparableLagrangian, whose methods a problem does not read: a problem built "
+            "from a SeparableLagrangian solves the SeparableHamiltonian on its control cost, potential and coupling. "
+            "Subclass LagrangianBase with convex_in_alpha = True for a Lagrangian of your own, or give "
+            'SeparableLagrangian a control cost (docs/user/CONVENTIONS.md, "A Lagrangian\'s numerical Legendre step"; '
+            "#3092)."
+        )
 
     def __init__(
         self,
@@ -2484,6 +2477,7 @@ class SeparableLagrangian(LagrangianBase):
         if potential is not None:
             _bound_potential(self)
         _bind_density_terms(self, "_coupling")
+        self._seal(SeparableLagrangian)
 
     def __call__(self, t, x, alpha, m):
         """L = L_control(alpha) + V(t, x) + f(m): V and f are costs (#2375 ruling 3).
@@ -2531,15 +2525,26 @@ class SeparableLagrangian(LagrangianBase):
         return self.control_cost.effective_domain()
 
     def as_hamiltonian(self) -> SeparableHamiltonian:
-        """Return the corresponding SeparableHamiltonian (shared control_cost)."""
+        """The ``SeparableHamiltonian`` on this Lagrangian's control cost, potential and coupling, the one a problem
+        described by it solves (`the_hamiltonian_of`, #3092)."""
+        return cast("SeparableHamiltonian", the_hamiltonian_of(self))
+
+
+def the_hamiltonian_of(lagrangian: LagrangianBase) -> HamiltonianBase:
+    """The Hamiltonian of ``lagrangian``, built by the library, the one every route of a problem described by it solves
+    (#3092): for a ``SeparableLagrangian``, the ``SeparableHamiltonian`` on its control cost, potential and coupling; for
+    any other ``LagrangianBase``, ``DualHamiltonian(lagrangian)``. It reads no method of ``lagrangian`` to build it, so
+    ``legendre_transform`` and ``as_hamiltonian`` return what it returns."""
+    if isinstance(lagrangian, SeparableLagrangian):
         return SeparableHamiltonian(
-            control_cost=self.control_cost,
-            potential=self._potential,
-            coupling=self._coupling,
+            control_cost=lagrangian.control_cost,
+            potential=lagrangian._potential,
+            coupling=lagrangian._coupling,
         )
+    return DualHamiltonian(lagrangian)
 
 
-class DualHamiltonian(HamiltonianBase):
+class DualHamiltonian(_RefusesWritesOnceBuilt, HamiltonianBase):
     """
     The Hamiltonian of a Lagrangian, H(t, x, p, m) = sup_α { -p·α - L(t, x, α, m) }   (#2375 ruling 5).
 
@@ -2577,6 +2582,7 @@ class DualHamiltonian(HamiltonianBase):
             if refusal is not None:
                 raise refusal
         self.lagrangian = lagrangian
+        self._seal(DualHamiltonian)
 
     def __call__(
         self,
@@ -2800,7 +2806,7 @@ class DualLagrangian(LagrangianBase):
 # ============================================================================
 
 
-class SeparableHamiltonian(HamiltonianBase):
+class SeparableHamiltonian(_RefusesWritesOnceBuilt, HamiltonianBase):
     """
     Separable Hamiltonian: H(t, x, p, m) = H_control(p) - V(t, x) - f(m).
 
@@ -2883,6 +2889,12 @@ class SeparableHamiltonian(HamiltonianBase):
         if potential is not None:
             _bound_potential(self)
         _bind_density_terms(self, "_coupling", "_coupling_dm")
+        self._seal(SeparableHamiltonian)
+
+    def _hold_a_composed_potential(self, potential: Any) -> None:
+        """Write ``potential`` as this Hamiltonian's potential, past the write refusal: the one writer, for a problem's
+        soft wall composed into a copy of the Hamiltonian it was given (`derive_the_hamiltonian_and_lagrangian`, #3092)."""
+        object.__setattr__(self, "_potential", potential)
 
     def __call__(
         self,
@@ -3382,6 +3394,7 @@ class QuadraticMFGHamiltonian(SeparableHamiltonian):
             coupling_dm=lambda m: 2 * m,
         )
         self.coupling_coefficient = coupling_coefficient
+        self._seal(QuadraticMFGHamiltonian)
 
 
 # ============================================================================
