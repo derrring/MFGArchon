@@ -97,6 +97,9 @@ There is no factory to reach for.
 
 No interface is fixed for v1.0 yet, so user-facing text does not call any constructor form "the v1.0 API" (user ruling, 2026-10-12). `MFGProblem(model=Model(...), domain=..., conditions=Conditions(...))` is "the model/domain/conditions form", and `MFGProblem(geometry=, components=, ...)` is "the components= form".
 
+### Naming a parameter (user ruling, 2026-12-14)
+A parameter named for a symbol of the problem reads as the symbol with its subscript: the symbol, then where or when it is taken, as `m_initial` for $m_0$, `u_terminal` for $u_T$, and `theta_initial`. A parameter named in words reads as the mathematics says those words: `terminal_coupling` is $G[m(T)]$, an object of its own and not the running coupling taken at $T$, and `conditional_terminal_cost` is a terminal cost that takes $\theta$. A value that states, for each value of an index, what an existing parameter already states is given to that parameter, as a type that says it is indexed, and takes no parameter of its own: two parameters stating one thing are two owners of it (§ *Local patches are the anti-pattern*).
+
 ### Import style
 ```python
 from mfgarchon import MFGProblem, BoundaryConditions
@@ -271,7 +274,8 @@ unauditable; adding to it casually is how it got there.
    `kill_count` in both files by the number removed, and changes nothing else, `_measured_at`
    included; the edit-time list below says how its body lists the credits. A deletion that would
    bring a `kill_count` to 0 removes a mutation's only credited node, and is not made without the
-   user; with the user's agreement, that mutation's `status` becomes `UNCOVERED` in both files and
+   user, or in the suite sweep without the approving session (§ *Admission*, user ruling,
+   2026-12-14); once it is agreed, that mutation's `status` becomes `UNCOVERED` in both files and
    the mutation joins the matrix's `uncovered`.
    This is not a re-record, which the one-run rule above governs, and the re-record after the suite
    sweep supersedes it. Where two open PRs remove nodes, the second to merge re-runs its removal on
@@ -351,8 +355,10 @@ parametrized test or a loop over inputs.** A change touches a test when it force
 also when it edits a fixture or helper the test reads so that a value the test receives from it, or
 what an assertion inside it checks, changes; an edit that changes neither, such as a refactor that
 hands every reader the same values, touches no reader through the fixture or helper (user ruling,
-2026-12-13). A reader whose own text such an edit forces to change, as a rename does, is touched by
-that forced edit. A touched test is judged as follows:
+2026-12-13). What a test receives from a shared value is what its assertions read from it: from a
+dict of allowances that a scan takes as its default, the site list the scan returns, filtered as the
+test filters it (user ruling, 2026-12-13). A reader whose own text such an edit forces to change,
+as a rename does, is touched by that forced edit. A touched test is judged as follows:
 - an assertion on a name, a signature, a message's wording or a call path that the change turned red
   is deleted, not updated, unless it is in one of the four classes;
 - an assertion on a value that the change turned red is a changed result, and the change is wrong
@@ -396,9 +402,14 @@ reads or names it, with what was done. A name private to its module is searched 
 and in the module's importers when the file goes. A target of `scripts/oracle_pins.txt` or any
 test or row inside one, a test or test file an open issue names as evidence, as a reproducer or as
 a thing to keep, and a mutation's only credited node (class 1's paragraph on the kill matrix) are
-not deleted without the user, whichever rule would delete them, and the PR body lists them. An
-issue whose recorded user ruling orders the deletion, or one filed for a skip (below), does not
-hold the test.
+not deleted without the user, whichever rule would delete them, and the PR body lists them. In
+the suite sweep (#3088) the approving session decides them in the user's place (user ruling,
+2026-12-14). It reads an oracle target as any other test: its reference has a source, its
+tolerance follows from that source or from a measured error over a stated factor, and it goes red
+under the defect it is said to catch. A target that fails any of the three is deleted, its part in
+`scripts/oracle_pins.txt` returns to `-` under a comment naming the reason, and #2512 gets a
+comment, since its count moves. An issue whose recorded user ruling orders the deletion, or one
+filed for a skip (below), does not hold the test.
 
 **The suite sweep** deletes what falls in either layer (user ruling, 2026-12-10, adopting the two
 layers the approving session proposed), judging assertion by assertion, and row by row for a parametrized
