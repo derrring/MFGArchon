@@ -30,8 +30,9 @@
 # under a comment naming the guarantee and its evidence comment, until the user rules how #2512 counts it. No
 # structural guard is added as a target before 1.0 (user ruling, 2026-12-10). The two rulings replace the audit
 # session's ruling of 2026-10-09, #2512 comment 6073690080: the 2026-12-13 one on its consumer pins, the
-# 2026-12-10 one on its structural guard. A target already listed, a structural guard included, is not deleted
-# by any change without the user (AGENTS.md § Admission).
+# 2026-12-10 one on its structural guard. A target already listed, a structural guard included, is deleted by
+# a change only with the user's agreement, or in the suite sweep (#3088) with the approving session's, which
+# reads it as AGENTS.md § Admission says (user ruling, 2026-12-14).
 # A routing pin proves only that a cell solves as another one, so a cell pinned that way also carries a `-`
 # part, under a comment naming the cell it awaits, until that cell is met; the PR that meets it replaces the
 # `-`. An FP NEUMANN cell awaits the NO_FLUX cell of its family and dimension. Ruled by the audit session,
