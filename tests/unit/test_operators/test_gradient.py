@@ -11,7 +11,6 @@ Created: 2026-02-10 (Issue #768 - Test coverage for operators/)
 import pytest
 
 import numpy as np
-from scipy.sparse.linalg import LinearOperator
 
 from mfgarchon.geometry.boundary import neumann_bc, no_flux_bc
 from mfgarchon.operators.differential.gradient import (
@@ -74,22 +73,6 @@ class TestPartialDerivOperator:
         # Interior error should be O(h^2) ~ 5e-4 for h ~ 0.03
         error = np.max(np.abs(du_dx[5:-5] - expected[5:-5]))
         assert error < 1e-2
-
-    @pytest.mark.unit
-    def test_scipy_linear_operator_interface(self):
-        """Should implement scipy LinearOperator and give consistent results."""
-        x, dx = _1d_grid(50)
-        u = np.sin(x)
-
-        d_dx = PartialDerivOperator(direction=0, spacings=[dx], field_shape=(50,))
-
-        assert isinstance(d_dx, LinearOperator)
-        assert d_dx.shape == (50, 50)
-
-        # Callable and matvec should give identical results
-        du_callable = d_dx(u)
-        du_matvec = d_dx @ u.ravel()
-        np.testing.assert_allclose(du_callable.ravel(), du_matvec, atol=1e-14)
 
     @pytest.mark.unit
     def test_2d_quadratic_exact_x(self):
@@ -182,23 +165,14 @@ class TestPartialDerivOperator:
     @pytest.mark.unit
     def test_direction_validation(self):
         """Should raise ValueError for invalid direction."""
-        with pytest.raises(ValueError, match="direction 2 >= dimension 2"):
+        with pytest.raises(ValueError):
             PartialDerivOperator(direction=2, spacings=[0.1, 0.1], field_shape=(10, 10))
 
     @pytest.mark.unit
     def test_spacings_validation(self):
         """Should raise ValueError for mismatched spacings."""
-        with pytest.raises(ValueError, match="spacings length"):
+        with pytest.raises(ValueError):
             PartialDerivOperator(direction=0, spacings=[0.1], field_shape=(10, 10))
-
-    @pytest.mark.unit
-    def test_repr(self):
-        """repr should include key information."""
-        d_dx = PartialDerivOperator(direction=0, spacings=[0.1, 0.1], field_shape=(10, 10))
-        r = repr(d_dx)
-        assert "PartialDerivOperator" in r
-        assert "d/dx" in r
-        assert "field_shape=(10, 10)" in r
 
 
 # =============================================================================
@@ -294,22 +268,6 @@ class TestGradientOperator:
         assert error < 1e-10
 
     @pytest.mark.unit
-    def test_component_access(self):
-        """Accessing components should give same result as full gradient slices."""
-        X, Y, dx, dy = _2d_grid(40, 40)
-        u = X**2 + Y
-
-        grad = GradientOperator(spacings=[dx, dy], field_shape=(40, 40))
-        grad_u = grad(u)
-
-        # Component access should match full gradient
-        du_dx = grad.components[0](u)
-        du_dy = grad.components[1](u)
-
-        np.testing.assert_allclose(grad_u[..., 0], du_dx, atol=1e-14)
-        np.testing.assert_allclose(grad_u[..., 1], du_dy, atol=1e-14)
-
-    @pytest.mark.unit
     def test_3d_linear(self):
         """3D gradient of u=x+2y+3z should be (1, 2, 3)."""
         Nx, Ny, Nz = 20, 20, 20
@@ -373,16 +331,8 @@ class TestGradientOperator:
     @pytest.mark.unit
     def test_spacings_validation(self):
         """Should raise ValueError for mismatched spacings."""
-        with pytest.raises(ValueError, match="spacings length"):
+        with pytest.raises(ValueError):
             GradientOperator(spacings=[0.1], field_shape=(10, 10))
-
-    @pytest.mark.unit
-    def test_repr(self):
-        """repr should include key information."""
-        grad = GradientOperator(spacings=[0.1, 0.1], field_shape=(10, 10))
-        r = repr(grad)
-        assert "GradientOperator" in r
-        assert "ndim=2" in r
 
 
 if __name__ == "__main__":

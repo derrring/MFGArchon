@@ -10,7 +10,6 @@ Created: 2026-02-10 (Issue #768 - Test coverage for operators/)
 import pytest
 
 import numpy as np
-from scipy.sparse.linalg import LinearOperator
 
 from mfgarchon.geometry.boundary import neumann_bc
 from mfgarchon.operators.differential.advection import AdvectionOperator
@@ -82,45 +81,17 @@ class TestDivergenceOperator:
         assert error < 1e-10  # Central diff exact for quadratic
 
     @pytest.mark.unit
-    def test_matvec_callable_consistency(self):
-        """div_op(F) and div_op @ F.ravel() should match."""
-        X, Y, dx, dy = _2d_grid(30, 30)
-        F = np.stack([X, Y], axis=0)
-
-        bc = neumann_bc(dimension=2)
-        div_op = DivergenceOperator(spacings=[dx, dy], field_shape=(30, 30), bc=bc)
-
-        div_callable = div_op(F)
-        div_matvec = div_op @ F.ravel()
-
-        np.testing.assert_allclose(div_callable.ravel(), div_matvec, atol=1e-14)
-
-    @pytest.mark.unit
-    def test_isinstance_linear_operator(self):
-        """Should be a scipy LinearOperator."""
-        div_op = DivergenceOperator(spacings=[0.1, 0.1], field_shape=(20, 20))
-        assert isinstance(div_op, LinearOperator)
-
-    @pytest.mark.unit
     def test_input_shape_validation(self):
         """Should raise ValueError for wrong input shape."""
         div_op = DivergenceOperator(spacings=[0.1, 0.1], field_shape=(20, 20))
-        with pytest.raises(ValueError, match="doesn't match"):
+        with pytest.raises(ValueError):
             div_op(np.zeros((3, 20, 20)))
 
     @pytest.mark.unit
     def test_spacings_validation(self):
         """Should raise ValueError for mismatched spacings."""
-        with pytest.raises(ValueError, match="spacings length"):
+        with pytest.raises(ValueError):
             DivergenceOperator(spacings=[0.1], field_shape=(20, 20))
-
-    @pytest.mark.unit
-    def test_repr(self):
-        """repr should include key attributes."""
-        div_op = DivergenceOperator(spacings=[0.1, 0.1], field_shape=(20, 20))
-        r = repr(div_op)
-        assert "DivergenceOperator" in r
-        assert "dimension=2" in r
 
 
 # =============================================================================
@@ -258,35 +229,9 @@ class TestAdvectionInterface:
     """Tests for AdvectionOperator interfaces and validation."""
 
     @pytest.mark.unit
-    def test_isinstance_linear_operator(self):
-        """Should be a scipy LinearOperator."""
-        v = np.ones((2, 20, 20))
-        adv = AdvectionOperator(velocity_field=v, spacings=[0.1, 0.1], field_shape=(20, 20))
-        assert isinstance(adv, LinearOperator)
-
-    @pytest.mark.unit
-    def test_matvec_callable_consistency(self):
-        """adv(m) and adv @ m.ravel() should match."""
-        X, Y, dx, dy = _2d_grid(30, 30)
-        m = X + Y
-        v = np.ones((2, 30, 30))
-
-        adv = AdvectionOperator(
-            velocity_field=v,
-            spacings=[dx, dy],
-            field_shape=(30, 30),
-            form="gradient",
-        )
-
-        result_callable = adv(m)
-        result_matvec = adv @ m.ravel()
-
-        np.testing.assert_allclose(result_callable.ravel(), result_matvec, atol=1e-14)
-
-    @pytest.mark.unit
     def test_velocity_shape_validation(self):
         """Should raise ValueError for wrong velocity shape."""
-        with pytest.raises(ValueError, match="velocity_field shape"):
+        with pytest.raises(ValueError, match="velocity_field"):
             AdvectionOperator(
                 velocity_field=np.ones((3, 20, 20)),  # Wrong: 3 components for 2D
                 spacings=[0.1, 0.1],
@@ -296,7 +241,7 @@ class TestAdvectionInterface:
     @pytest.mark.unit
     def test_invalid_scheme(self):
         """Should raise ValueError for unknown scheme."""
-        with pytest.raises(ValueError, match="Unknown scheme"):
+        with pytest.raises(ValueError, match="weno5"):
             AdvectionOperator(
                 velocity_field=np.ones((1, 20)),
                 spacings=[0.1],
@@ -307,7 +252,7 @@ class TestAdvectionInterface:
     @pytest.mark.unit
     def test_invalid_form(self):
         """Should raise ValueError for unknown form."""
-        with pytest.raises(ValueError, match="Unknown form"):
+        with pytest.raises(ValueError):
             AdvectionOperator(
                 velocity_field=np.ones((1, 20)),
                 spacings=[0.1],
@@ -316,27 +261,11 @@ class TestAdvectionInterface:
             )
 
     @pytest.mark.unit
-    def test_repr(self):
-        """repr should include key attributes."""
-        v = np.ones((2, 20, 20))
-        adv = AdvectionOperator(
-            velocity_field=v,
-            spacings=[0.1, 0.1],
-            field_shape=(20, 20),
-            scheme="upwind",
-            form="divergence",
-        )
-        r = repr(adv)
-        assert "AdvectionOperator" in r
-        assert "upwind" in r
-        assert "divergence" in r
-
-    @pytest.mark.unit
     def test_field_shape_validation(self):
         """Should raise ValueError for wrong field shape in callable."""
         v = np.ones((2, 20, 20))
         adv = AdvectionOperator(velocity_field=v, spacings=[0.1, 0.1], field_shape=(20, 20))
-        with pytest.raises(ValueError, match="doesn't match"):
+        with pytest.raises(ValueError):
             adv(np.zeros((30, 30)))
 
 

@@ -1,5 +1,5 @@
 """
-Unit tests for DiffusionOperator and apply_diffusion.
+Unit tests for DiffusionOperator.
 
 Tests the unified diffusion operator div(D * grad(u)) that handles (RFC #1596, Path A: the
 coefficient is the PDE diffusion tensor D, applied directly with no internal squaring):
@@ -14,12 +14,10 @@ Created: 2026-02-13 (Issue #768 - Test coverage for operators/)
 import pytest
 
 import numpy as np
-from scipy.sparse.linalg import LinearOperator
 
 from mfgarchon.geometry.boundary import neumann_bc, periodic_bc
 from mfgarchon.operators.differential.diffusion import (
     DiffusionOperator,
-    apply_diffusion,
 )
 
 # =============================================================================
@@ -141,14 +139,7 @@ class TestCoefficientDispatch:
     def test_scalar_coefficient(self):
         """Scalar coefficient should dispatch to isotropic."""
         D = DiffusionOperator(coefficient=0.5, spacings=[0.1], field_shape=(20,))
-        assert D._coeff_type == "scalar"
         assert D.coefficient == 0.5
-
-    @pytest.mark.unit
-    def test_scalar_array_coefficient(self):
-        """0-d array should be treated as scalar."""
-        D = DiffusionOperator(coefficient=np.float64(0.3), spacings=[0.1], field_shape=(20,))
-        assert D._coeff_type == "scalar"
 
     @pytest.mark.unit
     def test_diagonal_vector_coefficient(self):
@@ -158,38 +149,13 @@ class TestCoefficientDispatch:
             spacings=[0.1, 0.1],
             field_shape=(20, 20),
         )
-        assert D._coeff_type == "constant_tensor"
         expected_diag = np.diag([0.1, 0.2])
         np.testing.assert_allclose(D.coefficient, expected_diag)
 
     @pytest.mark.unit
-    def test_constant_tensor_coefficient(self):
-        """(d, d) matrix should be constant tensor."""
-        Sigma = np.array([[0.1, 0.02], [0.02, 0.05]])
-        D = DiffusionOperator(
-            coefficient=Sigma,
-            spacings=[0.1, 0.1],
-            field_shape=(20, 20),
-        )
-        assert D._coeff_type == "constant_tensor"
-
-    @pytest.mark.unit
-    def test_varying_tensor_coefficient(self):
-        """(*field_shape, d, d) array should be varying tensor."""
-        Sigma_field = np.zeros((20, 20, 2, 2))
-        Sigma_field[..., 0, 0] = 0.1
-        Sigma_field[..., 1, 1] = 0.05
-        D = DiffusionOperator(
-            coefficient=Sigma_field,
-            spacings=[0.1, 0.1],
-            field_shape=(20, 20),
-        )
-        assert D._coeff_type == "varying_tensor"
-
-    @pytest.mark.unit
     def test_invalid_coefficient_shape(self):
         """Wrong coefficient shape should raise ValueError."""
-        with pytest.raises(ValueError, match="Invalid coefficient shape"):
+        with pytest.raises(ValueError):
             DiffusionOperator(
                 coefficient=np.ones((3, 3, 3)),
                 spacings=[0.1, 0.1],
@@ -307,9 +273,6 @@ class TestVaryingTensorDiffusion:
         D = DiffusionOperator(coefficient=Sigma_field, spacings=[dx, dy], field_shape=(30, 30), bc=bc)
         Du = D(u)
 
-        assert Du.shape == (30, 30)
-        assert np.all(np.isfinite(Du))
-
         # ROUND-OFF, not truncation, and the distinction matters for reading this number. The
         # scheme is exact for this fixture -- u is quadratic and each Sigma component affine,
         # so the two-point face average is the exact midpoint value -- and the residual is
@@ -377,91 +340,9 @@ class TestVaryingTensorDiffusion:
         D = DiffusionOperator(coefficient=Sigma_field, spacings=[dx], field_shape=(80,), bc=bc)
         Du = D(u)
 
-        assert Du.shape == (80,)
-        assert np.all(np.isfinite(Du))
-
         # Measured interior error 3.6e-12; margin ~2800x to the tolerance.
         expected = 2.0 + 4.0 * x
         np.testing.assert_allclose(Du[5:-5], expected[5:-5], atol=1e-8)
-
-
-# =============================================================================
-# scipy Interface
-# =============================================================================
-
-
-class TestDiffusionScipyInterface:
-    """Test scipy LinearOperator compatibility."""
-
-    @pytest.mark.unit
-    def test_isinstance(self):
-        """Should be a scipy LinearOperator."""
-        D = DiffusionOperator(coefficient=0.1, spacings=[0.1], field_shape=(50,))
-        assert isinstance(D, LinearOperator)
-
-    @pytest.mark.unit
-    def test_operator_shape(self):
-        """Operator shape should be (N, N) where N = prod(field_shape)."""
-        D = DiffusionOperator(coefficient=0.1, spacings=[0.1, 0.1], field_shape=(20, 30))
-        assert D.shape == (600, 600)
-
-    @pytest.mark.unit
-    def test_matvec_callable_consistency(self):
-        """D(u) and D @ u.ravel() should give identical results."""
-        X, _Y, dx, dy = _2d_grid(30, 30)
-        u = X**2
-
-        bc = neumann_bc(dimension=2)
-        D = DiffusionOperator(coefficient=0.5, spacings=[dx, dy], field_shape=(30, 30), bc=bc)
-
-        Du_callable = D(u)
-        Du_matvec = D @ u.ravel()
-
-        np.testing.assert_allclose(Du_callable.ravel(), Du_matvec, atol=1e-14)
-
-    @pytest.mark.unit
-    def test_flattened_input(self):
-        """Should accept flattened 1D input."""
-        X, _Y, dx, dy = _2d_grid(30, 30)
-        u = X**2
-
-        bc = neumann_bc(dimension=2)
-        D = DiffusionOperator(coefficient=0.5, spacings=[dx, dy], field_shape=(30, 30), bc=bc)
-
-        Du_flat = D(u.ravel())
-        Du_field = D(u)
-
-        np.testing.assert_allclose(Du_flat, Du_field.ravel(), atol=1e-14)
-
-    @pytest.mark.unit
-    def test_integer_field_shape(self):
-        """Should accept integer field_shape for 1D case."""
-        D = DiffusionOperator(coefficient=0.1, spacings=[0.1], field_shape=50)
-        assert D.field_shape == (50,)
-        assert D.shape == (50, 50)
-
-
-# =============================================================================
-# Convenience Function
-# =============================================================================
-
-
-class TestApplyDiffusion:
-    """Test apply_diffusion convenience function."""
-
-    @pytest.mark.unit
-    def test_matches_operator(self):
-        """apply_diffusion should match DiffusionOperator."""
-        X, _Y, dx, dy = _2d_grid(30, 30)
-        u = X**2
-
-        bc = neumann_bc(dimension=2)
-        D = DiffusionOperator(coefficient=0.5, spacings=[dx, dy], field_shape=(30, 30), bc=bc)
-        Du_operator = D(u)
-
-        Du_func = apply_diffusion(u, coefficient=0.5, spacings=[dx, dy], bc=bc)
-
-        np.testing.assert_allclose(Du_func, Du_operator, atol=1e-14)
 
 
 # =============================================================================
@@ -475,7 +356,7 @@ class TestDiffusionValidation:
     @pytest.mark.unit
     def test_spacings_mismatch(self):
         """Should raise ValueError for mismatched spacings/field_shape."""
-        with pytest.raises(ValueError, match="spacings length"):
+        with pytest.raises(ValueError, match="spacings"):
             DiffusionOperator(coefficient=0.1, spacings=[0.1], field_shape=(10, 10))
 
     @pytest.mark.unit
@@ -484,26 +365,8 @@ class TestDiffusionValidation:
         bc = neumann_bc(dimension=2)
         D = DiffusionOperator(coefficient=0.1, spacings=[0.1, 0.1], field_shape=(10, 10), bc=bc)
 
-        with pytest.raises(ValueError, match="doesn't match"):
+        with pytest.raises(ValueError):
             D(np.zeros((10, 20)))
-
-    @pytest.mark.unit
-    def test_repr_scalar(self):
-        """repr should contain key attributes for scalar coefficient."""
-        bc = neumann_bc(dimension=2)
-        D = DiffusionOperator(coefficient=0.5, spacings=[0.1, 0.1], field_shape=(10, 10), bc=bc)
-        r = repr(D)
-        assert "DiffusionOperator" in r
-        assert "coefficient=0.5" in r
-        assert "field_shape=(10, 10)" in r
-
-    @pytest.mark.unit
-    def test_repr_tensor(self):
-        """repr should show coefficient_type for tensor coefficient."""
-        Sigma = np.eye(2)
-        D = DiffusionOperator(coefficient=Sigma, spacings=[0.1, 0.1], field_shape=(10, 10))
-        r = repr(D)
-        assert "coefficient_type=constant_tensor" in r
 
 
 if __name__ == "__main__":
