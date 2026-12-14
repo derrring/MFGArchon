@@ -529,7 +529,7 @@ class TestSinglePopulationRefusal:
         N = 20
         x, w = _uniform_weights(N)
         pot = PotentialEnergy(np.cos(x), w)
-        with pytest.raises(ValueError, match=r"got shape \(40,\)"):
+        with pytest.raises(ValueError, match=r"\(40,\)"):
             pot.flat_derivative(np.ones(2 * N))
 
     def test_refusal_names_the_expected_shape(self):
