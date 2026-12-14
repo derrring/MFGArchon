@@ -98,7 +98,7 @@ There is no factory to reach for.
 No interface is fixed for v1.0 yet, so user-facing text does not call any constructor form "the v1.0 API" (user ruling, 2026-10-12). `MFGProblem(model=Model(...), domain=..., conditions=Conditions(...))` is "the model/domain/conditions form", and `MFGProblem(geometry=, components=, ...)` is "the components= form".
 
 ### Naming a parameter (user ruling, 2026-12-14)
-A parameter named for a symbol of the problem reads as the symbol with its subscript: the symbol, then where or when it is taken, as `m_initial` for $m_0$, `u_terminal` for $u_T$, and `theta_initial`. A parameter named in words reads as the mathematics says those words: `terminal_coupling` is $G[m(T)]$, an object of its own and not the running coupling taken at $T$, and `conditional_terminal_cost` is a terminal cost that takes $\theta$. A value that states, for each value of an index, what an existing parameter already states is given to that parameter, as a type that says it is indexed, and takes no parameter of its own: two parameters stating one thing are two owners of it (§ *Local patches are the anti-pattern*).
+A qualifier that changes the kind of the object goes first, as the mathematics names the object: `terminal_coupling` is $G[m(T)]$, an object of its own and not the running coupling taken at $T$, and `conditional_terminal_cost` is a terminal cost that takes $\theta$. A symbol of the problem taken at a time or a place is written symbol first, as its subscript is: `m_initial` for $m_0$, `u_terminal` for $u_T$, `theta_initial`. A name in words whose qualifier only places the object, such as `initial_guess`, is not ruled. A family of descriptions of the game given per value of the common noise $\theta$ goes into the existing `hamiltonian=` or `lagrangian=`, as a type that says it is a family, and takes no parameter of its own: two parameters stating one description are two owners of it (§ *Local patches are the anti-pattern*).
 
 ### Import style
 ```python
@@ -273,9 +273,9 @@ unauditable; adding to it casually is how it got there.
    matrix's `killed_by` and from each mutation's `killed` list, lowers each such mutation's
    `kill_count` in both files by the number removed, and changes nothing else, `_measured_at`
    included; the edit-time list below says how its body lists the credits. A deletion that would
-   bring a `kill_count` to 0 removes a mutation's only credited node, and is not made without the
-   user, or in the suite sweep without the approving session (§ *Admission*, user ruling,
-   2026-12-14); once it is agreed, that mutation's `status` becomes `UNCOVERED` in both files and
+   bring a `kill_count` to 0 removes a mutation's only credited node, and is made only with the
+   user's agreement, or in the suite sweep with the approving session's (the held deletions below;
+   user ruling, 2026-12-14); once it is agreed, that mutation's `status` becomes `UNCOVERED` in both files and
    the mutation joins the matrix's `uncovered`.
    This is not a re-record, which the one-run rule above governs, and the re-record after the suite
    sweep supersedes it. Where two open PRs remove nodes, the second to merge re-runs its removal on
@@ -355,10 +355,10 @@ parametrized test or a loop over inputs.** A change touches a test when it force
 also when it edits a fixture or helper the test reads so that a value the test receives from it, or
 what an assertion inside it checks, changes; an edit that changes neither, such as a refactor that
 hands every reader the same values, touches no reader through the fixture or helper (user ruling,
-2026-12-13). What a test receives from a shared value is what its assertions read from it: from a
-dict of allowances that a scan takes as its default, the site list the scan returns, filtered as the
-test filters it (user ruling, 2026-12-13). A reader whose own text such an edit forces to change,
-as a rename does, is touched by that forced edit. A touched test is judged as follows:
+2026-12-13). A reader whose own text such an edit forces to change, as a rename does, is touched by
+that forced edit. What a test receives from a fixture or helper is what its assertions read from
+it: from a dict of allowances that a scan takes as its default, the site list the scan returns,
+filtered as the test filters it (user ruling, 2026-12-13). A touched test is judged as follows:
 - an assertion on a name, a signature, a message's wording or a call path that the change turned red
   is deleted, not updated, unless it is in one of the four classes;
 - an assertion on a value that the change turned red is a changed result, and the change is wrong
@@ -403,10 +403,12 @@ and in the module's importers when the file goes. A target of `scripts/oracle_pi
 test or row inside one, a test or test file an open issue names as evidence, as a reproducer or as
 a thing to keep, and a mutation's only credited node (class 1's paragraph on the kill matrix) are
 not deleted without the user, whichever rule would delete them, and the PR body lists them. In
-the suite sweep (#3088) the approving session decides them in the user's place (user ruling,
-2026-12-14). It reads an oracle target as any other test: its reference has a source, its
-tolerance follows from that source or from a measured error over a stated factor, and it goes red
-under the defect it is said to catch. A target that fails any of the three is deleted, its part in
+the suite sweep (#3088) the approving session decides them in the user's place, and the PR body
+lists each deletion with the rule that deletes it (user ruling, 2026-12-14). An oracle target is
+not exempt: its reference has a source, a closed form that solves the stated problem with its
+boundary conditions, a published result or a convergence order; its tolerance follows from that
+source, or is a named rival's measured error over a stated factor, as for a recorded level band
+above; and it goes red under the defect it is said to catch. A target that fails any of the three is deleted, its part in
 `scripts/oracle_pins.txt` returns to `-` under a comment naming the reason, and #2512 gets a
 comment, since its count moves. An issue whose recorded user ruling orders the deletion, or one
 filed for a skip (below), does not hold the test.
@@ -700,7 +702,7 @@ Do **not** edit: `mfgarchon/utils/version.py` (reads `importlib.metadata`; `mfga
 
 ### GitHub issue/PR management ⚠️ MANDATORY
 
-**What needs no per-item approval.** Filing an issue under the filing rule, a comment, a label, a fold line, a push and opening a PR need no per-item approval. A merge needs none when its last review is MERGE-OK, its gate is green and it is not a partial fix. Everything else stays with the user: a merge with a Blocker outstanding or under an admission, a fourth review, a change to `AGENTS.md`, anything sent to an external contributor, and any ruling other than a plan approver's on its plan's scope and structure.
+**What needs no per-item approval.** Filing an issue under the filing rule, a comment, a label, a fold line, a push and opening a PR need no per-item approval. A merge needs none when its last review is MERGE-OK, its gate is green and it is not a partial fix. Everything else stays with the user: a merge with a Blocker outstanding or under an admission, a fourth review, a change to `AGENTS.md`, anything sent to an external contributor, and any ruling other than a plan approver's on its plan's scope and structure, or than the approving session's on the suite sweep's held deletions (§ *Admission*).
 
 **A quantified claim in an issue — above all in its title — must be anchored or it expires**; see § *Closing out a fix*, which owns the rule.
 
