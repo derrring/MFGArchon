@@ -3,9 +3,10 @@
   sentence in `scripts/oracle_pins.txt`.
   - User rulings of 2026-12-14:
     - a qualifier that changes the kind of the object goes first (`terminal_coupling`, `conditional_terminal_cost`);
-      a qualifier written as a subscript goes after its object, though it may change its kind: a time or a place of
-      a symbol (`m_initial`, `u_terminal`), and max, min, mean, rel or tol on any object (`kappa_max`, `cfl_max`);
-      these govern new names, and an existing name is renamed only on the user's ruling for it; a family of
+      a qualifier written as a subscript goes after its object: a time or a place of a symbol (`m_initial`,
+      `u_terminal`), and max, min, mean, rel or tol, abbreviated or spelled out, on any object, even where it changes
+      its kind (`kappa_max`, `cfl_max`); these govern names the library does not yet declare, and an existing name
+      is renamed only on the user's ruling for it; a family of
       descriptions given per value of the common noise goes into the existing `hamiltonian=` or
       `lagrangian=` as a family type, with no parameter of its own;
     - in the suite sweep, the approving session decides the deletions held for the user (an oracle target, a test
