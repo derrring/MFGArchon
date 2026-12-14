@@ -8,6 +8,7 @@ The step is a local search over alpha, which can stop at a local optimum on a no
 
 from __future__ import annotations
 
+import functools
 import logging
 import warnings
 
@@ -23,8 +24,12 @@ from mfgarchon.geometry.boundary import no_flux_bc
 
 
 def _problem(lagrangian: hm.LagrangianBase) -> MFGProblem:
+    return _built(lagrangian=lagrangian)
+
+
+def _built(**description) -> MFGProblem:
     components = MFGComponents(
-        lagrangian=lagrangian,
+        **description,
         m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0], dtype=float),
         u_terminal=lambda x: (np.asarray(x[0], dtype=float) - 0.5) ** 2,
     )
@@ -89,12 +94,76 @@ def test_the_numerical_step_refuses_a_batch_by_name():
         _BoxedQuadraticL().evaluate_hamiltonian(t=0.0, x=(0.5,), p=p, m=1.0)
 
 
-def test_a_separable_lagrangian_subclass_overriding_call_is_refused_where_it_is_defined():
-    """Class 1. Regression: the subclass builds. Its problem's H is then the one built on its control cost, potential
-    and coupling, and the override changes no result; the evidence comment on #3092 prints that H against the
-    override's conjugate. The refusal is a ``TypeError`` naming the class: every subclass is refused."""
-    with pytest.raises(TypeError, match=r"_OwnCall"):
+@pytest.mark.parametrize(
+    ("name", "body"),
+    [
+        (
+            "_OwnCall",
+            {"__call__": lambda self, t, x, alpha, m: 2.0 * hm.SeparableLagrangian.__call__(self, t, x, alpha, m)},
+        ),
+        ("_OwnConversion", {"as_hamiltonian": lambda self: hm.SeparableHamiltonian(hm.QuadraticControlCost(2.0))}),
+    ],
+    ids=["__call__", "as_hamiltonian"],
+)
+def test_a_separable_lagrangian_subclass_is_refused_where_it_is_defined(name, body):
+    """Class 1. Regression: the subclass builds. A problem built from it solves the H the derivation builds on its
+    control cost, potential and coupling, and its routes price beside H a ``SeparableLagrangian`` built on the same
+    objects, so the method the subclass defines changes no result; the evidence comment on #3092 prints that H against
+    the override's conjugate. The refusal is a ``TypeError`` naming the class: every subclass is refused, whatever it
+    defines."""
+    with pytest.raises(TypeError, match=name):
+        type(name, (hm.SeparableLagrangian,), body)
 
-        class _OwnCall(hm.SeparableLagrangian):
-            def __call__(self, t, x, alpha, m):
-                return 2.0 * super().__call__(t=t, x=x, alpha=alpha, m=m)
+
+class _ClosedFormQuadraticL(hm.LagrangianBase):
+    """L(a) = a²/2, its Legendre step given in closed form: ``conjugate_argmax`` returns dH/dp = p, minus the maximiser
+    of -p a - a²/2, for one p or a batch."""
+
+    def __call__(self, t, x, alpha, m):
+        return 0.5 * float(np.sum(np.asarray(alpha, dtype=float) ** 2))
+
+    def conjugate_argmax(self, t, x, p, m):
+        return np.asarray(p, dtype=float)
+
+
+def test_the_hamiltonians_value_refuses_a_batch_where_the_step_is_given_in_closed_form():
+    """Class 1. Regression: ``evaluate_hamiltonian`` reads a closed-form step on a batch. On a ``p`` of shape (4, 1) it
+    then returns one number for the four rows, which is none of their H values, with no error; the evidence comment on
+    #3092 prints it. The refusal is a ``ValueError`` naming the shape."""
+    p = np.array([[0.1], [0.5], [2.0], [3.0]])
+    with pytest.raises(ValueError, match=r"\(4, 1\)"):
+        _ClosedFormQuadraticL().evaluate_hamiltonian(t=0.0, x=(0.5,), p=p, m=1.0)
+
+
+def _non_smooth_separable():
+    return hm.SeparableHamiltonian(hm.BoundedControlCost(control_cost=1.0, max_control=1.0), potential=lambda t, x: 0.0)
+
+
+@pytest.mark.parametrize("held", ["hamiltonian_class", "lagrangian_class"])
+def test_a_write_to_what_the_routes_read_is_refused_once_built(held):
+    """Class 1. Regression: the write lands. A problem's H and the ``SeparableLagrangian`` its routes price beside H
+    hold one potential; a write to one holder's ``_potential`` leaves the other on the old one, and HJB-FDM, which
+    reads H, and the semi-Lagrangian DPP, which reads the Lagrangian for a non-smooth H, then solve two games with no
+    error (#3092, M2). The refusal is a ``TypeError`` naming the attribute."""
+    holder = getattr(_built(hamiltonian=_non_smooth_separable()), held)
+    with pytest.raises(TypeError, match="_potential"):
+        holder._potential = lambda t, x: 1.0
+
+
+def _its_value_and_a_half(hamiltonian, t, x, p, m, rows):
+    return hm.SeparableHamiltonian._value(hamiltonian, t, x, p, m, rows) + 0.5
+
+
+def test_an_instance_attribute_that_shadows_its_class_is_not_as_shipped():
+    """Class 1. Regression: the class rule reads a list of names, and ``_value`` is not on it (#3092, N2). A non-smooth
+    ``SeparableHamiltonian`` whose instance holds a ``_value`` of its own then passes as shipped: the semi-Lagrangian
+    DPP prices the Lagrangian built on its control cost, while ``__call__``, which HJB-FDM reads, adds 0.5, two games
+    with no error. The refusal is a ``NotImplementedError`` naming what the instance holds."""
+    from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver
+
+    hamiltonian = _non_smooth_separable()
+    # Planted past the write refusal a SeparableHamiltonian keeps once built (#3092)
+    hamiltonian.__dict__["_value"] = functools.partial(_its_value_and_a_half, hamiltonian)
+    problem = _built(hamiltonian=hamiltonian)
+    with pytest.raises(NotImplementedError, match=r"\['_value'\]"):
+        HJBSemiLagrangianSolver(problem)
