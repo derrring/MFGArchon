@@ -889,10 +889,10 @@ def bound_attribute(owner: Any, attr: str, slots: Slots, *, role: str) -> BoundC
     """``getattr(owner, attr)`` bound to ``slots``, cached on ``owner`` and keyed on the callable.
 
     Keyed on identity rather than bound once at construction, because the attribute can be
-    replaced afterwards (``MFGProblem`` composes a soft wall into a copy's ``_potential``), and a
-    binding cached earlier would silently keep evaluating the old callable. The cache is written
-    into ``owner.__dict__``, past an owner's write refusal (#3092): it is not a value the owner
-    was given.
+    replaced afterwards (a problem's soft wall is composed into a copy's ``_potential`` by
+    ``derive_the_hamiltonian_and_lagrangian``), and a binding cached earlier would silently keep
+    evaluating the old callable. The cache is written into ``owner.__dict__``, past an owner's
+    write refusal (#3092): it is not a value the owner was given.
     """
     fn = getattr(owner, attr)
     key = f"_{attr.lstrip('_')}_binding"
