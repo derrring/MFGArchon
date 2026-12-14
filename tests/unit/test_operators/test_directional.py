@@ -303,6 +303,8 @@ class TestNormalDerivFromSDF:
 
         D_n = NormalDerivOperator.from_sdf(sdf, spacings=[dx, dy])
 
+        assert D_n.normal.shape == (nx, ny, 2)
+
         # Near the circle center, normals should be approximately (x/r, y/r)
         r = np.sqrt(X**2 + Y**2)
         # Check at points not too close to origin

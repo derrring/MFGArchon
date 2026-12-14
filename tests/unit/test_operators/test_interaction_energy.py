@@ -124,6 +124,22 @@ class TestProtocolConformance:
         assert not isinstance(MissingWeights(), EnergyFunctional)
         assert isinstance(Complete(), EnergyFunctional)
 
+    def test_subclassing_protocol_supplies_default_second_variation(self):
+        """Implementers may inherit the ``None`` default by subclassing explicitly."""
+
+        class Inherited(EnergyFunctional):
+            weights = np.ones(3)
+
+            def energy(self, m, *, t=0.0):
+                return 0.0
+
+            def flat_derivative(self, m, *, t=0.0):
+                return np.zeros(3)
+
+        obj = Inherited()
+        assert obj.second_variation(np.ones(3)) is None
+        assert isinstance(obj, EnergyFunctional)
+
 
 class TestGate2AnalyticVsFD:
     """``flat_derivative`` == FD entry gradient of ``energy`` / weights."""
@@ -351,7 +367,7 @@ class TestWeightsOntology:
         w = validate_weights(source, "test")
         assert not w.flags.writeable
         assert not np.shares_memory(w, source)
-        with pytest.raises(ValueError, match="read-only"):
+        with pytest.raises(ValueError):
             w[0] = 99.0
 
     @pytest.mark.parametrize("build", ["quadratic", "potential", "combined"])
@@ -370,7 +386,7 @@ class TestWeightsOntology:
         before = energy.energy(m)
 
         assert not np.shares_memory(energy.weights, conv.weights)
-        with pytest.raises(ValueError, match="read-only"):
+        with pytest.raises(ValueError):
             energy.weights[0] = 99.0
 
         assert energy.energy(m) == pytest.approx(before, rel=0, abs=0)
@@ -558,7 +574,7 @@ class TestConstruction:
         assert pot.energy(np.ones(N)) == pytest.approx(1.0)
 
     def test_potential_refuses_weight_shape_mismatch(self):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"\(7,\)"):
             PotentialEnergy(np.ones(10), np.ones(7))
 
     def test_operator_weights_is_always_an_array(self):

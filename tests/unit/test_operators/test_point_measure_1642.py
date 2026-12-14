@@ -111,7 +111,7 @@ def test_a_measure_that_is_not_a_quadrature_on_its_domain_is_refused():
     with pytest.raises(TypeError):
         bind_on_measure(Returns(object()), measure)
     short = PotentialCost(lambda x: x[0]).bind_on(_Points(points[:-1], weights[:-1], float(weights[:-1].sum())))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"\(220,\)"):
         bind_on_measure(Returns(short), measure)
 
     with pytest.raises(TypeError):
