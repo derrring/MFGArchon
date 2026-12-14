@@ -116,8 +116,10 @@ class MFGComponents:
     hamiltonian : HamiltonianBase, optional
         Class-based Hamiltonian H(t, x, p, m). Give it or ``lagrangian``, not both (#2901).
     lagrangian : LagrangianBase, optional
-        The alternative to ``hamiltonian``. The problem built from these components derives its Hamiltonian
-        (``as_hamiltonian()`` for a ``SeparableLagrangian``, the Legendre transform otherwise) and holds it:
+        The alternative to ``hamiltonian``. The problem built from these components builds its Hamiltonian (the
+        ``SeparableHamiltonian`` on a ``SeparableLagrangian``'s control cost, potential and coupling, ``DualHamiltonian``
+        of any other ``LagrangianBase``, which ``as_hamiltonian()`` and ``legendre_transform()`` return too; #3092) and
+        holds it:
         ``hamiltonian`` stays ``None``, as given, and the derived Hamiltonian is read through
         ``MFGProblem.hamiltonian_class`` (user ruling, 2026-11-11; #3028).
     m_initial : Callable | NDArray

@@ -5,6 +5,8 @@
     solved and not the Lagrangian the DPP priced;
   - a write after construction to the Lagrangian's control cost, potential or coupling reached the DPP and not the
     Hamiltonian;
+  - a `control_bounds` override on a `SeparableLagrangian` subclass, or one assigned on its instance, gave the DPP
+    another box than the control set the Hamiltonian reads;
   - an instance `_value` on a `SeparableHamiltonian` changed what its `__call__` returned while the DPP priced a
     Lagrangian built on its cost;
   - in 1-D, a bounded or L1 control cost was priced at its cheapest of 11 or 3 sample controls, not at the minimum
