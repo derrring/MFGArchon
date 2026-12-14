@@ -98,7 +98,7 @@ There is no factory to reach for.
 No interface is fixed for v1.0 yet, so user-facing text does not call any constructor form "the v1.0 API" (user ruling, 2026-10-12). `MFGProblem(model=Model(...), domain=..., conditions=Conditions(...))` is "the model/domain/conditions form", and `MFGProblem(geometry=, components=, ...)` is "the components= form".
 
 ### Naming a parameter (user ruling, 2026-12-14)
-A qualifier that changes the kind of the object goes first, as the mathematics names the object: `terminal_coupling` is $G[m(T)]$, an object of its own and not the running coupling taken at $T$, and `conditional_terminal_cost` is a terminal cost that takes $\theta$. A symbol of the problem taken at a time or a place is written symbol first, as its subscript is: `m_initial` for $m_0$, `u_terminal` for $u_T$, `theta_initial`. A name in words whose qualifier only places the object, such as `initial_guess`, is not ruled. A family of descriptions of the game given per value of the common noise $\theta$ goes into the existing `hamiltonian=` or `lagrangian=`, as a type that says it is a family, and takes no parameter of its own: two parameters stating one description are two owners of it (§ *Local patches are the anti-pattern*).
+A qualifier that changes the kind of the object goes first: `terminal_coupling` is $G[m(T)]$, an object of its own and not the running coupling taken at $T$, and `conditional_terminal_cost` is a terminal cost that takes $\theta$. A qualifier written as a subscript goes after its object: a time or a place of a symbol of the problem (`m_initial` for $m_0$, `u_terminal` for $u_T$, `theta_initial`), and a statistic or a bound of any object, such as max, min, mean, rel, abs or tol (`kappa_max` for $\kappa_{\max}$, `cfl_max`, `stagnation_tol`). A name in words whose qualifier only places the object, such as `initial_guess`, is not ruled. An existing name that reads against this paragraph is renamed by the next change that edits the signature or class declaring it, with a `removed` fragment (§ *Removal before 1.0*). A family of descriptions of the game given per value of the common noise $\theta$ goes into the existing `hamiltonian=` or `lagrangian=`, as a type that says it is a family, and takes no parameter of its own: two parameters stating one description are two owners of it (§ *Local patches are the anti-pattern*).
 
 ### Import style
 ```python
@@ -402,16 +402,16 @@ reads or names it, with what was done. A name private to its module is searched 
 and in the module's importers when the file goes. A target of `scripts/oracle_pins.txt` or any
 test or row inside one, a test or test file an open issue names as evidence, as a reproducer or as
 a thing to keep, and a mutation's only credited node (class 1's paragraph on the kill matrix) are
-not deleted without the user, whichever rule would delete them, and the PR body lists them. In
-the suite sweep (#3088) the approving session decides them in the user's place, and the PR body
-lists each deletion with the rule that deletes it (user ruling, 2026-12-14). An oracle target is
-not exempt: its reference has a source, a closed form that solves the stated problem with its
-boundary conditions, a published result or a convergence order; its tolerance follows from that
-source, or is a named rival's measured error over a stated factor, as for a recorded level band
-above; and it goes red under the defect it is said to catch. A target that fails any of the three is deleted, its part in
-`scripts/oracle_pins.txt` returns to `-` under a comment naming the reason, and #2512 gets a
-comment, since its count moves. An issue whose recorded user ruling orders the deletion, or one
-filed for a skip (below), does not hold the test.
+not deleted without the user (the held deletions), whichever rule would delete them, and the PR body
+lists them. In the suite sweep (#3088) the approving session decides them in the user's place, and
+the PR body lists each deletion with the rule that deletes it (user ruling, 2026-12-14). There an
+oracle target is judged too: its reference has a source, a closed form that solves the stated
+problem with its boundary conditions, a published result or a convergence order; its tolerance
+follows from that source, or is a named rival's measured error over a stated factor, as for a
+recorded level band above; and it goes red under the defect it is said to catch. One that fails any
+of the three is deleted, its part in `scripts/oracle_pins.txt` returns to `-` under a comment naming
+the reason, and #2512 gets a comment, since its count moves. An issue whose recorded user ruling
+orders the deletion, or one filed for a skip (below), does not hold the test.
 
 **The suite sweep** deletes what falls in either layer (user ruling, 2026-12-10, adopting the two
 layers the approving session proposed), judging assertion by assertion, and row by row for a parametrized

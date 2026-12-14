@@ -3,11 +3,13 @@
   sentence in `scripts/oracle_pins.txt`.
   - User rulings of 2026-12-14:
     - a qualifier that changes the kind of the object goes first (`terminal_coupling`, `conditional_terminal_cost`);
-      a symbol taken at a time or a place is written symbol first, as its subscript is (`m_initial`, `u_terminal`);
-      a family of descriptions given per value of the common noise goes into the existing `hamiltonian=` or
+      a qualifier written as a subscript goes after its object: a time or a place of a symbol (`m_initial`,
+      `u_terminal`), and a statistic or a bound such as max, min, mean, rel, abs or tol (`kappa_max`, `cfl_max`);
+      an existing name against this is renamed by the next change that edits its signature or class; a family of
+      descriptions given per value of the common noise goes into the existing `hamiltonian=` or
       `lagrangian=` as a family type, with no parameter of its own;
     - in the suite sweep, the approving session decides the deletions held for the user (an oracle target, a test
-      an open issue names, a mutation's only credited node), listing each with the rule that deletes it; an
-      oracle target is not exempt, and is read for a source, a tolerance that follows from it or is a named
+      an open issue names, a mutation's only credited node), listing each with the rule that deletes it; there
+      an oracle target is judged too, for a source, a tolerance that follows from it or is a named
       rival's measured error over a stated factor, and a red run under its defect.
   - User ruling of 2026-12-13: what a test receives from a fixture or helper is what its assertions read from it.
