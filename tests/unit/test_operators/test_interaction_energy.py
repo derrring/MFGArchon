@@ -336,7 +336,7 @@ class TestWeightsOntology:
             validate_weights(bad, "test")
 
     def test_nonfinite_weights_refused(self):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="finite"):
             validate_weights(np.array([1.0, np.nan]), "test")
 
     def test_validated_weights_are_read_only_and_not_an_alias(self):
@@ -495,7 +495,7 @@ class TestSinglePopulationRefusal:
         N = 20
         stacked = np.concatenate([np.ones(N), 2.0 * np.ones(N)])
         for f in self._functionals(N):
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match=r"got shape \(40,\)"):
                 getattr(f, method)(stacked)
 
     def test_potential_flat_derivative_no_longer_silently_returns_v(self):

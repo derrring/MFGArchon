@@ -282,7 +282,7 @@ class TestNormalDerivFromAxis:
     @pytest.mark.unit
     def test_invalid_sign(self):
         """Should raise ValueError for sign not in {-1, 1}."""
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="sign"):
             NormalDerivOperator.from_axis(axis=0, sign=0, spacings=[0.1], field_shape=(10,))
 
 

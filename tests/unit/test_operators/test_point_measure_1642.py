@@ -83,7 +83,7 @@ def test_a_measure_that_is_not_a_quadrature_on_its_domain_is_refused():
     points, weights, total = measure.points, measure.weights, measure.domain_measure
     for bad, token in (
         (_Points(points, np.where(np.arange(weights.size) == 3, 0.0, weights), total), None),
-        (_Points(points, (1.0 + 1e-6) * weights, total), "summing"),
+        (_Points(points, (1.0 + 1e-6) * weights, total), "weights"),
         (_Points(points, weights[:-1], total), None),
         (_Points(points, weights[:, None], total), None),
         (_Points(points, weights, None), None),
