@@ -38,7 +38,7 @@ UNREAD_DRIFT = (
 )
 
 
-# The mark a problem's construction sets on the Hamiltonian and Lagrangian it composes with its soft wall (#3028)
+# The mark a problem's construction sets on the walled Hamiltonian and the composed potential (#3028)
 _COMPOSED_BY_A_PROBLEM = "_composed_by_a_problem"
 # What a door given neither description advises, one example per door
 _ONE_DESCRIPTION_EXAMPLE = {

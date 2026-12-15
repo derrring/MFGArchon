@@ -265,10 +265,8 @@ object the problem was given. A `SeparableLagrangian` subclass is refused at cla
 
 **A `SeparableHamiltonian`, `QuadraticMFGHamiltonian`, `SeparableLagrangian` or `DualHamiltonian`, of that class
 exactly, refuses every attribute write once constructed**, with a `TypeError` naming the attribute (#3092). The
-Hamiltonian a problem solves and the Lagrangian a route prices beside it hold one set of objects, so a value
-changed inside an object they share, such as the control cost's `max_control`, reaches both. A method assigned on
-a shared object's instance is another case, below. To change anything else, build a new description and a new
-problem from it. A subclass's instances are not judged.
+Hamiltonian a problem solves and the Lagrangian a route prices beside it hold one set of objects. To change
+anything, build a new description and a new problem from it. A subclass's instances are not judged.
 
 **What no route reads.** These are accepted and read by nothing on a problem's route:
 
@@ -279,12 +277,16 @@ problem from it. A subclass's instances are not judged.
   where it is non-smooth, HJB-GFDM's `inner_solver='howard'` and `monotonicity_scheme='positive_qp_fan'` refuse it,
   and the other routes read the Hamiltonian's closed forms. `effective_domain()` then reports a set no route reads.
 
-**Not yet refused: a method assigned on a control cost's instance after the problem is built.** The Hamiltonian's
-closed forms do not read it. On a non-smooth Hamiltonian, HJB-SL refuses it when the solver is built after the
-write. Built before it, the solver's DPP reads the cost's `effective_domain()` and `lagrangian` at every step, so
-it solves another game than the other routes, with no error. Which routes read such a write, and the one mechanism
-that refuses it for all of them, are stage 1b of #3092. Until then, make every change to a description before
-building the problem from it.
+**A write after the build to what a problem's Hamiltonian or Lagrangian holds is not yet refused everywhere.** The
+four classes above refuse a write to themselves. An object one of them holds, such as its control cost, can take a
+write after the problem is built, and the routes can then read different values and solve different games, with no
+error. Do not make such writes: build a new description and a new problem from it. Stage 1b of #3092 is to refuse
+them.
+
+Two examples, measured on #3092. HJB-SL and HJB-FDM were built on a problem whose `SeparableHamiltonian` holds a
+`BoundedControlCost`, and a narrower cost's methods were then assigned on the cost's instance. An `effective_domain`
+changed HJB-SL's solution and left HJB-FDM's unchanged; an `evaluate`, `dp` and `optimal_control` together did the
+reverse.
 
 ### A Lagrangian's numerical Legendre step
 
