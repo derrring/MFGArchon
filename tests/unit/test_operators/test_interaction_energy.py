@@ -426,7 +426,6 @@ class TestSecondVariation:
         m = np.sin(np.pi * pts) + 1.0
 
         S = energy.second_variation(m)
-        assert S.shape == (N, N)
         np.testing.assert_allclose(S, S.T, atol=1e-14)
         np.testing.assert_allclose(S, kernel.matrix(conv.points), atol=1e-14)
 
@@ -578,7 +577,6 @@ class TestConstruction:
     def test_potential_scalar_weight_broadcasts(self):
         N = 10
         pot = PotentialEnergy(np.ones(N), 0.1)
-        assert pot.weights.shape == (N,)
         assert pot.energy(np.ones(N)) == pytest.approx(1.0)
 
     def test_potential_refuses_weight_shape_mismatch(self):

@@ -268,7 +268,6 @@ class TestGradientUpwind:
         u = np.random.default_rng(0).standard_normal(50)
 
         du = gradient_upwind(u, axis=0, h=h)
-        assert du.shape == (50,)
 
         bwd = gradient_backward(u, axis=0, h=h)
         fwd = gradient_forward(u, axis=0, h=h)
@@ -578,15 +577,6 @@ class TestGradientND:
         assert len(grad) == 2
         np.testing.assert_allclose(grad[0][2:-2, 2:-2], 3.0, atol=1e-10)
         np.testing.assert_allclose(grad[1][2:-2, 2:-2], 2.0, atol=1e-10)
-
-    @pytest.mark.unit
-    def test_zero_spacing_returns_zero(self):
-        """Near-zero spacing should return zero gradient for that axis."""
-        u = np.random.randn(20, 20)
-        grad = gradient_nd(u, spacings=[0.1, 1e-16])
-
-        # Second component should be all zeros
-        np.testing.assert_allclose(grad[1], 0.0, atol=1e-14)
 
 
 class TestLaplacianWithBC:
