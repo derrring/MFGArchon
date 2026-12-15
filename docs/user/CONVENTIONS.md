@@ -265,18 +265,26 @@ object the problem was given. A `SeparableLagrangian` subclass is refused at cla
 
 **A `SeparableHamiltonian`, `QuadraticMFGHamiltonian`, `SeparableLagrangian` or `DualHamiltonian`, of that class
 exactly, refuses every attribute write once constructed**, with a `TypeError` naming the attribute (#3092). The
-Hamiltonian a problem solves and the Lagrangian a route prices beside it hold one set of objects, so a change
-made inside an object they share, such as the control cost, reaches both. To change anything else, build a new
-description and a new problem from it. A subclass's instances are not judged.
+Hamiltonian a problem solves and the Lagrangian a route prices beside it hold one set of objects, so a value
+changed inside an object they share, such as the control cost's `max_control`, reaches both. A method assigned on
+a shared object's instance is another case, below. To change anything else, build a new description and a new
+problem from it. A subclass's instances are not judged.
 
 **What no route reads.** These are accepted and read by nothing on a problem's route:
 
 - a `__call__` assigned on the instance of a Lagrangian of another class than those four, since Python reads
   `__call__` on the type;
-- an `effective_domain` or `lagrangian` assigned on a control cost's instance. The cost is then not as shipped, so
-  no Lagrangian is built beside its Hamiltonian: HJB-SL refuses that Hamiltonian where it is non-smooth, HJB-GFDM's
-  `inner_solver='howard'` and `monotonicity_scheme='positive_qp_fan'` refuse it, and the other routes read the
-  Hamiltonian's closed forms. `effective_domain()` then reports a set no route reads.
+- an `effective_domain` or `lagrangian` assigned on a control cost's instance before the problem is built. The
+  cost is then not as shipped, so no Lagrangian is built beside its Hamiltonian: HJB-SL refuses that Hamiltonian
+  where it is non-smooth, HJB-GFDM's `inner_solver='howard'` and `monotonicity_scheme='positive_qp_fan'` refuse it,
+  and the other routes read the Hamiltonian's closed forms. `effective_domain()` then reports a set no route reads.
+
+**Not yet refused: a method assigned on a control cost's instance after the problem is built.** The Hamiltonian's
+closed forms do not read it. On a non-smooth Hamiltonian, HJB-SL refuses it when the solver is built after the
+write. Built before it, the solver's DPP reads the cost's `effective_domain()` and `lagrangian` at every step, so
+it solves another game than the other routes, with no error. Which routes read such a write, and the one mechanism
+that refuses it for all of them, are stage 1b of #3092. Until then, make every change to a description before
+building the problem from it.
 
 ### A Lagrangian's numerical Legendre step
 

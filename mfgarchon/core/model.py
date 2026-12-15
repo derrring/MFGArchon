@@ -48,10 +48,10 @@ _ONE_DESCRIPTION_EXAMPLE = {
 
 
 def mark_as_composed_by_a_problem(operator: object) -> None:
-    """Mark what a problem's construction composed with its soft wall: the Hamiltonian, the Lagrangian, and the composed
-    potential function they hold, which `refuse_what_does_not_describe_one_game` refuses as an input (#3028). The
-    potential is marked as well, so an operator another method builds around it (``as_hamiltonian``, ``regularize``)
-    is found."""
+    """Mark what a problem's construction composed with its soft wall, the walled Hamiltonian and the composed potential
+    function, which `refuse_what_does_not_describe_one_game` refuses as an input (#3028). The Lagrangian is not marked:
+    it holds the composed potential, so it is found through the potential's mark, as an operator another method builds
+    around it (``as_hamiltonian``, ``regularize``) is."""
     operator.__dict__[_COMPOSED_BY_A_PROBLEM] = True
 
 

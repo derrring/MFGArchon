@@ -2071,7 +2071,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         t_value = time_idx * self.problem.T / self.problem.Nt
 
         # The box, read once for both dimensions (#3092): for a SeparableLagrangian, which the derivation builds on the
-        # problem's Hamiltonian's own objects, its control cost's effective_domain(), the set that Hamiltonian reads;
+        # problem's Hamiltonian's own objects, its control cost's effective_domain(). For a cost as the library ships
+        # it, that is the set the Hamiltonian reads; the constructor checks that once, so an effective_domain assigned
+        # on the cost's instance after it is read here and not by the Hamiltonian (stage 1b of #3092);
         # for another Lagrangian, its `_resolve_search_bounds()`. Either way the fallback box where the set is None, by
         # `search_box`. Its fallback-edge truncation check is not run here (#2573; stage 4 of #3092): the 1-D search below
         # reads only the minimum, and the n-D one evaluates the cost at the minimiser without checking it against the edge.
