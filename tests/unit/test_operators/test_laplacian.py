@@ -456,7 +456,7 @@ class TestLaplacianVariableCoefficient:
             LaplacianOperator([0.1], (5,), bc=no_flux_bc(dimension=1), coefficient_field=np.ones(5))
 
     def test_coefficient_field_shape_validated(self):
-        with pytest.raises(ValueError, match="coefficient_field shape"):
+        with pytest.raises(ValueError, match=r"\(7,\)"):
             LaplacianOperator(
                 [0.1], (5,), bc=no_flux_bc(dimension=1), mass_conservative=True, coefficient_field=np.ones(7)
             )
