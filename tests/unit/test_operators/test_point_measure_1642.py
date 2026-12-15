@@ -134,7 +134,7 @@ def test_a_measure_that_is_not_a_quadrature_on_its_domain_is_refused():
     with pytest.raises(ValueError, match=r"axis \[0\]"):
         _problem(ring, InteractionCost(GaussianKernel(amplitude=1.0, length_scale=0.2)), m0=1 / 0.95)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="use_fft"):
         bind_on_measure(
             InteractionCost(GaussianKernel(amplitude=1.0, length_scale=0.4), use_fft=True),
             _Points(points.copy(), weights.copy(), total),
