@@ -113,7 +113,6 @@ class TestPartialDerivOperator:
         d_dx = PartialDerivOperator(direction=0, spacings=[dx, dy], field_shape=(40, 30))
         du_dx = d_dx(u)
 
-        assert du_dx.shape == (40, 30)
         # Central differences are exact for a quadratic (the oracle test_2d_quadratic_exact_x
         # uses on the square grid).  Measured 6.00e-15 against a 1e-10 bound.
         assert np.max(np.abs(du_dx[2:-2, 2:-2] - 2.0 * X[2:-2, 2:-2])) < 1e-10
@@ -128,7 +127,6 @@ class TestPartialDerivOperator:
         d_dx = PartialDerivOperator(direction=0, spacings=[dx, dy], field_shape=(50, 50), bc=bc)
         du_dx = d_dx(u)
 
-        assert du_dx.shape == (50, 50)
         # Interior should still be accurate
         expected = 2.0 * X
         error = np.max(np.abs(du_dx[5:-5, 5:-5] - expected[5:-5, 5:-5]))

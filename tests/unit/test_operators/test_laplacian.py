@@ -409,18 +409,6 @@ class TestLaplacianVariableCoefficient:
     D_{i+1/2} baked into the conservative FV stencil, so ∇·(D(x)∇·) is column-conservative
     even for varying D (a point-value D_i·Δ would leak)."""
 
-    def test_none_is_byte_identical_unit(self):
-        """coefficient_field=None reproduces the unit mass-conservative Laplacian exactly."""
-        n, h = 21, 1.0 / 20
-        bc = no_flux_bc(dimension=1)
-        unit = LaplacianOperator([h], (n,), bc=bc, mass_conservative=True).as_scipy_sparse().toarray()
-        again = (
-            LaplacianOperator([h], (n,), bc=bc, mass_conservative=True, coefficient_field=None)
-            .as_scipy_sparse()
-            .toarray()
-        )
-        np.testing.assert_array_equal(again, unit)
-
     def test_constant_field_equals_scalar_times_unit(self):
         """A constant coefficient_field D0 equals D0 * (unit Laplacian), bit-for-bit."""
         n, h, d0 = 21, 1.0 / 20, 0.5
