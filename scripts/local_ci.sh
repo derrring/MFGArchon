@@ -9,6 +9,7 @@
 # Usage:  ./scripts/local_ci.sh            # full gate
 #         ./scripts/local_ci.sh --fast     # skip the test suite (lint/format/ratchet only)
 #         ./scripts/local_ci.sh --release  # the full gate with @slow, needing cvxpy and gmsh (#3057)
+# The full gate counts every test, so it also needs each test module to import: cvxpy, today.
 set -uo pipefail
 
 FAST=0
@@ -702,6 +703,23 @@ if [[ $FAST -eq 0 ]]; then
 
   "${PYS[@]}" scripts/capability_matrix.py --check-baseline scripts/capability_baseline.json
   check $? "no capability change vs baseline"
+
+  # The number of committed tests (user ruling, 2026-12-16, #3088 comment 7766837309). Before 1.0 a
+  # test is committed only in AGENTS.md § Admission's four classes. A PR that adds more tests than it
+  # deletes fails here until its diff raises the baseline; one that swaps a test for another leaves
+  # the count equal, so the review reads the tests the diff touches, not this number. Bidirectional:
+  # a deletion that left the baseline high would let a later addition through without touching it.
+  # A full collection, so the slow tier. Plain "$PY", not PYS: PYTHONPATH=$PWD would let a repo-root
+  # `pytest/` package stand in for the collector, and the script checks for itself that collection
+  # imported this tree's package. Exit 3 is a module skipped at import, which an interpreter without
+  # an optional extra causes: an environment failure, so `cannot_run`, whose message the hook keeps.
+  step "Test count (functions and collected nodes vs baseline)"
+  count_out=$("$PY" scripts/check_test_count.py --check-baseline scripts/test_count_baseline.json 2>&1)
+  count_rc=$?
+  printf '%s\n' "$count_out"
+  [[ $count_rc -eq 3 ]] && cannot_run "the test count needs every test module to import in $PY; these skipped:
+$(printf '%s\n' "$count_out" | grep -E '^  tests/')"
+  check $count_rc "the committed test count equals the baseline"
 
   step "Test suite (CI marker set, xdist parallel, no coverage)"
   # PYTHONSAFEPATH as well as -P: `-P` is per-process and xdist's execnet workers do not inherit

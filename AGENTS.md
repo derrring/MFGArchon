@@ -335,6 +335,21 @@ defect it names or with the property it claims broken. Updating a test commits i
 correction to its text alone (§ *Local patches are the anti-pattern*), which owes no red run. A review's
 findings are what the change is verified against, not a list of tests to commit.
 
+**The number of committed tests is held to a baseline** (user ruling, 2026-12-16, #3088 comment
+7766837309). `scripts/check_test_count.py`, in `scripts/local_ci.sh`, fails when the test functions or
+the collected nodes differ in number from `scripts/test_count_baseline.json`, and the gate cannot run
+when a test module skips at import. A PR whose change moves either number records it in its own diff
+(`--write-baseline`), whether it adds or deletes tests or adds a value a test is parametrized over.
+A test swapped for another leaves the count equal, so the review reads every test the diff adds or
+changes rather than the number, and checks each against the four classes. A test the PR commits or
+updates whose class, source or red run the paragraph above does not find in the body and its
+evidence comment is deleted before merge, as a must-fix (§ *Review before merge*); one the held
+deletions (below) or § *Removal before 1.0* keep goes to the user instead. A PR's own gate run
+prints its change in functions and nodes against the merge base, and at each merge the approving
+session records the change its baseline diff makes. When two PRs merged in a row have each raised
+the functions or the nodes, a third that raises either goes back to the user before it merges; a
+merge that raises neither ends the row.
+
 **A refusal test asserts that the input is refused, through the exception class the refusal raises
 and not a broader one, and which input the message names, by a token a reader can grep for.** It
 does not assert the message's wording. A check that executes the advice a message gives is not a
@@ -715,7 +730,7 @@ Do **not** edit: `mfgarchon/utils/version.py` (reads `importlib.metadata`; `mfga
 - **Review before merge (MANDATORY)**: run an **independent adversarial review** of the PR before merging — a fresh reviewer (subagent / cross-model / worktree-isolated), *not* just author self-review. Merge only when it returns MERGE-OK, or after fixing every blocker it raises and re-reviewing. Local-green ≠ correct. A review blocks only on substance (user ruling, 2026-10-08):
   - **Blocker**: a behaviour defect in the diff; a user-facing false statement (docs, error message, changelog) that would lead a user to solve a different problem; or a claimed fix with no test that goes red without it, committed only where § *Admission* admits it and otherwise kept in scratch with its run in the evidence comment, unless the body lists it under *Known pin gaps* as having no oracle yet, with the issue that records it, and the evidence comment holds a run of its symptom red at the base and green at the head wherever the symptom can be reproduced (user rulings, 2026-11-26 and 2026-12-10); or a partial fix that no admission in § *Local patches are the anti-pattern* covers, whatever its class line says. Fix it, then re-review. For a user-facing false statement, the re-review reads only the corrected text, since a corrected statement needs a second reader too. It counts as the next of the PR's three reviews.
   - **A refusal, a warning and the advice in either say what was run**: what has cleared the case, and on what. They state no universal ("any", "always", a mechanism given as the reason for every case), because one input nobody ran refutes it, and the review then rebuilds the sentence rather than the fix.
-  - **Must-fix, no re-review**: a false number or claim in a test docstring, a comment or the PR body, or in user-facing text where it would not lead a user to solve a different problem; or a missing or incomplete class line. Correct it, re-run the check, state the command and its output in the PR, and merge without another review round.
+  - **Must-fix, no re-review**: a false number or claim in a test docstring, a comment or the PR body, or in user-facing text where it would not lead a user to solve a different problem; or a missing or incomplete class line; or a test the PR commits or updates without the class, source and red run § *Admission* asks of it, which is deleted rather than supplied unless § *Admission* sends it to the user (user ruling, 2026-12-16). Correct it, re-run the check, state the command and its output in the PR, and merge without another review round.
   - **Should-fix**: wording, clarity, style. Fix it or file it; it never blocks.
   - A review whose findings are all must-fix or should-fix returns MERGE-OK, and the must-fix corrections are a condition of merging.
   - After a MERGE-OK, its must-fix and should-fix corrections merge without a further review, whatever they touch; a test change among them needs revert-red evidence, and a deleted test the list § *Admission* asks for. A Blocker's correction is re-reviewed whatever it touches.
@@ -729,7 +744,7 @@ Do **not** edit: `mfgarchon/utils/version.py` (reads `importlib.metadata`; `mfga
 
 ### GitHub issue/PR management ⚠️ MANDATORY
 
-**What needs no per-item approval.** Filing an issue under the filing rule, a comment, a label, a fold line, a push and opening a PR need no per-item approval. A merge needs none when its last review is MERGE-OK, its gate is green and it is not a partial fix. Everything else stays with the user: a merge with a Blocker outstanding or under an admission, a fourth review, a change to `AGENTS.md`, anything sent to an external contributor, and any ruling other than a plan approver's on its plan's scope and structure, or than the approving session's on the suite sweep's held deletions (§ *Admission*).
+**What needs no per-item approval.** Filing an issue under the filing rule, a comment, a label, a fold line, a push and opening a PR need no per-item approval. A merge needs none when its last review is MERGE-OK, its gate is green and it is not a partial fix. Everything else stays with the user: a merge with a Blocker outstanding or under an admission, the third of three PRs in a row that raise the test count (§ *Admission*), a fourth review, a change to `AGENTS.md`, anything sent to an external contributor, and any ruling other than a plan approver's on its plan's scope and structure, or than the approving session's on the suite sweep's held deletions (§ *Admission*).
 
 **A quantified claim in an issue — above all in its title — must be anchored or it expires**; see § *Closing out a fix*, which owns the rule.
 
@@ -814,7 +829,7 @@ but .pre-commit-config.yaml pins <version>`. Treat that WARN as a refusal.
 
 | Tier | What | Where |
 |:-----|:-----|:------|
-| Gate (authoritative) | fail-fast ratchet, capability matrix, full suite (CI marker set, `-n auto`, no coverage) | **local**, `./scripts/local_ci.sh` |
+| Gate (authoritative) | fail-fast ratchet, capability matrix, test count (cannot run unless every test module imports, cvxpy today), full suite (CI marker set, `-n auto`, no coverage) | **local**, `./scripts/local_ci.sh` |
 | Release gate | the gate with `@slow` included; every `slow:` target of `scripts/oracle_pins.txt` must pass in that run; refuses before any check unless `cvxpy` and `gmsh` import; prints the commit and whether the tree is clean; skips the warning ratchet | **local**, `./scripts/local_ci.sh --release`, once at a version bump's commit, beside the regular gate on the same commit |
 | PR checks | syntax, ruff format+lint, fail-fast ratchet, imports, **smoke subset** (`test_core` + `test_backends`) | GitHub `ci.yml` |
 | Backstop | full suite **incl. `@slow`**, excluding `@manual`; plus the capability matrix + its self-test | GitHub `nightly.yml`, 03:00 |
