@@ -23,9 +23,7 @@ from mfgarchon.alg.numerical.pde_solvers.implicit_heat import ImplicitHeatSolver
 from mfgarchon.core.coupling_costs import PotentialCost
 from mfgarchon.core.hamiltonian import (
     CongestionHamiltonian,
-    DualHamiltonian,
     HamiltonianBase,
-    LagrangianBase,
     QuadraticControlCost,
     SeparableHamiltonian,
     refuse_a_hamiltonian_whose_reads_disagree,
@@ -737,20 +735,6 @@ def test_the_check_reads_a_hamiltonians_dp_as_well_as_its_value():
         refuse_a_hamiltonian_whose_reads_disagree(_DpAcrossTheBatch(), np.linspace(0.0, 1.0, 11))
 
 
-def test_a_lagrangians_proximal_hands_its_stand_in_x_as_a_tuple():
-    """With no ``x`` given, the search still calls the Lagrangian, and that call reads the contract's form."""
-    seen = []
-
-    class _Recording(LagrangianBase):
-        def __call__(self, t, x, alpha, m):
-            seen.append(type(x))
-            return 0.5 * float(np.sum(np.asarray(alpha) ** 2))
-
-    _Recording().proximal(0.5, np.array([0.4]))
-    assert seen
-    assert set(seen) == {tuple}
-
-
 @pytest.mark.parametrize(("dimension", "refused_as"), [(1, ReadsDisagreeError), (2, ValueError), (3, ValueError)])
 def test_a_problem_refuses_a_point_only_hamiltonian_whichever_path_would_read_it(dimension, refused_as):
     """#2481: HJB-FDM in d >= 2, the GFDM batch path and the semi-Lagrangian solver never read a check. It is one check now,
@@ -784,12 +768,6 @@ def test_each_batch_path_solves_with_the_row_wise_form_of_it(solver):
         M_density=density, U_terminal=terminal, U_coupling_prev=np.zeros_like(density)
     )
     assert np.all(np.isfinite(result))
-
-
-def test_a_hamiltonian_that_never_reads_a_batch_is_not_read_on_one():
-    dual = DualHamiltonian(lambda t, x, alpha, m: 0.5 * float(np.sum(np.asarray(alpha) ** 2)) + float(np.ravel(m)[0]))
-    assert dual.reads_a_batch is False
-    refuse_a_hamiltonian_whose_reads_disagree(dual, np.linspace(0.0, 1.0, 11))
 
 
 # ----------------------------------------------------------------------------------- constants and fixed returns at doors

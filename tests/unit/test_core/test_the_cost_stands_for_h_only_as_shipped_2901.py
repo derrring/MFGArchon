@@ -14,8 +14,8 @@ and a cost exactly as the library ships them; anything else is refused, saying w
 - **HJB-GFDM's DMP warning reads |grad u| / lambda only where the cost stands for H** (mutation-verified pins): there it
   fires as before, and elsewhere it is not run, saying so, where it read the cost's lambda, or problem.lambda_. The
   solve is the same either way.
-- **The shipped classes still run** (necessary oracles): Howard on the library's Hamiltonians, a Lagrangian-defined
-  problem with a shipped cost on the DPP path, and a user's ``LagrangianBase``.
+- **The shipped classes still run** (necessary oracles): Howard on the library's Hamiltonians and a Lagrangian-defined
+  problem with a shipped cost on the DPP path.
 """
 
 from __future__ import annotations
@@ -52,6 +52,8 @@ class _PlainCost(hm.QuadraticControlCost):
 
 class _QuadraticLagrangian(hm.LagrangianBase):
     """A user's Lagrangian, not a SeparableLagrangian, so the library forms its Hamiltonian numerically."""
+
+    convex_in_alpha = True
 
     def __call__(self, t, x, alpha, m):
         return 0.5 * np.sum(_a(alpha) ** 2, axis=-1)
@@ -457,15 +459,6 @@ def test_a_lagrangian_defined_problem_with_a_shipped_cost_runs_on_the_dpp_path()
     x = np.linspace(0.0, 1.0, 21)
     m = np.ones((11, 21))
     assert np.all(np.isfinite(_quiet(lambda: solver.solve_hjb_system(m, (x - 0.5) ** 2, np.zeros_like(m)))))
-
-
-def test_a_users_lagrangian_base_is_unaffected():
-    """A user's LagrangianBase is one source by construction: its Hamiltonian is the Legendre dual of it."""
-    from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver
-
-    problem = _quiet(lambda: _components_problem(_lagrangian_components(_QuadraticLagrangian())))
-    assert isinstance(problem.hamiltonian_class, hm.DualHamiltonian)
-    HJBSemiLagrangianSolver(problem)
 
 
 @pytest.mark.parametrize(

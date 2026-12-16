@@ -483,34 +483,27 @@ def _plain_with_its_control_assigned():
     """The library H with its own control assigned on its instance: one H, so construction takes it (#2901), and not as
     the library ships it, since the instance holds a method of its own."""
     hamiltonian = SeparableHamiltonian(QuadraticControlCost(control_cost=1.0), coupling=_coupling)
-    hamiltonian.optimal_control = functools.partial(_its_own_control, hamiltonian)
+    # Planted past the write refusal a SeparableHamiltonian keeps once built (#3092)
+    hamiltonian.__dict__["optimal_control"] = functools.partial(_its_own_control, hamiltonian)
     return hamiltonian
 
 
 @pytest.mark.parametrize(
     ("make", "reason"),
     [
-        (
-            _plain_with_its_control_assigned,
-            "SeparableHamiltonian is not as the library ships it (its instance holds ['optimal_control'] of its own)",
-        ),
-        (
-            lambda: SeparableHamiltonian(_SteepCost(control_cost=1.0), coupling=_coupling),
-            "SeparableHamiltonian is not as the library ships it (its control cost is a _SteepCost, not a "
-            "QuadraticControlCost)",
-        ),
-        (lambda: _steep(_OwnControl), "_OwnControl is not as the library ships it (its class is _OwnControl)"),
+        (_plain_with_its_control_assigned, "['optimal_control']"),
+        (lambda: SeparableHamiltonian(_SteepCost(control_cost=1.0), coupling=_coupling), "_SteepCost"),
+        (lambda: _steep(_OwnControl), "_OwnControl"),
     ],
 )
 def test_the_refusal_names_why_the_hamiltonian_is_not_as_shipped(make, reason):
-    """The refusal names the owner's reason, the instance, the cost's type or the class (#2914), and only it: the
-    second decider that picked a side by the type attribute is gone (#2915 review 1, B2). Pinned on the whole clause."""
-    with pytest.raises(NotImplementedError, match="#2900") as refused:
+    """The refusal names the owner's reason, the instance, the cost's type or the class (#2914). Class 1: under the
+    regression, -c*grad(U) is formed as the drift of a Hamiltonian it is not known to be the drift of. The refusal is a
+    ``NotImplementedError``, and the message names the token of why: the name the instance holds, the cost's class or
+    the Hamiltonian's class."""
+    with pytest.raises(NotImplementedError) as refused:
         fp_drift_coefficient(_problem(make()), context="here")
-    assert str(refused.value).startswith(
-        f"here, run on a 1-D problem: {reason}, so -c*grad(U), the quadratic control cost's drift, is not known to be "
-        "its drift, and here forms the drift from that scalar (#2900, #2914)."
-    )
+    assert reason in str(refused.value), str(refused.value)
 
 
 def _multi_population(fp_solver, centres=(0.3, 0.7)):

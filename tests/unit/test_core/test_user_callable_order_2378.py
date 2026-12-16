@@ -47,10 +47,11 @@ def test_named_slots_are_passed_by_name_and_an_omitted_one_is_not_passed():
 
 def test_a_potential_replaced_on_a_copy_is_the_one_evaluated():
     """The binding follows the attribute: MFGProblem composes a soft wall by replacing a copy's
-    `_potential`, and a binding cached at construction would keep evaluating the original."""
+    `_potential`, through the class's one writer, and a binding cached at construction would keep evaluating the
+    original."""
     H = _hamiltonian(lambda t, x: 1.0)
     replaced = copy.copy(H)
-    replaced._potential = lambda t, x: 7.0
+    replaced._hold_a_composed_potential(lambda t, x: 7.0)
     assert (H(**_ARGS), replaced(**_ARGS)) == (-1.0, -7.0)
 
 

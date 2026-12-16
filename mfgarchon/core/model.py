@@ -14,7 +14,7 @@ Issue: derrring/MFGArchon#875
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
     from mfgarchon.core.hamiltonian import HamiltonianBase
     from mfgarchon.core.mfg_problem import MFGProblem
+    from mfgarchon.geometry.graph.network_geometry import NetworkGeometry
     from mfgarchon.operators.interaction.energy_functionals import EnergyFunctional
 
 # What Model(drift_field=) and MFGProblem(drift=) are told, one text for both. Each route it names has a row in
@@ -37,7 +38,7 @@ UNREAD_DRIFT = (
 )
 
 
-# The mark a problem's construction sets on the Hamiltonian and Lagrangian it composes with its soft wall (#3028)
+# The mark a problem's construction sets on the walled Hamiltonian and the composed potential (#3028)
 _COMPOSED_BY_A_PROBLEM = "_composed_by_a_problem"
 # What a door given neither description advises, one example per door
 _ONE_DESCRIPTION_EXAMPLE = {
@@ -47,10 +48,10 @@ _ONE_DESCRIPTION_EXAMPLE = {
 
 
 def mark_as_composed_by_a_problem(operator: object) -> None:
-    """Mark what a problem's construction composed with its soft wall: the Hamiltonian, the Lagrangian, and the composed
-    potential function they hold, which `refuse_what_does_not_describe_one_game` refuses as an input (#3028). The
-    potential is marked as well, so an operator another method builds around it (``as_hamiltonian``, ``regularize``)
-    is found."""
+    """Mark what a problem's construction composed with its soft wall, the walled Hamiltonian and the composed potential
+    function, which `refuse_what_does_not_describe_one_game` refuses as an input (#3028). The Lagrangian is not marked:
+    it holds the composed potential, so it is found through the potential's mark, as an operator another method builds
+    around it (``as_hamiltonian``, ``regularize``) is."""
     operator.__dict__[_COMPOSED_BY_A_PROBLEM] = True
 
 
@@ -130,53 +131,179 @@ def refuse_what_does_not_describe_one_game(hamiltonian: object, lagrangian: obje
         raise TypeError(f"hamiltonian must be a HamiltonianBase instance, got {type(hamiltonian).__name__}.")
 
 
-def derive_the_hamiltonian_and_lagrangian(hamiltonian: Any, lagrangian: Any) -> tuple[Any, Any]:
+class Derived(NamedTuple):
+    """What `derive_the_hamiltonian_and_lagrangian` returns: the Hamiltonian every route of the problem solves, the
+    Lagrangian a route may price beside it or ``None``, and, where a soft wall was composed, the Hamiltonian before the
+    wall, which the construction reads the wall back against (#2901), else ``None``."""
+
+    hamiltonian: Any
+    lagrangian: Any
+    unwalled: Any
+
+
+def derive_the_hamiltonian_and_lagrangian(
+    hamiltonian: Any,
+    lagrangian: Any,
+    *,
+    network: NetworkGeometry | None = None,
+    state_penalty: Callable[..., Any] | None = None,
+    state_penalty_scale: float = 1.0,
+) -> Derived:
     """The Hamiltonian and Lagrangian a problem's routes read, derived from the one description it was given: the one
-    derivation (#3028). ``MFGProblem``'s one deriver, `_derive_what_the_routes_read`, alone calls it, for a problem
-    built and for one unpickled or copied, with the fields its own components hold then, and holds the result as
-    ``_hamiltonian`` and ``_lagrangian``. The fields are judged here first
+    derivation (#3028, #3092). ``MFGProblem``'s one deriver, `_derive_what_the_routes_read`, alone calls it, for a
+    problem built and for one unpickled or copied, with the fields its own components hold then, its geometry where it
+    is a network (``MFGProblem.is_network``), and its soft wall. The fields are judged here first
     (`refuse_what_does_not_describe_one_game`), so a field assigned after ``MFGComponents.__post_init__`` and before the
     problem is built is read, and judged, as it is then.
 
-    - **Given a Hamiltonian:** it, and a ``SeparableLagrangian`` of its cost, potential and coupling where it is a
-      ``SeparableHamiltonian`` whose cost stands for it as the library ships both (`why_the_cost_is_not_the_hamiltonians`;
-      #2901, user ruling 2026-11-11), else no Lagrangian: a subclass, or a user's cost, would have HJB-SL's DPP path
-      solve another Hamiltonian.
-    - **Given a Lagrangian** that is a ``LagrangianBase``: it, and its Hamiltonian, ``as_hamiltonian()`` for a
-      ``SeparableLagrangian`` and the Legendre transform otherwise, refused where that is not a ``HamiltonianBase``.
-      Given another Lagrangian, neither.
+    - **The Hamiltonian:** the one given; for a ``LagrangianBase``, the one the library builds from it
+      (`the_hamiltonian_of`), which reads none of its methods; for another Lagrangian, none. On a network it is bound
+      to the network (`_bound_to_its_network`), and with a soft wall it is a copy with the wall composed into its
+      potential (`_walled`).
+    - **The Lagrangian a route may price beside it** (`_what_a_route_may_price_beside`): one built on that
+      Hamiltonian's own control cost, potential and coupling, where the cost stands for it as the library ships both;
+      the given ``LagrangianBase`` where the Hamiltonian is the owner's numerical step over its own ``__call__`` and
+      box; otherwise none.
+    """
+    from mfgarchon.core.hamiltonian import LagrangianBase, the_hamiltonian_of
+
+    refuse_what_does_not_describe_one_game(hamiltonian, lagrangian, "MFGProblem")
+    if hamiltonian is None and isinstance(lagrangian, LagrangianBase):
+        hamiltonian = the_hamiltonian_of(lagrangian)
+    if network is not None:
+        hamiltonian = _bound_to_its_network(hamiltonian, network)
+    unwalled = None
+    if state_penalty is not None:
+        unwalled, hamiltonian = hamiltonian, _walled(hamiltonian, state_penalty, state_penalty_scale)
+    return Derived(hamiltonian, _what_a_route_may_price_beside(hamiltonian, lagrangian), unwalled)
+
+
+def _what_a_route_may_price_beside(hamiltonian: Any, lagrangian: Any) -> Any:
+    """The Lagrangian a route may price beside ``hamiltonian``, the one a problem solves, or ``None`` (#3092): one rule
+    for both descriptions.
+
+    - **A separable game**, given as a ``SeparableHamiltonian`` or as a ``SeparableLagrangian``: a ``SeparableLagrangian``
+      built on the Hamiltonian's own control cost, potential and coupling, where the cost stands for it as the library
+      ships both (`why_the_cost_is_not_the_hamiltonians`, user ruling 2026-11-11). A subclass of either, or a user's
+      cost, would have HJB-SL's DPP solve another Hamiltonian.
+    - **Another** ``LagrangianBase``: the given one, where neither its class nor its instance overrides
+      ``conjugate_argmax`` or ``evaluate_hamiltonian``, so that its Hamiltonian, ``DualHamiltonian(lagrangian)``, is
+      the owner's step over the ``__call__`` and box a route prices.
+    - **Otherwise** none.
     """
     from mfgarchon.core.hamiltonian import (
-        HamiltonianBase,
         LagrangianBase,
-        SeparableHamiltonian,
         SeparableLagrangian,
         why_the_cost_is_not_the_hamiltonians,
     )
 
-    refuse_what_does_not_describe_one_game(hamiltonian, lagrangian, "MFGProblem")
-    if hamiltonian is not None:
-        if isinstance(hamiltonian, SeparableHamiltonian) and why_the_cost_is_not_the_hamiltonians(hamiltonian) is None:
-            return hamiltonian, SeparableLagrangian(
-                control_cost=hamiltonian.control_cost,
-                potential=getattr(hamiltonian, "_potential", None),
-                coupling=getattr(hamiltonian, "_coupling", None),
-            )
-        return hamiltonian, None
-    if not isinstance(lagrangian, LagrangianBase):
-        return None, None
-    # Issue #1068: SeparableLagrangian is the only LagrangianBase subclass with as_hamiltonian()
-    derived: object
-    if isinstance(lagrangian, SeparableLagrangian):
-        derived, method = lagrangian.as_hamiltonian(), "as_hamiltonian"
-    else:
-        derived, method = lagrangian.legendre_transform(), "legendre_transform"
-    if not isinstance(derived, HamiltonianBase):
-        raise TypeError(
-            f"hamiltonian must be a HamiltonianBase instance, got {type(derived).__name__} "
-            f"from {type(lagrangian).__name__}.{method}() (#2901)."
+    if why_the_cost_is_not_the_hamiltonians(hamiltonian) is None:
+        return SeparableLagrangian(
+            control_cost=hamiltonian.control_cost, potential=hamiltonian._potential, coupling=hamiltonian._coupling
         )
-    return derived, lagrangian
+    if not isinstance(lagrangian, LagrangianBase) or isinstance(lagrangian, SeparableLagrangian):
+        return None
+    own = getattr(lagrangian, "__dict__", {})
+    for name in ("conjugate_argmax", "evaluate_hamiltonian"):
+        if getattr(type(lagrangian), name) is not getattr(LagrangianBase, name) or name in own:
+            return None
+    return lagrangian
+
+
+def _bound_to_its_network(hamiltonian: Any, network: NetworkGeometry) -> Any:
+    """On a network, the problem's Hamiltonian is the `NetworkHamiltonian` it is given, bound to its network geometry
+    (#1472); a Hamiltonian that is not a network's is refused by name, since the network solvers read a
+    `NetworkHamiltonian`'s methods, and so is a subclass of it, until #2901 states which of its methods they read. The
+    components' field is left as given, as with a composed Hamiltonian (#2702, #3028)."""
+    from mfgarchon.extensions.topology import NetworkHamiltonian
+
+    if not isinstance(hamiltonian, NetworkHamiltonian):
+        what = "none" if hamiltonian is None else type(hamiltonian).__name__
+        raise TypeError(
+            f"A problem on a {type(network).__name__} takes a NetworkHamiltonian, whose methods the network "
+            f"solvers read, and was given {what} (#1472)."
+        )
+    if type(hamiltonian) is not NetworkHamiltonian:
+        raise TypeError(
+            f"A problem on a {type(network).__name__} takes a NetworkHamiltonian, and was given "
+            f"{type(hamiltonian).__name__}, a subclass of it. The network solvers read some of a NetworkHamiltonian's "
+            "methods and not others, and which is not yet stated (#2901), so a method a subclass overrides would be "
+            "read by some solvers and not others. Pass a NetworkHamiltonian built from its fields (#1472)."
+        )
+    return hamiltonian.bind(network)
+
+
+def _walled(hamiltonian: Any, state_penalty: Callable[..., Any], scale: float) -> Any:
+    """A copy of ``hamiltonian`` with ``state_penalty`` folded into its potential, with the layer's sign (#2002).
+
+    ``state_penalty`` is COST-signed: positive where the region is expensive. So is the Hamiltonian's ``potential``
+    (#2375 ruling 3), so the composition **adds**::
+
+        V_new(x, t) = V_old(x, t) + scale * state_penalty(x)
+
+    Measured on a Gaussian wall at x = 0.5 with no coupling: a potential amplitude of ``+5`` raises ``u(0, mid)`` to
+    ``+0.524`` while ``-5`` lowers it to ``-1.319``. The composition exists in one place so the sign is written once.
+
+    COPIES rather than rebuilds. An earlier version constructed a fresh ``SeparableHamiltonian`` from five of its six
+    constructor parameters, which silently dropped ``population_index`` and downgraded a ``QuadraticMFGHamiltonian`` to
+    its base class. ``copy.copy`` preserves the type and every attribute, and leaves the caller's own object unmutated;
+    the composed potential is written by the class's own writer (`SeparableHamiltonian._hold_a_composed_potential`),
+    past its write refusal (#3092). The Lagrangian a route prices is then built on the walled Hamiltonian's objects
+    (`_what_a_route_may_price_beside`), so no second holder of the potential is kept in step.
+
+    The problem holds the composed Hamiltonian, as ``_hamiltonian`` (#3028); the components' PUBLIC field is left as
+    given (user ruling, 2026-11-12, #2702), and nothing is written into them. A copy of ``problem.components`` then
+    carries the Hamiltonian the user gave, and a problem built from it composes its own wall once. The composed
+    Hamiltonian is marked as a problem's composition (`mark_as_composed_by_a_problem`), so a door given one, as
+    ``hamiltonian_class`` hands it out, refuses it (#3028, M2).
+
+    SHAPE. The composed closure returns exactly what the base potential returns, so a vectorised base stays vectorised
+    -- ``SeparableHamiltonian`` probes the potential on a batch to decide whether it can call it that way, and a
+    composition that changed the returned shape defeated that probe. With no base there is nothing to match, so the
+    wall alone is squeezed: the per-point call sites wrap it in ``float()``, and in 1-D ``x`` arrives as
+    ``array([0.3])``.
+
+    Raises rather than silently skipping when the Hamiltonian cannot carry a potential.
+    """
+    import copy
+
+    import numpy as np
+
+    from mfgarchon.core.hamiltonian import SeparableHamiltonian
+    from mfgarchon.core.mfg_problem import wall_values
+    from mfgarchon.types.callable_protocols import POTENTIAL_SLOTS, REGION_SLOTS, _remembered
+
+    if not isinstance(hamiltonian, SeparableHamiltonian):
+        raise NotImplementedError(
+            f"state_penalty needs a Hamiltonian that carries a potential; this problem has "
+            f"{type(hamiltonian).__name__}. A soft wall is a potential term V(x), so it can "
+            f"only be composed where V lives. Either build the problem with a "
+            f"SeparableHamiltonian, or fold the penalty into your own Hamiltonian's potential "
+            f"directly: `potential` is cost-signed, so the penalty is added to it (#2002, "
+            f"#2375 ruling 3)."
+        )
+
+    previous = hamiltonian._potential
+    if previous is not None:
+        previous = _remembered(previous, POTENTIAL_SLOTS, "potential")
+    penalty = _remembered(state_penalty, REGION_SLOTS, "state_penalty")
+
+    def composed_potential(t: float, x: Any) -> Any:
+        wall = scale * wall_values(penalty, x)
+        if previous is None:
+            squeezed = wall.squeeze()
+            return float(squeezed) if squeezed.ndim == 0 else squeezed
+        base = previous(t=t, x=x)
+        # Match the base's own contract exactly -- it decides the shape, not this wrapper.
+        if np.size(wall) == np.size(base):
+            wall = np.reshape(wall, np.shape(base))
+        return base + wall
+
+    mark_as_composed_by_a_problem(composed_potential)
+    composed = copy.copy(hamiltonian)
+    composed._hold_a_composed_potential(composed_potential)
+    mark_as_composed_by_a_problem(composed)
+    return composed
 
 
 @runtime_checkable

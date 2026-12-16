@@ -334,11 +334,10 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                     f"{type(hamiltonian).__name__} is not ({why}) (#2901, #2914, #2866). Use HJBFDMSolver, or, where "
                     f"the Hamiltonian's is_smooth() is True, diffusion_method='adi' or 'stochastic', which read dH/dp."
                 )
-        # A non-smooth separable Hamiltonian is solved on the DPP path (`_use_dpp`), which reads a Lagrangian built on its
-        # control cost: derived from a SeparableHamiltonian's cost, or the user's SeparableLagrangian whose Hamiltonian
-        # shares it. The cost stands for the Hamiltonian only as the library ships both (user ruling, 2026-11-11), so one
-        # whose cost is not as shipped is refused here, whatever lagrangian_class holds (#2901). For a Hamiltonian given
-        # as such, `MFGComponents` then derives no Lagrangian at all; this refusal is what decides it.
+        # A non-smooth separable Hamiltonian is solved on the DPP path (`_use_dpp`), which reads the Lagrangian the
+        # derivation builds on its control cost, potential and coupling (#3092). The cost stands for the Hamiltonian only
+        # as the library ships both (user ruling, 2026-11-11), so the derivation builds none for one whose cost is not as
+        # shipped, and that Hamiltonian is refused here (#2901).
         from mfgarchon.core.hamiltonian import SeparableHamiltonian, why_the_cost_is_not_the_hamiltonians
 
         hamiltonian = self.problem.hamiltonian_class
@@ -2041,11 +2040,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         u^n(x_i) = min_alpha { dt * L(x_i, alpha, m, t) + u^{n+1}(x_i + alpha*dt) }
 
         This avoids computing grad_u entirely — the optimization is over the
-        control alpha, not the momentum p. Handles non-smooth L naturally:
-        - Quadratic: closed-form alpha* = -p/lambda (falls back to H-based equivalent)
-        - L1 / bang-bang: compare values at alpha in {-1, 0, 1}
-        - Bounded: scalar optimization over [-a_max, a_max]
-        - Finite action set: compare K candidate values
+        control alpha, not the momentum p, a bounded scalar search in 1-D and L-BFGS-B
+        in n-D, over the control set (#3092).
 
         Diffusion is handled identically via operator splitting after the
         advection/optimization step.
@@ -2069,79 +2065,44 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         if dt is None:
             dt = self.dt
 
+        from mfgarchon.core.hamiltonian import SeparableLagrangian, search_box
+
         L_class = self.problem.lagrangian_class
         t_value = time_idx * self.problem.T / self.problem.Nt
 
-        bounds = L_class.control_bounds() or (-10.0, 10.0)
+        # The box, read once for both dimensions (#3092): for a SeparableLagrangian, which the derivation builds on the
+        # problem's Hamiltonian's own objects, its control cost's effective_domain(). For a cost as the library ships
+        # it, that is the set the Hamiltonian reads; the constructor checks that once, so an effective_domain assigned
+        # on the cost's instance after it is read here and not by the Hamiltonian (stage 1b of #3092);
+        # for another Lagrangian, its `_resolve_search_bounds()`. Either way the fallback box where the set is None, by
+        # `search_box`. Its fallback-edge truncation check is not run here (#2573; stage 4 of #3092): the 1-D search below
+        # reads only the minimum, and the n-D one evaluates the cost at the minimiser without checking it against the edge.
+        if isinstance(L_class, SeparableLagrangian):
+            bounds, _used_fallback = search_box(L_class.control_cost.effective_domain())
+        else:
+            bounds, _used_fallback = L_class._resolve_search_bounds()
 
         if self.dimension == 1:
             Nx = len(U_next)
             U_star = np.zeros(Nx)
 
-            # Detect special structure for fast paths
-            from mfgarchon.core.hamiltonian import L1ControlCost, SeparableLagrangian
-
-            # The admissible set A is READ from its single owner,
-            # ControlCostBase.effective_domain() (Issue #1642, B3) -- it is never
-            # re-derived here. This previously carried its own ladder holding a
-            # bang-bang interval literal for L1 and reading the max-control
-            # attribute off Bounded directly, i.e. a second owner of A that could
-            # drift from the first and that a regularized cost silently defeated.
-            #
-            # What remains local is only QUADRATURE -- how densely to sample A --
-            # which is a genuine structural distinction, not a duplicated
-            # quantity: a piecewise-linear L_ctrl is optimized at a vertex of A
-            # or at its kink, a quadratic one needs interior samples. Narrowing
-            # that last isinstance to a control-cost capability is Issue #1651.
-            fast_candidates = None
-            if isinstance(L_class, SeparableLagrangian):
-                cc = L_class.control_cost
-                domain = cc.effective_domain()
-                if domain is None:
-                    # A = R^d: no box to sample. QuadraticControlCost lands here
-                    # and has the closed form alpha* = -grad_u/lambda anyway, so
-                    # fall through to the scalar optimization path.
-                    fast_candidates = None
-                elif isinstance(cc, L1ControlCost):
-                    # Bang-bang: L_ctrl is piecewise linear, so the optimum sits
-                    # at an endpoint of A or at the kink alpha = 0.
-                    fast_candidates = np.array([domain[0], 0.0, domain[1]])
-                else:
-                    # Quadratic-on-A costs (BoundedControlCost, and its
-                    # Moreau-Yosida envelope): sample endpoints + interior.
-                    fast_candidates = np.linspace(domain[0], domain[1], 11)
-
+            # The minimum over the box, by a bounded search at each node (#3092). The candidate sets that stood here,
+            # 11 samples of the box for a bounded cost and 3 for an L1 cost, priced the cheapest sample, not the
+            # minimum over the set H admits.
             for i in range(Nx):
                 x_i = self.x_grid[i]
                 x_arr = np.array([x_i])
                 m_i = M_next[i]
 
-                if fast_candidates is not None:
-                    # Evaluate DPP cost at each candidate
-                    best_val = np.inf
-                    for alpha in fast_candidates:
-                        x_next = x_i + alpha * dt
-                        # Apply boundary handling
-                        x_next = self._apply_boundary_to_point(x_next)
-                        u_next = self._interpolate_value(U_next, x_next)
-                        L_val = float(L_class(x=point_tuple(x_arr), alpha=np.array([alpha]), m=m_i, t=t_value))
-                        cost = dt * L_val + u_next
-                        if cost < best_val:
-                            best_val = cost
-                    U_star[i] = best_val
-                else:
-                    # Scalar optimization over alpha
-                    def dpp_cost(alpha, _xi=x_i, _xa=x_arr, _mi=m_i):
-                        x_next = _xi + alpha * dt
-                        x_next = self._apply_boundary_to_point(x_next)
-                        u_next = self._interpolate_value(U_next, x_next)
-                        L_val = float(L_class(x=point_tuple(_xa), alpha=np.array([alpha]), m=_mi, t=t_value))
-                        return dt * L_val + u_next
+                def dpp_cost(alpha, _xi=x_i, _xa=x_arr, _mi=m_i):
+                    x_next = _xi + alpha * dt
+                    x_next = self._apply_boundary_to_point(x_next)
+                    u_next = self._interpolate_value(U_next, x_next)
+                    L_val = float(L_class(x=point_tuple(_xa), alpha=np.array([alpha]), m=_mi, t=t_value))
+                    return dt * L_val + u_next
 
-                    result = minimize_scalar(
-                        dpp_cost, bounds=bounds, method="bounded", options={"xatol": self.tolerance}
-                    )
-                    U_star[i] = result.fun
+                result = minimize_scalar(dpp_cost, bounds=bounds, method="bounded", options={"xatol": self.tolerance})
+                U_star[i] = result.fun
 
             # Diffusion step (same as H-based)
             U_current = self._apply_diffusion(U_star, dt)

@@ -105,8 +105,6 @@ ALLOWED = {
     # held to the grid, a step factor, a maze door's width, and the geometry API's projections.
     ("mfgarchon/core/hamiltonian.py", "LagrangianBase.conjugate_argmax"): "a control's bounds",
     ("mfgarchon/core/hamiltonian.py", "LagrangianBase.proximal"): "a control's bounds",
-    ("mfgarchon/core/hamiltonian.py", "DualHamiltonian.__call__"): "a control's bounds",
-    ("mfgarchon/core/hamiltonian.py", "DualHamiltonian._find_optimal_alpha"): "a control's bounds",
     ("mfgarchon/core/hamiltonian.py", "DualLagrangian.__call__"): "a control's bounds",
     ("mfgarchon/core/hamiltonian.py", "DualLagrangian._find_optimal_p"): "a control's bounds",
     ("mfgarchon/geometry/boundary/constraints.py", "BilateralConstraint.project"): "a field's obstacle bounds",
@@ -328,8 +326,8 @@ def test_a_planted_rival_is_found(package_copy, planted):
 
 
 def test_an_allowance_does_not_cover_a_namesake(package_copy):
-    """An allowance names a qualified name, so a new ``__call__`` in `core/hamiltonian.py`, a file whose two
-    control-bound ``__call__`` methods are allowed, is a site."""
+    """An allowance names a qualified name, so a new ``__call__`` in `core/hamiltonian.py`, a file whose
+    control-bound ``DualLagrangian.__call__`` is allowed, is a site."""
     target = package_copy / PACKAGE / "core" / "hamiltonian.py"
     planted = (
         "class _RivalHamiltonian:\n    def __call__(self, x, xmin, xmax):\n        return np.clip(x, xmin, xmax)\n"

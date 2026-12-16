@@ -10,7 +10,7 @@ Hamiltonian is the problem's, read through `MFGProblem.hamiltonian_class` (#3028
 - **A copy of a Lagrangian-defined components carries one description** (a mutation-verified pin). With the derived
   Hamiltonian in the public field, `dataclasses.replace` handed `__post_init__` both, which (a) refuses.
 - **A Lagrangian-defined problem builds** (a necessary oracle): its Hamiltonian is derived, analytically for a
-  `SeparableLagrangian` and as the Legendre dual of a user's `LagrangianBase`.
+  `SeparableLagrangian`.
 - **A derived Hamiltonian that is not a `HamiltonianBase` is refused** (a mutation-verified pin), as a given one is,
   where the problem derives it (#3028). The check read the public field, so (D) moved the derived Hamiltonian past it.
 """
@@ -34,13 +34,6 @@ from mfgarchon.geometry.boundary import no_flux_bc
 
 def _a(v):
     return np.asarray(v, dtype=float)
-
-
-class _QuadraticLagrangian(hm.LagrangianBase):
-    """A user's Lagrangian, not a SeparableLagrangian, so the library forms its Hamiltonian numerically."""
-
-    def __call__(self, t, x, alpha, m):
-        return 0.5 * np.sum(_a(alpha) ** 2, axis=-1)
 
 
 def _lagrangian_components(lagrangian):
@@ -91,9 +84,8 @@ def test_a_hamiltonian_and_a_lagrangian_given_together_are_refused(construct, la
             lambda: hm.SeparableLagrangian(control_cost=hm.QuadraticControlCost(control_cost=1.0)),
             hm.SeparableHamiltonian,
         ),
-        (lambda: _QuadraticLagrangian(), hm.DualHamiltonian),
     ],
-    ids=["SeparableLagrangian", "a user's LagrangianBase"],
+    ids=["SeparableLagrangian"],
 )
 def test_a_copy_of_a_lagrangian_defined_components_carries_one_description(lagrangian, derived):
     components = _lagrangian_components(lagrangian())
@@ -110,41 +102,24 @@ def test_a_copy_of_a_lagrangian_defined_components_carries_one_description(lagra
             lambda: hm.SeparableLagrangian(control_cost=hm.QuadraticControlCost(control_cost=1.0)),
             hm.SeparableHamiltonian,
         ),
-        (_QuadraticLagrangian, hm.DualHamiltonian),
     ],
-    ids=["SeparableLagrangian", "a user's LagrangianBase"],
+    ids=["SeparableLagrangian"],
 )
 def test_a_lagrangian_defined_problem_builds(lagrangian, derived):
     assert isinstance(_problem(_lagrangian_components(lagrangian())).hamiltonian_class, derived)
 
 
-class _NotAHamiltonianLagrangian(hm.LagrangianBase):
-    """A user's Lagrangian whose Legendre transform returns something that is not a Hamiltonian."""
+def test_a_legendre_transform_the_problem_does_not_read_is_refused_where_it_is_defined():
+    """Class 1. Regression: the subclass builds. A problem built from it solves ``DualHamiltonian(L)``, the
+    Hamiltonian the derivation builds (#3092), and the override is a value no route reads. The Lagrangian declares
+    itself convex, so the override is its one defect. The refusal is a ``TypeError`` naming the class."""
+    with pytest.raises(TypeError, match="_OwnLegendreTransform"):
 
-    def __call__(self, t, x, alpha, m):
-        return 0.5 * np.sum(_a(alpha) ** 2, axis=-1)
+        class _OwnLegendreTransform(hm.LagrangianBase):
+            convex_in_alpha = True
 
-    def legendre_transform(self):
-        return "not a Hamiltonian"
+            def __call__(self, t, x, alpha, m):
+                return 0.5 * np.sum(_a(alpha) ** 2, axis=-1)
 
-
-class _NotAHamiltonianSeparableLagrangian(hm.SeparableLagrangian):
-    """A SeparableLagrangian subclass whose analytic conversion returns something that is not a Hamiltonian."""
-
-    def as_hamiltonian(self):
-        return "not a Hamiltonian"
-
-
-@pytest.mark.parametrize(
-    "lagrangian",
-    [
-        lambda: _NotAHamiltonianLagrangian(),
-        lambda: _NotAHamiltonianSeparableLagrangian(control_cost=hm.QuadraticControlCost(control_cost=1.0)),
-    ],
-    ids=["legendre_transform", "as_hamiltonian"],
-)
-def test_a_derived_hamiltonian_that_is_not_one_is_refused(lagrangian):
-    """Refused where the problem derives it, from the components' fields as they are when it is built (#3028)."""
-    components = _lagrangian_components(lagrangian())
-    with pytest.raises(TypeError, match=r"hamiltonian must be a HamiltonianBase instance, got str"):
-        _problem(components)
+            def legendre_transform(self):
+                return "not a Hamiltonian"

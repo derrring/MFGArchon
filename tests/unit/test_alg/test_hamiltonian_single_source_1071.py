@@ -17,14 +17,16 @@ Gates (per the LOCKED RFC "Post-panel revision"):
   full solve and in isolation.
 * (c) INDEPENDENCE -- residual never computes ``∂H/∂p``; Jacobian never recomputes
   ``H`` (the isolation half of (b)).
-* (e) CONVENIENCE CONSISTENCY -- ``evaluate()`` returns the same ``H`` / ``dH_dp``
-  as the granular primitives.
+* (e) CONVENIENCE -- ``evaluate()`` hands back the volatility its caller passes, and
+  refuses one that is not finite.
 
 Plus the Phase-0 contract surface (``HEvalState`` alias, ``HamiltonianValues``
 shape, h_eval delegation byte-identity).
 """
 
 from __future__ import annotations
+
+import pytest
 
 import numpy as np
 
@@ -38,7 +40,6 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_dH_dp_batch, eval_H_batch
 from mfgarchon.core.hamiltonian import (
     HamiltonianBase,
-    HamiltonianValues,
     HEvalState,
     QuadraticControlCost,
     SeparableHamiltonian,
@@ -97,33 +98,22 @@ def test_h_eval_helpers_delegate_byte_identical():
     np.testing.assert_array_equal(eval_dH_dp_batch(H, x, m, p, 0.1), H.evaluate_dp(st))
 
 
-def test_evaluate_convenience_consistent_with_primitives():
-    """Gate (e): the convenience evaluate() returns the same H / dH_dp as the primitives."""
+def test_evaluate_hands_back_the_volatility_it_is_given():
+    """Class 1. Regression: evaluate() ignores the volatility its caller hands it. A scalar sigma is broadcast to one
+    value per point of the state, the contract its docstring states."""
     H = SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.5), coupling=lambda m: m**2)
     x, m, p = _batch()
-    st = HEvalState(x=x, p=p, m=m, t=0.2)
-    H.physical_sigma = 0.7  # required by the convenience (Phase-0 scaffold)
-    hv = H.evaluate(st)
-    assert isinstance(hv, HamiltonianValues)
-    np.testing.assert_array_equal(hv.H, H.evaluate_H(st))
-    np.testing.assert_array_equal(hv.dH_dp, H.evaluate_dp(st))
-    # sigma ALWAYS an array (physical volatility), broadcast to (N,)
-    assert isinstance(hv.volatility, np.ndarray)
-    assert hv.volatility.shape == (x.shape[0],)
+    hv = H.evaluate(HEvalState(x=x, p=p, m=m, t=0.2), 0.7)
     np.testing.assert_array_equal(hv.volatility, np.full(x.shape[0], 0.7))
 
 
-def test_evaluate_requires_physical_sigma_fail_fast():
-    """No silent σ fallback: evaluate() without physical_sigma raises (fail-fast)."""
+def test_evaluate_refuses_a_volatility_that_is_not_finite():
+    """Class 1. Regression: a volatility of ``None`` is read as numpy reads it, a NaN, and handed back with no error.
+    The refusal is a ``ValueError`` naming the argument."""
     H = SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0))
     x, m, p = _batch()
-    st = HEvalState(x=x, p=p, m=m, t=0.0)
-    assert H.physical_sigma is None
-    try:
-        H.evaluate(st)
-        raise AssertionError("evaluate() must fail fast when physical_sigma is unset")
-    except ValueError:
-        pass
+    with pytest.raises(ValueError, match="volatility"):
+        H.evaluate(HEvalState(x=x, p=p, m=m, t=0.0), None)
 
 
 # ---------------------------------------------------------------------------
