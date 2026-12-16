@@ -3,8 +3,8 @@
   - a problem described by a `SeparableLagrangian` handed the DPP the object given, so an `as_hamiltonian` or
     `legendre_transform` override, or one assigned on the instance, changed the Hamiltonian the other routes
     solved and not the Lagrangian the DPP priced;
-  - a write after construction to the Lagrangian's control cost, potential or coupling reached the DPP and not the
-    Hamiltonian;
+  - the Lagrangian's `control_cost`, `_potential` or `_coupling`, replaced on its instance after construction, reached
+    the DPP and not the Hamiltonian. Such a replacement is now refused;
   - a `control_bounds` override on a `SeparableLagrangian` subclass, or one assigned on its instance, gave the DPP
     another box than the control set the Hamiltonian reads;
   - an instance `_value` on a `SeparableHamiltonian` changed what its `__call__` returned while the DPP priced a
