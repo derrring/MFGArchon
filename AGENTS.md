@@ -335,11 +335,27 @@ defect it names or with the property it claims broken. Updating a test commits i
 correction to its text alone (§ *Local patches are the anti-pattern*), which owes no red run. A review's
 findings are what the change is verified against, not a list of tests to commit.
 
+**The number of committed tests is held to a baseline** (user ruling, 2026-12-16, #3088 comment
+7766837309). `scripts/check_test_count.py`, in `scripts/local_ci.sh`, fails when the test functions or
+the collected nodes differ in number from `scripts/test_count_baseline.json`, and the gate cannot run
+when a test module skips at import. A PR whose change moves either number records it in its own diff
+(`--write-baseline`), whether it adds or deletes tests or adds a value a test is parametrized over.
+A test swapped for another leaves the count equal, so the review reads every test the diff adds or
+changes rather than the number, and checks each against the four classes. A test the PR commits or
+updates whose class, source or red run the paragraph above does not find in the body and its
+evidence comment is deleted before merge, as a must-fix (§ *Review before merge*); one the held
+deletions (below) or § *Removal before 1.0* keep goes to the user instead. A PR's own gate run
+prints its change in functions and nodes against the merge base, and at each merge the approving
+session records the change its baseline diff makes. When two PRs merged in a row have each raised
+the functions or the nodes, a third that raises either goes back to the user before it merges; a
+merge that raises neither ends the row.
+
 **A refusal test asserts that the input is refused, through the exception class the refusal raises
 and not a broader one, and which input the message names, by a token a reader can grep for.** It
 does not assert the message's wording. A check that executes the advice a message gives is not a
-wording assertion, and it stays; an empirical claim that a library message makes with no source is
-removed from the message (user ruling, 2026-12-11). The token is one absent from whatever the input
+wording assertion, and it stays (user ruling, 2026-12-11), though the suite sweep keeps it only with a
+class and its evidence (user ruling, 2026-12-16). An empirical claim that a library message makes with
+no source is removed from the message (user ruling, 2026-12-11). The token is one absent from whatever the input
 raises once every refusal of the defect the test names is removed from its route. Where there is no
 such token, because the input offers nothing to name (an empty call) or what still raises names it
 in the same words, the exception class alone is asserted, provided nothing of that class is raised
@@ -413,22 +429,48 @@ of the three is deleted, its part in `scripts/oracle_pins.txt` returns to `-` un
 the reason, and #2512 gets a comment, since its count moves. An issue whose recorded user ruling
 orders the deletion, or one filed for a skip (below), does not hold the test.
 
-**The suite sweep** deletes what falls in either layer (user ruling, 2026-12-10, adopting the two
-layers the approving session proposed), judging assertion by assertion, and row by row for a parametrized
-test or a loop over inputs:
+**The suite sweep**, before 1.0, keeps an assertion only when it is in one of the four classes and its
+evidence is shown, and deletes every other (user ruling, 2026-12-16, #3088 comment 7764818191). That
+rule does not reach a held deletion the approving session keeps (above), a class-1 claim whose test
+names an open issue, or a one-owner scan (both below). The sweep deletes nothing in a test or row that
+loads a problem in a layout an earlier version saved, these being the tests of the pickle layout
+migrations (§ *Removal before 1.0*), and nothing in `tests/unit/test_docstring_examples_2346.py` or
+`tests/unit/test_geometry/test_tensor_grid_docstring_examples.py` until #2346 settles where they
+belong (user rulings, 2026-12-11, #3088 comment 7615370272, and 2026-12-16, comments 7767044465 and
+7767282390). It
+judges assertion by assertion, and row by row for a parametrized test or
+a loop over inputs: each row or case stays only with its own class and evidence. An assertion in either
+of two layers is deleted without a run, except where a form above sends it to the four classes (user
+ruling, 2026-12-10, adopting the two layers the approving session proposed):
 - never committed at any stage: the forms listed above;
 - not committed before 1.0: an assertion on a message's wording, on which internal function was
   called, or through a patched private function; a source scan with an exemption list, other than a
 one-owner scan (below); a one-off
   before/after comparison kept as a test.
 
-An assertion in neither layer stays until a change touches its test. A test left with no
+Any other assertion stays only with its evidence:
+- class 1: a run in which the test's own assertion turns red under the regression it names, for a
+  fixed defect with its fix removed and for a refusal test with every refusal on its route removed,
+  while the committed oracles stay green as class 1 says. A class-1 claim with no such run is deleted,
+  unless the test names an issue that is open at the sha the evidence runs are made at (user ruling,
+  2026-12-16). The regression is the claim's own, so a test the kill matrix credits with nothing is not
+  thereby without a run;
+- class 2: the three readings of an oracle target above (user ruling, 2026-12-16);
+- classes 3 and 4: what their definitions name, the defect's issue for a pin and the instrument for a
+  guard.
+
+Of two tests that the sweep keeps by their class and evidence, neither of them among the exceptions
+above, and that its runs turn red under exactly the same mutations, at least one, one goes, as at an edit: the one whose expected value has a
+source outside the library stays, and failing that, the cheaper one. Two rows or cases of one test are judged the same
+way, once each has been judged for its own class (user rulings, 2026-12-16). Each sweep PR's evidence
+comments list each assertion or row it keeps, with its class and its evidence, or with the rule that
+keeps it without one. A test left with no
 assertion is deleted whole, with any fixture or helper that only deleted tests used. A class-1
 refusal test that matches the message's wording is rewritten to the refusal-test form above (the
 exception class and a token), not deleted. An unconditionally skipped test is deleted; where its
 skip records a suspected defect, an issue is filed first (user ruling, 2026-12-11). The suite sweep
 only deletes: it changes no test's input and tightens no tolerance, which wait for a change that
-touches the test, and it deletes no duplicate (user rulings, 2026-12-11); what touches a test is
+touches the test (user ruling, 2026-12-11); what touches a test is
 said before the edit-time list. The sweep's exceptions are three: the band replacement of the
 never-committed forms (user ruling, 2026-12-11); the refusal-test rewrite above; and moving a
 marker that takes tests out of a gate tier to the narrowest scope that needs it (user ruling,
@@ -444,7 +486,7 @@ the owner decides a fact, whatever its file is called; the other assertions in i
 like any other. It is deleted only once its fact is held by guarantee 1 or 2 of § *Local patches are
 the anti-pattern*, item 4; where only the scan holds it, an issue moving the fact to one of them is
 filed first, and the scan stays until that issue closes (user ruling, 2026-12-10). This paragraph,
-not layer 2 or the edit-time list, decides such a scan. A change that edits it deletes the allowance
+and not the suite sweep or the edit-time list, decides such a scan (user ruling, 2026-12-16). A change that edits it deletes the allowance
 of each member it removes and follows what it renames or moves. It adds no allowance unless a
 partial-fix admission of that section covers the place, and adds or moves no exclusion unless the
 plan approver rules that the place is not a member (item 2); the PR body names which. In place of a class, the PR body names this rule and the issue that holds the fact, and
@@ -688,7 +730,7 @@ Do **not** edit: `mfgarchon/utils/version.py` (reads `importlib.metadata`; `mfga
 - **Review before merge (MANDATORY)**: run an **independent adversarial review** of the PR before merging — a fresh reviewer (subagent / cross-model / worktree-isolated), *not* just author self-review. Merge only when it returns MERGE-OK, or after fixing every blocker it raises and re-reviewing. Local-green ≠ correct. A review blocks only on substance (user ruling, 2026-10-08):
   - **Blocker**: a behaviour defect in the diff; a user-facing false statement (docs, error message, changelog) that would lead a user to solve a different problem; or a claimed fix with no test that goes red without it, committed only where § *Admission* admits it and otherwise kept in scratch with its run in the evidence comment, unless the body lists it under *Known pin gaps* as having no oracle yet, with the issue that records it, and the evidence comment holds a run of its symptom red at the base and green at the head wherever the symptom can be reproduced (user rulings, 2026-11-26 and 2026-12-10); or a partial fix that no admission in § *Local patches are the anti-pattern* covers, whatever its class line says. Fix it, then re-review. For a user-facing false statement, the re-review reads only the corrected text, since a corrected statement needs a second reader too. It counts as the next of the PR's three reviews.
   - **A refusal, a warning and the advice in either say what was run**: what has cleared the case, and on what. They state no universal ("any", "always", a mechanism given as the reason for every case), because one input nobody ran refutes it, and the review then rebuilds the sentence rather than the fix.
-  - **Must-fix, no re-review**: a false number or claim in a test docstring, a comment or the PR body, or in user-facing text where it would not lead a user to solve a different problem; or a missing or incomplete class line. Correct it, re-run the check, state the command and its output in the PR, and merge without another review round.
+  - **Must-fix, no re-review**: a false number or claim in a test docstring, a comment or the PR body, or in user-facing text where it would not lead a user to solve a different problem; or a missing or incomplete class line; or a test the PR commits or updates without the class, source and red run § *Admission* asks of it, which is deleted rather than supplied unless § *Admission* sends it to the user (user ruling, 2026-12-16). Correct it, re-run the check, state the command and its output in the PR, and merge without another review round.
   - **Should-fix**: wording, clarity, style. Fix it or file it; it never blocks.
   - A review whose findings are all must-fix or should-fix returns MERGE-OK, and the must-fix corrections are a condition of merging.
   - After a MERGE-OK, its must-fix and should-fix corrections merge without a further review, whatever they touch; a test change among them needs revert-red evidence, and a deleted test the list § *Admission* asks for. A Blocker's correction is re-reviewed whatever it touches.
@@ -702,7 +744,7 @@ Do **not** edit: `mfgarchon/utils/version.py` (reads `importlib.metadata`; `mfga
 
 ### GitHub issue/PR management ⚠️ MANDATORY
 
-**What needs no per-item approval.** Filing an issue under the filing rule, a comment, a label, a fold line, a push and opening a PR need no per-item approval. A merge needs none when its last review is MERGE-OK, its gate is green and it is not a partial fix. Everything else stays with the user: a merge with a Blocker outstanding or under an admission, a fourth review, a change to `AGENTS.md`, anything sent to an external contributor, and any ruling other than a plan approver's on its plan's scope and structure, or than the approving session's on the suite sweep's held deletions (§ *Admission*).
+**What needs no per-item approval.** Filing an issue under the filing rule, a comment, a label, a fold line, a push and opening a PR need no per-item approval. A merge needs none when its last review is MERGE-OK, its gate is green and it is not a partial fix. Everything else stays with the user: a merge with a Blocker outstanding or under an admission, the third of three PRs in a row that raise the test count (§ *Admission*), a fourth review, a change to `AGENTS.md`, anything sent to an external contributor, and any ruling other than a plan approver's on its plan's scope and structure, or than the approving session's on the suite sweep's held deletions (§ *Admission*).
 
 **A quantified claim in an issue — above all in its title — must be anchored or it expires**; see § *Closing out a fix*, which owns the rule.
 
@@ -787,7 +829,7 @@ but .pre-commit-config.yaml pins <version>`. Treat that WARN as a refusal.
 
 | Tier | What | Where |
 |:-----|:-----|:------|
-| Gate (authoritative) | fail-fast ratchet, capability matrix, full suite (CI marker set, `-n auto`, no coverage) | **local**, `./scripts/local_ci.sh` |
+| Gate (authoritative) | fail-fast ratchet, capability matrix, test count (cannot run unless every test module imports, cvxpy today), full suite (CI marker set, `-n auto`, no coverage) | **local**, `./scripts/local_ci.sh` |
 | Release gate | the gate with `@slow` included; every `slow:` target of `scripts/oracle_pins.txt` must pass in that run; refuses before any check unless `cvxpy` and `gmsh` import; prints the commit and whether the tree is clean; skips the warning ratchet | **local**, `./scripts/local_ci.sh --release`, once at a version bump's commit, beside the regular gate on the same commit |
 | PR checks | syntax, ruff format+lint, fail-fast ratchet, imports, **smoke subset** (`test_core` + `test_backends`) | GitHub `ci.yml` |
 | Backstop | full suite **incl. `@slow`**, excluding `@manual`; plus the capability matrix + its self-test | GitHub `nightly.yml`, 03:00 |
