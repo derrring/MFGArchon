@@ -243,17 +243,82 @@ and for $\ell(\alpha) = \tfrac{\lambda}{2}|\alpha|^{2}$ this is $H_{\text{contro
 
 A control cost stands for its Hamiltonian only where the library ships both: a `SeparableHamiltonian`
 or `QuadraticMFGHamiltonian` and a cost of a class the library ships, each of that class exactly and
-neither instance holding a family method of its own, `effective_domain` included; a cost `regularize()`
+neither instance holding an attribute its class also defines (#3092); a cost `regularize()`
 wraps stands for it only when the wrapped cost does (`_why_not_as_it_ships`, #2914; user ruling, 2026-11-11, for the readers
 of a Lagrangian built on the cost). HJB-SL's `canonical_cs` and `BaseHJBSolver._control_cost_lambda`
-read the cost's `lambda_` there only; `MFGComponents` derives a Lagrangian from the cost there only, so
-a Hamiltonian-defined problem's `MFGProblem.lagrangian_class` is `None` elsewhere; and HJB-SL's DPP path (a non-smooth separable
+read the cost's `lambda_` there only; the derivation builds a Lagrangian on the Hamiltonian's cost, potential
+and coupling there only, so a separable problem's `MFGProblem.lagrangian_class` is `None` elsewhere, whether it
+was described by a Hamiltonian or by a `SeparableLagrangian`; and HJB-SL's DPP path (a non-smooth separable
 Hamiltonian), HJB-GFDM's `inner_solver='howard'` and `monotonicity_scheme='positive_qp_fan'`, and
 `HJBHowardSolver(discretisation='guarded_fan')` read the cost, or the Lagrangian built on it, there only,
-and refuse a subclass or a user's cost elsewhere, stating what was run. *Not yet met (#2901, stage 2): a
-Lagrangian-defined problem's own methods.* A `SeparableLagrangian` subclass is read on the DPP path
-through its own `__call__`, while the Hamiltonian derived from it reads the cost; the stage-2 change
-derives that Hamiltonian only for the Lagrangian as the library ships it.
+and refuse a subclass or a user's cost elsewhere, stating what was run.
+
+**A problem described by a Lagrangian solves the Hamiltonian the library builds from it** (#3092): the
+`SeparableHamiltonian` on a `SeparableLagrangian`'s control cost, potential and coupling, and
+`DualHamiltonian(L)` for any other `LagrangianBase`. It reads neither `as_hamiltonian` nor `legendre_transform`;
+both stay methods a user can call, and each returns what the problem builds. Beside that Hamiltonian a route
+prices one Lagrangian, `MFGProblem.lagrangian_class`, chosen by one rule for both descriptions: for a separable
+game, the `SeparableLagrangian` the library builds on the Hamiltonian's own cost, potential and coupling, where
+the cost stands for it as above; for another `LagrangianBase`, the one given, where neither its class nor its
+instance overrides `conjugate_argmax` or `evaluate_hamiltonian`; otherwise none. It is not, in general, the
+object the problem was given. A `SeparableLagrangian` subclass is refused at class creation, and so is a
+`LagrangianBase` subclass that defines `legendre_transform`.
+
+**A `SeparableHamiltonian`, `QuadraticMFGHamiltonian`, `SeparableLagrangian` or `DualHamiltonian`, of that class
+exactly, refuses every attribute write once constructed**, with a `TypeError` naming the attribute (#3092). The
+Hamiltonian a problem solves and the Lagrangian a route prices beside it hold one set of objects. To change
+anything, build a new description and a new problem from it. A subclass's instances are not judged.
+
+**What no route reads.** These are accepted and read by nothing on a problem's route:
+
+- a `__call__` assigned on the instance of a Lagrangian of another class than those four, since Python reads
+  `__call__` on the type;
+- an `effective_domain` or `lagrangian` assigned on a control cost's instance before the problem is built. The
+  cost is then not as shipped, so no Lagrangian is built beside its Hamiltonian: HJB-SL refuses that Hamiltonian
+  where it is non-smooth, HJB-GFDM's `inner_solver='howard'` and `monotonicity_scheme='positive_qp_fan'` refuse it,
+  and the other routes read the Hamiltonian's closed forms. `effective_domain()` then reports a set no route reads.
+
+**A write after the build to what a problem's Hamiltonian or Lagrangian holds is not yet refused everywhere.** The
+four classes above refuse a write to themselves. An object one of them holds, such as its control cost, can take a
+write after the problem is built, and the routes can then read different values and solve different games, with no
+error. Do not make such writes: build a new description and a new problem from it. Stage 1b of #3092 is to refuse
+them.
+
+Two examples, measured on #3092. HJB-SL and HJB-FDM were built on a problem whose `SeparableHamiltonian` holds a
+`BoundedControlCost`, and a narrower cost's methods were then assigned on the cost's instance. An `effective_domain`
+changed HJB-SL's solution and left HJB-FDM's unchanged; an `evaluate`, `dp` and `optimal_control` together did the
+reverse.
+
+### A Lagrangian's numerical Legendre step
+
+A `LagrangianBase` subclass gives the library its $H$ in one of two ways (#3092; user ruling, 2026-12-11, #3088
+comment 7615370272):
+
+- **The closed form.** Override `conjugate_argmax`, which returns $\partial H/\partial p$ and which
+  `optimal_control`, `evaluate_hamiltonian` and `DualHamiltonian` read. Overriding it does not admit `proximal`'s
+  search: override `proximal` as well for its closed form. `SeparableLagrangian` is this case, from its control cost.
+- **The declaration.** Set `convex_in_alpha = True` on the class, or on an instance whose convexity depends on a
+  parameter. The default bodies of `conjugate_argmax` and `proximal` then run the numerical step, a local search over
+  $\alpha$ (bounded Brent in 1-D, L-BFGS-B in $d \geq 2$) over `control_bounds()`, or over the fallback box
+  $(-10, 10)$ when it returns `None`.
+
+On an $L$ convex in $\alpha$, every local maximum of $-p\cdot\alpha - L$ is the supremum, so a search that converges
+finds it; on a non-convex $L$ it can stop at a local maximum. In $d \geq 2$, L-BFGS-B can also stop without
+converging on a convex $L$ with a kink, such as $\sum_i \lvert\alpha_i\rvert$ at $p = 0$, and the owner then raises
+`ConvergenceError` (#2644). So without the declaration the step is refused, with a `TypeError` naming the class, the
+routine and both ways in: where the problem is built, by `DualHamiltonian` for a Lagrangian that does not override
+`conjugate_argmax`, and at each call of a default body. Only `True` or `False` is read; another value, `numpy.True_`
+or `1` among them, is refused by name. **A false declaration is its author's** (user ruling, 2026-12-12, on the same
+comment): the library does not check convexity.
+
+The step reads one point: a `p` (for `proximal`, a `z`) of two or more dimensions is refused with a `ValueError`,
+and `DualHamiltonian` declares `reads_a_batch` False. A maximiser on the edge of the fallback box is refused, since
+that box is not the control set. `DualLagrangian` declares itself convex: its $L$ is a supremum over $p$ of
+functions affine in $\alpha$.
+
+A `SeparableLagrangian` subclass is refused at class creation: a problem described by one solves the
+`SeparableHamiltonian` on its control cost, potential and coupling, and reads none of its methods
+(§ *The separable case*).
 
 ### One drift, one owner
 
@@ -267,7 +332,7 @@ on their own basis.
 1. A Hamiltonian and its quadratic cost exactly as the library ships them → $1/\lambda$, taken from the
    cost's field. **This is the path a well-formed problem takes.** As shipped means the class
    `SeparableHamiltonian` or `QuadraticMFGHamiltonian` exactly, the cost a `QuadraticControlCost` exactly,
-   and neither instance holding a family method of its own (`drift_is_the_control_costs`, through the one
+   and neither instance holding an attribute its class also defines (`drift_is_the_control_costs`, through the one
    owner of "as the library ships it", `_why_not_as_it_ships`; #2914).
 2. A `SeparableHamiltonian` with a `QuadraticControlCost` that is not as shipped → **raises**, stating
    what was run and why it is not as shipped (#2900, #2914). A subclass, a wrapper or an instance entry is
@@ -764,13 +829,13 @@ function's. A member of any other kind, and a method added after the class is cr
 from a `SeparableLagrangian`, `MFGComponents(lagrangian=...)`, is solved through the `SeparableHamiltonian` it converts
 to, which shares the Lagrangian's coupling, so a coupling that declares `cross_density` is handed every population's
 rows at the doors; the Lagrangian's own `__call__` and `evaluate_hamiltonian` hand it its own row. `DualHamiltonian`
-cannot evaluate a batch (#2315).
+declares `reads_a_batch` False: the numerical Legendre step it reads refuses a batch (#2315, #3092).
 
 The doors that hand every population's rows are the 1-D HJB residual and Jacobian of `HJBFDMSolver`, and the 1-D FP
 velocity, `compute_fp_velocity_field`. At two or more populations the state a door hands a Hamiltonian's primitive
 (`evaluate_H`, `evaluate_dp` or `evaluate_optimal_control`) carries every population's rows. The library bodies of a
 `SeparableHamiltonian` or `CongestionHamiltonian` as the library ships it, of one of those two types exactly with no
-family method or `evaluate_*` primitive assigned on its instance, hand those rows to a term that declares
+attribute its class also defines held on its instance, hand those rows to a term that declares
 `cross_density`. Any other Hamiltonian's library primitives call its public methods with its own density. A primitive of
 your own that reads `state.cross_density` is your code. At one population the iterator hands no rows, and the library
 primitives call the public methods with the own density; its FP velocity reads that density at the faces, averaged as a
@@ -1224,8 +1289,8 @@ covers its batch against its points (§ *What construction compares*).
   transposed array in C order. So a body holding an array is refused at a condition, a potential, a solver's `source_term`,
   a region, a measure field, `PotentialCost` and an exact solution's field, and a constant vector is refused at a drift.
 - **A Hamiltonian's doors are compared with its methods at the consistency check's probes** (§ *What construction
-  compares*), never on a solve's first values, where a problem takes it (#3044). A `DualHamiltonian`'s doors raise on a
-  batch (#2315), and its batch is not compared; on a network geometry no door is read (§ *What construction compares*).
+  compares*), never on a solve's first values, where a problem takes it (#3044). A `DualHamiltonian` declares
+  `reads_a_batch` False (#2315, #3092), and its batch is not compared; on a network geometry no door is read (§ *What construction compares*).
 - **A closure the library wrote is not compared.** The user's callable it wraps has its own door.
 
 **What this does not catch.**
@@ -1282,8 +1347,8 @@ inputs are given to its constructor*).
 *Not yet met (#2429): the per-point adapter `problem.H` / `problem.dH_dm` is not time-first and
 defaults its time to 0, and some per-point solver paths call it without one.
 `LagrangianBase.proximal(tau, z, *, t=0.0, x=None, m=None)` puts its step arguments first and defaults
-its time to 0, and several private helpers put `t` last: the finite-difference ones and
-`DualHamiltonian._find_optimal_alpha` take `(x, m, p, t)`, `DualLagrangian._find_optimal_p` takes
+its time to 0, and several private helpers put `t` last: the finite-difference ones take `(x, m, p, t)`,
+`DualLagrangian._find_optimal_p` takes
 `(x, alpha, m, t)`, and `NetworkHamiltonian._default_hamiltonian` takes `(node, m, p, t)`. `p` and a vector return are
 next, in #2875's stage 3: `p` is `(N, d)` or `(d,)`, with the coordinate axis last.*
 
@@ -1574,24 +1639,54 @@ Each criterion that reads it, with its quantity:
   through `l1`, against `FP_MASS_BLOWUP_FACTOR` times the same figure in the solve's first FP output. A route
   whose components exchange mass (`MassInvariant.TOTAL`: `GraphMFGSolver`, `RegimeSwitchingIterator`) reads one
   figure, the largest over $t$ of the sum over components of each one's $L^1$ norm at $t$; the others read one
-  figure per component.
+  figure per component;
+- the inner HJB stop below: the residual through `l2`, and its bound through `osc` and `l2` (#1885).
 
-*Not yet met (#2566): the inner Newton and fixed-point stops below are its stage 2 (#1885). The other
-iterations' own stops, the reports and public utilities that compute a norm of their own, $W_1$ and the test
-oracles are its stages 3 and 4 (#3067). The coupled routes' reported mass drift (`coupled_result._drift`) reads
+*Not yet met (#2566): the other iterations' own stops, the reports and public utilities that compute a norm
+of their own, $W_1$ and the test oracles are its stages 3 and 4 (#3067). The coupled routes' reported mass drift (`coupled_result._drift`) reads
 a mass history whose source, and on a mesh whose measure, #3065 decides.
 `tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py` allows each by qualified
 name, with the stage that removes it, and fails on a place it has not classified.*
 
-**The inner Newton tolerance bounds the grid-scaled residual norm**, and
-`base_hjb.hjb_residual_norm` is its owner on every Newton path (ruled 2026-10-08). So a tolerance means
-the same thing under refinement and across schemes. *Not yet met (#2429, #1885): the owner's one caller
-is the 1-D FDM path's `newton_hjb_step`. The n-D FDM and GFDM Newton paths compare an unscaled
-`np.linalg.norm(residual)` against the same `DEFAULT_NEWTON_TOLERANCE`. The weak-form Newton path, which
-`HJBFEMSolver` and `MeshlessGalerkinHJBSolver` (experimental, § *The meshless Galerkin pair is experimental*) take with `use_newton=True`, stops on the mass-matrix norm
-of the Newton step rather than on a residual, against its own default of `1e-6`. And the owner takes a
-scalar `dx`, which can carry a uniform grid's cell volume but not a graded grid's or a scattered point
-set's weights.*
+**The inner Newton tolerance bounds the stop's share of $u$'s error relative to $u$'s oscillation.** A step
+from $U^{n+1}$ to $U^n$ stops at the first iterate $u$ with
+$\lVert F_n(u)\rVert \le \tau_n = \mathrm{rtol}\,(\operatorname{osc} U^{n+1} + \Delta t\,\operatorname{osc}_P F_n(U^{n+1}))/T + \rho_n$,
+`newton_tolerance` being rtol. Here $\lVert\cdot\rVert$ is the measure's `l2` and
+$\operatorname{osc} v = \lVert v - \bar v\rVert$, with $\bar v$ the measure's mean; $\operatorname{osc}_P$ is taken
+over the rows $P$ that hold the PDE, those the boundary condition does not replace, in the measure restricted to
+them. $F_n(u) = (u - U^{n+1})/\Delta t + H - S$ on $P$, so a step's error in $u$ is about
+$\Delta t\,\lVert F_n\rVert$, and a stable backward sweep accumulates about $T \max_n \lVert F_n\rVert$: the stop adds
+about rtol to $u$'s error relative to its oscillation. **The stop is scale- and gauge-invariant:** scaling $u$ scales
+$\tau_n$, and a constant added to $u$, from a source, a running cost or a terminal cost, moves neither oscillation,
+since it reaches $F_n$ only on $P$ and uniformly there.
+$\rho_n = 100\,\varepsilon\,(\lVert U^{n+1}\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$, with
+$\varepsilon$ double precision's, holds the bound above rounding where both oscillations vanish. It grows with a
+constant, and binds, the threshold then being $\rho_n$, once $u$'s size exceeds
+$\mathrm{rtol}\,\Delta t/(100\,\varepsilon\,T)$ times its oscillation: $2.3 \times 10^6$ at rtol $10^{-6}$ and
+$N_t = 20$, a constant of about $10^6$ on #1885's case. That is double precision's limit, not the stop's. **The solve
+as a whole is not gauge-invariant, in three places:** 1-D FDM's Newton step cap is absolute (#3076); n-D FDM's
+finite-difference Jacobian perturbs $u$ by an absolute $10^{-7}$ (#3077); and the outer Picard stop is relative to
+$\lVert U\rVert$, so $U$'s constant mode lags (#2573). The norm is the measure's `l2`, through
+`base_hjb.hjb_residual_norm` on every path, and the line searches' merits and the 1-D step cap read it too; the
+2026-10-08 ruling settled the norm and its owner (#2429 comment 6056719248, C2), and the 2026-12-10 ruling settled
+the form (#1885). `base_hjb.hjb_step_threshold` forms $\tau_n$, and `base_hjb.checked_inner_tolerance` refuses a
+`newton_tolerance` that is not a finite number greater than 0, on 1-D and n-D FDM and on GFDM.
+
+**The fixed-point path** recovers $F_n(u)$ from $G(u) - u$ row by row, $-(G(u) - u)/\Delta t$ on $P$ and
+$-(G(u) - u)$ on the replaced rows, and stops on the same $\lVert F_n(u)\rVert \le \tau_n$. The bound certifies the
+iterate it measured, $u$; the point the solver returns is one relaxed step from it,
+$u + \mathrm{relaxation}\,(G(u) - u)$, which is $G(u)$ itself at `HJBFDMSolver`'s default `relaxation=1.0`.
+
+**GFDM's measure** is built once, at construction. When the collocation points are the grid's nodes, row for row in
+C order to $10^{-9}$ of the finest spacing (`tensor_grid.points_are_grid_nodes`, which GFDM's density reading also
+uses), it is the problem's `spatial_measure()`, its weights flattened in C order. Otherwise, shuffled grid nodes
+included, it is the point-average measure over the collocation points, weights $1/n$, so no grid weight is applied by
+index to a node it does not belong to. GFDM's stop, its Armijo merit, its $\tau_n$ and its failure record read it.
+
+**The weak-form Newton path** (`WeakFormHJBSolver`, which `HJBFEMSolver` and `MeshlessGalerkinHJBSolver` (experimental, § *The meshless Galerkin pair is
+experimental*) take with `use_newton=True`) stops on the mass-matrix norm of the Newton step instead, against its own `newton_tolerance`, an
+absolute bound with its own default of $10^{-6}$: its residual's consistent norm needs $M^{-1}$, and the mesh's
+measure is #3065's.
 
 ### A kernel density bandwidth is a factor
 

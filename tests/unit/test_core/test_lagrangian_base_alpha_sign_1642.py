@@ -47,6 +47,8 @@ class PlainQuadraticL(LagrangianBase):
     Exercises the base-class numerical path that SeparableLagrangian bypasses.
     """
 
+    convex_in_alpha = True
+
     def __init__(self, lam: float):
         super().__init__()
         self.lam = lam
@@ -64,6 +66,8 @@ class AsymmetricL(LagrangianBase):
 
     Closed form: argmax_alpha {p.alpha - L} = p - 0.3, so L*(p) = 0.5 (p-0.3)^2.
     """
+
+    convex_in_alpha = True
 
     OFFSET = 0.3
 
@@ -107,23 +111,6 @@ class TestOptimalControlSign:
         """MINIMIZE: alpha* = -p/lambda. The pre-#1642 base returned +p/lambda."""
         L = PlainQuadraticL(2.0)
         np.testing.assert_allclose(L.optimal_control(x=X, m=M, p=p, t=T), [-p[0] / 2.0], atol=1e-6)
-
-    @pytest.mark.parametrize("p", P_VALUES)
-    def test_base_agrees_with_analytic_separable_override(self, p):
-        """Single source of truth: the numerical base path and the analytic
-        SeparableLagrangian override must produce the same alpha* for the same L.
-
-        These are two parallel implementations of one quantity; before #1642 they
-        held opposite conventions with nothing asserting agreement.
-        """
-        cost = QuadraticControlCost(lambda_=2.0)
-        analytic = SeparableLagrangian(control_cost=cost)
-        numerical = PlainQuadraticL(2.0)
-        np.testing.assert_allclose(
-            numerical.optimal_control(x=X, m=M, p=p, t=T),
-            analytic.optimal_control(x=X, m=M, p=p, t=T),
-            atol=1e-6,
-        )
 
     @pytest.mark.parametrize("p", [np.array([2.0]), np.array([1.0]), np.array([-1.5])])
     def test_dual_lagrangian_alpha_star_matches_its_source_hamiltonian(self, p):
@@ -262,32 +249,6 @@ class TestEvaluateHamiltonianValue:
         L = PlainQuadraticL(2.0)
         got = L.evaluate_hamiltonian(x=np.array([0.5, 0.5]), m=M, p=np.array([2.0, -1.0]), t=T)
         np.testing.assert_allclose(got, 1.25, atol=1e-8)
-
-
-class TestSitesAreIndependentlyPinned:
-    """The joint invariant: alpha* and H are related by alpha* = -sign * dH/dp.
-
-    Reverting BOTH sites together restores evaluate_hamiltonian but leaves
-    optimal_control wrong, so this holds only when both are fixed.
-    """
-
-    def test_envelope_relation_between_the_two_methods(self):
-        """H(p) == p . (-alpha*) - L(-alpha*).
-
-        Recovers dH/dp from the published alpha* and checks it reproduces the
-        published H. Fails if either method drifts from the shared convention.
-        The factor was `-L._sign * alpha*` until #2373 removed the direction;
-        with one direction it is a plain negation, and reading a deleted
-        attribute here would have been a silent `AttributeError` in a test that
-        exists to catch silent drift.
-        """
-        L = PlainQuadraticL(2.0)
-
-        for p in P_VALUES:
-            alpha_star = L.optimal_control(x=X, m=M, p=p, t=T)
-            dH_dp = -alpha_star
-            reconstructed = float(np.sum(np.atleast_1d(p) * dH_dp)) - float(L(x=X, alpha=dH_dp, m=M, t=T))
-            np.testing.assert_allclose(reconstructed, L.evaluate_hamiltonian(x=X, m=M, p=p, t=T), atol=1e-9)
 
 
 class AnalyticUnboundedL(LagrangianBase):

@@ -27,10 +27,16 @@
 #   row         a (b) row of #2512 (comment 6054006841), labelled <grid|network>/<row>
 #   convention  a convention ruled 2026-10-08, labelled C1-C6 as #2429 numbers them
 #   pin         a pin a batch rests on that is not a cell itself
-# A row is met only by a structural guard that fails if a rival reader reappears, with a planted-rival
-# control in the same check; an owner existing, or a behavioural test of it, does not meet it. A
-# convention whose ruling names an owner needs both: behavioural pins over every current consumer, and
-# such a guard over the owner. Ruled by the audit session, 2026-10-09: #2512 comment 6073690080.
+# What holds a row's fact to one owner is AGENTS.md, § Local patches are the anti-pattern, item 4. A convention
+# whose ruling names an owner is held the same way, and a behavioural pin over one of its consumers is
+# committed only where AGENTS.md § Admission's class 1 holds (user ruling, 2026-12-13). This manifest counts
+# committed targets only, so a row or convention held by a guarantee that commits nothing keeps its `-` part,
+# under a comment naming the guarantee and its evidence comment, until the user rules how #2512 counts it. No
+# structural guard is added as a target before 1.0 (user ruling, 2026-12-10). The two rulings replace the audit
+# session's ruling of 2026-10-09, #2512 comment 6073690080: the 2026-12-13 one on its consumer pins, the
+# 2026-12-10 one on its structural guard. A target already listed, a structural guard included, is deleted by
+# a change only with the user's agreement, or in the suite sweep (#3088) with the approving session's, which
+# reads it as AGENTS.md § Admission says (user ruling, 2026-12-14).
 # A routing pin proves only that a cell solves as another one, so a cell pinned that way also carries a `-`
 # part, under a comment naming the cell it awaits, until that cell is met; the PR that meets it replaces the
 # `-`. An FP NEUMANN cell awaits the NO_FLUX cell of its family and dimension. Ruled by the audit session,

@@ -19,7 +19,7 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.core.coupling_costs import PotentialCost
-from mfgarchon.core.hamiltonian import DualHamiltonian, DualLagrangian, QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.core.hamiltonian import DualLagrangian, QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import applicator_graph as graph
 from mfgarchon.geometry.boundary import no_flux_bc
@@ -338,11 +338,10 @@ def test_a_coefficient_frozen_under_no_name_it_is_passed_stays_accepted():
 @pytest.mark.parametrize(
     "read",
     [
-        lambda: DualHamiltonian(functools.partial(lambda x, alpha, m, t: 0.5 * float(np.sum(alpha**2)) + m, m=0.5)),
         lambda: DualLagrangian(functools.partial(lambda t, x, p, m: 0.5 * p * p + m, m=0.5)),
         lambda: _call_h(functools.partial(_family_member().dm, m=0.5), 0.0, 0.0, 1.0, 7.0),
     ],
-    ids=["DualHamiltonian", "DualLagrangian", "a validator, a family's method"],
+    ids=["DualLagrangian", "a validator, a family's method"],
 )
 def test_the_doors_off_the_default_path_read_the_same_check(read):
     """Each called by name with no binder, and read the slot and not the frozen value."""
@@ -370,7 +369,6 @@ class _FamilyWithStars(SeparableHamiltonian):
             "volatility",
         ),
         lambda: _problem(model={"volatility": functools.partial(lambda x, m, **kw: 0.2 + kw["t"], t=0.45)}),
-        lambda: DualHamiltonian(functools.partial(lambda x, alpha, t, **kw: kw["m"], m=0.5)),
         lambda: DualLagrangian(functools.partial(lambda t, x, p, **kw: kw["m"], m=0.5)),
         lambda: _call_h(
             functools.partial(
@@ -387,7 +385,6 @@ class _FamilyWithStars(SeparableHamiltonian):
         "CoefficientField, **kw alone",
         "CoefficientField, a signature that hides it",
         "MFGProblem",
-        "DualHamiltonian",
         "DualLagrangian",
         "a validator, a family's method",
     ],

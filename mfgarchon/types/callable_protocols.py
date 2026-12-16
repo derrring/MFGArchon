@@ -59,9 +59,9 @@ class Slots:
 
 
 # What each user callable the library invokes may read: time, then space, then the u-derivative family, then the
-# measure, then further parameters (#2375 ruling 8). These are the one statement of it. `DualHamiltonian`,
-# `DualLagrangian` and the validators' reading of a family's method call a callable by name with no binding, and read
-# `refuse_overridden` (#2869).
+# measure, then further parameters (#2375 ruling 8). These are the one statement of it. `DualLagrangian` and the
+# validators' reading of a family's method call a callable by name with no binding, and read `refuse_overridden`
+# (#2869).
 POTENTIAL_SLOTS = Slots(("t", "x"))
 # A density term reads the own density, and every population's if it declares `cross_density` (#2335).
 DENSITY_SLOTS = Slots(("m", "cross_density"))
@@ -889,15 +889,17 @@ def bound_attribute(owner: Any, attr: str, slots: Slots, *, role: str) -> BoundC
     """``getattr(owner, attr)`` bound to ``slots``, cached on ``owner`` and keyed on the callable.
 
     Keyed on identity rather than bound once at construction, because the attribute can be
-    replaced afterwards (``MFGProblem`` composes a soft wall into a copy's ``_potential``), and a
-    binding cached earlier would silently keep evaluating the old callable.
+    replaced afterwards (a problem's soft wall is composed into a copy's ``_potential`` by
+    ``derive_the_hamiltonian_and_lagrangian``), and a binding cached earlier would silently keep
+    evaluating the old callable. The cache is written into ``owner.__dict__``, past an owner's
+    write refusal (#3092): it is not a value the owner was given.
     """
     fn = getattr(owner, attr)
     key = f"_{attr.lstrip('_')}_binding"
     cached = owner.__dict__.get(key)
     if cached is None or cached.fn is not fn:
         cached = bind_user_callable(fn, slots, role=role)
-        setattr(owner, key, cached)
+        owner.__dict__[key] = cached
     return cached
 
 

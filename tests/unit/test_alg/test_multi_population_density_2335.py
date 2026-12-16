@@ -602,7 +602,8 @@ def _separable_form(cls):
 
 def _dp_assigned_on_the_instance(k):
     hamiltonian = _separable(_sum_coupling)
-    hamiltonian.dp = lambda t, x, p, m: np.asarray(p, dtype=float)
+    # Planted past the write refusal a SeparableHamiltonian keeps once built (#3092)
+    hamiltonian.__dict__["dp"] = lambda t, x, p, m: np.asarray(p, dtype=float)
     return hamiltonian
 
 
@@ -632,41 +633,26 @@ _SEPARABLE_SHOWN = _ShowsTheLibrary(
     (SeparableHamiltonian,),
     {"__call__": lambda self, t, x, p, m: SeparableHamiltonian.__call__(self, t, x, p, m)},
 )
-#: name -> (one population's Hamiltonian, its terms that declare the slot, why it is not as the library ships it).
+#: name -> (one population's Hamiltonian, its term that declares the slot, the token naming why it is not as the library
+#: ships it: the class, or the name its instance holds).
 NOT_AS_IT_SHIPS = {
-    "subclass_with_its_own_call": (_separable_form(_OwnCall), "coupling", "its class is _OwnCall"),
-    "subclass_with_its_own_optimal_control": (_separable_form(_OwnControl), "coupling", "its class is _OwnControl"),
-    "subclass_with_its_own_dp": (_separable_form(_OwnDp), "coupling", "its class is _OwnDp"),
-    "subclass_defining_nothing": (
-        _separable_form(type("_Bare", (SeparableHamiltonian,), {})),
-        "coupling",
-        "its class is _Bare",
-    ),
-    "descriptor_showing_the_library": (
-        _separable_form(_SEPARABLE_TWO_FACED),
-        "coupling",
-        "its class is _SeparableTwoFaced",
-    ),
-    "under_a_metaclass_showing_the_library": (
-        _separable_form(_SEPARABLE_SHOWN),
-        "coupling",
-        "its class is _SeparableShown",
-    ),
-    "dp_assigned_on_the_instance": (
-        _dp_assigned_on_the_instance,
-        "coupling",
-        r"its instance holds \['dp'\] of its own",
-    ),
+    "subclass_with_its_own_call": (_separable_form(_OwnCall), "coupling", "_OwnCall"),
+    "subclass_with_its_own_optimal_control": (_separable_form(_OwnControl), "coupling", "_OwnControl"),
+    "subclass_with_its_own_dp": (_separable_form(_OwnDp), "coupling", "_OwnDp"),
+    "subclass_defining_nothing": (_separable_form(type("_Bare", (SeparableHamiltonian,), {})), "coupling", "_Bare"),
+    "descriptor_showing_the_library": (_separable_form(_SEPARABLE_TWO_FACED), "coupling", "_SeparableTwoFaced"),
+    "under_a_metaclass_showing_the_library": (_separable_form(_SEPARABLE_SHOWN), "coupling", "_SeparableShown"),
+    "dp_assigned_on_the_instance": (_dp_assigned_on_the_instance, "coupling", "['dp']"),
     "congestion_subclass_with_its_own_dp": (
         lambda k: _DpOnly(QuadraticControlCost(control_cost=1.0), congestion_factor=_crowd(k)),
         "congestion_factor",
-        "its class is _DpOnly",
+        "_DpOnly",
     ),
     **{
         f"{name}_assigned_on_the_instance": (
             _library_method_assigned_on_the_instance(name),
             "congestion_factor",
-            rf"its instance holds \['{name}'\] of its own",
+            f"['{name}']",
         )
         for name in ("__call__", "dm", "dx", "optimal_control", "evaluate_H", "evaluate_dp", "evaluate_optimal_control")
     },
@@ -677,15 +663,13 @@ NOT_AS_IT_SHIPS = {
 def test_at_two_populations_a_term_declaring_the_slot_takes_a_library_class_as_it_ships(form):
     """At two populations a Hamiltonian with a term that declares the slot, which is not a `SeparableHamiltonian` or
     `CongestionHamiltonian` as the library ships it, is refused before the first sweep, naming the class, the term and
-    why. The `*_assigned_on_the_instance` rows hold one name each in the instance's `__dict__`."""
-    make, terms, why = NOT_AS_IT_SHIPS[form]
-    population = type(make(0)).__name__
-    with pytest.raises(
-        NotImplementedError,
-        match=rf"population 0's {population} has term\(s\) \['{terms}'\] that declare cross_density, and is not a "
-        rf"SeparableHamiltonian or CongestionHamiltonian as the library ships it: {why}\.",
-    ):
+    why. The `*_assigned_on_the_instance` rows hold one name each in the instance's `__dict__`. Class 1: the refusal is
+    a ``NotImplementedError``, and the message names the term and the token of why, each asserted as a token."""
+    make, term, why = NOT_AS_IT_SHIPS[form]
+    with pytest.raises(NotImplementedError) as refused:
         _solve([make(k) for k in range(2)], [0.25, 0.75])
+    for token in (f"['{term}']", why):
+        assert token in str(refused.value), (token, str(refused.value))
 
 
 def _recording(control, reads):

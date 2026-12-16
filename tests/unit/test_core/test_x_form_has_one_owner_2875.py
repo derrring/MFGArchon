@@ -66,10 +66,6 @@ RELAYS = {
     "core/hamiltonian.py": [
         "CongestionHamiltonian._value",
         "CongestionHamiltonian.optimal_control",
-        "DualHamiltonian.__call__",
-        "DualHamiltonian.__call__.neg_objective",
-        "DualHamiltonian._find_optimal_alpha",
-        "DualHamiltonian._find_optimal_alpha.neg_objective",
         "DualLagrangian.__call__",
         "DualLagrangian.__call__.neg_objective",
         "DualLagrangian._find_optimal_p",
@@ -96,8 +92,8 @@ RELAYS = {
     "core/mfg_problem.py": [
         "MFGProblem.__init__.vola_value",
         "MFGProblem.diffusion.diffusion",
-        "MFGProblem._compose_state_penalty_into_potential.composed_potential",
     ],
+    "core/model.py": ["_walled.composed_potential"],
     "core/stochastic/stochastic_problem.py": [
         "StochasticMFGProblem.H_conditional",
         "StochasticMFGProblem.g_conditional",

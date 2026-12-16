@@ -5067,15 +5067,6 @@
     "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_the_default_is_analytic_on_numpy_and_does_not_refuse_another_backend": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_a_solve_that_reports_converged_returns_a_root[dirichlet]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_a_solve_that_reports_converged_returns_a_root[neumann_zero]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_a_solve_that_reports_converged_returns_a_root[no_flux]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[21]": [
       "optimal_control_sign",
       "engquist_osher_derivative_drops_the_forward_branch"
@@ -5085,14 +5076,6 @@
       "engquist_osher_derivative_drops_the_forward_branch"
     ],
     "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[81]": [
-      "optimal_control_sign",
-      "engquist_osher_derivative_drops_the_forward_branch"
-    ],
-    "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_the_case_actually_converges_here_so_the_law_is_not_vacuous[dirichlet]": [
-      "optimal_control_sign",
-      "engquist_osher_derivative_drops_the_forward_branch"
-    ],
-    "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_the_case_actually_converges_here_so_the_law_is_not_vacuous[no_flux]": [
       "optimal_control_sign",
       "engquist_osher_derivative_drops_the_forward_branch"
     ],
@@ -5369,9 +5352,6 @@
     "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverInitialization::test_invalid_max_iterations": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverInitialization::test_invalid_tolerance": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverIntegration::test_solver_with_gaussian_density": [
       "optimal_control_sign",
       "engquist_osher_derivative_drops_the_forward_branch"
@@ -5446,18 +5426,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_hjb_fdm_solver.py::TestRemovedSolveHJBSystemKwargs::test_removed_kwarg_raises_type_error[tensor_volatility_field]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[coupling_singular_at_vacuum-<lambda>-1]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[coupling_singular_at_vacuum-<lambda>-2]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[separable_quadratic-_quadratic-1]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[separable_quadratic-_quadratic-2]": [
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_hjb_fdm_upwind_minimum_2308.py::test_a_coarse_grid_solve_is_not_wrecked_at_the_minimum[11-0.2-0.5]": [
@@ -6953,7 +6921,8 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_hjb_gfdm_records_the_residual_of_the_step_it_returns": [
-      "optimal_control_sign"
+      "optimal_control_sign",
+      "newton_residual_grid_scaling_dropped"
     ],
     "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_newtons_reason_says_how_it_stopped[a named stop-20]": [
       "optimal_control_sign",
@@ -6971,18 +6940,21 @@
     ],
     "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[graph]": [
       "optimal_control_sign",
+      "newton_residual_grid_scaling_dropped",
       "engquist_osher_magnitude_is_the_larger_branch",
       "engquist_osher_derivative_drops_the_forward_branch",
       "hjb_marches_forward_in_time"
     ],
     "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[multi-population]": [
       "optimal_control_sign",
+      "newton_residual_grid_scaling_dropped",
       "engquist_osher_magnitude_is_the_larger_branch",
       "engquist_osher_derivative_drops_the_forward_branch",
       "hjb_marches_forward_in_time"
     ],
     "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[regime switching]": [
       "optimal_control_sign",
+      "newton_residual_grid_scaling_dropped",
       "engquist_osher_magnitude_is_the_larger_branch",
       "engquist_osher_derivative_drops_the_forward_branch",
       "hjb_marches_forward_in_time"
@@ -6992,6 +6964,24 @@
     ],
     "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_the_weak_form_newton_refuses_an_exhausted_budget_and_records_it_when_asked": [
       "optimal_control_sign"
+    ],
+    "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_a_1d_grid_finer_than_1e_12_is_measured_by_its_weights": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[fdm_1d]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[fdm_nd_fixed_point]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[fdm_nd_newton]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[gfdm]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[gfdm_point_set]": [
+      "newton_residual_grid_scaling_dropped"
     ],
     "tests/unit/test_alg/test_issue1285_newton_fail_loud.py::test_mfg_residual_plain_problem_does_not_raise": [
       "optimal_control_sign"
@@ -7805,6 +7795,33 @@
       "picard_criterion_reads_as_or",
       "terminal_condition_pinned_at_initial_index",
       "fp_initial_condition_written_at_final_index"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_function_holding_each_shape_is_one_place_with_every_shape": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_norm_planted_inside_a_classified_place_fails[a norm compared with a tolerance inside an excluded place]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_norm_planted_inside_a_classified_place_fails[a second norm inside an allowed place]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_planted_norm_no_entry_names_fails[a new norm in a file whose other places are excluded]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_planted_norm_no_entry_names_fails[a norm in a new solver function]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_planted_norm_no_entry_names_fails[the rule's level masses as at 03b003eb6]": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_second_definition_of_l2_fails_though_it_computes_nothing": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_an_allowance_whose_place_is_gone_fails": [
+      "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_every_norm_under_mfgarchon_is_the_owner_a_remaining_member_or_excluded": [
+      "newton_residual_grid_scaling_dropped"
     ],
     "tests/unit/test_alg/test_one_bc_owner_2530.py::test_a_bc_declared_without_a_dimension_agrees_with_its_bound_copy": [
       "optimal_control_sign"
@@ -12675,15 +12692,6 @@
     "tests/unit/test_core/test_initial_density_mass_1888.py::TestTheThreeTiers::test_tier_3_warns_off_one_and_says_how_to_silence_it": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_base_agrees_with_analytic_separable_override[p0]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_base_agrees_with_analytic_separable_override[p1]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_base_agrees_with_analytic_separable_override[p2]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_dual_lagrangian_alpha_star_matches_its_source_hamiltonian[p0]": [
       "optimal_control_sign"
     ],
@@ -15988,7 +15996,7 @@
       "verify": "fp_drift_coefficient(_stub_problem(control_cost=2.0)) == 1.0"
     },
     "engquist_osher_derivative_drops_the_forward_branch": {
-      "kill_count": 138,
+      "kill_count": 136,
       "killed": [
         "tests/integration/test_fdm_solvers_mfg_complete.py::TestFDMSolversNumericalProperties::test_terminal_condition_satisfaction",
         "tests/integration/test_mms_validation.py::TestMMSHJB1D::test_backward_heat_periodic_convergence",
@@ -16042,8 +16050,6 @@
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[21]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[41]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[81]",
-        "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_the_case_actually_converges_here_so_the_law_is_not_vacuous[dirichlet]",
-        "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_the_case_actually_converges_here_so_the_law_is_not_vacuous[no_flux]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_1d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_1d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]",
@@ -17218,18 +17224,37 @@
       "verify": "pad_array_with_ghosts(np.array([1.0, 2.0, 3.0]), neumann_bc(dimension=1, value=2.0), ghost_depth=1, spacing=0.05)[0] == 1.8"
     },
     "newton_residual_grid_scaling_dropped": {
-      "kill_count": 5,
+      "kill_count": 24,
       "killed": [
+        "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_hjb_gfdm_records_the_residual_of_the_step_it_returns",
+        "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[graph]",
+        "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[multi-population]",
+        "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[regime switching]",
+        "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_a_1d_grid_finer_than_1e_12_is_measured_by_its_weights",
+        "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[fdm_1d]",
+        "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[fdm_nd_fixed_point]",
+        "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[fdm_nd_newton]",
+        "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[gfdm]",
+        "tests/unit/test_alg/test_inner_stop_bound_1885.py::test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones[gfdm_point_set]",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_function_holding_each_shape_is_one_place_with_every_shape",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_norm_planted_inside_a_classified_place_fails[a norm compared with a tolerance inside an excluded place]",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_norm_planted_inside_a_classified_place_fails[a second norm inside an allowed place]",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_planted_norm_no_entry_names_fails[a new norm in a file whose other places are excluded]",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_planted_norm_no_entry_names_fails[a norm in a new solver function]",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_planted_norm_no_entry_names_fails[the rule's level masses as at 03b003eb6]",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_a_second_definition_of_l2_fails_though_it_computes_nothing",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_an_allowance_whose_place_is_gone_fails",
+        "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_every_norm_under_mfgarchon_is_the_owner_a_remaining_member_or_excluded",
         "tests/unit/test_convention_agreement.py::TestHJBResidualNormGridScaling::test_the_scaled_norm_converges_to_the_continuum_l2_norm[201]",
         "tests/unit/test_convention_agreement.py::TestHJBResidualNormGridScaling::test_the_scaled_norm_converges_to_the_continuum_l2_norm[3201]",
         "tests/unit/test_convention_agreement.py::TestHJBResidualNormGridScaling::test_the_scaled_norm_converges_to_the_continuum_l2_norm[51]",
         "tests/unit/test_convention_agreement.py::TestHJBResidualNormGridScaling::test_the_scaled_norm_converges_to_the_continuum_l2_norm[801]",
         "tests/unit/test_convention_agreement.py::TestHJBResidualNormGridScaling::test_the_scaling_is_what_makes_two_resolutions_comparable"
       ],
-      "owner": "The HJB Newton residual is the grid-scaled discrete L2 norm ||F||_2 * sqrt(dx). Owner: hjb_residual_norm, base_hjb.py:1362, whose docstring says verbatim 'The one owner of \"how large is this HJB residual\".' and 'It is a function rather than an inline expression because the ``sqrt(dx)`` is load-beari",
-      "seconds": 311.7,
+      "owner": "The inner HJB stop's residual is the problem's measure's L2 norm, sqrt(sum_i w_i F_i^2), over every row (#1885). Owner: hjb_residual_norm in base_hjb.py, which every inner HJB stop compares with hjb_step_threshold. RETARGETED from ||F||_2 * sqrt(dx), the norm #1885 replaced: without the weights the residual grows with the node count and is compared with a bound in the measure.",
+      "seconds": 383.8,
       "status": "ok",
-      "verify": "hjb_residual_norm(np.array([1.0, 0.0]), 0.25) == 1.0"
+      "verify": "hjb_residual_norm(np.array([1.0, 0.0]), SpatialMeasure(np.array([0.25, 0.25]), \"probe\")) == 1.0"
     },
     "non_finite_read_owner_passes_a_nan": {
       "kill_count": 170,
@@ -17411,7 +17436,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3820,
+      "kill_count": 3807,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -18676,14 +18701,9 @@
         "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_rejects_non_numpy_backend",
         "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_routes_backend_none",
         "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_the_default_is_analytic_on_numpy_and_does_not_refuse_another_backend",
-        "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_a_solve_that_reports_converged_returns_a_root[dirichlet]",
-        "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_a_solve_that_reports_converged_returns_a_root[neumann_zero]",
-        "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_a_solve_that_reports_converged_returns_a_root[no_flux]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[21]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[41]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[81]",
-        "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_the_case_actually_converges_here_so_the_law_is_not_vacuous[dirichlet]",
-        "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_the_case_actually_converges_here_so_the_law_is_not_vacuous[no_flux]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_the_surviving_enforcement_uses_the_grids_own_spacing",
         "tests/unit/test_alg/test_hjb_canonical_cs_sl.py::TestCanonicalCSControlCostLambda::test_depends_on_control_cost",
         "tests/unit/test_alg/test_hjb_canonical_cs_sl.py::TestCanonicalCSControlCostLambda::test_riccati_ratio_scales_with_lambda[0.5-0.3333333333333333]",
@@ -18754,7 +18774,6 @@
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverInitialization::test_basic_initialization",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverInitialization::test_custom_newton_parameters",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverInitialization::test_invalid_max_iterations",
-        "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverInitialization::test_invalid_tolerance",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverIntegration::test_solver_with_gaussian_density",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverIntegration::test_solver_with_uniform_density",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverNewtonFallback::test_on_inner_failure_default_is_raise",
@@ -18778,10 +18797,6 @@
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestRemovedSolveHJBSystemKwargs::test_removed_kwarg_raises_type_error[U_from_prev_picard]",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestRemovedSolveHJBSystemKwargs::test_removed_kwarg_raises_type_error[bc_values]",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestRemovedSolveHJBSystemKwargs::test_removed_kwarg_raises_type_error[tensor_volatility_field]",
-        "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[coupling_singular_at_vacuum-<lambda>-1]",
-        "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[coupling_singular_at_vacuum-<lambda>-2]",
-        "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[separable_quadratic-_quadratic-1]",
-        "tests/unit/test_alg/test_hjb_fdm_upwind_hypothesis_2311.py::test_a_hamiltonian_inside_it_is_accepted[separable_quadratic-_quadratic-2]",
         "tests/unit/test_alg/test_hjb_fdm_upwind_minimum_2308.py::test_a_coarse_grid_solve_is_not_wrecked_at_the_minimum[11-0.2-0.5]",
         "tests/unit/test_alg/test_hjb_fdm_upwind_minimum_2308.py::test_a_coarse_grid_solve_is_not_wrecked_at_the_minimum[21-0.1-0.25]",
         "tests/unit/test_alg/test_hjb_fdm_upwind_minimum_2308.py::test_a_coarse_grid_solve_is_not_wrecked_at_the_minimum[41-0.05-0.12]",
@@ -20686,9 +20701,6 @@
         "tests/unit/test_core/test_initial_density_mass_1888.py::TestTheThreeTiers::test_tier_1_refuses_a_zero_mass_density",
         "tests/unit/test_core/test_initial_density_mass_1888.py::TestTheThreeTiers::test_tier_3_is_silent_on_a_density_that_already_integrates_to_one",
         "tests/unit/test_core/test_initial_density_mass_1888.py::TestTheThreeTiers::test_tier_3_warns_off_one_and_says_how_to_silence_it",
-        "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_base_agrees_with_analytic_separable_override[p0]",
-        "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_base_agrees_with_analytic_separable_override[p1]",
-        "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_base_agrees_with_analytic_separable_override[p2]",
         "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_dual_lagrangian_alpha_star_matches_its_source_hamiltonian[p0]",
         "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_dual_lagrangian_alpha_star_matches_its_source_hamiltonian[p1]",
         "tests/unit/test_core/test_lagrangian_base_alpha_sign_1642.py::TestOptimalControlSign::test_dual_lagrangian_alpha_star_matches_its_source_hamiltonian[p2]",

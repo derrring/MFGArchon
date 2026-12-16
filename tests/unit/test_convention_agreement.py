@@ -315,31 +315,37 @@ if __name__ == "__main__":
 
 
 class TestHJBResidualNormGridScaling:
-    """``hjb_residual_norm`` is ``||F||_2 * sqrt(dx)``, and the ``sqrt(dx)`` is the whole point.
+    """``hjb_residual_norm`` is the problem's measure's L2, ``sqrt(sum_i w_i F_i^2)``, and the weights are the point.
 
-    Measured by the 24-axis discrimination ratchet (#1906): dropping the scaling was killed by
-    ZERO of 6138 tests. The docstring at ``base_hjb.py:1362`` calls it load-bearing and records
-    what it cost -- an iteration comparing an unscaled residual against this one is on a scale
-    4.5x apart at Nx=21, rejects every step, returns its input unchanged, and reports the
-    residual at the starting iterate, which reads as a five-order improvement (#1878).
+    The 24-axis discrimination ratchet (#1906) measured that dropping the grid scaling, then ``sqrt(dx)``, was killed by
+    ZERO of 6138 tests. An iteration comparing an unscaled residual against a scaled one is on a scale 4.5x apart at
+    Nx=21, rejects every step, returns its input unchanged, and reports the residual at the starting iterate, which
+    reads as a five-order improvement (#1878). Since #1885 the scaling is the measure's weights, the same ones every
+    inner HJB stop and its bound read.
 
-    Pinned against an EXTERNAL oracle rather than against a second implementation: the grid
-    scaling exists so the number does not change meaning under refinement, so the law is that
-    the discrete norm converges to the continuum one. For ``f(x) = sin(pi x)`` on [0, 1],
-    ``int_0^1 sin^2 = 1/2``, so the limit is ``1/sqrt(2)`` in closed form. Without the
-    ``sqrt(dx)`` the same quantity grows as ``sqrt(Nx)`` and matches nothing.
+    Pinned against an EXTERNAL oracle rather than against a second implementation: the weights exist so the number does
+    not change meaning under refinement, so the law is that the discrete norm converges to the continuum one. For
+    ``f(x) = sin(pi x)`` on [0, 1], ``int_0^1 sin^2 = 1/2``, so the limit is ``1/sqrt(2)`` in closed form. Without the
+    weights the same quantity grows as ``sqrt(Nx)`` and matches nothing.
     """
+
+    @staticmethod
+    def _measure(nx: int):
+        from mfgarchon.core.mfg_problem import SpatialMeasure
+        from mfgarchon.geometry import TensorProductGrid
+        from mfgarchon.geometry.boundary import no_flux_bc
+
+        grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], boundary_conditions=no_flux_bc(dimension=1))
+        return SpatialMeasure(np.asarray(grid.measure_weights(), dtype=float), "grid")
 
     @pytest.mark.parametrize("nx", [51, 201, 801, 3201])
     def test_the_scaled_norm_converges_to_the_continuum_l2_norm(self, nx: int):
         from mfgarchon.alg.numerical.hjb_solvers.base_hjb import hjb_residual_norm
 
-        dx = 1.0 / (nx - 1)
         f = np.sin(np.pi * np.linspace(0.0, 1.0, nx))
-        # EXACT, not asymptotic: sum_i sin^2(pi i / (nx-1)) = (nx-1)/2 identically, so
-        # ||f||_2 * sqrt(dx) = sqrt((nx-1)/2 * 1/(nx-1)) = 1/sqrt(2) at every resolution.
-        # Measured 0.707107 at all four. A tolerance is not needed and would only hide drift.
-        assert hjb_residual_norm(f, dx) == pytest.approx(1.0 / np.sqrt(2.0), abs=1e-14)
+        # EXACT, not asymptotic: sum_i sin^2(pi i / (nx-1)) = (nx-1)/2 identically, and the two half-weight wall nodes
+        # hold sin = 0, so sum_i w_i f_i^2 = 1/2 at every resolution. A tolerance is not needed and would only hide drift.
+        assert hjb_residual_norm(f, self._measure(nx)) == pytest.approx(1.0 / np.sqrt(2.0), abs=1e-14)
 
     def test_the_unscaled_norm_does_not_converge_at_all(self):
         """The control: without the scaling the quantity has no continuum limit to converge to."""
@@ -359,7 +365,9 @@ class TestHJBResidualNormGridScaling:
 
         coarse = np.sin(np.pi * np.linspace(0.0, 1.0, 51))
         fine = np.sin(np.pi * np.linspace(0.0, 1.0, 3201))
-        assert hjb_residual_norm(coarse, 1.0 / 50) == pytest.approx(hjb_residual_norm(fine, 1.0 / 3200), rel=1e-3)
+        assert hjb_residual_norm(coarse, self._measure(51)) == pytest.approx(
+            hjb_residual_norm(fine, self._measure(3201)), rel=1e-3
+        )
 
 
 class TestPicardCriterionIsAConjunction:

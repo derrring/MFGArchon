@@ -76,6 +76,7 @@
 {"path": "alg/numerical/gfdm_components/positive_qp_fan.py", "qualname": "PositiveQPFan.__init__", "type": "ValueError", "members": 3, "raises": 4},
 {"path": "alg/numerical/hjb_solvers/base_hjb.py", "qualname": "_extract_bands", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "alg/numerical/hjb_solvers/base_hjb.py", "qualname": "_volatility_at_n", "type": "NotImplementedError", "members": 1, "raises": 1},
+{"path": "alg/numerical/hjb_solvers/base_hjb.py", "qualname": "checked_inner_tolerance", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "alg/numerical/hjb_solvers/base_hjb.py", "qualname": "compute_hjb_jacobian", "type": "NotImplementedError", "members": 1, "raises": 1},
 {"path": "alg/numerical/hjb_solvers/base_hjb.py", "qualname": "compute_hjb_residual", "type": "NotImplementedError", "members": 1, "raises": 1},
 {"path": "alg/numerical/hjb_solvers/base_hjb.py", "qualname": "solve_hjb_system_backward", "type": "NotImplementedError", "members": 1, "raises": 1},

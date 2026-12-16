@@ -2,8 +2,7 @@
 
 Rouy-Tourin per axis is the Godunov numerical Hamiltonian exactly when H is even in each momentum
 component and nondecreasing in its magnitude. #2311 measured three library-constructible Hamiltonians
-outside that, each solving to a finite, wrong answer with no warning. Two are refused here; the presence
-half keeps a refusal of everything from passing.
+outside that, each solving to a finite, wrong answer with no warning. Two are refused here.
 """
 
 from __future__ import annotations
@@ -20,13 +19,14 @@ from mfgarchon.core.hamiltonian import (
     HamiltonianBase,
     LagrangianBase,
     QuadraticControlCost,
-    SeparableHamiltonian,
 )
 from mfgarchon.geometry import TensorProductGrid, no_flux_bc
 
 
 class _ShiftedQuadraticL(LagrangianBase):
     """``L = |alpha - beta|^2 / 2 - offset``, minimised at ``alpha = beta``; ``offset`` adds to ``H``."""
+
+    convex_in_alpha = True
 
     def __init__(self, beta: float, offset: float = 0.0):
         super().__init__()
@@ -66,10 +66,6 @@ def _problem(hamiltonian, dimension: int):
         conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.1),
         Nt=3,
     )
-
-
-def _quadratic():
-    return SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0))
 
 
 @pytest.mark.parametrize("dimension", [1, 2])
@@ -129,26 +125,3 @@ def test_a_violation_only_some_probe_points_can_see_is_refused(label, tilt, tilt
     """
     with pytest.raises(NotImplementedError, match=r"#2311.*not even"):
         HJBFDMSolver(_problem(_QuadraticPlusTilt(tilt, tilt_dp, tilt_dm), 2))
-
-
-@pytest.mark.parametrize("dimension", [1, 2])
-@pytest.mark.parametrize(
-    ("label", "make"),
-    [
-        ("separable_quadratic", _quadratic),
-        ("dual_even_lagrangian", lambda: DualHamiltonian(_ShiftedQuadraticL(0.0))),
-        # Even and increasing wherever it is finite; the probe must not evaluate it at vacuum.
-        (
-            "coupling_singular_at_vacuum",
-            lambda: SeparableHamiltonian(
-                control_cost=QuadraticControlCost(control_cost=1.0),
-                coupling=lambda m: -1.0 / m,
-                coupling_dm=lambda m: 1.0 / m**2,
-            ),
-        ),
-    ],
-)
-def test_a_hamiltonian_inside_it_is_accepted(label, make, dimension):
-    HJBFDMSolver(_problem(make(), dimension))
-    # And the refusal belongs to the upwind scheme only: centered differencing selects no momentum.
-    HJBFDMSolver(_problem(DualHamiltonian(_ShiftedQuadraticL(0.7)), dimension), advection_scheme="gradient_centered")

@@ -94,7 +94,7 @@ if TYPE_CHECKING:
     import scipy.sparse as sparse
     from numpy.typing import NDArray
 
-    from mfgarchon.core.mfg_problem import MFGProblem
+    from mfgarchon.core.mfg_problem import MFGProblem, SpatialMeasure
     from mfgarchon.geometry.boundary import ConstraintProtocol
 
 
@@ -238,7 +238,7 @@ class HJBFDMSolver(BaseHJBSolver):
 
         Args:
             problem: MFG problem (1D or MFGProblem with spatial_bounds for nD)
-            solver_type: 'fixed_point' or 'newton' (nD only, 1D always uses Newton)
+            solver_type: 'fixed_point' or 'newton' (nD only, 1D always uses Newton); any other value is refused
             advection_scheme: Discretization scheme for advection term:
                 - 'gradient_upwind': monotone upwind numerical Hamiltonian (default, first-order)
                 - 'gradient_centered': Central differences (second-order, may oscillate)
@@ -252,7 +252,9 @@ class HJBFDMSolver(BaseHJBSolver):
                 The two differ only at a discrete local maximum along an axis.
             relaxation: Under-relaxation factor ω ∈ (0,1] for fixed-point iteration.
             max_newton_iterations: Max iterations per timestep
-            newton_tolerance: Convergence tolerance
+            newton_tolerance: The inner stop's relative tolerance, rtol in `base_hjb.hjb_step_threshold` (#1885):
+                a step stops once its residual's L2 under the problem's measure is at most rtol times U's
+                oscillation, over T, plus the arithmetic's floor. Default 1e-6.
             constraint: Variational inequality constraint (Issue #591):
                 - ObstacleConstraint: u ≥ ψ or u ≤ ψ (capacity limits, running cost floor)
                 - BilateralConstraint: ψ_lower ≤ u ≤ ψ_upper (bounded controls)
@@ -329,7 +331,7 @@ class HJBFDMSolver(BaseHJBSolver):
             "max_newton_iterations",
             "HJBFDMSolver",
         )
-        self.newton_tolerance = newton_tolerance if newton_tolerance is not None else base_hjb.DEFAULT_NEWTON_TOLERANCE
+        self.newton_tolerance = base_hjb.checked_inner_tolerance(newton_tolerance, "newton_tolerance", "HJBFDMSolver")
         self.solver_type = solver_type
         self.relaxation = relaxation
         self.constraint = constraint  # Variational inequality constraint (Issue #591)
@@ -337,10 +339,10 @@ class HJBFDMSolver(BaseHJBSolver):
         self.on_inner_failure = "raise" if on_inner_failure is None else on_inner_failure
 
         # Validate
-        if self.newton_tolerance <= 0:
-            raise ValueError(f"newton_tolerance must be > 0, got {self.newton_tolerance}")
         if not 0 < relaxation <= 1.0:
             raise ValueError(f"relaxation must be in (0,1], got {relaxation}")
+        if solver_type not in ("fixed_point", "newton"):
+            raise ValueError(f"HJBFDMSolver: solver_type must be 'fixed_point' or 'newton', got {solver_type!r}")
 
         # Backward compatibility: Store Newton config
         self._newton_config = {
@@ -384,6 +386,8 @@ class HJBFDMSolver(BaseHJBSolver):
             self.spacing = self.grid.get_grid_spacing()
             self.N_total = int(np.prod(self.shape))
             self.dt = problem.dt
+            # The measure every norm of the inner solve reads, and its bound (#1885)
+            self.measure: SpatialMeasure = problem.spatial_measure()
 
             if self.dimension > 3:
                 warnings.warn(
@@ -393,19 +397,16 @@ class HJBFDMSolver(BaseHJBSolver):
                     stacklevel=2,
                 )
 
-            # Create nonlinear solver
-            if solver_type == "fixed_point":
-                self.nonlinear_solver = FixedPointSolver(
-                    relaxation=relaxation,
-                    max_iterations=self.max_newton_iterations,
-                    tolerance=self.newton_tolerance,
-                )
-            else:  # newton
+            # Create nonlinear solver. Each solve is handed its step's bound (#1885). The fixed point is built per step,
+            # by `_fixed_point_solver`, since its norm reads that step's Dirichlet rows.
+            self.nonlinear_solver: NewtonSolver | None = None
+            if solver_type == "newton":
                 self.nonlinear_solver = NewtonSolver(
                     max_iterations=self.max_newton_iterations,
-                    tolerance=self.newton_tolerance,
+                    tolerance=None,
                     sparse=True,
                     jacobian=None,  # Use automatic finite differences
+                    norm=lambda F: base_hjb.hjb_residual_norm(F, self.measure),
                 )
 
         # Initialize warning flags (Issue #545 - NO hasattr pattern)
@@ -813,6 +814,7 @@ class HJBFDMSolver(BaseHJBSolver):
             )
 
         used_fallback = False
+        threshold: float | None = None
         if self.solver_type == "fixed_point":
             # Define fixed-point map G: u → u
             # HJB uses H which includes viscosity term (σ²/2)|∇u|²
@@ -827,7 +829,9 @@ class HJBFDMSolver(BaseHJBSolver):
                     rhs = rhs - source_term
                 return np.where(wall, g_wall, U_next - self.dt * rhs)
 
-            U_solution, info = self.nonlinear_solver.solve(G, U_guess)
+            threshold = self._step_threshold(U_next, self._fixed_point_residual(G(U_next) - U_next, wall), wall)
+            fixed_point = self._fixed_point_solver(self.max_newton_iterations, wall)
+            U_solution, info = fixed_point.solve(G, U_guess, tolerance=threshold)
             if not info.converged:
                 name_a_non_finite_read_at_the_start()
 
@@ -847,8 +851,10 @@ class HJBFDMSolver(BaseHJBSolver):
             # Issue #669: Newton-to-Value-Iteration adaptive fallback
             newton_failed = False
             newton_error: Exception | None = None
+            # Evaluated inside the handlers below, so an error F raises at U^{n+1} is taken as Newton's (#1885)
             try:
-                U_solution, info = self.nonlinear_solver.solve(F, U_guess)
+                threshold = self._step_threshold(U_next, F(U_next), wall)
+                U_solution, info = self.nonlinear_solver.solve(F, U_guess, tolerance=threshold)
                 newton_failed = not info.converged
             except NotImplementedError:
                 # Unsupported residual operations are a capability refusal, not a
@@ -884,11 +890,10 @@ class HJBFDMSolver(BaseHJBSolver):
                             rhs = rhs - source_term
                         return np.where(wall, g_wall, U_next - self.dt * rhs)
 
-                    fallback_solver = FixedPointSolver(
-                        relaxation=self.relaxation,
-                        max_iterations=self.max_newton_iterations * 10,
-                        tolerance=self.newton_tolerance,
-                    )
+                    fallback_solver = self._fixed_point_solver(self.max_newton_iterations * 10, wall)
+                    if threshold is None:
+                        step_at_U_next = G_fallback(U_next) - U_next
+                        threshold = self._step_threshold(U_next, self._fixed_point_residual(step_at_U_next, wall), wall)
 
                     error_detail = f": {newton_error}" if newton_error else f" (residual: {info.residual:.2e})"
                     import warnings
@@ -901,7 +906,7 @@ class HJBFDMSolver(BaseHJBSolver):
                         stacklevel=2,
                     )
 
-                    U_solution, info = fallback_solver.solve(G_fallback, U_guess)
+                    U_solution, info = fallback_solver.solve(G_fallback, U_guess, tolerance=threshold)
                     used_fallback = True
                 elif newton_error is not None:
                     # Newton raised, so there is no iterate to keep under "record": the solve is refused (#2644).
@@ -911,20 +916,25 @@ class HJBFDMSolver(BaseHJBSolver):
 
         # A step that is not a root goes to the owner: Newton's own, value iteration's, or the fallback's (#2644).
         if not info.converged:
-            # The fixed point measures the step before it moves: ||G(x) - x|| / ||x|| at the iterate the last step
-            # started from, not at the one returned (#2644 review 1, S3).
-            relative_change = "||G(x) - x|| / ||x|| at the iterate the last fixed-point step started from"
+            # The fixed point measures the step before it moves: the residual at the iterate the last step started
+            # from, not at the one returned (#2644 review 1, S3).
+            fixed_point_residual = (
+                "the measure's L2 norm of F_n, read from G(x) - x, at the iterate the last step started from"
+            )
             if used_fallback:
-                reason, measure = "value-iteration fallback after a failed Newton did not converge", relative_change
+                reason, measure = (
+                    "value-iteration fallback after a failed Newton did not converge",
+                    fixed_point_residual,
+                )
             elif self.solver_type == "newton":
-                reason, measure = "newton solver failed to converge", "the residual 2-norm of the Newton system"
+                reason, measure = "newton solver failed to converge", "the measure's L2 norm of the Newton residual"
             else:
-                reason, measure = f"{self.solver_type} did not converge", relative_change
+                reason, measure = f"{self.solver_type} did not converge", fixed_point_residual
             self._inner_solve_failed(
                 InnerSolveFailure(
                     t_idx=t_idx,
                     residual=float(info.residual),
-                    tolerance=float(self.newton_tolerance),
+                    tolerance=threshold,
                     steps=int(info.iterations),
                     reason=reason,
                     measure=measure,
@@ -936,6 +946,28 @@ class HJBFDMSolver(BaseHJBSolver):
             U_solution = constraint.project(U_solution)
 
         return U_solution
+
+    def _step_threshold(self, U_next: NDArray, residual_at_U_next: NDArray, wall: NDArray) -> float:
+        """The step's bound, from F_n at U^{n+1} and the rows its Dirichlet walls do not replace (#1885)."""
+        return base_hjb.hjb_step_threshold(
+            self.newton_tolerance, self.measure, U_next, residual_at_U_next, ~wall, self.problem
+        )
+
+    def _fixed_point_residual(self, step: NDArray, wall: NDArray) -> NDArray:
+        """F_n(u) from the fixed point's step ``G(u) - u`` (#1885). G returns U^{n+1} - dt (H - S) on the PDE rows and g
+        on the Dirichlet rows, so the step is -dt F_n(u) on the first and -(u - g) = -F_n(u) on the second."""
+        return np.where(wall, -step, -step / self.dt)
+
+    def _fixed_point_solver(self, max_iterations: int, wall: NDArray) -> FixedPointSolver:
+        """A fixed-point solver for one step, whose norm is the measure's L2 of F_n read from ``G(u) - u``, the quantity
+        Newton's stop reads, so both compare it with the step's bound (#1885)."""
+        return FixedPointSolver(
+            relaxation=self.relaxation,
+            max_iterations=max_iterations,
+            tolerance=None,
+            norm_type="absolute",
+            norm=lambda step: base_hjb.hjb_residual_norm(self._fixed_point_residual(step, wall), self.measure),
+        )
 
     def _compute_gradients_nd(self, U: NDArray, *, time: float) -> dict[int, NDArray]:
         """Compute gradients using trait-based geometry operators (Issue #596 Phase 2.1).

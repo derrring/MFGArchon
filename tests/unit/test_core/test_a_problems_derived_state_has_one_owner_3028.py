@@ -250,10 +250,10 @@ _DERIVING_CALLS = (
     "mark_as_composed_by_a_problem",
     "mark_as_built_from_a_model",
 )
+_MODEL = "mfgarchon/core/model.py"
 _ONE_DERIVER = {
     (_MP, "MFGProblem._derive_what_the_routes_read"),
-    (_MP, "MFGProblem._bind_a_network_hamiltonian"),
-    (_MP, "MFGProblem._compose_state_penalty_into_potential"),
+    (_MODEL, "_walled"),
 }
 
 
@@ -277,16 +277,16 @@ def _derivers(modules):
 
 
 def test_every_piece_of_derived_state_is_written_from_the_one_deriver():
-    """Plan v4 (b): the one deriver, `_derive_what_the_routes_read`, and the two steps it alone calls write every piece of
-    the state the construction derives (H, L, the model form's components' mark, a network's binding, the wall and its
-    marks), and the construction and `__setstate__` alone call it, so a derivation added later reaches a problem
-    unpickled or copied too. A planted second deriver is found."""
+    """Plan v4 (b): the one deriver, `_derive_what_the_routes_read`, and the derivation it alone calls, with that
+    derivation's two steps, write every piece of the state the construction derives (H, L, the model form's components'
+    mark, a network's binding, the wall and its marks), and the construction and `__setstate__` alone call it, so a
+    derivation added later reaches a problem unpickled or copied too. A planted second deriver is found."""
     planted = "class P:\n    def plant(self, h):\n        self._hold('_hamiltonian', h)\n        mark_as_built_from_a_model(h)\n"
     assert _derivers([("planted.py", planted)]) == {("planted.py", "P.plant")}
     sites = _derivers(_library())
     assert sites == _ONE_DERIVER, sites
-    for step in ("_bind_a_network_hamiltonian", "_compose_state_penalty_into_potential"):
-        assert _callers(_library(), step) == {(_MP, "MFGProblem._derive_what_the_routes_read")}, step
+    for step in ("_bound_to_its_network", "_walled"):
+        assert _callers(_library(), step) == {(_MODEL, "derive_the_hamiltonian_and_lagrangian")}, step
     callers = _callers(_library(), "_derive_what_the_routes_read")
     assert callers == {(_MP, "MFGProblem.__init__"), (_MP, "MFGProblem.__setstate__")}, callers
 

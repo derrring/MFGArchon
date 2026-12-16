@@ -121,30 +121,6 @@ class TestCapabilityDispatchBehavior:
             "The analytic as_hamiltonian() path was not taken."
         )
 
-    def test_general_lagrangian_uses_legendre_transform(self):
-        """MFGComponents with generic LagrangianBase → H via legendre_transform()."""
-        from mfgarchon.core.hamiltonian import DualHamiltonian, LagrangianBase
-
-        class _SimpleLagrangian(LagrangianBase):
-            def __call__(self, t, x, alpha, m):
-                return 0.5 * np.sum(alpha**2)
-
-            def optimal_control(self, t, x, p, m):
-                return np.asarray(p)
-
-        L = _SimpleLagrangian()
-        from mfgarchon.core.mfg_components import MFGComponents
-
-        comp = MFGComponents(
-            lagrangian=L,
-            m_initial=lambda x: np.ones_like(x[0]) / 10.0,
-            u_terminal=lambda x: np.zeros_like(x[0]),
-        )
-        # General Lagrangian without as_hamiltonian() → DualHamiltonian, read through the problem (#2901)
-        derived = _problem(comp).hamiltonian_class
-        assert comp.hamiltonian is None
-        assert isinstance(derived, DualHamiltonian), f"Expected DualHamiltonian, got {type(derived).__name__}."
-
     def test_separable_hamiltonian_derives_lagrangian(self):
         """The derivation from a SeparableHamiltonian gives a SeparableLagrangian (#3028)."""
         from mfgarchon.core.hamiltonian import (

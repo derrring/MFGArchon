@@ -188,13 +188,6 @@ def _control_raising(where, error, wrong):
     return Raising
 
 
-class _QuadraticLagrangian(hm.LagrangianBase):
-    """A user's Lagrangian, not a SeparableLagrangian, so the library forms its Hamiltonian numerically."""
-
-    def __call__(self, t, x, alpha, m):
-        return 0.5 * np.sum(_a(alpha) ** 2, axis=-1)
-
-
 def _quiet(fn):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -624,7 +617,6 @@ def test_a_return_that_holds_no_number_is_a_probe_not_evaluated_not_a_nan(make, 
         ),
         lambda: hm.SeparableHamiltonian(hm.L1ControlCost(control_cost=1.0)).regularize(0.1),
         lambda: hm.SeparableLagrangian(control_cost=_quadratic()).as_hamiltonian(),
-        lambda: _QuadraticLagrangian().legendre_transform(),
     ],
     ids=[
         "quadratic",
@@ -634,7 +626,6 @@ def test_a_return_that_holds_no_number_is_a_probe_not_evaluated_not_a_nan(make, 
         "congestion",
         "Moreau-Yosida",
         "as_hamiltonian",
-        "Dual",
     ],
 )
 def test_every_library_hamiltonian_is_accepted(make, dim):
