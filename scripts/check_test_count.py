@@ -3,38 +3,48 @@
 
 User ruling, 2026-12-16 (#3088 comment 7766837309): before 1.0 a test is committed only in the four
 classes of AGENTS.md § Admission, and nothing stopped a PR from adding one outside them. The count is
-held exactly. A rise fails until the PR's own diff raises the baseline, which puts every addition in
-the diff its review reads. A fall fails until the baseline records it, because the slack a deletion
-left would let a later addition through without touching this file.
+held exactly. A rise fails until the PR's own diff raises the baseline, and a fall fails until the
+baseline records it, because the slack a deletion left would let a later addition through without
+touching this file. Two things the count does not separate: a PR that deletes one test and adds
+another leaves both numbers equal, so the review reads the tests the diff touches rather than this
+number; and a library change can move the node count with no test in the diff, as a new member of
+an enum that a test is parametrised over does.
 
 WHAT IT COUNTS: pytest's own collection of `tests/` with every marker selected (`-m ""`), read from
 the session's items once collection has finished. Nodes are the items; functions are the item ids
 with the parametrisation removed, so an inherited test method counts once per class that runs it.
 
-THE REFUSAL (exit 2). A module that skips at import, as `pytest.importorskip("cvxpy")` at module level
-does, yields no items and no error, and `--collect-only` reports only a smaller total. Measured
-2026-12-16 at 2879d20f9: an interpreter without cvxpy collects 10,231 nodes where one with it
-collects 10,268, the 37 missing from two modules and named nowhere in pytest's output. Read as a
-count, that is 37 deleted tests. So a collection report that skipped or failed refuses the count,
-naming the module and its reason, and the gate is run under an interpreter that imports every
-optional dependency a test module needs at import.
+THE REFUSALS. A module that skips at import, as `pytest.importorskip("cvxpy")` at module level does,
+yields no items and no error; `--collect-only -q` prints the skips only as a number
+(`collected 10231 items / 2 skipped`). Measured 2026-12-16 at 2879d20f9: an interpreter without
+cvxpy collects 10,231 nodes where one with it collects 10,268, the 37 missing from two modules that
+pytest's output does not name. Read as a count, that is 37 deleted tests. So a module skipped at
+collection refuses the count with exit 3, naming the module: the environment, not the code, and the
+gate stops as it does for any environment failure. A module that fails to collect is a code failure
+and refuses with exit 2, as does a collection that imported `mfgarchon` from another tree, since an
+enum a test is parametrised over decides node counts. `PYTEST_ADDOPTS` is removed from the
+collection's environment, because a `-k`, `--deselect` or `--ignore` there would change the count.
 
 THE DELTA is printed against the baseline as committed at `git merge-base HEAD <ref>` (default
 `origin/main`), with that commit's sha and date. A remote-tracking ref nobody has fetched gives an
 older base, and the delta then includes every PR merged since; the date is printed so that shows.
-It informs; the verdict is the comparison with the baseline in this tree.
+On `main` itself the merge base is HEAD and the delta is 0, so a merged PR's change is read from
+its baseline diff. The delta informs; the verdict is the comparison with the baseline in this tree.
 
 SELF-TEST, run first inside --check-baseline and --write-baseline: a two-file project in a temporary
-directory must count 2 functions and 4 nodes, and adding a module that skips at import must make the
-count refuse. Without the second half the refusal is a branch nothing has seen fire.
+directory must count 2 functions and 4 nodes; adding a module that skips at import must refuse as the
+environment, naming it; and a module that fails at import must refuse as code. Without those halves
+each refusal is a branch nothing has seen fire.
 
-Exit codes: 0 count equals the baseline; 1 it differs; 2 the count was refused or could not be made.
+Exit codes: 0 count equals the baseline; 1 it differs; 2 refused for a code or instrument reason;
+3 refused because a module skipped at collection.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -65,37 +75,58 @@ class _Collector:
 
 collector = _Collector()
 rc = int(pytest.main(sys.argv[2:], plugins=[collector]))
+package = getattr(sys.modules.get("mfgarchon"), "__file__", None)
 with open(sys.argv[1], "w") as fh:
-    json.dump({"rc": rc, "refused": collector.refused, "ids": collector.ids}, fh)
+    json.dump({"rc": rc, "refused": collector.refused, "ids": collector.ids, "package": package}, fh)
 """
 
 
 class CountRefusedError(Exception):
-    """The count does not cover the suite, or could not be taken."""
+    """The count does not cover the suite, or could not be taken: a code or instrument reason."""
 
 
-def count(cwd: Path, pytest_args: list[str]) -> dict[str, int]:
-    """Collect in a child interpreter and return {"functions", "nodes"}; raise CountRefusedError otherwise."""
+class SkippedAtImportError(CountRefusedError):
+    """A module skipped at collection, which an interpreter without an optional dependency causes."""
+
+
+def count(cwd: Path, pytest_args: list[str], package_root: Path | None = None) -> dict[str, int]:
+    """Collect in a child interpreter and return {"functions", "nodes"}; raise CountRefusedError otherwise.
+
+    With `package_root`, the collection must have imported `mfgarchon` from under it.
+    """
+    env = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "collected.json"
         proc = subprocess.run(
             [sys.executable, "-P", "-c", _COLLECTOR, str(out), *pytest_args],
             cwd=cwd,
+            env=env,
             capture_output=True,
             text=True,
         )
         if not out.exists():
             raise CountRefusedError(f"the collector wrote nothing (exit {proc.returncode}):\n{proc.stderr[-2000:]}")
         result = json.loads(out.read_text())
-    if result["refused"]:
-        lines = [f"  {r['node']}: {r['outcome']} -- {r['reason']}" for r in result["refused"]]
-        raise CountRefusedError(
-            "these modules were not collected, so their tests are missing from the count:\n"
+    failed = [r for r in result["refused"] if r["outcome"] == "failed"]
+    skipped = [r for r in result["refused"] if r["outcome"] != "failed"]
+    if failed:
+        lines = [f"  {r['node']}: {r['reason']}" for r in failed]
+        raise CountRefusedError("these modules failed to collect, a code failure to fix:\n" + "\n".join(lines))
+    if skipped:
+        lines = [f"  {r['node']}: {r['reason']}" for r in skipped]
+        raise SkippedAtImportError(
+            "these modules skipped at collection, so their tests are missing from the count:\n"
             + "\n".join(lines)
             + "\nRun the gate under an interpreter that imports what they need (MFG_PYTHON=...)."
         )
     if result["rc"] != 0:
-        raise CountRefusedError(f"pytest --collect-only exited {result['rc']}:\n{proc.stdout[-2000:]}")
+        raise CountRefusedError(
+            f"pytest --collect-only exited {result['rc']}:\n{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}"
+        )
+    if package_root is not None:
+        package = result["package"]
+        if package is None or not Path(package).resolve().is_relative_to(package_root.resolve()):
+            raise CountRefusedError(f"collection imported mfgarchon from {package}, not from {package_root}")
     ids = result["ids"] or []
     if not ids:
         raise CountRefusedError("collection returned no tests")
@@ -138,11 +169,26 @@ def self_test() -> None:
         )
         try:
             got = count(root, args)
-        except CountRefusedError as exc:
+        except SkippedAtImportError as exc:
             if "test_skipped.py" not in str(exc):
                 raise CountRefusedError(f"self-test: the refusal did not name the skipped module: {exc}") from None
         else:
             raise CountRefusedError(f"self-test: a module skipped at import was counted as {got} instead of refused")
+        (root / "test_skipped.py").unlink()
+        (root / "test_broken.py").write_text(
+            "import a_module_no_environment_has_3088\n\ndef test_hidden():\n    pass\n"
+        )
+        try:
+            got = count(root, args)
+        except SkippedAtImportError as exc:
+            raise CountRefusedError(
+                f"self-test: a module that fails at import was refused as the environment: {exc}"
+            ) from None
+        except CountRefusedError as exc:
+            if "test_broken.py" not in str(exc):
+                raise CountRefusedError(f"self-test: the refusal did not name the broken module: {exc}") from None
+        else:
+            raise CountRefusedError(f"self-test: a module that fails at import was counted as {got} instead of refused")
 
 
 def _git(*args: str) -> str:
@@ -179,7 +225,10 @@ def main() -> int:
     try:
         if not args.show:
             self_test()
-        live = count(REPO, PYTEST_ARGS)
+        live = count(REPO, PYTEST_ARGS, package_root=REPO)
+    except SkippedAtImportError as exc:
+        print(f"REFUSED: {exc}")
+        return 3
     except CountRefusedError as exc:
         print(f"REFUSED: {exc}")
         return 2
@@ -206,7 +255,7 @@ def main() -> int:
         if live[k] != recorded[k]:
             print(f"{k}: {live[k]} collected, {recorded[k]} in the baseline ({live[k] - recorded[k]:+d})")
     print(
-        "A PR that adds or deletes tests records the new count in its own diff:\n"
+        "A PR whose change moves the count records it in its own diff:\n"
         "    python scripts/check_test_count.py --write-baseline\n"
         "and its review checks each added or updated test against AGENTS.md § Admission."
     )
