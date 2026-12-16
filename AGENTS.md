@@ -338,8 +338,9 @@ findings are what the change is verified against, not a list of tests to commit.
 **A refusal test asserts that the input is refused, through the exception class the refusal raises
 and not a broader one, and which input the message names, by a token a reader can grep for.** It
 does not assert the message's wording. A check that executes the advice a message gives is not a
-wording assertion, and it stays; an empirical claim that a library message makes with no source is
-removed from the message (user ruling, 2026-12-11). The token is one absent from whatever the input
+wording assertion, and it stays (user ruling, 2026-12-11), though the suite sweep keeps it only with a
+class and its evidence (user ruling, 2026-12-16). An empirical claim that a library message makes with
+no source is removed from the message (user ruling, 2026-12-11). The token is one absent from whatever the input
 raises once every refusal of the defect the test names is removed from its route. Where there is no
 such token, because the input offers nothing to name (an empty call) or what still raises names it
 in the same words, the exception class alone is asserted, provided nothing of that class is raised
@@ -413,22 +414,48 @@ of the three is deleted, its part in `scripts/oracle_pins.txt` returns to `-` un
 the reason, and #2512 gets a comment, since its count moves. An issue whose recorded user ruling
 orders the deletion, or one filed for a skip (below), does not hold the test.
 
-**The suite sweep** deletes what falls in either layer (user ruling, 2026-12-10, adopting the two
-layers the approving session proposed), judging assertion by assertion, and row by row for a parametrized
-test or a loop over inputs:
+**The suite sweep**, before 1.0, keeps an assertion only when it is in one of the four classes and its
+evidence is shown, and deletes every other (user ruling, 2026-12-16, #3088 comment 7764818191). That
+rule does not reach a held deletion the approving session keeps (above), a class-1 claim whose test
+names an open issue, or a one-owner scan (both below). The sweep deletes nothing in a test or row that
+loads a problem in a layout an earlier version saved, these being the tests of the pickle layout
+migrations (§ *Removal before 1.0*), and nothing in `tests/unit/test_docstring_examples_2346.py` or
+`tests/unit/test_geometry/test_tensor_grid_docstring_examples.py` until #2346 settles where they
+belong (user rulings, 2026-12-11, #3088 comment 7615370272, and 2026-12-16, comments 7767044465 and
+7767282390). It
+judges assertion by assertion, and row by row for a parametrized test or
+a loop over inputs: each row or case stays only with its own class and evidence. An assertion in either
+of two layers is deleted without a run, except where a form above sends it to the four classes (user
+ruling, 2026-12-10, adopting the two layers the approving session proposed):
 - never committed at any stage: the forms listed above;
 - not committed before 1.0: an assertion on a message's wording, on which internal function was
   called, or through a patched private function; a source scan with an exemption list, other than a
 one-owner scan (below); a one-off
   before/after comparison kept as a test.
 
-An assertion in neither layer stays until a change touches its test. A test left with no
+Any other assertion stays only with its evidence:
+- class 1: a run in which the test's own assertion turns red under the regression it names, for a
+  fixed defect with its fix removed and for a refusal test with every refusal on its route removed,
+  while the committed oracles stay green as class 1 says. A class-1 claim with no such run is deleted,
+  unless the test names an issue that is open at the sha the evidence runs are made at (user ruling,
+  2026-12-16). The regression is the claim's own, so a test the kill matrix credits with nothing is not
+  thereby without a run;
+- class 2: the three readings of an oracle target above (user ruling, 2026-12-16);
+- classes 3 and 4: what their definitions name, the defect's issue for a pin and the instrument for a
+  guard.
+
+Of two tests that the sweep keeps by their class and evidence, neither of them among the exceptions
+above, and that its runs turn red under exactly the same mutations, at least one, one goes, as at an edit: the one whose expected value has a
+source outside the library stays, and failing that, the cheaper one. Two rows or cases of one test are judged the same
+way, once each has been judged for its own class (user rulings, 2026-12-16). Each sweep PR's evidence
+comments list each assertion or row it keeps, with its class and its evidence, or with the rule that
+keeps it without one. A test left with no
 assertion is deleted whole, with any fixture or helper that only deleted tests used. A class-1
 refusal test that matches the message's wording is rewritten to the refusal-test form above (the
 exception class and a token), not deleted. An unconditionally skipped test is deleted; where its
 skip records a suspected defect, an issue is filed first (user ruling, 2026-12-11). The suite sweep
 only deletes: it changes no test's input and tightens no tolerance, which wait for a change that
-touches the test, and it deletes no duplicate (user rulings, 2026-12-11); what touches a test is
+touches the test (user ruling, 2026-12-11); what touches a test is
 said before the edit-time list. The sweep's exceptions are three: the band replacement of the
 never-committed forms (user ruling, 2026-12-11); the refusal-test rewrite above; and moving a
 marker that takes tests out of a gate tier to the narrowest scope that needs it (user ruling,
@@ -444,7 +471,7 @@ the owner decides a fact, whatever its file is called; the other assertions in i
 like any other. It is deleted only once its fact is held by guarantee 1 or 2 of § *Local patches are
 the anti-pattern*, item 4; where only the scan holds it, an issue moving the fact to one of them is
 filed first, and the scan stays until that issue closes (user ruling, 2026-12-10). This paragraph,
-not layer 2 or the edit-time list, decides such a scan. A change that edits it deletes the allowance
+and not the suite sweep or the edit-time list, decides such a scan (user ruling, 2026-12-16). A change that edits it deletes the allowance
 of each member it removes and follows what it renames or moves. It adds no allowance unless a
 partial-fix admission of that section covers the place, and adds or moves no exclusion unless the
 plan approver rules that the place is not a member (item 2); the PR body names which. In place of a class, the PR body names this rule and the issue that holds the fact, and
