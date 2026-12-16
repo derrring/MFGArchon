@@ -413,22 +413,39 @@ of the three is deleted, its part in `scripts/oracle_pins.txt` returns to `-` un
 the reason, and #2512 gets a comment, since its count moves. An issue whose recorded user ruling
 orders the deletion, or one filed for a skip (below), does not hold the test.
 
-**The suite sweep** deletes what falls in either layer (user ruling, 2026-12-10, adopting the two
-layers the approving session proposed), judging assertion by assertion, and row by row for a parametrized
-test or a loop over inputs:
+**The suite sweep** keeps an assertion only when it is in one of the four classes and its evidence is
+shown, and deletes every other (user ruling, 2026-12-16, #3088 comment 7764818191). It judges assertion
+by assertion, and row by row for a parametrized test or a loop over inputs: each row or case stays only
+with its own class and evidence. An assertion in either of two layers is deleted without a run, except
+where a form above sends it to the four classes (user ruling, 2026-12-10, adopting the two layers the
+approving session proposed):
 - never committed at any stage: the forms listed above;
 - not committed before 1.0: an assertion on a message's wording, on which internal function was
   called, or through a patched private function; a source scan with an exemption list, other than a
 one-owner scan (below); a one-off
   before/after comparison kept as a test.
 
-An assertion in neither layer stays until a change touches its test. A test left with no
+Any other assertion stays only with its evidence (user rulings, 2026-12-16):
+- class 1: a run in which the test's own assertion turns red under a mutation that removes the fix of
+  the defect it names, for a refusal test every refusal on its route, with the committed oracles green
+  as class 1 says. The mutation is the claim's own, so a test the kill matrix credits with nothing is
+  not thereby without a run. A class-1 claim the sweep cannot support with such a run is deleted,
+  unless the test's name, docstring or file name names an issue that is open when its area's PR is
+  opened;
+- class 2: the three readings of an oracle target above, for every assertion the sweep keeps as class 2;
+- classes 3 and 4: what their definitions name, the defect's issue for a pin and the instrument for a
+  guard.
+
+Two tests, or two rows, that the sweep's runs turn red under the same mutations pin one property, and
+one of them goes, as at an edit: the one whose expected value has a source outside the library stays,
+and failing that, the cheaper one. The area PR's evidence comments list each assertion or row it keeps,
+with its class and its evidence. A test left with no
 assertion is deleted whole, with any fixture or helper that only deleted tests used. A class-1
 refusal test that matches the message's wording is rewritten to the refusal-test form above (the
 exception class and a token), not deleted. An unconditionally skipped test is deleted; where its
 skip records a suspected defect, an issue is filed first (user ruling, 2026-12-11). The suite sweep
 only deletes: it changes no test's input and tightens no tolerance, which wait for a change that
-touches the test, and it deletes no duplicate (user rulings, 2026-12-11); what touches a test is
+touches the test (user rulings, 2026-12-11); what touches a test is
 said before the edit-time list. The sweep's exceptions are three: the band replacement of the
 never-committed forms (user ruling, 2026-12-11); the refusal-test rewrite above; and moving a
 marker that takes tests out of a gate tier to the narrowest scope that needs it (user ruling,
@@ -444,7 +461,7 @@ the owner decides a fact, whatever its file is called; the other assertions in i
 like any other. It is deleted only once its fact is held by guarantee 1 or 2 of § *Local patches are
 the anti-pattern*, item 4; where only the scan holds it, an issue moving the fact to one of them is
 filed first, and the scan stays until that issue closes (user ruling, 2026-12-10). This paragraph,
-not layer 2 or the edit-time list, decides such a scan. A change that edits it deletes the allowance
+not the suite sweep's limit or the edit-time list, decides such a scan. A change that edits it deletes the allowance
 of each member it removes and follows what it renames or moves. It adds no allowance unless a
 partial-fix admission of that section covers the place, and adds or moves no exclusion unless the
 plan approver rules that the place is not a member (item 2); the PR body names which. In place of a class, the PR body names this rule and the issue that holds the fact, and
