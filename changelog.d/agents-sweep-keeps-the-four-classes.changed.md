@@ -1,5 +1,5 @@
 - **AGENTS.md: the suite sweep keeps only the four classes, each with its evidence** (#3088), in § *Admission*.
-  User rulings of 2026-12-16 (#3088 comments 7764818191, 7766443510 and 7767044465):
+  User rulings of 2026-12-16 (#3088 comments 7764818191, 7766443510, 7767044465 and 7767282390):
   - before 1.0 the sweep keeps an assertion only when it is in one of the four classes and its evidence is shown,
     and deletes every other; before, it deleted two layers and left the rest until a change touched the test;
   - that rule does not reach a held deletion the approving session keeps, a class-1 claim whose test names an

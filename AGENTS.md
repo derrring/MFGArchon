@@ -421,7 +421,8 @@ names an open issue, or a one-owner scan (both below). The sweep deletes nothing
 loads a problem in a layout an earlier version saved, these being the tests of the pickle layout
 migrations (§ *Removal before 1.0*), and nothing in `tests/unit/test_docstring_examples_2346.py` or
 `tests/unit/test_geometry/test_tensor_grid_docstring_examples.py` until #2346 settles where they
-belong (user rulings, 2026-12-11, #3088 comment 7615370272, and 2026-12-16, comment 7767044465). It
+belong (user rulings, 2026-12-11, #3088 comment 7615370272, and 2026-12-16, comments 7767044465 and
+7767282390). It
 judges assertion by assertion, and row by row for a parametrized test or
 a loop over inputs: each row or case stays only with its own class and evidence. An assertion in either
 of two layers is deleted without a run, except where a form above sends it to the four classes (user
