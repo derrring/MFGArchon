@@ -113,7 +113,7 @@ print(f"Converged: {result.converged} in {result.iterations} iterations")
 - **FDM** - Conservative finite difference with dict-dispatched BC
 - **Particle Methods** - Monte Carlo, KDE, MCMC sampling
 - **FEM** - Mass-conserving Galerkin weak form
-- **Meshless Galerkin (experimental)** - The MLS Galerkin HJB's transpose pair; its limits are in `docs/user/CONVENTIONS.md`, *The meshless Galerkin pair is experimental*
+- **Meshless Galerkin (experimental)** - The MLS Galerkin HJB-FP pair; its limits are in `docs/user/CONVENTIONS.md`, *The meshless Galerkin pair is experimental*
 - **Semi-Lagrangian Adjoint** - Structure-preserving forward splatting
 
 ### Coupling Methods

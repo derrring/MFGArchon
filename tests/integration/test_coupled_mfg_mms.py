@@ -201,7 +201,7 @@ class CoupledSinusoid1D(ManufacturedSolution):
         self._fp = fp_source(pair, hamiltonian, self.sigma)
 
     def hjb_source(self, t: float, x: np.ndarray, v, m) -> np.ndarray:
-        """S_HJB(t,x). Ignores m, v (FixedPointIterator passes v=zeros)."""
+        """S_HJB(t,x). Ignores m, v, which its callers here pass as None."""
         return self._hjb(t, np.atleast_1d(x).reshape(-1, 1))
 
     def fp_source(self, t: float, x: np.ndarray, v, m) -> np.ndarray:

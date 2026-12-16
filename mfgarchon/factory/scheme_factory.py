@@ -315,8 +315,8 @@ def _create_meshless_galerkin_pair(
     """Create the meshless Galerkin (MLS) HJB-FP solver pair, which is experimental (docs/user/CONVENTIONS.md, "The
     meshless Galerkin pair is experimental").
 
-    Discrete duality (Type A): the FP operator is the transpose of the Galerkin HJB operator when both halves are
-    built alike. ``collocation_points`` must be in one of the configs, and a key given in one config is threaded to
+    The pair is built for discrete duality (Type A), but its two halves' drift blocks are not each other's transpose
+    (#3083). ``collocation_points`` must be in one of the configs, and a key given in one config is threaded to
     the other. The pair is then compared by its one owner, ``pairing.refuse_a_pair_a_coupled_solve_does_not_accept``
     (#3080), which compares what the two halves built.
     """

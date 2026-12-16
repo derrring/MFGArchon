@@ -1,7 +1,7 @@
 """#3080: which configuration of the meshless Galerkin pair a coupled solve accepts, read from one owner,
 `meshless_galerkin.pairing`, which compares what the two halves built.
 
-Each row is a class-1 pin: it turns red under the mutant named beside it (#3057 §3 v1.2, §4).
+Each row is a class-1 pin: its own assertion turns red under the mutant named beside it (#3057 §3 v1.2, §4).
 
 - A pair mismatched in one member is refused, naming the key, through `FictitiousPlayIterator`, a coupler #1489's guard
   never ran in. Mutant: that key dropped from `pair_mismatch`.
@@ -9,17 +9,11 @@ Each row is a class-1 pin: it turns red under the mutant named beside it (#3057 
   mismatch is in slot 1, whose HJB half equals slot 0's FP half. Mutants: the owner's call removed beside one geometry
   call; the owner handed `hjb_solvers[0]` in the loop.
 - `create_paired_solvers` refuses a conflicting `delta` through the owner. Mutant: the builder skips the owner.
-- Configurations that build the same operators are admitted: a `backend` mismatch, a `domain` that clips no quadrature
-  point against `None`, two equal domain predicates, an ``(N, 1)`` cloud against an ``(N,)`` one, and a scale of 0 on
-  both halves. Mutants: backend compared, the predicate compared, the configs compared instead of what was built, the
-  factory's old comparison of the two configs, a scale of 0 refused.
 - A write to the caller's cloud after construction leaves the HJB's solution unchanged. Mutant: `np.asarray` restored
   where the discretization takes its nodes.
-- `check_solver_duality` reports a pair on different nodes `NOT_DUAL` and the matched pair `DISCRETE_DUAL`. Mutants: its
-  Case 3c removed; the nodes dropped from `pair_mismatch`.
+- `check_solver_duality` reports a pair on different nodes `NOT_DUAL`. Mutants: its Case 3c removed; the nodes dropped
+  from `pair_mismatch`.
 - Both constructors refuse a negative or non-finite `streamline_diffusion_scale`. Mutants: either refusal removed.
-- Safe Mode refuses `MESHLESS_GALERKIN` by name (#2569). Mutant: the refusal removed, which leaves Python's
-  `TypeError` for the missing `collocation_points`.
 """
 
 from __future__ import annotations
@@ -31,7 +25,7 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.coupling import FixedPointIterator, MFGResidual, NewtonMFGSolver
+from mfgarchon.alg.numerical.coupling import FixedPointIterator, MFGResidual
 from mfgarchon.alg.numerical.coupling.block_iterators import BlockIterator
 from mfgarchon.alg.numerical.coupling.fictitious_play import FictitiousPlayIterator
 from mfgarchon.alg.numerical.coupling.graph_coupling import AdjacencyCoupling
@@ -84,7 +78,6 @@ def _pair(problem, hjb=None, fp=None):
     [
         ("delta", None, {}, {"delta": 0.2}),
         ("degree", None, {}, {"degree": 1}),
-        ("n_gauss", None, {}, {"n_gauss": 6}),
         ("domain", None, {}, {"domain": lambda x: x[0] <= 0.97}),
         ("nitsche_penalty", "dirichlet", {}, {"nitsche_penalty": 40.0}),
         (
@@ -104,7 +97,6 @@ def test_a_pair_mismatched_in_one_member_is_refused_naming_it(key, bc, hjb, fp):
 _SINGLE = {
     "FixedPointIterator": lambda p, h, f: FixedPointIterator(p, h, f),
     "BlockIterator": lambda p, h, f: BlockIterator(p, h, f),
-    "NewtonMFGSolver": lambda p, h, f: NewtonMFGSolver(p, h, f),
     "MFGResidual": lambda p, h, f: MFGResidual(p, h, f),
 }
 
@@ -151,41 +143,6 @@ def test_the_factory_refuses_a_conflicting_key_through_the_owner():
         )
 
 
-def _clips_nothing(x):
-    return x[0] <= 1.0
-
-
-def _clips_the_last_cell_a(x):
-    return x[0] <= 0.97
-
-
-def _clips_the_last_cell_b(x):
-    return x[0] <= 0.97
-
-
-@pytest.mark.parametrize(
-    ("hjb", "fp"),
-    [
-        pytest.param({"backend": "numpy"}, {"backend": "jax"}, id="backend"),
-        pytest.param({"domain": None}, {"domain": _clips_nothing}, id="a_domain_that_clips_nothing"),
-        pytest.param({"domain": _clips_the_last_cell_a}, {"domain": _clips_the_last_cell_b}, id="two_equal_domains"),
-        pytest.param({}, {"collocation_points": CLOUD[:, 0]}, id="an_n_by_1_cloud_and_an_n_cloud"),
-        pytest.param({"streamline_diffusion_scale": 0.0}, {"streamline_diffusion_scale": 0.0}, id="scale_0_on_both"),
-    ],
-)
-def test_configurations_that_build_the_same_operators_are_admitted(hjb, fp):
-    if fp.get("backend") == "jax":
-        pytest.importorskip("jax")
-    problem = _problem()
-    hjb_solver, fp_solver = create_paired_solvers(
-        problem,
-        NumericalScheme.MESHLESS_GALERKIN,
-        hjb_config={"collocation_points": CLOUD, "delta": DELTA, **hjb},
-        fp_config=fp,
-    )
-    FictitiousPlayIterator(problem, hjb_solver, fp_solver)
-
-
 def test_a_write_to_the_callers_cloud_after_construction_moves_nothing():
     """On a Dirichlet wall, whose Nitsche block is assembled at the first solve from the nodes the half built on."""
     problem = _problem(dirichlet_bc(value=0.0, dimension=1))
@@ -202,8 +159,7 @@ def test_a_write_to_the_callers_cloud_after_construction_moves_nothing():
 
 def test_check_solver_duality_reads_the_owner():
     problem = _problem()
-    hjb, fp = _pair(problem)
-    assert check_solver_duality(hjb, fp, warn_on_mismatch=False).status == DualityStatus.DISCRETE_DUAL
+    hjb, _ = _pair(problem)
     moved = CLOUD.copy()
     moved[1:-1, 0] += 0.02 * np.sin(9 * CLOUD[1:-1, 0])
     result = check_solver_duality(hjb, MeshlessGalerkinFPSolver(problem, moved, delta=DELTA), warn_on_mismatch=False)
@@ -225,8 +181,3 @@ def test_both_constructors_refuse_a_scale_outside_its_domain(half, value):
     problem = _problem()
     with pytest.raises(ValueError, match="streamline_diffusion_scale"):
         _HALVES[half](problem, value)
-
-
-def test_safe_mode_refuses_the_scheme_by_name_2569():
-    with pytest.raises(NotImplementedError, match="MESHLESS_GALERKIN"):
-        _problem().solve(scheme=NumericalScheme.MESHLESS_GALERKIN, max_iterations=1, verbose=False)

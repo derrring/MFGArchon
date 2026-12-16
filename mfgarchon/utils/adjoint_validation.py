@@ -258,8 +258,8 @@ def check_solver_duality(
                 ),
             )
 
-    # Case 3c: a meshless Galerkin pair of instances whose two halves built different operators. Its one owner compares
-    # what each half built (#3080).
+    # Case 3c: a meshless Galerkin pair of instances whose two halves differ in a key its one owner compares, on what
+    # each half built (#3080). The FP's own boundary_conditions= is not one of them (#3104).
     if (
         hjb_family == SchemeFamily.MESHLESS_GALERKIN
         and not isinstance(hjb_solver, type)

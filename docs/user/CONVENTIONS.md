@@ -1413,7 +1413,7 @@ constructor's alone, as on the three component routes, which take no config.
 `MeshlessGalerkinHJBSolver`, `MeshlessGalerkinFPSolver` and `NumericalScheme.MESHLESS_GALERKIN` are experimental (user
 ruling, 2026-12-10; #3057). They ship with their limits stated here, and #2512's oracle count leaves their 18 cells out:
 the gate prints them on a line of their own, `experimental:`. `scripts/oracle_pins.txt` records each unmet part of those
-cells under a comment naming its issue.
+cells under a comment naming its issue, or the cell it awaits.
 
 - **What the cells have not met**, on clouds with `delta` four times the spacing:
   - on a line: the field's convergence rate, $|U - g|$ at a Dirichlet wall, the MLS slope and the lumped gradient at a
@@ -1428,14 +1428,16 @@ cells under a comment naming its issue.
   `problem.solve(hjb_solver=..., fp_solver=...)`.
 - **A coupled solve on a 2-D grid problem does not run**: the HJB is handed $u(T)$ in the grid's shape and refuses it
   with numpy's broadcast error (#3058).
-- **A coupled solve refuses a pair whose two halves were built differently** (#3080): in their nodes, `delta`,
-  `degree`, `n_gauss`, a `domain` that clips different quadrature points, a `nitsche_penalty` where the pair assembles a
-  Nitsche block, or `streamline_diffusion_scale`. Each coupler and `MFGResidual` refuses it at construction, slot by slot
-  on the multi-population, regime-switching and graph couplers, and so does `create_paired_solvers`;
-  `check_solver_duality` reports it `NOT_DUAL`. `backend` is not compared.
+- **A coupled solve refuses a pair whose two halves differ in a key its owner compares** (#3080): their nodes, `delta`,
+  `degree`, `n_gauss`, the quadrature points a `domain` keeps, `nitsche_penalty` where either half's wall is not pure
+  Neumann, and `streamline_diffusion_scale`. Each coupler and `MFGResidual` refuses it at construction, slot by slot on
+  the multi-population, regime-switching and graph couplers, and so does `create_paired_solvers`;
+  `check_solver_duality` reports it `NOT_DUAL`. `backend` is not compared, and neither is the FP's own
+  `boundary_conditions=`: a no-flux HJB beside an FP given its own Dirichlet 0, and the reverse, are admitted (#3104).
+- **The two halves' drift blocks are not each other's transpose** (#3083).
 - **`streamline_diffusion_scale` is the SUPG strength $c$, a finite $c \ge 0$.** 0, the default on both solvers, turns it
-  off, and 1 is the canonical value. A positive scale on the HJB requires `use_newton=True`, since it enters only the
-  Newton Jacobian.
+  off, and 1 is the canonical value. A positive scale on the HJB requires `use_newton=True`, since the HJB adds it only
+  on its Newton path, to the residual and the Jacobian.
   - **Without it, a coupled solve's density went negative** (#3060). On #3060's case at d85451207 (21 nodes on a line
     between no-flux walls, `delta` 0.15, $\sigma = 0.2$, $T = 0.5$, $u(T) = \sin(\pi x)$, Nt 5, three coupling
     iterations), the FP returned values down to $-20.8$ from $m_0 = 1$, the negative part of a level up to 80% of its
@@ -1445,7 +1447,8 @@ cells under a comment naming its issue.
     and 1.1% of a level's positive part, and 0.5, 0.7, 1 and 2 left none. No positive scale run on #3060's three other
     cases left one: 0.3, 0.5, 0.7, 1 and 2 on each, and 0.001 and 0.1 on the first case too. `measure_sd.py` and
     `scale_sweep.py`, attached to #3057 (comment 7584566798), ran them at d85451207.
-  - Nothing has been run in 2-D (#3058).
+  - No coupled solve has been run in 2-D (#3058). The FP alone, at a scale of 1 in the plane, left a negative value
+    (`test_streamline_diffusion_cleared_the_line_and_not_the_plane`).
 
 ---
 
@@ -1683,8 +1686,8 @@ uses), it is the problem's `spatial_measure()`, its weights flattened in C order
 included, it is the point-average measure over the collocation points, weights $1/n$, so no grid weight is applied by
 index to a node it does not belong to. GFDM's stop, its Armijo merit, its $\tau_n$ and its failure record read it.
 
-**The weak-form Newton path** (`WeakFormHJBSolver`, which `HJBFEMSolver` and `MeshlessGalerkinHJBSolver` (experimental, § *The meshless Galerkin pair is
-experimental*) take with `use_newton=True`) stops on the mass-matrix norm of the Newton step instead, against its own `newton_tolerance`, an
+**The weak-form Newton path** (`WeakFormHJBSolver`, which `HJBFEMSolver` and the experimental `MeshlessGalerkinHJBSolver`
+take with `use_newton=True`; § *The meshless Galerkin pair is experimental*) stops on the mass-matrix norm of the Newton step instead, against its own `newton_tolerance`, an
 absolute bound with its own default of $10^{-6}$: its residual's consistent norm needs $M^{-1}$, and the mesh's
 measure is #3065's.
 

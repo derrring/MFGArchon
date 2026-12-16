@@ -97,7 +97,7 @@ class MeshlessGalerkinHJBSolver(WeakFormHJBSolver):
         # SUPG, >1 over-diffuses (smears the density), <1 under-stabilises.
         self._use_newton_default = use_newton
         self._sd_scale = checked_streamline_diffusion_scale(streamline_diffusion_scale, "MeshlessGalerkinHJBSolver")
-        # The SD block S is added to the HJB only via the Newton Jacobian, so a positive scale under Picard is refused
+        # The SD block S is added to the HJB only on its Newton path, so a positive scale under Picard is refused
         # (and Picard's explicit Hamiltonian self-amplifies anyway).
         refuse_a_scale_the_inner_solver_drops(self._sd_scale, self._use_newton_default)
 

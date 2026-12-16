@@ -1,13 +1,16 @@
 """Which configuration of the meshless Galerkin pair a coupled solve accepts: the one owner (#3080).
 
 The pair's two halves assemble each its own operators, and the transpose identity ``A_FP = A_HJB^T`` the pair is
-built on (``check_solver_duality``'s Type A) holds between them only when they built the same discretization, the
-same Nitsche block and the same streamline-diffusion block. #3080 measures what a mismatch in each key changes, on a
-line. This module compares what the two halves built, not the configurations they were handed, so a pair from
+built for (``check_solver_duality``'s Type A) can hold between them only when they built the same discretization, the
+same boundary terms and the same streamline-diffusion block; their drift blocks differ even then (#3083). #3080
+measures what a mismatch in each key changes, on a line. This module compares the keys `pair_mismatch` names, on what
+the two halves built, not on the configurations they were handed, so a pair from
 ``create_paired_solvers`` and one built by hand are judged alike, and two configurations that build the same
 operators -- a ``domain`` predicate that clips no quadrature point against ``None``, an ``(N, 1)`` cloud against an
 ``(N,)`` one -- are not told apart. ``backend`` is not compared: it selects how the MLS derivatives are computed, and
-#3080 measures a ``"jax"`` half against a ``"numpy"`` one at rounding (3.1e-16).
+#3080 measures a ``"jax"`` half against a ``"numpy"`` one at rounding (3.1e-16). The FP's own ``boundary_conditions=``
+(#2532), which the HJB half does not take, is not compared: a no-flux HJB beside an FP given its own Dirichlet 0, and
+the reverse, are admitted (#3104).
 
 Its callers: each coupler's constructor and ``MFGResidual.__init__``, beside their pairing guard
 (``assert_paired_solver_geometry``) and on each slot of a multi-slot coupler; ``create_paired_solvers`` on the pair it
@@ -93,13 +96,13 @@ def _difference(hjb: MeshlessGalerkinHJBSolver, fp: MeshlessGalerkinFPSolver) ->
     elif same_nodes and not _same_quadrature(h, f):
         # Equal nodes and n_gauss build the same background quadrature; only the domain predicate then clips it.
         found.append(
-            "domain: the two halves integrate over different quadrature points (their domain predicates clip "
-            f"{h.quadrature_points.shape[0]} and {f.quadrature_points.shape[0]} points are kept)"
+            "domain: the two halves integrate over different quadrature points (their domain predicates keep "
+            f"{h.quadrature_points.shape[0]} and {f.quadrature_points.shape[0]} points)"
         )
     if (not hjb._is_pure_neumann() or not fp._is_pure_neumann()) and hjb._nitsche_penalty != fp._nitsche_penalty:
         found.append(
-            f"nitsche_penalty: {hjb._nitsche_penalty} on the HJB and {fp._nitsche_penalty} on the FP, where the pair "
-            "assembles a Nitsche block"
+            f"nitsche_penalty: {hjb._nitsche_penalty} on the HJB and {fp._nitsche_penalty} on the FP, and the wall "
+            "of the HJB or the FP is not pure Neumann"
         )
     if hjb._sd_scale != fp._sd_scale:
         found.append(f"streamline_diffusion_scale: {hjb._sd_scale} on the HJB and {fp._sd_scale} on the FP")
