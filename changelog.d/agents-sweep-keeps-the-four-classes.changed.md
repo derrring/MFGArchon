@@ -3,8 +3,8 @@
   - before 1.0 the sweep keeps an assertion only when it is in one of the four classes and its evidence is shown,
     and deletes every other; before, it deleted two layers and left the rest until a change touched the test;
   - that rule does not reach a held deletion the approving session keeps, a class-1 claim whose test names an
-    open issue, or a one-owner scan; the sweep deletes nothing in the tests of the pickle layout migrations, or
-    in the two docstring-example files until #2346 settles where they belong;
+    open issue, or a one-owner scan; the sweep deletes nothing in a test or row that loads a problem in a layout
+    an earlier version saved, or in the two docstring-example files until #2346 settles where they belong;
   - a class-1 claim needs a run in which the test's own assertion turns red under the regression it names, with
     the committed oracles green; without one it is deleted, unless the test names an issue open at the sha of the
     evidence runs;
