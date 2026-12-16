@@ -42,6 +42,7 @@ from scipy import sparse
 from mfgarchon.alg.base_solver import SchemeFamily
 from mfgarchon.alg.numerical.meshless_galerkin.discretization import discretization_from_cloud
 from mfgarchon.alg.numerical.meshless_galerkin.nitsche import refuse_what_nitsche_cannot_place
+from mfgarchon.alg.numerical.meshless_galerkin.pairing import checked_streamline_diffusion_scale
 from mfgarchon.alg.numerical.weak_form_fp_solver import WeakFormFPSolver
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.types.callable_protocols import coordinate_tuple
@@ -58,7 +59,8 @@ if TYPE_CHECKING:
 
 
 class MeshlessGalerkinFPSolver(WeakFormFPSolver):
-    """Fokker-Planck on a scattered point cloud via Galerkin MLS (Type-A discrete duality)."""
+    """Fokker-Planck on a scattered point cloud via Galerkin MLS (Type-A discrete duality). Experimental: its limits
+    are stated in docs/user/CONVENTIONS.md, "The meshless Galerkin pair is experimental"."""
 
     _scheme_family = SchemeFamily.MESHLESS_GALERKIN
     _negative_density_note = (
@@ -99,9 +101,9 @@ class MeshlessGalerkinFPSolver(WeakFormFPSolver):
         self._nitsche_cache: tuple | None = None
         self._nitsche_cache_D: float | None = None
         # SUPG streamline-diffusion strength on the advection (Issue #1145, Bug B); 0 = off
-        # (default), 1 = canonical SUPG. MUST match the paired HJB solver's value or
-        # A_FP = A_HJB^T breaks (the factory threads it across the pair).
-        self._sd_scale = float(streamline_diffusion_scale)
+        # (default), 1 = canonical SUPG. A coupled solve refuses a pair whose two values differ
+        # (`pairing.pair_mismatch`, #3080).
+        self._sd_scale = checked_streamline_diffusion_scale(streamline_diffusion_scale, "MeshlessGalerkinFPSolver")
 
     def _validate_bc_support(self, bc: object) -> None:
         """The base check, and a DIRICHLET whose value is not provably zero refused.

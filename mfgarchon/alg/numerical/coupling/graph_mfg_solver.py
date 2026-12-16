@@ -48,6 +48,7 @@ from mfgarchon.alg.numerical.coupling.source_composition import (
     hjb_source_fields,
     hjb_source_is_active,
 )
+from mfgarchon.alg.numerical.meshless_galerkin.pairing import refuse_a_pair_a_coupled_solve_does_not_accept
 from mfgarchon.config.core import validate_budget, validate_tolerance
 from mfgarchon.config.damping import DampingPolicy, damping_argument
 from mfgarchon.core.mfg_problem import _call_problem_source
@@ -175,6 +176,7 @@ class GraphMFGSolver(BaseCouplingIterator):
             assert_paired_solver_geometry(
                 hjb_solvers[_k], fp_solvers[_k], f"GraphMFGSolver[node {_k}]", problem=problems[_k]
             )
+            refuse_a_pair_a_coupled_solve_does_not_accept(hjb_solvers[_k], fp_solvers[_k], f"GraphMFGSolver[node {_k}]")
 
         # dt enters _get_time_slice when the coupling callable is invoked by each HJB/FP solver at its current time
         # step; the nodes share one time grid, which the solve refuses otherwise (refuse_components_off_one_grid).

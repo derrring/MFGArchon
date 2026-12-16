@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import SOLVE_CALLER_STACKLEVEL, verdict_reads_inner_failures
+from mfgarchon.alg.numerical.meshless_galerkin.pairing import refuse_a_pair_a_coupled_solve_does_not_accept
 from mfgarchon.config.core import setting_given_once
 from mfgarchon.config.damping import DampingPolicy, damping_argument
 from mfgarchon.utils.mfg_logging import get_logger
@@ -118,21 +119,6 @@ class FixedPointIterator(BaseCouplingIterator):
         self.fp_solver = fp_solver
         self.config = config
 
-        # Issue #1489 (SD-duality): a weak-form pair must share streamline_diffusion_scale, else the
-        # symmetric SD block is added to only one side and the Type-A transpose identity A_FP = A_HJB^T
-        # breaks silently. The factory (create_paired_solvers) threads this across the pair; guard the
-        # hand-built case here too. Only weak-form solvers carry a NUMERIC `_sd_scale`; others lack the
-        # attr (getattr -> None). Compare only real numbers so bare Mock() test doubles -- whose
-        # `_sd_scale` auto-resolves to an unequal Mock, not None -- do not trip the guard (#1489).
-        hjb_sd = getattr(hjb_solver, "_sd_scale", None)
-        fp_sd = getattr(fp_solver, "_sd_scale", None)
-        if isinstance(hjb_sd, (int, float)) and isinstance(fp_sd, (int, float)) and hjb_sd != fp_sd:
-            raise ValueError(
-                f"Paired HJB / FP solvers have different streamline_diffusion_scale (HJB={hjb_sd}, "
-                f"FP={fp_sd}); the SD block would be added to only one side and A_FP = A_HJB^T breaks "
-                f"(Issue #1489). Use create_paired_solvers (which threads it), or set the same scale on both."
-            )
-
         # PDE coefficient overrides (Phase 2.3)
         self.volatility = volatility
         self.volatility_kind = volatility_kind
@@ -144,6 +130,7 @@ class FixedPointIterator(BaseCouplingIterator):
         # to both sides or refuses the solve (#1783).
         assert_paired_solver_sigma(hjb_solver, fp_solver, "FixedPointIterator", problem=problem, override=volatility)
         assert_paired_solver_geometry(hjb_solver, fp_solver, "FixedPointIterator", problem=problem)
+        refuse_a_pair_a_coupled_solve_does_not_accept(hjb_solver, fp_solver, "FixedPointIterator")
 
         # The constructor's damping, or None for this route's default; a solve's config may set it instead (#2997).
         self.damping = damping_argument(damping, "FixedPointIterator")

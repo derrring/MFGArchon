@@ -55,12 +55,14 @@ class MeshlessGalerkinDiscretization:
         quad_weights: NDArray,
         backend: str = "numpy",
     ) -> None:
-        self._nodes = np.asarray(nodes, dtype=np.float64)
+        # A copy, so that a write to the caller's array after construction moves nothing this half built (#3080).
+        self._nodes = np.array(nodes, dtype=np.float64)
         self._n_dof = int(self._nodes.shape[0])
         self._dim = int(self._nodes.shape[1])
         self._rho = float(rho)
         self._backend = backend
-        self._w = np.asarray(quad_weights, dtype=np.float64)
+        self._quad_points = np.array(quad_points, dtype=np.float64)
+        self._w = np.array(quad_weights, dtype=np.float64)
         self._degree = int(degree)
         self._exps = monomial_exponents(self._dim, degree)
 
@@ -68,7 +70,7 @@ class MeshlessGalerkinDiscretization:
         # Issue #1485: this is the Gauss-quadrature ASSEMBLY path -> guard the MLS moment-matrix
         # conditioning (SCNI's own discretization does not, by design -- see mls_basis.py).
         self._phi, self._grad = shape_functions_and_grads(
-            np.asarray(quad_points, dtype=np.float64),
+            self._quad_points,
             self._nodes,
             self._rho,
             self._exps,
@@ -92,6 +94,26 @@ class MeshlessGalerkinDiscretization:
     def rho(self) -> float:
         """MLS support radius (the length scale for the Nitsche penalty)."""
         return self._rho
+
+    @property
+    def degree(self) -> int:
+        """MLS polynomial degree ``k``."""
+        return self._degree
+
+    @property
+    def basis_exponents(self) -> NDArray:
+        """The monomial exponents of the MLS basis, one row per monomial."""
+        return self._exps
+
+    @property
+    def quadrature_points(self) -> NDArray:
+        """The interior integration points the operators were assembled on, shape ``(Q, dim)``."""
+        return self._quad_points
+
+    @property
+    def quadrature_weights(self) -> NDArray:
+        """The interior integration weights, shape ``(Q,)``."""
+        return self._w
 
     def boundary_shape_data(self, x_b: NDArray, normals: NDArray) -> tuple[NDArray, NDArray]:
         """MLS shape functions and normal-projected gradients at boundary points.

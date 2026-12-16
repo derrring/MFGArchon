@@ -10,6 +10,8 @@ The MLS shape-function derivatives have two interchangeable backends:
 - ``"jax"`` (optional): autodiff; requires jax. No silent fallback -- an
   explicit error is raised if jax is requested but unavailable.
 
+The pair is experimental (user ruling, 2026-12-10; #3057): its limits are stated in docs/user/CONVENTIONS.md, "The meshless Galerkin pair is experimental".
+
 Issue #1131 Phase 2.
 """
 

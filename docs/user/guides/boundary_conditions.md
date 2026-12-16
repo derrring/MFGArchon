@@ -46,7 +46,8 @@ is a Neumann condition for the value function.
 
 **`DIRICHLET` on a shared BC is an exit** (#2512, convention row 5). One `DIRICHLET(g)` on the
 problem or geometry cannot mean `u = g` and `m = g` at once: the HJB reads the exit cost `u = g`,
-and the FP solvers that accept DIRICHLET -- FDM, FEM, meshless Galerkin and particle -- read an
+and the FP solvers that accept DIRICHLET -- FDM, FEM, meshless Galerkin (experimental: CONVENTIONS.md § *The
+meshless Galerkin pair is experimental*) and particle -- read an
 absorbing wall `m = 0` through `bc_utils.fp_view_of_shared_bc`. FP-FVM, FP-GFDM and FP-SL refuse
 DIRICHLET at any `g`, shared or explicit. A BC passed to an FP solver explicitly is the FP's own,
 where `DIRICHLET(g)` is a prescribed density `m = g`: `FPFDMSolver(boundary_conditions=...)` and

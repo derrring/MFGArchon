@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from mfgarchon.alg.numerical.meshless_galerkin.pairing import refuse_a_pair_a_coupled_solve_does_not_accept
 from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.utils.mfg_logging import get_logger
 
@@ -143,6 +144,7 @@ class MFGResidual:
         self.hjb_solver = hjb_solver
         self.fp_solver = fp_solver
         assert_paired_solver_geometry(hjb_solver, fp_solver, "MFGResidual", problem=problem)
+        refuse_a_pair_a_coupled_solve_does_not_accept(hjb_solver, fp_solver, "MFGResidual")
         self.volatility = volatility
         self.volatility_kind = volatility_kind
         self.drift_field = drift_field
