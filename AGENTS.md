@@ -335,6 +335,17 @@ defect it names or with the property it claims broken. Updating a test commits i
 correction to its text alone (§ *Local patches are the anti-pattern*), which owes no red run. A review's
 findings are what the change is verified against, not a list of tests to commit.
 
+**The number of committed tests is held to a baseline** (user ruling, 2026-12-16, #3088 comment
+7766837309). `scripts/check_test_count.py`, in `scripts/local_ci.sh`, fails when the test functions or
+the collected nodes differ in number from `scripts/test_count_baseline.json`, and refuses to count
+when a module skips at import. A PR that adds tests raises the baseline in its own diff, and one that
+deletes tests lowers it (`--write-baseline`). Its review checks each test the PR commits or updates
+against the four classes, and a test whose class, source or red run the paragraph above does not find
+in the body and the evidence comment is deleted before merge, as a must-fix (§ *Review before
+merge*). The gate prints the change in functions and nodes against the merge base. The approving
+session records it at each merge, and takes the count to the user once three PRs merged in a row
+have each raised it.
+
 **A refusal test asserts that the input is refused, through the exception class the refusal raises
 and not a broader one, and which input the message names, by a token a reader can grep for.** It
 does not assert the message's wording. A check that executes the advice a message gives is not a
@@ -715,7 +726,7 @@ Do **not** edit: `mfgarchon/utils/version.py` (reads `importlib.metadata`; `mfga
 - **Review before merge (MANDATORY)**: run an **independent adversarial review** of the PR before merging — a fresh reviewer (subagent / cross-model / worktree-isolated), *not* just author self-review. Merge only when it returns MERGE-OK, or after fixing every blocker it raises and re-reviewing. Local-green ≠ correct. A review blocks only on substance (user ruling, 2026-10-08):
   - **Blocker**: a behaviour defect in the diff; a user-facing false statement (docs, error message, changelog) that would lead a user to solve a different problem; or a claimed fix with no test that goes red without it, committed only where § *Admission* admits it and otherwise kept in scratch with its run in the evidence comment, unless the body lists it under *Known pin gaps* as having no oracle yet, with the issue that records it, and the evidence comment holds a run of its symptom red at the base and green at the head wherever the symptom can be reproduced (user rulings, 2026-11-26 and 2026-12-10); or a partial fix that no admission in § *Local patches are the anti-pattern* covers, whatever its class line says. Fix it, then re-review. For a user-facing false statement, the re-review reads only the corrected text, since a corrected statement needs a second reader too. It counts as the next of the PR's three reviews.
   - **A refusal, a warning and the advice in either say what was run**: what has cleared the case, and on what. They state no universal ("any", "always", a mechanism given as the reason for every case), because one input nobody ran refutes it, and the review then rebuilds the sentence rather than the fix.
-  - **Must-fix, no re-review**: a false number or claim in a test docstring, a comment or the PR body, or in user-facing text where it would not lead a user to solve a different problem; or a missing or incomplete class line. Correct it, re-run the check, state the command and its output in the PR, and merge without another review round.
+  - **Must-fix, no re-review**: a false number or claim in a test docstring, a comment or the PR body, or in user-facing text where it would not lead a user to solve a different problem; or a missing or incomplete class line; or a test the PR commits or updates without the class, source and red run § *Admission* asks of it, which is deleted rather than supplied (user ruling, 2026-12-16). Correct it, re-run the check, state the command and its output in the PR, and merge without another review round.
   - **Should-fix**: wording, clarity, style. Fix it or file it; it never blocks.
   - A review whose findings are all must-fix or should-fix returns MERGE-OK, and the must-fix corrections are a condition of merging.
   - After a MERGE-OK, its must-fix and should-fix corrections merge without a further review, whatever they touch; a test change among them needs revert-red evidence, and a deleted test the list § *Admission* asks for. A Blocker's correction is re-reviewed whatever it touches.

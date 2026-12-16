@@ -703,6 +703,16 @@ if [[ $FAST -eq 0 ]]; then
   "${PYS[@]}" scripts/capability_matrix.py --check-baseline scripts/capability_baseline.json
   check $? "no capability change vs baseline"
 
+  # The number of committed tests (user ruling, 2026-12-16, #3088 comment 7766837309). Before 1.0 a
+  # test is committed only in AGENTS.md § Admission's four classes; holding the count to a baseline puts
+  # each addition into its PR's diff as a raised number, where the review reads it. Bidirectional: a
+  # deletion that left the baseline high would let a later addition through without touching it.
+  # A full collection, so the slow tier. The script refuses (exit 2) when a module skips at import,
+  # which an interpreter missing an optional extra does silently, rather than count those tests deleted.
+  step "Test count (functions and collected nodes vs baseline)"
+  "${PYS[@]}" scripts/check_test_count.py --check-baseline scripts/test_count_baseline.json
+  check $? "the committed test count equals the baseline"
+
   step "Test suite (CI marker set, xdist parallel, no coverage)"
   # PYTHONSAFEPATH as well as -P: `-P` is per-process and xdist's execnet workers do not inherit
   # it, so a repo-root `pytest/` package still reaches them. Measured on a probe that must fail:
