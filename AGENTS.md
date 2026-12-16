@@ -338,9 +338,9 @@ findings are what the change is verified against, not a list of tests to commit.
 **A refusal test asserts that the input is refused, through the exception class the refusal raises
 and not a broader one, and which input the message names, by a token a reader can grep for.** It
 does not assert the message's wording. A check that executes the advice a message gives is not a
-wording assertion, and it stays, and an empirical claim that a library message makes with no source
-is removed from the message (user ruling, 2026-12-11); the suite sweep keeps such a check only with a
-class and its evidence (user ruling, 2026-12-16). The token is one absent from whatever the input
+wording assertion, and it stays (user ruling, 2026-12-11), though the suite sweep keeps it only with a
+class and its evidence (user ruling, 2026-12-16). An empirical claim that a library message makes with
+no source is removed from the message (user ruling, 2026-12-11). The token is one absent from whatever the input
 raises once every refusal of the defect the test names is removed from its route. Where there is no
 such token, because the input offers nothing to name (an empty call) or what still raises names it
 in the same words, the exception class alone is asserted, provided nothing of that class is raised
@@ -416,10 +416,11 @@ orders the deletion, or one filed for a skip (below), does not hold the test.
 
 **The suite sweep**, before 1.0, keeps an assertion only when it is in one of the four classes and its
 evidence is shown, and deletes every other (user ruling, 2026-12-16, #3088 comment 7764818191). That
-rule does not reach a held deletion the approving session keeps (above); a class-1 claim whose test names
-an open issue, or a one-owner scan (both below); the tests of the pickle layout migrations (§ *Removal
-before 1.0*); or `tests/unit/test_docstring_examples_2346.py` and
-`tests/unit/test_geometry/test_tensor_grid_docstring_examples.py`, until #2346 settles where they
+rule does not reach a held deletion the approving session keeps (above), a class-1 claim whose test
+names an open issue, or a one-owner scan (both below). The sweep deletes nothing in a test or row that
+loads a problem in a layout an earlier version saved, these being the tests of the pickle layout
+migrations (§ *Removal before 1.0*), and nothing in `tests/unit/test_docstring_examples_2346.py` or
+`tests/unit/test_geometry/test_tensor_grid_docstring_examples.py` until #2346 settles where they
 belong (user rulings, 2026-12-11, #3088 comment 7615370272, and 2026-12-16, comment 7767044465). It
 judges assertion by assertion, and row by row for a parametrized test or
 a loop over inputs: each row or case stays only with its own class and evidence. An assertion in either
@@ -442,8 +443,8 @@ Any other assertion stays only with its evidence:
 - classes 3 and 4: what their definitions name, the defect's issue for a pin and the instrument for a
   guard.
 
-Of two tests that the sweep keeps by their class and evidence alone, and that its runs turn red under
-exactly the same mutations, at least one, one goes, as at an edit: the one whose expected value has a
+Of two tests that the sweep keeps by their class and evidence, neither of them among the exceptions
+above, and that its runs turn red under exactly the same mutations, at least one, one goes, as at an edit: the one whose expected value has a
 source outside the library stays, and failing that, the cheaper one. Two rows or cases of one test are judged the same
 way, once each has been judged for its own class (user rulings, 2026-12-16). Each sweep PR's evidence
 comments list each assertion or row it keeps, with its class and its evidence, or with the rule that

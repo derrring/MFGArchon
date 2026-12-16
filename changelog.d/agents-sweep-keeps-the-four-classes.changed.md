@@ -3,13 +3,13 @@
   - before 1.0 the sweep keeps an assertion only when it is in one of the four classes and its evidence is shown,
     and deletes every other; before, it deleted two layers and left the rest until a change touched the test;
   - that rule does not reach a held deletion the approving session keeps, a class-1 claim whose test names an
-    open issue, a one-owner scan, the tests of the pickle layout migrations, or the two docstring-example files
-    until #2346 settles where they belong;
+    open issue, or a one-owner scan; the sweep deletes nothing in the tests of the pickle layout migrations, or
+    in the two docstring-example files until #2346 settles where they belong;
   - a class-1 claim needs a run in which the test's own assertion turns red under the regression it names, with
     the committed oracles green; without one it is deleted, unless the test names an issue open at the sha of the
     evidence runs;
   - a class-2 assertion the sweep keeps meets the three readings already required of an oracle target;
-  - of two tests kept by their class and evidence alone that the sweep's runs turn red under exactly the same
-    mutations, one goes; two rows of one test likewise, once each has been judged for its own class;
+  - of two tests that the sweep's runs turn red under exactly the same mutations, one goes; two rows of one test
+    likewise, once each has been judged for its own class;
   - each row of a parametrized test, and each case of a loop over inputs, stays only with its own class and evidence;
   - a check that executes the advice a library message gives stays in the sweep only with a class and its evidence.
