@@ -8,9 +8,9 @@
   problem from it. A copy of a held object accepts writes until a problem holds it. See `docs/user/CONVENTIONS.md`,
   "After the build, every object a problem holds refuses writes".
   - **The geometry and its boundary conditions are held** (user ruling, 2026-12-17). `set_boundary_conditions`, an
-    assignment to `boundary_conditions`, `mark_region`, a graph geometry's node conditions and `create_network()` are
-    refused on a geometry a built problem holds. The components' `boundary_conditions`, read on a geometry that
-    declares none, stays (#3018).
+    assignment to `boundary_conditions`, `mark_region`, a graph geometry's node conditions, and on a network
+    geometry an assignment to `network_data` and `create_network()`, are refused on a geometry a built problem holds.
+    The components' `boundary_conditions`, read on a geometry that declares none, stays (#3018).
   - **Arrays are copied read-only.** After the build, `model.volatility` is the problem's read-only copy, not the
     array passed. `problem.m_initial *= 2` raises numpy's `ValueError: output array is read-only` and changes
     nothing, where it doubled the problem's array in place and then raised the assignment's `NotImplementedError`.
