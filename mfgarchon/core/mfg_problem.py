@@ -4,9 +4,12 @@ import dataclasses
 import inspect
 import sys
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
 
 import numpy as np
+
+from mfgarchon.core.build_walk import hold_what_it_holds
 
 # Import MFGComponents and mixins from the dedicated module
 from mfgarchon.core.mfg_components import (
@@ -14,7 +17,6 @@ from mfgarchon.core.mfg_components import (
     HamiltonianMixin,
     MFGComponents,
     _ComponentsBuiltFromAModel,
-    hold_for_a_problem,
     mark_as_built_from_a_model,
     own_copy_for_a_problem,
 )
@@ -50,16 +52,18 @@ from mfgarchon.types.callable_protocols import (
     coordinate_tuple,
     refuse_methods_out_of_order,
 )
+from mfgarchon.types.held import _RefusesWritesOnceBuilt, writes_refused
 from mfgarchon.utils.numerical.quadrature import integrate_on_weights, trailing_axes
 
 # Use unified nD-capable BoundaryConditions from conditions.py
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from numpy.typing import NDArray
 
     from mfgarchon.core.model import Conditions, CouplingCost, Model
+    from mfgarchon.geometry.base import UnstructuredMesh
     from mfgarchon.geometry.boundary import BoundaryConditions
     from mfgarchon.geometry.graph.network_geometry import NetworkGeometry
     from mfgarchon.operators.interaction.energy_functionals import EnergyFunctional
@@ -319,7 +323,6 @@ def _callable_output_kind(value: Any, declared: str | None, dimension: Any, poin
     )
 
 
-_BUILT = "_init_returned"
 _BOUNDARY_CONDITIONS_AS_BUILT = "_boundary_conditions_as_built"
 _ABSENT = object()
 
@@ -402,18 +405,15 @@ _PRIVATE_ADVICE: dict[str, str] = {
     "_coupling_energy": "Give the coupling cost as Model(coupling_cost=)",
     "_declared_terminal_coupling": "Give the terminal coupling as Model(terminal_coupling=)",
     "_terminal_energy": "Give the terminal coupling as Model(terminal_coupling=)",
-    "_graph_generation": "It is the network's graph generation the problem was built on: give the geometry as geometry= "
-    "or domain=",
     "_hamiltonian": "It is derived from the Hamiltonian or Lagrangian the problem was given, with its soft wall or its "
     "network: give those to the constructor",
     "_lagrangian": "It is derived from the Hamiltonian or Lagrangian the problem was given, with its soft wall or its "
     "network: give those to the constructor",
     _BOUNDARY_CONDITIONS_AS_BUILT: "It is the components' boundary_conditions as built: give them to the constructor",
-    _BUILT: "MFGProblem.__init__ sets it as it returns",
 }
 _NEW_NAME_ADVICE = (
     "Set it before super().__init__(), or keep it in the components' parameters: MFGComponents(parameters=) in the "
-    "components= form, or problem.components.parameters[...] = in either form"
+    "components= form"
 )
 # The read-only properties among the accessors, each with what it derives from (#3018 stage 2, line 68)
 _READ_ONLY_ADVICE: dict[str, str] = {
@@ -440,13 +440,12 @@ def _assignment_refused(problem: MFGProblem, name: str) -> str | None:
     - A name of the constructor tables (`_assigned_by_its_constructor`) is written only by its constructor, through
       `MFGProblem._hold`: an assignment of one is refused at any time, a dataclass field's and a ``__setstate__``'s
       with advice of their own (rulings 4 and 6 of 7282101610).
-    - Any other private name is not judged.
-    - Any other public name is assigned before MFGProblem.__init__ has returned on the instance (`_BUILT`), and refused
-      after, with the advice for what the class defines it as, or for a name nothing defines. Where the class defines it
-      as a data descriptor, a property with a setter among them, the descriptor runs, and each assignment it makes is
-      judged here in turn.
-    A write that does not pass ``__setattr__`` is not judged: ``object.__setattr__``, the instance's ``__dict__``, an
-    object changed in place, state ``MFGProblem.__setstate__`` restores, or a private method called on a built problem.
+    - Any other name, private names and ``__dict__`` included, is assigned before the build marks the problem
+      (`hold_what_it_holds`, #3092), and refused after, with the advice for what the class defines it as, or for a name
+      nothing defines. Where the class defines it as a data descriptor, a property with a setter among them, the
+      descriptor runs, and each assignment it makes is judged here in turn.
+    A write that does not pass ``__setattr__`` is not judged: ``object.__setattr__`` and the instance's ``__dict__``. An
+    array or a record the problem holds is read-only, and ``__setstate__`` on a marked problem is refused (#3092).
     """
     holder = type(problem).__name__
     owner, advice = _assigned_by_its_constructor(type(problem)).get(name, (None, None))
@@ -463,12 +462,16 @@ def _assignment_refused(problem: MFGProblem, name: str) -> str | None:
             f"{holder}.{name} assigned: {owner}.__init__ writes it, and only there, since the problem is built from it "
             f"there. {advice} (#3018)."
         )
-    if name.startswith("_") or not problem.__dict__.get(_BUILT):
+    if not writes_refused(problem):
         return None
     static = inspect.getattr_static(type(problem), name, _ABSENT)
-    if callable(getattr(type(static), "__set__", None)) and not (isinstance(static, property) and static.fset is None):
+    if name in ("__dict__", "__class__"):
+        advice = "Build a new problem from the inputs you want"
+    elif callable(getattr(type(static), "__set__", None)) and not (
+        isinstance(static, property) and static.fset is None
+    ):
         return None
-    if name in INPUTS:
+    elif name in INPUTS:
         advice = ADVICE_BY_NAME.get(name, INPUT_ADVICE[INPUTS[name]])
     elif name in RETIRED_NAMES:
         advice = INPUT_ADVICE[RETIRED_NAMES[name]]
@@ -479,8 +482,8 @@ def _assignment_refused(problem: MFGProblem, name: str) -> str | None:
     else:
         advice = _NEW_NAME_ADVICE
     return (
-        f"{holder}.{name} assigned after MFGProblem.__init__ returned: a public name is assigned on a problem only before "
-        f"MFGProblem.__init__ returns. {advice[0].upper() + advice[1:]} (#3018)."
+        f"{holder}.{name} assigned after MFGProblem.__init__ returned: a name is assigned on a problem only before "
+        f"MFGProblem.__init__ returns. {advice[0].upper() + advice[1:]} (#3018, #3092)."
     )
 
 
@@ -518,7 +521,7 @@ def _set_leaves(section: Any, where: str) -> list[tuple[str, Any, str]]:
     return leaves
 
 
-class MFGProblem(HamiltonianMixin, ConditionsMixin):
+class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     """
     Unified MFG problem class that can handle both predefined and custom formulations.
 
@@ -558,6 +561,16 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
     # Methods a subclass may define that take #2375 ruling 8's order, checked at class creation. A subclass that adds
     # such methods declares them here too; the tables are merged along the MRO. An MFGProblem declares none: a
     # subclass's `hamiltonian` and `running_cost` are retired inputs, refused at every route (#3018 stage 2).
+    #: The containers the build holds in another type, each rebuilt by the build's walk: a record or a table as a
+    #: ``mappingproxy``, a list as a ``tuple`` (#3092)
+    _held_as: ClassVar[dict[str, type]] = {
+        "_components_inputs": MappingProxyType,
+        "_v1_inputs": MappingProxyType,
+        "solver_recommendations": MappingProxyType,
+        "solver_compatible": tuple,
+        "spatial_bounds": tuple,
+        "spatial_shape": tuple,
+    }
     _ruling8_methods: ClassVar[dict[str, Slots | None]] = {}
     # The names MFGProblem.__init__ writes, and only there, through `_hold`, each with its advice (#3018 stage 2, line 66).
     # A subclass whose constructor writes names of its own declares them here too; the tables are merged along the MRO.
@@ -582,7 +595,12 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         deliberate write that ``__setattr__`` does not judge (#3018 stage 2, line 66). A structural test confines its
         calls to the constructors and the functions MFGProblem.__init__ calls. A class that defines the name as a data
         descriptor, a property among them, is refused: its getter would stand in for what was written (ruling 5 of
-        7282101610)."""
+        7282101610). Refused once the build has marked the problem (#3092)."""
+        if writes_refused(self):
+            raise NotImplementedError(
+                f"{type(self).__name__}.{name} written after MFGProblem.__init__ returned: the build has marked the "
+                "problem, and a constructor writes its names before then. Write it before super().__init__() (#3092)."
+            )
         if callable(getattr(type(inspect.getattr_static(type(self), name, None)), "__set__", None)):
             raise NotImplementedError(
                 f"{type(self).__name__} defines {name} as a property or another data descriptor, and the problem's "
@@ -609,7 +627,7 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
     nonlocal_operator: Any
     state_penalty: Callable[..., Any]
     state_penalty_scale: float
-    spatial_bounds: list[tuple[float, float]]
+    spatial_bounds: tuple[tuple[float, float], ...]
     dimension: int
     spatial_shape: tuple[int, ...]
     num_spatial_points: Any
@@ -621,10 +639,10 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
     initial_mass: float
     initial_mass_measure: str
     is_custom: bool
-    solver_compatible: list[str]
-    solver_recommendations: dict[str, str]
-    _components_inputs: dict[str, Any]
-    _v1_inputs: dict[str, Any]
+    solver_compatible: tuple[str, ...]
+    solver_recommendations: Mapping[str, str]
+    _components_inputs: Mapping[str, Any]
+    _v1_inputs: Mapping[str, Any]
     _v1_model: Model
     _v1_conditions: Conditions
     _volatility: float | NDArray | Callable[..., Any]
@@ -634,7 +652,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
     _terminal_energy: EnergyFunctional
     _declared_coupling_cost: CouplingCost
     _declared_terminal_coupling: CouplingCost
-    _graph_generation: int
     _hamiltonian: Any
     _lagrangian: Any
 
@@ -1205,8 +1222,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         unwalled = self._derive_what_the_routes_read()
         if self.is_network:
             self.get_boundary_conditions()
-            # The graph this problem's sizes and conditions were built on, which a network solver checks (#1472)
-            self._hold("_graph_generation", cast("NetworkGeometry", self.geometry).graph_generation)
 
         # Initialize functions
         self._initialize_functions()
@@ -1248,11 +1263,10 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         # Detect solver compatibility
         self._detect_solver_compatibility()
 
-        # Line 51's allowance compares a route's boundary conditions with these; the problem's own components are held
-        # from now on, and the problem is built (#3018 stage 2, line 66)
+        # Line 51's allowance compares a route's boundary conditions with these (#3018 stage 2, line 66)
         self._hold(_BOUNDARY_CONDITIONS_AS_BUILT, self._components_boundary_conditions())
-        hold_for_a_problem(self.components)
-        self._hold(_BUILT, True)
+        # What the routes read is what the build made: every object the problem holds is held, and marked (#3092)
+        hold_what_it_holds(self)
 
     def _init_grid(
         self,
@@ -1527,8 +1541,14 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             self._hold("spatial_bounds", config["spatial_bounds"])
 
         elif geometry.geometry_type == GeometryType.UNSTRUCTURED_MESH:
-            # BaseGeometry - unstructured mesh via Gmsh
-            self._hold("mesh_data", geometry.generate_mesh())
+            # BaseGeometry - unstructured mesh via Gmsh. A mesh that holds its mesh data already is read, not
+            # generated again, so a mesh another problem holds is not written (#3092); and its element volumes are
+            # filled here, where `MeshData`'s table has a formula, so no read after the build writes them
+            mesh = cast("UnstructuredMesh", geometry)
+            mesh_data = mesh.mesh_data if mesh.mesh_data is not None else mesh.generate_mesh()
+            if mesh_data.element_volumes is None and mesh_data.has_a_volume_formula():
+                mesh_data.compute_element_volumes()
+            self._hold("mesh_data", mesh_data)
             self._hold("collocation_points", self.mesh_data.vertices)
             self._hold("num_spatial_points", len(self.collocation_points))
 
@@ -1862,14 +1882,6 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             vol_repr = repr(vol)
         return f"MFGProblem(geometry={geom_type}, dim={dim}, T={self.T}, Nt={self.Nt}, volatility={vol_repr})"
 
-    def __getstate__(self) -> dict[str, Any]:
-        """
-        Get state for pickling.
-
-        Returns the instance __dict__ for standard pickle behavior.
-        """
-        return self.__dict__.copy()
-
     def __setstate__(self, state: dict[str, Any]) -> None:
         """
         Restore state from pickle with legacy migration support.
@@ -1877,7 +1889,15 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         Handles legacy pickle files where geometry=None but legacy
         attributes (xmin, xmax, Nx) are present. Reconstructs geometry
         from these attributes for backward compatibility.
+
+        Refused on a problem the build has marked. The state ``__getstate__`` returns (`_RefusesWritesOnceBuilt`'s)
+        carries no mark, and a restored problem holds what it holds, and is marked, by the build's walk (#3092).
         """
+        if writes_refused(self):
+            raise NotImplementedError(
+                f"{type(self).__name__}.__setstate__ called on a built problem: what its routes read is what its build "
+                "made. Build a new problem, or load the state into a new one (#3092)."
+            )
         # Pickled before #2375 ruling 6: the volatility sat on `volatility_field`, beside a collapsed
         # scalar `sigma` that is not carried over (#2376).
         if "_volatility" not in state and "volatility_field" in state:
@@ -1936,14 +1956,15 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
             for slot in ("_hamiltonian_class", "_lagrangian_class"):
                 getattr(held, "__dict__", {}).pop(slot, None)
 
+        # What a problem pickled before #3092 stage 1b holds and nothing reads: its mark, which the build's walk replaces,
+        # and the graph generation its network solvers checked, which a held network no longer needs
+        state.pop("_init_returned", None)
+        state.pop("_graph_generation", None)
         self.__dict__.update(state)
         self._derive_what_the_routes_read()
-        # A problem pickled before #3018 stage 2 is built, and its boundary conditions are the ones it was built with;
-        # its components are held again, since a copy of them is not (#3018 stage 2, line 66)
-        self.__dict__.setdefault(_BUILT, True)
+        # A problem pickled before #3018 stage 2: its boundary conditions are the ones it was built with
         self.__dict__.setdefault(_BOUNDARY_CONDITIONS_AS_BUILT, self._components_boundary_conditions())
-        if self.__dict__[_BUILT]:
-            hold_for_a_problem(self.__dict__.get("components"))
+        hold_what_it_holds(self)
 
     def _detect_solver_compatibility(self) -> None:
         """
@@ -2129,9 +2150,9 @@ class MFGProblem(HamiltonianMixin, ConditionsMixin):
         if not self.solver_compatible:
             raise RuntimeError("Solver compatibility not detected. This indicates __init__ didn't complete properly.")
 
-        return {
-            "compatible": self.solver_compatible,
-            "recommendations": self.solver_recommendations,
+        return {  # copies: what the problem holds is a tuple and a mappingproxy (#3092)
+            "compatible": list(self.solver_compatible),
+            "recommendations": dict(self.solver_recommendations),
             "dimension": self.dimension,
             "domain_type": self.domain_type,
             "complexity": self._estimate_complexity(),

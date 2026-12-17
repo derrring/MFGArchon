@@ -34,6 +34,7 @@ from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver, HJBHowardSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, dirichlet_bc, no_flux_bc
+from mfgarchon.geometry.implicit.hyperrectangle import Hyperrectangle
 
 SIGMA, ZETA, C_TIME, T_END, NT = 0.5, 0.5, 1.0, 1.0, 10
 NU = SIGMA**2 / 2
@@ -251,6 +252,20 @@ def _frame_problem(bc, nt=4):
     )
 
 
+def _late_frame_problem(bc, nt=4):
+    """`_frame_problem` with ``bc`` given to the problem's components, on a domain that declares none: a geometry a
+    built problem holds refuses a new BC (#3092), and the components' BC is what the problem reads after its build.
+    The domain's measure is the point average, on which a density of 1 has mass 1."""
+    problem = MFGProblem(
+        model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost()), volatility=0.3),
+        domain=Hyperrectangle(bounds=np.array([[0.0, 20.0], [0.0, 20.0]])),
+        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=1.0),
+        Nt=nt,
+    )
+    problem.components.boundary_conditions = bc
+    return problem
+
+
 #: The rows that reach `PositiveQPFan`, whose constructor refuses without cvxpy before anything else. The others are
 #: refused first.
 _REACHES_THE_POSITIVE_FAN = {
@@ -352,10 +367,10 @@ def test_the_reflecting_closure_refuses_what_it_cannot_close(row):
         # which then reflects, while every face keeps its condition.
         exit_ = BCSegment(name="exit", bc_type=BCType.DIRICHLET, boundary="x_max")
         walls = BCSegment(name="walls", bc_type=BCType.NO_FLUX)
-        problem = _frame_problem(BoundaryConditions(segments=[exit_, walls], dimension=2))
+        problem = _late_frame_problem(BoundaryConditions(segments=[exit_, walls], dimension=2))
         provider = _solver(problem, points, boundary)
         floor = BCSegment(name="floor", bc_type=BCType.NO_FLUX, boundary="y_min", priority=2)
-        problem.geometry.set_boundary_conditions(BoundaryConditions(segments=[exit_, walls, floor], dimension=2))
+        problem.components.boundary_conditions = BoundaryConditions(segments=[exit_, walls, floor], dimension=2)
         with pytest.raises(ValueError, match=r"now give 1 boundary point\(s\) another row than the operator was built"):
             provider.solve_hjb_system(M_density=np.zeros((5, len(points))), U_terminal=np.zeros(len(points)))
         return
@@ -365,16 +380,16 @@ def test_the_reflecting_closure_refuses_what_it_cannot_close(row):
         exit_ = BCSegment(name="exit", bc_type=BCType.DIRICHLET, boundary="x_max")
         walls = BCSegment(name="walls", bc_type=BCType.NO_FLUX)
         floor = BCSegment(name="floor", bc_type=BCType.NO_FLUX, boundary="y_min", priority=2)
-        problem = _frame_problem(BoundaryConditions(segments=[exit_, walls, floor], dimension=2))
+        problem = _late_frame_problem(BoundaryConditions(segments=[exit_, walls, floor], dimension=2))
         provider = _solver(problem, points, boundary)
-        problem.geometry.set_boundary_conditions(BoundaryConditions(segments=[exit_, walls], dimension=2))
+        problem.components.boundary_conditions = BoundaryConditions(segments=[exit_, walls], dimension=2)
         with pytest.raises(ValueError, match=r"now give 1 boundary point\(s\) another row than the operator was built"):
             provider.solve_hjb_system(M_density=np.zeros((5, len(points))), U_terminal=np.zeros(len(points)))
         return
     if row.startswith("a reflecting face adopted after construction"):
-        problem = _frame_problem(dirichlet_bc(dimension=2))
+        problem = _late_frame_problem(dirichlet_bc(dimension=2))
         provider = _solver(problem, points, boundary)
-        problem.geometry.set_boundary_conditions(no_flux_bc(dimension=2))
+        problem.components.boundary_conditions = no_flux_bc(dimension=2)
         refusal = r"now reflect on the faces .* the operator's mirror rows were built for \[\]"
         if row.endswith("directly"):
             provider._refresh_boundary_conditions_if_changed()  # the adoption the provider's own solve begins with

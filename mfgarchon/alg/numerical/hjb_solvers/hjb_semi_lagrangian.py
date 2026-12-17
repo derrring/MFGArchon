@@ -993,9 +993,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             "its door",
             {"U_terminal": U_terminal},
         )
-        # The per-axis read (#1560) at its point of use, ahead of the first gradient: a BC set on the geometry
-        # after construction otherwise meets `value_gradient`'s refusal first, whose message is about an axis,
-        # not about which BC this solver can honour (#2467).
+        # The per-axis read (#1560) at its point of use, ahead of the first gradient: a BC given late through the
+        # components' boundary_conditions (#3018) otherwise meets `value_gradient`'s refusal first, whose message is
+        # about an axis, not about which BC this solver can honour (#2467).
         _axis_operations(self.get_boundary_conditions(), self.dimension, self.problem.geometry)
 
         # Issue #1316: this solver takes its volatility from the problem, once, at construction

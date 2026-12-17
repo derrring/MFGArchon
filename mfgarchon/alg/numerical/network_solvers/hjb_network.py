@@ -32,9 +32,7 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import BaseHJBSolver, InnerSol
 from mfgarchon.alg.numerical.network_solvers.fp_network import (
     network_diffusion,
     refuse_a_problem_a_network_solver_cannot_read,
-    refuse_a_rebuilt_graph,
     refuse_what_a_network_solver_does_not_read,
-    the_problems_graph_generation,
 )
 from mfgarchon.geometry.boundary.applicator_graph import GraphApplicator
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
@@ -118,7 +116,6 @@ class NetworkHJBSolver(BaseHJBSolver):
         self.scheme = scheme
         self.tolerance = tolerance
 
-        self._graph_generation = the_problems_graph_generation(type(self).__name__, self.network, problem)
         self.num_nodes = self.network.num_nodes
         self.adjacency_matrix = self.network.network_data.adjacency_matrix
         self.laplacian_matrix = self.network.network_data.laplacian_matrix
@@ -159,8 +156,6 @@ class NetworkHJBSolver(BaseHJBSolver):
         Returns:
             (Nt+1, num_nodes) value function evolution
         """
-        refuse_a_rebuilt_graph(type(self).__name__, self.network, self._graph_generation)
-        self._refuse_a_node_bc_it_does_not_apply(self.network)
         # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
         # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
         refuse_a_non_finite_read(
@@ -185,8 +180,8 @@ class NetworkHJBSolver(BaseHJBSolver):
     def _refuse_a_node_bc_it_does_not_apply(self, geometry: NetworkGeometry) -> None:
         """Issue #1468/#1471: fail loud on a node BC this solver cannot honour. Node-BC lives on the geometry
         (GraphGeometry.has_explicit_boundary_conditions); the base ODE path applies only the terminal condition and
-        never the node-BC, so it would be silently ignored. Read at construction and again at each solve, so a node BC
-        the geometry is given after this solver is built is refused too (#1472 stage 2a).
+        never the node-BC, so it would be silently ignored. Read at construction: a network a built problem holds
+        refuses a node BC given later (#3092).
         `NetworkPolicyIterationHJBSolver` (which applies it) sets `_honors_node_bc`."""
         if not self._honors_node_bc and geometry.has_explicit_boundary_conditions():
             raise NotImplementedError(
@@ -363,8 +358,7 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
         volatility_kind: str | None = None,
     ) -> np.ndarray:
         """Solve HJB using policy iteration; ``volatility`` as `NetworkHJBSolver.solve_hjb_system` reads it."""
-        refuse_a_rebuilt_graph(type(self).__name__, self.network, self._graph_generation)
-        # The geometry's node BCs, read now: one given it after this solver was built is the one applied (#1472 stage 2a)
+        # The geometry's node BCs, which a network a built problem holds keeps as its problem was built with (#3092)
         node_bc = GraphApplicator.of_the_geometry(self.network)
         # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
         # refused here if it is not finite; every other array is judged by the step that reads it (#2975).

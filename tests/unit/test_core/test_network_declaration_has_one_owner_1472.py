@@ -8,12 +8,13 @@ Stage 1 holds:
   (``GRAPH``) on the problem they hold.
 - **No attribute outside the geometry holds the graph.** By AST over ``mfgarchon/`` outside ``geometry/graph/``: no
   assignment stores on an attribute a value read from a graph (``GRAPH_READS``), except those ``HOLDERS_ALLOWED`` names
-  with why: a solver's copy taken at construction, which the geometry's graph generation guards; a member stage 2
+  with why: a solver's copy taken at construction, of a network a built problem holds, which refuses a rebuild
+  (#3092); a member stage 2
   removes; or a name the census matches that is not the network's graph. An allowance that covers nothing fails.
 - **A Hamiltonian reads a graph only through the network geometry it is bound to,** and refuses by name to read one
   unbound or to bind a geometry that holds no graph or whose graph is not built.
-- **A rebuilt graph reaches the Hamiltonian and the problem, and is refused at a solver built before it,** through the
-  generation the geometry advances on each build.
+- **A network a built problem holds refuses a rebuild,** by name, at its write of the graph (#3092), so the graph a
+  solver copied at construction is the one each of its solves reads.
 - **A network solver refuses by name, at construction, a problem that lacks what it reads** (#2045), and nothing it
   does not read.
 
@@ -64,7 +65,7 @@ GRAPH_READS = GRAPH | {
 }
 HOLDERS = {"problem", "network_problem"}
 READ_WHERE_USED = "an applicator built from the geometry where its node BCs are read (#1472 stage 2a)"
-GUARDED = "a solver's copy taken at construction, which refuse_a_rebuilt_graph guards at each solve"
+GUARDED = "a solver's copy taken at construction, of a network a built problem holds, which refuses a rebuild (#3092)"
 NOT_THE_GRAPH = "a name the scan matches that holds no network graph"
 # (path, the enclosing class and function, the attribute) -> why it may hold what it reads
 HOLDERS_ALLOWED = {
@@ -218,19 +219,20 @@ def _network_problem():
     return network, _model_form(network)
 
 
-@pytest.mark.parametrize("solver", ["FPNetworkSolver", "NetworkHJBSolver", "NetworkPolicyIterationHJBSolver"])
-def test_a_rebuilt_graph_reaches_the_hamiltonian_and_a_problem_built_on_the_old_one_is_refused(solver):
-    """The Hamiltonian holds no graph of its own: after the geometry rebuilds it, it reads the new one. The problem's
-    sizes and conditions were built on the old one, so a network solver built after the rebuild refuses the problem by
-    name (item 13 of 7250203230). Mutant: the solver takes the geometry's graph generation, not the problem's."""
+def test_a_network_a_built_problem_holds_refuses_a_rebuild_by_name():
+    """A built problem's sizes and conditions, and a network solver's operators, are read from the graph the problem was
+    built on, so the network it holds refuses `create_network()` at its write of the graph, naming it, and the graph it
+    holds is the one it was built on (#3092, R-a). Mutant: the network not marked by the build, so the rebuild is
+    accepted and the problem's sizes are the old graph's."""
     network, problem = _network_problem()
     old = network.network_data
     np.random.seed(2)
-    network.create_network()
-    assert network.network_data is not old
-    assert problem.hamiltonian_class.network_data is network.network_data
-    with pytest.raises(RuntimeError, match=rf"rebuilt after this problem was built.*{solver} would solve them"):
-        _solver(solver)(problem)
+    with pytest.raises(
+        TypeError, match=r"^RandomNetwork refuses a write to network_data once a built problem holds it"
+    ):
+        network.create_network()
+    assert network.network_data is old
+    assert problem.hamiltonian_class.network_data is old
 
 
 def test_a_hamiltonian_reads_a_graph_only_through_a_network_geometry_it_is_bound_to():
@@ -253,39 +255,6 @@ def test_a_hamiltonian_reads_a_graph_only_through_a_network_geometry_it_is_bound
     unbuilt.network_data = None
     with pytest.raises(ValueError, match=r"whose graph is built, and this GridNetwork holds none"):
         NetworkHamiltonian().bind(unbuilt)
-
-
-@pytest.mark.parametrize("solver", ["FPNetworkSolver", "NetworkHJBSolver", "NetworkPolicyIterationHJBSolver"])
-def test_a_solver_built_before_the_graph_was_rebuilt_refuses_to_solve(solver):
-    """Mutant: the geometry's generation not advanced on a rebuild, so the solver solves on the old graph's operators
-    while the Hamiltonian reads the new graph."""
-    from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
-    from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkHJBSolver, NetworkPolicyIterationHJBSolver
-
-    network, problem = _network_problem()
-    n, nt = problem.geometry.num_nodes, problem.Nt
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        built = {
-            "FPNetworkSolver": lambda: FPNetworkSolver(problem),
-            "NetworkHJBSolver": lambda: NetworkHJBSolver(problem),
-            "NetworkPolicyIterationHJBSolver": lambda: NetworkPolicyIterationHJBSolver(problem),
-        }[solver]()
-    np.random.seed(2)
-    network.create_network()
-    if solver == "FPNetworkSolver":
-
-        def solve():
-            return built.solve_fp_system(np.full(n, 1.0 / n), np.zeros((nt + 1, n)), show_progress=False)
-    else:
-
-        def solve():
-            return built.solve_hjb_system(
-                M_density=np.full((nt + 1, n), 1.0 / n), U_terminal=np.zeros(n), volatility=0.2
-            )
-
-    with pytest.raises(RuntimeError, match="graph was rebuilt after this"):
-        solve()
 
 
 def _model_form(network, hamiltonian=None, m_initial=None, u_terminal=None, cls=None, volatility=0.0, **problem_kw):
@@ -516,48 +485,50 @@ def test_an_fp_solve_handed_no_initial_density_starts_from_the_problems(route):
 
 
 @pytest.mark.parametrize("solver", SOLVER_NAMES)
-def test_a_node_bc_the_geometry_is_given_after_a_solver_is_built_is_the_one_read(solver):
+def test_a_node_bc_the_geometry_holds_is_the_one_each_solver_reads(solver):
     """P1 (review 1 of #3014): the geometry is the node BCs' one holder, read where they are applied (#1472 stage 2a).
-    A solver solves, the geometry is given a BC, and the solver solves again: FP applies an ABSORBING node, policy
-    iteration pins a DIRICHLET node, and `NetworkHJBSolver`, which applies none, refuses the second solve. Mutants: each
-    reader reads the BC when it is built, or at its first solve, `prescribed_density` included."""
+    Two networks, one given a node BC before its problem is built and one without, each with its own problem and
+    solver: FP applies an ABSORBING node, and `prescribed_density` refuses one (#2991); policy iteration pins a
+    DIRICHLET node; `NetworkHJBSolver`, which applies none, refuses the problem when it is built. A held network refuses
+    a node BC given later (#3092, R-a), so no reader can see a BC other than the one its problem was built with. Mutants:
+    each reader ignores the geometry's node BC."""
     pytest.importorskip("igraph")
     from mfgarchon.geometry.boundary.applicator_graph import GraphBCConfig, GraphBCType, NodeBC
     from mfgarchon.geometry.graph.network_geometry import GridNetwork
 
-    network = GridNetwork(width=3, height=3)
-    problem = _model_form(network)
-    n, nt = network.num_nodes, problem.Nt
+    kind = GraphBCType.ABSORBING if solver == "FPNetworkSolver" else GraphBCType.DIRICHLET
+    with_bc = GridNetwork(width=3, height=3)
+    with_bc.set_boundary_conditions(GraphBCConfig(node_bcs=[NodeBC(nodes=[0], bc_type=kind, value=1.0)]))
+    without, given = _model_form(GridNetwork(width=3, height=3)), _model_form(with_bc)
+    n, nt = with_bc.num_nodes, given.Nt
     M_flat = np.full((nt + 1, n), 1.0 / n)
+
+    def solve(problem):
+        if solver == "FPNetworkSolver":
+            built = _solver(solver)(problem, scheme="explicit")
+            return built, built.solve_fp_system(M_initial=np.full(n, 1.0 / n), potential_field=np.zeros((nt + 1, n)))
+        built = _solver(solver)(problem)
+        return built, built.solve_hjb_system(M_density=M_flat, U_terminal=np.zeros(n), volatility=0.2)
+
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        built = _solver(solver)(problem, scheme="explicit") if solver == "FPNetworkSolver" else _solver(solver)(problem)
-
-        def solve():
-            if solver == "FPNetworkSolver":
-                return built.solve_fp_system(M_initial=np.full(n, 1.0 / n), potential_field=np.zeros((nt + 1, n)))
-            return built.solve_hjb_system(M_density=M_flat, U_terminal=np.zeros(n), volatility=0.2)
-
-        before = solve()
-        if solver == "FPNetworkSolver":
-            assert built.prescribed_density(1) is None
-        kind = GraphBCType.ABSORBING if solver == "FPNetworkSolver" else GraphBCType.DIRICHLET
-        network.set_boundary_conditions(GraphBCConfig(node_bcs=[NodeBC(nodes=[0], bc_type=kind, value=1.0)]))
-        if solver == "FPNetworkSolver":
-            assert np.all(before[1:, 0] > 0.0)
-            np.testing.assert_array_equal(solve()[1:, 0], 0.0)
-            # review 1 of #3017, BL-2: the late node BC reaches prescribed_density too, which refuses one (#2991)
-            with pytest.raises(NotImplementedError, match=r"this network carries node boundary conditions"):
-                built.prescribed_density(1)
-        elif solver == "NetworkPolicyIterationHJBSolver":
-            assert np.all(before[:-1, 0] != 1.0)
-            np.testing.assert_array_equal(solve()[:-1, 0], 1.0)
-        else:
+        plain, before = solve(without)
+        if solver == "NetworkHJBSolver":
             with pytest.raises(NotImplementedError, match="does not support node boundary conditions"):
-                solve()
-            # review 1 of #3017 (R1-hjb-build): one built once the geometry has the BC is refused when it is built
-            with pytest.raises(NotImplementedError, match="does not support node boundary conditions"):
-                _solver(solver)(problem)
+                _solver(solver)(given)
+            return
+        bounded, after = solve(given)
+    if solver == "FPNetworkSolver":
+        assert plain.prescribed_density(1) is None
+        assert np.all(before[1:, 0] > 0.0)
+        np.testing.assert_array_equal(after[1:, 0], 0.0)
+        with pytest.raises(NotImplementedError, match=r"this network carries node boundary conditions"):
+            bounded.prescribed_density(1)
+    else:
+        assert np.all(before[:-1, 0] != 1.0)
+        np.testing.assert_array_equal(after[:-1, 0], 1.0)
+    with pytest.raises(TypeError, match=r"^GridNetwork refuses a write to _node_bc once a built problem holds it"):
+        with_bc.set_boundary_conditions(None)
 
 
 @pytest.mark.parametrize(

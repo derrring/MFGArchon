@@ -537,8 +537,8 @@ class GraphApplicator(BaseGraphApplicator):
     @classmethod
     def of_the_geometry(cls, geometry: GraphGeometry) -> GraphApplicator | None:
         """The geometry's node boundary conditions as an applicator, read from the geometry now, or None where it carries
-        none. The geometry is their one holder (#1471), so a reader builds this where it applies them, and a node BC the
-        geometry is given after a problem or a solver is built is the one applied (#1472 stage 2a)."""
+        none. The geometry is their one holder (#1471), so a reader builds this where it applies them (#1472 stage 2a).
+        Once a built problem holds the geometry, its node BC cannot change (#3092)."""
         node_bc = geometry.get_boundary_conditions()
         if node_bc is None:
             return None

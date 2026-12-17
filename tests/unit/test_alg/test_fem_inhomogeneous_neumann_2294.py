@@ -431,9 +431,13 @@ def test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype(solver_
     `np.float32(0.0)` and turned a homogeneous wall into a raise. The predicate has one owner,
     `bc_utils.describe_inhomogeneous_bc_data`, and this asserts the arm uses it.
     """
-    cls = HJBFEMSolver if solver_name == "HJBFEMSolver" else FPFEMSolver
-    solver = cls(_problem(_segments("neumann", 0.0)), order=1)
-    solver._bc.segments[0].value = value
+    if solver_name == "HJBFEMSolver":  # its _bc is the BC the problem holds, so the value is given before the build
+        segments = _segments("neumann", 0.0)
+        segments[0].value = value
+        solver = HJBFEMSolver(_problem(segments), order=1)
+    else:  # the FP's _bc is its own view of the shared BC, which no problem holds
+        solver = FPFEMSolver(_problem(_segments("neumann", 0.0)), order=1)
+        solver._bc.segments[0].value = value
 
     assert solver._robin_operator_terms(0.125) == (None, None), (
         f"{solver_name} assembles a term for a HOMOGENEOUS Neumann wall valued "

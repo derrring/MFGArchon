@@ -34,6 +34,7 @@ from mfgarchon.geometry.boundary.tolerances import ONWALL_TOL
 
 # Import geometry protocol
 from mfgarchon.geometry.protocol import GeometryType
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
 
 # Import unified backend system
 from .network_backend import (
@@ -77,7 +78,7 @@ class NetworkType(Enum):
 
 
 @dataclass
-class NetworkData:
+class NetworkData(_RefusesWritesOnceBuilt):
     """
     Network data container for MFG on graphs.
 
@@ -291,7 +292,6 @@ class NetworkGeometry(GraphGeometry):
         self._num_nodes = num_nodes
         self.network_type = network_type
         self._network_data: NetworkData | None = None
-        self._graph_generation = 0
         self.backend_preference = backend_preference
         self.backend_manager = get_backend_manager(backend_preference)
         self._regions: dict[str, np.ndarray] = {}
@@ -304,13 +304,6 @@ class NetworkGeometry(GraphGeometry):
     @network_data.setter
     def network_data(self, data: NetworkData | None) -> None:
         self._network_data = data
-        self._graph_generation += 1
-
-    @property
-    def graph_generation(self) -> int:
-        """How many times the graph has been built. A reader that keeps what it computed from the graph records this when it
-        reads it, and refuses to go on once it has moved: the graph it read is no longer the geometry's (#1472)."""
-        return self._graph_generation
 
     # =========================================================================
     # Pickle Support (Phase 5 of Issue #435)
@@ -321,9 +314,10 @@ class NetworkGeometry(GraphGeometry):
         Get state for pickling.
 
         Excludes backend_manager which contains module references that
-        cannot be pickled. It will be recreated on unpickling.
+        cannot be pickled. It will be recreated on unpickling. Built on `_RefusesWritesOnceBuilt`'s, so the state
+        carries no mark (#3092).
         """
-        state = self.__dict__.copy()
+        state = super().__getstate__()
         # Remove unpickleable backend manager
         state.pop("backend_manager", None)
         return state

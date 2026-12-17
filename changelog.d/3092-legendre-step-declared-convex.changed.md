@@ -42,12 +42,11 @@
 - **An instance attribute that shadows its class makes a Hamiltonian or a control cost not as shipped** (Issue
   #3092), where a list of family methods decided it: an instance `_value` or `is_smooth`, which the list did not name,
   passed. The readers that require "as the library ships it" refuse such an instance where they check it. HJB-SL
-  checks once, when it is built, so an attribute assigned on a control cost after that is not refused; that is
+  checks once, when it is built; an attribute assigned on a control cost after the problem is built is refused by
   stage 1b of #3092.
 - **The default `LagrangianBase.evaluate_hamiltonian` refuses a `p` of two or more dimensions** with a `ValueError`,
   before it reads `conjugate_argmax` (Issue #3092). It summed a batch into one number where `conjugate_argmax` is a
   closed form that reads a batch.
 - **The semi-Lagrangian DPP reads a `SeparableLagrangian`'s box from its control cost's `effective_domain()`** in
   both dimensions (Issue #3092), with the fallback box where it is `None`. For a cost as the library ships it, that
-  is the set its Hamiltonian reads. A write to the cost after the build can still be accepted; stage 1b of #3092 is
-  to refuse it.
+  is the set its Hamiltonian reads. A write to the cost after the build is refused (stage 1b of #3092).

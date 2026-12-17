@@ -35,11 +35,13 @@ Issue #1023: ``operators/interaction/`` subpackage.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 from scipy.signal import fftconvolve
 from scipy.sparse.linalg import LinearOperator
+
+from mfgarchon.types.held import _RefusesWritesOnceBuilt, fill_cache
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -49,7 +51,7 @@ if TYPE_CHECKING:
     from .kernels import RadialKernel
 
 
-class ConvolutionCouplingOperator(LinearOperator):
+class ConvolutionCouplingOperator(_RefusesWritesOnceBuilt, LinearOperator):
     """Non-local interaction operator ``F[m](x) = integral K(x - y) m(y) dy``.
 
     Construct in one of two mutually exclusive geometry modes:
@@ -97,6 +99,10 @@ class ConvolutionCouplingOperator(LinearOperator):
     On a problem's grid it is built by `mfgarchon.core.coupling_costs.InteractionCost`, which reads the grid, the
     problem's measure and its topology; the operator itself reads no problem.
     """
+
+    #: The dense kernel matrix, which the FFT path fills at its first read, after the build, from the points and the
+    #: kernel a built problem holds fixed: a listed cache (#3092)
+    _listed_caches: ClassVar[frozenset[str]] = frozenset({"_W"})
 
     def __init__(
         self,
@@ -227,7 +233,7 @@ class ConvolutionCouplingOperator(LinearOperator):
     def _dense_matrix(self) -> NDArray:
         """Return the cached kernel matrix ``W_ij = K(|x_i - x_j|)`` (build if needed)."""
         if self._W is None:
-            self._W = self._kernel.matrix(self._points)
+            fill_cache(self, "_W", self._kernel.matrix(self._points))
         return self._W
 
     def as_dense(self) -> NDArray:

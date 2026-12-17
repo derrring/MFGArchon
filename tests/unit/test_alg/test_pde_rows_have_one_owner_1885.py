@@ -18,8 +18,9 @@ there before the stop, so P is every row; that case is checked on R1' (`r1prime`
 
 The axes the census names: the path (FDM 1-D; n-D Newton; n-D fixed point; GFDM with ghost nodes off and on), the BC
 kind (no-flux, Neumann g, Dirichlet g, periodic, Dirichlet g on x_min with Neumann elsewhere; on GFDM, Robin(0, 1) with
-g, alone and on x_min with Neumann elsewhere), and a BC the geometry is given after the solver was built (#1885's draw,
-D2), which GFDM re-reads at the solve.
+g, alone and on x_min with Neumann elsewhere), and a BC given after the solver was built (#1885's draw, D2), which
+GFDM re-reads at the solve. A grid a built problem holds refuses a new BC (#3092), so that BC goes to the problem's
+components, on a grid that declares none.
 """
 
 from __future__ import annotations
@@ -86,11 +87,16 @@ def _bc(kind: str, dim: int, g: float):
     return mixed_bc([left], dimension=dim, default_bc=BCType.NEUMANN, default_value=0.0)
 
 
-def _problem(dim: int, n: int, bc, c: float) -> MFGProblem:
+def _problem(dim: int, n: int, bc, c: float, *, late: bool = False) -> MFGProblem:
+    """``late``: the BC is the components', on a grid that declares none, so a BC given after the build is read."""
+
     def potential(t, x):
         return c + sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim))
 
-    return MFGProblem(
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, boundary_conditions=bc)
+    if late:
+        grid.set_boundary_conditions(None)
+    problem = MFGProblem(
         model=Model(
             hamiltonian=SeparableHamiltonian(
                 control_cost=QuadraticControlCost(control_cost=1.0),
@@ -100,7 +106,7 @@ def _problem(dim: int, n: int, bc, c: float) -> MFGProblem:
             ),
             volatility=0.3,
         ),
-        domain=TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, boundary_conditions=bc),
+        domain=grid,
         conditions=Conditions(
             u_terminal=lambda x: 0.1 * sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim)),
             m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0], dtype=float),
@@ -108,6 +114,9 @@ def _problem(dim: int, n: int, bc, c: float) -> MFGProblem:
         ),
         Nt=4,
     )
+    if late:
+        problem.components.boundary_conditions = bc
+    return problem
 
 
 def _solver(path: str, problem: MFGProblem):
@@ -127,8 +136,8 @@ def _edge(problem: MFGProblem) -> np.ndarray:
 
 
 def _first_bound(path: str, problem: MFGProblem, monkeypatch, *, swap_to=None) -> _Captured:
-    """What the first step's bound is handed: its P and the residual at U^{n+1}. ``swap_to`` gives the geometry that BC
-    after the solver is built."""
+    """What the first step's bound is handed: its P and the residual at U^{n+1}. ``swap_to`` gives the problem's
+    components that BC after the solver is built."""
 
     def spy(rtol, measure, u_next, residual_at_u_next, pde_rows, prob):
         raise _Captured(pde_rows, residual_at_u_next)
@@ -137,7 +146,7 @@ def _first_bound(path: str, problem: MFGProblem, monkeypatch, *, swap_to=None) -
     monkeypatch.setattr(hjb_gfdm, "hjb_step_threshold", spy)
     solver = None if path == "r1prime" else _solver(path, problem)
     if swap_to is not None:
-        problem.geometry.set_boundary_conditions(swap_to)
+        problem.components.boundary_conditions = swap_to
     shape = tuple(problem.geometry.get_grid_shape())
     nodes = np.asarray(problem.geometry.get_spatial_grid(), dtype=float).reshape(-1, len(shape))
     terminal = 0.1 * np.cos(np.pi * nodes).sum(axis=1)
@@ -172,7 +181,7 @@ def _disagreement(path: str, kind: str, monkeypatch, *, swap_from=None) -> np.nd
     reads = []
     for c in (0.0, C):
         build = _bc(swap_from, dim, G) if swap_from else _bc(kind, dim, G)
-        problem = _problem(dim, n, build, c)
+        problem = _problem(dim, n, build, c, late=swap_from is not None)
         reads.append(_first_bound(path, problem, monkeypatch, swap_to=_bc(kind, dim, G) if swap_from else None))
     (zero, shifted), edge = reads, _edge(_problem(dim, n, _bc(kind, dim, G), 0.0))
     assert np.array_equal(zero.pde_rows, shifted.pde_rows), f"{path}, {kind}: P moved with the constant"

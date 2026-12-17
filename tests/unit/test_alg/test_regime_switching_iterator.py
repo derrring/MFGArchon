@@ -24,7 +24,9 @@ from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.utils.solver_result import SolverResult
 
 
-def _make_problem(coupling_strength: float = 1.0, sigma: float = 0.3, T: float = 0.5, Nt: int = 10) -> MFGProblem:
+def _make_problem(
+    coupling_strength: float = 1.0, sigma: float = 0.3, T: float = 0.5, Nt: int = 10, bc=None, components_bc=None
+) -> MFGProblem:
     """Create a simple 1D MFG problem for one regime.
 
     ``T``/``Nt`` are constructor parameters because ``dt`` is computed from them once in
@@ -39,10 +41,11 @@ def _make_problem(coupling_strength: float = 1.0, sigma: float = 0.3, T: float =
         hamiltonian=H,
         u_terminal=lambda x: 0.0,
         m_initial=lambda x: 1.0,
+        boundary_conditions=components_bc,
     )
     return MFGProblem(
         geometry=TensorProductGrid(
-            bounds=[(0.0, 1.0)], Nx_points=[31 + 1], boundary_conditions=no_flux_bc(dimension=1)
+            bounds=[(0.0, 1.0)], Nx_points=[31 + 1], boundary_conditions=no_flux_bc(dimension=1) if bc is None else bc
         ),
         T=T,
         Nt=Nt,
@@ -567,24 +570,27 @@ class TestDiagonalOutflowIsNotALaggedSource:
         from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, dirichlet_bc
         from mfgarchon.geometry.boundary.bc_utils import describe_inhomogeneous_bc_data
 
-        problems = [_make_problem(coupling_strength=c, sigma=0.1, T=1.0, Nt=10) for c in (1.0, 0.5)]
-        for p in problems:
+        def _declared():
             if route == "geometry":
-                p.geometry.boundary_conditions = dirichlet_bc(value=0.2, dimension=1)
-            elif route == "problem_components":
+                return dirichlet_bc(value=0.2, dimension=1), None
+            if route == "problem_components":
                 # A components BC is a second declaration of the grid's, and must agree with it (#2530): one BC on both.
                 # A components BC that differs from the grid's is refused by name, pinned in test_one_bc_owner_2530.py.
                 shared = dirichlet_bc(value=0.2, dimension=1)
-                p.geometry.boundary_conditions = shared
-                p.components.boundary_conditions = shared
-            else:
-                p.geometry.boundary_conditions = BoundaryConditions(
-                    dimension=1,
-                    segments=[BCSegment(name="left0", bc_type=BCType.DIRICHLET, value=0.0, boundary="x_min")],
-                    default_bc=BCType.DIRICHLET,
-                    default_value=0.2,
-                    domain_bounds=[[0.0, 1.0]],
-                )
+                return shared, shared
+            return BoundaryConditions(
+                dimension=1,
+                segments=[BCSegment(name="left0", bc_type=BCType.DIRICHLET, value=0.0, boundary="x_min")],
+                default_bc=BCType.DIRICHLET,
+                default_value=0.2,
+                domain_bounds=[[0.0, 1.0]],
+            ), None
+
+        problems = [
+            _make_problem(coupling_strength=c, sigma=0.1, T=1.0, Nt=10, bc=bc, components_bc=components_bc)
+            for c in (1.0, 0.5)
+            for bc, components_bc in [_declared()]
+        ]
         fps = [FPFDMSolver(p) for p in problems]
         assert all(describe_inhomogeneous_bc_data(fp.boundary_conditions, bc_types=None) == [] for fp in fps)
         RegimeSwitchingIterator(
@@ -607,9 +613,9 @@ class TestDiagonalOutflowIsNotALaggedSource:
             ("no_flux", no_flux_bc),
             ("zero dirichlet", lambda dimension: dirichlet_bc(value=0.0, dimension=dimension)),
         ):
-            problems = [_make_problem(coupling_strength=c, sigma=0.1, T=1.0, Nt=10) for c in (1.0, 0.5)]
-            for p in problems:
-                p.geometry.boundary_conditions = bc(dimension=1)
+            problems = [
+                _make_problem(coupling_strength=c, sigma=0.1, T=1.0, Nt=10, bc=bc(dimension=1)) for c in (1.0, 0.5)
+            ]
             (
                 RegimeSwitchingIterator(
                     problems=problems,

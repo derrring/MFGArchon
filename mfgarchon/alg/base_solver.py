@@ -190,8 +190,10 @@ class BaseMFGSolver(ABC):
         Raises:
             NotImplementedError: the resolved BC is one this solver cannot honour
                 (`_validate_bc_support`). Checked here, at every read, and not only at construction:
-                a solver that reads the geometry's BC live would otherwise solve a BC set on the
-                geometry after construction without ever checking it (Issue #1699).
+                on a geometry that declares no BC, the problem's BC is the components'
+                `boundary_conditions`, which can still be given after a solver is built (#3018), and a
+                solver reading it live would otherwise solve one it never checked (Issue #1699). A
+                geometry a built problem holds cannot change its own BC (#3092).
         """
         bc = self._lookup_boundary_conditions()
         self._validate_bc_support(bc)

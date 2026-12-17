@@ -141,7 +141,7 @@ class TestNDGridMode:
 
         assert problem.dimension == 2
         assert problem.domain_type == "grid"
-        assert problem.spatial_bounds == [(0, 1), (0, 1)]
+        assert problem.spatial_bounds == ((0, 1), (0, 1))  # held as a tuple (#3092)
         assert problem.geometry.Nx == [50, 50]
         assert problem.T == 1.0
         assert problem.Nt == 100
@@ -422,7 +422,7 @@ class TestBackwardCompatibility:
         assert problem.T == 1.0
         assert problem.Nt == 100
         assert problem.volatility == 0.1
-        assert problem.spatial_bounds == [(0, 1), (0, 1)]
+        assert problem.spatial_bounds == ((0, 1), (0, 1))  # held as a tuple (#3092)
         assert problem.geometry.Nx == [50, 50]
 
 

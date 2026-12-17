@@ -85,14 +85,16 @@ def _exact(c, d):
 @pytest.mark.parametrize("arm", ["picard", "newton", "fp"])
 def test_fem_reads_a_dirichlet_value_at_its_level(arm, d):
     n = 8 if d == 1 else 6
-    geometry = _mesh(d, n)
-    geometry.boundary_conditions = dirichlet_bc(dimension=d, value=0.0)
-    c = FP_RATE if arm == "fp" else _rate(_problem(geometry), d)
+
+    def _bounded(bc):  # a mesh given its BC before a problem holds it (#3092)
+        geometry = _mesh(d, n)
+        geometry.boundary_conditions = bc
+        return geometry
+
+    c = FP_RATE if arm == "fp" else _rate(_problem(_bounded(dirichlet_bc(dimension=d, value=0.0))), d)
     u = _exact(c, d)
     g = dirichlet_bc(dimension=d, value=u)
-    if arm != "fp":
-        geometry.boundary_conditions = g
-    problem = _problem(geometry)
+    problem = _problem(_bounded(dirichlet_bc(dimension=d, value=0.0) if arm == "fp" else g))
     levels = np.linspace(0.0, T, NT + 1)
     if arm == "fp":
         solver = FPFEMSolver(problem, order=1, boundary_conditions=g)

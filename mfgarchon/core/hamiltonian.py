@@ -88,6 +88,7 @@ from mfgarchon.types.callable_protocols import (
     point_tuple,
     refuse_overridden,
 )
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
 from mfgarchon.utils.exceptions import report_inner_failure
 
 if TYPE_CHECKING:
@@ -127,7 +128,7 @@ def _central_difference(f_plus: NDArray | float, f_minus: NDArray | float, eps: 
     return (f_plus - f_minus) / (2 * eps)
 
 
-class ControlCostBase(ABC):
+class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
     """
     Kinetic/control cost component for MFG Hamiltonians.
 
@@ -923,7 +924,7 @@ def _terms_reading_every_population(owner: Any) -> list[str]:
     ]
 
 
-class MFGOperatorBase(ABC):
+class MFGOperatorBase(_RefusesWritesOnceBuilt, ABC):
     """
     Abstract base class for MFG operators (Hamiltonian and Lagrangian).
 
@@ -2018,32 +2019,6 @@ def search_box(declared: tuple[float, float] | None) -> tuple[tuple[float, float
     return declared, False
 
 
-#: The mark the constructor of a class that refuses writes once built sets on an instance of exactly that class (#3092).
-_BUILT_AS_SHIPPED = "_built_as_shipped"
-
-
-class _RefusesWritesOnceBuilt:
-    """Refuses every attribute write once the constructor has returned, on an instance whose type is exactly the class
-    whose constructor marked it (`_seal`): ``SeparableHamiltonian``, ``QuadraticMFGHamiltonian``, ``SeparableLagrangian``
-    and ``DualHamiltonian`` (#3092). A problem's Hamiltonian and the Lagrangian a route prices beside it are built on one
-    set of objects (`derive_the_hamiltonian_and_lagrangian`), and a write to one of them afterwards would change what
-    some routes read and not others. A subclass's instances are never marked, since a subclass is not as the library
-    ships it in any case. A copy or an unpickled instance carries the mark in its ``__dict__``."""
-
-    def __setattr__(self, name: str, value: Any) -> None:
-        if self.__dict__.get(_BUILT_AS_SHIPPED):
-            raise TypeError(
-                f"{type(self).__name__} refuses a write to {name} after construction (#3092): build a new "
-                f"{type(self).__name__} with the value you want, and a new problem from it."
-            )
-        object.__setattr__(self, name, value)
-
-    def _seal(self, cls: type) -> None:
-        """Mark this instance as built, where its type is exactly ``cls``, the class whose constructor is returning."""
-        if type(self) is cls:
-            self.__dict__[_BUILT_AS_SHIPPED] = True
-
-
 def _refuse_a_batch(lagrangian: Any, routine: str, name: str, value: NDArray) -> None:
     """Refuse ``value`` of two or more dimensions: the numerical Legendre step reads one point (#3092). Before #3092 the
     search ran at row 0 alone of a batch of shape (N, 1), with no error. A ``ValueError``, the class the batch readers meet
@@ -2421,7 +2396,7 @@ class LagrangianBase(MFGOperatorBase):
         return the_hamiltonian_of(self)
 
 
-class SeparableLagrangian(_RefusesWritesOnceBuilt, LagrangianBase):
+class SeparableLagrangian(LagrangianBase):
     """Separable Lagrangian: L(t, x, alpha, m) = L_control(alpha) + V(t, x) + f(m), V and f costs.
 
     The non-kinetic terms carry the OPPOSITE sign to the Hamiltonian's, so that this
@@ -2544,7 +2519,7 @@ def the_hamiltonian_of(lagrangian: LagrangianBase) -> HamiltonianBase:
     return DualHamiltonian(lagrangian)
 
 
-class DualHamiltonian(_RefusesWritesOnceBuilt, HamiltonianBase):
+class DualHamiltonian(HamiltonianBase):
     """
     The Hamiltonian of a Lagrangian, H(t, x, p, m) = sup_α { -p·α - L(t, x, α, m) }   (#2375 ruling 5).
 
@@ -2806,7 +2781,7 @@ class DualLagrangian(LagrangianBase):
 # ============================================================================
 
 
-class SeparableHamiltonian(_RefusesWritesOnceBuilt, HamiltonianBase):
+class SeparableHamiltonian(HamiltonianBase):
     """
     Separable Hamiltonian: H(t, x, p, m) = H_control(p) - V(t, x) - f(m).
 

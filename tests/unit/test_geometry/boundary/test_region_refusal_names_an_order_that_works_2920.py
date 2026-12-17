@@ -26,8 +26,9 @@ HEAD = (
     "segment {what}. "
 )
 ADVICE = (
-    "Mark the region on the grid first, mark_region('door', ...), then attach this BC with set_boundary_conditions and "
-    "read it back with get_boundary_conditions(). A TensorProductGrid whose axes differ in node layout reads a periodic "
+    "Mark the region on the grid first, mark_region('door', ...), then attach this BC with set_boundary_conditions, "
+    "before a problem is built from the grid, and read it back with get_boundary_conditions(). A TensorProductGrid "
+    "whose axes differ in node layout reads a periodic "
     "BC's faces when it is built, before any region can be marked, so build it with a BC that names no unmarked region. "
     "Attaching checks the BC against the grid, and can refuse it for a reason of its own (#2920)."
 )

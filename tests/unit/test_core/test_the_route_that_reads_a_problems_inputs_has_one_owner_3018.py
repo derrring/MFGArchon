@@ -1337,8 +1337,8 @@ ADVICE_MUST_NAME = {
     "_v1_conditions": "conditions=", "_volatility": "volatility=", "_volatility_kind": "volatility_kind=",
     "_given_diffusion": "diffusion=", "_declared_coupling_cost": "coupling_cost=", "_coupling_energy": "coupling_cost=",
     "_declared_terminal_coupling": "terminal_coupling=", "_terminal_energy": "terminal_coupling=",
-    "_graph_generation": "geometry=", "_hamiltonian": "constructor", "_lagrangian": "constructor",
-    "_boundary_conditions_as_built": "constructor", "_init_returned": "MFGProblem.__init__",
+    "_hamiltonian": "constructor", "_lagrangian": "constructor",
+    "_boundary_conditions_as_built": "constructor",
     "xmin": "xmin=", "xmax": "xmax=", "Nx": "Nx=", "noise_process": "noise_process=",
     "conditional_hamiltonian": "conditional_hamiltonian=", "conditional_terminal_cost": "conditional_terminal_cost=",
     "theta_initial": "theta_initial=", "problem_type": "'stochastic_mfg'", "_terminal_cost_normalized": "u_terminal",
@@ -1455,8 +1455,8 @@ def _refused_as_a_table_name(holder, owner, name, advice):
 def _assigned_after(holder, name, advice):
     advice = advice[0].upper() + advice[1:]
     return (
-        rf"^{holder}\.{name} assigned after MFGProblem\.__init__ returned: a public name is assigned on a problem only "
-        rf"before MFGProblem\.__init__ returns\. {re.escape(advice)} \(#3018\)\.$"
+        rf"^{holder}\.{name} assigned after MFGProblem\.__init__ returned: a name is assigned on a problem only "
+        rf"before MFGProblem\.__init__ returns\. {re.escape(advice)} \(#3018, #3092\)\.$"
     )
 
 
@@ -1553,14 +1553,15 @@ def test_the_advice_for_a_library_subclass_s_names_run_as_worded():
     np.testing.assert_array_equal(multi.volatility_vec, [0.4, 0.4])
 
 
-def test_a_declared_cache_is_written_and_another_private_name_is_not_judged():
-    """Line 66: a cache `bound_attribute` writes, `_<name>_binding`, is written after construction: `g_conditional`
-    binds `_terminal_cost_normalized_binding` at a common-noise solve, which the problem did not hold when built. A
-    private name outside the table is not judged (line 65's exclusion); `_volatility`, a private table name, is refused
-    (item 8). Mutant: every private name judged."""
+def test_a_declared_cache_is_written_and_another_private_name_is_refused():
+    """Line 66: a cache `bound_attribute` writes, `_<name>_binding`, is written after construction by its one writer:
+    `g_conditional` binds `_terminal_cost_normalized_binding` at a common-noise solve, which the problem did not hold
+    when built. A private name outside the table is refused once the build has marked the problem, with the new-name
+    advice (#3092, R-d); `_volatility`, a private table name, is refused as one (item 8). Mutant: a private name not
+    judged after the build."""
     problem = _plain()
-    problem._volatility_binding = None
-    problem._mine = 1
+    with pytest.raises(NotImplementedError, match=_assigned_after("MFGProblem", "_mine", _NEW_NAME_ADVICE)):
+        problem._mine = 1
     with pytest.raises(NotImplementedError, match=r"^MFGProblem\._volatility assigned: MFGProblem\.__init__ writes it"):
         problem._volatility = 0.5
     with_noise = _with_noise()
@@ -1612,30 +1613,33 @@ def test_a_public_name_outside_the_table_is_allowed_until_the_constructor_return
 
 def test_the_advice_for_a_public_name_run_as_worded():
     """Line 68, run: data of your own set before super().__init__() is held, and solves (above); given as
-    MFGComponents(parameters=) in the components= form it is read back; updated in place,
-    `problem.components.parameters[...] =`, in either form, it is held and the problem solves, since an object changed in
-    place is no assignment (line 65). An accessor defined on a subclass is the subclass's, and the problem solves (the
-    approver's S2). A read-only property follows what it derives from: Nt_points is Nt + 1."""
+    MFGComponents(parameters=) in the components= form it is read back, and the problem solves. A built problem holds
+    its components' parameters as a read-only mapping, in either form, so an update in place is refused and leaves them
+    as they were (#3092, N3). An accessor defined on a subclass is the subclass's, and the problem solves (the
+    approver's S2). A read-only property follows what it derives from: Nt_points is Nt + 1. Mutant: the parameters held
+    as the caller's dict."""
     mine = _plain(components=_components(parameters={"mine": 3}))
     assert mine.components.parameters["mine"] == 3
+    assert _finite(_solve(mine))
     for problem in (mine, _in_the_model_form_plain()):
-        problem.components.parameters["more"] = 4
-        assert problem.components.parameters["more"] == 4
-        assert _finite(_solve(problem))
+        with pytest.raises(TypeError, match=r"'mappingproxy' object does not support item assignment"):
+            problem.components.parameters["more"] = 4
+        assert "more" not in problem.components.parameters
     own = _plain(cls=_OwnInfo)
     assert own.get_problem_info() == {"mine": True}
     assert _finite(_solve(own))
     assert _plain(Nt=8).Nt_points == 9
 
 
-def test_an_augmented_assignment_changes_a_mutable_value_before_its_refusal():
-    """Line 65, item 11: an augmented assignment of a table name holding a mutable value changes the value in place,
-    which no assignment is, and then is refused at its own line: `problem.m_initial *= 2` leaves the array doubled."""
+def test_an_augmented_assignment_of_a_held_array_changes_nothing():
+    """Line 65, item 11, and #3092: a built problem holds its arrays read-only, so an augmented assignment of one is
+    refused in place, before the assignment's own refusal could run, and `problem.m_initial *= 2` leaves the array as it
+    was. At 7dc81679d it left the array doubled. Mutant: the build's arrays left writeable."""
     problem = _plain()
     before = np.array(problem.m_initial, copy=True)
-    with pytest.raises(NotImplementedError, match=r"^MFGProblem\.m_initial assigned: MFGProblem\.__init__ writes it"):
+    with pytest.raises(ValueError, match=r"read-only"):
         problem.m_initial *= 2
-    np.testing.assert_array_equal(problem.m_initial, 2 * before)
+    np.testing.assert_array_equal(problem.m_initial, before)
 
 
 def _with_density(m_initial):
@@ -2180,7 +2184,8 @@ _T_ADVICE = _PARAMETER_ADVICE["T"]
 _COMPONENTS_ADVICE = _PARAMETER_ADVICE["components"]
 
 # Each class shape lines 60 and 70 name, with the outcome line 66 owes: None where the problem builds, and solves at the T
-# it holds, else the refusal it raises at its own line
+# it holds, else the refusal it raises at its own line: a NotImplementedError's pattern, or an exception class and its
+# pattern
 SHAPES = {
     "base: MFGProblem": (lambda: _plain(), None),
     "base: a subclass's own attribute after super()": (lambda: _plain(cls=_LabelAfterTheBase), _assigned_after("_LabelAfterTheBase", "label", _NEW)),
@@ -2258,13 +2263,16 @@ SHAPES = {
     "O: a __new__ that sets an attribute": (lambda: _plain(cls=_OwnNew), None),
     "P: MFGProblem.__init__ by name, then label": (lambda: _plain(cls=_ByName), _assigned_after("_ByName", "label", _NEW)),
     "R: a solve inside the constructor, its result in the components' parameters": (
-        lambda: _plain(cls=_SolvesInside, change_first=False, keep="parameters"), None
+        lambda: _plain(cls=_SolvesInside, change_first=False, keep="parameters"),
+        (TypeError, r"^'mappingproxy' object does not support item assignment$"),
     ),
     "R: a solve inside the constructor, its result kept as an attribute": (
         lambda: _plain(cls=_SolvesInside, change_first=False, keep="attribute"), _assigned_after("_SolvesInside", "result", _NEW)
     ),
     "S: a functools.cached_property": (lambda: _plain(cls=_Cached), None),
-    "T: a property setter that writes a private name": (lambda: _set(_plain(cls=_PrivateSetter), "label", "mine"), None),
+    "T: a property setter that writes a private name": (
+        lambda: _set(_plain(cls=_PrivateSetter), "label", "mine"), _assigned_after("_PrivateSetter", "_label", _NEW)
+    ),
     "T: a property setter that writes a parameter's name": (
         lambda: _set(_plain(cls=_ParameterSetter), "horizon", 0.6), _refused_as_a_table_name("_ParameterSetter", "MFGProblem", "T", _T_ADVICE)
     ),
@@ -2285,14 +2293,16 @@ def test_each_class_shape_is_judged_at_the_assignment(shape):
     plain problem of that T solves to; a refused assignment raises at its own line, naming its holder, its name and its
     advice (R2-B3's re-set cases, G, among them). At 6d7ac116 each shape that changes T after MFGProblem.__init__
     returned solved at the T it had passed, and so did a hook MFGProblem.__init__ calls that changes it. Mutants: the
-    owner's check removed; the built mark not read; a property setter's own assignments not judged."""
+    owner's check removed; the built mark not read; a property setter's own assignments not judged; the parameters held
+    as the caller's dict (#3092)."""
     build, refused = SHAPES[shape]
     if refused is None:
         problem = build()
         assert problem.Nt * problem.dt == pytest.approx(problem.T)
         np.testing.assert_array_equal(np.asarray(_solve(problem).U), np.asarray(_solve(_plain(T=problem.T)).U))
         return
-    with pytest.raises(NotImplementedError, match=refused):
+    raised, pattern = refused if isinstance(refused, tuple) else (NotImplementedError, refused)
+    with pytest.raises(raised, match=pattern):
         build()
 
 
@@ -2300,10 +2310,11 @@ def test_each_class_shape_is_judged_at_the_assignment(shape):
 def test_the_shapes_whose_outcome_is_more_than_a_build():
     """Line 70's shapes whose outcome a build does not show. C: a constructor that raises after MFGProblem.__init__
     returned, or inside it, leaves an object that refuses T. D: a pickle, a copy and a deep copy keep their components
-    held (item 14). O: an attribute a __new__ sets is held. Q: MFGProblem.__init__ run a second time rebuilds at the T it
-    is given. R: T changed before a solve inside the constructor is refused before the solve runs. S: the cached
-    property reads the T the problem was built with. T: the setter's private write is held. Mutants: the components'
-    mark dropped from a pickle; T judged only after MFGProblem.__init__ returned."""
+    held (item 14). O: an attribute a __new__ sets is held. Q: MFGProblem.__init__ run a second time is refused at its
+    first write, since the first run marked the problem (#3092). R: T changed before a solve inside the constructor is
+    refused before the solve runs. S: the cached property reads the T the problem was built with. Mutants: the
+    components' mark dropped from a pickle; T judged only after MFGProblem.__init__ returned; a write by MFGProblem's
+    constructor accepted on a built problem."""
     RAISED.clear()
     with pytest.raises(RuntimeError, match=r"fails after the base is built"):
         _plain(cls=_RaisesAfter)
@@ -2324,9 +2335,8 @@ def test_the_shapes_whose_outcome_is_more_than_a_build():
     assert (
         _plain(cls=_HookSetsALabel).label == "mine"
     )  # review 3's MF-1: the mark is set as MFGProblem.__init__ returns
-    twice = _plain(cls=_BuiltTwice)
-    assert (twice.T, twice.dt) == (pytest.approx(0.6), pytest.approx(0.6 / NT))
-    np.testing.assert_array_equal(np.asarray(_solve(twice).U), np.asarray(_solve(_plain(T=0.6)).U))
+    with pytest.raises(NotImplementedError, match=r"^_BuiltTwice\.\w+ written after MFGProblem\.__init__ returned"):
+        _plain(cls=_BuiltTwice)
     SOLVED.clear()
     with pytest.raises(
         NotImplementedError, match=_refused_as_a_table_name("_SolvesInside", "MFGProblem", "T", _T_ADVICE)
@@ -2334,7 +2344,6 @@ def test_the_shapes_whose_outcome_is_more_than_a_build():
         _plain(cls=_SolvesInside, change_first=True, keep="parameters")
     assert SOLVED == []
     assert _plain(cls=_Cached).spread == pytest.approx(0.6)
-    assert _set(_plain(cls=_PrivateSetter), "label", "mine").label == "mine"
 
 
 def test_a_problem_pickled_before_stage_2_loads_built():
@@ -2342,12 +2351,11 @@ def test_a_problem_pickled_before_stage_2_loads_built():
     nor the boundary conditions as built, and its components no mark. `MFGProblem.__setstate__`, which unpickling calls
     on a new instance, sets the three: the loaded problem refuses `T`, a new public name and a field of its
     components, and solves. Mutant: the built mark not set on such a load (`old-pickle-not-built`)."""
-    from mfgarchon.core.mfg_problem import _BOUNDARY_CONDITIONS_AS_BUILT, _BUILT
+    from mfgarchon.core.mfg_problem import _BOUNDARY_CONDITIONS_AS_BUILT
 
     problem = _plain()
-    state = problem.__getstate__()
-    for mark in (_BUILT, _BOUNDARY_CONDITIONS_AS_BUILT):
-        del state[mark]
+    state = problem.__getstate__()  # carries no mark (#3092)
+    del state[_BOUNDARY_CONDITIONS_AS_BUILT]
     state["components"] = copy.copy(problem.components)  # a copy carries no mark, as a pickle written then did not
     loaded = MFGProblem.__new__(MFGProblem)
     loaded.__setstate__(state)

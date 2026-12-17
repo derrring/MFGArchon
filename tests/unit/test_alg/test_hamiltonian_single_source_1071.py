@@ -272,6 +272,15 @@ class _NonLQFDHamiltonian(HamiltonianBase):
         return float(np.sum(np.abs(p) ** 3) / 3.0 + np.sin(2 * np.pi * x[0]) + float(np.mean(m)) ** 2)
 
 
+class _Counts:
+    """The spy's counts, in a plain object the Hamiltonian holds: a Hamiltonian a built problem holds refuses a write
+    to itself (#3092), and an object with no library class is not held."""
+
+    def __init__(self):
+        self.H = 0
+        self.dp = 0
+
+
 class _CountingHamiltonian(_NonLQFDHamiltonian):
     """Spy: counts method-level evaluate_H / evaluate_dp invocations.
 
@@ -282,15 +291,14 @@ class _CountingHamiltonian(_NonLQFDHamiltonian):
 
     def __init__(self):
         super().__init__()
-        self.n_eval_H = 0
-        self.n_eval_dp = 0
+        self.n_eval = _Counts()
 
     def evaluate_H(self, state):
-        self.n_eval_H += 1
+        self.n_eval.H += 1
         return super().evaluate_H(state)
 
     def evaluate_dp(self, state):
-        self.n_eval_dp += 1
+        self.n_eval.dp += 1
         return super().evaluate_dp(state)
 
 
@@ -315,8 +323,8 @@ def test_residual_path_triggers_zero_dp_evals():
     m = 1.0 + 0.3 * np.cos(np.pi * xs)
     bc = no_flux_bc(dimension=1)
 
-    H.n_eval_H = 0
-    H.n_eval_dp = 0
+    H.n_eval.H = 0
+    H.n_eval.dp = 0
     compute_hjb_residual(
         u_cur,
         u_np1,
@@ -330,8 +338,8 @@ def test_residual_path_triggers_zero_dp_evals():
         domain_bounds=None,
         current_time=0.1,
     )
-    assert H.n_eval_dp == 0, "residual path must not compute ∂H/∂p"
-    assert H.n_eval_H >= 1, "residual path must compute H"
+    assert H.n_eval.dp == 0, "residual path must not compute ∂H/∂p"
+    assert H.n_eval.H >= 1, "residual path must compute H"
 
 
 def test_jacobian_path_triggers_zero_extra_H_evals():
@@ -343,8 +351,8 @@ def test_jacobian_path_triggers_zero_extra_H_evals():
     m = 1.0 + 0.3 * np.cos(np.pi * xs)
     bc = no_flux_bc(dimension=1)
 
-    H.n_eval_H = 0
-    H.n_eval_dp = 0
+    H.n_eval.H = 0
+    H.n_eval.dp = 0
     compute_hjb_jacobian(
         u_cur,
         u_cur,
@@ -358,8 +366,8 @@ def test_jacobian_path_triggers_zero_extra_H_evals():
         domain_bounds=None,
         current_time=0.1,
     )
-    assert H.n_eval_H == 0, "Jacobian path must not recompute H"
-    assert H.n_eval_dp >= 1, "Jacobian path must compute ∂H/∂p"
+    assert H.n_eval.H == 0, "Jacobian path must not recompute H"
+    assert H.n_eval.dp >= 1, "Jacobian path must compute ∂H/∂p"
 
 
 def test_full_solve_invocation_split():
@@ -384,23 +392,23 @@ def test_full_solve_invocation_split():
 
     def spy_residual(*a, **k):
         nonlocal residual_dp_calls
-        before = H.n_eval_dp
+        before = H.n_eval.dp
         out = orig_residual(*a, **k)
-        residual_dp_calls += H.n_eval_dp - before
+        residual_dp_calls += H.n_eval.dp - before
         return out
 
     def spy_jacobian(*a, **k):
         nonlocal jacobian_H_calls
-        before = H.n_eval_H
+        before = H.n_eval.H
         out = orig_jacobian(*a, **k)
-        jacobian_H_calls += H.n_eval_H - before
+        jacobian_H_calls += H.n_eval.H - before
         return out
 
     base_hjb.compute_hjb_residual = spy_residual
     base_hjb.compute_hjb_jacobian = spy_jacobian
     try:
-        H.n_eval_H = 0
-        H.n_eval_dp = 0
+        H.n_eval.H = 0
+        H.n_eval.dp = 0
         M_density = np.ones((nt, nx))
         base_hjb.solve_hjb_system_backward(
             M_density,
@@ -416,7 +424,7 @@ def test_full_solve_invocation_split():
         base_hjb.compute_hjb_residual = orig_residual
         base_hjb.compute_hjb_jacobian = orig_jacobian
 
-    assert H.n_eval_H > 0, "full solve must compute H (residual path)"
-    assert H.n_eval_dp > 0, "full solve must compute ∂H/∂p (Jacobian path)"
+    assert H.n_eval.H > 0, "full solve must compute H (residual path)"
+    assert H.n_eval.dp > 0, "full solve must compute ∂H/∂p (Jacobian path)"
     assert residual_dp_calls == 0, "residual path leaked ∂H/∂p evals over the full solve"
     assert jacobian_H_calls == 0, "Jacobian path leaked H evals over the full solve"

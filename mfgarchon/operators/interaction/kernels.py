@@ -55,11 +55,13 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
+
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 
-class RadialKernel(ABC):
+class RadialKernel(_RefusesWritesOnceBuilt, ABC):
     """Abstract base for radial interaction kernels ``K(r)``.
 
     Subclasses implement :meth:`profile`, the radial profile evaluated on an

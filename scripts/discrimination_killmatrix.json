@@ -13096,9 +13096,6 @@
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_conditional_input_without_noise_is_refused_on_every_route_as_read_by_none[given2-theta_initial=]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_declared_cache_is_written_and_another_private_name_is_not_judged": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[data_of_my_own]": [
       "optimal_control_sign"
     ],
@@ -13226,12 +13223,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_given_diffusion]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_graph_generation]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_init_returned]": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_terminal_energy]": [
@@ -13403,9 +13394,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_user_subclass_of_a_library_problem_is_compared_with_that_library_class": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_augmented_assignment_changes_a_mutable_value_before_its_refusal": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_input_set_on_the_problem_is_its_own[Dx]": [
@@ -15039,36 +15027,6 @@
     ],
     "tests/unit/test_geometry/test_sparse_operations.py::TestSparseSolver::test_direct_solver_1d": [
       "grid_spacing_uses_point_count"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[104-grid.Nx-[100, 50]]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[104-grid.Nx_points-[101, 51]]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[562-grid.refine(2).Nx-[20, 20]]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[562-grid.refine(2).Nx_points-[21, 21]]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1479-]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1531-]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1590-]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1628-]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1676-]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1722-]": [
-      "grid_interval_count_reads_as_points"
     ],
     "tests/unit/test_geometry/test_tensor_operators.py::TestBoundaryConditions::test_no_flux_bc": [
       "quadrature_wall_node_counting_measure"
@@ -16771,7 +16729,7 @@
       "verify": "_neumann_ghost_or_refusal() == 'refused'"
     },
     "grid_interval_count_reads_as_points": {
-      "kill_count": 31,
+      "kill_count": 21,
       "killed": [
         "tests/unit/test_alg/test_implicit_heat.py::TestImplicitHeatSolver1D::test_multiple_steps",
         "tests/unit/test_geometry/grids/test_tensor_grid_regions.py::TestBoundaryRegionMarking::test_3d_boundary_naming",
@@ -16792,16 +16750,6 @@
         "tests/unit/test_geometry/level_set/test_level_set_core.py::TestLevelSetFunction::test_normal_field_1d",
         "tests/unit/test_geometry/level_set/test_reinitialization.py::TestReinitializationEdgeCases::test_handles_sign_zero",
         "tests/unit/test_geometry/level_set/test_subcell_interface.py::TestSubcellInterface1D::test_accuracy_vs_argmin",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[104-grid.Nx-[100, 50]]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[104-grid.Nx_points-[101, 51]]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[562-grid.refine(2).Nx-[20, 20]]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[562-grid.refine(2).Nx_points-[21, 21]]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1479-]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1531-]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1590-]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1628-]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1676-]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1722-]",
         "tests/unit/test_operators/test_interface_jump.py::TestInterfaceJumpOperator1D::test_1d_gradient_jump",
         "tests/validation/test_stefan_analytical.py::TestStefanEnergyConservation::test_total_energy_preservation"
       ],
@@ -17436,7 +17384,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3807,
+      "kill_count": 3803,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -20827,7 +20775,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_conditional_input_without_noise_is_refused_on_every_route_as_read_by_none[given0-conditional_hamiltonian=]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_conditional_input_without_noise_is_refused_on_every_route_as_read_by_none[given1-conditional_terminal_cost=]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_conditional_input_without_noise_is_refused_on_every_route_as_read_by_none[given2-theta_initial=]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_declared_cache_is_written_and_another_private_name_is_not_judged",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[data_of_my_own]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[description]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[hamiltonian]",
@@ -20871,8 +20818,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_declared_coupling_cost]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_declared_terminal_coupling]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_given_diffusion]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_graph_generation]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_init_returned]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_terminal_energy]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_v1_conditions]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_v1_inputs]",
@@ -20930,7 +20875,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_terminal_source_of_its_own_is_held_where_it_is_not_none[0.0]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_terminal_source_of_its_own_is_held_where_it_is_not_none[poly1d]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_user_subclass_of_a_library_problem_is_compared_with_that_library_class",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_augmented_assignment_changes_a_mutable_value_before_its_refusal",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_input_set_on_the_problem_is_its_own[Dx]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_input_set_on_the_problem_is_its_own[H]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_input_set_on_the_problem_is_its_own[get_u_terminal]",

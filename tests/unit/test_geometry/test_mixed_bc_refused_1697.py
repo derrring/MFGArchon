@@ -268,17 +268,21 @@ def test_reflect_and_periodic_coincide_without_a_boundary_crossing_drift():
     assert np.max(np.abs(reflect(crossing) - periodic(crossing))) > 0.1
 
 
-def _sl_problem(bc, dim=2, n=9, nt=4):
+def _sl_problem(bc, dim=2, n=9, nt=4, late=False):
+    """``late``: ``bc`` is the components', on a grid that declares none, so a BC given after the build is read."""
     from mfgarchon import MFGProblem
     from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
     from mfgarchon.core.mfg_components import MFGComponents
     from mfgarchon.geometry import TensorProductGrid
 
     grid = TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, boundary_conditions=bc)
+    if late:
+        grid.set_boundary_conditions(None)
     components = MFGComponents(
         m_initial=lambda x: np.exp(-sum((xi - 0.5) ** 2 for xi in x)),
         u_terminal=lambda x: 0.0,
         hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
+        boundary_conditions=bc if late else None,
     )
     return grid, MFGProblem(geometry=grid, Nt=nt, T=0.5, components=components)
 
@@ -301,9 +305,10 @@ def test_a_half_periodic_axis_is_refused_where_each_solver_reads_it(solver_name,
     Asserting on ``per_axis_operations`` alone does not pin that a solver calls it -- those assertions
     stay green with every call site removed. This builds each solver, and solves.
 
-    For ``solve`` the BC is swapped in on the geometry after construction on purpose: both solvers
-    resolve the geometry live at each point of use unless a BC was passed explicitly, so a
-    construction-time read alone would be bypassed (#1560).
+    For ``solve`` the BC is swapped in after construction on purpose: both solvers resolve the
+    problem's BC live at each point of use unless a BC was passed explicitly, so a construction-time
+    read alone would be bypassed (#1560). A grid a built problem holds refuses a new BC (#3092), so
+    the swap is made in the problem's components, on a grid that declares none.
 
     The message is matched because since #2467 the velocity reads U's BC per face and refuses a
     half-periodic axis on its own: with a solver's solve-time read removed, the solve still raises, with
@@ -321,13 +326,13 @@ def test_a_half_periodic_axis_is_refused_where_each_solver_reads_it(solver_name,
             solver_cls(problem)
         return
 
-    grid, problem = _sl_problem(no_flux_bc(dimension=2))
+    _, problem = _sl_problem(no_flux_bc(dimension=2), late=True)
     solver = solver_cls(problem)
 
-    # ONLY the geometry's BC is replaced. Writing solver.boundary_conditions as well would pass
+    # ONLY the problem's BC is replaced. Writing solver.boundary_conditions as well would pass
     # even if the solver never re-read anything -- review of #1702 found exactly that: the test
     # asserted a re-read mechanism the FP solver did not have, and passed by poking the cache.
-    grid._boundary_conditions = _two_segments()
+    problem.components.boundary_conditions = _two_segments()
 
     if solver_cls is FPSLSolver:
         solve = partial(solver.solve_fp_system, M_initial=np.ones((9, 9)) / 81.0, potential_field=np.zeros((5, 9, 9)))

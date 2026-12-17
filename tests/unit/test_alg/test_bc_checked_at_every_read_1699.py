@@ -1,4 +1,4 @@
-"""A BC set on the geometry after construction is checked before a solver solves it (#1699).
+"""A BC set after construction is checked before a solver solves it (#1699).
 
 `_validate_bc_support` ran only in constructors, while HJB-FDM, HJB-SL and FP-SL read the geometry's BC
 again at every solve. A BC set on the geometry afterwards was therefore solved unchecked, a type the
@@ -12,7 +12,10 @@ NotImplementedError if a capability refusal arises inside its residual (#2477).
 
 Each case is refused twice: once before the first solve, and once after solves have succeeded.
 In between, it swaps to a SUPPORTED BC that changes the answer.
-This confirms the solver reads the geometry's BC live, and it rules out a refusal that fires on every swap.
+This confirms the solver reads the problem's BC live, and it rules out a refusal that fires on every swap.
+
+A grid a built problem holds refuses a new BC (#3092), so the late BC goes where one is still read: the problem's
+components, on a grid that declares none, which `MFGProblem.get_boundary_conditions` then reads.
 """
 
 from __future__ import annotations
@@ -45,12 +48,15 @@ def _solver(cls, dim):
     grid = TensorProductGrid(
         bounds=[(0.0, 1.0)] * dim, Nx_points=[N[dim]] * dim, boundary_conditions=no_flux_bc(dimension=dim)
     )
+    grid.set_boundary_conditions(None)  # declares none, so the problem reads its components' BC
     model = Model(
         hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0), potential=lambda t, x: 0.0),
         volatility=0.2,
     )
     conditions = Conditions(m_initial=lambda x: 1.0, u_terminal=_terminal(dim), T=0.2)
-    return grid, cls(MFGProblem(model=model, domain=grid, conditions=conditions, Nt=NT))
+    problem = MFGProblem(model=model, domain=grid, conditions=conditions, Nt=NT)
+    problem.components.boundary_conditions = no_flux_bc(dimension=dim)
+    return problem.components, cls(problem)
 
 
 def _solve(solver, dim):
@@ -80,21 +86,21 @@ def test_a_bc_swapped_onto_the_geometry_is_checked_before_it_is_solved(cls, dim,
         warnings.simplefilter("ignore")
         logging.disable(logging.WARNING)
         try:
-            grid, solver = _solver(cls, dim)
-            grid.set_boundary_conditions(unsupported)
+            components, solver = _solver(cls, dim)
+            components.boundary_conditions = unsupported
             with pytest.raises(NotImplementedError, match=refusal):
                 _solve(solver, dim)
 
-            grid.set_boundary_conditions(no_flux_bc(dimension=dim))
+            components.boundary_conditions = no_flux_bc(dimension=dim)
             reference = _solve(solver, dim)
-            grid.set_boundary_conditions(periodic_bc(dimension=dim))
+            components.boundary_conditions = periodic_bc(dimension=dim)
             assert np.abs(_solve(solver, dim) - reference).max() > 1e-3, (
-                f"{cls.__name__} did not move under a supported swap: it no longer reads the geometry's BC at "
+                f"{cls.__name__} did not move under a supported swap: it no longer reads the problem's BC at "
                 "solve time, so the refusal above does not show that a swapped BC is checked"
             )
 
             # And after solves have succeeded: a check that lapses once the solver has run is also a bypass.
-            grid.set_boundary_conditions(unsupported)
+            components.boundary_conditions = unsupported
             with pytest.raises(NotImplementedError, match=refusal):
                 _solve(solver, dim)
         finally:

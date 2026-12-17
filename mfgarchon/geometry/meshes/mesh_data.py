@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
+
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
@@ -38,8 +40,16 @@ class MeshVisualizationMode(Enum):
     QUALITY_WITH_EDGES = auto()  # show_edges=True, show_quality=True
 
 
+#: The element types, with their dimension, `MeshData.compute_element_volumes` has a formula for, and the method that
+#: computes them (#3092)
+_VOLUME_FORMULAS: dict[tuple[str, int], str] = {
+    ("triangle", 2): "_compute_triangle_areas",
+    ("tetrahedron", 3): "_compute_tetrahedron_volumes",
+}
+
+
 @dataclass
-class MeshData:
+class MeshData(_RefusesWritesOnceBuilt):
     """
     Universal mesh data container compatible with Gmsh → Meshio → PyVista pipeline.
 
@@ -117,20 +127,22 @@ class MeshData:
         """Bounding box of the mesh: (min_coords, max_coords)."""
         return np.min(self.vertices, axis=0), np.max(self.vertices, axis=0)
 
+    def has_a_volume_formula(self) -> bool:
+        """Whether `compute_element_volumes` has a formula for this mesh's element type and dimension: the table
+        `_VOLUME_FORMULAS`, which a problem's build reads too, to fill the volumes before it holds the mesh (#3092)."""
+        return (self.element_type, self.dimension) in _VOLUME_FORMULAS
+
     def compute_element_volumes(self) -> NDArray[np.floating]:
-        """Compute element areas (2D) or volumes (3D)."""
+        """Compute element areas (2D) or volumes (3D): the one writer of ``element_volumes``, for an element type
+        `_VOLUME_FORMULAS` has a formula for. A problem's build calls it, so a mesh a built problem holds has them; for
+        another type it raises without writing."""
         if self.element_volumes is not None:
             return self.element_volumes
-
-        if self.element_type == "triangle" and self.dimension == 2:
-            self.element_volumes = self._compute_triangle_areas()
-        elif self.element_type == "tetrahedron" and self.dimension == 3:
-            self.element_volumes = self._compute_tetrahedron_volumes()
-        else:
+        if not self.has_a_volume_formula():
             raise NotImplementedError(
                 f"Volume computation not implemented for {self.element_type} elements in {self.dimension}D"
             )
-
+        self.element_volumes = getattr(self, _VOLUME_FORMULAS[(self.element_type, self.dimension)])()
         return self.element_volumes
 
     def _compute_triangle_areas(self) -> NDArray[np.floating]:

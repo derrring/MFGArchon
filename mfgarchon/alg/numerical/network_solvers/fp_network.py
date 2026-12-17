@@ -134,29 +134,6 @@ def refuse_what_a_network_solver_does_not_read(problem: Any, solver: str, source
         )
 
 
-def refuse_a_rebuilt_graph(solver: str, network: NetworkGeometry, generation: int) -> None:
-    """Refuse a solve once the network geometry's graph has been rebuilt since ``solver`` read it at construction: the
-    operators it built then are the old graph's, and the Hamiltonian reads the new one (#1472)."""
-    if network.graph_generation != generation:
-        raise RuntimeError(
-            f"The network geometry's graph was rebuilt after this {solver} was built, so the operators it built from the "
-            f"graph then are not the geometry's graph now. Build the {solver} again on the rebuilt graph (#1472)."
-        )
-
-
-def the_problems_graph_generation(solver: str, network: NetworkGeometry, problem: Any) -> int:
-    """The graph generation a network problem was built on, which ``solver`` checks at each solve; refused by name when
-    the graph was rebuilt after the problem was built, whose sizes and conditions are then the old graph's (#1472)."""
-    generation = problem._graph_generation
-    if network.graph_generation != generation:
-        raise RuntimeError(
-            f"The network geometry's graph was rebuilt after this problem was built, so its sizes and conditions are the "
-            f"old graph's, and {solver} would solve them on the new one. Build the problem again on the rebuilt graph "
-            "(#1472)."
-        )
-    return generation
-
-
 class FPNetworkSolver(BaseFPSolver):
     # Issue #1043 Phase 2: consumes the value function U via `potential_field`
     # (renamed from the old `drift_field`; marked VALUE_FUNCTION for the contract trait).
@@ -290,7 +267,6 @@ class FPNetworkSolver(BaseFPSolver):
 
         # The graph is the geometry's (#1472 stage 1)
         self.network = cast("NetworkGeometry", problem.geometry)
-        self._graph_generation = the_problems_graph_generation("FPNetworkSolver", self.network, problem)
         self.num_nodes = self.network.num_nodes
         self.adjacency_matrix = self.network.network_data.adjacency_matrix
         self.laplacian_matrix = self.network.network_data.laplacian_matrix
@@ -385,8 +361,7 @@ class FPNetworkSolver(BaseFPSolver):
         Returns:
             (Nt+1, num_nodes) density evolution.
         """
-        refuse_a_rebuilt_graph("FPNetworkSolver", self.network, self._graph_generation)
-        # The geometry's node BCs, read now: one given it after this solver was built is the one applied (#1472 stage 2a)
+        # The geometry's node BCs, which a network a built problem holds keeps as its problem was built with (#3092)
         node_bc = GraphApplicator.of_the_geometry(self.network)
         # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
         # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
