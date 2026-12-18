@@ -334,8 +334,8 @@ class TestDiagonalOutflowIsNotALaggedSource:
     keeps ``m^k >= 0`` against a **non-negative** source; the second term is neither
     non-negative nor proportional to the density the current step actually has, and
     passing it lagged drove ``divergence_upwind`` to ``-1.0e-03`` on a plain LQ problem.
-    The fix carries it in an integrating factor instead, so these tests pin the split,
-    not the symptom.
+    The fix carries it in an integrating factor. ``TestRegimeSwitchingCrossTermSign``'s four FP tests pin that split;
+    under #1681's revert this class's masses oracle stays green on its input (#3109's evidence).
     """
 
     def _solve(self, Nt=10, T=1.0, max_iterations=8):
