@@ -27,9 +27,8 @@ library did not compose, whose reads are its own; an object of a class with no `
 member, which every object in the process that names it shares; and the attributes a class names in ``_listed_caches``,
 each written by its one writer after the build.
 
-**The record.** Each library object the walk visits, marked or not, is recorded for the problem
-(`visited_by_the_build`). A walk over a problem whose objects another problem already holds writes nothing on them:
-each array it meets there is a copy a build made, which it keeps.
+**A second build.** A walk over a problem whose objects another problem already holds writes nothing on them: each
+array it meets there is a copy a build made, which it keeps.
 """
 
 from __future__ import annotations
@@ -63,8 +62,6 @@ _LOGGING = (logging.Filterer, logging.Manager, logging.PlaceHolder, logging.Logg
 
 #: Each array or sparse matrix a build made, by id, so that a later walk keeps it rather than copying it again
 _BUILD_COPIES: weakref.WeakValueDictionary[int, Any] = weakref.WeakValueDictionary()
-#: The ids of the library objects each problem's build visited
-_VISITED: weakref.WeakKeyDictionary[Any, frozenset[int]] = weakref.WeakKeyDictionary()
 
 
 def defines_a_library_class(obj: Any) -> bool:
@@ -145,7 +142,6 @@ class _Walk:
     """One walk over what a problem holds: `held` returns what to hold in a value's place."""
 
     def __init__(self) -> None:
-        self.visited: set[int] = set()
         # id -> (the value, what is held in its place): one copy per array, and each container rebuilt once
         self.done: dict[int, tuple[Any, Any]] = {}
 
@@ -167,8 +163,6 @@ class _Walk:
         if sp.issparse(value):
             return _read_only_sparse(value)
         if is_a_stop(value):
-            if defines_a_library_class(value):
-                self.visited.add(id(value))
             return value
         if isinstance(value, _CALLABLES):
             if _defined_by_the_library(value):
@@ -181,10 +175,7 @@ class _Walk:
                 and not is_held_container(value)
             ):
                 raise _refused(where, f"a {type(value).__qualname__}, which no held type stands in for")
-            rebuilt = self._rebuilt(value, where)
-            if defines_a_library_class(rebuilt):  # a library NamedTuple, or a tuple subclass such as MovingPoints
-                self.visited.add(id(rebuilt))
-            return rebuilt
+            return self._rebuilt(value, where)
         if isinstance(value, _REFUSED_CONTAINERS):
             raise _refused(where, f"a {type(value).__qualname__}, which no held type stands in for")
         if defines_a_library_class(value):
@@ -259,7 +250,6 @@ class _Walk:
                 fn.__kwdefaults__ = kwdefaults
 
     def _enter(self, obj: Any, where: str) -> None:
-        self.visited.add(id(obj))
         cls = type(obj)
         if not refuses_writes_once_held(cls):
             raise _refused(where, f"a {cls.__qualname__}, whose class neither refuses writes once held nor is frozen")
@@ -284,11 +274,4 @@ class _Walk:
 def hold_what_it_holds(problem: Any) -> None:
     """Hold what ``problem`` holds, and mark it (#3092 stage 1b): the walk this module's docstring states, from the
     problem. Its own attributes are written by the same rule, and the problem is marked last."""
-    walk = _Walk()
-    walk.held(problem, type(problem).__qualname__)
-    _VISITED[problem] = frozenset(walk.visited)
-
-
-def visited_by_the_build(problem: Any) -> frozenset[int]:
-    """The ids of the library objects ``problem``'s build, or its load, visited."""
-    return _VISITED[problem]
+    _Walk().held(problem, type(problem).__qualname__)
