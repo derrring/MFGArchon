@@ -24,6 +24,7 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.config import PicardConfig
 from mfgarchon.core import hamiltonian as hm
 from mfgarchon.core.build_walk import defines_a_library_class
 from mfgarchon.core.coupling_costs import PotentialCost
@@ -288,6 +289,7 @@ def test_the_build_seals_a_library_object_whose_class_does_not_refuse_writes():
 #: what -> (the value planted on a grid, the class the refusal names)
 REFUSED_AT_THE_BUILD = {
     "a library dataclass with a generated __eq__": (_ComparedByClass, "_ComparedByClass"),
+    "a pydantic model": (PicardConfig, "PicardConfig"),
     "a deque": (lambda: collections.deque([0.25]), "deque"),
 }
 
@@ -295,9 +297,9 @@ REFUSED_AT_THE_BUILD = {
 @pytest.mark.parametrize("what", list(REFUSED_AT_THE_BUILD))
 def test_the_build_refuses_to_hold_what_cannot_refuse_writes(what):
     """The build refuses, naming its class and its path, a library object it cannot seal, here a dataclass whose
-    generated ``__eq__`` compares classes, and a mutable container that no held type stands in for. Sealed, the
-    dataclass would compare unequal to an equal one; held, the deque would stay writable, as a point cloud was (#3109
-    plans v5 and v6)."""
+    generated ``__eq__`` compares classes and a pydantic model, and a mutable container that no held type stands in
+    for. Sealed, the dataclass or the model would compare unequal to an equal one; held, the deque would stay
+    writable, as a point cloud was (#3109 plans v5 and v6)."""
     make, name = REFUSED_AT_THE_BUILD[what]
     grid = _grid()
     object.__setattr__(grid, "planted", make())  # past the refusal a constructed grid makes
