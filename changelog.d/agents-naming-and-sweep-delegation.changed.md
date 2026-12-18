@@ -9,8 +9,6 @@
       is renamed only on the user's ruling for it; a family of
       descriptions given per value of the common noise goes into the existing `hamiltonian=` or
       `lagrangian=` as a family type, with no parameter of its own;
-    - in the suite sweep, the approving session decides the deletions held for the user (an oracle target, a test
-      an open issue names, a mutation's only credited node), listing each with the rule that deletes it; there
-      an oracle target is judged too, for a source, a tolerance that follows from it or is a named
-      rival's measured error over a stated factor, and a red run under its defect.
+    - in the suite sweep, the approving session decides the deletions held for the user (an oracle target),
+      listing each with the rule that deletes it.
   - User ruling of 2026-12-13: what a test receives from a fixture or helper is what its assertions read from it.

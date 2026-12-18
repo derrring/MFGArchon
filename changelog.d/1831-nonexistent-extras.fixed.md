@@ -14,4 +14,3 @@
   either — so the documented developer-onboarding path has been handing every new contributor a
   silent partial install. `uv` behaves like pip here, warning and exiting 0. A tree-wide sweep
   after this change finds no remaining install site naming an undeclared extra.
-
