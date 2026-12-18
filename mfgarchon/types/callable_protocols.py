@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol, runtime_checkable
 import numpy as np
 from numpy.typing import NDArray
 
-from mfgarchon.types.held import _RefusesWritesOnceBuilt
+from mfgarchon.types.held import _RefusesWritesOnceBuilt, fill_cache
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
@@ -344,7 +344,7 @@ _KEPT_SETS = 32
 
 
 @dataclass
-class CheckState:
+class CheckState(_RefusesWritesOnceBuilt):
     """What is kept of a body's comparisons, never the body itself: the slots it binds, and the points and times at which its
     batch and point reads have been compared and agreed. So what a body was accepted on stands for those reads and no others
     (#3033). A refusal is not kept: it raises, and a later read compares again. Every `BoundCallable` reads and writes one,
@@ -366,7 +366,7 @@ class CheckState:
 
     def record(self, entries: Sequence[NDArray]) -> ComparedPoints:
         kept = ComparedPoints(tuple(entry.copy() for entry in entries), _sketch(entries))
-        self.compared = (*self.compared, kept)[-_KEPT_SETS:]
+        fill_cache(self, "compared", (*self.compared, kept)[-_KEPT_SETS:])
         return kept
 
 

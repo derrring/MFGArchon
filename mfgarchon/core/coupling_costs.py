@@ -34,7 +34,7 @@ problem's grid, measure and topology. The operators they bind to read no problem
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -227,9 +227,6 @@ class CombinedCost(_SummableCost):
         costs: The parts, each a `CouplingCost` -- the library's or the user's; a `CombinedCost` among them is
             flattened.
     """
-
-    #: The parts, held by a built problem as a tuple (#3092)
-    _held_as: ClassVar[dict[str, type]] = {"costs": tuple}
 
     def __init__(self, costs: Sequence[CouplingCost]):
         flat = [part for cost in costs for part in _parts(cost)]

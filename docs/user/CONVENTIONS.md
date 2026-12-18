@@ -285,7 +285,11 @@ and as a pickled problem is loaded, the problem walks what it holds: its compone
 its routes read, and what they hold, such as a control cost, a coupling cost, an energy, a kernel, a noise process
 or a bound callable; its geometry, with the geometry's boundary conditions, their segments, and its mesh or network
 data; and a user's subclass of any of these. Each such object then refuses every attribute write and delete, private
-names and an assignment to `__dict__` included, with a `TypeError` naming its class and the attribute. The problem
+names and an assignment to `__dict__` included, with a `TypeError` naming its class and the attribute, and each list,
+dict or set it holds refuses every in-place change, with a `TypeError` naming the holder's class and the attribute.
+The build refuses, with a `TypeError` naming the class and where the problem holds it, an object of a library class,
+or of a subclass of one, that neither refuses writes once held nor is a frozen dataclass, and a mutable container of
+another type: a subclass of list, dict or set, a `deque`, a `bytearray`, an `array.array`. The problem
 and its components refuse an assignment as § *A problem's inputs are given to its constructor* says, with a
 `NotImplementedError`, and the problem now refuses private names too; a delete on either raises the `TypeError`. A
 library mixin's method that writes on a built problem is refused as the problem's own assignment is,
@@ -317,23 +321,28 @@ the caller keeps its own, the memory of the arrays it passed is doubled. An arra
 (`TensorProductGrid.coordinates[*]`, the three energies' `_w`, `QuadraticInteractionEnergy._nodes`) is copied as
 well.
 
-A container a built problem holds changes type. `solver_recommendations`, the components' `parameters` and the
-problem's records of its inputs become read-only mappings (`mappingproxy`). `solver_compatible`, `spatial_bounds`,
-`spatial_shape` and a summed coupling cost's `costs` become tuples.
+A list, dict or set a built problem holds keeps its type: it is a `HeldList`, `HeldDict` or `HeldSet`, which is an
+instance of, and compares equal to, a list, dict or set with the same items, and refuses every in-place change. A
+copy, by `copy.copy`, `copy.deepcopy`, `pickle`, a slice, `.copy()` or an operator such as `+` or `|`, is the plain
+type and accepts changes. The problem's `spatial_bounds` is a tuple of `(min, max)` pairs where you or the geometry
+give a list, and its `spatial_shape` a tuple.
 
 A sparse matrix the problem holds is stored canonically: duplicate entries are summed and the indices sorted. Its
 `nnz` and the order of its `data` and `indices` can therefore differ from the matrix you passed. Its values are the
 same.
 
 **What is not refused:**
-- a write made past the class: `object.__setattr__`, `object.__delattr__`, an item of `vars(obj)`, and an attribute
-  of a function object. Python gives a class no hook on these;
+- a write made past the class: `object.__setattr__`, `object.__delattr__`, an item of `vars(obj)`, an attribute of
+  a function object, a function's closure cell, an item of a `functools.partial`'s `keywords`, and a call through a
+  base type's own method, such as `list.append(held, x)` or `dict.__setitem__(held, k, v)`. Python gives a class no
+  hook on these;
 - a write to a class, which changes the library's code for every instance;
-- a value the problem does not hold, such as a global or a closure variable your callable reads. Routes read it at
-  each call;
+- a value the problem does not hold, such as a global or a closure variable your callable reads, or the dict behind
+  a `mappingproxy` you pass. Routes read it at each call;
 - an object of a class the library does not define, such as the energy your own coupling cost's `bind` returns. A
   geometry's sparse matrices (`scipy.sparse`) are such objects. Their arrays are read-only copies, but an attribute
-  of the matrix itself can still be reassigned;
+  of the matrix itself can still be reassigned. A network's `igraph` graph is another, which the network reads only
+  while it is built;
 - a problem loaded through a subclass's `__setstate__` that restores by `self.__dict__.update(state)` without
   calling `super().__setstate__(state)`. Neither it nor anything it holds is marked.
 

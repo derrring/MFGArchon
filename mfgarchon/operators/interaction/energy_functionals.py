@@ -60,7 +60,7 @@ Issue #1642: contract freeze (D-1..D-5) and the ``energy()`` quadrature repair.
 from __future__ import annotations
 
 import inspect
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 import numpy as np
 
@@ -542,9 +542,6 @@ class CombinedEnergy(_RefusesWritesOnceBuilt):
     """
 
     _WEIGHT_RTOL = 1e-12
-
-    #: The parts, held by a built problem as a tuple (#3092)
-    _held_as: ClassVar[dict[str, type]] = {"_components": tuple}
 
     def __init__(self, components: Sequence[EnergyFunctional]):
         comps = list(components)

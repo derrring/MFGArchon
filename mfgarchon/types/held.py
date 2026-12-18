@@ -1,5 +1,8 @@
 """The one refusal of a write to an object a built problem holds, and its mark (#3092).
 
+`HeldList`, `HeldDict` and `HeldSet` are what a problem's build holds in place of each list, dict and set it meets:
+each refuses every in-place change, and its copies are the plain type (`held_container`).
+
 `_RefusesWritesOnceBuilt` refuses an attribute write or delete, private names and ``__dict__`` included, on an
 instance that carries the mark `_WRITES_REFUSED`. Two places set it:
 
@@ -69,6 +72,68 @@ def _refusal(obj: Any, name: str) -> str:
         f"{cls} refuses a write to {name} {when} (#3092): build a new {cls} with the value you want, and a new problem "
         "from it."
     )
+
+
+def _refuse(self: Any, *args: Any, **kwargs: Any) -> Any:
+    """Refuse an in-place change of a held list, dict or set, naming where the build met it."""
+    kind = type(self).__mro__[1].__name__
+    where = getattr(self, "_where", f"a held {kind}")
+    raise TypeError(
+        f"{where} refuses an in-place change once a built problem holds it (#3092). A copy, {kind}(...), accepts "
+        "one; to solve with other values, build a new object and a new problem from it."
+    )
+
+
+class HeldList(list):
+    """A list a built problem holds: equal to, and an instance of, the list it was built from, refusing every in-place
+    change (#3092). A copy, by ``copy``, ``deepcopy``, ``pickle``, a slice or ``.copy()``, is a plain list."""
+
+    __slots__ = ("_where",)
+    __setitem__ = __delitem__ = __iadd__ = __imul__ = _refuse
+    append = extend = insert = pop = remove = clear = sort = reverse = _refuse
+
+    def __reduce_ex__(self, protocol: Any) -> Any:
+        return (list, (list(self),))
+
+
+class HeldDict(dict):
+    """A dict a built problem holds: equal to, and an instance of, the dict it was built from, refusing every in-place
+    change (#3092). A copy, by ``copy``, ``deepcopy``, ``pickle``, ``.copy()`` or ``|``, is a plain dict."""
+
+    __slots__ = ("_where",)
+    __setitem__ = __delitem__ = __ior__ = _refuse
+    update = setdefault = pop = popitem = clear = _refuse
+
+    def __reduce_ex__(self, protocol: Any) -> Any:
+        return (dict, (dict(self),))
+
+
+class HeldSet(set):
+    """A set a built problem holds: equal to, and an instance of, the set it was built from, refusing every in-place
+    change (#3092). A copy, by ``copy``, ``deepcopy``, ``pickle``, ``.copy()`` or an operator, is a plain set."""
+
+    __slots__ = ("_where",)
+    __ior__ = __iand__ = __isub__ = __ixor__ = _refuse
+    add = discard = remove = pop = clear = update = _refuse
+    difference_update = intersection_update = symmetric_difference_update = _refuse
+
+    def __reduce_ex__(self, protocol: Any) -> Any:
+        return (set, (set(self),))
+
+
+_HELD_TYPES: dict[type, type] = {list: HeldList, dict: HeldDict, set: HeldSet}
+
+
+def held_container(value: list | dict | set, where: str) -> HeldList | HeldDict | HeldSet:
+    """``value``, a list, dict or set of exactly that type, as what a problem's build holds in its place: a copy of its
+    items that refuses every in-place change, naming ``where``."""
+    held = _HELD_TYPES[type(value)](value)
+    object.__setattr__(held, "_where", where)
+    return held
+
+
+def is_held_container(value: Any) -> bool:
+    return type(value) in (HeldList, HeldDict, HeldSet)
 
 
 def _without_the_mark(state: Any) -> Any:

@@ -4,7 +4,6 @@ import dataclasses
 import inspect
 import sys
 from dataclasses import dataclass
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
 
 import numpy as np
@@ -58,7 +57,7 @@ from mfgarchon.utils.numerical.quadrature import integrate_on_weights, trailing_
 # Use unified nD-capable BoundaryConditions from conditions.py
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable
 
     from numpy.typing import NDArray
 
@@ -521,6 +520,12 @@ def _set_leaves(section: Any, where: str) -> list[tuple[str, Any, str]]:
     return leaves
 
 
+def _as_pairs(bounds: Any) -> Any:
+    """``bounds`` as the problem holds them: a tuple of ``(min, max)`` pairs where the caller or a geometry gave a list,
+    so that they compare equal to a tuple (#3092); ``None`` and an array as given."""
+    return tuple(bounds) if isinstance(bounds, list) else bounds
+
+
 class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     """
     Unified MFG problem class that can handle both predefined and custom formulations.
@@ -561,16 +566,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     # Methods a subclass may define that take #2375 ruling 8's order, checked at class creation. A subclass that adds
     # such methods declares them here too; the tables are merged along the MRO. An MFGProblem declares none: a
     # subclass's `hamiltonian` and `running_cost` are retired inputs, refused at every route (#3018 stage 2).
-    #: The containers the build holds in another type, each rebuilt by the build's walk: a record or a table as a
-    #: ``mappingproxy``, a list as a ``tuple`` (#3092)
-    _held_as: ClassVar[dict[str, type]] = {
-        "_components_inputs": MappingProxyType,
-        "_v1_inputs": MappingProxyType,
-        "solver_recommendations": MappingProxyType,
-        "solver_compatible": tuple,
-        "spatial_bounds": tuple,
-        "spatial_shape": tuple,
-    }
     _ruling8_methods: ClassVar[dict[str, Slots | None]] = {}
     # The names MFGProblem.__init__ writes, and only there, through `_hold`, each with its advice (#3018 stage 2, line 66).
     # A subclass whose constructor writes names of its own declares them here too; the tables are merged along the MRO.
@@ -639,10 +634,10 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     initial_mass: float
     initial_mass_measure: str
     is_custom: bool
-    solver_compatible: tuple[str, ...]
-    solver_recommendations: Mapping[str, str]
-    _components_inputs: Mapping[str, Any]
-    _v1_inputs: Mapping[str, Any]
+    solver_compatible: list[str]
+    solver_recommendations: dict[str, str]
+    _components_inputs: dict[str, Any]
+    _v1_inputs: dict[str, Any]
     _v1_model: Model
     _v1_conditions: Conditions
     _volatility: float | NDArray | Callable[..., Any]
@@ -1333,7 +1328,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         self._hold("dimension", geometry.dimension)
 
         # Store n-D parameters
-        self._hold("spatial_bounds", spatial_bounds)
+        self._hold("spatial_bounds", _as_pairs(spatial_bounds))
 
         # The geometry owns the grid shape, as this comment always said. The three branches that
         # stood here recomputed it: the first two from `spatial_discretization` (agreeing with the
@@ -1538,7 +1533,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             # Apply configuration from geometry
             self._hold("num_spatial_points", config["num_spatial_points"])
             self._hold("spatial_shape", config["spatial_shape"])
-            self._hold("spatial_bounds", config["spatial_bounds"])
+            self._hold("spatial_bounds", _as_pairs(config["spatial_bounds"]))
 
         elif geometry.geometry_type == GeometryType.UNSTRUCTURED_MESH:
             # BaseGeometry - unstructured mesh via Gmsh. A mesh another problem holds is read, not generated again, so
@@ -1571,7 +1566,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             self._hold("num_spatial_points", config["num_spatial_points"])
             self._hold("collocation_points", geometry.get_spatial_grid())
             self._hold("spatial_shape", config["spatial_shape"])
-            self._hold("spatial_bounds", config.get("spatial_bounds"))
+            self._hold("spatial_bounds", _as_pairs(config.get("spatial_bounds")))
 
             # Store graph-specific data if available
             if "graph_data" in config:
@@ -1585,7 +1580,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             self._hold("num_spatial_points", config["num_spatial_points"])
             self._hold("collocation_points", geometry.get_spatial_grid())
             self._hold("spatial_shape", config["spatial_shape"])
-            self._hold("spatial_bounds", config.get("spatial_bounds"))
+            self._hold("spatial_bounds", _as_pairs(config.get("spatial_bounds")))
 
     # =========================================================================
     # Geometry Type Helper Properties (Phase 2 of Issue #435)
@@ -2152,7 +2147,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         if not self.solver_compatible:
             raise RuntimeError("Solver compatibility not detected. This indicates __init__ didn't complete properly.")
 
-        return {  # copies: what the problem holds is a tuple and a mappingproxy (#3092)
+        return {  # copies: what the problem holds refuses an in-place change (#3092)
             "compatible": list(self.solver_compatible),
             "recommendations": dict(self.solver_recommendations),
             "dimension": self.dimension,

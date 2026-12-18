@@ -1556,8 +1556,8 @@ def test_a_public_name_outside_the_table_is_allowed_until_the_constructor_return
 
 def test_the_advice_for_a_public_name_run_as_worded():
     """Line 68, run: data of your own set before super().__init__() is held, and solves (above); given as
-    MFGComponents(parameters=) in the components= form it is read back, and the problem solves. A built problem holds
-    its components' parameters as a read-only mapping, in either form, so an update in place is refused and leaves them
+    MFGComponents(parameters=) in the components= form it is read back, and the problem solves. A built problem's
+    components refuse an in-place change to their parameters, in either form, so an update is refused and leaves them
     as they were (#3092, N3). An accessor defined on a subclass is the subclass's, and the problem solves (the
     approver's S2). A read-only property follows what it derives from: Nt_points is Nt + 1. Mutant: the parameters held
     as the caller's dict."""
@@ -1565,7 +1565,7 @@ def test_the_advice_for_a_public_name_run_as_worded():
     assert mine.components.parameters["mine"] == 3
     assert _finite(_solve(mine))
     for problem in (mine, _in_the_model_form_plain()):
-        with pytest.raises(TypeError, match=r"'mappingproxy' object does not support item assignment"):
+        with pytest.raises(TypeError, match=r"\.parameters\b"):  # either form's components class
             problem.components.parameters["more"] = 4
         assert "more" not in problem.components.parameters
     own = _plain(cls=_OwnInfo)
@@ -2206,7 +2206,7 @@ SHAPES = {
     "P: MFGProblem.__init__ by name, then label": (lambda: _plain(cls=_ByName), _assigned_after("_ByName", "label")),
     "R: a solve inside the constructor, its result in the components' parameters": (
         lambda: _plain(cls=_SolvesInside, change_first=False, keep="parameters"),
-        (TypeError, r"^'mappingproxy' object does not support item assignment$"),
+        (TypeError, r"MFGComponents\.parameters"),
     ),
     "R: a solve inside the constructor, its result kept as an attribute": (
         lambda: _plain(cls=_SolvesInside, change_first=False, keep="attribute"), _assigned_after("_SolvesInside", "result")

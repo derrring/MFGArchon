@@ -13,8 +13,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import KW_ONLY, dataclass, field
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -64,7 +63,7 @@ _FIELD_ADVICE: dict[str, str] = {
     "u_terminal": "Give it as MFGComponents(u_terminal=) in the components= form, or as Conditions(u_terminal=) in the "
     "model/domain/conditions form",
     "parameters": "Give it as MFGComponents(parameters=) in the components= form, and build a new problem: a built "
-    "problem holds its components' parameters as a read-only mapping (#3092)",
+    "problem's components refuse an in-place change to their parameters (#3092)",
     "description": "Give it as MFGComponents(description=) in the components= form; the model/domain/conditions form "
     "takes none (#2623)",
     "problem_type": "Give it as MFGComponents(problem_type=) in the components= form; the model/domain/conditions form "
@@ -148,9 +147,6 @@ class MFGComponents(_RefusesWritesOnceBuilt):
     description: str = "MFG Problem"
     problem_type: str = "mfg"
 
-    # The parameters a built problem holds, as a read-only mapping (#3092 stage 1b)
-    _held_as: ClassVar[dict[str, type]] = {"parameters": MappingProxyType}
-
     def __setattr__(self, name: str, value: Any) -> None:
         """Assign ``name``, refused once a built problem holds these components, private names included (#3018 stage 2,
         line 66): the build marks what the problem holds (#3092). The boundary conditions are not judged, line 51's
@@ -179,7 +175,7 @@ def own_copy_for_a_problem(components: MFGComponents | None) -> MFGComponents | 
     A construction marks the components it holds as its own, which then refuse an assignment (#3018 stage 2; the build's
     walk, #3092); into a shallow copy, the mark leaves the caller's components object the caller's to change. Nothing
     derived is written into them: the problem holds what it derives (#3028). On the copy the build holds each array as a
-    read-only copy and the parameters as a read-only mapping (#3092); the other values are shared, and no construction
+    read-only copy and the parameters as a dict that refuses an in-place change (#3092); the other values are shared, and no construction
     writes into the caller's (#2702's census). ``MFGProblem`` reads this.
     """
     return None if components is None else copy.copy(components)

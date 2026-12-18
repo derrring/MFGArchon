@@ -25,6 +25,8 @@ from typing import Any, ClassVar
 import numpy as np
 from scipy.sparse import csr_matrix
 
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
+
 
 class NetworkBackendType(Enum):
     """Available network backend types."""
@@ -70,7 +72,7 @@ class BackendNotAvailableError(NetworkBackendError):
     """Raised when requested backend is not available."""
 
 
-class AbstractNetworkBackend(ABC):
+class AbstractNetworkBackend(_RefusesWritesOnceBuilt, ABC):
     """Abstract base class for network backends."""
 
     def __init__(self) -> None:
@@ -369,7 +371,7 @@ class NetworkXBackend(AbstractNetworkBackend):
         return self.nx.average_clustering(graph, weight="weight")
 
 
-class NetworkBackendManager:
+class NetworkBackendManager(_RefusesWritesOnceBuilt):
     """
     Unified network backend manager.
 

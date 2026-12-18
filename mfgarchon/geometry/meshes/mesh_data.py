@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum, auto
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
@@ -82,6 +82,8 @@ class MeshData(_RefusesWritesOnceBuilt):
     quality_metrics: dict[str, Any] | None = None
     element_volumes: NDArray[np.floating] | None = None
     metadata: dict[str, Any] | None = None
+    #: Filled by `compute_mesh_quality()`, after the build too, and read only by the export: a listed cache (#3092)
+    _listed_caches: ClassVar[frozenset[str]] = frozenset({"quality_metrics"})
 
     def __post_init__(self):
         """Initialize derived quantities and validate mesh data."""

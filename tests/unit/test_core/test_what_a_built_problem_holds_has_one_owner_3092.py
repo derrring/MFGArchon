@@ -22,10 +22,14 @@ The problems walked are:
   holds would be refused, so the second problem solves the same game;
 - one problem per geometry family;
 - the nine edge cases;
-- a deep copy and a pickled copy of a problem, which a load marks by the same walk."""
+- a deep copy and a pickled copy of a problem, which a load marks by the same walk.
+
+The last three tests are refusals plan v5 (option A) adds: an in-place change to a list, dict or set a held object
+holds; a build that would hold an object it cannot make refuse writes; and a write to a held point cloud."""
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import copy
 import copyreg
@@ -49,7 +53,7 @@ from mfgarchon.core.build_walk import defines_a_library_class, is_a_stop, listed
 from mfgarchon.core.coupling_costs import InteractionCost, PotentialCost
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc
+from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
 from mfgarchon.operators.interaction.energy_functionals import potential_reader
 from mfgarchon.operators.interaction.kernels import GaussianKernel
 from mfgarchon.types.callable_protocols import _defined_by_the_library
@@ -97,7 +101,7 @@ def _referents(obj):
     """(label, referent, whether it is a dict key) for each object `gc.get_referents` finds from ``obj``. A dict gives its
     keys and values. A library object gives its attributes and slots less its listed caches' (stop 5): its ``__dict__``
     is read first, so that it is one referent, whose items are labelled."""
-    if type(obj) is dict:
+    if isinstance(obj, dict):
         return [pair for k, v in obj.items() for pair in ((f"{{{k!r}}}", k, True), (f"[{k!r}]", v, False))]
     if not defines_a_library_class(obj):
         return [(f"<{type(r).__name__}>", r, False) for r in gc.get_referents(obj)]
@@ -676,3 +680,94 @@ def test_a_copy_of_a_built_problem_holds_alone_what_it_holds(load):
     clone = load(problem)
     assert clone.components is not problem.components
     assert {"MFGProblem", "MFGComponents", "SeparableHamiltonian", "QuadraticControlCost"} <= _held_alone(clone)
+
+
+# ---- what option A refuses (plan v5)
+
+
+def _with_an_exit_by_region():
+    """A grid whose exit is placed by a region, ``{0: (0.9, 1.0)}``, a dict its boundary routes read."""
+    exit_ = BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=0.0, region={0: (0.9, 1.0)})
+    bc = BoundaryConditions(dimension=1, segments=[exit_], default_bc=BCType.NO_FLUX)
+    return TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[N], boundary_conditions=bc)
+
+
+def _with_a_set():
+    grid = _grid()
+    object.__setattr__(grid, "planted", {0.25, 0.5})  # no library class a problem holds holds a set
+    return grid
+
+
+#: kind -> (the geometry; the container a built problem holds through it; an in-place change; the holder it names)
+IN_PLACE = {
+    "list": (_grid, lambda g: g.spacing, lambda c: c.__setitem__(0, 0.2), r"TensorProductGrid\.spacing"),
+    "dict": (
+        _with_an_exit_by_region,
+        lambda g: g.get_boundary_conditions().segments[0].region,
+        lambda c: c.__setitem__(0, (0.0, 1.0)),
+        r"BCSegment\.region",
+    ),
+    "set": (_with_a_set, lambda g: g.planted, lambda c: c.add(0.75), r"TensorProductGrid\.planted"),
+}
+
+
+def _built_on(geometry, **components):
+    inputs = MFGComponents(
+        hamiltonian=hm.SeparableHamiltonian(_quadratic()), m_initial=_m0, u_terminal=_ut, **components
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return MFGProblem(geometry=geometry, T=0.5, Nt=NT, volatility=0.3, components=inputs)
+
+
+@pytest.mark.parametrize("kind", list(IN_PLACE))
+def test_an_in_place_change_to_what_a_held_object_holds_is_refused(kind):
+    """A list, dict or set a held object holds refuses an in-place change, naming its holder and attribute, and keeps
+    its items. Without the refusal the change is accepted, and a route that reads the spacing or the exit's region
+    reads the changed value (#3109 review 1, B1)."""
+    make, reach, change, holder = IN_PLACE[kind]
+    geometry = make()
+    _built_on(geometry)
+    held = reach(geometry)
+    before = copy.copy(held)
+    with pytest.raises(TypeError, match=holder):
+        change(held)
+    assert held == before
+
+
+class _Unmarked:
+    """A class with a library module's name, whose objects neither refuse writes once held nor are frozen."""
+
+
+_Unmarked.__module__ = "mfgarchon.planted"
+
+#: what -> (the value planted on a grid, the class the refusal names)
+REFUSED_AT_THE_BUILD = {
+    "an unmarked library class": (_Unmarked, "_Unmarked"),
+    "a deque": (lambda: collections.deque([0.25]), "deque"),
+}
+
+
+@pytest.mark.parametrize("what", list(REFUSED_AT_THE_BUILD))
+def test_the_build_refuses_to_hold_what_cannot_refuse_writes(what):
+    """The build refuses, naming its class and its path, a library object whose class neither refuses writes once held
+    nor is frozen, and a mutable container that no held type stands in for. Without the refusal the problem holds it
+    writable, as it held a point cloud (#3109 plan v5)."""
+    make, name = REFUSED_AT_THE_BUILD[what]
+    grid = _grid()
+    object.__setattr__(grid, "planted", make())  # past the refusal a constructed grid makes
+    with pytest.raises(TypeError, match=rf"TensorProductGrid\.planted\b.*\b{name}\b"):
+        _built_on(grid)
+
+
+def test_a_point_cloud_a_built_problem_holds_refuses_a_write():
+    """An assignment to a held point cloud's positions is refused, and the problem's grid stays as built. Without the
+    refusal it is accepted, and the problem's spatial grid moves with it, by 2.0 here (#3109 plan v5)."""
+    from mfgarchon.geometry.implicit.point_cloud import PointCloudGeometry
+
+    cloud = PointCloudGeometry(np.linspace(0.0, 1.0, 11).reshape(-1, 1))
+    problem = _built_on(cloud, boundary_conditions=no_flux_bc(dimension=1))
+    before = np.array(problem.geometry.get_spatial_grid(), copy=True)
+    with pytest.raises(TypeError, match=r"PointCloudGeometry\b.*\bpositions\b"):
+        cloud.positions = np.linspace(0.0, 3.0, 11).reshape(-1, 1)
+    np.testing.assert_array_equal(problem.geometry.get_spatial_grid(), before)

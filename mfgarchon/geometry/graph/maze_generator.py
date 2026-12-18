@@ -37,6 +37,7 @@ import numpy as np
 
 from mfgarchon.geometry.base import GraphGeometry
 from mfgarchon.geometry.protocol import GeometryType
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -52,7 +53,7 @@ class MazeAlgorithm(Enum):
 
 
 @dataclass(frozen=False, eq=True)
-class Cell:
+class Cell(_RefusesWritesOnceBuilt):
     """
     Represents a cell in the maze grid.
 
@@ -110,7 +111,7 @@ class Cell:
                 other.west = True
 
 
-class Grid:
+class Grid(_RefusesWritesOnceBuilt):
     """Grid of cells for maze generation."""
 
     def __init__(self, rows: int, cols: int):

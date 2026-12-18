@@ -175,7 +175,8 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         """Sort segments by priority (highest first), and refuse a face of an axis the domain lacks."""
         if self.default_bc is not None:
             refuse_a_non_continuum_bc_type(self.default_bc, "BoundaryConditions", "default_bc")
-        self.segments.sort(key=lambda seg: seg.priority, reverse=True)
+        # Into a new list: `dataclasses.replace` on a BC a built problem holds hands this one the held list (#3092)
+        self.segments = sorted(self.segments, key=lambda seg: seg.priority, reverse=True)
         if self.dimension is not None:
             self._refuse_missing_axes(self.dimension)
 

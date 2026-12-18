@@ -61,7 +61,9 @@ WRITE_FLOOR = 0.6
 class _Control:
     """``kind``: "record" (the library's control), "time" ((1 + 4 t) times it), "density" (it over 1 + 0.2 m), "write"
     (the library's control, after flooring the density it was handed at WRITE_FLOOR in place). Every read's (t, x, m) is
-    kept."""
+    kept, in a listed cache, which a built problem does not hold (#3092)."""
+
+    _listed_caches = frozenset({"reads"})
 
     def _shaped(self, t, x, p, m, base):
         # x is a coordinate tuple off a network, and on one the node, an int, as the network geometry hands it (#3012)

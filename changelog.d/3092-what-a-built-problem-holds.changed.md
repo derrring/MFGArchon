@@ -3,9 +3,11 @@
   Lagrangian its routes read and what they hold, its geometry with its boundary conditions, and a user's subclass of
   any of these. Each such object then refuses every attribute write and delete, private names and `__dict__`
   included, with a `TypeError` naming its class and the attribute; the problem and its components refuse an
-  assignment with the `NotImplementedError` they raised before. Except the components, which are the problem's own,
-  and the arrays, these are the caller's own objects, not copies: to change anything, build a new object and a new
-  problem from it. A copy of a held object accepts writes until a problem holds it. See `docs/user/CONVENTIONS.md`,
+  assignment with the `NotImplementedError` they raised before. Each list, dict or set such an object holds refuses
+  every in-place change, with a `TypeError` naming the holder's class and the attribute: a grid's `bounds` and
+  `spacing`, a boundary condition's `segments`, a segment's `region`, the components' `parameters` and
+  `solver_recommendations` among them. Except the components, which are the problem's own, and the arrays, these are
+  the caller's own objects, not copies: to change anything, build a new object and a new problem from it. A copy of a held object accepts writes until a problem holds it. See `docs/user/CONVENTIONS.md`,
   "After the build, every object a problem holds refuses writes".
   - **The geometry and its boundary conditions are held** (user ruling, 2026-12-17). `set_boundary_conditions`, an
     assignment to `boundary_conditions`, `mark_region`, a graph geometry's node conditions, and on a network
@@ -14,9 +16,17 @@
   - **Arrays are copied read-only.** After the build, `model.volatility` is the problem's read-only copy, not the
     array passed. `problem.m_initial *= 2` raises numpy's `ValueError: output array is read-only` and changes
     nothing, where it doubled the problem's array in place and then raised the assignment's `NotImplementedError`.
-  - **Containers change type.** `solver_recommendations` and the components' `parameters` are read-only mappings
-    (`mappingproxy`); `solver_compatible`, `spatial_bounds`, `spatial_shape` and a summed coupling cost's `costs` are
-    tuples.
+  - **Containers keep their type.** A held list, dict or set is a `HeldList`, `HeldDict` or `HeldSet`: an instance of
+    the plain type, equal to it, refusing in-place changes; a copy is the plain type. `spatial_bounds` is a tuple of
+    pairs where it was the list given.
+  - **The build refuses what it cannot hold,** with a `TypeError` naming the class and the path: an object of a
+    library class, or a subclass of one, that neither refuses writes once held nor is a frozen dataclass, and a
+    mutable container no held type stands in for (a subclass of list, dict or set, a `deque`, a `bytearray`, an
+    `array.array`). A point cloud, a geometry projector, a network's backend manager and backends, a maze's grid and
+    cells, the finite-difference functional derivative and the check state of a bound callable now refuse writes
+    once held, where a write to them was accepted.
+  - **`BoundaryConditions` sorts its segments into a new list,** so the list you pass keeps your order, where it was
+    sorted in place.
   - **A held sparse matrix is stored canonically:** duplicates summed and indices sorted, so its `nnz` and the order
     of its `data` and `indices` can differ from the matrix passed. Its values are the same.
   - **A built problem refuses an assignment to a private name, or to `__dict__`,** with the `NotImplementedError`

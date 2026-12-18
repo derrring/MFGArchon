@@ -46,6 +46,8 @@ from collections.abc import Callable
 import numpy as np
 from numpy.typing import NDArray
 
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
+
 # Type definitions
 MeasureDensity = NDArray  # Probability density on spatial domain
 FunctionalOnMeasures = Callable[[MeasureDensity], float | NDArray]  # U[m]
@@ -106,7 +108,7 @@ class FunctionalDerivative(ABC):
         ...
 
 
-class FiniteDifferenceFunctionalDerivative(FunctionalDerivative):
+class FiniteDifferenceFunctionalDerivative(_RefusesWritesOnceBuilt, FunctionalDerivative):
     """
     Finite difference approximation of functional derivatives.
 

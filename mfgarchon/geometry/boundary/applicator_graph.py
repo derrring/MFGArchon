@@ -48,6 +48,7 @@ from mfgarchon.types.callable_protocols import (
     BoundCallable,
     _remembered,
 )
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
 
 # Import base class for inheritance
 from .applicator_base import BaseGraphApplicator
@@ -198,11 +199,11 @@ def _read_graph_constant(value: object, kind: str) -> float:
     return _read_constant(value, kind=kind, where="the graph applicator", advice="pass a finite real number")
 
 
-class _Constant:
+class _Constant(_RefusesWritesOnceBuilt):
     """A constant node value, read where it is built (#2292). It reads no slot, so a reader's time checks pass it, and
-    `_graph_value_at` returns it as built (#2296)."""
+    `_graph_value_at` returns it as built (#2296). It refuses a write once a built problem holds it (#3092)."""
 
-    __slots__ = ("constant",)
+    __slots__ = ("_writes_refused", "constant")
     passes: tuple[str, ...] = ()
 
     def __init__(self, constant: float):
