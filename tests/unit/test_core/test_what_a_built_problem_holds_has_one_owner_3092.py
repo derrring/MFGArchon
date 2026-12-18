@@ -2,8 +2,10 @@
 
 - a mesh changed after it was generated is built on its new parameters (#3109 review 1, B2);
 - a library object that a function the library composed holds refuses a write and a delete (plan v3, kind 2);
-- a list, dict or set a held object holds refuses an in-place change; the build refuses what cannot refuse writes; and
-  a held point cloud refuses a write (plan v5, option A).
+- a list, dict or set a held object holds refuses an in-place change, ``__init__`` included; the build refuses what
+  cannot refuse writes; and a held point cloud refuses a write (plan v5, option A);
+- a held library object whose class neither takes the mixin nor is frozen is sealed by construction, and a held
+  Cox-Ingersoll-Ross process refuses a write to its volatility (plan v6, option (b)).
 
 The enumeration that checked the walk against `gc.get_referents` is a structural check: it runs at the head in scratch,
 beside the census, and its output is in #3092's evidence comments (AGENTS.md, the class line's item 4)."""
@@ -14,6 +16,7 @@ import collections
 import contextlib
 import copy
 import copyreg
+import dataclasses
 import warnings
 
 import pytest
@@ -192,6 +195,14 @@ IN_PLACE = {
         r"BCSegment\.region",
     ),
     "set": (_with_a_set, lambda g: g.planted, lambda c: c.add(0.75), r"TensorProductGrid\.planted"),
+    "list, by __init__": (_grid, lambda g: g.spacing, lambda c: c.__init__([0.2]), r"TensorProductGrid\.spacing"),
+    "dict, by __init__": (
+        _with_an_exit_by_region,
+        lambda g: g.get_boundary_conditions().segments[0].region,
+        lambda c: c.__init__({0: (0.0, 1.0)}),
+        r"BCSegment\.region",
+    ),
+    "set, by __init__": (_with_a_set, lambda g: g.planted, lambda c: c.__init__({0.75}), r"TensorProductGrid\.planted"),
 }
 
 
@@ -208,7 +219,8 @@ def _built_on(geometry, **components):
 def test_an_in_place_change_to_what_a_held_object_holds_is_refused(kind):
     """A list, dict or set a held object holds refuses an in-place change, naming its holder and attribute, and keeps
     its items. Without the refusal the change is accepted, and a route that reads the spacing or the exit's region
-    reads the changed value (#3109 review 1, B1)."""
+    reads the changed value (#3109 review 1, B1). ``__init__`` clears and refills the container in place, so it is
+    refused as well (#3109 review 2, M-2)."""
     make, reach, change, holder = IN_PLACE[kind]
     geometry = make()
     _built_on(geometry)
@@ -220,29 +232,109 @@ def test_an_in_place_change_to_what_a_held_object_holds_is_refused(kind):
 
 
 class _Unmarked:
-    """A class with a library module's name, whose objects neither refuse writes once held nor are frozen."""
+    """A class with a library module's name, whose objects neither refuse writes once held nor are frozen. It defines
+    its own ``__setattr__``, ``__delattr__`` and ``__getstate__``, as a library operator defines ``__getstate__``, so a
+    sealed subclass's MRO reaches them before the mixin's."""
+
+    def __init__(self) -> None:
+        self.value = 0.25
+
+    def __setattr__(self, name: str, value: object) -> None:
+        object.__setattr__(self, name, value)
+
+    def __delattr__(self, name: str) -> None:
+        object.__delattr__(self, name)
+
+    def __getstate__(self) -> dict:
+        return dict(self.__dict__)
 
 
 _Unmarked.__module__ = "mfgarchon.planted"
 
 
+@dataclasses.dataclass
+class _ComparedByClass:
+    """A library dataclass whose generated ``__eq__`` compares classes: the build cannot seal it by swapping its class."""
+
+    value: float = 0.25
+
+
+_ComparedByClass.__module__ = "mfgarchon.planted"
+
+
+def test_the_build_seals_a_library_object_whose_class_does_not_refuse_writes():
+    """A held object of a library class that neither takes the mixin nor is frozen is sealed by construction: it is
+    still the caller's object, an instance of its class by its name, and it refuses a write and a delete, naming its
+    class and the attribute, and keeps its value. Its copy accepts a write. Without the seal the write is accepted,
+    and a route reading the object reads the new value; before plan v6 the build refused the object instead (#3109
+    review 2, B-1)."""
+    planted = _Unmarked()
+    grid = _grid()
+    object.__setattr__(grid, "planted", planted)  # past the refusal a constructed grid makes
+    _built_on(grid)
+    assert grid.planted is planted
+    assert isinstance(planted, _Unmarked)
+    assert type(planted).__name__ == "_Unmarked"
+    with pytest.raises(TypeError, match=r"_Unmarked\b.*\bvalue\b"):
+        planted.value = 0.5
+    with pytest.raises(TypeError, match=r"_Unmarked\b.*\bvalue\b"):
+        del planted.value
+    assert planted.value == 0.25
+    clone = copy.copy(planted)
+    clone.value = 0.5
+    assert clone.value == 0.5
+
+
 #: what -> (the value planted on a grid, the class the refusal names)
 REFUSED_AT_THE_BUILD = {
-    "an unmarked library class": (_Unmarked, "_Unmarked"),
+    "a library dataclass with a generated __eq__": (_ComparedByClass, "_ComparedByClass"),
     "a deque": (lambda: collections.deque([0.25]), "deque"),
 }
 
 
 @pytest.mark.parametrize("what", list(REFUSED_AT_THE_BUILD))
 def test_the_build_refuses_to_hold_what_cannot_refuse_writes(what):
-    """The build refuses, naming its class and its path, a library object whose class neither refuses writes once held
-    nor is frozen, and a mutable container that no held type stands in for. Without the refusal the problem holds it
-    writable, as it held a point cloud (#3109 plan v5)."""
+    """The build refuses, naming its class and its path, a library object it cannot seal, here a dataclass whose
+    generated ``__eq__`` compares classes, and a mutable container that no held type stands in for. Sealed, the
+    dataclass would compare unequal to an equal one; held, the deque would stay writable, as a point cloud was (#3109
+    plans v5 and v6)."""
     make, name = REFUSED_AT_THE_BUILD[what]
     grid = _grid()
     object.__setattr__(grid, "planted", make())  # past the refusal a constructed grid makes
     with pytest.raises(TypeError, match=rf"TensorProductGrid\.planted\b.*\b{name}\b"):
         _built_on(grid)
+
+
+def test_a_held_cox_ingersoll_ross_process_refuses_a_write_to_its_volatility():
+    """A write to the volatility of a Cox-Ingersoll-Ross process a built problem holds is refused, naming the class and
+    the attribute, and the noise path the problem samples at seed 3 is unchanged. Without the refusal the write is
+    accepted and moves that path, by 0.7009 at ``b5538810c`` (#3109 review 2, B-1)."""
+    from mfgarchon.core.stochastic import CoxIngersollRossProcess
+    from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
+
+    components = MFGComponents(
+        hamiltonian=hm.SeparableHamiltonian(_quadratic()),
+        m_initial=lambda x: np.exp(-((x[0] - 0.5) ** 2) / 0.02),
+        u_terminal=lambda x: 0.0 * x[0],
+    )
+    process = CoxIngersollRossProcess(kappa=1.5, mu=0.05, sigma=0.1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        problem = StochasticMFGProblem(
+            xmin=0.0,
+            xmax=1.0,
+            Nx=20,
+            T=0.2,
+            Nt=5,
+            volatility=0.3,
+            noise_process=process,
+            conditional_hamiltonian=lambda x, p, m, theta: 0.5 * p**2,
+            components=components,
+        )
+    before = problem.sample_noise_path(seed=3)
+    with pytest.raises(TypeError, match=r"CoxIngersollRossProcess\b.*\bsigma\b"):
+        process.sigma = 5.0
+    np.testing.assert_array_equal(problem.sample_noise_path(seed=3), before)
 
 
 def test_a_point_cloud_a_built_problem_holds_refuses_a_write():

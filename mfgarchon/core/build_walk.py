@@ -10,22 +10,26 @@ walks every object the problem holds and:
   every in-place change and names where the walk met it. It refuses, naming the path, a mutable container of any other
   type: a subclass of list, dict or set, a ``deque``, a ``bytearray``, an ``array.array``;
 - marks each library object whose class takes `_RefusesWritesOnceBuilt`, which then refuses every attribute write or
-  delete. A frozen dataclass refuses them already. It refuses, naming the class and the path, a library object whose
-  class does neither.
+  delete. A frozen dataclass refuses them already. A library object whose class does neither is sealed by
+  construction: its class is swapped for a subclass that takes the mixin (`_sealed_class`), and it is marked. It is
+  an instance of its class still, its name is unchanged, and its copies and pickles are of its class, unmarked. The
+  build refuses, naming the class, the reason and the path, one it cannot seal (`_why_it_cannot_be_sealed`).
 
 Each write goes through `mfgarchon.types.held.hold`, the one writer, before the holder is marked. A container is
 rebuilt, never changed in place, so a container the caller holds is left as it was.
 
-**The edges.** An attribute (``__dict__`` or a slot) of an object whose class has a ``mfgarchon`` class in its MRO; an
-item of a list, tuple, dict (its values), set, frozenset or ``mappingproxy``; and, of a callable the library composed
+**The edges.** An attribute (``__dict__`` or a slot) of a library object: one whose own class ``mfgarchon`` defines, or
+whose class has a ``mfgarchon`` class in its MRO and refuses writes once held; an item of a list, tuple, dict (its
+values), set, frozenset or ``mappingproxy``; and, of a callable the library composed
 (`_defined_by_the_library`), a function's closure cells, its ``__dict__`` values, its defaults and keyword defaults, a
 bound method's ``__self__`` and ``__func__``, and a ``functools.partial``'s function, arguments, keywords and
 ``__dict__``.
 
 **The stops.** A module, a class, a module's namespace and the logging objects, which are the process's; a callable the
-library did not compose, whose reads are its own; an object of a class with no ``mfgarchon`` class in its MRO; an enum
-member, which every object in the process that names it shares; and the attributes a class names in ``_listed_caches``,
-each written by its one writer after the build.
+library did not compose, whose reads are its own; the caller's object, whose own class ``mfgarchon`` does not define
+and which does not refuse writes once held, a subclass the caller defines on a library protocol or base included; an
+enum member, which every object in the process that names it shares; and the attributes a class names in
+``_listed_caches``, each written by its one writer after the build.
 
 **A second build.** A walk over a problem whose objects another problem already holds writes nothing on them: each
 array it meets there is a copy a build made, which it keeps.
@@ -49,7 +53,16 @@ import numpy as np
 import scipy.sparse as sp
 
 from mfgarchon.types.callable_protocols import _defined_by_the_library
-from mfgarchon.types.held import _RefusesWritesOnceBuilt, held_container, hold, is_held_container, mark_held
+from mfgarchon.types.held import (
+    _refusal,
+    _RefusesWritesOnceBuilt,
+    _without_the_mark,
+    held_container,
+    hold,
+    is_held_container,
+    mark_held,
+    writes_refused,
+)
 
 #: The containers the walk enters
 _CONTAINERS = (list, tuple, dict, set, frozenset, MappingProxyType)
@@ -136,6 +149,110 @@ def _refused(where: str, what: str) -> TypeError:
 
 def _slot_names(cls: type) -> list[str]:
     return [name for name in copyreg._slotnames(cls) if name != "_writes_refused"]  # type: ignore[attr-defined]
+
+
+def _the_library_defines(cls: type) -> bool:
+    """Whether ``mfgarchon`` defines ``cls`` itself: its own module, whatever its bases are. A subclass the caller defines
+    on a library protocol or base is the caller's."""
+    return (getattr(cls, "__module__", None) or "").partition(".")[0] == "mfgarchon"
+
+
+def _new_object(cls: type, *args: Any) -> Any:
+    """``copyreg.__newobj__`` under another name. A sealed object's reduction names the class it seals, and pickle
+    refuses ``copyreg.__newobj__`` for a class that is not the object's own."""
+    return cls.__new__(cls, *args)
+
+
+def _new_object_ex(cls: type, args: Any, kwargs: Any) -> Any:
+    """``copyreg.__newobj_ex__`` under another name, as `_new_object`."""
+    return cls.__new__(cls, *args, **kwargs)
+
+
+#: Each sealed class the build made, by the library class it seals
+_SEALED_CLASSES: dict[type, type] = {}
+
+
+def _why_it_cannot_be_sealed(obj: Any) -> str | None:
+    """Why the build cannot seal ``obj`` by swapping its class, or None where it can. Each reason is a kind whose
+    behaviour the swap would change: equality, copies, or what construction returns."""
+    cls = type(obj)
+    params = getattr(cls, "__dataclass_params__", None)
+    if params is not None and params.eq:
+        return "a dataclass whose generated __eq__ compares classes, so a sealed one would not equal an equal one"
+    if any((getattr(k, "__module__", None) or "").partition(".")[0] == "pydantic" for k in cls.__mro__):
+        return "a pydantic model, which compares classes and whose own copies would keep the seal"
+    if any("__new__" in vars(k) and _the_library_defines(k) for k in cls.__mro__):
+        return "a class whose own __new__ decides what is constructed"
+    if getattr(obj, "__dict__", None) is None and "_writes_refused" not in copyreg._slotnames(cls):  # type: ignore[attr-defined]
+        return "an object with no __dict__ to carry the mark"
+    return None
+
+
+def _sealed_class(cls: type) -> type:
+    """The subclass of ``cls`` a held object of ``cls`` is swapped to. Its layout is ``cls``'s, so the swap is allowed;
+    the refusal is its own, ahead of ``cls`` in the MRO; its name and module are ``cls``'s; and its copies and pickles
+    are objects of ``cls``. Made once per class."""
+    sealed = _SEALED_CLASSES.get(cls)
+    if sealed is not None:
+        return sealed
+
+    def setattr_refused_once_held(self: Any, name: str, value: Any) -> None:
+        if writes_refused(self):
+            raise TypeError(_refusal(self, name))
+        super(made, self).__setattr__(name, value)
+
+    def delattr_refused_once_held(self: Any, name: str) -> None:
+        if writes_refused(self):
+            raise TypeError(_refusal(self, name))
+        super(made, self).__delattr__(name)
+
+    def state_without_the_mark(self: Any) -> Any:
+        state = super(made, self).__getstate__()
+        if isinstance(state, tuple) and len(state) == 2:
+            return (_without_the_mark(state[0]), _without_the_mark(state[1]))
+        return _without_the_mark(state)
+
+    def reduced_to_the_class(self: Any, protocol: Any) -> Any:
+        reduced = super(made, self).__reduce_ex__(protocol)
+        if isinstance(reduced, str):
+            return reduced
+        parts = list(reduced)
+        if parts[0] is made:
+            parts[0] = cls
+        if len(parts) > 1 and parts[1] and parts[1][0] is made:
+            parts[1] = (cls, *parts[1][1:])
+        newobj = {copyreg.__newobj__: _new_object, copyreg.__newobj_ex__: _new_object_ex}  # type: ignore[attr-defined]
+        parts[0] = newobj.get(parts[0], parts[0])
+        return tuple(parts)
+
+    namespace = {
+        "__slots__": (),
+        "__module__": cls.__module__,
+        "__qualname__": cls.__qualname__,
+        "__doc__": cls.__doc__,
+        "__setattr__": setattr_refused_once_held,
+        "__delattr__": delattr_refused_once_held,
+        "__getstate__": state_without_the_mark,
+        "__reduce_ex__": reduced_to_the_class,
+    }
+    made: type[Any] = type(cls)(cls.__name__, (cls, _RefusesWritesOnceBuilt), namespace)
+    _SEALED_CLASSES[cls] = made
+    return made
+
+
+def _the_seal_for(obj: Any, where: str) -> type:
+    """The sealed class ``obj`` is swapped to once the walk has held what it holds, or the build's refusal, naming its
+    class, why it cannot be sealed and ``where``."""
+    cls = type(obj)
+    why = _why_it_cannot_be_sealed(obj)
+    if why is None:
+        try:
+            return _sealed_class(cls)
+        except TypeError as refusal:  # a class that refuses a subclass, as GridPointMeasure does
+            why = f"a class that refuses a subclass ({refusal})"
+    raise _refused(
+        where, f"a {cls.__qualname__}, whose class neither refuses writes once held nor is frozen, and {why}"
+    )
 
 
 class _Walk:
@@ -251,8 +368,11 @@ class _Walk:
 
     def _enter(self, obj: Any, where: str) -> None:
         cls = type(obj)
+        sealed = None
         if not refuses_writes_once_held(cls):
-            raise _refused(where, f"a {cls.__qualname__}, whose class neither refuses writes once held nor is frozen")
+            if not _the_library_defines(cls):
+                return  # the caller's object
+            sealed = _the_seal_for(obj, where)
         skip = listed_caches(cls)
         attributes = getattr(obj, "__dict__", None)
         names = list(attributes) if attributes is not None else []
@@ -267,6 +387,8 @@ class _Walk:
             new = self.held(old, f"{cls.__qualname__}.{name}")
             if new is not old:
                 hold(obj, name, new)
+        if sealed is not None:
+            object.__setattr__(obj, "__class__", sealed)  # past a class's own __setattr__
         if isinstance(obj, _RefusesWritesOnceBuilt):
             mark_held(obj)
 

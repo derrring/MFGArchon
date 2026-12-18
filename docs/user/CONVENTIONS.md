@@ -284,23 +284,32 @@ construction; once a problem holds them, they refuse writes as below.
 and as a pickled problem is loaded, the problem walks what it holds: its components; the Hamiltonian and Lagrangian
 its routes read, and what they hold, such as a control cost, a coupling cost, an energy, a kernel, a noise process
 or a bound callable; its geometry, with the geometry's boundary conditions, their segments, and its mesh or network
-data; and a user's subclass of any of these. Each such object then refuses every attribute write and delete, private
+data; and a user's subclass of any of these whose class refuses writes once held. Each such object then refuses
+every attribute write and delete, private
 names and an assignment to `__dict__` included, with a `TypeError` naming its class and the attribute, and each list,
 dict or set it holds refuses every in-place change, with a `TypeError` naming the holder's class and the attribute.
-The build refuses, with a `TypeError` naming the class and where the problem holds it, an object of a library class,
-or of a subclass of one, that neither refuses writes once held nor is a frozen dataclass, and a mutable container of
-another type: a subclass of list, dict or set, a `deque`, a `bytearray`, an `array.array`. The problem
+An object of a class the library defines that neither refuses writes once held nor is a frozen dataclass is sealed:
+the build swaps its class for a subclass with the same name and module that refuses writes, so `isinstance(obj, C)`
+holds while `type(obj) is C` is False. The build refuses, with a `TypeError` naming the class, the reason and where
+the problem holds it, such an object it cannot seal: a dataclass whose generated `__eq__` compares classes, a pydantic
+model, an object whose class has its own `__new__`, one with no `__dict__`, and one whose class refuses a subclass. A
+problem therefore cannot hold an `MFGLogger`, whose `__new__` returns the process's one logger, which sealing would
+seal for the process. The build also refuses a mutable container of another type: a subclass of list, dict or set, a
+`deque`, a `bytearray`, an `array.array`. The problem
 and its components refuse an assignment as § *A problem's inputs are given to its constructor* says, with a
 `NotImplementedError`, and the problem now refuses private names too; a delete on either raises the `TypeError`. A
 library mixin's method that writes on a built problem is refused as the problem's own assignment is,
-`enable_logging()` and `enable_timing()` included.
+`enable_logging()` and `enable_timing()` included. A held object of a library class that writes its own state after
+the build refuses that write, naming the class and the attribute.
 
 The objects are the caller's own, not copies, except the components, which are the problem's own (§ *A problem's
 inputs are given to its constructor*), and the arrays (below). After a problem is built from
 `Model(hamiltonian=H, ...)`, a write to `H.control_cost.control_cost` is refused. To change anything, build a new
 object and a new problem from it. A copy of a held object, made by `copy.copy`, `copy.deepcopy` or `pickle`, accepts
-writes until a problem holds it. A copy of a built problem, made any of those ways, holds what it carries as the
-problem does.
+writes until a problem holds it; a copy of a sealed object is of its own class `C`. A copy of a built problem, made
+any of those ways, holds what it carries as the problem does. A pickle of a problem that holds a sealed object names
+`mfgarchon.core.build_walk._new_object` as what constructs that object, so it loads only with a version of the library
+that defines that name.
 
 **The geometry and its boundary conditions are held too** (user ruling, 2026-12-17). Once a built problem holds a
 geometry, every write to it is refused, whichever method makes it: `set_boundary_conditions`, an assignment to
@@ -339,7 +348,9 @@ same.
 - a write to a class, which changes the library's code for every instance;
 - a value the problem does not hold, such as a global or a closure variable your callable reads, or the dict behind
   a `mappingproxy` you pass. Routes read it at each call;
-- an object of a class the library does not define, such as the energy your own coupling cost's `bind` returns. A
+- an object of a class the library does not define, a subclass you define on a library class included unless that
+  class refuses writes once held, such as the energy your own coupling cost's `bind` returns or your own subclass of
+  `NoiseProcess`. A
   geometry's sparse matrices (`scipy.sparse`) are such objects. Their arrays are read-only copies, but an attribute
   of the matrix itself can still be reassigned. A network's `igraph` graph is another, which the network reads only
   while it is built;

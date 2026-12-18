@@ -89,7 +89,7 @@ class HeldList(list):
     change (#3092). A copy, by ``copy``, ``deepcopy``, ``pickle``, a slice or ``.copy()``, is a plain list."""
 
     __slots__ = ("_where",)
-    __setitem__ = __delitem__ = __iadd__ = __imul__ = _refuse
+    __init__ = __setitem__ = __delitem__ = __iadd__ = __imul__ = _refuse
     append = extend = insert = pop = remove = clear = sort = reverse = _refuse
 
     def __reduce_ex__(self, protocol: Any) -> Any:
@@ -101,7 +101,7 @@ class HeldDict(dict):
     change (#3092). A copy, by ``copy``, ``deepcopy``, ``pickle``, ``.copy()`` or ``|``, is a plain dict."""
 
     __slots__ = ("_where",)
-    __setitem__ = __delitem__ = __ior__ = _refuse
+    __init__ = __setitem__ = __delitem__ = __ior__ = _refuse
     update = setdefault = pop = popitem = clear = _refuse
 
     def __reduce_ex__(self, protocol: Any) -> Any:
@@ -113,7 +113,7 @@ class HeldSet(set):
     change (#3092). A copy, by ``copy``, ``deepcopy``, ``pickle``, ``.copy()`` or an operator, is a plain set."""
 
     __slots__ = ("_where",)
-    __ior__ = __iand__ = __isub__ = __ixor__ = _refuse
+    __init__ = __ior__ = __iand__ = __isub__ = __ixor__ = _refuse
     add = discard = remove = pop = clear = update = _refuse
     difference_update = intersection_update = symmetric_difference_update = _refuse
 
@@ -127,7 +127,9 @@ _HELD_TYPES: dict[type, type] = {list: HeldList, dict: HeldDict, set: HeldSet}
 def held_container(value: list | dict | set, where: str) -> HeldList | HeldDict | HeldSet:
     """``value``, a list, dict or set of exactly that type, as what a problem's build holds in its place: a copy of its
     items that refuses every in-place change, naming ``where``."""
-    held = _HELD_TYPES[type(value)](value)
+    held_type = _HELD_TYPES[type(value)]
+    held: HeldList | HeldDict | HeldSet = type(value).__new__(held_type)
+    type(value).__init__(held, value)  # a held type's own __init__ refuses: re-running it would change it in place
     object.__setattr__(held, "_where", where)
     return held
 

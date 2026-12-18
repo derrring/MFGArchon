@@ -19,12 +19,18 @@
   - **Containers keep their type.** A held list, dict or set is a `HeldList`, `HeldDict` or `HeldSet`: an instance of
     the plain type, equal to it, refusing in-place changes; a copy is the plain type. `spatial_bounds` is a tuple of
     pairs where it was the list given.
-  - **The build refuses what it cannot hold,** with a `TypeError` naming the class and the path: an object of a
-    library class, or a subclass of one, that neither refuses writes once held nor is a frozen dataclass, and a
-    mutable container no held type stands in for (a subclass of list, dict or set, a `deque`, a `bytearray`, an
-    `array.array`). A point cloud, a geometry projector, a network's backend manager and backends, a maze's grid and
-    cells, the finite-difference functional derivative and the check state of a bound callable now refuse writes
-    once held, where a write to them was accepted.
+  - **A held object of a library class that does not refuse writes is sealed.** The build swaps its class for a
+    subclass with the same name and module that refuses writes, so `type(held) is C` is False while
+    `isinstance(held, C)` holds; a copy or a pickle of it is of `C` and accepts writes. A noise process a
+    `StochasticMFGProblem` holds is one, and a write to its `sigma` is refused. A held object of a library class that
+    writes its own state after the build refuses that write, naming the class and the attribute.
+  - **The build refuses what it cannot hold,** with a `TypeError` naming the class, the reason and the path: a library
+    object it cannot seal (a dataclass with a generated `__eq__`, a pydantic model, a class with its own `__new__`
+    such as `MFGLogger`, an object with no `__dict__`, a class that refuses a subclass), and a mutable container no
+    held type stands in for (a subclass of list, dict or set, a `deque`, a `bytearray`, an `array.array`). A point
+    cloud, a geometry projector, a network's backend manager and backends, a maze's grid and cells, the
+    finite-difference functional derivative and the check state of a bound callable now refuse writes once held,
+    where a write to them was accepted.
   - **`BoundaryConditions` sorts its segments into a new list,** so the list you pass keeps your order, where it was
     sorted in place.
   - **A held sparse matrix is stored canonically:** duplicates summed and indices sorted, so its `nnz` and the order
