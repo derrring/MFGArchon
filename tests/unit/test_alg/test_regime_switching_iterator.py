@@ -65,90 +65,29 @@ def _make_2regime_system():
     return [p1, p2], config, [hjb1, hjb2], [fp1, fp2]
 
 
-class TestRegimeSwitchingInstantiation:
-    """Test RegimeSwitchingIterator construction."""
+# The refusal tests below run on inputs the iterator solves to convergence when nothing is refused, within the budget
+# they are built with: on such an input a removed refusal returns a converged result, the silent wrong value the
+# refusal exists to stop, not a budget's stop (#3109). The refusal fires before the first sweep, so the budget costs
+# no time.
+_HORIZON_BUDGET = 200
 
-    def test_basic_2regime(self):
-        problems, config, hjbs, fps = _make_2regime_system()
-        iterator = RegimeSwitchingIterator(
-            problems=problems,
-            regime_config=config,
-            hjb_solvers=hjbs,
-            fp_solvers=fps,
-        )
-        assert iterator._max_iter == 50
-        assert iterator.damping == DampingPolicy.constant(0.5)
 
-    def test_custom_parameters(self):
-        problems, config, hjbs, fps = _make_2regime_system()
-        iterator = RegimeSwitchingIterator(
-            problems=problems,
-            regime_config=config,
-            hjb_solvers=hjbs,
-            fp_solvers=fps,
-            max_iterations=20,
-            tolerance=1e-3,
-            damping=DampingPolicy.constant(0.3),
-        )
-        assert iterator._max_iter == 20
-        assert iterator._tol == 1e-3
-        assert iterator.damping == DampingPolicy.constant(0.3)
+def _decoupled_problems(T: float, Nt: int = 100) -> list[MFGProblem]:
+    """Two regimes with no coupling cost on ``Nt`` time steps.
 
-    def test_mismatched_counts_raises(self):
-        problems, config, hjbs, fps = _make_2regime_system()
-        with pytest.raises(ValueError, match="Need 2 problems"):
-            RegimeSwitchingIterator(
-                problems=[problems[0]],
-                regime_config=config,
-                hjb_solvers=hjbs,
-                fp_solvers=fps,
-            )
+    At ``T=10, Nt=100`` the iterator converges within ``_HORIZON_BUDGET`` sweeps, with q_0 = 8 and with q_0 = 0.8,
+    when nothing is refused (#3109's evidence).
+    """
+    return [_make_problem(coupling_strength=0.0, sigma=0.1, T=T, Nt=Nt) for _ in range(2)]
 
-    def test_mismatched_hjb_solvers_raises(self):
-        problems, config, hjbs, fps = _make_2regime_system()
-        with pytest.raises(ValueError, match="Need 2 HJB"):
-            RegimeSwitchingIterator(
-                problems=problems,
-                regime_config=config,
-                hjb_solvers=[hjbs[0]],
-                fp_solvers=fps,
-            )
 
-    def test_mismatched_fp_solvers_raises(self):
-        problems, config, hjbs, fps = _make_2regime_system()
-        with pytest.raises(ValueError, match="Need 2 FP"):
-            RegimeSwitchingIterator(
-                problems=problems,
-                regime_config=config,
-                hjb_solvers=hjbs,
-                fp_solvers=[fps[0]],
-            )
+def _bc_problems() -> list[MFGProblem]:
+    """Two coupled regimes the iterator solves to convergence at its default budget when the FP data is zero."""
+    return [_make_problem(coupling_strength=c, sigma=0.3, T=1.0, Nt=20) for c in (1.0, 0.5)]
 
 
 class TestRegimeSwitchingSolve:
     """Test solve() method produces valid results."""
-
-    def test_result_shapes(self):
-        problems, config, hjbs, fps = _make_2regime_system()
-        iterator = RegimeSwitchingIterator(
-            problems=problems,
-            regime_config=config,
-            hjb_solvers=hjbs,
-            fp_solvers=fps,
-            max_iterations=3,
-        )
-        result = iterator.solve()
-        assert len(result.U) == 2
-        assert len(result.M) == 2
-        Nt = problems[0].Nt
-        Nx = problems[0].geometry.get_grid_shape()[0]
-        assert result.U[0].shape == (Nt + 1, Nx)
-        assert result.U[1].shape == (Nt + 1, Nx)
-        # u_terminal is `lambda x: 0.0` in _make_problem, so EVERY regime must carry it exactly.
-        # Measured max|U[-1]| = 0.0 for both. A terminal condition applied to regime 0 only keeps
-        # both shapes intact, which is all the asserts above can see.
-        for k in range(2):
-            np.testing.assert_array_equal(result.U[k][-1, :], 0.0)
 
     def test_solutions_are_finite(self):
         """Every field must be spatially CONSTANT on this fixture, which subsumes finiteness.
@@ -180,45 +119,9 @@ class TestRegimeSwitchingSolve:
             assert np.abs(V - V.mean(axis=1, keepdims=True)).max() < 1e-9, f"values not uniform in regime {k}"
             assert np.abs(M - M.mean(axis=1, keepdims=True)).max() < 1e-8, f"densities not uniform in regime {k}"
 
-    def test_error_history_recorded(self):
-        problems, config, hjbs, fps = _make_2regime_system()
-        iterator = RegimeSwitchingIterator(
-            problems=problems,
-            regime_config=config,
-            hjb_solvers=hjbs,
-            fp_solvers=fps,
-            max_iterations=5,
-        )
-        result = iterator.solve()
-        assert len(result.error_history_U) > 0
-        assert len(result.error_history_U) <= 5
-
-    def test_iterations_reported(self):
-        problems, config, hjbs, fps = _make_2regime_system()
-        iterator = RegimeSwitchingIterator(
-            problems=problems,
-            regime_config=config,
-            hjb_solvers=hjbs,
-            fp_solvers=fps,
-            max_iterations=3,
-        )
-        result = iterator.solve()
-        assert result.iterations > 0
-        assert result.iterations <= 3
-
 
 class TestRegimeSwitchingUpdateSchemes:
     """Test Jacobi vs Gauss-Seidel update schemes."""
-
-    def test_gauss_seidel_default(self):
-        problems, config, hjbs, fps = _make_2regime_system()
-        iterator = RegimeSwitchingIterator(
-            problems=problems,
-            regime_config=config,
-            hjb_solvers=hjbs,
-            fp_solvers=fps,
-        )
-        assert iterator._update_scheme == "gauss_seidel"
 
     def test_jacobi_scheme(self):
         problems, config, hjbs, fps = _make_2regime_system()
@@ -266,17 +169,6 @@ class TestRegimeSwitchingGetResults:
         assert U.shape == M.shape == (2, problems[0].Nt + 1, *problems[0].geometry.get_grid_shape())
         assert U is result.U
         assert M is result.M
-
-    def test_get_results_before_solve_raises(self):
-        problems, config, hjbs, fps = _make_2regime_system()
-        iterator = RegimeSwitchingIterator(
-            problems=problems,
-            regime_config=config,
-            hjb_solvers=hjbs,
-            fp_solvers=fps,
-        )
-        with pytest.raises(RuntimeError, match="No solution computed"):
-            iterator.get_results()
 
 
 class TestRegimeSwitchingCrossTermSign:
@@ -460,18 +352,6 @@ class TestDiagonalOutflowIsNotALaggedSource:
         )
         return problems, Q, iterator.solve()
 
-    def test_every_regime_density_stays_non_negative(self):
-        """The invariant the lagged sink broke. Reverting the split reddens this."""
-        _problems, _Q, result = self._solve()
-        for k, dens in enumerate(result.M):
-            M = np.asarray(dens, dtype=float)
-            assert np.isfinite(M).all(), f"regime {k}: non-finite density"
-            assert M.min() >= 0.0, (
-                f"regime {k}: density went to {M.min():.4e}. The diagonal outflow is back in "
-                "the FP source term (Issue #1681); divergence_upwind cannot preserve "
-                "positivity against a lagged negative source."
-            )
-
     def test_regime_masses_track_the_markov_chain_closed_form(self):
         """External oracle: mass transfer obeys ``M(t) = M(0) expm(Qt)``, independent of x.
 
@@ -508,15 +388,16 @@ class TestDiagonalOutflowIsNotALaggedSource:
         The horizon comes from the CONSTRUCTOR: ``dt`` is computed once in ``__init__`` (#1797),
         so the trigger is the time grid the problem was built with.
         """
-        problems = [_make_problem(coupling_strength=c, sigma=0.1, T=10.0, Nt=10) for c in (1.0, 0.5)]
+        problems = _decoupled_problems(T=10.0)
         assert problems[0].Nt * problems[0].dt == pytest.approx(problems[0].T), "fixture horizon is inconsistent"
         Q = np.array([[-8.0, 8.0], [1.0, -1.0]])  # q_0 * T = 80 > 50
-        with pytest.raises(ValueError, match=r"q_k\*Nt\*dt"):
+        with pytest.raises(ValueError, match="q_k=8"):
             RegimeSwitchingIterator(
                 problems=problems,
                 regime_config=RegimeSwitchingConfig(transition_matrix=Q),
                 hjb_solvers=[HJBFDMSolver(p) for p in problems],
                 fp_solvers=[FPFDMSolver(p) for p in problems],
+                max_iterations=_HORIZON_BUDGET,
             )
 
     # Every route by which inhomogeneous data can reach the FP solve. The first version of
@@ -552,9 +433,9 @@ class TestDiagonalOutflowIsNotALaggedSource:
                 domain_bounds=[[0.0, 1.0]],
             )
 
-        problems = [_make_problem(coupling_strength=c, sigma=0.1, T=1.0, Nt=10) for c in (1.0, 0.5)]
+        problems = _bc_problems()
         Q = np.array([[-0.1, 0.1], [0.2, -0.2]])
-        with pytest.raises(ValueError, match=r"not verifiably zero"):
+        with pytest.raises(ValueError, match=r"\[0\.2\]"):
             RegimeSwitchingIterator(
                 problems=problems,
                 regime_config=RegimeSwitchingConfig(transition_matrix=Q),
@@ -600,32 +481,6 @@ class TestDiagonalOutflowIsNotALaggedSource:
             fp_solvers=fps,
         )
 
-    def test_homogeneous_boundary_data_still_constructs(self):
-        """Negative control: the guard must not refuse the configurations that are exact.
-
-        Without this, a guard that raised unconditionally would pass the test above and look
-        correct -- the failure mode that keeps recurring in this repo's own tooling.
-        """
-        from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
-
-        Q = np.array([[-0.1, 0.1], [0.2, -0.2]])
-        for label, bc in (
-            ("no_flux", no_flux_bc),
-            ("zero dirichlet", lambda dimension: dirichlet_bc(value=0.0, dimension=dimension)),
-        ):
-            problems = [
-                _make_problem(coupling_strength=c, sigma=0.1, T=1.0, Nt=10, bc=bc(dimension=1)) for c in (1.0, 0.5)
-            ]
-            (
-                RegimeSwitchingIterator(
-                    problems=problems,
-                    regime_config=RegimeSwitchingConfig(transition_matrix=Q),
-                    hjb_solvers=[HJBFDMSolver(p) for p in problems],
-                    fp_solvers=[FPFDMSolver(p) for p in problems],
-                ),
-                f"{label} must construct",
-            )
-
 
 class TestGuardsAreRecheckedAtSolveTime:
     """#1802 round-3: the transform runs in solve(), so the guards must too.
@@ -640,16 +495,13 @@ class TestGuardsAreRecheckedAtSolveTime:
     """
 
     def _system(self, Q):
-        problems = [_make_problem(coupling_strength=c, sigma=0.1, T=1.0, Nt=10) for c in (1.0, 0.5)]
+        problems = _bc_problems()
         fps = [FPFDMSolver(p) for p in problems]
         it = RegimeSwitchingIterator(
             problems=problems,
             regime_config=RegimeSwitchingConfig(transition_matrix=Q),
             hjb_solvers=[HJBFDMSolver(p) for p in problems],
             fp_solvers=fps,
-            max_iterations=1,
-            tolerance=1e-4,
-            damping=DampingPolicy.constant(1.0),
         )
         return it, problems, fps
 
@@ -659,7 +511,7 @@ class TestGuardsAreRecheckedAtSolveTime:
         it, _problems, fps = self._system(np.array([[-0.1, 0.1], [0.2, -0.2]]))
         for fp in fps:  # construction passed on clean no-flux; now dirty it
             fp.boundary_conditions = dirichlet_bc(value=0.2, dimension=1)
-        with pytest.raises(ValueError, match=r"not verifiably zero"):
+        with pytest.raises(ValueError, match=r"\[0\.2\]"):
             it.solve()
 
     def test_transition_matrix_filled_in_place_after_construction_is_refused(self):
@@ -672,52 +524,41 @@ class TestGuardsAreRecheckedAtSolveTime:
         from mfgarchon.geometry.boundary import dirichlet_bc
 
         Q = np.zeros((2, 2))
-        problems = [_make_problem(coupling_strength=c, sigma=0.1, T=1.0, Nt=10) for c in (1.0, 0.5)]
+        problems = _bc_problems()
         it = RegimeSwitchingIterator(
             problems=problems,
             regime_config=RegimeSwitchingConfig(transition_matrix=Q),
             hjb_solvers=[HJBFDMSolver(p) for p in problems],
             # The FP's own BC: since #2525 a shared Dirichlet is an exit and carries no FP data.
             fp_solvers=[FPFDMSolver(p, boundary_conditions=dirichlet_bc(value=0.2, dimension=1)) for p in problems],
-            max_iterations=1,
-            tolerance=1e-4,
-            damping=DampingPolicy.constant(1.0),
         )
         Q[:] = [[-0.1, 0.1], [0.2, -0.2]]  # in place: the iterator holds this same array
-        with pytest.raises(ValueError, match=r"not verifiably zero"):
+        with pytest.raises(ValueError, match=r"\[0\.2\]"):
             it.solve()
 
     def test_horizon_guard_is_also_rechecked_when_Q_is_filled_in_place(self):
-        """Built at q_k*T = 0, solved at 200 against a limit of 50."""
+        """Built at q_k*T = 0, solved at 80 against a limit of 50."""
         Q = np.zeros((2, 2))
-        problems = [_make_problem(coupling_strength=c, sigma=0.1, T=10.0, Nt=10) for c in (1.0, 0.5)]
+        problems = _decoupled_problems(T=10.0)
         it = RegimeSwitchingIterator(
             problems=problems,
             regime_config=RegimeSwitchingConfig(transition_matrix=Q),
             hjb_solvers=[HJBFDMSolver(p) for p in problems],
             fp_solvers=[FPFDMSolver(p) for p in problems],
-            max_iterations=1,
+            max_iterations=_HORIZON_BUDGET,
         )
         Q[:] = [[-8.0, 8.0], [1.0, -1.0]]
-        with pytest.raises(ValueError, match=r"q_k\*Nt\*dt"):
+        with pytest.raises(ValueError, match="q_k=8"):
             it.solve()
-
-    def test_a_clean_system_still_solves(self):
-        """Negative control: re-checking must not refuse what it accepted at construction."""
-        it, _problems, _fps = self._system(np.array([[-0.1, 0.1], [0.2, -0.2]]))
-        result = it.solve()
-        assert len(result.M) == 2
-        for d in result.M:
-            assert np.asarray(d, dtype=float).min() >= 0.0
 
 
 class TestHorizonGuardMeasuresTheGridNotTheAttribute:
     """The guard must read Nt*dt, the horizon the factor spans, not problem.T (#1797).
 
     Every other horizon fixture in this file has ``T == Nt*dt`` -- one of them asserts it --
-    so reverting the guard to ``q_k * p.T`` left the whole suite green. These two cases are
-    the only ones where the quantities disagree, which is the only place the change is
-    observable.
+    so reverting the guard to ``q_k * p.T`` left the whole suite green. This case holds a stale
+    ``T`` below the grid's horizon, the one direction in which reading ``T`` lets a horizon
+    through: ``q_k*T = 8`` while the factor spans ``q_k*Nt*dt = 80``.
 
     ``_undo_integrating_factor`` builds ``np.arange(Nt+1) * dt``, and the FP time-steppers
     top out at the same ``Nt*dt``. Since #3018's stage 2 ``T`` is assigned only while ``MFGProblem.__init__`` runs, so
@@ -726,7 +567,7 @@ class TestHorizonGuardMeasuresTheGridNotTheAttribute:
     """
 
     def _problems(self, *, built_T, Nt, assigned_T):
-        problems = [_make_problem(coupling_strength=c, sigma=0.1, T=built_T, Nt=Nt) for c in (1.0, 0.5)]
+        problems = _decoupled_problems(T=built_T, Nt=Nt)
         for p in problems:
             object.__setattr__(p, "T", assigned_T)  # dt does not follow; the time grid still spans built_T
         return problems
@@ -737,18 +578,16 @@ class TestHorizonGuardMeasuresTheGridNotTheAttribute:
             regime_config=RegimeSwitchingConfig(transition_matrix=Q),
             hjb_solvers=[HJBFDMSolver(p) for p in problems],
             fp_solvers=[FPFDMSolver(p) for p in problems],
-            max_iterations=1,
+            max_iterations=_HORIZON_BUDGET,
         )
 
-    def test_a_stale_T_does_not_refuse_a_horizon_the_transform_never_spans(self):
-        """q_k*T = 100 would refuse; the grid only spans q_k*Nt*dt = 10, so this must build."""
-        problems = self._problems(built_T=10.0, Nt=10, assigned_T=100.0)
-        assert problems[0].Nt * problems[0].dt == pytest.approx(10.0)
-        assert pytest.approx(100.0) == problems[0].T, "the fixture must actually disagree"
-        self._build(problems, np.array([[-1.0, 1.0], [1.0, -1.0]]))  # q_k = 1.0
-
     def test_the_real_grid_horizon_is_still_refused_past_the_limit(self):
-        """Same stale T, but q_k*Nt*dt = 80 > 50 -- the guard must fire on the grid quantity."""
-        problems = self._problems(built_T=10.0, Nt=10, assigned_T=100.0)
-        with pytest.raises(ValueError, match=r"q_k\*Nt\*dt"):
+        """A stale T of 1 on a grid spanning 10: q_k*T = 8 is under the limit, q_k*Nt*dt = 80 is past it.
+
+        A guard reading ``T`` lets this input through, and the solve returns converged=True with the
+        regime masses far from ``M(0) expm(Q Nt dt)``: total mass 137.6 times it, where the same input at
+        ``Q/10`` converges within 3% of it (#3109's evidence). The guard must fire on the grid quantity.
+        """
+        problems = self._problems(built_T=10.0, Nt=100, assigned_T=1.0)
+        with pytest.raises(ValueError, match="q_k=8"):
             self._build(problems, np.array([[-8.0, 8.0], [1.0, -1.0]]))

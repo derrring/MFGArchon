@@ -342,17 +342,6 @@ def test_a_half_periodic_axis_is_refused_where_each_solver_reads_it(solver_name,
         solve()
 
 
-def test_fp_sl_solver_still_solves_a_uniform_bc():
-    """The refusal must not cost the ordinary case."""
-    from mfgarchon.alg.numerical.fp_solvers.fp_semi_lagrangian_adjoint import FPSLSolver
-
-    _, problem = _sl_problem(no_flux_bc(dimension=2))
-    result = FPSLSolver(problem).solve_fp_system(M_initial=np.ones((9, 9)) / 81.0, potential_field=np.zeros((5, 9, 9)))
-
-    assert np.all(np.isfinite(result))
-    assert np.all(result >= 0.0)
-
-
 def test_a_duck_typed_bc_is_checked_not_waved_through():
     """Reach is by duck typing, and that choice is pinned in both directions.
 

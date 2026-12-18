@@ -210,9 +210,17 @@ def test_solve_hjb_system_backward_called_directly_reads_robin_as_its_writer_doe
     assert _disagreement("r1prime", kind, monkeypatch).tolist() == []
 
 
+# Not GFDM with ghost nodes from Dirichlet to no-flux: both leave it the same PDE rows, so the swap moves nothing
+# this compares.
 @pytest.mark.parametrize(
-    ("swap_from", "kind"), [("no-flux", "dirichlet"), ("dirichlet", "no-flux"), ("no-flux", "mixed")]
+    ("path", "swap_from", "kind"),
+    [
+        ("fdm_nd_newton", "no-flux", "dirichlet"),
+        ("fdm_nd_newton", "dirichlet", "no-flux"),
+        ("fdm_nd_newton", "no-flux", "mixed"),
+        ("gfdm_ghost_nodes", "no-flux", "dirichlet"),
+        ("gfdm_ghost_nodes", "no-flux", "mixed"),
+    ],
 )
-@pytest.mark.parametrize("path", ["fdm_nd_newton", "gfdm_ghost_nodes"])
 def test_a_bc_the_geometry_is_given_after_the_solver_is_built_moves_both(path, swap_from, kind, monkeypatch):
     assert _disagreement(path, kind, monkeypatch, swap_from=swap_from).tolist() == []

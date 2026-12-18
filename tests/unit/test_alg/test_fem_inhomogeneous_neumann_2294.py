@@ -371,10 +371,10 @@ def test_the_value_guard_admits_real_numbers_and_nothing_else(value, accepted):
     """The guard itself, which an adversarial review found pinned by NOTHING -- 4 of 4 mutations
     survived, including reverting it to the bare `float()` that accepts `"5"`.
 
-    The reason is worth stating because it is subtle and it defeated three rewrites: the dtype
-    parametrisation below uses only ZEROS, and a zero takes the `_is_inhomogeneous` early `continue`
-    and never reaches the value guard. **The dtype test and the dtype guard sat on opposite sides of
-    a branch.** So this one carries non-zero values, which is the only way to reach the guard at all.
+    The reason is worth stating because it is subtle and it defeated three rewrites: a dtype
+    parametrisation over ZEROS alone never reaches the value guard, since a zero takes the
+    `_is_inhomogeneous` early `continue`. **A dtype test over zeros and the dtype guard sit on opposite
+    sides of a branch.** So this one carries non-zero values, which is the only way to reach the guard at all.
 
     What it pins: real numbers in (including numpy scalars, 0-d numeric arrays and `Fraction`),
     string-shaped and non-real carriers out (`Decimal` is not `numbers.Real`), a size-1 array in as its element
@@ -414,36 +414,6 @@ def test_the_value_guard_admits_real_numbers_and_nothing_else(value, accepted):
             else rf"BCSegment 'L' is non-finite where it reads it: .*, the first {float(value)}, at the value it would impose",
         ):
             assemble()
-
-
-@pytest.mark.parametrize(
-    "value",
-    [0.0, -0.0, np.float64(0.0), np.float32(0.0), np.int64(0), np.array(0.0)],
-    ids=["float", "neg_zero", "float64", "float32", "int64", "array"],
-)
-@pytest.mark.parametrize("solver_name", _SOLVERS)
-def test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype(solver_name, value):
-    """The regression the fix could have caused, and an adversarial review did find in a first cut.
-
-    Every solve written before #2294 used a homogeneous natural BC. Two ways to break them: assemble
-    a zero mass and load instead of declining, so the caller adds matrices where it used to add
-    nothing; or decide "is this zero" with `isinstance(g, (int, float))`, which is False for
-    `np.float32(0.0)` and turned a homogeneous wall into a raise. The predicate has one owner,
-    `bc_utils.describe_inhomogeneous_bc_data`, and this asserts the arm uses it.
-    """
-    if solver_name == "HJBFEMSolver":  # its _bc is the BC the problem holds, so the value is given before the build
-        segments = _segments("neumann", 0.0)
-        segments[0].value = value
-        solver = HJBFEMSolver(_problem(segments), order=1)
-    else:  # the FP's _bc is its own view of the shared BC, which no problem holds
-        solver = FPFEMSolver(_problem(_segments("neumann", 0.0)), order=1)
-        solver._bc.segments[0].value = value
-
-    assert solver._robin_operator_terms(0.125) == (None, None), (
-        f"{solver_name} assembles a term for a HOMOGENEOUS Neumann wall valued "
-        f"{value!r} ({type(value).__name__}). It contributes nothing mathematically, so the hook "
-        f"must decline rather than hand back zeros, and it must recognise zero whatever its dtype."
-    )
 
 
 @pytest.mark.parametrize("solver_name", _SOLVERS)

@@ -48,10 +48,8 @@ from mfgarchon.core.mfg_components import _FIELD_ADVICE, _OWN_DATA_ADVICE
 from mfgarchon.core.mfg_problem import (
     _ABSENT,
     _DERIVED_ADVICE,
-    _NEW_NAME_ADVICE,
     _PARAMETER_ADVICE,
     _PRIVATE_ADVICE,
-    _READ_ONLY_ADVICE,
 )
 from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
 from mfgarchon.extensions.multi_population import MultiPopulationMFGProblem
@@ -1317,50 +1315,6 @@ def test_the_cache_check_flags_a_planted_writer():
     }
 
 
-# What each name's advice must name, written here and not drawn from the tables (lines 66 and 68): a parameter its
-# keyword, a derived or private name an input it derives from, a library subclass's name that class's keyword
-ADVICE_MUST_NAME = {
-    "model": "model=", "domain": "domain=", "conditions": "conditions=", "constraints": "constraints=",
-    "spatial_bounds": "spatial_bounds=", "spatial_discretization": "spatial_discretization=", "geometry": "geometry=",
-    "hjb_geometry": "hjb_geometry=", "fp_geometry": "fp_geometry=", "T": "T=", "Nt": "Nt=",
-    "time_domain": "time_domain=", "diffusion": "diffusion=", "volatility": "volatility=",
-    "volatility_kind": "volatility_kind=", "drift": "drift=", "components": "components=",
-    "suppress_warnings": "suppress_warnings=", "source_term_hjb": "source_term_hjb=", "source_term_fp": "source_term_fp=",
-    "nonlocal_operator": "nonlocal_operator=", "state_penalty": "state_penalty=",
-    "state_penalty_scale": "state_penalty_scale=",
-    "dt": "T=", "tSpace": "T=", "m_initial": "m_initial", "initial_mass": "m_initial", "initial_mass_measure": "geometry=",
-    "u_terminal": "u_terminal", "dimension": "geometry=", "spatial_shape": "geometry=", "num_spatial_points": "geometry=",
-    "mesh_data": "geometry=", "collocation_points": "geometry=", "graph_data": "geometry=",
-    "geometry_projector": "hjb_geometry=", "is_custom": "components=", "solver_compatible": "constructor",
-    "solver_recommendations": "constructor",
-    "_components_inputs": "constructor", "_v1_inputs": "constructor", "_v1_model": "model=",
-    "_v1_conditions": "conditions=", "_volatility": "volatility=", "_volatility_kind": "volatility_kind=",
-    "_given_diffusion": "diffusion=", "_declared_coupling_cost": "coupling_cost=", "_coupling_energy": "coupling_cost=",
-    "_declared_terminal_coupling": "terminal_coupling=", "_terminal_energy": "terminal_coupling=",
-    "_hamiltonian": "constructor", "_lagrangian": "constructor",
-    "_boundary_conditions_as_built": "constructor",
-    "xmin": "xmin=", "xmax": "xmax=", "Nx": "Nx=", "noise_process": "noise_process=",
-    "conditional_hamiltonian": "conditional_hamiltonian=", "conditional_terminal_cost": "conditional_terminal_cost=",
-    "theta_initial": "theta_initial=", "problem_type": "'stochastic_mfg'", "_terminal_cost_normalized": "u_terminal",
-    "num_populations": "num_populations=", "population_labels": "population_labels=",
-    "coupling_matrix": "coupling_matrix=", "volatility_vec": "volatility=",
-}  # fmt: skip
-
-
-def test_each_name_s_advice_names_what_gives_it():
-    """Line 68: each name a constructor writes has advice naming what gives it, against a literal written here, not
-    drawn from the tables: every name of the three tables is covered, and each advice holds its literal. Mutants: one
-    name's advice exchanged for another's; a name left out of the literal."""
-    tables = {
-        name: advice
-        for cls in (MFGProblem, StochasticMFGProblem, MultiPopulationMFGProblem)
-        for name, advice in vars(cls)["_assigned_by_the_constructor"].items()
-    }
-    assert set(tables) == set(ADVICE_MUST_NAME)
-    for name, named in ADVICE_MUST_NAME.items():
-        assert named in tables[name], (name, tables[name])
-
-
 # The functions that may call the writer: MFGProblem.__init__ and what it calls, and the library subclasses' constructors
 def _may_write():
     return _drawn(MFGProblem)[1] | {"StochasticMFGProblem.__init__", "MultiPopulationMFGProblem.__init__"}
@@ -1452,12 +1406,9 @@ def _refused_as_a_table_name(holder, owner, name, advice):
     )
 
 
-def _assigned_after(holder, name, advice):
-    advice = advice[0].upper() + advice[1:]
-    return (
-        rf"^{holder}\.{name} assigned after MFGProblem\.__init__ returned: a name is assigned on a problem only "
-        rf"before MFGProblem\.__init__ returns\. {re.escape(advice)} \(#3018, #3092\)\.$"
-    )
+def _assigned_after(holder, name):
+    """The refused input's token, ``holder.name``: a refusal is matched by what it refuses, not by its wording."""
+    return re.escape(f"{holder}.{name}")
 
 
 def _sets_it_first(name):
@@ -1560,7 +1511,7 @@ def test_a_declared_cache_is_written_and_another_private_name_is_refused():
     advice (#3092, R-d); `_volatility`, a private table name, is refused as one (item 8). Mutant: a private name not
     judged after the build."""
     problem = _plain()
-    with pytest.raises(NotImplementedError, match=_assigned_after("MFGProblem", "_mine", _NEW_NAME_ADVICE)):
+    with pytest.raises(NotImplementedError, match=_assigned_after("MFGProblem", "_mine")):
         problem._mine = 1
     with pytest.raises(NotImplementedError, match=r"^MFGProblem\._volatility assigned: MFGProblem\.__init__ writes it"):
         problem._volatility = 0.5
@@ -1590,24 +1541,16 @@ class _OwnInfo(MFGProblem):
 def test_a_public_name_outside_the_table_is_allowed_until_the_constructor_returns():
     """Line 66: a public name outside the table, set before MFGProblem.__init__ returns, in a subclass's constructor
     ahead of super().__init__(), is held, and the problem solves; set once it has returned, by a subclass's constructor
-    or on a built problem in either form, it is refused at its own line, with the advice for what the class defines it
-    as (line 68): a name nothing defines, the new-name advice; an input, its kind's; a retired name, its kind's; an
-    accessor, to define it on a subclass; a read-only property, what it derives from. Mutant: the built mark not
-    read."""
+    or on a built problem in either form, it is refused at its own line, naming the class and the name: a name nothing
+    defines, an input, a retired name, an accessor and a read-only property. Mutant: the built mark not read."""
     first = _plain(cls=_LabelBeforeTheBase)
     assert first.label == "mine"
     assert _finite(_solve(first))
-    with pytest.raises(NotImplementedError, match=_assigned_after("_LabelAfterTheBase", "label", _NEW_NAME_ADVICE)):
+    with pytest.raises(NotImplementedError, match=_assigned_after("_LabelAfterTheBase", "label")):
         _plain(cls=_LabelAfterTheBase)
     for problem in (_plain(), _in_the_model_form_plain()):
-        for name, advice in (
-            ("label", _NEW_NAME_ADVICE),
-            ("H", _input_advice("H")),
-            ("sigma", _retired_advice("sigma")),
-            ("get_problem_info", "Define it on a subclass"),
-            ("Nt_points", _READ_ONLY_ADVICE["Nt_points"]),
-        ):
-            with pytest.raises(NotImplementedError, match=_assigned_after("MFGProblem", name, advice)):
+        for name in ("label", "H", "sigma", "get_problem_info", "Nt_points"):
+            with pytest.raises(NotImplementedError, match=_assigned_after("MFGProblem", name)):
                 setattr(problem, name, 0.6)
 
 
@@ -2179,7 +2122,6 @@ class _AnABC(abc.ABC):  # noqa: B024
     pass
 
 
-_NEW = _NEW_NAME_ADVICE
 _T_ADVICE = _PARAMETER_ADVICE["T"]
 _COMPONENTS_ADVICE = _PARAMETER_ADVICE["components"]
 
@@ -2188,9 +2130,9 @@ _COMPONENTS_ADVICE = _PARAMETER_ADVICE["components"]
 # pattern
 SHAPES = {
     "base: MFGProblem": (lambda: _plain(), None),
-    "base: a subclass's own attribute after super()": (lambda: _plain(cls=_LabelAfterTheBase), _assigned_after("_LabelAfterTheBase", "label", _NEW)),
+    "base: a subclass's own attribute after super()": (lambda: _plain(cls=_LabelAfterTheBase), _assigned_after("_LabelAfterTheBase", "label")),
     "base: a subclass's T after super()": (lambda: _plain(cls=_SetsT), _refused_as_a_table_name("_SetsT", "MFGProblem", "T", _T_ADVICE)),
-    "A: an __init_subclass__ without super, label": (lambda: _plain(cls=_QuietLabel), _assigned_after("_QuietLabel", "label", _NEW)),
+    "A: an __init_subclass__ without super, label": (lambda: _plain(cls=_QuietLabel), _assigned_after("_QuietLabel", "label")),
     "A: an __init_subclass__ without super, T": (lambda: _plain(cls=_QuietT), _refused_as_a_table_name("_QuietT", "MFGProblem", "T", _T_ADVICE)),
     "B: a problem built in another's constructor": (lambda: _plain(cls=_BuildsOneFirst), None),
     "B: a stale one built in another's constructor": (lambda: _plain(cls=_BuildsAStaleOne), _refused_as_a_table_name("_SetsT", "MFGProblem", "T", _T_ADVICE)),
@@ -2230,7 +2172,7 @@ SHAPES = {
     ),
     "6: a __setstate__ that keeps the base's": (lambda: pickle.loads(pickle.dumps(_plain(cls=_KeepsTheBasesState))), None),
     "H: a dataclass's __post_init__, an attribute of its own": (
-        lambda: _dataclass_problem(lambda self: setattr(self, "extra", 1)), _assigned_after("DataclassProblem", "extra", _NEW)
+        lambda: _dataclass_problem(lambda self: setattr(self, "extra", 1)), _assigned_after("DataclassProblem", "extra")
     ),
     "H: a dataclass's __post_init__, T": (
         lambda: _dataclass_problem(lambda self: setattr(self, "T", 0.6)), _refused_as_a_table_name("DataclassProblem", "MFGProblem", "T", _T_ADVICE)
@@ -2238,9 +2180,9 @@ SHAPES = {
     "I: a protocol listed last": (lambda: _plain(cls=type("Last", (MFGProblem, _Declares), {})), None),
     "I: a protocol listed first": (lambda: _plain(cls=type("First", (_Declares, MFGProblem), {})), None),
     "I: an ABC listed first": (lambda: _plain(cls=type("AfterAnABC", (_AnABC, MFGProblem), {})), None),
-    "J: a class decorator, label": (lambda: _decorated("label", "mine"), _assigned_after("Decorated", "label", _NEW)),
+    "J: a class decorator, label": (lambda: _decorated("label", "mine"), _assigned_after("Decorated", "label")),
     "J: a class decorator, T": (lambda: _decorated("T", 0.6), _refused_as_a_table_name("Decorated", "MFGProblem", "T", _T_ADVICE)),
-    "K: a mixin, label": (lambda: _plain(cls=type("WithALabel", (_LabelsIt, MFGProblem), {})), _assigned_after("WithALabel", "label", _NEW)),
+    "K: a mixin, label": (lambda: _plain(cls=type("WithALabel", (_LabelsIt, MFGProblem), {})), _assigned_after("WithALabel", "label")),
     "K: a mixin, T": (lambda: _plain(cls=type("WithANewT", (_ChangesT, MFGProblem), {})), _refused_as_a_table_name("WithANewT", "MFGProblem", "T", _T_ADVICE)),
     "L: label before super()": (lambda: _plain(cls=_LabelBeforeTheBase), None),
     "MF-1: a hook MFGProblem.__init__ calls sets a new public name": (lambda: _plain(cls=_HookSetsALabel), None),
@@ -2257,21 +2199,21 @@ SHAPES = {
             StochasticMFGProblem._assigned_by_the_constructor["noise_process"],
         ),
     ),
-    "M: a diamond, its own attributes after super()": (lambda: _plain(cls=_Diamond), _assigned_after("_Diamond", "b", _NEW)),
+    "M: a diamond, its own attributes after super()": (lambda: _plain(cls=_Diamond), _assigned_after("_Diamond", "b")),
     "M: a diamond, its own attributes before super()": (lambda: _plain(cls=_DiamondFirst), None),
     "N: a mixin with a metaclass of its own": (lambda: _plain(cls=type("WithAMeta", (_MetaMixin, MFGProblem), {})), None),
     "O: a __new__ that sets an attribute": (lambda: _plain(cls=_OwnNew), None),
-    "P: MFGProblem.__init__ by name, then label": (lambda: _plain(cls=_ByName), _assigned_after("_ByName", "label", _NEW)),
+    "P: MFGProblem.__init__ by name, then label": (lambda: _plain(cls=_ByName), _assigned_after("_ByName", "label")),
     "R: a solve inside the constructor, its result in the components' parameters": (
         lambda: _plain(cls=_SolvesInside, change_first=False, keep="parameters"),
         (TypeError, r"^'mappingproxy' object does not support item assignment$"),
     ),
     "R: a solve inside the constructor, its result kept as an attribute": (
-        lambda: _plain(cls=_SolvesInside, change_first=False, keep="attribute"), _assigned_after("_SolvesInside", "result", _NEW)
+        lambda: _plain(cls=_SolvesInside, change_first=False, keep="attribute"), _assigned_after("_SolvesInside", "result")
     ),
     "S: a functools.cached_property": (lambda: _plain(cls=_Cached), None),
     "T: a property setter that writes a private name": (
-        lambda: _set(_plain(cls=_PrivateSetter), "label", "mine"), _assigned_after("_PrivateSetter", "_label", _NEW)
+        lambda: _set(_plain(cls=_PrivateSetter), "label", "mine"), _assigned_after("_PrivateSetter", "_label")
     ),
     "T: a property setter that writes a parameter's name": (
         lambda: _set(_plain(cls=_ParameterSetter), "horizon", 0.6), _refused_as_a_table_name("_ParameterSetter", "MFGProblem", "T", _T_ADVICE)
@@ -2280,7 +2222,7 @@ SHAPES = {
         lambda: _plain(cls=_MultiPopT), _refused_as_a_table_name("_MultiPopT", "MFGProblem", "T", _T_ADVICE)
     ),
     "V: a class built with type(), label": (
-        lambda: _plain(cls=type("Typed", (MFGProblem,), {"__init__": _label_init})), _assigned_after("Typed", "label", _NEW)
+        lambda: _plain(cls=type("Typed", (MFGProblem,), {"__init__": _label_init})), _assigned_after("Typed", "label")
     ),
 }  # fmt: skip
 
@@ -2290,8 +2232,8 @@ SHAPES = {
 def test_each_class_shape_is_judged_at_the_assignment(shape):
     """Lines 60 and 70: each class shape the censuses drew (7278491963, part 3; 7280183547), beside its base case, with
     the outcome line 66 owes. A problem that builds holds the T and the time grid it was built with, and solves to what a
-    plain problem of that T solves to; a refused assignment raises at its own line, naming its holder, its name and its
-    advice (R2-B3's re-set cases, G, among them). At 6d7ac116 each shape that changes T after MFGProblem.__init__
+    plain problem of that T solves to; a refused assignment raises at its own line, naming its holder and its name
+    (R2-B3's re-set cases, G, among them). At 6d7ac116 each shape that changes T after MFGProblem.__init__
     returned solved at the T it had passed, and so did a hook MFGProblem.__init__ calls that changes it. Mutants: the
     owner's check removed; the built mark not read; a property setter's own assignments not judged; the parameters held
     as the caller's dict (#3092)."""

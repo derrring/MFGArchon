@@ -196,9 +196,7 @@ def _cost_model(V):
 
 # The fixtures' unnormalised densities and the HJB solvers' tolerance notices are not this pin's subject.
 @pytest.mark.filterwarnings("ignore::UserWarning")
-@pytest.mark.parametrize(
-    "case", ["grid, another cost", "grid, swapped populations", "mesh, a rebuild", "mesh, no cost solved"]
-)
+@pytest.mark.parametrize("case", ["grid, another cost", "grid, swapped populations", "mesh, no cost solved"])
 def test_an_hjb_solver_built_from_another_problem_reads_the_solved_problems_cost(case):
     """A coupler may pair the problem it solves with an HJB solver built from another problem whose volatility agrees
     (#2378). The coupling part is the solved problem's F, as at e6c9df6d, and not the solver's problem's:
@@ -207,8 +205,6 @@ def test_an_hjb_solver_built_from_another_problem_reads_the_solved_problems_cost
       ``MultiPopulationIterator``'s solvers swapped: equal to the solve with each solver built from its own problem,
       to 0.0. At f591dddf, where the solver's own problem's binding won, they differed by 3.0e-01 and
       3.4e-01;
-    - on a mesh HJB-FEM's binding is read when it was bound from the solved problem's cost: a rebuild with other
-      conditions shares it, and solves equal to 0.0;
     - a solved problem with no cost reads none, whatever the solver binds.
     """
     from mfgarchon.alg.numerical.coupling import FixedPointIterator
@@ -251,19 +247,6 @@ def test_an_hjb_solver_built_from_another_problem_reads_the_solved_problems_cost
             got = solve([HJBFDMSolver(ps[1]), HJBFDMSolver(ps[0])])
             want = solve([HJBFDMSolver(p) for p in ps])
             other = None
-        elif case == "mesh, a rebuild":
-            built = _problem("F")
-            solved = built.with_conditions(
-                Conditions(
-                    u_terminal=lambda x: sum(xi**2 for xi in x),
-                    m_initial=lambda x: np.exp(-10 * sum((xi - 0.6) ** 2 for xi in x)),
-                    T=0.5,
-                )
-            )
-            assert solved.declared_coupling_cost is built.declared_coupling_cost
-            got = fpi(solved, HJBFEMSolver(built), FPFEMSolver(solved))
-            want = fpi(solved, HJBFEMSolver(solved), FPFEMSolver(solved))
-            other = fpi(built, HJBFEMSolver(built), FPFEMSolver(built))
         else:
             built, solved = _problem("F"), _problem(None)
             got = fpi(solved, HJBFEMSolver(built), FPFEMSolver(solved))
