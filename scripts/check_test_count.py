@@ -257,7 +257,7 @@ def main() -> int:
     print(
         "A PR whose change moves the count records it in its own diff:\n"
         "    python scripts/check_test_count.py --write-baseline\n"
-        "and its review checks each added or updated test against AGENTS.md § Admission."
+        "and its review checks each added test against AGENTS.md § Admission."
     )
     return 1
 
