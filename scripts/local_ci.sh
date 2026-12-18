@@ -707,7 +707,7 @@ if [[ $FAST -eq 0 ]]; then
   # The number of committed tests (user ruling, 2026-12-16, #3088 comment 7766837309). Before 1.0 a
   # test is committed only in AGENTS.md § Admission's four classes. A PR that adds more tests than it
   # deletes fails here until its diff raises the baseline; one that swaps a test for another leaves
-  # the count equal, so the review reads the tests the diff touches, not this number. Bidirectional:
+  # the count equal, so the review reads the tests the diff adds, not this number. Bidirectional:
   # a deletion that left the baseline high would let a later addition through without touching it.
   # A full collection, so the slow tier. Plain "$PY", not PYS: PYTHONPATH=$PWD would let a repo-root
   # `pytest/` package stand in for the collector, and the script checks for itself that collection

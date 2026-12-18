@@ -6,7 +6,7 @@ classes of AGENTS.md § Admission, and nothing stopped a PR from adding one outs
 held exactly. A rise fails until the PR's own diff raises the baseline, and a fall fails until the
 baseline records it, because the slack a deletion left would let a later addition through without
 touching this file. Two things the count does not separate: a PR that deletes one test and adds
-another leaves both numbers equal, so the review reads the tests the diff touches rather than this
+another leaves both numbers equal, so the review reads the tests the diff adds rather than this
 number; and a library change can move the node count with no test in the diff, as a new member of
 an enum that a test is parametrised over does.
 
@@ -257,7 +257,7 @@ def main() -> int:
     print(
         "A PR whose change moves the count records it in its own diff:\n"
         "    python scripts/check_test_count.py --write-baseline\n"
-        "and its review checks each added or updated test against AGENTS.md § Admission."
+        "and its review checks each added test against AGENTS.md § Admission."
     )
     return 1
 
