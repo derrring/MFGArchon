@@ -280,27 +280,26 @@ construction; once a problem holds them, they refuse writes as below.
   where it is non-smooth, HJB-GFDM's `inner_solver='howard'` and `monotonicity_scheme='positive_qp_fan'` refuse it,
   and the other routes read the Hamiltonian's closed forms. `effective_domain()` then reports a set no route reads.
 
-**After the build, every object a problem holds refuses writes** (#3092 stage 1b). As `MFGProblem.__init__` returns,
-and as a pickled problem is loaded, the problem walks what it holds: its components; the Hamiltonian and Lagrangian
-its routes read, and what they hold, such as a control cost, a coupling cost, an energy, a kernel, a noise process
-or a bound callable; its geometry, with the geometry's boundary conditions, their segments, and its mesh or network
-data; and a user's subclass of any of these whose class refuses writes once held. Each such object then refuses
-every attribute write and delete, private
-names and an assignment to `__dict__` included, with a `TypeError` naming its class and the attribute, and each list,
-dict or set it holds refuses every in-place change, with a `TypeError` naming the holder's class and the attribute.
-An object of a class the library defines that neither refuses writes once held nor is a frozen dataclass is sealed:
-the build swaps its class for a subclass with the same name and module that refuses writes, so `isinstance(obj, C)`
-holds while `type(obj) is C` is False. The build refuses, with a `TypeError` naming the class, the reason and where
-the problem holds it, such an object it cannot seal: a dataclass whose generated `__eq__` compares classes, a pydantic
-model, an object whose class has its own `__new__`, one with no `__dict__`, and one whose class refuses a subclass. A
-problem therefore cannot hold an `MFGLogger`, whose `__new__` returns the process's one logger, which sealing would
-seal for the process. The build also refuses a mutable container of another type: a subclass of list, dict or set, a
-`deque`, a `bytearray`, an `array.array`. The problem
-and its components refuse an assignment as § *A problem's inputs are given to its constructor* says, with a
-`NotImplementedError`, and the problem now refuses private names too; a delete on either raises the `TypeError`. A
-library mixin's method that writes on a built problem is refused as the problem's own assignment is,
-`enable_logging()` and `enable_timing()` included. A held object of a library class that writes its own state after
-the build refuses that write, naming the class and the attribute.
+**After the build, every object a problem holds refuses writes** (#3092 stage 1b). As `MFGProblem.__init__` returns, and
+as a pickled problem is loaded, the problem walks what it holds: its components; the Hamiltonian and Lagrangian its
+routes read, and what they hold, such as a control cost, a coupling cost, an energy, a kernel, a noise process or a
+bound callable; its geometry, with the geometry's boundary conditions, their segments, and its mesh or network data; and
+a user's subclass of any of these whose class refuses writes once held. Each such object then refuses every attribute
+write and delete, private names and an assignment to `__dict__` included, with a `TypeError` naming its class and the
+attribute, and each list, dict or set it holds refuses every in-place change, with a `TypeError` naming the holder's
+class and the attribute. An object of a class the library defines that neither refuses writes once held nor is a frozen
+dataclass is sealed: the build swaps its class for a subclass with the same name and module that refuses writes, so
+`isinstance(obj, C)` holds while `type(obj) is C` is False, and `pickle.dumps(type(obj))` raises `PicklingError`. The
+build refuses, with a `TypeError` naming the class, the reason and where the problem holds it, such an object it cannot
+seal: a dataclass whose generated `__eq__` compares classes, a pydantic model, an object whose class, or a library class
+it derives from, defines `__new__`, one with no `__dict__`, and one whose class refuses a subclass. A problem therefore
+cannot hold an `MFGLogger`, whose `__new__` returns the process's one logger, which sealing would seal for the process.
+The build also refuses a mutable container of another type: a subclass of list, dict or set, a `deque`, a `bytearray`,
+an `array.array`. The problem and its components refuse an assignment as § *A problem's inputs are given to its
+constructor* says, with a `NotImplementedError`, and the problem now refuses private names too; a delete on either
+raises the `TypeError`. A library mixin's method that writes on a built problem is refused as the problem's own
+assignment is, `enable_logging()` and `enable_timing()` included. A held object of a library class that writes its own
+state after the build refuses that write, naming the class and the attribute.
 
 The objects are the caller's own, not copies, except the components, which are the problem's own (§ *A problem's
 inputs are given to its constructor*), and the arrays (below). After a problem is built from
@@ -319,8 +318,8 @@ end on a geometry a built problem holds. A grid that built one problem takes no 
 build a new grid, and a new problem from it. One late path stays, the components' `boundary_conditions`, which a
 problem reads on a geometry that declares none (#3018).
 
-**What the build changes.** The build copies each array the problem holds, the arrays of your own objects included,
-and makes the copy read-only. After `MFGProblem(model=model, ...)`, `model.volatility` is that copy, not the array
+**What the build changes.** The build copies each array held by the problem or by an object it walks, and makes the
+copy read-only. After `MFGProblem(model=model, ...)`, `model.volatility` is that copy, not the array
 you passed. Writing your array afterwards changes neither the model nor the problem, and an in-place write to the
 problem's own, such as `problem.m_initial *= 2`, raises numpy's `ValueError: output array is read-only` and changes
 nothing. To solve with other values, build a new model and a new problem.
@@ -350,7 +349,8 @@ same.
   a `mappingproxy` you pass. Routes read it at each call;
 - an object of a class the library does not define, a subclass you define on a library class included unless that
   class refuses writes once held, such as the energy your own coupling cost's `bind` returns or your own subclass of
-  `NoiseProcess`. A
+  `NoiseProcess`. The build does not enter such an object, so the arrays, lists, dicts, sets and library objects it
+  holds are not copied, held or marked through it, and a write to one of them after the build is not refused. A
   geometry's sparse matrices (`scipy.sparse`) are such objects. Their arrays are read-only copies, but an attribute
   of the matrix itself can still be reassigned. A network's `igraph` graph is another, which the network reads only
   while it is built;
