@@ -265,8 +265,9 @@ object the problem was given. A `SeparableLagrangian` subclass is refused at cla
 `LagrangianBase` subclass that defines `legendre_transform`.
 
 **A `SeparableHamiltonian`, `QuadraticMFGHamiltonian`, `SeparableLagrangian` or `DualHamiltonian`, of that class
-exactly, refuses every attribute write once constructed**, with a `TypeError` naming the attribute (#3092). The
-Hamiltonian a problem solves and the Lagrangian a route prices beside it hold one set of objects. To change
+exactly, refuses every attribute write once constructed**, with a `TypeError` naming the attribute (#3092). A copy
+of one, made by `copy.copy`, `copy.deepcopy` or `pickle`, is not sealed: it accepts writes until a problem holds it.
+The Hamiltonian a problem solves and the Lagrangian a route prices beside it hold one set of objects. To change
 anything, build a new description and a new problem from it. A subclass's instances are not sealed at their
 construction; once a problem holds them, they refuse writes as below.
 

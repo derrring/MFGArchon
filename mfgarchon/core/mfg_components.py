@@ -736,10 +736,11 @@ class ConditionsMixin:
             if not (isinstance(geometry, SupportsPeriodic) and len(geometry.periodic_dimensions) == dimension):
                 raise ValueError(
                     "MFGProblem.get_boundary_conditions: no channel declares boundary conditions. The geometry "
-                    f"({type(geometry).__name__}) has none, and components.boundary_conditions is unset. Declare "
-                    "them on the geometry -- TensorProductGrid(..., boundary_conditions=bc), or "
-                    "mesh.boundary_conditions = bc -- or, on a geometry that holds none (an implicit domain, a point "
-                    "cloud), in components.boundary_conditions (#2589)."
+                    f"({type(geometry).__name__}) has none, and components.boundary_conditions is unset. A geometry "
+                    "a built problem holds takes none later: declare them on a new geometry before its problem is "
+                    "built -- TensorProductGrid(..., boundary_conditions=bc), or mesh.boundary_conditions = bc on a "
+                    "new mesh -- and build a new problem from it; or, on a geometry that holds none (an implicit "
+                    "domain, a point cloud), in components.boundary_conditions (#2589)."
                 )
             bc = periodic_bc(dimension=dimension)
         return refuse_shared_flux(bc, consumer="MFGProblem.get_boundary_conditions")

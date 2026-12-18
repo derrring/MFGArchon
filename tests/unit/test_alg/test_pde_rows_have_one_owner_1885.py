@@ -210,8 +210,10 @@ def test_solve_hjb_system_backward_called_directly_reads_robin_as_its_writer_doe
     assert _disagreement("r1prime", kind, monkeypatch).tolist() == []
 
 
-# Not GFDM with ghost nodes from Dirichlet to no-flux: both leave it the same PDE rows, so the swap moves nothing
-# this compares.
+# Not GFDM with ghost nodes from Dirichlet to no-flux: the solver builds its ghost nodes once, at construction, for the
+# NEUMANN and NO_FLUX points of the BC it is given then (`apply_ghost_nodes_to_neighborhoods`, called from
+# `HJBGFDMSolver.__init__` only), and a point keeps its PDE row only if it has one (`_keeps_pde_row`). Built on Dirichlet it has none, so a no-flux BC given later leaves the PDE rows the
+# Dirichlet BC left, and the swap moves nothing this compares.
 @pytest.mark.parametrize(
     ("path", "swap_from", "kind"),
     [
