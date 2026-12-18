@@ -436,6 +436,26 @@ def test_a_problem_on_each_geometry_family_holds_alone_what_it_holds(family):
     assert type(geometry).__name__ in _held_alone(problem), dimension
 
 
+@pytest.mark.parametrize("change", ["set_mesh_parameters", "an assignment"])
+def test_a_mesh_changed_after_it_was_generated_is_built_on_its_new_parameters(change):
+    """A mesh no problem holds is generated at the build from its parameters, so 40 elements set after an earlier
+    ``generate_mesh()`` give the problem 41 points. Mutant: the build reads any mesh data the mesh holds (#3109 review
+    1, B2), which builds on the 11 points of the earlier mesh with no error."""
+    from mfgarchon.geometry.meshes.mesh_1d import Mesh1D
+
+    mesh = Mesh1D(bounds=(0.0, 1.0), num_elements=10)
+    mesh.generate_mesh()
+    if change == "set_mesh_parameters":
+        mesh.set_mesh_parameters(num_elements=40)
+    else:
+        mesh.num_elements = 40
+    components = MFGComponents(hamiltonian=hm.SeparableHamiltonian(_quadratic()), m_initial=_m0, u_terminal=_ut)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        problem = MFGProblem(geometry=mesh, T=0.5, Nt=NT, volatility=0.3, components=components)
+    assert problem.num_spatial_points == 41
+
+
 # ---- the edge cases: each reaches a library object or an array only through one kind of edge
 
 

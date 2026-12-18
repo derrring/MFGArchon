@@ -1541,11 +1541,13 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             self._hold("spatial_bounds", config["spatial_bounds"])
 
         elif geometry.geometry_type == GeometryType.UNSTRUCTURED_MESH:
-            # BaseGeometry - unstructured mesh via Gmsh. A mesh that holds its mesh data already is read, not
-            # generated again, so a mesh another problem holds is not written (#3092); and its element volumes are
-            # filled here, where `MeshData`'s table has a formula, so no read after the build writes them
+            # BaseGeometry - unstructured mesh via Gmsh. A mesh another problem holds is read, not generated again, so
+            # it is not written (#3092); its parameters cannot change, so its mesh data is theirs. Any other mesh is
+            # generated from its parameters now, so a parameter set after an earlier `generate_mesh()` is the one
+            # built on. Its element volumes are filled here, where `MeshData`'s table has a formula, so no read after
+            # the build writes them
             mesh = cast("UnstructuredMesh", geometry)
-            mesh_data = mesh.mesh_data if mesh.mesh_data is not None else mesh.generate_mesh()
+            mesh_data = mesh.mesh_data if writes_refused(mesh) and mesh.mesh_data is not None else mesh.generate_mesh()
             if mesh_data.element_volumes is None and mesh_data.has_a_volume_formula():
                 mesh_data.compute_element_volumes()
             self._hold("mesh_data", mesh_data)
