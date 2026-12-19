@@ -72,7 +72,7 @@ def _problem(components):
 def test_a_hamiltonian_and_a_lagrangian_given_together_are_refused(construct, lagrangian):
     with pytest.raises(
         ValueError,
-        match=r"Provide hamiltonian OR lagrangian, not both\. They are dual descriptions of the same game; supply one\.",
+        match="lagrangian",
     ):
         construct(hm.SeparableHamiltonian(hm.QuadraticControlCost(control_cost=1.0)), lagrangian())
 

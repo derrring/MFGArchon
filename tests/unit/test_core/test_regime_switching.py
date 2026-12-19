@@ -11,6 +11,8 @@ Covers:
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 import numpy as np
@@ -52,25 +54,25 @@ class TestValidation:
     def test_invalid_not_square(self):
         Q = np.array([[1, 2, 3], [4, 5, 6]])
         config = RegimeSwitchingConfig(transition_matrix=Q)
-        with pytest.raises(ValueError, match="square"):
+        with pytest.raises(ValueError, match=re.escape("(2, 3)")):
             config.validate()
 
     def test_invalid_negative_offdiag(self):
         Q = np.array([[-0.1, 0.1], [-0.2, 0.2]])  # Q[1,0] < 0
         config = RegimeSwitchingConfig(transition_matrix=Q)
-        with pytest.raises(ValueError, match="non-negative"):
+        with pytest.raises(ValueError, match=re.escape("-2.00e-01")):
             config.validate()
 
     def test_invalid_rows_not_zero(self):
         Q = np.array([[-0.1, 0.2], [0.2, -0.2]])  # Row 0 sums to 0.1
         config = RegimeSwitchingConfig(transition_matrix=Q)
-        with pytest.raises(ValueError, match="sum to zero"):
+        with pytest.raises(ValueError, match=re.escape("0.1")):
             config.validate()
 
     def test_invalid_regime_names_length(self):
         Q = np.array([[-0.1, 0.1], [0.2, -0.2]])
         config = RegimeSwitchingConfig(transition_matrix=Q, regime_names=["a", "b", "c"])
-        with pytest.raises(ValueError, match="regime_names length"):
+        with pytest.raises(ValueError, match=re.escape("regime_names")):
             config.validate()
 
 

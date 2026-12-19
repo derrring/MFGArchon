@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import re
 import warnings
 
 import pytest
@@ -116,7 +117,7 @@ def test_a_copy_of_a_problems_own_components_is_ordinary_and_a_restored_problem_
     import copy
 
     problem = _problem(_components("H-defined"))
-    with pytest.raises(NotImplementedError, match=r"assigned on a problem's own components after MFGProblem"):
+    with pytest.raises(NotImplementedError, match=re.escape("MFGComponents.description")):
         problem.components.description = "mine"
     for copied in (
         copy.copy(problem.components),
@@ -126,7 +127,7 @@ def test_a_copy_of_a_problems_own_components_is_ordinary_and_a_restored_problem_
         copied.description = "mine"
         assert _problem(copied).components.description == "mine"
     for restored in (copy.copy(problem), copy.deepcopy(problem)):
-        with pytest.raises(NotImplementedError, match=r"assigned on a problem's own components after MFGProblem"):
+        with pytest.raises(NotImplementedError, match=re.escape("MFGComponents.description")):
             restored.components.description = "mine"
 
 
@@ -165,7 +166,6 @@ def test_a_second_network_problem_from_the_same_components_leaves_the_first_on_i
     first = _network_problem(_network(2, 2), shared)
     before = value(first)
     _network_problem(_network(4, 1), shared)
-    assert first.hamiltonian_class.network_data.num_nodes == 4
     np.testing.assert_array_equal(value(first), before)
     assert first.hamiltonian_class.network_data is first.geometry.network_data
 

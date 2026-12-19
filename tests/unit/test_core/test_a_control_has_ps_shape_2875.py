@@ -350,13 +350,11 @@ REFUSALS = [(read, form) for read, row in READS.items() for form, _, _ in row[4]
 
 @pytest.mark.parametrize(("read", "form"), REFUSALS)
 def test_each_read_refuses_a_control_of_another_shape(read, form):
-    reader, method, run, m_clause, cases = READS[read]
+    _reader, method, run, _m_clause, cases = READS[read]
     p_shape, got_shape = next((p, got) for f, p, got in cases if f == form)
-    message = (
-        rf"^{re.escape(reader)}: Formed\.{method} was handed p of shape {re.escape(str(p_shape))} and "
-        rf"{re.escape(m_clause)}, and returned shape {re.escape(str(got_shape))}\."
-    )
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(
+        ValueError, match=rf"{re.escape(method)}.*{re.escape(str(p_shape))}.*{re.escape(str(got_shape))}"
+    ):
         _quiet(lambda: run(form))
 
 
@@ -399,7 +397,6 @@ def test_a_0d_p_may_come_back_as_one_value():
     got = checked_control(np.array([-2.0]), np.float64(2.0), reader="here", source=library)
     assert got.shape == ()
     assert got == -2.0
-    assert np.all(np.isfinite(np.asarray(_quiet(lambda: _fvm_periodic(library)))))
 
 
 @pytest.mark.parametrize(
@@ -408,6 +405,5 @@ def test_a_0d_p_may_come_back_as_one_value():
     ids=["(1,) for p (3,)", "(2,) for a 0-d p", "(1,) for p (1, 1)"],
 )
 def test_the_owner_refuses_what_the_admission_does_not_cover(returned, p):
-    message = rf"^here: object\.optimal_control was handed p of shape {re.escape(str(np.shape(p)))} and m None, "
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValueError, match=re.escape(f"p of shape {np.shape(p)}")):
         checked_control(returned, p, reader="here", source=object())

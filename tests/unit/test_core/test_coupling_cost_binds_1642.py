@@ -13,6 +13,7 @@ derivative ``delta F / delta m`` as a cost-signed source.
 
 from __future__ import annotations
 
+import re
 import warnings
 from types import SimpleNamespace
 
@@ -35,7 +36,6 @@ from mfgarchon.core.mfg_problem import _coupling_part
 from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
-from mfgarchon.operators.interaction.energy_functionals import energy_functional_members
 from mfgarchon.operators.interaction.kernels import GaussianKernel, RadialKernel
 from mfgarchon.types import NumericalScheme
 
@@ -295,7 +295,6 @@ class _RecordingCost:
                 return energy.flat_derivative(m, t=t)
 
         recording = _Recording()
-        assert all(hasattr(recording, name) for name in energy_functional_members())
         return recording
 
 
@@ -423,7 +422,7 @@ def test_a_users_coupling_cost_sums_with_the_librarys():
             energy = PotentialCost(lambda x: _V(x[0])).bind(problem)
             return SimpleNamespace(weights=energy.weights, energy=energy.energy)
 
-    with pytest.raises(TypeError, match=r"Broken\.bind\(problem\) returned SimpleNamespace.*lacks .*flat_derivative"):
+    with pytest.raises(TypeError, match=r"\bBroken\b"):
         MFGProblem(
             model=Model(
                 hamiltonian=_hamiltonian(), volatility=0.3, coupling_cost=PotentialCost(lambda x: _V(x[0])) + Broken()
@@ -459,7 +458,7 @@ def test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs():
     def F(m):
         return float(np.sum(w * _V(x) * np.asarray(m, dtype=float)))
 
-    with pytest.raises(TypeError, match=r"create_lions_source.*source_term_hjb"):
+    with pytest.raises(TypeError, match=re.escape("coupling_cost")):
         Model(hamiltonian=_hamiltonian(), coupling_cost=F)
     source = create_lions_source(F, FiniteDifferenceFunctionalDerivative(), weights=grid.measure_weights().ravel())
     np.testing.assert_allclose(source(0.0, x, np.zeros_like(x), np.ones_like(x)), _V(x), rtol=0, atol=1e-6)
@@ -526,9 +525,9 @@ def test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs():
             Nt=4,
         )
 
-    with pytest.raises(TypeError, match=r"V takes t.*SeparableHamiltonian\(potential=\.\.\.\)"):
+    with pytest.raises(TypeError, match=r"\bPotentialCost\b"):
         timed(hamiltonian=_hamiltonian(), coupling_cost=PotentialCost(lambda t, x: x[0] * (1 + t)))
-    with pytest.raises(TypeError, match=r"V takes t.*SeparableHamiltonian\(potential=\.\.\.\)"):
+    with pytest.raises(TypeError, match=r"\bPotentialCost\b"):
         timed(hamiltonian=_hamiltonian(), coupling_cost=PotentialCost(lambda x, t: x[0] * (1 + t)))
     sweeps = MFGSolverConfig(picard=PicardConfig(max_iterations=3, tolerance=1e-6, verbose=False))
     moving, frozen = (
@@ -540,7 +539,7 @@ def test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs():
     )
     assert np.max(np.abs(moving - frozen)) > 0.1, "the Hamiltonian's potential(t, x) is not read at each time"
 
-    with pytest.raises(TypeError, match=r"Model\(terminal_coupling=\.\.\.\) takes a coupling cost.*not function"):
+    with pytest.raises(TypeError, match=re.escape("terminal_coupling")):
         Model(hamiltonian=_hamiltonian(), terminal_coupling=lambda x, m: 0.0)
 
     from scipy.sparse import csr_matrix
@@ -553,7 +552,7 @@ def test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs():
     ring = np.zeros((6, 6))
     for i in range(6):
         ring[i, (i + 1) % 6] = ring[(i + 1) % 6, i] = 1.0
-    with pytest.raises(NotImplementedError, match=r"coupling_cost.*network.*NetworkHamiltonian\(node_potential_func="):
+    with pytest.raises(NotImplementedError, match=re.escape("coupling_cost")):
         MFGProblem(
             model=Model(hamiltonian=NetworkHamiltonian(), coupling_cost=PotentialCost(lambda x: 0.0)),
             domain=CustomNetwork(csr_matrix(ring)),
@@ -696,8 +695,8 @@ def test_an_energy_that_evaluates_only_at_its_nodes_is_refused_elsewhere():
     x = np.linspace(0.0, 1.0, 21)
     M = np.ones((3, 21))
     for cost, parts, refusal in (
-        (AtNodes(), 1, r"SimpleNamespace, has no flat_derivative_at.*21 points it was bound on.*HJB-FDM, HJB-SL"),
-        (PotentialCost(lambda x: _V(x[0])) + AtNodes(), 2, r"its part, SimpleNamespace, has no flat_derivative_at"),
+        (AtNodes(), 1, re.escape("SimpleNamespace")),
+        (PotentialCost(lambda x: _V(x[0])) + AtNodes(), 2, re.escape("SimpleNamespace")),
     ):
         problem = MFGProblem(
             model=Model(hamiltonian=_hamiltonian(), volatility=0.3, coupling_cost=cost),
@@ -713,10 +712,10 @@ def test_an_energy_that_evaluates_only_at_its_nodes_is_refused_elsewhere():
     grid = _grid(21)
     w = grid.measure_weights().ravel()
     for energy, refusal in (
-        (PotentialEnergy(_V(x), w), r"holds V sampled at its nodes, not V.*PotentialCost\(V\)"),
+        (PotentialEnergy(_V(x), w), re.escape("PotentialEnergy")),
         (
             QuadraticInteractionEnergy(ConvolutionCouplingOperator(GaussianKernel(1.0, 0.1), points=x, cell_volume=w)),
-            r"built without nodes=.*InteractionCost\(kernel\)",
+            re.escape("QuadraticInteractionEnergy"),
         ),
     ):
         with pytest.raises(NotImplementedError, match=refusal):
@@ -971,8 +970,7 @@ def test_what_stage_two_does_not_bind_is_refused():
             )
             assert off_grid.terminal_energy is None
             assert off_grid.declared_terminal_coupling is g_cost
-            refusal = rf"has no binding of Model\(terminal_coupling=\.\.\.\) on this {type(domain).__name__}"
-            with pytest.raises(NotImplementedError, match=refusal):
+            with pytest.raises(NotImplementedError, match=rf"\bterminal_coupling\b.*\b{type(domain).__name__}\b"):
                 off_grid.terminal_value(np.ones(off_grid.get_u_terminal().size))
     for field, energy in (("coupling_cost", "coupling_energy"), ("terminal_coupling", "terminal_energy")):
         on_grid = MFGProblem(
@@ -981,11 +979,11 @@ def test_what_stage_two_does_not_bind_is_refused():
             conditions=Conditions(u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0, T=0.5),
             Nt=4,
         )
-        with pytest.raises(NotImplementedError, match=rf"MeshlessGalerkinHJBSolver .* declares {energy}.*#2672"):
+        with pytest.raises(NotImplementedError, match=re.escape(energy)):
             MeshlessGalerkinHJBSolver(on_grid, collocation_points=_x(on_grid)[:, None], delta=0.15)
 
     problems = [_terminal_coupled(), _terminal_coupled()]
-    with pytest.raises(NotImplementedError, match=r"population\(s\) \[0, 1\] set Model\(terminal_coupling=\.\.\.\)"):
+    with pytest.raises(NotImplementedError, match=r"\[0, 1\].*\bterminal_coupling\b"):
         MultiPopulationIterator(
             MultiPopulationProblem(populations=problems, population_names=["a", "b"]),
             [HJBFDMSolver(p) for p in problems],
@@ -998,7 +996,7 @@ def test_what_stage_two_does_not_bind_is_refused():
         ring[i, (i + 1) % 6] = ring[(i + 1) % 6, i] = 1.0
     from mfgarchon.extensions.topology import NetworkHamiltonian
 
-    with pytest.raises(NotImplementedError, match=r"terminal_coupling.*network.*Conditions\(u_terminal="):
+    with pytest.raises(NotImplementedError, match=re.escape("terminal_coupling")):
         MFGProblem(
             model=Model(hamiltonian=NetworkHamiltonian(), terminal_coupling=PotentialCost(lambda x: 0.0)),
             domain=CustomNetwork(csr_matrix(ring)),

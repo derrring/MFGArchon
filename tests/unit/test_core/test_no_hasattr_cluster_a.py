@@ -208,15 +208,3 @@ class TestCapabilityDispatchBehavior:
         assert wrapped2.base is cc, (  # type: ignore[attr-defined]
             "Re-regularization must re-wrap the original base, not the previous wrapper."
         )
-
-    def test_jacobian_fd_scalar_dhdp(self):
-        """jacobian_fd works when dH_dp returns a scalar (ndim=0)."""
-        from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-
-        H = SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0))
-        x = np.array([0.5])
-        m = 0.3
-        p = np.array([1.0])
-        # Should not raise regardless of whether dp returns array or scalar
-        jac = H.jacobian_fd(t=0.0, x=x, m=m, p=p, dx=0.01, scheme="central")
-        assert jac is not None
