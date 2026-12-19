@@ -64,6 +64,8 @@ from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 import numpy as np
 
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
@@ -340,7 +342,7 @@ def flat_derivative_from_energy_gradient(gradient: NDArray, weights: NDArray) ->
     return g / w
 
 
-class QuadraticInteractionEnergy:
+class QuadraticInteractionEnergy(_RefusesWritesOnceBuilt):
     """Quadratic interaction energy ``F[m] = (1/2) integral integral K(x-y) m(x) m(y) dx dy``.
 
     Wraps a :class:`~mfgarchon.operators.interaction.convolution.ConvolutionCouplingOperator`
@@ -432,7 +434,7 @@ class QuadraticInteractionEnergy:
         return f"QuadraticInteractionEnergy({self._conv!r})"
 
 
-class PotentialEnergy:
+class PotentialEnergy(_RefusesWritesOnceBuilt):
     """Linear potential energy ``F[m] = integral V(x) m(x) dx``.
 
     With a fixed potential field ``V`` sampled on the point set,
@@ -516,7 +518,7 @@ class PotentialEnergy:
         return f"PotentialEnergy(V shape={self._V.shape})"
 
 
-class CombinedEnergy:
+class CombinedEnergy(_RefusesWritesOnceBuilt):
     """Sum of energy functionals ``F[m] = sum_k F_k[m]``.
 
     Energy, flat derivative and second variation are all additive:

@@ -46,6 +46,8 @@ from collections.abc import Callable
 import numpy as np
 from numpy.typing import NDArray
 
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
+
 # Type definitions
 MeasureDensity = NDArray  # Probability density on spatial domain
 FunctionalOnMeasures = Callable[[MeasureDensity], float | NDArray]  # U[m]
@@ -106,7 +108,7 @@ class FunctionalDerivative(ABC):
         ...
 
 
-class FiniteDifferenceFunctionalDerivative(FunctionalDerivative):
+class FiniteDifferenceFunctionalDerivative(_RefusesWritesOnceBuilt, FunctionalDerivative):
     """
     Finite difference approximation of functional derivatives.
 
@@ -317,15 +319,20 @@ class ParticleApproximationFunctionalDerivative(FunctionalDerivative):
         """
         # For particle approximation, functional takes particle positions
         # δU/δm(x,y) ≈ ∂U/∂yᵢ where yᵢ is closest particle to y
+        return self._derivatives_at(functional, self.particles, y_points)
 
+    @staticmethod
+    def _derivatives_at(functional: FunctionalOnMeasures, particles: NDArray, y_points: NDArray) -> NDArray:
+        """The forward difference of ``functional`` at ``particles`` in each particle of ``y_points``. It takes the
+        particles as an argument, so a perturbed state reaches it without a write to the derivative (#3092)."""
         derivatives = []
         epsilon = 1e-6
 
-        U_baseline = functional(self.particles)
+        U_baseline = functional(particles)
 
         for particle_idx in y_points:
             # Perturb particle
-            perturbed_particles = self.particles.copy()
+            perturbed_particles = particles.copy()
             perturbed_particles[particle_idx] += epsilon
 
             U_perturbed = functional(perturbed_particles)
@@ -362,7 +369,7 @@ class ParticleApproximationFunctionalDerivative(FunctionalDerivative):
         epsilon = 1e-6
 
         # Baseline gradient
-        dU_baseline = self.compute(functional, measure, x_points, y_points)
+        dU_baseline = self._derivatives_at(functional, self.particles, y_points)
 
         second_derivatives = []
 
@@ -371,15 +378,8 @@ class ParticleApproximationFunctionalDerivative(FunctionalDerivative):
             perturbed_particles = self.particles.copy()
             perturbed_particles[z_idx] += epsilon
 
-            # Update particle approximation temporarily
-            old_particles = self.particles
-            self.particles = perturbed_particles
-
             # Compute gradient at perturbed state
-            dU_perturbed = self.compute(functional, perturbed_particles, x_points, y_points)
-
-            # Restore particles
-            self.particles = old_particles
+            dU_perturbed = self._derivatives_at(functional, perturbed_particles, y_points)
 
             # Second derivative
             d2U = (dU_perturbed - dU_baseline) / epsilon

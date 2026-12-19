@@ -1657,7 +1657,17 @@ COMPONENT_ROUTES = {
 }
 
 
-def _component_problem(right: float, centre: float) -> MFGProblem:
+def _scaled_grid(scale: float) -> type[TensorProductGrid]:
+    """A grid whose measure is ``scale`` times the plain grid's, defined before a problem holds it (#3092)."""
+
+    class _ScaledGrid(TensorProductGrid):
+        def measure_weights(self):
+            return scale * super().measure_weights()
+
+    return _ScaledGrid
+
+
+def _component_problem(right: float, centre: float, scale: float = 1.0) -> MFGProblem:
     """A bump at ``centre`` of [0, ``right``] on 13 nodes, built with its warnings off as `_problem` is."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -1665,7 +1675,7 @@ def _component_problem(right: float, centre: float) -> MFGProblem:
         try:
             return MFGProblem(
                 model=_model(),
-                domain=TensorProductGrid(
+                domain=(TensorProductGrid if scale == 1.0 else _scaled_grid(scale))(
                     bounds=[(0.0, right)], Nx_points=[13], boundary_conditions=no_flux_bc(dimension=1)
                 ),
                 conditions=Conditions(
@@ -1684,10 +1694,7 @@ def _component_solve(route: str, monkeypatch) -> tuple[list[MFGProblem], list, l
     route makes them (every component, in order, per sweep), and each FP output `FPOutputRule` read, with the figures
     it read and those the same rule gives on that output signed (`_signed`)."""
     module, (right_0, right_1), scale = COMPONENT_ROUTES[route]
-    problems = [_component_problem(right_0, 0.3), _component_problem(right_1, 0.6)]
-    if scale != 1.0:
-        scaled = scale * _weights(problems[1])
-        monkeypatch.setattr(problems[1].geometry, "measure_weights", lambda: scaled)
+    problems = [_component_problem(right_0, 0.3), _component_problem(right_1, 0.6, scale=scale)]
     sweeps, outputs = [], []
     measured, figures = module.sweep_change, FPOutputRule._figures
 

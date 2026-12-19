@@ -853,13 +853,14 @@ def test_array_volatility_is_held_as_supplied():
 
     Before, problem.sigma was mean(array) and every scalar reader of it silently solved at the mean.
     Now no scalar view exists, and a consumer that can only use a scalar refuses, naming itself.
+    The problem holds its build's copy of the array (#3092), so it is compared by value.
     """
     from mfgarchon.utils.pde_coefficients import scalar_volatility
 
     sigma_array = np.linspace(0.1, 1.0, 11)  # 11 points from default_geometry
     problem = create_test_problem(volatility=sigma_array, volatility_kind="field")
 
-    assert problem.volatility is sigma_array
+    np.testing.assert_array_equal(problem.volatility, sigma_array)
     assert problem.volatility_kind == "field"
     np.testing.assert_array_equal(problem.diffusion, 0.5 * sigma_array**2)
     with pytest.raises(NotImplementedError, match="SomeSolver uses one scalar volatility"):
@@ -935,10 +936,11 @@ def test_a_legacy_pickled_array_volatility_is_a_field():
     """A problem pickled before #2375 ruling 6 held its array on `volatility_field`.
 
     The old constructor admitted only grid-shaped fields, so the restored kind is "field"; left at
-    None, the restored problem could not convert its own volatility (#2378 review).
+    None, the restored problem could not convert its own volatility (#2378 review). The state is what a
+    pickle carries, `__getstate__`'s, which has no mark (#3092).
     """
     sigma_array = np.linspace(0.1, 1.0, 11)
-    state = dict(create_test_problem(volatility=sigma_array, volatility_kind="field").__dict__)
+    state = dict(create_test_problem(volatility=sigma_array, volatility_kind="field").__getstate__())
     state["volatility_field"] = state.pop("_volatility")
     del state["_volatility_kind"]
     state["sigma"] = float(np.mean(sigma_array))  # the collapsed scalar, which is not carried over
@@ -946,11 +948,11 @@ def test_a_legacy_pickled_array_volatility_is_a_field():
     restored = MFGProblem.__new__(MFGProblem)
     restored.__setstate__(state)
 
-    assert restored.volatility is sigma_array
+    np.testing.assert_array_equal(restored.volatility, sigma_array)
     assert restored.volatility_kind == "field"
     np.testing.assert_array_equal(restored.diffusion, 0.5 * sigma_array**2)
 
-    scalar_state = dict(create_test_problem(volatility=0.3).__dict__)
+    scalar_state = dict(create_test_problem(volatility=0.3).__getstate__())
     scalar_state["volatility_field"] = scalar_state.pop("_volatility")
     del scalar_state["_volatility_kind"]
     restored_scalar = MFGProblem.__new__(MFGProblem)

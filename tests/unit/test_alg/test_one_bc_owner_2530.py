@@ -181,8 +181,10 @@ def test_a_mesh_with_no_bc_on_any_channel_is_refused_by_name_and_the_advice_runs
     mesh.generate_mesh()
     with pytest.raises(ValueError, match=r"no channel declares boundary conditions.*Mesh1D.*#2589"):
         problem_on(mesh).solve(max_iterations=3, verbose=False)
-    mesh.boundary_conditions = no_flux_bc(dimension=1)  # the message's advice: mesh.boundary_conditions = bc
-    assert problem_on(mesh).solve(max_iterations=3, verbose=False) is not None
+    advised = Mesh1D(bounds=(0.0, 1.0), num_elements=10)
+    advised.generate_mesh()
+    advised.boundary_conditions = no_flux_bc(dimension=1)  # the advice, on a mesh no problem holds yet (#3092)
+    assert problem_on(advised).solve(max_iterations=3, verbose=False) is not None
 
 
 def test_a_torus_answers_periodic_bc():

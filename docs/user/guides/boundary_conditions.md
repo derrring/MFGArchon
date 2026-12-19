@@ -373,6 +373,9 @@ grid = TensorProductGrid(bounds=[[0,1], [0,1]], num_points=[51, 51])
 grid.boundary_conditions = bc  # Automatically binds to dimension=2
 ```
 
+The assignment is for a grid no problem holds yet. Once a problem is built from the grid, the grid refuses it, as it
+refuses every write (#3092): build a new grid with the conditions you want, and a new problem from it.
+
 ## Solver-Specific Notes
 
 ### HJB Solvers (FDM, WENO, GFDM)

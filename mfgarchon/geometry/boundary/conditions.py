@@ -31,12 +31,13 @@ from __future__ import annotations
 import itertools
 import weakref
 from dataclasses import dataclass, field, fields, replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
 
 from mfgarchon.geometry.protocols import SupportsRegionMarking
 from mfgarchon.types.callable_protocols import read_region
+from mfgarchon.types.held import _RefusesWritesOnceBuilt, fill_cache
 
 from .tolerances import BOUNDARY_REL_TOL, BOUNDARY_TOL, SDF_BOUNDARY_TOL
 from .types import (
@@ -80,7 +81,7 @@ class BoundaryFacets:
 
 
 @dataclass
-class BoundaryConditions:
+class BoundaryConditions(_RefusesWritesOnceBuilt):
     """
     Unified boundary condition specification (uniform or mixed, any dimension).
 
@@ -167,12 +168,15 @@ class BoundaryConditions:
     # Where this lives (on the BC, or held by the applicators and threaded) is revisited after #2512's B1e (user
     # direction, 2026-10-13).
     _geometry_ref: Any = field(default=None, repr=False, compare=False)
+    #: The B1 owner's memo, filled by its one writer, `_owner_memo`, after the build: a listed cache (#3092)
+    _listed_caches: ClassVar[frozenset[str]] = frozenset({"_b1_owner_cache"})
 
     def __post_init__(self):
         """Sort segments by priority (highest first), and refuse a face of an axis the domain lacks."""
         if self.default_bc is not None:
             refuse_a_non_continuum_bc_type(self.default_bc, "BoundaryConditions", "default_bc")
-        self.segments.sort(key=lambda seg: seg.priority, reverse=True)
+        # Into a new list: `dataclasses.replace` on a BC a built problem holds hands this one the held list (#3092)
+        self.segments = sorted(self.segments, key=lambda seg: seg.priority, reverse=True)
         if self.dimension is not None:
             self._refuse_missing_axes(self.dimension)
 
@@ -255,8 +259,8 @@ class BoundaryConditions:
         the original's grid. The copy is unbound, and a grid that holds it binds it again (`TensorProductGrid`'s
         ``__setstate__``). A copy of the same BC held elsewhere -- deep-copied beside its grid, say -- stays unbound,
         and a query on it without a geometry is decided on ``domain_bounds``; the library holds a grid's BC only on
-        the grid."""
-        state = dict(self.__dict__)
+        the grid. Built on `_RefusesWritesOnceBuilt`'s, so the state carries no mark (#3092)."""
+        state = super().__getstate__()
         state["_geometry_ref"] = None
         state.pop("_b1_owner_cache", None)
         return state
@@ -1323,10 +1327,13 @@ class BoundaryConditions:
         covers only part of the face. So an entry keeps a weak reference to its geometry and is used only while
         that same object is alive at the key's id -- the precedent of `types.callable_protocols` (#2406). A
         geometry that cannot be weakly referenced is not memoised. Not a dataclass field, so it takes no part in
-        equality, and ``dataclasses.replace`` starts a fresh one. A BC mutated after its first resolve is not
-        re-checked.
+        equality, and ``dataclasses.replace`` starts a fresh one. A listed cache, and this its one writer: what an entry
+        is computed from, the BC's segments and the geometry, a built problem holds fixed (#3092).
         """
-        cache = self.__dict__.setdefault("_b1_owner_cache", {})
+        cache = self.__dict__.get("_b1_owner_cache")
+        if cache is None:
+            cache = {}
+            fill_cache(self, "_b1_owner_cache", cache)
         slot = (*key, id(geometry))
         entry = cache.get(slot)
         if entry is not None and (entry[0] is None if geometry is None else entry[0]() is geometry):
@@ -2880,7 +2887,8 @@ def _region_name_refusal(segment: BCSegment, geometry: Any, what: str) -> str:
             f"{head}, and which locations a region covers is known only to the geometry that marked it. "
             f"{type(geometry).__name__} defines no region of that name, so it cannot tell whether the segment {what}. "
             f"Mark the region on the grid first, mark_region({name!r}, ...), then attach this BC with "
-            "set_boundary_conditions and read it back with get_boundary_conditions(). A TensorProductGrid whose axes "
+            "set_boundary_conditions, before a problem is built from the grid, and read it back with "
+            "get_boundary_conditions(). A TensorProductGrid whose axes "
             "differ in node layout reads a periodic BC's faces when it is built, before any region can be marked, so "
             "build it with a BC that names no unmarked region. Attaching checks the BC against the grid, and can "
             "refuse it for a reason of its own (#2920)."

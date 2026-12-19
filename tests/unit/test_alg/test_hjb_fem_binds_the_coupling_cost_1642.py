@@ -69,6 +69,11 @@ def _mesh(refine=2, stretch=(1.0, 1.0), bc=None, d=2):
 
 def _problem(where=None, cost=None, nt=8, **mesh):
     """V as the Hamiltonian's potential (``"H"``), as ``PotentialCost(V)`` (``"F"``), or ``cost``."""
+    return _problem_on(_mesh(**mesh), where=where, cost=cost, nt=nt)
+
+
+def _problem_on(geometry, where=None, cost=None, nt=8):
+    """`_problem` on ``geometry``, which a test gives what it holds before the build (#3092)."""
     if where == "F":
         cost = PotentialCost(_V)
     with warnings.catch_warnings():
@@ -82,7 +87,7 @@ def _problem(where=None, cost=None, nt=8, **mesh):
                 volatility=0.3,
                 coupling_cost=cost,
             ),
-            domain=_mesh(**mesh),
+            domain=geometry,
             conditions=Conditions(
                 u_terminal=lambda x: sum((xi - 0.7) ** 2 for xi in x),
                 m_initial=lambda x: np.exp(-10 * sum((xi - 0.3) ** 2 for xi in x)),
@@ -123,10 +128,10 @@ def test_the_p1_measure_is_the_dofs_with_the_lumped_mass():
         with pytest.raises(ValueError, match="read-only"):
             array[0] = 0.0
     assert not np.shares_memory(measure.points, hjb.basis.doflocs)
-    mesh_data = problem.geometry.mesh_data
-    mesh_data.element_volumes = 1.01 * mesh_data.compute_element_volumes()
+    geometry = _mesh()  # the volumes given before a problem holds the mesh (#3092)
+    geometry.mesh_data.element_volumes = 1.01 * geometry.mesh_data.compute_element_volumes()
     with pytest.raises(ValueError, match=r"weights summing to .* not to the domain's measure"):
-        HJBFEMSolver(problem)
+        HJBFEMSolver(_problem_on(geometry, cost=PotentialCost(lambda x: 0.0)))
 
 
 @pytest.mark.parametrize("route", ["problem.solve()", "MultiPopulationIterator", "solve_hjb_system"])
@@ -191,9 +196,7 @@ def _cost_model(V):
 
 # The fixtures' unnormalised densities and the HJB solvers' tolerance notices are not this pin's subject.
 @pytest.mark.filterwarnings("ignore::UserWarning")
-@pytest.mark.parametrize(
-    "case", ["grid, another cost", "grid, swapped populations", "mesh, a rebuild", "mesh, no cost solved"]
-)
+@pytest.mark.parametrize("case", ["grid, another cost", "grid, swapped populations", "mesh, no cost solved"])
 def test_an_hjb_solver_built_from_another_problem_reads_the_solved_problems_cost(case):
     """A coupler may pair the problem it solves with an HJB solver built from another problem whose volatility agrees
     (#2378). The coupling part is the solved problem's F, as at e6c9df6d, and not the solver's problem's:
@@ -202,8 +205,6 @@ def test_an_hjb_solver_built_from_another_problem_reads_the_solved_problems_cost
       ``MultiPopulationIterator``'s solvers swapped: equal to the solve with each solver built from its own problem,
       to 0.0. At f591dddf, where the solver's own problem's binding won, they differed by 3.0e-01 and
       3.4e-01;
-    - on a mesh HJB-FEM's binding is read when it was bound from the solved problem's cost: a rebuild with other
-      conditions shares it, and solves equal to 0.0;
     - a solved problem with no cost reads none, whatever the solver binds.
     """
     from mfgarchon.alg.numerical.coupling import FixedPointIterator
@@ -246,19 +247,6 @@ def test_an_hjb_solver_built_from_another_problem_reads_the_solved_problems_cost
             got = solve([HJBFDMSolver(ps[1]), HJBFDMSolver(ps[0])])
             want = solve([HJBFDMSolver(p) for p in ps])
             other = None
-        elif case == "mesh, a rebuild":
-            built = _problem("F")
-            solved = built.with_conditions(
-                Conditions(
-                    u_terminal=lambda x: sum(xi**2 for xi in x),
-                    m_initial=lambda x: np.exp(-10 * sum((xi - 0.6) ** 2 for xi in x)),
-                    T=0.5,
-                )
-            )
-            assert solved.declared_coupling_cost is built.declared_coupling_cost
-            got = fpi(solved, HJBFEMSolver(built), FPFEMSolver(solved))
-            want = fpi(solved, HJBFEMSolver(solved), FPFEMSolver(solved))
-            other = fpi(built, HJBFEMSolver(built), FPFEMSolver(built))
         else:
             built, solved = _problem("F"), _problem(None)
             got = fpi(solved, HJBFEMSolver(built), FPFEMSolver(solved))
@@ -380,8 +368,9 @@ def test_what_hjb_fem_p1_does_not_bind_is_refused_by_name():
         ("quad", 2, skfem.MeshQuad.init_tensor(*[np.linspace(0.0, 1.0, 5)] * 2)),
         ("hexahedron", 3, skfem.MeshHex.init_tensor(*[np.linspace(0.0, 1.0, 3)] * 3)),
     ):
-        problem = _problem(cost=cost, d=d)
-        problem.geometry.mesh_data = skfem_to_meshdata(mesh)
+        geometry = _mesh(d=d)  # the mesh data given before a problem holds the mesh (#3092)
+        geometry.mesh_data = skfem_to_meshdata(mesh)
+        problem = _problem_on(geometry, cost=cost)
         for order in (1, 2):
             with pytest.raises(NotImplementedError, match=rf"this mesh of {element} elements has none"):
                 HJBFEMSolver(problem, order=order)

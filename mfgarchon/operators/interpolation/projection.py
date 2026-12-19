@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 
 import numpy as np
 
+from mfgarchon.types.held import _RefusesWritesOnceBuilt, fill_cache
 from mfgarchon.utils.mfg_logging import get_logger
 
 if TYPE_CHECKING:
@@ -160,7 +161,7 @@ class ProjectionRegistry:
         cls._registry.clear()
 
 
-class GeometryProjector:
+class GeometryProjector(_RefusesWritesOnceBuilt):
     """
     Base class for projecting solution values between different geometries.
 
@@ -171,6 +172,12 @@ class GeometryProjector:
     The projector automatically selects appropriate methods based on
     geometry types (particle, grid, implicit, etc.).
     """
+
+    #: Written while it projects, after the build: the two point sets read from the geometries a built problem holds
+    #: fixed, and the last deposit's report. Listed caches (#3092)
+    _listed_caches: ClassVar[frozenset[str]] = frozenset(
+        {"_fp_points", "_hjb_points", "particles_outside_last_deposit"}
+    )
 
     def __init__(
         self,
@@ -324,7 +331,7 @@ class GeometryProjector:
 
         # Get FP spatial points (where to evaluate U)
         if self._fp_points is None:
-            self._fp_points = self.fp_geometry.get_spatial_grid()
+            fill_cache(self, "_fp_points", self.fp_geometry.get_spatial_grid())
 
         # Apply appropriate projection method
         if self.hjb_to_fp_method == "identity":
@@ -396,7 +403,7 @@ class GeometryProjector:
             return self._restrict_grid_to_grid(M_on_fp_geometry)
         elif self.fp_to_hjb_method == "nearest":
             if self._hjb_points is None:
-                self._hjb_points = self.hjb_geometry.get_spatial_grid()
+                fill_cache(self, "_hjb_points", self.hjb_geometry.get_spatial_grid())
             return self._nearest_neighbor_projection(M_on_fp_geometry, self._hjb_points)
         else:
             raise ValueError(f"Unknown FP→HJB projection method: {self.fp_to_hjb_method}")
@@ -486,7 +493,7 @@ class GeometryProjector:
                 spacings = grid.get_grid_spacing()
             else:
                 spacings = _lattice_spacings(geometry_grid_axes(grid))
-        self.particles_outside_last_deposit = None
+        fill_cache(self, "particles_outside_last_deposit", None)
         if spacings is not None and not kde_resolves_on_grid(particle_positions, bandwidth, spacings):
             # `spacings` is set above only for a TensorProductGrid
             weights = cast("TensorProductGrid", self.hjb_geometry).measure_weights()
@@ -500,7 +507,7 @@ class GeometryProjector:
             n = len(particle_positions)
             inside = float(np.sum(density * weights))
             left_out = n - round(inside * n)
-            self.particles_outside_last_deposit = (left_out, 1.0 - inside if left_out else 0.0)
+            fill_cache(self, "particles_outside_last_deposit", (left_out, 1.0 - inside if left_out else 0.0))
             logger.warning(
                 "GeometryProjector: the sample of %d particles had no kernel the grid can read for bandwidth=%r: no "
                 "spread in some direction, or a bound over %g on its estimate's aliasing on the grid's lattice "

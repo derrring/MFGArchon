@@ -840,22 +840,30 @@ def _capped_spike(x, *, of_its_batch):
     return np.minimum(spike, np.max(0.2 / (np.abs(on - 0.37) + 2e-2), where=np.abs(on - 0.37) > 0.06, initial=0.0))
 
 
+class _Misread:
+    """The count, in a plain object the Hamiltonian holds: a Hamiltonian a built problem holds refuses a write to itself
+    (#3092), and an object with no library class is not held."""
+
+    def __init__(self):
+        self.n = 0
+
+
 class _ClassHamiltonian(hm.HamiltonianBase):
     """H = |p|^2 / 2 + 0.3 m + V(x), written as a class. With ``of_its_batch`` its V reads the batch it is handed: a point
     read inside the core has nothing outside it, so its cap there is 0. The core holds none of the nodes a problem compares
-    a Hamiltonian at. ``misread`` counts the batch reads whose V differs from its reads of their rows one at a time."""
+    a Hamiltonian at. ``misread.n`` counts the batch reads whose V differs from its reads of their rows one at a time."""
 
     def __init__(self, of_its_batch):
         super().__init__()
         self.of_its_batch = of_its_batch
-        self.misread = 0
+        self.misread = _Misread()
 
     def __call__(self, t, x, p, m):
         V = _capped_spike(x, of_its_batch=self.of_its_batch)
         xs = np.asarray(x[0], dtype=float)
         if xs.size > 1:
             rows = [_capped_spike((row,), of_its_batch=self.of_its_batch) for row in xs.ravel()]
-            self.misread += not np.allclose(V, np.reshape(rows, np.shape(V)))
+            self.misread.n += not np.allclose(V, np.reshape(rows, np.shape(V)))
         return 0.5 * np.sum(np.asarray(p) ** 2, axis=-1) + 0.3 * np.asarray(m) + V
 
     def dp(self, t, x, p, m):
@@ -895,12 +903,12 @@ def test_a_hamiltonian_class_whose_potential_reads_its_batch_is_refused():
         if "reads differently" not in str(refusal):
             raise
         return
-    if not hamiltonian.misread:
+    if not hamiltonian.misread.n:
         raise RuntimeError(
             "the solve read the class at no batch whose V differs from its rows: it does not reach #3044"
         )
     raise AssertionError(
-        f"#3044: a Hamiltonian class whose V reads its batch was solved, not refused, at {hamiltonian.misread} batch reads "
+        f"#3044: a Hamiltonian class whose V reads its batch was solved, not refused, at {hamiltonian.misread.n} batch reads "
         "that differ from their rows"
     )
 

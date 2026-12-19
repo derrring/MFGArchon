@@ -18,10 +18,11 @@ References:
 """
 
 from abc import abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
 from itertools import pairwise
+from types import MappingProxyType
 
 import numpy as np
 from numpy.typing import NDArray
@@ -1097,25 +1098,24 @@ class ImplicitDomain(
     # Region Marking (SupportsRegionMarking protocol - Issue #590 Phase 1.3)
     # =========================================================================
 
-    _regions_dict: dict | None = None  # Lazy-initialized by _regions property
+    # The named regions: none until `mark_region` writes a new table, so a read writes nothing (#3092)
+    _regions_dict: Mapping[str, Callable[[NDArray], NDArray[np.bool_]]] = MappingProxyType({})
 
     # Issue #1037: cache for num_spatial_points to prevent MC-volume non-determinism
     # across calls within one process. None until first computation.
     _num_spatial_points_cached: int | None = None
 
     @property
-    def _regions(self) -> dict:
+    def _regions(self) -> Mapping[str, Callable[[NDArray], NDArray[np.bool_]]]:
         """
-        Lazy-initialized storage for named regions.
+        The named regions.
 
         For ImplicitDomain (meshfree), regions are stored as predicates/callables,
         not boolean masks (unlike TensorProductGrid which has discrete points).
 
         Returns:
-            Dictionary mapping region names to predicates
+            Mapping from region names to predicates
         """
-        if self._regions_dict is None:
-            self._regions_dict = {}
         return self._regions_dict
 
     def mark_region(
@@ -1171,11 +1171,16 @@ class ImplicitDomain(
             raise ValueError("Cannot specify both predicate and sdf_region")
 
         # Store predicate (or convert SDF to predicate)
+        region: Callable[[NDArray], NDArray[np.bool_]]
         if predicate is not None:
-            self._regions[name] = partial(read_region, predicate, role="predicate")
-        elif sdf_region is not None:
+            region = partial(read_region, predicate, role="predicate")
+        else:
             # Convert SDF to predicate: region is where SDF < 0
-            self._regions[name] = lambda points: read_region(sdf_region, points, role="sdf_region") < 0
+            def region(points: NDArray) -> NDArray[np.bool_]:
+                return read_region(sdf_region, points, role="sdf_region") < 0
+
+        # A new table, written as an attribute: a domain a built problem holds refuses it (#3092)
+        self._regions_dict = {**self._regions_dict, name: region}
 
     def get_region_mask(
         self,

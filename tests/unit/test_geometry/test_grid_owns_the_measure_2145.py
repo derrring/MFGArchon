@@ -219,11 +219,13 @@ class TestWhatTheRefusalDoesToCallers:
         from mfgarchon.core.mfg_problem import MFGProblem
         from mfgarchon.types import NumericalScheme
 
-        def _fresh():
+        def _grid_with(**methods):
+            """A grid whose ``methods`` are its class's: a grid a built problem holds refuses a write to one (#3092)."""
+            return type("_Grid", (TensorProductGrid,), methods)
+
+        def _fresh(grid=TensorProductGrid):
             return MFGProblem(
-                geometry=TensorProductGrid(
-                    bounds=[(0.0, 1.0)], Nx_points=[9], boundary_conditions=no_flux_bc(dimension=1)
-                ),
+                geometry=grid(bounds=[(0.0, 1.0)], Nx_points=[9], boundary_conditions=no_flux_bc(dimension=1)),
                 Nt=3,
                 T=0.05,
                 volatility=0.3,
@@ -246,13 +248,14 @@ class TestWhatTheRefusalDoesToCallers:
 
         # Since #2555 the change each sweep makes is measured in the problem's measure, whose weights
         # come from the geometry's `measure_weights` (#1642). So a geometry that cannot give its weights
-        # cannot measure its convergence either: the solve stops on the geometry's own refusal rather
-        # than reporting a number from some other measure. The mass block, which reads `integrate`,
-        # keeps its narrowed `except` for a solve that ends before its first measured sweep.
-        refusing = _fresh()
-        refusing.geometry.measure_weights = lambda: _refuses(None)
-        with pytest.raises(ValueError, match="this geometry has no measure"):
-            refusing.solve(scheme=NumericalScheme.FDM_UPWIND, max_iterations=2, verbose=False)
+        # cannot measure its convergence either. The build measures m_initial with the same weights, so
+        # the geometry's own refusal stops the build, rather than some other measure answering in its
+        # place. The mass block, which reads `integrate`, keeps its narrowed `except` for a solve that
+        # ends before its first measured sweep.
+        with pytest.raises(
+            ValueError, match=r"cannot measure m_initial on this geometry: this geometry has no measure"
+        ):
+            _fresh(_grid_with(measure_weights=lambda self: _refuses(None)))
 
         # The narrowed `except` still serves a solve that stops before its first measured sweep: an FP
         # step that blows the mass up ends the loop first, and the mass block must then report 'not
@@ -270,8 +273,7 @@ class TestWhatTheRefusalDoesToCallers:
                 return 1e6 * np.tile(np.asarray(m_initial, dtype=float), (self.problem.Nt + 1, 1))
 
         def _solve_blowing_up(integrate):
-            blowing = _fresh()
-            blowing.geometry.integrate = integrate
+            blowing = _fresh(_grid_with(integrate=lambda self, field: integrate(field)))
             return FixedPointIterator(
                 blowing, HJBFDMSolver(blowing), _BlowsUp(blowing), damping=DampingPolicy.constant(1.0)
             ).solve(max_iterations=2, tolerance=1e-6)
@@ -296,8 +298,7 @@ class TestWhatTheRefusalDoesToCallers:
         def _reports_zero_mass(field):
             return np.zeros(np.asarray(field, dtype=float).shape[0])
 
-        wrong = _fresh()
-        wrong.geometry.integrate = _reports_zero_mass
+        wrong = _fresh(_grid_with(integrate=lambda self, field: _reports_zero_mass(field)))
         with pytest.raises(ValueError, match="non-positive total mass"):
             wrong.solve(scheme=NumericalScheme.FDM_UPWIND, max_iterations=2, verbose=False)
 

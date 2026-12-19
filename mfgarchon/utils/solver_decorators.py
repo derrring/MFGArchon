@@ -13,12 +13,16 @@ from .progress import IterationProgress
 class SolverProgressMixin:
     """
     Mixin class that adds progress monitoring capabilities to any solver.
+
+    Its attributes are written before the base's ``__init__`` runs, so it composes with a class that refuses writes once
+    its own ``__init__`` has returned: an ``MFGProblem`` refuses them once built, ``enable_progress()`` and
+    ``enable_timing()`` included (#3092).
     """
 
     def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
         self._progress_enabled = True
         self._timing_enabled = True
+        super().__init__(*args, **kwargs)
 
     def enable_progress(self, enabled: bool = True):
         """Enable or disable progress monitoring."""

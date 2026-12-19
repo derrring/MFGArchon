@@ -48,6 +48,7 @@ from mfgarchon.types.callable_protocols import (
     BoundCallable,
     _remembered,
 )
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
 
 # Import base class for inheritance
 from .applicator_base import BaseGraphApplicator
@@ -198,11 +199,11 @@ def _read_graph_constant(value: object, kind: str) -> float:
     return _read_constant(value, kind=kind, where="the graph applicator", advice="pass a finite real number")
 
 
-class _Constant:
+class _Constant(_RefusesWritesOnceBuilt):
     """A constant node value, read where it is built (#2292). It reads no slot, so a reader's time checks pass it, and
-    `_graph_value_at` returns it as built (#2296)."""
+    `_graph_value_at` returns it as built (#2296). It refuses a write once a built problem holds it (#3092)."""
 
-    __slots__ = ("constant",)
+    __slots__ = ("_writes_refused", "constant")
     passes: tuple[str, ...] = ()
 
     def __init__(self, constant: float):
@@ -537,8 +538,8 @@ class GraphApplicator(BaseGraphApplicator):
     @classmethod
     def of_the_geometry(cls, geometry: GraphGeometry) -> GraphApplicator | None:
         """The geometry's node boundary conditions as an applicator, read from the geometry now, or None where it carries
-        none. The geometry is their one holder (#1471), so a reader builds this where it applies them, and a node BC the
-        geometry is given after a problem or a solver is built is the one applied (#1472 stage 2a)."""
+        none. The geometry is their one holder (#1471), so a reader builds this where it applies them (#1472 stage 2a).
+        Once a built problem holds the geometry, its node BC cannot change (#3092)."""
         node_bc = geometry.get_boundary_conditions()
         if node_bc is None:
             return None

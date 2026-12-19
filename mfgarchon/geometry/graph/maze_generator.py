@@ -37,6 +37,7 @@ import numpy as np
 
 from mfgarchon.geometry.base import GraphGeometry
 from mfgarchon.geometry.protocol import GeometryType
+from mfgarchon.types.held import _RefusesWritesOnceBuilt, fill_cache
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -52,7 +53,7 @@ class MazeAlgorithm(Enum):
 
 
 @dataclass(frozen=False, eq=True)
-class Cell:
+class Cell(_RefusesWritesOnceBuilt):
     """
     Represents a cell in the maze grid.
 
@@ -63,8 +64,12 @@ class Cell:
         south: Passage exists to south neighbor
         east: Passage exists to east neighbor
         west: Passage exists to west neighbor
-        visited: Temporary flag for generation algorithms
+        visited: Temporary flag for generation algorithms, and for `verify_perfect_maze`'s search, which are its
+            only readers. It is a listed cache: on a maze a built problem holds, `Grid.reset_visited` and
+            `verify_perfect_maze` write it through `fill_cache` (#3092)
     """
+
+    _listed_caches = ("visited",)
 
     row: int
     col: int
@@ -110,7 +115,7 @@ class Cell:
                 other.west = True
 
 
-class Grid:
+class Grid(_RefusesWritesOnceBuilt):
     """Grid of cells for maze generation."""
 
     def __init__(self, rows: int, cols: int):
@@ -195,7 +200,7 @@ class Grid:
     def reset_visited(self):
         """Reset visited flags for all cells."""
         for cell in self.all_cells():
-            cell.visited = False
+            fill_cache(cell, "visited", False)
 
     # GeometryProtocol implementation
     @property
@@ -728,7 +733,7 @@ def verify_perfect_maze(grid: Grid) -> dict:
     grid.reset_visited()
     start = all_cells[0]
     queue = [start]
-    start.visited = True
+    fill_cache(start, "visited", True)
     visited_count = 1
 
     while queue:
@@ -741,7 +746,7 @@ def verify_perfect_maze(grid: Grid) -> dict:
                     or (neighbor.col == current.col - 1 and current.west)
                     or (neighbor.col == current.col + 1 and current.east)
                 ):
-                    neighbor.visited = True
+                    fill_cache(neighbor, "visited", True)
                     visited_count += 1
                     queue.append(neighbor)
 

@@ -47,6 +47,7 @@ from mfgarchon.operators.interaction.energy_functionals import (
     stamp_the_nodes_an_energy_is_bound_on,
 )
 from mfgarchon.operators.interaction.point_measure import bind_on_measure
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -60,7 +61,7 @@ if TYPE_CHECKING:
     from mfgarchon.operators.interaction.point_measure import PointMeasure
 
 
-class _SummableCost:
+class _SummableCost(_RefusesWritesOnceBuilt):
     """``a + b`` for coupling costs: their `CombinedCost`, with either side any `CouplingCost`; and ``0 + a``, so
     ``sum`` of costs whose first is the library's is their sum. ``sum`` starts from ``0 + costs[0]``, which a user's
     class without ``__radd__`` cannot answer; ``CombinedCost([...])`` takes the costs in any order."""

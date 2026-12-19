@@ -20,12 +20,13 @@ import numpy as np
 
 from mfgarchon.geometry.boundary.tolerances import ONWALL_TOL
 from mfgarchon.geometry.protocol import GeometryProtocol, GeometryType
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 
-class PointCloudGeometry:
+class PointCloudGeometry(_RefusesWritesOnceBuilt):
     """
     Lightweight geometry wrapper for particle arrays.
 

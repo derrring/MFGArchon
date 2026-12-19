@@ -11,11 +11,12 @@ Part of: Issue #245 Phase 2 - Geometry Architecture Consolidation
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
 from mfgarchon.types.callable_protocols import read_region
+from mfgarchon.types.held import _RefusesWritesOnceBuilt, fill_cache
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -59,7 +60,7 @@ def nearest_point_on_box_boundary(points: NDArray, min_coords: NDArray, max_coor
     return result
 
 
-class Geometry(ABC):
+class Geometry(_RefusesWritesOnceBuilt, ABC):
     """
     Unified abstract base class for all MFG geometries.
 
@@ -863,6 +864,12 @@ class UnstructuredMesh(Geometry):
         ...     elements = mesh_data.elements
     """
 
+    #: The FEM operators, filled at their first read by their one writer, `_ensure_fem_operators`, after a problem is
+    #: built on the mesh: a listed cache (#3092)
+    _listed_caches: ClassVar[frozenset[str]] = frozenset(
+        {"_skfem_mesh", "_fem_basis", "_fem_stiffness", "_fem_mass", "_fem_mass_lumped"}
+    )
+
     def __init__(self, dimension: int):
         """
         Initialize unstructured mesh.
@@ -1005,7 +1012,8 @@ class UnstructuredMesh(Geometry):
     # ============================================================================
 
     def _ensure_fem_operators(self) -> None:
-        """Lazily initialize scikit-fem basis and assemble operators on first use."""
+        """Lazily initialize scikit-fem basis and assemble operators on first use: the one writer of the listed cache
+        `_listed_caches` names, computed from ``mesh_data``, which a built problem holds fixed (#3092)."""
         if self._fem_basis is not None:
             return
 
@@ -1020,14 +1028,17 @@ class UnstructuredMesh(Geometry):
         )
         from mfgarchon.alg.numerical.fem.mesh_adapter import meshdata_to_skfem
 
-        self._skfem_mesh = meshdata_to_skfem(self.mesh_data)
-        self._fem_basis = create_basis(self._skfem_mesh, order=1)
-        self._fem_stiffness = assemble_stiffness(self._fem_basis)
-        self._fem_mass = assemble_mass(self._fem_basis)
-
+        skfem_mesh = meshdata_to_skfem(self.mesh_data)
+        basis = create_basis(skfem_mesh, order=1)
+        mass = assemble_mass(basis)
         # Mass-lumped diagonal for pointwise operations
-        self._fem_mass_lumped = np.array(self._fem_mass.sum(axis=1)).ravel()
-        self._fem_mass_lumped[self._fem_mass_lumped < 1e-15] = 1e-15
+        mass_lumped = np.array(mass.sum(axis=1)).ravel()
+        mass_lumped[mass_lumped < 1e-15] = 1e-15
+        fill_cache(self, "_skfem_mesh", skfem_mesh)
+        fill_cache(self, "_fem_stiffness", assemble_stiffness(basis))
+        fill_cache(self, "_fem_mass", mass)
+        fill_cache(self, "_fem_mass_lumped", mass_lumped)
+        fill_cache(self, "_fem_basis", basis)
 
     def get_stiffness_matrix(self):
         """Return assembled FEM stiffness matrix K (Laplacian discretization).
@@ -1686,6 +1697,9 @@ class GraphGeometry(Geometry, SupportsGraphLaplacian, SupportsAdjacency):
         >>> grid = maze.get_maze_array()  # Returns 2D grid array
     """
 
+    #: The named regions; each subclass's ``__init__`` starts the table, and ``mark_region`` writes a new one
+    _regions: dict[str, np.ndarray]
+
     def __init__(self, boundary_conditions=None):
         """Graph geometry owns the node boundary conditions (Issue #1471).
 
@@ -1991,10 +2005,12 @@ class GraphGeometry(Geometry, SupportsGraphLaplacian, SupportsAdjacency):
             positions = self.get_node_positions()
             if positions is None:
                 raise ValueError("Cannot use predicate on abstract graphs without spatial embedding. Use mask instead.")
-            self._regions[name] = np.asarray(read_region(predicate, positions, role="predicate"), dtype=np.bool_)
+            mask = np.asarray(read_region(predicate, positions, role="predicate"), dtype=np.bool_)
         else:
             assert mask is not None
-            self._regions[name] = np.asarray(mask, dtype=np.bool_)
+            mask = np.asarray(mask, dtype=np.bool_)
+        # A new table, written as an attribute: a geometry a built problem holds refuses it (#3092)
+        self._regions = {**self._regions, name: mask}
 
     def get_region_mask(self, name: str) -> NDArray:
         """
@@ -2175,7 +2191,8 @@ class GraphGeometry(Geometry, SupportsGraphLaplacian, SupportsAdjacency):
         return getattr(self, "_node_bc", None) is not None
 
     def set_boundary_conditions(self, boundary_conditions) -> None:
-        """Set/replace the node-BC config at runtime (Issue #1471): a ``GraphBCConfig`` or ``None`` (#2292)."""
+        """Set the node-BC config (Issue #1471): a ``GraphBCConfig`` or ``None`` (#2292). Refused once a built problem
+        holds the geometry (#3092): build a new geometry, and a new problem from it."""
         from mfgarchon.geometry.boundary.applicator_graph import accept_graph_boundary_conditions
 
         self._node_bc = accept_graph_boundary_conditions(

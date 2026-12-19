@@ -20,6 +20,7 @@ import numpy as np
 
 from mfgarchon.geometry.boundary.tolerances import SDF_BOUNDARY_TOL
 from mfgarchon.types.callable_protocols import BOUNDARY_VALUE_SLOTS, _remembered, point_tuple, read_region
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 
 if TYPE_CHECKING:
@@ -491,7 +492,7 @@ FIELDS_READ: dict[BCType, tuple[str, ...]] = {
 
 
 @dataclass
-class BCSegment:
+class BCSegment(_RefusesWritesOnceBuilt):
     """
     Boundary condition specification for a geometric segment (dimension-agnostic).
 

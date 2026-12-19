@@ -26,6 +26,7 @@ from mfgarchon.types.callable_protocols import (
     keeping_what_it_froze,
     point_tuple,
 )
+from mfgarchon.types.held import _RefusesWritesOnceBuilt, writes_refused
 
 # Issue #670: npart, ppart imports removed - no default Hamiltonian
 from mfgarchon.utils.mfg_logging import get_logger
@@ -50,7 +51,6 @@ VALUE_BEFORE_SQUARE_LIMIT = 1e150
 # ============================================================================
 
 
-_HELD_BY_A_PROBLEM = "_held_by_a_problem"
 # Where each field of a problem's own components is given, in both forms, as the refusal of an assignment of it after
 # construction advises (#3018 stage 2, line 68)
 _FIELD_ADVICE: dict[str, str] = {
@@ -62,21 +62,18 @@ _FIELD_ADVICE: dict[str, str] = {
     "model/domain/conditions form",
     "u_terminal": "Give it as MFGComponents(u_terminal=) in the components= form, or as Conditions(u_terminal=) in the "
     "model/domain/conditions form",
-    "parameters": "Give it as MFGComponents(parameters=) in the components= form, or update it in place, "
-    "problem.components.parameters[...] =, in either form",
+    "parameters": "Give it as MFGComponents(parameters=) in the components= form, and build a new problem: a built "
+    "problem's components refuse an in-place change to their parameters (#3092)",
     "description": "Give it as MFGComponents(description=) in the components= form; the model/domain/conditions form "
     "takes none (#2623)",
     "problem_type": "Give it as MFGComponents(problem_type=) in the components= form; the model/domain/conditions form "
     "takes none (#2623)",
 }
-_OWN_DATA_ADVICE = (
-    "Keep it in the components' parameters: MFGComponents(parameters=) in the components= form, or "
-    "problem.components.parameters[...] = in either form"
-)
+_OWN_DATA_ADVICE = "Keep it in the components' parameters: MFGComponents(parameters=) in the components= form"
 
 
 @dataclass
-class MFGComponents:
+class MFGComponents(_RefusesWritesOnceBuilt):
     """
     Container for all components that define a custom MFG problem.
 
@@ -151,10 +148,10 @@ class MFGComponents:
     problem_type: str = "mfg"
 
     def __setattr__(self, name: str, value: Any) -> None:
-        """Assign ``name``, refused where these are a problem's own copy and the problem is built, private names included
-        (#3018 stage 2, line 66): `hold_for_a_problem` marks them. The boundary conditions are not judged, line 51's
+        """Assign ``name``, refused once a built problem holds these components, private names included (#3018 stage 2,
+        line 66): the build marks what the problem holds (#3092). The boundary conditions are not judged, line 51's
         allowance (the approver's ruling of 2026-11-30)."""
-        if name != "boundary_conditions" and self.__dict__.get(_HELD_BY_A_PROBLEM):
+        if name != "boundary_conditions" and writes_refused(self):
             advice = _FIELD_ADVICE.get(name, _OWN_DATA_ADVICE)
             raise NotImplementedError(
                 f"{_shown_name(self)}.{name} assigned on a problem's own components after MFGProblem.__init__ "
@@ -162,13 +159,6 @@ class MFGComponents:
                 "(#3018)."
             )
         object.__setattr__(self, name, value)
-
-    def __getstate__(self) -> dict[str, Any]:
-        """The state a copy or a pickle carries: not the mark of a problem's own copy, so a copy of them is the
-        caller's to change (#3018 stage 2); a problem marks its own again as it loads."""
-        state = self.__dict__.copy()
-        state.pop(_HELD_BY_A_PROBLEM, None)
-        return state
 
     def __post_init__(self):
         """Refuse what does not describe one game: neither a Hamiltonian nor a Lagrangian, both, one a problem composed
@@ -179,19 +169,14 @@ class MFGComponents:
         refuse_what_does_not_describe_one_game(self.hamiltonian, self.lagrangian, "MFGComponents")
 
 
-def hold_for_a_problem(components: MFGComponents | None) -> None:
-    """Mark ``components`` as a built problem's own copy, whose fields are then refused (#3018 stage 2, line 66)."""
-    if components is not None:
-        components.__dict__[_HELD_BY_A_PROBLEM] = True
-
-
 def own_copy_for_a_problem(components: MFGComponents | None) -> MFGComponents | None:
     """The copy of ``components`` a problem holds, and its record of its inputs replays (#2702, #3028).
 
-    A construction marks the components it holds as its own, which then refuse an assignment (`hold_for_a_problem`,
-    #3018 stage 2); into a shallow copy, the mark leaves the caller's object the caller's to change. Nothing derived is
-    written into them: the problem holds what it derives (#3028). The fields' values are shared: no construction writes
-    into them (#2702's census). ``MFGProblem`` reads this.
+    A construction marks the components it holds as its own, which then refuse an assignment (#3018 stage 2; the build's
+    walk, #3092); into a shallow copy, the mark leaves the caller's components object the caller's to change. Nothing
+    derived is written into them: the problem holds what it derives (#3028). On the copy the build holds each array as a
+    read-only copy and the parameters as a dict that refuses an in-place change (#3092); the other values are shared, and no construction
+    writes into the caller's (#2702's census). ``MFGProblem`` reads this.
     """
     return None if components is None else copy.copy(components)
 
@@ -720,7 +705,7 @@ class ConditionsMixin:
             raise ValueError(
                 "MFGProblem.get_boundary_conditions: a network's node boundary conditions are declared on its "
                 "graph geometry (#1471), and components.boundary_conditions is not read on a network. Remove it, "
-                "or set the node BCs on the geometry (set_boundary_conditions)."
+                "or declare the node BCs on the geometry (set_boundary_conditions) before the problem is built."
             )
         if isinstance(geometry, Geometry):
             geometry_declares = geometry.has_explicit_boundary_conditions()
@@ -747,10 +732,11 @@ class ConditionsMixin:
             if not (isinstance(geometry, SupportsPeriodic) and len(geometry.periodic_dimensions) == dimension):
                 raise ValueError(
                     "MFGProblem.get_boundary_conditions: no channel declares boundary conditions. The geometry "
-                    f"({type(geometry).__name__}) has none, and components.boundary_conditions is unset. Declare "
-                    "them on the geometry -- TensorProductGrid(..., boundary_conditions=bc), or "
-                    "mesh.boundary_conditions = bc -- or, on a geometry that holds none (an implicit domain, a point "
-                    "cloud), in components.boundary_conditions (#2589)."
+                    f"({type(geometry).__name__}) has none, and components.boundary_conditions is unset. A geometry "
+                    "a built problem holds takes none later: declare them on a new geometry before its problem is "
+                    "built -- TensorProductGrid(..., boundary_conditions=bc), or mesh.boundary_conditions = bc on a "
+                    "new mesh -- and build a new problem from it; or, on a geometry that holds none (an implicit "
+                    "domain, a point cloud), in components.boundary_conditions (#2589)."
                 )
             bc = periodic_bc(dimension=dimension)
         return refuse_shared_flux(bc, consumer="MFGProblem.get_boundary_conditions")

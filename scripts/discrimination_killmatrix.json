@@ -800,9 +800,6 @@
       "optimal_control_sign",
       "a_naming_read_lets_every_exception_out"
     ],
-    "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_nan_only_at_the_per_point_jacobians_trials_solves_as_at_4ca7c9e0": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_non_finite_h_only_at_a_newton_iterate_goes_to_the_inner_failure_policy": [
       "optimal_control_sign",
       "hjb_marches_forward_in_time"
@@ -2151,42 +2148,6 @@
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_fem_boundary_tags_2540.py::test_a_region_tag_on_the_default_path_solves_as_the_wall_it_names": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[FPFEMSolver-array]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[FPFEMSolver-float32]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[FPFEMSolver-float64]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[FPFEMSolver-float]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[FPFEMSolver-int64]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[FPFEMSolver-neg_zero]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[HJBFEMSolver-array]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[HJBFEMSolver-float32]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[HJBFEMSolver-float64]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[HJBFEMSolver-float]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[HJBFEMSolver-int64]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[HJBFEMSolver-neg_zero]": [
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_the_boundary_load_is_the_partition_of_unity_on_the_named_walls": [
@@ -5625,9 +5586,6 @@
     "tests/unit/test_alg/test_hjb_fem_binds_the_coupling_cost_1642.py::test_an_hjb_solver_built_from_another_problem_reads_the_solved_problems_cost[grid, swapped populations]": [
       "optimal_control_sign",
       "quadrature_wall_node_counting_measure"
-    ],
-    "tests/unit/test_alg/test_hjb_fem_binds_the_coupling_cost_1642.py::test_an_hjb_solver_built_from_another_problem_reads_the_solved_problems_cost[mesh, a rebuild]": [
-      "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_hjb_fem_binds_the_coupling_cost_1642.py::test_an_hjb_solver_built_from_another_problem_reads_the_solved_problems_cost[mesh, no cost solved]": [
       "optimal_control_sign"
@@ -9671,12 +9629,6 @@
     "tests/unit/test_alg/test_regime_switching_iterator.py::TestDiagonalOutflowIsNotALaggedSource::test_a_shared_dirichlet_is_an_exit_and_carries_no_fp_data[problem_components]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_regime_switching_iterator.py::TestDiagonalOutflowIsNotALaggedSource::test_every_regime_density_stays_non_negative": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_regime_switching_iterator.py::TestDiagonalOutflowIsNotALaggedSource::test_homogeneous_boundary_data_still_constructs": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_regime_switching_iterator.py::TestDiagonalOutflowIsNotALaggedSource::test_inhomogeneous_fp_boundary_data_is_refused[default_bc_fallthrough]": [
       "optimal_control_sign"
     ],
@@ -9691,9 +9643,6 @@
       "picard_criterion_reads_as_or",
       "fp_initial_condition_written_at_final_index"
     ],
-    "tests/unit/test_alg/test_regime_switching_iterator.py::TestGuardsAreRecheckedAtSolveTime::test_a_clean_system_still_solves": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_regime_switching_iterator.py::TestGuardsAreRecheckedAtSolveTime::test_boundary_conditions_swapped_after_construction_are_refused": [
       "optimal_control_sign"
     ],
@@ -9701,9 +9650,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_regime_switching_iterator.py::TestGuardsAreRecheckedAtSolveTime::test_transition_matrix_filled_in_place_after_construction_is_refused": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_regime_switching_iterator.py::TestHorizonGuardMeasuresTheGridNotTheAttribute::test_a_stale_T_does_not_refuse_a_horizon_the_transform_never_spans": [
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_regime_switching_iterator.py::TestHorizonGuardMeasuresTheGridNotTheAttribute::test_the_real_grid_horizon_is_still_refused_past_the_limit": [
@@ -9730,37 +9676,7 @@
     "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingGetResults::test_get_results_after_solve": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingGetResults::test_get_results_before_solve_raises": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingInstantiation::test_basic_2regime": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingInstantiation::test_custom_parameters": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingInstantiation::test_mismatched_counts_raises": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingInstantiation::test_mismatched_fp_solvers_raises": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingInstantiation::test_mismatched_hjb_solvers_raises": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingSolve::test_error_history_recorded": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingSolve::test_iterations_reported": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingSolve::test_result_shapes": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingSolve::test_solutions_are_finite": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingUpdateSchemes::test_gauss_seidel_default": [
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingUpdateSchemes::test_jacobi_scheme": [
@@ -13096,9 +13012,6 @@
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_conditional_input_without_noise_is_refused_on_every_route_as_read_by_none[given2-theta_initial=]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_declared_cache_is_written_and_another_private_name_is_not_judged": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[data_of_my_own]": [
       "optimal_control_sign"
     ],
@@ -13226,12 +13139,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_given_diffusion]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_graph_generation]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_init_returned]": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_terminal_energy]": [
@@ -13403,9 +13310,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_user_subclass_of_a_library_problem_is_compared_with_that_library_class": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_augmented_assignment_changes_a_mutable_value_before_its_refusal": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_input_set_on_the_problem_is_its_own[Dx]": [
@@ -14897,9 +14801,6 @@
     "tests/unit/test_geometry/test_mixed_bc_refused_1697.py::test_each_axis_gets_the_operation_its_faces_ask_for[walls-over-a-periodic-default]": [
       "bc_noflux_reads_as_clamp"
     ],
-    "tests/unit/test_geometry/test_mixed_bc_refused_1697.py::test_fp_sl_solver_still_solves_a_uniform_bc": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_geometry/test_mixed_bc_refused_1697.py::test_hjb_sl_refuses_the_rename_signature_at_construction_2284": [
       "optimal_control_sign"
     ],
@@ -15039,36 +14940,6 @@
     ],
     "tests/unit/test_geometry/test_sparse_operations.py::TestSparseSolver::test_direct_solver_1d": [
       "grid_spacing_uses_point_count"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[104-grid.Nx-[100, 50]]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[104-grid.Nx_points-[101, 51]]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[562-grid.refine(2).Nx-[20, 20]]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[562-grid.refine(2).Nx_points-[21, 21]]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1479-]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1531-]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1590-]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1628-]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1676-]": [
-      "grid_interval_count_reads_as_points"
-    ],
-    "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1722-]": [
-      "grid_interval_count_reads_as_points"
     ],
     "tests/unit/test_geometry/test_tensor_operators.py::TestBoundaryConditions::test_no_flux_bc": [
       "quadrature_wall_node_counting_measure"
@@ -16771,7 +16642,7 @@
       "verify": "_neumann_ghost_or_refusal() == 'refused'"
     },
     "grid_interval_count_reads_as_points": {
-      "kill_count": 31,
+      "kill_count": 21,
       "killed": [
         "tests/unit/test_alg/test_implicit_heat.py::TestImplicitHeatSolver1D::test_multiple_steps",
         "tests/unit/test_geometry/grids/test_tensor_grid_regions.py::TestBoundaryRegionMarking::test_3d_boundary_naming",
@@ -16792,16 +16663,6 @@
         "tests/unit/test_geometry/level_set/test_level_set_core.py::TestLevelSetFunction::test_normal_field_1d",
         "tests/unit/test_geometry/level_set/test_reinitialization.py::TestReinitializationEdgeCases::test_handles_sign_zero",
         "tests/unit/test_geometry/level_set/test_subcell_interface.py::TestSubcellInterface1D::test_accuracy_vs_argmin",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[104-grid.Nx-[100, 50]]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[104-grid.Nx_points-[101, 51]]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[562-grid.refine(2).Nx-[20, 20]]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_annotated_example_values_are_truthful[562-grid.refine(2).Nx_points-[21, 21]]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1479-]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1531-]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1590-]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1628-]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1676-]",
-        "tests/unit/test_geometry/test_tensor_grid_docstring_examples.py::test_constructor_docstring_example_runs[L1722-]",
         "tests/unit/test_operators/test_interface_jump.py::TestInterfaceJumpOperator1D::test_1d_gradient_jump",
         "tests/validation/test_stefan_analytical.py::TestStefanEnergyConservation::test_total_energy_preservation"
       ],
@@ -17436,7 +17297,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3807,
+      "kill_count": 3774,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -17625,7 +17486,6 @@
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_naming_read_that_raises_is_not_named_and_the_order_goes_on[2-record-the state penalty]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_naming_that_raises_something_else_leaves_the_steps_own_failure[raise]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_naming_that_raises_something_else_leaves_the_steps_own_failure[record]",
-        "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_nan_only_at_the_per_point_jacobians_trials_solves_as_at_4ca7c9e0",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_non_finite_h_only_at_a_newton_iterate_goes_to_the_inner_failure_policy",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_non_finite_tensor_entry_is_named_where_its_matrix_replaced_entry_by_entry_is_refused[asymmetric if replaced alone]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_non_finite_tensor_entry_is_named_where_its_matrix_replaced_entry_by_entry_is_refused[indefinite if replaced alone]",
@@ -17961,18 +17821,6 @@
         "tests/unit/test_alg/test_fd_jacobian_does_not_clip_1884.py::test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip[upwind-no_flux]",
         "tests/unit/test_alg/test_fd_jacobian_does_not_clip_1884.py::test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip[upwind-periodic]",
         "tests/unit/test_alg/test_fem_boundary_tags_2540.py::test_a_region_tag_on_the_default_path_solves_as_the_wall_it_names",
-        "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[FPFEMSolver-array]",
-        "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[FPFEMSolver-float32]",
-        "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[FPFEMSolver-float64]",
-        "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[FPFEMSolver-float]",
-        "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[FPFEMSolver-int64]",
-        "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[FPFEMSolver-neg_zero]",
-        "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[HJBFEMSolver-array]",
-        "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[HJBFEMSolver-float32]",
-        "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[HJBFEMSolver-float64]",
-        "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[HJBFEMSolver-float]",
-        "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[HJBFEMSolver-int64]",
-        "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_a_homogeneous_neumann_wall_assembles_nothing_whatever_its_dtype[HJBFEMSolver-neg_zero]",
         "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_the_boundary_load_is_the_partition_of_unity_on_the_named_walls",
         "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_the_fp_solver_refuses_the_neumann_spelling",
         "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_the_natural_bc_parameter_gates_the_neumann_arm",
@@ -18853,7 +18701,6 @@
         "tests/unit/test_alg/test_hjb_fem_binds_the_coupling_cost_1642.py::test_a_terminal_coupling_that_cannot_be_read_is_refused_by_name[two bindings of one G]",
         "tests/unit/test_alg/test_hjb_fem_binds_the_coupling_cost_1642.py::test_an_hjb_solver_built_from_another_problem_reads_the_solved_problems_cost[grid, another cost]",
         "tests/unit/test_alg/test_hjb_fem_binds_the_coupling_cost_1642.py::test_an_hjb_solver_built_from_another_problem_reads_the_solved_problems_cost[grid, swapped populations]",
-        "tests/unit/test_alg/test_hjb_fem_binds_the_coupling_cost_1642.py::test_an_hjb_solver_built_from_another_problem_reads_the_solved_problems_cost[mesh, a rebuild]",
         "tests/unit/test_alg/test_hjb_fem_binds_the_coupling_cost_1642.py::test_an_hjb_solver_built_from_another_problem_reads_the_solved_problems_cost[mesh, no cost solved]",
         "tests/unit/test_alg/test_hjb_fem_binds_the_coupling_cost_1642.py::test_hjb_fem_built_from_another_problem_is_refused_on_a_mesh[another cost]",
         "tests/unit/test_alg/test_hjb_fem_binds_the_coupling_cost_1642.py::test_hjb_fem_built_from_another_problem_is_refused_on_a_mesh[no cost]",
@@ -19892,17 +19739,13 @@
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestDiagonalOutflowIsNotALaggedSource::test_a_shared_dirichlet_is_an_exit_and_carries_no_fp_data[default_bc_fallthrough]",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestDiagonalOutflowIsNotALaggedSource::test_a_shared_dirichlet_is_an_exit_and_carries_no_fp_data[geometry]",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestDiagonalOutflowIsNotALaggedSource::test_a_shared_dirichlet_is_an_exit_and_carries_no_fp_data[problem_components]",
-        "tests/unit/test_alg/test_regime_switching_iterator.py::TestDiagonalOutflowIsNotALaggedSource::test_every_regime_density_stays_non_negative",
-        "tests/unit/test_alg/test_regime_switching_iterator.py::TestDiagonalOutflowIsNotALaggedSource::test_homogeneous_boundary_data_still_constructs",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestDiagonalOutflowIsNotALaggedSource::test_inhomogeneous_fp_boundary_data_is_refused[default_bc_fallthrough]",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestDiagonalOutflowIsNotALaggedSource::test_inhomogeneous_fp_boundary_data_is_refused[segment_value]",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestDiagonalOutflowIsNotALaggedSource::test_outflow_horizon_beyond_float64_accuracy_is_refused",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestDiagonalOutflowIsNotALaggedSource::test_regime_masses_track_the_markov_chain_closed_form",
-        "tests/unit/test_alg/test_regime_switching_iterator.py::TestGuardsAreRecheckedAtSolveTime::test_a_clean_system_still_solves",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestGuardsAreRecheckedAtSolveTime::test_boundary_conditions_swapped_after_construction_are_refused",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestGuardsAreRecheckedAtSolveTime::test_horizon_guard_is_also_rechecked_when_Q_is_filled_in_place",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestGuardsAreRecheckedAtSolveTime::test_transition_matrix_filled_in_place_after_construction_is_refused",
-        "tests/unit/test_alg/test_regime_switching_iterator.py::TestHorizonGuardMeasuresTheGridNotTheAttribute::test_a_stale_T_does_not_refuse_a_horizon_the_transform_never_spans",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestHorizonGuardMeasuresTheGridNotTheAttribute::test_the_real_grid_horizon_is_still_refused_past_the_limit",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeFPDriftConvention::test_fp_receives_U_via_potential_field_not_drift",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingCrossTermSign::test_fp_inflow_enters_the_source_with_a_positive_sign",
@@ -19911,17 +19754,7 @@
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingCrossTermSign::test_inflow_is_pre_scaled_by_the_integrating_factor_at_every_t",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingCrossTermSign::test_source_and_factor_reconstruct_the_original_right_hand_side",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingGetResults::test_get_results_after_solve",
-        "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingGetResults::test_get_results_before_solve_raises",
-        "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingInstantiation::test_basic_2regime",
-        "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingInstantiation::test_custom_parameters",
-        "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingInstantiation::test_mismatched_counts_raises",
-        "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingInstantiation::test_mismatched_fp_solvers_raises",
-        "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingInstantiation::test_mismatched_hjb_solvers_raises",
-        "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingSolve::test_error_history_recorded",
-        "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingSolve::test_iterations_reported",
-        "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingSolve::test_result_shapes",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingSolve::test_solutions_are_finite",
-        "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingUpdateSchemes::test_gauss_seidel_default",
         "tests/unit/test_alg/test_regime_switching_iterator.py::TestRegimeSwitchingUpdateSchemes::test_jacobi_scheme",
         "tests/unit/test_alg/test_retired_solve_keywords_are_refused.py::test_a_fourth_positional_argument_is_refused[FictitiousPlayIterator]",
         "tests/unit/test_alg/test_retired_solve_keywords_are_refused.py::test_a_fourth_positional_argument_is_refused[FixedPointIterator]",
@@ -20827,7 +20660,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_conditional_input_without_noise_is_refused_on_every_route_as_read_by_none[given0-conditional_hamiltonian=]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_conditional_input_without_noise_is_refused_on_every_route_as_read_by_none[given1-conditional_terminal_cost=]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_conditional_input_without_noise_is_refused_on_every_route_as_read_by_none[given2-theta_initial=]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_declared_cache_is_written_and_another_private_name_is_not_judged",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[data_of_my_own]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[description]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_field_of_the_problems_own_components_is_refused_once_the_constructor_has_returned[hamiltonian]",
@@ -20871,8 +20703,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_declared_coupling_cost]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_declared_terminal_coupling]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_given_diffusion]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_graph_generation]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_init_returned]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_terminal_energy]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_v1_conditions]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_the_constructor_writes_is_refused_at_any_time[_v1_inputs]",
@@ -20930,7 +20760,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_terminal_source_of_its_own_is_held_where_it_is_not_none[0.0]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_terminal_source_of_its_own_is_held_where_it_is_not_none[poly1d]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_user_subclass_of_a_library_problem_is_compared_with_that_library_class",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_augmented_assignment_changes_a_mutable_value_before_its_refusal",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_input_set_on_the_problem_is_its_own[Dx]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_input_set_on_the_problem_is_its_own[H]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_input_set_on_the_problem_is_its_own[get_u_terminal]",
@@ -21220,7 +21049,6 @@
         "tests/unit/test_geometry/test_mixed_bc_refused_1697.py::test_a_half_periodic_axis_is_refused_where_each_solver_reads_it[construction-HJBSemiLagrangianSolver]",
         "tests/unit/test_geometry/test_mixed_bc_refused_1697.py::test_a_half_periodic_axis_is_refused_where_each_solver_reads_it[solve-FPSLSolver]",
         "tests/unit/test_geometry/test_mixed_bc_refused_1697.py::test_a_half_periodic_axis_is_refused_where_each_solver_reads_it[solve-HJBSemiLagrangianSolver]",
-        "tests/unit/test_geometry/test_mixed_bc_refused_1697.py::test_fp_sl_solver_still_solves_a_uniform_bc",
         "tests/unit/test_geometry/test_mixed_bc_refused_1697.py::test_hjb_sl_refuses_the_rename_signature_at_construction_2284",
         "tests/unit/test_operators/test_interaction_energy.py::test_interaction_cost_binds_on_the_grid_the_measure_and_the_topology[a Cartesian grid that is not a TensorProductGrid]",
         "tests/unit/test_operators/test_interaction_energy.py::test_interaction_cost_binds_on_the_grid_the_measure_and_the_topology[graded grid]",

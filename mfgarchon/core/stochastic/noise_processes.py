@@ -20,6 +20,8 @@ from typing import Protocol, runtime_checkable
 
 import numpy as np
 
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
+
 
 @runtime_checkable
 class NoiseProcess(Protocol):
@@ -80,7 +82,7 @@ class NoiseProcess(Protocol):
         ...
 
 
-class OrnsteinUhlenbeckProcess:
+class OrnsteinUhlenbeckProcess(_RefusesWritesOnceBuilt):
     """
     Ornstein-Uhlenbeck mean-reverting process.
 

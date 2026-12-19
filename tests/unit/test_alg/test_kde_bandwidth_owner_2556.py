@@ -217,8 +217,11 @@ def _projector(particles, d):
     from mfgarchon.geometry.boundary import no_flux_bc
     from mfgarchon.operators.interpolation.projection import GeometryProjector
 
+    class _Fake(types.SimpleNamespace):
+        _listed_caches = GeometryProjector._listed_caches  # the deposit records what fell outside in one (#3092)
+
     grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[21] * d, boundary_conditions=no_flux_bc(dimension=d))
-    fake = types.SimpleNamespace(
+    fake = _Fake(
         hjb_geometry=grid,
         fp_geometry=types.SimpleNamespace(get_spatial_grid=lambda: particles.reshape(len(particles), -1)),
     )

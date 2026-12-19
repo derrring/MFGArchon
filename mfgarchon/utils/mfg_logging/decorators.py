@@ -241,12 +241,18 @@ def performance_logged(
 class LoggingMixin:
     """
     Mixin class to add logging capabilities to any class.
+
+    Its attributes are written before the base's ``__init__`` runs, so it composes with a class that refuses writes once
+    its own ``__init__`` has returned: an ``MFGProblem`` refuses them once built, ``enable_logging()`` included (#3092).
     """
 
+    #: The logger's name; ``None`` names it after the class
+    _logger_name: str | None = None
+
     def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._logger = get_logger(f"{self.__class__.__module__}.{self.__class__.__name__}")
+        self._logger = get_logger(self._logger_name or f"{self.__class__.__module__}.{self.__class__.__name__}")
         self._enable_logging = True
+        super().__init__(*args, **kwargs)
 
     def enable_logging(self, enabled: bool = True):
         """Enable or disable logging for this instance."""
@@ -302,10 +308,7 @@ def add_logging_to_class(cls, logger_name: str | None = None):
     """
 
     class LoggedClass(LoggingMixin, cls):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            if logger_name:
-                self._logger = get_logger(logger_name)
+        _logger_name = logger_name or None
 
     # Preserve class metadata
     LoggedClass.__name__ = f"Logged{cls.__name__}"

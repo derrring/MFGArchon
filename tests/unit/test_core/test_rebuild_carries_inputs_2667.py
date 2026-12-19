@@ -87,6 +87,16 @@ def test_every_rebuild_solves_as_the_fresh_build_of_its_inputs():
     assert np.max(np.abs(_u0(original, Nt=20) - _u0(_problem(nt=20)))) > 1.0
 
 
+def _carries(carried, value, held) -> bool:
+    """A float is carried by value. An array is the copy the original's build holds, ``held`` (#3092, B1), which equals
+    the caller's. Anything else is the caller's own object."""
+    if isinstance(value, float):
+        return carried == value
+    if isinstance(value, np.ndarray):
+        return carried is held and np.array_equal(carried, value)
+    return carried is value
+
+
 def test_every_rebuild_carries_every_input_the_constructor_took():
     def capture(problem, *args, **kwargs):
         return problem  # solve(Nt=) rebuilds, then calls solve on the rebuilt problem without Nt
@@ -112,7 +122,7 @@ def test_every_rebuild_carries_every_input_the_constructor_took():
             rebuilt = rebuild(problem)
             for name, value in inputs.items():
                 carried = getattr(rebuilt, name)
-                assert carried == value if isinstance(value, float) else carried is value, (site, name)
+                assert _carries(carried, value, getattr(problem, name)), (site, name)
 
 
 @pytest.mark.parametrize(
@@ -179,7 +189,7 @@ def test_the_conditional_problem_carries_every_input_of_the_components_form():
 
     for name, value in inputs.items():
         carried = getattr(conditional, name)
-        assert carried == value if isinstance(value, float) else carried is value, name
+        assert _carries(carried, value, getattr(parent, name)), name
 
     replaced = {"hamiltonian", "lagrangian", "u_terminal", "parameters", "description", "problem_type"}
     for field in dataclasses.fields(MFGComponents):

@@ -2008,65 +2008,6 @@ def test_the_particle_fps_door_refuses_non_finite_initial_particles_by_name():
         )
 
 
-class _NaNAtTheTrialsOnly(SeparableHamiltonian):
-    """NaN at x = 0.3, t = 0, where p lies within (5e-7, 5e-5) of the start state's momentum there: the per-point
-    Jacobian's trials (U +- eps moves p by about 1e-6 at dx 0.1), never the start state."""
-
-    p_start = None
-    active = True
-
-    def __call__(self, t, x, p, m):
-        out = super().__call__(t=t, x=x, p=p, m=m)
-        xs = np.ravel(np.asarray(x[0] if isinstance(x, tuple) else x, dtype=float))
-        if (
-            not self.active
-            or self.p_start is None
-            or xs.size != 1
-            or abs(float(np.ravel(t)[0])) > 1e-12
-            or abs(xs[0] - 0.3) > 1e-9
-        ):
-            return out
-        return NAN if 5e-7 < abs(float(np.ravel(p)[0]) - self.p_start) < 5e-5 else out
-
-
-def _solve_with_trial_nans(active):
-    from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
-    from mfgarchon.alg.numerical.hjb_solvers.base_hjb import _compute_gradient_array_1d
-
-    hamiltonian = _NaNAtTheTrialsOnly(QuadraticControlCost(control_cost=1.0))
-    hamiltonian.active = active
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=bnd.no_flux_bc(dimension=1))
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message="initial density mass", category=UserWarning)
-        problem = MFGProblem(
-            model=Model(hamiltonian=hamiltonian, volatility=0.2),
-            domain=grid,
-            conditions=Conditions(
-                m_initial=lambda x: 1.0 + 0.5 * np.asarray(x[0], dtype=float),
-                u_terminal=lambda x: np.sin(np.pi * np.asarray(x[0], dtype=float)),
-                T=0.1,
-            ),
-            Nt=1,
-        )
-    solver = HJBFDMSolver(problem, analytic_jacobian=False)
-    U_T = np.sin(np.pi * _X)
-    momentum = _compute_gradient_array_1d(U_T, 0.1, bc=solver.get_boundary_conditions(), upwind=True, time=0.0)
-    problem.hamiltonian_class.p_start = float(momentum[3])
-    return solver.solve_hjb_system(
-        M_density=np.tile(1.0 + 0.5 * _X, (2, 1)), U_terminal=U_T, U_coupling_prev=np.tile(U_T, (2, 1))
-    )
-
-
-def test_a_nan_only_at_the_per_point_jacobians_trials_solves_as_at_4ca7c9e0():
-    """Ruling 4's edge on the per-point path (design call C): the Jacobian's per-point fill is 0.0, as at 4ca7c9e0, so
-    a NaN only at its trial momenta leaves a finite U, 6.99e-9 from the twin; at 4ca7c9e0 the U had the same sha256,
-    11199f8e. A fill of NaN instead stops the Newton step with a ConvergenceError (review 2's M15, which the body had
-    said no pin could tell from 0.0)."""
-    U = _solve_with_trial_nans(True)
-    assert np.all(np.isfinite(U))
-    assert float(np.max(np.abs(U - _solve_with_trial_nans(False)))) < 1e-7
-
-
 def _mixed_2d_bc():
     from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
 

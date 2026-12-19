@@ -700,12 +700,14 @@ class HJBGFDMSolver(BaseHJBSolver):
                 )
             self.boundary_conditions = boundary_conditions
             # Explicit param is the caller's authoritative static choice; never
-            # re-read from geometry at solve time (Issue #1118 BC refresh).
+            # re-read at solve time (Issue #1118 BC refresh).
             self._bc_from_geometry = False
         else:
             # No BC was handed to this solver, so this is the problem's, from its one owner (#2530).
             self.boundary_conditions = self.get_boundary_conditions()
-            # A geometry-sourced BC is re-read at each solve, as FDM re-reads it (Issue #1118).
+            # The problem's BC is re-read at each solve, as FDM re-reads it (Issue #1118): on a geometry that declares
+            # none, the components' boundary_conditions can still be given after this solver is built (#3018). A
+            # geometry a built problem holds cannot change its own BC (#3092).
             self._bc_from_geometry = True
         # Issue #1456: fail loud now if the resolved BC requests a type GFDM cannot honor at all
         # (REFLECTING / EXTRAPOLATION_*). Periodic and general-Robin sub-cases pass the type-level
@@ -1177,8 +1179,9 @@ class HJBGFDMSolver(BaseHJBSolver):
         reflected pool and its images at junctions are not ported).
 
         Run at construction, before the operator is built, and by HJBHowardSolver(discretisation="guarded_fan") at
-        each step, before it reads the BC rows it installs: a BC adopted after construction whose reflecting faces, or
-        whose value-copy points, are not the ones the operator was built with is refused."""
+        each step, before it reads the BC rows it installs: a BC adopted after construction (the components'
+        boundary_conditions given late, on a geometry that declares none, #3018) whose reflecting faces, or whose
+        value-copy points, are not the ones the operator was built with is refused."""
         head = "HJBGFDMSolver(monotonicity_scheme='positive_qp_fan')"
         reflecting_types = (BCType.NO_FLUX, BCType.NEUMANN)
         refused: list[tuple[int, str]] = []
@@ -1397,14 +1400,16 @@ class HJBGFDMSolver(BaseHJBSolver):
         return bc_type
 
     def _refresh_boundary_conditions_if_changed(self) -> None:
-        """Re-sync BC-derived state from geometry if it changed since construction.
+        """Re-sync BC-derived state from the problem's BC if it changed since construction.
 
         GFDM snapshots ``self.boundary_conditions`` and the preclassified
         ``_bc_segment_per_point`` map at ``__init__``; FDM instead re-reads
         ``get_boundary_conditions()`` every solve (``HJBFDMSolver``). When the
-        geometry's BC is replaced between solves, this refresh carries the new
-        one into the solver, which would otherwise solve against the
-        construction-time BC (Issue #1118).
+        problem's BC changes between solves, which on a geometry that declares
+        none the components' ``boundary_conditions`` can still do (#3018), this
+        refresh carries the new one into the solver, which would otherwise solve
+        against the construction-time BC (Issue #1118). A geometry a built
+        problem holds cannot change its own BC (#3092).
 
         No-op when:
         - BC came from an explicit constructor argument (static);
@@ -3072,7 +3077,8 @@ class HJBGFDMSolver(BaseHJBSolver):
                 raise NotImplementedError(_TENSOR_VOLATILITY_REFUSAL)
         self._volatility_override = volatility
 
-        # Pick up a BC set on the geometry since construction (Issue #1118; matches FDM's per-solve re-read).
+        # Pick up a BC given since construction through the components (#3018; Issue #1118, matching FDM's per-solve
+        # re-read). A geometry a built problem holds cannot change its own BC (#3092).
         self._refresh_boundary_conditions_if_changed()
 
         # Validate required parameters

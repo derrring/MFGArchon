@@ -20,7 +20,7 @@ References:
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
@@ -44,6 +44,7 @@ from mfgarchon.geometry.protocols import (
     SupportsRegionMarking,
 )
 from mfgarchon.types.callable_protocols import read_region
+from mfgarchon.types.held import fill_cache
 from mfgarchon.utils.numerical.quadrature import integrate_on_weights, quadrature_weights_1d, quadrature_weights_nd
 
 if TYPE_CHECKING:
@@ -128,6 +129,10 @@ class TensorProductGrid(
         ...     boundary_conditions=no_flux_bc(dimension=4),
         ... )
     """
+
+    #: The flattened nodes, filled at their first read by their one writer, `flatten`, from the axes a built problem
+    #: holds fixed: a listed cache (#3092)
+    _listed_caches: ClassVar[frozenset[str]] = frozenset({"_flattened_cache"})
 
     def __init__(
         self,
@@ -463,7 +468,7 @@ class TensorProductGrid(
         """
         if self._flattened_cache is None:
             mesh = self.meshgrid(indexing="ij")
-            self._flattened_cache = np.column_stack([m.ravel() for m in mesh])
+            fill_cache(self, "_flattened_cache", np.column_stack([m.ravel() for m in mesh]))
         return self._flattened_cache.copy()
 
     def total_points(self) -> int:
@@ -736,7 +741,9 @@ class TensorProductGrid(
 
     def set_boundary_conditions(self, bc) -> None:
         """
-        Set boundary conditions for this grid (Issue #625): a runtime BC update.
+        Set boundary conditions for this grid (Issue #625). Once a built problem holds the grid it is refused, since
+        what the problem's routes read is what its build made (#3092): build a new grid with the conditions you want,
+        and a new problem from it.
 
         Args:
             bc: BoundaryConditions object (or None to clear)
@@ -753,7 +760,8 @@ class TensorProductGrid(
 
         The read path (``get_boundary_handler`` / ``get_boundary_conditions``) uses
         ``_boundary_conditions``. This property exposes it and, on assignment, routes through
-        ``set_boundary_conditions`` (which binds the dimension). Issue #674 silent-BC trap: a bare
+        ``set_boundary_conditions`` (which binds the dimension), so an assignment on a grid a built
+        problem holds is refused as that method is (#3092). Issue #674 silent-BC trap: a bare
         ``grid.boundary_conditions = bc`` -- as the ``get_boundary_handler`` docstring shows --
         previously created a DEAD instance attribute the handlers ignored, so the assignment
         silently did nothing and the grid kept its old BC.
@@ -1804,8 +1812,8 @@ class TensorProductGrid(
             # Should never reach here due to validation above
             raise RuntimeError("Internal error: no specification method provided")
 
-        # Store region
-        self._regions[name] = region_mask
+        # Store region: a new table, written as an attribute, which a grid a built problem holds refuses (#3092)
+        self._regions = {**self._regions, name: region_mask}
 
     def _get_boundary_mask(self, dim_idx: int, side: str) -> NDArray[np.bool_]:
         """

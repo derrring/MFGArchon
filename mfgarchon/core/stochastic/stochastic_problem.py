@@ -222,6 +222,12 @@ class StochasticMFGProblem(MFGProblem):
         self._hold("conditional_terminal_cost", conditional_terminal_cost)
         self._hold("theta_initial", theta_initial)
         self._hold("problem_type", "stochastic_mfg")
+        # The components' terminal condition as given, which `g_conditional` reads where no conditional_terminal_cost= is
+        # given, as `problem.solve()` reads the terminal values built from it at construction (#3018). The problem's own
+        # copy of the components holds the same object (`own_copy_for_a_problem`), and it is written here, before the
+        # build marks the problem (#3092). The attribute keeps the name it had before #3018, so a problem pickled then
+        # carries it.
+        self._hold("_terminal_cost_normalized", components.u_terminal if components is not None else None)
 
         # Initialize base MFG problem.
         # Issue #1363: MFGProblem no longer accepts legacy xmin/xmax/Nx kwargs;
@@ -259,11 +265,6 @@ class StochasticMFGProblem(MFGProblem):
                 components=components,
                 **kwargs,
             )
-
-        # The components' terminal condition as the problem was built, which `g_conditional` reads where no
-        # conditional_terminal_cost= is given, as `problem.solve()` reads the terminal values built from it at
-        # construction (#3018). The attribute keeps the name it had before #3018, so a problem pickled then carries it.
-        self._hold("_terminal_cost_normalized", self.components.u_terminal if self.components is not None else None)
 
     def _inputs_read_by_one_route(self) -> dict[str, ReadBy]:
         """What this problem holds now that one route reads, or none, with the advice a route that does not read it

@@ -24,10 +24,12 @@ import types
 import weakref
 import zlib
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, runtime_checkable
 
 import numpy as np
 from numpy.typing import NDArray
+
+from mfgarchon.types.held import _RefusesWritesOnceBuilt, fill_cache
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
@@ -323,6 +325,10 @@ class ComparedPoints:
     """One set of points at which a body's reads have been compared and agreed: a copy of the coordinates, and the times at
     which they were, each as its bytes, or None for a body that reads no time."""
 
+    #: The coordinates, copied at a solve from what the body read: a listed cache, which a problem's build does not hold
+    #: (#3092)
+    _listed_caches: ClassVar[frozenset[str]] = frozenset({"points"})
+
     points: tuple[NDArray, ...]
     sketch: tuple[Any, ...]
     times: set[bytes | None] = field(default_factory=set)
@@ -338,11 +344,14 @@ _KEPT_SETS = 32
 
 
 @dataclass
-class CheckState:
+class CheckState(_RefusesWritesOnceBuilt):
     """What is kept of a body's comparisons, never the body itself: the slots it binds, and the points and times at which its
     batch and point reads have been compared and agreed. So what a body was accepted on stands for those reads and no others
     (#3033). A refusal is not kept: it raises, and a later read compares again. Every `BoundCallable` reads and writes one,
     kept with its binding, so a door holds no flag of its own (#2875)."""
+
+    #: Written at a solve from what the body returned: listed caches, which a problem's build does not hold (#3092)
+    _listed_caches: ClassVar[frozenset[str]] = frozenset({"passes", "compared"})
 
     passes: tuple[str, ...]
     compared: tuple[ComparedPoints, ...] = ()
@@ -357,7 +366,7 @@ class CheckState:
 
     def record(self, entries: Sequence[NDArray]) -> ComparedPoints:
         kept = ComparedPoints(tuple(entry.copy() for entry in entries), _sketch(entries))
-        self.compared = (*self.compared, kept)[-_KEPT_SETS:]
+        fill_cache(self, "compared", (*self.compared, kept)[-_KEPT_SETS:])
         return kept
 
 
@@ -781,11 +790,12 @@ def _compare_with_others_moved(
         )
 
 
-class BoundCallable:
+class BoundCallable(_RefusesWritesOnceBuilt):
     """A user callable and the slots it reads, by name, and where the library has compared its batch and point reads. A
-    class, not a closure, so an object holding one still pickles."""
+    class, not a closure, so an object holding one still pickles. Its sixth slot holds the mark of a problem that holds
+    it (#3092)."""
 
-    __slots__ = ("fn", "passes", "role", "slots", "state")
+    __slots__ = ("_writes_refused", "fn", "passes", "role", "slots", "state")
 
     def __init__(
         self,

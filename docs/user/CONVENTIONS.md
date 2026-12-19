@@ -265,26 +265,100 @@ object the problem was given. A `SeparableLagrangian` subclass is refused at cla
 `LagrangianBase` subclass that defines `legendre_transform`.
 
 **A `SeparableHamiltonian`, `QuadraticMFGHamiltonian`, `SeparableLagrangian` or `DualHamiltonian`, of that class
-exactly, refuses every attribute write once constructed**, with a `TypeError` naming the attribute (#3092). The
-Hamiltonian a problem solves and the Lagrangian a route prices beside it hold one set of objects. To change
-anything, build a new description and a new problem from it. A subclass's instances are not judged.
+exactly, refuses every attribute write once constructed**, with a `TypeError` naming the attribute (#3092). A copy
+of one, made by `copy.copy`, `copy.deepcopy` or `pickle`, is not sealed: it accepts writes until a problem holds it.
+The Hamiltonian a problem solves and the Lagrangian a route prices beside it hold one set of objects. To change
+anything, build a new description and a new problem from it. A subclass's instances are not sealed at their
+construction; once a problem holds them, they refuse writes as below.
 
 **What no route reads.** These are accepted and read by nothing on a problem's route:
 
-- a `__call__` assigned on the instance of a Lagrangian of another class than those four, since Python reads
-  `__call__` on the type;
+- a `__call__` assigned, before the problem is built, on the instance of a Lagrangian of another class than those
+  four, since Python reads `__call__` on the type;
 - an `effective_domain` or `lagrangian` assigned on a control cost's instance before the problem is built. The
   cost is then not as shipped, so no Lagrangian is built beside its Hamiltonian: HJB-SL refuses that Hamiltonian
   where it is non-smooth, HJB-GFDM's `inner_solver='howard'` and `monotonicity_scheme='positive_qp_fan'` refuse it,
   and the other routes read the Hamiltonian's closed forms. `effective_domain()` then reports a set no route reads.
 
-**A write after the build to what a problem's Hamiltonian or Lagrangian holds is not yet refused everywhere.** The
-four classes above refuse a write to themselves. An object one of them holds, such as its control cost, can take a
-write after the problem is built, and the routes can then read different values and solve different games, with no
-error. Do not make such writes: build a new description and a new problem from it. Stage 1b of #3092 is to refuse
-them.
+**After the build, every object a problem holds refuses writes** (#3092 stage 1b). As `MFGProblem.__init__` returns, and
+as a pickled problem is loaded, the problem walks what it holds: its components; the Hamiltonian and Lagrangian its
+routes read, and what they hold, such as a control cost, a coupling cost, an energy, a kernel, a noise process or a
+bound callable; its geometry, with the geometry's boundary conditions, their segments, and its mesh or network data; and
+a user's subclass of any of these whose class refuses writes once held. Each such object then refuses every attribute
+write and delete, private names and an assignment to `__dict__` included, with a `TypeError` naming its class and the
+attribute, and each list, dict or set it holds refuses every in-place change, with a `TypeError` naming the holder's
+class and the attribute. An object of a class the library defines that neither refuses writes once held nor is a frozen
+dataclass is sealed: the build swaps its class for a subclass with the same name and module that refuses writes, so
+`isinstance(obj, C)` holds while `type(obj) is C` is False, and `pickle.dumps(type(obj))` raises `PicklingError`. The
+build refuses, with a `TypeError` naming the class, the reason and where the problem holds it, such an object it cannot
+seal: a dataclass whose generated `__eq__` compares classes, a pydantic model, an object whose class, or a library class
+it derives from, defines `__new__`, one with no `__dict__`, and one whose class refuses a subclass. A problem therefore
+cannot hold an `MFGLogger`, whose `__new__` returns the process's one logger, which sealing would seal for the process.
+The build also refuses a mutable container of another type: a subclass of list, dict or set, a `deque`, a `bytearray`,
+an `array.array`. The problem and its components refuse an assignment as § *A problem's inputs are given to its
+constructor* says, with a `NotImplementedError`, and the problem now refuses private names too; a delete on either
+raises the `TypeError`. A library mixin's method that writes on a built problem is refused as the problem's own
+assignment is, `enable_logging()` and `enable_timing()` included. A held object of a library class that writes its own
+state after the build refuses that write, naming the class and the attribute.
 
-Two examples, measured on #3092. HJB-SL and HJB-FDM were built on a problem whose `SeparableHamiltonian` holds a
+The objects are the caller's own, not copies, except the components, which are the problem's own (§ *A problem's
+inputs are given to its constructor*), and the arrays (below). After a problem is built from
+`Model(hamiltonian=H, ...)`, a write to `H.control_cost.control_cost` is refused. To change anything, build a new
+object and a new problem from it. A copy of a held object, made by `copy.copy`, `copy.deepcopy` or `pickle`, accepts
+writes until a problem holds it; a copy of a sealed object is of its own class `C`. A copy of a built problem, made
+any of those ways, holds what it carries as the problem does. A pickle of a problem that holds a sealed object names
+`mfgarchon.core.build_walk._new_object` as what constructs that object, so it loads only with a version of the library
+that defines that name.
+
+**The geometry and its boundary conditions are held too** (user ruling, 2026-12-17). Once a built problem holds a
+geometry, every write to it is refused, whichever method makes it: `set_boundary_conditions`, an assignment to
+`boundary_conditions`, `mark_region`, a graph geometry's node conditions and `create_network()` among them. The
+runtime update of a grid's boundary conditions (#625) and a graph geometry's late node conditions (#1471) therefore
+end on a geometry a built problem holds. A grid that built one problem takes no boundary conditions for the next:
+build a new grid, and a new problem from it. One late path stays, the components' `boundary_conditions`, which a
+problem reads on a geometry that declares none (#3018).
+
+**What the build changes.** The build copies each array held by the problem or by an object it walks, and makes the
+copy read-only. After `MFGProblem(model=model, ...)`, `model.volatility` is that copy, not the array
+you passed. Writing your array afterwards changes neither the model nor the problem, and an in-place write to the
+problem's own, such as `problem.m_initial *= 2`, raises numpy's `ValueError: output array is read-only` and changes
+nothing. To solve with other values, build a new model and a new problem.
+
+The build copies each array the problem holds once. The extra memory is therefore the bytes of those arrays. While
+the caller keeps its own, the memory of the arrays it passed is doubled. An array the library built read-only
+(`TensorProductGrid.coordinates[*]`, the three energies' `_w`, `QuadraticInteractionEnergy._nodes`) is copied as
+well.
+
+A list, dict or set a built problem holds keeps its type: it is a `HeldList`, `HeldDict` or `HeldSet`, which is an
+instance of, and compares equal to, a list, dict or set with the same items, and refuses every in-place change. A
+copy, by `copy.copy`, `copy.deepcopy`, `pickle`, a slice, `.copy()` or an operator such as `+` or `|`, is the plain
+type and accepts changes. The problem's `spatial_bounds` is a tuple of `(min, max)` pairs where you or the geometry
+give a list, and its `spatial_shape` a tuple.
+
+A sparse matrix the problem holds is stored canonically: duplicate entries are summed and the indices sorted. Its
+`nnz` and the order of its `data` and `indices` can therefore differ from the matrix you passed. Its values are the
+same.
+
+**What is not refused:**
+- a write made past the class: `object.__setattr__`, `object.__delattr__`, an item of `vars(obj)`, an attribute of
+  a function object, a function's closure cell, an item of a `functools.partial`'s `keywords`, and a call through a
+  base type's own method, such as `list.append(held, x)` or `dict.__setitem__(held, k, v)`. Python gives a class no
+  hook on these;
+- a write to a class, which changes the library's code for every instance;
+- a value the problem does not hold, such as a global or a closure variable your callable reads, or the dict behind
+  a `mappingproxy` you pass. Routes read it at each call;
+- an object of a class the library does not define, a subclass you define on a library class included unless that
+  class refuses writes once held, such as the energy your own coupling cost's `bind` returns or your own subclass of
+  `NoiseProcess`. The build does not enter such an object, so the arrays, lists, dicts, sets and library objects it
+  holds are not copied, held or marked through it, and a write to one of them after the build is not refused. A
+  geometry's sparse matrices (`scipy.sparse`) are such objects. Their arrays are read-only copies, but an attribute
+  of the matrix itself can still be reassigned. A network's `igraph` graph is another, which the network reads only
+  while it is built;
+- a problem loaded through a subclass's `__setstate__` that restores by `self.__dict__.update(state)` without
+  calling `super().__setstate__(state)`. Neither it nor anything it holds is marked.
+
+Without the refusal, a write after the build was read by some routes and not others. Two examples, measured on #3092
+before stage 1b: HJB-SL and HJB-FDM were built on a problem whose `SeparableHamiltonian` holds a
 `BoundedControlCost`, and a narrower cost's methods were then assigned on the cost's instance. An `effective_domain`
 changed HJB-SL's solution and left HJB-FDM's unchanged; an `evaluate`, `dp` and `optimal_control` together did the
 reverse.
@@ -1957,9 +2031,9 @@ holds.
     `super().__setstate__(state)`;
   - any other public name is assigned before `MFGProblem.__init__` has returned on the problem, in a subclass's
     constructor ahead of `super().__init__()`, and refused after. The refusal advises, for a name nothing defines,
-    setting it there or keeping data of your own in the components' `parameters`: `MFGComponents(parameters=)` in the
-    components= form, or `problem.components.parameters[...] =` in either form; for an input, the input that gives it;
-    for an accessor, defining it on a subclass;
+    setting it there or keeping data of your own in the components' `parameters`, given as `MFGComponents(parameters=)`
+    in the components= form (a built problem holds them read-only); for an input, the input that gives it; for an
+    accessor, defining it on a subclass;
   - where the class defines the name as a property with a setter, the setter runs, and each assignment it makes is
     decided in turn;
   - a field of the problem's own components, private ones included, is refused once `MFGProblem.__init__` has
@@ -1968,17 +2042,17 @@ holds.
   - `Model` and `Conditions` are frozen: a field write raises at its own line, and `dataclasses.replace` gives a
     varied copy, from which `with_model` and `with_conditions` build a problem.
 
-  Not decided by it: a private name outside what a constructor writes, the `_<name>_binding` caches among them; an
-  object changed in place, so `problem.m_initial *= 2` doubles the array before its refusal; a deliberate
-  `object.__setattr__` or `__dict__` write; a private method called on a built problem; state
-  `MFGProblem.__setstate__` restores. Two consequences of the deliberate write: a class's own `__setattr__` that writes
-  by `object.__setattr__` without calling `super().__setattr__` assigns any name, `T` among them, unrefused; and a
-  subclass's `__setstate__` that restores by `self.__dict__.update(state)` without calling `super().__setstate__(state)`
-  leaves the problem's components unmarked, so a later write to a field of them is not refused: one to their
-  `hamiltonian` is not read by the solve (#3026's review 3).
-  `super().__setattr__` and `super().__setstate__(state)` keep the refusals. *Not yet met (#3021):* an assignment to another
-  object the problem holds, its geometry or a Hamiltonian, or to what a route holds, a solver's `problem` among them,
-  is not refused, and a route built before it does not read it again.
+  Not decided by it: a deliberate `object.__setattr__`, or a write to an item of `vars(problem)`; state a subclass's
+  `__setstate__` restores without calling `super().__setstate__(state)`. Since stage 1b of #3092, a private name is
+  refused after `MFGProblem.__init__` returns as any other name is, and so is an assignment to `__dict__`;
+  `problem.m_initial *= 2` raises at the read-only array and changes nothing (§ *The separable case*, "After the
+  build, every object a problem holds refuses writes"). Two consequences of the deliberate write: a class's own
+  `__setattr__` that writes by `object.__setattr__` without calling `super().__setattr__` assigns any name, `T` among
+  them, unrefused; and a subclass's `__setstate__` that restores by `self.__dict__.update(state)` without calling
+  `super().__setstate__(state)` leaves the problem and everything it holds unmarked, so a later write to them is not
+  refused: one to its components' `hamiltonian` is not read by the solve (#3026's review 3). `super().__setattr__` and
+  `super().__setstate__(state)` keep the refusals. *Not yet met (#3021):* an assignment to what a route holds, a
+  solver's `problem` among them, is not refused, and a route built before it does not read it again.
 - **What a problem derives from its inputs is the problem's** (#3028). Its constructor derives the Hamiltonian and
   Lagrangian every route reads once, from its own components' fields as they are when it is built, and composes its
   soft wall or binds its network into those. In the components= form the components are the caller's description,
