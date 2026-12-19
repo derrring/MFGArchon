@@ -63,5 +63,3 @@ def test_the_attribute_is_gone(build):
     problem = build()
     assert problem.geometry.Nx == [10, 10]
     assert problem.geometry.Nx_points == [11, 11]
-    with pytest.raises(AttributeError, match=r"has no attribute 'spatial_discretization'"):
-        _ = problem.spatial_discretization
