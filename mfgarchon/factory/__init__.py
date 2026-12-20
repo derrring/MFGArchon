@@ -6,10 +6,7 @@ Provides factory patterns for easy creation of problems and solver configuration
 Problem data:
 - lq_mfg_initial_density(), lq_mfg_terminal_cost() - the classic LQ-MFG conditions
 
-Solver:
-- SolverFactory - Main solver factory class
-
-For most use cases, prefer problem.solve().
+To solve a problem, call problem.solve().
 """
 
 # Backend support
@@ -24,15 +21,10 @@ from .problem_factories import (
 # Scheme-based paired solver factory (Issue #580)
 from .scheme_factory import create_paired_solvers, get_recommended_scheme
 
-# Solver factory
-from .solver_factory import SolverFactory
-
 __all__ = [
     # Classic LQ-MFG conditions (Issue #670)
     "lq_mfg_initial_density",
     "lq_mfg_terminal_cost",
-    # Solver
-    "SolverFactory",
     # Scheme-based paired solver factory (Issue #580)
     "create_paired_solvers",
     "get_recommended_scheme",

@@ -7,7 +7,6 @@ What you'll learn:
 - How to use MFGSolverConfig for fine-grained control
 - How to compare different solver parameters
 - How to tune convergence settings
-- The SolverFactory API for advanced use cases
 
 Note: Particle methods are available in the research repository (MFG-Research)
 for specialized applications. This tutorial covers the standard grid-based
@@ -21,7 +20,6 @@ import numpy as np
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.config import MFGSolverConfig, PicardConfig
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-from mfgarchon.factory import SolverFactory
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 
@@ -98,9 +96,8 @@ if __name__ == "__main__":
     print(f"Config: max_iterations={config_tight.picard.max_iterations}, tol={config_tight.picard.tolerance}")
     print()
 
-    # Create solver with custom config using SolverFactory
-    solver_tight = SolverFactory.create_solver(problem, config=config_tight)
-    result_tight = solver_tight.solve(verbose=True)
+    # Solve with the custom config
+    result_tight = problem.solve(config=config_tight, verbose=True)
 
     print()
     print(f"Tight tolerance: Converged in {result_tight.iterations} iterations")
@@ -124,8 +121,7 @@ if __name__ == "__main__":
         )
     )
 
-    solver_fast = SolverFactory.create_solver(problem, config=config_fast)
-    result_fast = solver_fast.solve(verbose=True)
+    result_fast = problem.solve(config=config_fast, verbose=True)
 
     print()
     print(f"Fast (loose tol): Converged in {result_fast.iterations} iterations")
@@ -277,9 +273,8 @@ if __name__ == "__main__":
     print()
     print("What you learned:")
     print("  1. How to use MFGSolverConfig for custom parameters")
-    print("  2. How to use SolverFactory for advanced control")
-    print("  3. The tolerance vs speed trade-off")
-    print("  4. How to compare solutions with different settings")
+    print("  2. The tolerance vs speed trade-off")
+    print("  3. How to compare solutions with different settings")
     print()
     print("Key takeaway:")
     print("  Configuration choices affect both speed and accuracy.")

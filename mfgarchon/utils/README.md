@@ -200,7 +200,6 @@ arguments or its config (#2922).
 - Comprehensive argument parsing
 - Configuration file support (JSON/YAML)
 - Subcommand structure
-- Integration with factory patterns
 
 **Main Functions**:
 - `create_base_parser()`: Base argument parser setup
@@ -210,8 +209,8 @@ arguments or its config (#2922).
 
 **Command Structure**:
 ```bash
-# Solve MFG problem
-python -m mfgarchon.utils.cli solve --solver-type monitored_particle --preset accurate
+# Solve MFG problem (options go before the subcommand)
+python -m mfgarchon.utils.cli --max-iterations 200 --tolerance 1e-8 solve
 
 # Generate configuration
 python -m mfgarchon.utils.cli config generate sample_config.json
@@ -231,13 +230,11 @@ python -m mfgarchon.utils.cli config validate my_config.yaml
     "Nx": 100
   },
   "solver": {
-    "type": "monitored_particle",
-    "preset": "accurate"
+    "max_iterations": 200,
+    "tolerance": 1e-8
   },
   "execution": {
-    "verbose": true,
-    "progress": true,
-    "timing": true
+    "verbose": true
   }
 }
 ```
@@ -389,13 +386,12 @@ class MyAdvancedSolver(SolverProgressMixin):
 
 ```bash
 # Run solver from command line
-python -m mfgarchon.utils.cli solve \
-    --solver-type monitored_particle \
-    --preset accurate \
+python -m mfgarchon.utils.cli \
     --max-iterations 100 \
     --output results.json \
     --config my_experiment.yaml \
-    --verbose
+    --verbose \
+    solve
 ```
 
 ## 🔧 Installation Requirements

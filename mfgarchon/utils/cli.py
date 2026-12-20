@@ -43,20 +43,6 @@ def create_base_parser() -> argparse.ArgumentParser:
     # Solver configuration
     solver_group = parser.add_argument_group("Solver Configuration")
     solver_group.add_argument(
-        "--solver-type",
-        choices=[
-            "fixed_point",
-        ],
-        default="fixed_point",
-        help="Type of solver to use (Note: particle_collocation removed from core package)",
-    )
-    solver_group.add_argument(
-        "--preset",
-        choices=["fast", "balanced", "accurate", "research"],
-        default="balanced",
-        help="Configuration preset for the solver",
-    )
-    solver_group.add_argument(
         "--max-iterations",
         type=int,
         default=None,
@@ -89,41 +75,6 @@ def create_base_parser() -> argparse.ArgumentParser:
     exec_group = parser.add_argument_group("Execution Options")
     exec_group.add_argument("--verbose", "-v", action="store_true", help="Enable verbose output")
     exec_group.add_argument("--quiet", "-q", action="store_true", help="Suppress all output except errors")
-    exec_group.add_argument(
-        "--progress",
-        action="store_true",
-        default=True,
-        help="Show progress bars (default: enabled)",
-    )
-    exec_group.add_argument(
-        "--no-progress",
-        dest="progress",
-        action="store_false",
-        help="Disable progress bars",
-    )
-    exec_group.add_argument(
-        "--timing",
-        action="store_true",
-        default=True,
-        help="Show timing information (default: enabled)",
-    )
-    exec_group.add_argument(
-        "--no-timing",
-        dest="timing",
-        action="store_false",
-        help="Disable timing information",
-    )
-
-    # Advanced options
-    advanced_group = parser.add_argument_group("Advanced Options")
-    advanced_group.add_argument("--warm-start", action="store_true", help="Enable warm start capability")
-    advanced_group.add_argument(
-        "--return-structured",
-        action="store_true",
-        default=True,
-        help="Return structured results (default: enabled)",
-    )
-    advanced_group.add_argument("--profile", action="store_true", help="Enable performance profiling")
 
     return parser
 
@@ -232,24 +183,11 @@ def args_to_config(args: argparse.Namespace) -> dict[str, Any]:
         "Nx": args.Nx,  # intervals
     }
 
-    # Solver parameters
-    config["solver"] = {
-        "type": args.solver_type,
-        "preset": args.preset,
-        "warm_start": args.warm_start,
-        "return_structured": args.return_structured,
-    }
-
     # The command line's max_iterations and tolerance are the solve's explicit arguments, not merged into the
     # configuration: run_solver_from_cli hands them to the solve beside the config file's (#2922)
 
     # Execution parameters
-    config["execution"] = {
-        "verbose": args.verbose and not args.quiet,
-        "progress": args.progress and not args.quiet,
-        "timing": args.timing and not args.quiet,
-        "profile": args.profile,
-    }
+    config["execution"] = {"verbose": args.verbose and not args.quiet}
 
     # I/O parameters
     config["io"] = {"output": args.output, "save_config": args.save_config}
@@ -301,6 +239,16 @@ def create_solver_cli() -> argparse.ArgumentParser:
     return parser
 
 
+def _refuse_unread_keys(config: dict[str, Any], section: str, read: set[str]) -> None:
+    """Refuse a key of `config[section]` that the CLI does not read, naming it, rather than ignore it (#3025)."""
+    unread = sorted(set(config.get(section, {})) - read)
+    if unread:
+        raise InvalidConfigurationError(
+            f"the configuration's {section} section holds {', '.join(unread)}, which the CLI does not read; "
+            f"it reads {', '.join(sorted(read))}"
+        )
+
+
 def run_solver_from_cli(args: argparse.Namespace) -> None:
     """
     Run MFG solver based on command line arguments.
@@ -310,6 +258,9 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
 
     Raises:
         ConfigurationError: If configuration loading or validation fails
+        InvalidConfigurationError: If the configuration's ``solver`` section holds a key other than ``max_iterations``
+            and ``tolerance``, or its ``execution`` section one other than ``verbose``, naming the key: nothing reads
+            it (#3025)
         DataError: If results cannot be saved
         Exception: If solver execution fails
     """
@@ -324,6 +275,9 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
         except (FileNotFoundError, ValueError) as e:
             raise InvalidConfigurationError(f"Failed to load config file: {e}") from e
 
+    _refuse_unread_keys(config, "solver", {"max_iterations", "tolerance"})
+    _refuse_unread_keys(config, "execution", {"verbose"})
+
     # Set up logging level
     if config["execution"]["verbose"]:
         print("Starting MFG solver with configuration:")
@@ -336,7 +290,6 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
         from mfgarchon import MFGProblem
         from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
         from mfgarchon.core.mfg_components import MFGComponents
-        from mfgarchon.factory import SolverFactory
 
         # Create problem instance
         # This is a simplified example - in practice, you'd load from problem_file
@@ -360,49 +313,23 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
         problem_config = config["problem"]
         problem = sample_problem(**problem_config)
 
-        # Create solver
-        solver_config = config["solver"]
-
-        bounds = problem.geometry.get_bounds()
-        grid_shape = problem.geometry.get_grid_shape()
-        collocation_points = np.linspace(bounds[0][0], bounds[1][0], grid_shape[0]).reshape(-1, 1)
-
         # The config file's max_iterations and tolerance are the solve's config, set fields of its PicardConfig, and the
         # command line's are its explicit arguments: the solve reads each from its one statement, and refuses one given
         # both ways (#2922)
         from mfgarchon.config import MFGSolverConfig, PicardConfig
 
-        stated = {name: solver_config[name] for name in ("max_iterations", "tolerance") if name in solver_config}
-        solver = SolverFactory.create_solver(
-            problem=problem,
-            solver_type=solver_config["type"],
-            config=MFGSolverConfig(picard=PicardConfig(**stated)) if stated else None,
-            preset=solver_config["preset"],
-            collocation_points=collocation_points,
-            **{k: v for k, v in solver_config.items() if k not in ["type", "preset", "max_iterations", "tolerance"]},
-        )
-
-        # Solve with appropriate settings
+        stated = config.get("solver", {})
         exec_config = config["execution"]
-        solve_kwargs = {
-            "verbose": exec_config["verbose"],
-            "max_iterations": args.max_iterations,
-            "tolerance": args.tolerance,
-        }
-
-        # Add progress/timing control (optional solver features)
-        import contextlib
-
-        with contextlib.suppress(AttributeError):
-            solver.enable_progress(exec_config["progress"])
-        with contextlib.suppress(AttributeError):
-            solver.enable_timing(exec_config["timing"])
 
         if exec_config["verbose"]:
             print("Solving MFG problem...")
 
-        # Solve the problem
-        result = solver.solve(**solve_kwargs)
+        result = problem.solve(
+            max_iterations=args.max_iterations,
+            tolerance=args.tolerance,
+            verbose=exec_config["verbose"],
+            config=MFGSolverConfig(picard=PicardConfig(**stated)) if stated else None,
+        )
 
         if exec_config["verbose"]:
             print("MFG problem solved successfully!")
@@ -417,24 +344,15 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
         if config["io"]["output"]:
             output_path = config["io"]["output"]
             try:
-                if isinstance(result, tuple):
-                    # Convert tuple result to dictionary
-                    result_dict = {
-                        "U": result[0].tolist(),
-                        "M": result[1].tolist(),
-                        "iterations": result[2] if len(result) > 2 else None,
-                    }
-                else:
-                    # Structured result
-                    U = getattr(result, "U", None)
-                    M = getattr(result, "M", None)
-                    result_dict = {
-                        "U": U.tolist() if U is not None else None,
-                        "M": M.tolist() if M is not None else None,
-                        "iterations": getattr(result, "iterations", None),
-                        "converged": getattr(result, "converged", None),
-                        "metadata": getattr(result, "metadata", None),
-                    }
+                U = getattr(result, "U", None)
+                M = getattr(result, "M", None)
+                result_dict = {
+                    "U": U.tolist() if U is not None else None,
+                    "M": M.tolist() if M is not None else None,
+                    "iterations": getattr(result, "iterations", None),
+                    "converged": getattr(result, "converged", None),
+                    "metadata": getattr(result, "metadata", None),
+                }
 
                 with open(output_path, "w") as f:
                     json.dump(result_dict, f, indent=2, default=str)
@@ -471,17 +389,10 @@ def main():
                     xmin=0.0,
                     xmax=1.0,
                     Nx=100,
-                    solver_type="fixed_point",
-                    preset="balanced",
                     max_iterations=None,
                     tolerance=None,
-                    warm_start=False,
-                    return_structured=True,
                     verbose=True,
                     quiet=False,
-                    progress=True,
-                    timing=True,
-                    profile=False,
                     output=None,
                     save_config=None,
                     config=None,
