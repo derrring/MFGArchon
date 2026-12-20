@@ -86,9 +86,9 @@ def test_the_default_stencils_converge_at_their_equations_order_on_reflecting_wa
 
 @pytest.mark.slow
 # At most 477 s a cell on a normal night, against the suite's 900 s (pytest.ini, and nightly.yml's --timeout=900);
-# 12-20's runner ran the suite's tests a median 2.07 times slower and killed two other oracles (#3117). 1800 s is above
-# 477 s times 2.65, the upper decile of that night's slowdown test by test (1264 s), and inside the nightly job's
-# 300 minutes, of which that night's unit shard used 8458 s. Cutting the cost is #3106.
+# 12-20's unit-shard runner ran its tests a median 2.09 times slower and killed two cells of another oracle (#3117).
+# 1800 s is above 477 s times 2.65, the upper decile of that night's slowdown test by test (1264 s), and inside the
+# nightly job's 300 minutes, of which that night's unit shard used 8458 s. Cutting the cost is #3106.
 @pytest.mark.timeout(1800)
 @pytest.mark.parametrize("scramble", _SCRAMBLES)
 @pytest.mark.parametrize(("inner", "band"), _INNER)
