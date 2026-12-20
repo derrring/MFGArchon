@@ -154,6 +154,10 @@ def test_every_gfdm_inner_solve_decides_alike_under_a_large_constant(monkeypatch
     assert differ == [], f"{len(differ)} of the {both} inner solves both runs make decided otherwise at c = 1e4"
 
 
+# At most 364 s on a normal night, against the suite's 900 s (pytest.ini, and nightly.yml's --timeout=900), and 505 s on
+# 12-20's runner, which ran the suite's tests a median 2.07 times slower (#3117). 1800 s is above 364 s times 2.65, the
+# upper decile of that night's slowdown test by test (963 s), and inside the nightly job's 300 minutes.
+@pytest.mark.timeout(1800)
 def test_fdm_2d_reaches_the_reference_density_under_a_large_constant(monkeypatch):
     reference, _ = _solve("fdm_2d", _shifted(2, 11, 0.0), monkeypatch, newton_tolerance=1e-11)
     scale = np.abs(reference.M).max()

@@ -272,6 +272,11 @@ CELLS: dict[str, Cell] = {
     ),
 }
 SLOW = {"periodic_1d"} | {name for name in CELLS if name.endswith("_2d")}
+# The cells whose call can pass the suite's 900 s (pytest.ini, and nightly.yml's --timeout=900) on a slow runner: at
+# most 447 s on a normal night, and 870 to 900 s on 12-20's runner, which killed two (#3117). Their 1800 s is above
+# 447 s times 2.65, the upper decile of that night's slowdown test by test (1185 s), and inside the nightly job's
+# 300 minutes, of which that night's unit shard used 8458 s. Cutting their cost is #3106.
+STATED_TIMEOUT = {name for name in CELLS if name.endswith("_2d")}
 
 
 # Errors at t = 0 per level, and each wall-carrying cell's largest second-order slope miss at the finest level, measured
@@ -335,6 +340,8 @@ def _type_of(name: str) -> str:
 
 
 def _cell_param(name: str):
+    if name in STATED_TIMEOUT:
+        return pytest.param(name, marks=[pytest.mark.slow, pytest.mark.timeout(1800)])
     return pytest.param(name, marks=pytest.mark.slow) if name in SLOW else name
 
 
