@@ -19,7 +19,7 @@ TWO TRAPS, both live in this repo, both handled here:
 - **#1677 -- an editable install pins imports to the main checkout.** Mutating a copy
   or a worktree and running pytest there can leave the *original* module imported, so
   every mutation reports zero kills and reads as "nothing discriminates". This script
-  mutates the main checkout in place, restores each file from the text it read before
+  mutates the checkout it runs from in place, restores each file from the text it read before
   writing (held in memory, under try/finally), and refuses to start with modified
   tracked files. It also asserts at run time that the imported `mfgarchon` is the tree
   it mutated. SIGINT is safe -- the original text is captured before the write and
@@ -53,9 +53,7 @@ and when a mutation is added; admitting a test re-runs nothing. Run the sweep in
     J=scripts/discrimination_killmatrix.json B=scripts/discrimination_baseline.json
     PYTHONPATH=/tmp/wt-discrim "$MFG_PYTHON" scripts/test_discrimination.py --json $J --write-baseline $B
 
-- Bind PYTHONPATH. `python scripts/...` puts the script's directory on `sys.path`, never the working directory, so
-  without it the import falls through to the editable install in the main checkout and every kill reads zero
-  (#1677). `_assert_import_is_the_mutated_tree` then confirms the tree rather than you assuming it.
+- Bind PYTHONPATH; `_assert_import_is_the_mutated_tree` then confirms the tree rather than you assuming it.
 - Its cost is a property of the recorded matrix, in minutes:
       "$MFG_PYTHON" -c "import json; d = json.load(open('scripts/discrimination_killmatrix.json')); print((d['baseline_seconds'] + sum(m['seconds'] for m in d['mutations'].values())) / 60)"
 - Before recording, compare the kill lists with the latest `kill-matrix-shard-*` artifacts of `discrimination.yml`

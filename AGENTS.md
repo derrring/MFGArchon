@@ -1,7 +1,7 @@
 # MFGArchon project instructions
 
 `AGENTS.md` is this repository's authoritative project guidance, and `CLAUDE.md` is a symlink to the same bytes.
-Project facts, rulings and procedures are owned here and depend on no guidance kept outside the repository. Incident
+Project facts, rulings and operating procedures are owned here and must not depend on a central project manifest. Incident
 evidence stays in this repository's issues, pull requests, docs, code, tests or git history. A lesson is recorded
 outside the repository only when it stays true with MFGArchon's names and facts removed.
 
@@ -28,9 +28,13 @@ commit only what § *Admission* admits, write docs, ensure API consistency, open
 
 Before modifying MFGArchon for a bug found in mfg-research:
 1. A GitHub issue holds quantified validation evidence, anchored so it does not expire (§ *Closing out a fix*).
-2. A standalone validation experiment in mfg-research demonstrates the fix, and is re-run against it. The evidence
-   comment names the experiment; a code comment does not, since a reader of this public repository cannot open it.
+2. A standalone validation experiment in mfg-research demonstrates the fix, and is re-run against it.
 3. The approach is discussed and approved before the code changes.
+4. Reference the validation experiment in code comments:
+```python
+# Issue #542 fix. Validated in:
+# mfg-research/experiments/crowd_evacuation_2d/runners/exp14b_fdm_bc_fix_validation.py
+```
 
 Keep changes minimal + focused, with no legacy fallback: use the mature utility directly.
 
@@ -61,7 +65,7 @@ A key not in its list fails the check, and so does a listed key the scan no long
 
 ### Primary API pattern
 
-The domain model **is** the API; convenience wrappers and factories wait until after 1.0:
+The domain model **is** the API: no premature convenience or factory explosion, and wrappers wait until after 1.0:
 ```python
 problem = MFGProblem(...)
 result = problem.solve()                                     # Auto Mode
@@ -119,7 +123,7 @@ A value the computation produced, or the caller supplied, is not moved to where 
   cleared outputs and an exported HTML.
 - **A long computation** (a GFDM run, a Picard sweep) saves after each iteration, appending to HDF5 with its metadata,
   so a crash loses nothing. Run it in the background, monitor it through its log, and do not cap its time.
-- **Logging and progress bars:**
+- **Logging and progress bars** — use `create_progress_bar()`:
 ```python
 from mfgarchon.utils.mfg_logging import get_logger, configure_research_logging
 from mfgarchon.utils.progress import create_progress_bar
@@ -174,12 +178,14 @@ arrangement.
    **A kill counts only when the test's own assertion turns red.** The matrix records every `FAILED` or `ERROR`
    node, and every test of a module that fails to collect, as a kill (`_FAILED` and `killed = set(run.failed)` in
    `scripts/test_discrimination.py`), so a mutation the library refuses while a problem is built is killed by every
-   test that builds one (#2901's consistency check refuses `optimal_control_sign` that way). A `match=` that misses on
+   test that builds one (#2901's consistency check refuses `optimal_control_sign` that way, for the costs it checks). A `match=` that misses on
    a refusal that still raises, or an exact comparison that differs by rounding, is not the property failing either.
 
-   **Every count is over `tests` under `scripts/ci_markers.txt`**, which leaves out `slow` and with it most of the
-   oracles: `kill_count: 2` means two defenders *in that selection*. A cost quoted over the excluded tests takes
-   numerator and denominator from the same set, and the marker filter is not a knob that could be widened.
+   **Every count is over `tests` under `scripts/ci_markers.txt`**, which leaves out `slow`, and over a fixed, small
+   alphabet of mutations (`MUTATIONS`; `test_the_mutation_list_matches_the_parametrisation` owns the count):
+   `kill_count: 2` means two defenders *in that selection*, and a test pinning a convention outside the alphabet reads
+   zero however sharp it is. A cost quoted over the excluded tests takes numerator and denominator from the same set;
+   a run over part of the set gives no per-test figure, and the marker filter is not a knob that could be widened.
 
    **Re-running the kill-matrix sweep is not the price of admission.** When to re-record, its recipe and its cost are
    in `scripts/test_discrimination.py`'s docstring. Write **both** files from the one run.
@@ -367,6 +373,9 @@ it under its regression, never by matching a keyword.
 | Visualization | an example in `examples/`, which holds complete user workflows, not algorithm tests |
 | Utility function | `tests/unit` |
 
+`tests/unit` and `tests/integration` run in the local gate on every push, and on GitHub in the smoke subset,
+`python-compat.yml`, `discrimination.yml`, nightly and release.
+
 No library module has an `if __name__ == "__main__":` block; the CLI entry point `utils/cli.py` is the one exception.
 
 ### The dimension must be able to express the property under test
@@ -496,7 +505,7 @@ The author sends a structural finding to the plan's approver in one line and kee
 ### Branches & PRs
 - **Branch naming (MANDATORY)**: `<type>/<short-description>` — `feature/ fix/ chore/ docs/ refactor/ test/`.
 - **Never commit directly to `main`.** The server enforces it: a ruleset on `main` requires a pull request, signed commits and the fast-tier status checks, and refuses a force push or deletion; re-check with `gh api repos/derrring/MFGArchon/rules/branches/main`. The local hook does not check the ref. Create the PR when you push; delete merged branches.
-- **Local branches**: `./scripts/prune_local_branches.sh` **classifies and prints evidence; it never deletes**, because
+- **Prune local branches periodically**: `./scripts/prune_local_branches.sh` **classifies and prints evidence; it never deletes**, because
   each of its signals can be wrong in a way that costs unmerged work. Read the branch, record the sha, then
   `git branch -D`. `git status` does not show a worktree under the ignored `.claude/worktrees/`; use
   `git worktree list`.
