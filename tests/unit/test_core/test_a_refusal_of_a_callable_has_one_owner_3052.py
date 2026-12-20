@@ -157,14 +157,15 @@ _STAGE_1_LEFT = {
 #: changes, so a member retyped or gone fails it, and so does a raise of the type added beside them. One member has
 #: moved since: `HJBFDMSolver.__init__`'s refusal of its ``newton_tolerance`` is `base_hjb.checked_inner_tolerance`'s,
 #: still a ``ValueError`` (#1885, ruling 7575160952). And one has been added: `HJBFDMSolver.__init__`'s refusal of an
-#: unnamed ``solver_type``, a member as its refusal of ``relaxation`` is (#1885; ruling 7594630314).
+#: unnamed ``solver_type``, a member as its refusal of ``relaxation`` is (#1885; ruling 7594630314). Two have been
+#: deleted with `load_config_file` (#3025).
 _STAGE_2 = json.loads((Path(__file__).resolve().parent / "fixtures" / "stage_2_members_3052.json").read_text())
 
 #: Stage 3 (#3052): the clauses taking ``Exception`` that plan v3's census 2 finds between a member's raise and the caller
 #: and that hold the refusal (listing 1, 7479389511), each named by the first call its ``try`` body makes: 21 clauses in
-#: 20 functions. Stage 3's by its rule, whatever member they take. Census 2 finds 7 more that log the refusal and raise it
-#: again as itself, as the owner's rule allows: Sinkhorn's and Wasserstein's ``solve``, four of ``MeshPipeline``'s
-#: stages, and ``run_solver_from_cli``.
+#: 20 functions, of which `load_config_file`'s has been deleted with it (#3025). Stage 3's by its rule, whatever member
+#: they take. Census 2 finds 7 more that log the refusal and raise it again as itself, as the owner's rule allows:
+#: Sinkhorn's and Wasserstein's ``solve``, four of ``MeshPipeline``'s stages, and ``run_solver_from_cli``.
 _STAGE_3 = {
     ("alg/numerical/coupling/block_iterators.py", "BlockIterator._generate_adjoint_report"): {"_fp_advection_operator"},
     ("alg/numerical/fp_solvers/fp_particle.py", "FPParticleSolver._estimate_density_from_particles"): {
@@ -183,7 +184,6 @@ _STAGE_3 = {
     ("alg/optimization/variational_solvers/variational_mfg_solver.py", "VariationalMFGSolver.solve"): {"minimize"},
     ("factory/backend_factory.py", "BackendFactory.benchmark_backends"): {"create_backend"},
     ("geometry/meshes/mesh_manager.py", "MeshManager.batch_generate_meshes"): {"execute_pipeline"},
-    ("utils/cli.py", "load_config_file"): {"open"},
     ("utils/convergence/convergence_monitors.py", "ConvergenceWrapper._particle_aware_solve"): {"_original_solve"},
     ("utils/data/validation.py", "safe_solution_return"): {"validate_mfg_solution"},
     ("utils/experiment_manager.py", "save_experiment_data"): {"savez_compressed"},

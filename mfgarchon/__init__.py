@@ -34,9 +34,6 @@ from .core.mfg_problem import (  # noqa: E402
     MFGProblem,
 )
 from .core.model import Conditions, Model  # noqa: E402
-from .factory import (  # noqa: E402
-    SolverFactory,
-)
 from .geometry import (  # noqa: E402
     BoundaryConditions,
     GridNetwork,
@@ -124,8 +121,6 @@ __all__ = [
     "OperationType",
     "RandomNetwork",
     "ScaleFreeNetwork",
-    # Factory methods
-    "SolverFactory",
     # Variational MFG
     "VariationalMFGComponents",
     "VariationalMFGProblem",

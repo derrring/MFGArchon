@@ -55,7 +55,6 @@ from mfgarchon.config.mfg_methods import HJBConfig, NewtonConfig
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.core.regime_switching import RegimeSwitchingConfig
-from mfgarchon.factory import SolverFactory
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.utils.convergence.convergence_monitors import wrap_solver_with_adaptive_convergence
@@ -263,7 +262,7 @@ def _config(**fields) -> MFGSolverConfig:
     return MFGSolverConfig(picard=PicardConfig(**fields))
 
 
-# Each route: (solve with a config and arguments, its default budget). The factory's iterator holds the config.
+# Each route: (solve with a config and arguments, its default budget).
 ROUTES = {
     "problem.solve": lambda config, **kw: _problem().solve(config=config, **kw),
     "FixedPointIterator, passed": lambda config, **kw: FixedPointIterator(_problem(), *_pair(_problem())).solve(
@@ -275,9 +274,6 @@ ROUTES = {
     "FictitiousPlayIterator, passed": lambda config, **kw: FictitiousPlayIterator((p := _problem()), *_pair(p)).solve(
         config=config, **kw
     ),
-    "SolverFactory, held": lambda config, **kw: SolverFactory.create_solver(
-        (p := _problem()), hjb_solver=HJBFDMSolver(p), fp_solver=FPFDMSolver(p), config=config
-    ).solve(**kw),
 }
 
 
@@ -290,8 +286,8 @@ ROUTES = {
 def test_each_route_reads_a_setting_from_its_one_statement(driver, route, config_budget, given, read):
     """The rule's set-ness cases on each route that takes a config, for the budget: neither stated gives the route's
     default, a set field or an argument alone decides, and both are refused by name, equal or not. At ba5186a8
-    `problem.solve` let the argument win, FixedPoint and FictitiousPlay let the config win and drop the argument, and
-    the factory's iterator read its own default config's 19 sweeps (#2922 plan v2's matrix)."""
+    `problem.solve` let the argument win, and FixedPoint and FictitiousPlay let the config win and drop the argument
+    (#2922 plan v2's matrix)."""
     config = None if config_budget is None else _config(max_iterations=config_budget)
     solve = ROUTES[route]
     if read == "refused":
@@ -358,9 +354,8 @@ def test_picardconfig_takes_the_spellings_its_loader_and_guide_promise(tmp_path)
 @pytest.mark.parametrize("budget", [False, True])
 def test_a_bool_is_not_a_budget_on_any_route(tmp_path, budget):
     """A bool is not a count of sweeps: `PicardConfig` refuses it before pydantic would convert it to 0 or 1, and so a
-    YAML ``off`` or ``on``; and the factory's config of its own refuses one assigned after the config was built, which its
-    constructor would convert, as every other route refuses it (review 2's M-a). At 50c54240 each was accepted, as a
-    budget of 0 or 1. numpy's bool is refused as Python's."""
+    YAML ``off`` or ``on``. At 50c54240 each was accepted, as a budget of 0 or 1. numpy's bool is refused as
+    Python's."""
     with pytest.raises(ValueError, match=r"max_iterations is a count of sweeps, an int >= 0, not (False|True)"):
         PicardConfig(max_iterations=budget)
     with pytest.raises(ValueError, match=r"max_iterations is a count of sweeps, an int >= 0, not np\.(False|True)_"):
@@ -369,17 +364,6 @@ def test_a_bool_is_not_a_budget_on_any_route(tmp_path, budget):
     path.write_text(f"picard:\n  max_iterations: {'on' if budget else 'off'}\n")
     with pytest.raises(ValueError, match=r"max_iterations is a count of sweeps, an int >= 0, not (False|True)"):
         load_solver_config(path)
-    assigned = MFGSolverConfig()
-    assigned.picard.max_iterations = budget
-    problem = _problem()
-    with pytest.raises(ValueError, match=r"create_solver: config\.picard\.max_iterations is a count of sweeps"):
-        SolverFactory.create_solver(
-            problem,
-            hjb_solver=HJBFDMSolver(problem),
-            fp_solver=FPFDMSolver(problem),
-            config=assigned,
-            picard_tolerance=1e-3,
-        )
 
 
 def test_a_config_that_sets_no_field_yields_to_the_arguments_and_is_not_written(driver):
@@ -428,12 +412,10 @@ def test_problem_solve_with_nothing_given_reads_what_it_read_at_the_base(driver)
 
 
 def test_a_route_whose_unset_config_yields_reads_the_routes_own_default(driver):
-    """The two routes whose no-argument `verbose` changes (#2922 plan v3, § 2.3): FixedPoint holding `MFGSolverConfig()`
-    and the factory's iterator read FixedPoint's own default, the terminal's, where at ba5186a8 they read
-    `PicardConfig.verbose`'s True from a config nobody set."""
+    """The route whose no-argument `verbose` changes (#2922 plan v3, § 2.3): FixedPoint holding `MFGSolverConfig()`
+    reads FixedPoint's own default, the terminal's, where at ba5186a8 it read `PicardConfig.verbose`'s True from a
+    config nobody set."""
     _run(lambda: ROUTES["FixedPointIterator, held"](MFGSolverConfig()))
-    assert driver["verbose"] is should_show_progress(None)
-    _run(lambda: ROUTES["SolverFactory, held"](None))
     assert driver["verbose"] is should_show_progress(None)
     # FictitiousPlay's own default is True, with no config or one that sets nothing, as at ba5186a8
     _run(lambda: ROUTES["FictitiousPlayIterator, passed"](MFGSolverConfig()))
@@ -576,30 +558,3 @@ def test_the_convergence_wrapper_forwards_the_callers_settings_as_given(driver):
     wrapped = wrap_solver_with_adaptive_convergence(solver, verbose=False, force_particle_mode=True)
     _run(lambda: wrapped.solve(max_iterations=3, tolerance=1e-3, verbose=False))
     assert (driver["budget"], driver["tolerance"]) == (3, 1e-3)
-
-
-def test_the_factorys_keywords_are_statements_of_the_picard_fields(driver):
-    """`max_picard_iterations=` states `config.picard.max_iterations`: beside a set field it is refused, and with no
-    config the factory holds a config of its own. The caller's config is not written into. At ba5186a8 the keyword
-    overwrote a set field, in a copy."""
-    problem = _problem()
-    with pytest.raises(ValueError, match=r"create_solver\(max_picard_iterations=\)"):
-        SolverFactory.create_solver(
-            problem,
-            hjb_solver=HJBFDMSolver(problem),
-            fp_solver=FPFDMSolver(problem),
-            config=_config(max_iterations=7),
-            max_picard_iterations=3,
-        )
-    caller = _config(tolerance=1e-14)
-    before = caller.model_dump()
-    iterator = SolverFactory.create_solver(
-        problem,
-        hjb_solver=HJBFDMSolver(problem),
-        fp_solver=FPFDMSolver(problem),
-        config=caller,
-        max_picard_iterations=3,
-    )
-    assert caller.model_dump() == before
-    _run(lambda: iterator.solve(verbose=False))
-    assert (driver["budget"], driver["tolerance"]) == (3, 1e-14)
