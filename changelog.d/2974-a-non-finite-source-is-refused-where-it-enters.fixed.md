@@ -60,11 +60,11 @@
   - **Direct calls:** `validate_m_initial` and `validate_u_terminal`, which `validate_components` calls, no longer report
     a non-finite value; the problem's construction decides it. `validate_hamiltonian` and `validate_custom_functions`
     take `m_initial=`, and without it read m = 1 as before.
-  - **For subclasses:** `HamiltonianBase` and `LagrangianBase` carry `HELD_SOURCES`, `CHECKED_SCALARS` and `NOT_HELD`.
-    A source a class lists in `HELD_SOURCES` is read by construction, as a potential or a density term by the slots it
-    declares; one declared with other slots raises, naming the class and the parameter, when a problem is built on a
-    grid with a probe node off the boundary (on a network only node slots are read). The library's classes list
-    every value their constructor takes, and a test holds them to it.
+  - **For subclasses:** `HamiltonianBase` and `LagrangianBase` carry `HELD_SOURCES`. A source a class lists there is
+    read by construction, as a potential or a density term by the slots it declares; one declared with other slots
+    raises, naming the class and the parameter, when a problem is built on a grid with a probe node off the boundary
+    (on a network only node slots are read).
+  - **`QuadraticMFGHamiltonian`:** its constructor refuses a `coupling_coefficient` that is NaN or infinite.
 
   **Not seen at construction:**
   - a source finite at these reads and non-finite elsewhere: at a boundary node, which the solve reads under no-flux,

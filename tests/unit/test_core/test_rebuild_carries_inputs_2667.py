@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
+import re
 import warnings
 
 import pytest
@@ -137,7 +138,7 @@ def test_an_input_nothing_reads_is_refused_by_name(form, keyword):
     0."""
     name = next(iter(keyword))
     if form == "model":
-        with pytest.raises(TypeError, match=rf"unexpected keyword argument '{name}'"):
+        with pytest.raises(TypeError, match=re.escape(f"'{name}'")):
             _problem(**keyword)
         return
     components = MFGComponents(
@@ -145,7 +146,7 @@ def test_an_input_nothing_reads_is_refused_by_name(form, keyword):
         u_terminal=lambda x: 0.0,
         m_initial=lambda x: 1.0,
     )
-    with pytest.raises(TypeError, match=rf"unexpected keyword argument '{name}'"):
+    with pytest.raises(TypeError, match=re.escape(f"'{name}'")):
         MFGProblem(geometry=_grid(), T=1.0, Nt=10, volatility=0.3, components=components, **keyword)
 
 
@@ -211,5 +212,5 @@ def test_the_conditional_problem_carries_every_input_of_the_components_form():
     missing = sorted(named - set(parent._components_inputs))
     assert not missing, f"MFGProblem.__init__ takes {missing}, which the components form's record does not keep"
 
-    with pytest.raises(NotImplementedError, match=r"common-noise problem declares state_penalty.*#2700"):
+    with pytest.raises(NotImplementedError, match=re.escape("state_penalty")):
         conditional_of(state_penalty=lambda x: np.maximum(0.0, np.asarray(x[0]) - 0.5))

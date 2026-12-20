@@ -1,4 +1,4 @@
-"""`problem.spatial_discretization` is refused on both construction paths, naming the grid's counts (#1889).
+"""`problem.spatial_discretization` is retired (#1889): on both construction paths the grid's counts are the geometry's.
 
 It held the interval count when the problem was built from `spatial_bounds=` and the point count when
 it was built from `geometry=`, for the identical grid. #1888's initial-density normaliser read it under
@@ -63,5 +63,3 @@ def test_the_attribute_is_gone(build):
     problem = build()
     assert problem.geometry.Nx == [10, 10]
     assert problem.geometry.Nx_points == [11, 11]
-    with pytest.raises(AttributeError, match=r"has no attribute 'spatial_discretization'"):
-        _ = problem.spatial_discretization

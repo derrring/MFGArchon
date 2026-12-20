@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import functools
 import math
+import re
 
 import pytest
 
@@ -99,19 +100,19 @@ class _NotAFunction:
 
 
 @pytest.mark.parametrize(
-    ("grid", "unreadable", "reason"),
+    ("grid", "unreadable", "refused_as", "reason"),
     [
-        (_GRID_2D, lambda x, y: x + y, r"y has no default and names no slot"),
-        (_GRID_2D, lambda x, tau: x[0] + tau, r"tau has no default and names no slot"),
-        (_GRID_2D, lambda *c: c[0], r"nothing reaches a starred parameter"),
-        (_GRID_2D, lambda x, **kw: x[0], r"nothing reaches a starred parameter"),
-        (_GRID_1D, functools.partial(_exact, t=0.5), r"freezes t by keyword"),
-        (_GRID_1D, _NotAFunction(), r"not a plain def or lambda"),
-        (_GRID_1D, lambda t: t**2, r"takes time and no space"),
-        (_GRID_1D, lambda t, x: math.cos(x[0]) + t, r"raised TypeError"),
+        (_GRID_2D, lambda x, y: x + y, ValidationError, re.escape("(x, y)")),
+        (_GRID_2D, lambda x, tau: x[0] + tau, ValidationError, re.escape("(x, tau)")),
+        (_GRID_2D, lambda *c: c[0], ValidationError, re.escape("(*c)")),
+        (_GRID_2D, lambda x, **kw: x[0], ValidationError, re.escape("(x, **kw)")),
+        (_GRID_1D, functools.partial(_exact, t=0.5), ValidationError, re.escape("functools.partial")),
+        (_GRID_1D, _NotAFunction(), ValidationError, r"\b_NotAFunction\b"),
+        (_GRID_1D, lambda t: t**2, TypeError, re.escape("u_terminal '<lambda>'")),
+        (_GRID_1D, lambda t, x: math.cos(x[0]) + t, ValueError, re.escape("u_terminal '<lambda>'")),
     ],
     ids=["expanded", "unnamed_time", "varargs", "varkwargs", "partial_fixing_t", "instance", "time_only", "point_only"],
 )
-def test_a_condition_that_cannot_be_read_by_its_names_is_refused(grid, unreadable, reason):
-    with pytest.raises((ValidationError, TypeError, ValueError), match=reason):
+def test_a_condition_that_cannot_be_read_by_its_names_is_refused(grid, unreadable, refused_as, reason):
+    with pytest.raises(refused_as, match=reason):
         _problem(grid, unreadable, _one, T=2.0)

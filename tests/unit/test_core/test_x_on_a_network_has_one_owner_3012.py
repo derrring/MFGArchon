@@ -190,23 +190,23 @@ def test_a_node_the_contract_names_is_read_as_that_node(x):
 
 
 @pytest.mark.parametrize(
-    ("x", "message"),
+    ("x", "refused_as", "message"),
     [
-        (np.array([1, 2]), "an array of 2 entries"),
-        (np.array([], dtype=int), "an array of 0 entries"),
-        (np.array([2.0]), "of dtype float64"),
-        (2.5, "was handed 2.5"),
-        (2.0, "was handed 2.0"),
-        (np.float64(2.0), "of type float64"),
-        (True, "of type bool"),
-        (np.bool_(True), "of type bool"),
-        ("2", "was handed '2'"),
-        (2 + 0j, "of type complex"),
-        ([2], "of type list"),
-        ((2,), "of type tuple"),
-        (np.array([2], dtype=object), "of dtype object"),
-        (-1, "-1 is not one of them"),
-        (6, "6 is not one of them"),
+        (np.array([1, 2]), TypeError, r"\b2\b.*\bint64\b"),
+        (np.array([], dtype=int), TypeError, r"\b0\b.*\bint64\b"),
+        (np.array([2.0]), TypeError, r"\bfloat64\b"),
+        (2.5, TypeError, r"\b2\.5\b"),
+        (2.0, TypeError, r"\b2\.0\b"),
+        (np.float64(2.0), TypeError, r"\bfloat64\b"),
+        (True, TypeError, r"\bbool\b"),
+        (np.bool_(True), TypeError, r"\bbool\b"),
+        ("2", TypeError, "'2'"),
+        (2 + 0j, TypeError, r"\bcomplex\b"),
+        ([2], TypeError, r"\blist\b"),
+        ((2,), TypeError, r"\btuple\b"),
+        (np.array([2], dtype=object), TypeError, r"\bobject\b"),
+        (-1, ValueError, r"(?<![\w-])-1\b"),
+        (6, ValueError, r"(?<![\w-])6\b"),
     ],
     ids=[
         "two entries",
@@ -226,12 +226,12 @@ def test_a_node_the_contract_names_is_read_as_that_node(x):
         "off the graph",
     ],
 )
-def test_a_node_the_contract_does_not_name_is_refused_by_name(x, message):
+def test_a_node_the_contract_does_not_name_is_refused_by_name(x, refused_as, message):
     """Main took the node through ``int(np.asarray(x).flat[0])``, which read each of these but the empty array as a node
     (the empty array raised ``IndexError``). An index off the graph reached the user's callables as itself and raised
     ``IndexError`` where a read indexes the graph, ``optimal_control`` among them. Mutants: the array's size check, its
     dtype check (the object array then reads as node 2), ``node_x``'s type check, and its range check, each removed."""
-    with pytest.raises((TypeError, ValueError), match=message):
+    with pytest.raises(refused_as, match=message):
         NetworkHamiltonian().bind(_network())._node(x, "optimal_control")
 
 
@@ -241,5 +241,5 @@ def test_the_geometry_refuses_an_index_off_the_graph():
     network = _network()
     assert network.node_x(5) == 5
     for index in (-1, 6):
-        with pytest.raises(ValueError, match=f"{index} is not one of them"):
+        with pytest.raises(ValueError, match=rf"(?<![\w-]){index}\b"):
             network.node_x(index)

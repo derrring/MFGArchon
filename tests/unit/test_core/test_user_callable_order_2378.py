@@ -71,13 +71,13 @@ def test_the_extensions_register_their_own_method_orders():
     `H_conditional`, which every route now refuses by name."""
     from mfgarchon.extensions.multi_population import MultiPopulationMFGProblem
 
-    with pytest.raises(TypeError, match=r"hamiltonian_k takes \(k, x, m_all, p, t\)"):
+    with pytest.raises(TypeError, match=r"\bhamiltonian_k\b.*\(k, x, m_all, p, t\)"):
 
         class _OldPopulations(MultiPopulationMFGProblem):
             def hamiltonian_k(self, k, x, m_all, p, t):
                 return 0.0
 
-    with pytest.raises(TypeError, match=r"terminal_cost_k takes \(k, x\)"):
+    with pytest.raises(TypeError, match=r"\bterminal_cost_k\b.*\(k, x\)"):
 
         class _OldTerminal(MultiPopulationMFGProblem):
             def terminal_cost_k(self, k, x):

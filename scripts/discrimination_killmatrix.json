@@ -11257,9 +11257,6 @@
     "tests/unit/test_core/test_a_control_has_ps_shape_2875.py::test_each_read_takes_the_librarys_control[velocity route nD]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_a_network_h_is_read_only_as_its_solvers_read_it_2901.py::test_the_geometry_decides_whether_construction_reads_the_hamiltonian[grid]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_coupling_cost_is_bound_after_the_wall_and_the_mass": [
       "optimal_control_sign",
       "quadrature_wall_node_counting_measure"
@@ -11338,9 +11335,6 @@
       "optimal_control_sign",
       "non_finite_read_owner_passes_a_nan"
     ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_none_its_reader_raises_on_is_left_to_it": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_segment_refuses_a_nan_constant_in_a_field_its_type_reads_and_nowhere_else[DIRICHLET.value]": [
       "non_finite_read_owner_passes_a_nan"
     ],
@@ -11359,79 +11353,11 @@
     "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_segment_refuses_a_nan_constant_in_a_field_its_type_reads_and_nowhere_else[ROBIN.value]": [
       "non_finite_read_owner_passes_a_nan"
     ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_source_finite_where_it_is_read_builds[1-D]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_source_finite_where_it_is_read_builds[2-D]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_source_finite_where_it_is_read_builds[an implicit domain]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_source_finite_where_it_is_read_builds[coupling NaN only at m = 0.5, off m_initial]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_source_finite_where_it_is_read_builds[coupling NaN only at m = 1, off m_initial]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_source_finite_where_it_is_read_builds[coupling_dm NaN, which no grid solver reads]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_source_finite_where_it_is_read_builds[finite callables]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_a_scheme_that_solves_the_problem_is_not_handed_is_not_refused[a NO_FLUX segment's callable value NaN, which SL is not handed]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_a_scheme_that_solves_the_problem_is_not_handed_is_not_refused[coupling_cost NaN only at t_0, which SL is not handed]": [
-      "optimal_control_sign",
-      "quadrature_wall_node_counting_measure"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_a_scheme_that_solves_the_problem_is_not_handed_is_not_refused[source_term_fp NaN only at T, which FVM is not handed]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_a_scheme_that_solves_the_problem_is_not_handed_is_not_refused[source_term_fp taking v, NaN at every state]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_a_scheme_that_solves_the_problem_is_not_handed_is_not_refused[source_term_hjb NaN only at t_0, which SL is not handed]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_documented_reads_include_is_read[a Dirichlet g(t) NaN only at an interior time]": [
       "non_finite_read_owner_passes_a_nan"
     ],
     "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_documented_reads_include_is_read[a NodeBC's callable value NaN only at an interior time]": [
       "non_finite_read_owner_passes_a_nan"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[coupling_cost 1/x, infinite at a Dirichlet node]": [
-      "optimal_control_sign",
-      "quadrature_wall_node_counting_measure"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[nonlocal_operator NaN only in a Dirichlet row]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[potential 1/x under no-flux, infinite at a boundary node]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[potential 1/x, infinite at a Dirichlet node]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[potential NaN only at T]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[source_term_fp NaN only at t_0]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[source_term_fp taking v, NaN where v is not u_terminal]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[source_term_hjb NaN only at T/2, no time node]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[source_term_hjb NaN only at T]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[volatility NaN only at T]": [
-      "optimal_control_sign"
     ],
     "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_every_state_the_owner_reads_is_one_each_scheme_hands[1-D, Nt 1, the FP's source without v-FDM_CENTERED]": [
       "optimal_control_sign"
@@ -12099,9 +12025,6 @@
     "tests/unit/test_core/test_callable_contract_2875.py::test_a_control_lagrangian_is_read_by_the_name_it_declares": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_callable_contract_2875.py::test_a_domain_subclass_that_overrides_contains_is_solved_on": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_callable_contract_2875.py::test_a_field_door_reads_the_entries_of_a_return_with_the_grids_shape[source_term_fp]": [
       "optimal_control_sign"
     ],
@@ -12452,12 +12375,6 @@
       "optimal_control_sign",
       "quadrature_wall_node_counting_measure"
     ],
-    "tests/unit/test_core/test_custom_function_validation.py::test_mfg_problem_accepts_every_shipped_control_cost[quadratic]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_custom_function_validation.py::test_mfg_problem_valid_hamiltonian_accepted": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_dp_has_ps_shape_2875.py::test_each_read_refuses_a_dp_of_another_shape[HJB-FDM Newton-double]": [
       "optimal_control_sign"
     ],
@@ -12700,9 +12617,6 @@
     "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_custom_time": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_default_initialization": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_rejects_negative_volatility": [
       "optimal_control_sign"
     ],
@@ -12710,9 +12624,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_temporal_grid": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_validates_negative_m_initial": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_validates_zero_mass_m_initial": [
@@ -12798,12 +12709,6 @@
     "tests/unit/test_core/test_pde_coefficients.py::TestGetSpatialGrid::test_geometry_based_api_1d": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_pde_coefficients.py::TestGetSpatialGrid::test_legacy_api_1d": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_pde_coefficients.py::TestResolveDiffusionSource::test_matches_hjb_gfdm_private_adapter": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_rebuild_carries_inputs_2667.py::test_every_rebuild_carries_every_input_the_constructor_took": [
       "optimal_control_sign"
     ],
@@ -12833,9 +12738,6 @@
     "tests/unit/test_core/test_state_penalty_is_a_potential_2002.py::test_scaling_the_wall_costs_more": [
       "optimal_control_sign",
       "engquist_osher_derivative_drops_the_forward_branch"
-    ],
-    "tests/unit/test_core/test_state_penalty_is_a_potential_2002.py::test_the_composed_potential_returns_what_the_base_returns": [
-      "optimal_control_sign"
     ],
     "tests/unit/test_core/test_state_penalty_is_a_potential_2002.py::test_the_composition_does_not_mutate_the_callers_hamiltonian": [
       "optimal_control_sign"
@@ -12886,9 +12788,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_composed_h_and_its_doors_2901.py::test_reads_a_batch_false_excuses_a_raise_and_not_a_wrong_answer": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_composed_h_and_its_doors_2901.py::test_the_control_door_is_compared_on_a_batch_only": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_control_is_minus_dp_2901.py::test_a_control_that_cannot_be_evaluated_somewhere_is_warned_about_not_refused[ArithmeticError]": [
@@ -12991,9 +12890,6 @@
     "tests/unit/test_core/test_the_cost_stands_for_h_only_as_shipped_2901.py::test_the_dmp_warning_is_not_run_where_the_cost_does_not_stand_for_h[a QuadraticControlCost subclass that changes nothing]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_the_cost_stands_for_h_only_as_shipped_2901.py::test_the_fp_route_reads_the_hamiltonians_own_smoothness": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_the_cost_stands_for_h_only_as_shipped_2901.py::test_the_guarded_fan_reads_the_cost_only_as_shipped[QuadraticControlCost, shipped]": [
       "optimal_control_sign"
     ],
@@ -13061,9 +12957,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_library_class_listed_before_mfgproblem_leaves_the_problem_its_inputs[MFGProblemProtocol]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_method_of_another_name_stays_the_users_own": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_mixin_is_compared_with_the_library_class_behind_it": [
@@ -13765,28 +13658,10 @@
     "tests/unit/test_core/test_translator_threads_what_was_set_2266.py::TestAnExplicitlySetFieldReachesTheSolver::test_the_sl_cfl_number_asked_for_reaches_both_halves[1.5]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_translator_threads_what_was_set_2266.py::TestAnExplicitlySetFieldReachesTheSolver::test_the_sl_cfl_number_asked_for_reaches_both_halves[None]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unified_mfg_problem.py::TestBackwardCompatibility::test_2d_problem_via_mfgproblem": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unified_mfg_problem.py::TestBackwardCompatibility::test_old_1d_interface": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_unified_mfg_problem.py::TestComplexityEstimation::test_1d_complexity": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_unified_mfg_problem.py::TestComplexityEstimation::test_2d_complexity": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unified_mfg_problem.py::TestComplexityEstimation::test_4d_complexity_warning": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unified_mfg_problem.py::TestEdgeCases::test_zero_timesteps_raises_error": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unified_mfg_problem.py::TestLegacy1DMode::test_1d_solver_compatibility": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_unified_mfg_problem.py::TestLegacy1DMode::test_1d_with_Lx_alias": [
@@ -13796,9 +13671,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_unified_mfg_problem.py::TestModeDetection::test_missing_required_params_uses_defaults": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unified_mfg_problem.py::TestModeDetection::test_unambiguous_1d_mode": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_unified_mfg_problem.py::TestModeDetection::test_unambiguous_nd_mode": [
@@ -13823,31 +13695,10 @@
     "tests/unit/test_core/test_unified_mfg_problem.py::TestNDGridMode::test_time_domain_alias": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_fdm_compatibility_1d": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_fdm_compatibility_2d": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_fdm_incompatibility_4d": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_get_solver_info": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_particle_compatibility": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_validate_solver_type_compatible": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_validate_solver_type_incompatible": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_a_number_has_no_route[FPFDMSolver]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_a_number_has_no_route[FPParticleSolver]": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_a_state_penalty_scale_beside_a_state_penalty_stays_and_moves_the_solve": [
@@ -13876,21 +13727,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_spatial_discretization_is_read_beside_spatial_bounds": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_suppress_warnings_false_is_accepted_on_a_geometry[components form]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_suppress_warnings_false_is_accepted_on_a_geometry[model form]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_suppress_warnings_is_accepted_on_the_default_domain": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_suppress_warnings_is_read_where_the_library_builds_the_grid[False-True]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_suppress_warnings_is_read_where_the_library_builds_the_grid[True-False]": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_the_advice_on_fpfdmsolver_moves_the_density_and_reads_by_position": [
@@ -17297,7 +17133,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3774,
+      "kill_count": 3720,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -20157,7 +19993,6 @@
         "tests/unit/test_core/test_a_control_has_ps_shape_2875.py::test_each_read_takes_the_librarys_control[particle]",
         "tests/unit/test_core/test_a_control_has_ps_shape_2875.py::test_each_read_takes_the_librarys_control[velocity route 1-D]",
         "tests/unit/test_core/test_a_control_has_ps_shape_2875.py::test_each_read_takes_the_librarys_control[velocity route nD]",
-        "tests/unit/test_core/test_a_network_h_is_read_only_as_its_solvers_read_it_2901.py::test_the_geometry_decides_whether_construction_reads_the_hamiltonian[grid]",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_coupling_cost_is_bound_after_the_wall_and_the_mass",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_finite_mass_is_read_whole",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_non_finite_source_on_a_grid_is_refused_by_name[coupling_cost NaN-1]",
@@ -20172,29 +20007,6 @@
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_non_finite_volatility_override_is_refused_by_name[FP scalar NaN]",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_non_finite_volatility_override_is_refused_by_name[HJB scalar +inf]",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_non_finite_volatility_override_is_refused_by_name[HJB scalar NaN]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_none_its_reader_raises_on_is_left_to_it",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_source_finite_where_it_is_read_builds[1-D]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_source_finite_where_it_is_read_builds[2-D]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_source_finite_where_it_is_read_builds[an implicit domain]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_source_finite_where_it_is_read_builds[coupling NaN only at m = 0.5, off m_initial]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_source_finite_where_it_is_read_builds[coupling NaN only at m = 1, off m_initial]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_source_finite_where_it_is_read_builds[coupling_dm NaN, which no grid solver reads]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_source_finite_where_it_is_read_builds[finite callables]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_a_scheme_that_solves_the_problem_is_not_handed_is_not_refused[a NO_FLUX segment's callable value NaN, which SL is not handed]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_a_scheme_that_solves_the_problem_is_not_handed_is_not_refused[coupling_cost NaN only at t_0, which SL is not handed]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_a_scheme_that_solves_the_problem_is_not_handed_is_not_refused[source_term_fp NaN only at T, which FVM is not handed]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_a_scheme_that_solves_the_problem_is_not_handed_is_not_refused[source_term_fp taking v, NaN at every state]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_a_scheme_that_solves_the_problem_is_not_handed_is_not_refused[source_term_hjb NaN only at t_0, which SL is not handed]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[coupling_cost 1/x, infinite at a Dirichlet node]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[nonlocal_operator NaN only in a Dirichlet row]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[potential 1/x under no-flux, infinite at a boundary node]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[potential 1/x, infinite at a Dirichlet node]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[potential NaN only at T]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[source_term_fp NaN only at t_0]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[source_term_fp taking v, NaN where v is not u_terminal]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[source_term_hjb NaN only at T/2, no time node]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[source_term_hjb NaN only at T]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[volatility NaN only at T]",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_every_state_the_owner_reads_is_one_each_scheme_hands[1-D, Nt 1, the FP's source without v-FDM_CENTERED]",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_every_state_the_owner_reads_is_one_each_scheme_hands[1-D, Nt 1, the FP's source without v-FDM_UPWIND]",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_every_state_the_owner_reads_is_one_each_scheme_hands[1-D, Nt 1, the FP's source without v-FEM_P1]",
@@ -20396,7 +20208,6 @@
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_constant_source_reads_as_the_same_value_at_every_point[source_term_hjb-1]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_constant_source_reads_as_the_same_value_at_every_point[source_term_hjb-2]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_control_lagrangian_is_read_by_the_name_it_declares",
-        "tests/unit/test_core/test_callable_contract_2875.py::test_a_domain_subclass_that_overrides_contains_is_solved_on",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_field_door_reads_the_entries_of_a_return_with_the_grids_shape[source_term_fp]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_field_door_reads_the_entries_of_a_return_with_the_grids_shape[source_term_hjb]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_parameter_named_for_a_slot_is_given_that_slot[a default ahead of x]",
@@ -20484,8 +20295,6 @@
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_coupling_part_reads_the_density_slice_at_the_time_it_is_given[HJBWENOSolver-each stage time t with m at round(t / dt)]",
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs",
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_what_stage_two_does_not_bind_is_refused",
-        "tests/unit/test_core/test_custom_function_validation.py::test_mfg_problem_accepts_every_shipped_control_cost[quadratic]",
-        "tests/unit/test_core/test_custom_function_validation.py::test_mfg_problem_valid_hamiltonian_accepted",
         "tests/unit/test_core/test_dp_has_ps_shape_2875.py::test_each_read_refuses_a_dp_of_another_shape[HJB-FDM Newton-double]",
         "tests/unit/test_core/test_dp_has_ps_shape_2875.py::test_each_read_refuses_a_dp_of_another_shape[HJB-FDM Newton-squeezed]",
         "tests/unit/test_core/test_dp_has_ps_shape_2875.py::test_each_read_refuses_a_dp_of_another_shape[HJB-FDM linearised operator 1-D-double]",
@@ -20562,11 +20371,9 @@
         "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_custom_coefficients",
         "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_custom_domain",
         "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_custom_time",
-        "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_default_initialization",
         "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_rejects_negative_volatility",
         "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_spatial_grid",
         "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_temporal_grid",
-        "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_validates_negative_m_initial",
         "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_validates_zero_mass_m_initial",
         "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_with_custom_final_value",
         "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_with_custom_final_value_2d",
@@ -20591,8 +20398,6 @@
         "tests/unit/test_core/test_pde_coefficients.py::TestFpDriftCoefficient::test_sources_inverse_control_cost_from_quadratic_hamiltonian[1.0]",
         "tests/unit/test_core/test_pde_coefficients.py::TestFpDriftCoefficient::test_sources_inverse_control_cost_from_quadratic_hamiltonian[2.0]",
         "tests/unit/test_core/test_pde_coefficients.py::TestGetSpatialGrid::test_geometry_based_api_1d",
-        "tests/unit/test_core/test_pde_coefficients.py::TestGetSpatialGrid::test_legacy_api_1d",
-        "tests/unit/test_core/test_pde_coefficients.py::TestResolveDiffusionSource::test_matches_hjb_gfdm_private_adapter",
         "tests/unit/test_core/test_rebuild_carries_inputs_2667.py::test_every_rebuild_carries_every_input_the_constructor_took",
         "tests/unit/test_core/test_rebuild_carries_inputs_2667.py::test_every_rebuild_solves_as_the_fresh_build_of_its_inputs",
         "tests/unit/test_core/test_rebuild_carries_inputs_2667.py::test_the_conditional_problem_carries_every_input_of_the_components_form",
@@ -20602,7 +20407,6 @@
         "tests/unit/test_core/test_state_penalty_is_a_potential_2002.py::test_a_wall_is_a_cost_not_a_reward",
         "tests/unit/test_core/test_state_penalty_is_a_potential_2002.py::test_a_zero_wall_is_a_no_op_on_a_vectorised_base_potential",
         "tests/unit/test_core/test_state_penalty_is_a_potential_2002.py::test_scaling_the_wall_costs_more",
-        "tests/unit/test_core/test_state_penalty_is_a_potential_2002.py::test_the_composed_potential_returns_what_the_base_returns",
         "tests/unit/test_core/test_state_penalty_is_a_potential_2002.py::test_the_composition_does_not_mutate_the_callers_hamiltonian",
         "tests/unit/test_core/test_state_penalty_is_a_potential_2002.py::test_the_composition_preserves_every_hamiltonian_field",
         "tests/unit/test_core/test_state_penalty_is_a_potential_2002.py::test_the_lagrangian_gets_the_wall_too",
@@ -20619,7 +20423,6 @@
         "tests/unit/test_core/test_the_composed_h_and_its_doors_2901.py::test_a_hamiltonian_that_drops_the_composed_wall_is_refused[the wall read back]",
         "tests/unit/test_core/test_the_composed_h_and_its_doors_2901.py::test_every_readable_pair_reaches_a_batch",
         "tests/unit/test_core/test_the_composed_h_and_its_doors_2901.py::test_reads_a_batch_false_excuses_a_raise_and_not_a_wrong_answer",
-        "tests/unit/test_core/test_the_composed_h_and_its_doors_2901.py::test_the_control_door_is_compared_on_a_batch_only",
         "tests/unit/test_core/test_the_control_is_minus_dp_2901.py::test_a_control_that_cannot_be_evaluated_somewhere_is_warned_about_not_refused[ArithmeticError]",
         "tests/unit/test_core/test_the_control_is_minus_dp_2901.py::test_a_control_that_cannot_be_evaluated_somewhere_is_warned_about_not_refused[KeyError]",
         "tests/unit/test_core/test_the_control_is_minus_dp_2901.py::test_a_control_that_cannot_be_evaluated_somewhere_is_warned_about_not_refused[ValueError]",
@@ -20653,7 +20456,6 @@
         "tests/unit/test_core/test_the_cost_stands_for_h_only_as_shipped_2901.py::test_the_control_cost_lambda_is_read_only_as_the_library_ships_it",
         "tests/unit/test_core/test_the_cost_stands_for_h_only_as_shipped_2901.py::test_the_dmp_warning_fires_where_the_cost_stands_for_h",
         "tests/unit/test_core/test_the_cost_stands_for_h_only_as_shipped_2901.py::test_the_dmp_warning_is_not_run_where_the_cost_does_not_stand_for_h[a QuadraticControlCost subclass that changes nothing]",
-        "tests/unit/test_core/test_the_cost_stands_for_h_only_as_shipped_2901.py::test_the_fp_route_reads_the_hamiltonians_own_smoothness",
         "tests/unit/test_core/test_the_cost_stands_for_h_only_as_shipped_2901.py::test_the_guarded_fan_reads_the_cost_only_as_shipped[QuadraticControlCost, shipped]",
         "tests/unit/test_core/test_the_cost_stands_for_h_only_as_shipped_2901.py::test_the_guarded_fan_reads_the_cost_only_as_shipped[a QuadraticControlCost subclass that changes nothing]",
         "tests/unit/test_core/test_the_cost_stands_for_h_only_as_shipped_2901.py::test_the_guarded_fan_reads_the_cost_only_as_shipped[a shipped L1 cost]",
@@ -20677,7 +20479,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_library_class_listed_before_mfgproblem_leaves_the_problem_its_inputs[CartesianGridMFGProtocol]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_library_class_listed_before_mfgproblem_leaves_the_problem_its_inputs[LoggingMixin]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_library_class_listed_before_mfgproblem_leaves_the_problem_its_inputs[MFGProblemProtocol]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_method_of_another_name_stays_the_users_own",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_mixin_is_compared_with_the_library_class_behind_it",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_model_and_its_conditions_are_frozen",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_a_library_subclass_writes_is_refused_at_any_time[MultiPopulationMFGProblem-coupling_matrix]",
@@ -20910,18 +20711,11 @@
         "tests/unit/test_core/test_translator_threads_what_was_set_2266.py::TestAnExplicitlySetFieldReachesTheSolver::test_the_sl_cfl_number_asked_for_reaches_both_halves[0.5]",
         "tests/unit/test_core/test_translator_threads_what_was_set_2266.py::TestAnExplicitlySetFieldReachesTheSolver::test_the_sl_cfl_number_asked_for_reaches_both_halves[1.0]",
         "tests/unit/test_core/test_translator_threads_what_was_set_2266.py::TestAnExplicitlySetFieldReachesTheSolver::test_the_sl_cfl_number_asked_for_reaches_both_halves[1.5]",
-        "tests/unit/test_core/test_translator_threads_what_was_set_2266.py::TestAnExplicitlySetFieldReachesTheSolver::test_the_sl_cfl_number_asked_for_reaches_both_halves[None]",
-        "tests/unit/test_core/test_unified_mfg_problem.py::TestBackwardCompatibility::test_2d_problem_via_mfgproblem",
-        "tests/unit/test_core/test_unified_mfg_problem.py::TestBackwardCompatibility::test_old_1d_interface",
         "tests/unit/test_core/test_unified_mfg_problem.py::TestComplexityEstimation::test_1d_complexity",
         "tests/unit/test_core/test_unified_mfg_problem.py::TestComplexityEstimation::test_2d_complexity",
-        "tests/unit/test_core/test_unified_mfg_problem.py::TestComplexityEstimation::test_4d_complexity_warning",
-        "tests/unit/test_core/test_unified_mfg_problem.py::TestEdgeCases::test_zero_timesteps_raises_error",
-        "tests/unit/test_core/test_unified_mfg_problem.py::TestLegacy1DMode::test_1d_solver_compatibility",
         "tests/unit/test_core/test_unified_mfg_problem.py::TestLegacy1DMode::test_1d_with_Lx_alias",
         "tests/unit/test_core/test_unified_mfg_problem.py::TestLegacy1DMode::test_basic_1d_problem",
         "tests/unit/test_core/test_unified_mfg_problem.py::TestModeDetection::test_missing_required_params_uses_defaults",
-        "tests/unit/test_core/test_unified_mfg_problem.py::TestModeDetection::test_unambiguous_1d_mode",
         "tests/unit/test_core/test_unified_mfg_problem.py::TestModeDetection::test_unambiguous_nd_mode",
         "tests/unit/test_core/test_unified_mfg_problem.py::TestNDGridMode::test_2d_grid_problem",
         "tests/unit/test_core/test_unified_mfg_problem.py::TestNDGridMode::test_3d_grid_problem",
@@ -20929,15 +20723,8 @@
         "tests/unit/test_core/test_unified_mfg_problem.py::TestNDGridMode::test_diffusion_converts_to_volatility",
         "tests/unit/test_core/test_unified_mfg_problem.py::TestNDGridMode::test_non_uniform_grid",
         "tests/unit/test_core/test_unified_mfg_problem.py::TestNDGridMode::test_time_domain_alias",
-        "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_fdm_compatibility_1d",
-        "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_fdm_compatibility_2d",
-        "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_fdm_incompatibility_4d",
         "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_get_solver_info",
-        "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_particle_compatibility",
-        "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_validate_solver_type_compatible",
         "tests/unit/test_core/test_unified_mfg_problem.py::TestSolverCompatibility::test_validate_solver_type_incompatible",
-        "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_a_number_has_no_route[FPFDMSolver]",
-        "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_a_number_has_no_route[FPParticleSolver]",
         "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_a_state_penalty_scale_beside_a_state_penalty_stays_and_moves_the_solve",
         "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_a_state_penalty_scale_with_no_state_penalty_is_refused[components form]",
         "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_a_state_penalty_scale_with_no_state_penalty_is_refused[model form]",
@@ -20947,11 +20734,6 @@
         "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_constraints_are_refused_when_given[model form]",
         "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_each_route_the_hamiltonian_row_names_moves_the_solve",
         "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_spatial_discretization_is_read_beside_spatial_bounds",
-        "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_suppress_warnings_false_is_accepted_on_a_geometry[components form]",
-        "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_suppress_warnings_false_is_accepted_on_a_geometry[model form]",
-        "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_suppress_warnings_is_accepted_on_the_default_domain",
-        "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_suppress_warnings_is_read_where_the_library_builds_the_grid[False-True]",
-        "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_suppress_warnings_is_read_where_the_library_builds_the_grid[True-False]",
         "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_the_advice_on_fpfdmsolver_moves_the_density_and_reads_by_position",
         "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_the_advice_on_fpparticlesolver_moves_the_density_and_reads_by_position",
         "tests/unit/test_core/test_unread_inputs_refused_2678.py::test_the_advice_on_obstacles_holds_a_density_out_of_the_region",
@@ -21589,7 +21371,7 @@
       "verify": "check_convergence_criteria(1.0, 1.0, 1e-9, 1e-9, 1e-6)[0]"
     },
     "quadrature_wall_node_counting_measure": {
-      "kill_count": 283,
+      "kill_count": 281,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_gauss_seidel_runs_and_produces_finite_M",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestFictitiousPlayFPDriftConvention::test_fictitious_play_density_is_non_negative",
@@ -21715,8 +21497,6 @@
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_non_finite_source_on_a_grid_is_refused_by_name[coupling_cost NaN-2]",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_non_finite_source_on_a_grid_is_refused_by_name[terminal_coupling +inf-1]",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_non_finite_source_on_a_grid_is_refused_by_name[terminal_coupling +inf-2]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_a_scheme_that_solves_the_problem_is_not_handed_is_not_refused[coupling_cost NaN only at t_0, which SL is not handed]",
-        "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_a_state_the_solve_is_not_handed_at_entry_is_not_refused[coupling_cost 1/x, infinite at a Dirichlet node]",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_every_state_the_owner_reads_is_one_each_scheme_hands[1-D, Nt 1, the Hamiltonian's sources, wall, costs-FDM_CENTERED]",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_every_state_the_owner_reads_is_one_each_scheme_hands[1-D, Nt 1, the Hamiltonian's sources, wall, costs-FDM_UPWIND]",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_every_state_the_owner_reads_is_one_each_scheme_hands[1-D, Nt 1, the Hamiltonian's sources, wall, costs-FEM_P1]",

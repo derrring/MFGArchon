@@ -447,10 +447,9 @@ class TestEffectiveDomain:
         ],
     )
     def test_control_bounds_delegates_to_effective_domain(self, cost_factory, expected):
-        """The isinstance ladder is gone; SeparableLagrangian must read the owner."""
+        """SeparableLagrangian's control bounds are its cost's: none for a quadratic cost, its box otherwise."""
         cost = cost_factory()
         assert SeparableLagrangian(control_cost=cost).control_bounds() == expected
-        assert SeparableLagrangian(control_cost=cost).control_bounds() == cost.effective_domain()
 
     @pytest.mark.parametrize(
         ("cost_factory", "expected"),

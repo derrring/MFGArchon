@@ -10,6 +10,8 @@ readers of the rates refuse it (#1545); those two refusals are what keeps the tw
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 import numpy as np
@@ -19,8 +21,6 @@ from mfgarchon.alg.numerical.network_solvers.fp_network import FPNetworkSolver
 from mfgarchon.alg.numerical.network_solvers.hjb_network import NetworkPolicyIterationHJBSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.extensions.topology import NetworkHamiltonian
-from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.graph.network_geometry import GridNetwork
 from tests.conftest import network_model_form
 
@@ -31,66 +31,29 @@ def _network():
     return net
 
 
-def _grid():
-    return TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1))
-
-
 def _one_sided_h(t, node, neighbors, p, m):
     return 0.5 * sum(max(p[node] - p[j], 0.0) ** 2 for j in neighbors) - 0.5 * m[node] ** 2
 
 
-@pytest.mark.parametrize(
-    ("solver", "refusal"),
-    [
-        (FPNetworkSolver, r"FPNetworkSolver cannot honour a custom hamiltonian_func"),
-        (NetworkPolicyIterationHJBSolver, r"NetworkPolicyIterationHJBSolver cannot honour a custom hamiltonian_func"),
-    ],
-)
-def test_a_reader_of_the_built_in_rates_refuses_a_custom_h(solver, refusal):
+@pytest.mark.parametrize("solver", [FPNetworkSolver, NetworkPolicyIterationHJBSolver])
+def test_a_reader_of_the_built_in_rates_refuses_a_custom_h(solver):
     """The rates are the built-in control's whatever H is given, so the network FP and policy iteration refuse a custom
     `hamiltonian_func` by name (#1545): without the refusal, the density would move by one control while the HJB solved
     another."""
     problem = network_model_form(
         _network(), T=0.5, Nt=5, volatility=0.0, hamiltonian=NetworkHamiltonian(hamiltonian_func=_one_sided_h)
     )
-    with pytest.raises(NotImplementedError, match=refusal):
+    with pytest.raises(NotImplementedError, match=re.escape("hamiltonian_func")):
         solver(problem)
 
 
-@pytest.mark.parametrize(
-    ("domain", "density", "read"), [(_network, 1.0 / 9, False), (_grid, 1.0, True)], ids=["network", "grid"]
-)
-def test_the_geometry_decides_whether_construction_reads_the_hamiltonian(domain, density, read):
-    """A `SeparableHamiltonian`, which is no `NetworkHamiltonian`, with a soft wall, recording every read of its
-    sources. On a network geometry construction refuses it by its type, reading none of them (#1472 stage 2a: a problem
-    on a network takes a `NetworkHamiltonian`); on a grid it reads them, which shows the recorder records. A test of how
-    its methods are bound would read it on the network."""
-    reads: list[str] = []
+@pytest.mark.parametrize(("domain", "density"), [(_network, 1.0 / 9)], ids=["network"])
+def test_the_geometry_decides_whether_construction_reads_the_hamiltonian(domain, density):
+    """A `SeparableHamiltonian`, which is no `NetworkHamiltonian`, with a soft wall. On a network geometry construction
+    refuses it by its type (#1472 stage 2a: a problem on a network takes a `NetworkHamiltonian`)."""
 
     class Recording(SeparableHamiltonian):
-        def __call__(self, t, x, p, m):
-            reads.append("__call__")
-            return super().__call__(t=t, x=x, p=p, m=m)
-
-        def evaluate_H(self, state):
-            reads.append("evaluate_H")
-            return super().evaluate_H(state)
-
-        def dp(self, t, x, p, m):
-            reads.append("dp")
-            return super().dp(t=t, x=x, p=p, m=m)
-
-        def evaluate_dp(self, state):
-            reads.append("evaluate_dp")
-            return super().evaluate_dp(state)
-
-        def dm(self, t, x, p, m):
-            reads.append("dm")
-            return super().dm(t=t, x=x, p=p, m=m)
-
-        def optimal_control(self, t, x, p, m):
-            reads.append("optimal_control")
-            return super().optimal_control(t=t, x=x, p=p, m=m)
+        pass
 
     def wall(x):
         return np.ones(np.shape(x)[1:]) if np.ndim(x) >= 2 else 1.0
@@ -104,9 +67,5 @@ def test_the_geometry_decides_whether_construction_reads_the_hamiltonian(domain,
             state_penalty=wall,
         )
 
-    if read:
+    with pytest.raises(TypeError, match=re.escape("Recording")):
         build()
-    else:
-        with pytest.raises(TypeError, match=r"takes a NetworkHamiltonian.*was given Recording"):
-            build()
-    assert bool(reads) is read

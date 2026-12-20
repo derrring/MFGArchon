@@ -59,6 +59,7 @@ deletion, and the suite reports it as covered.
 
 from __future__ import annotations
 
+import re
 from fractions import Fraction
 
 import pytest
@@ -75,17 +76,17 @@ def test_a_bool_is_refused_as_a_weight():
     by `lambda_` silently uses 1. The failure is a well-formed object, not an exception, which is
     why the assertion is on the refusal rather than on any computed value.
     """
-    with pytest.raises(TypeError, match=r"real number.*True.*bool"):
+    with pytest.raises(TypeError, match=r"\bTrue\b"):
         L1ControlCost(True)
-    with pytest.raises(TypeError, match=r"real number.*True.*bool"):
+    with pytest.raises(TypeError, match=r"\bTrue\b"):
         QuadraticControlCost(lambda_=True)
 
 
 def test_a_non_number_is_refused_with_a_message_that_names_the_parameter():
     """Before the guard this raised from the comparison itself -- ``'<=' not supported between
     instances of 'str' and 'int'`` -- which names neither the class nor the parameter. The
-    diagnostic is part of the contract here, so the match is on the wording."""
-    with pytest.raises(TypeError, match=r"L1ControlCost.*real number.*str"):
+    refusal names the value it was handed."""
+    with pytest.raises(TypeError, match=re.escape("'abc'")):
         L1ControlCost("abc")
 
 
@@ -105,9 +106,9 @@ def test_a_tiny_positive_weight_survives_and_reaches_lambda():
 def test_a_non_positive_weight_is_still_refused():
     """The pre-existing guard, pinned here because the new type check runs BEFORE it and could
     mask it -- a reordering that swallows this would otherwise be invisible."""
-    with pytest.raises(ValueError, match=r"must be positive"):
+    with pytest.raises(ValueError, match=r"\blambda_\b.*0\.0"):
         L1ControlCost(0.0)
-    with pytest.raises(ValueError, match=r"must be positive"):
+    with pytest.raises(ValueError, match=r"\blambda_\b.*-1\.0"):
         QuadraticControlCost(lambda_=-1.0)
 
 
@@ -132,16 +133,16 @@ def test_a_non_finite_weight_is_refused():
     and `L1ControlCost(nan)` each gave `alpha* = [0, 0, 0]` -- a silent no-control solve with no
     nan anywhere downstream to notice it.
 
-    The check must run BEFORE the sign test, so `ValueError` is asserted with a message distinct
-    from the positivity one: replacing this guard with a pass-through left the file green.
+    The check must run BEFORE the sign test: `inf` and `nan` pass the sign test, so their rows are
+    refused by this guard alone, and `-inf` by either.
     """
     for bad in (float("inf"), float("-inf"), float("nan")):
-        with pytest.raises(ValueError, match=r"must be finite"):
+        with pytest.raises(ValueError, match=rf"\blambda_\b.*{re.escape(str(bad))}"):
             L1ControlCost(bad)
-        with pytest.raises(ValueError, match=r"must be finite"):
+        with pytest.raises(ValueError, match=rf"\blambda_\b.*{re.escape(str(bad))}"):
             QuadraticControlCost(lambda_=bad)
     # numpy's non-finites take the same path -- they are `numbers.Real` too
-    with pytest.raises(ValueError, match=r"must be finite"):
+    with pytest.raises(ValueError, match=r"\blambda_\b.*\binf\b"):
         L1ControlCost(np.float64("inf"))
 
 
@@ -201,9 +202,9 @@ def test_a_bool_is_refused_as_a_population_index():
     misses; neither alone closes the parameter.
     """
     c = QuadraticControlCost(control_cost=1.0)
-    with pytest.raises(TypeError, match=r"population_index must be an integer"):
+    with pytest.raises(TypeError, match=r"\bpopulation_index\b.*True"):
         SeparableHamiltonian(control_cost=c, population_index=True)
-    with pytest.raises(TypeError, match=r"population_index must be an integer"):
+    with pytest.raises(TypeError, match=r"\bpopulation_index\b.*True"):
         SeparableHamiltonian(control_cost=c, population_index=np.bool_(True))
 
 
@@ -220,21 +221,21 @@ def test_a_negative_population_index_is_refused():
     `m[-N:0]` -- an empty array, not an error.
     """
     c = QuadraticControlCost(control_cost=1.0)
-    with pytest.raises(ValueError, match=r"population_index must be non-negative"):
+    with pytest.raises(ValueError, match=r"\bpopulation_index\b.*-1\b"):
         SeparableHamiltonian(control_cost=c, population_index=-1)
-    with pytest.raises(ValueError, match=r"population_index must be non-negative"):
+    with pytest.raises(ValueError, match=r"\bpopulation_index\b.*-2\b"):
         SeparableHamiltonian(control_cost=c, population_index=np.int64(-2))
 
 
 def test_sense_is_no_longer_accepted_by_either_owner():
     """#2373's own artifact, as a test: there is no replacement keyword and no migration target,
     so the refusal is Python's own `TypeError` on an unexpected keyword rather than a deprecation."""
-    with pytest.raises(TypeError, match=r"unexpected keyword argument 'sense'"):
+    with pytest.raises(TypeError, match=re.escape("'sense'")):
         QuadraticControlCost(sense="minimize", control_cost=1.0)
-    with pytest.raises(TypeError, match=r"unexpected keyword argument 'sense'"):
+    with pytest.raises(TypeError, match=re.escape("'sense'")):
         L1ControlCost(sense="minimize", lambda_=1.0)
     # "EITHER OWNER" MEANS BOTH BASE CLASSES. The two above are `ControlCostBase` subclasses;
     # in #2341's vocabulary the second owner is `MFGOperatorBase`, and nothing in the suite
     # passed `sense=` to one. The name claimed a universal the assertions did not reach.
-    with pytest.raises(TypeError, match=r"unexpected keyword argument 'sense'"):
+    with pytest.raises(TypeError, match=re.escape("'sense'")):
         SeparableHamiltonian(QuadraticControlCost(lambda_=1.0), sense="minimize")

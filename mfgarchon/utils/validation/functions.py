@@ -408,7 +408,7 @@ def _refuse_a_non_finite_node_source(
     """`_refuse_a_non_finite_source` on a network (#2974). The network HJB solvers read a held source in the node form,
     an integer node: ``NetworkHJBSolver`` at the stages of its ODE and policy iteration at t_0 ... t_{Nt-1}, so the one
     grid time both read is t_0. A source that also takes p or m is handed the arrays the caller gives the solver, not
-    the problem's, and none is held (``NetworkHamiltonian.NOT_HELD``). A held source is read at every node, a node a
+    the problem's, and none is held. A held source is read at every node, a node a
     ``NodeBC`` governs among them: policy iteration hands it there too, and a non-finite value there stops its
     convergence. A ``NodeBC``'s callable value is read at its nodes at the HJB side's times, which policy iteration
     hands it, through `_read_constant` as the graph applicator reads it."""

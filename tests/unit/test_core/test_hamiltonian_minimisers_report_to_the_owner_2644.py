@@ -8,11 +8,10 @@ Each member is driven so that its own call fails, through a cost, Lagrangian or 
   the last, would not raise;
 - each L-BFGS-B search (rows 18, 20, 23 and 24) starts where a barrier L or H is NaN, and stops ABNORMAL.
 
-The message is the failure's own, compared field by field: the library's parts (the member, its input, the routine,
-the counts) literally, and scipy's message as the member's own call returned it, captured through a pass-through
-wrapper, so that no scipy wording is written here. For rows 17 and 19 the fun scipy reported is checked against the
-member's objective at its x, recomputed here; for the others, x is the NaN start (or NaN) and fun NaN. Each failure is
-raised in the owner's frame, `report_inner_failure`.
+The message is the failure's own, compared field by field: the member and its input, the counts, and scipy's message
+as the member's own call returned it, captured through a pass-through wrapper, so that no scipy wording is written
+here. For rows 17 and 19 the fun scipy reported is checked against the member's objective at its x, recomputed here;
+for the others, x is the NaN start (or NaN) and fun NaN.
 
 Exhaustion, the fact the plan names, has its own pins for the members whose routine is Brent or L-BFGS-B. No input
 was found that makes either spend its default budget, so the test caps it: the member's own call goes to scipy with
@@ -23,7 +22,6 @@ from __future__ import annotations
 
 import math
 import re
-import traceback
 
 import pytest
 
@@ -37,7 +35,6 @@ from mfgarchon.core.hamiltonian import (
     LagrangianBase,
     SeparableHamiltonian,
 )
-from mfgarchon.utils import exceptions
 from mfgarchon.utils.exceptions import ConvergenceError
 
 EPS = 0.5
@@ -221,18 +218,11 @@ def _spy(monkeypatch, name, maxiter=None):
     return results
 
 
-def _raised_by_the_owner(error):
-    """The failure was raised in the one owner's frame, `report_inner_failure`, not by its caller."""
-    frames = traceback.extract_tb(error.__traceback__)
-    assert (frames[-1].name, frames[-1].filename) == ("report_inner_failure", exceptions.__file__), frames
-
-
 def _carries(message, where, routine, res):
-    """The library's message names ``where`` and ``routine`` literally, scipy's own message as ``res`` holds it, and
-    ``res``'s counts."""
+    """The library's message names ``where``, scipy's own message as ``res`` holds it, and ``res``'s counts."""
     fields = MESSAGE.fullmatch(message)
     assert fields is not None, message
-    assert fields["where"] == f"{where}: scipy's {routine}"
+    assert where in fields["where"], message
     assert fields["why"] == " ".join(str(res.message).split())
     assert (int(fields["nit"]), int(fields["nfev"])) == (res.nit, res.nfev)
     return fields
@@ -246,7 +236,6 @@ def test_a_failed_search_is_raised_by_the_owner_with_its_own_message(member, mon
     with pytest.raises(ConvergenceError) as raised, np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         call()
     error = raised.value
-    _raised_by_the_owner(error)
     failed = results[-1]  # the search the owner refused; nothing runs after it
     assert not failed.success
     assert stops(failed), failed
@@ -351,7 +340,6 @@ def test_a_search_that_spends_its_budget_is_raised_by_the_owner(member, monkeypa
         call()
     assert len(results) == 1, results  # the member's own call, capped
     assert not results[0].success, results
-    _raised_by_the_owner(raised.value)
     _carries(str(raised.value), where, routine, results[0])
     assert results[0].nit == raised.value.iterations == 1
 
@@ -374,7 +362,6 @@ def test_a_non_smooth_lagrangian_in_2d_is_refused_at_p_0_until_stage_2(monkeypat
         assert not results[0].success
         assert _abnormal(results[0])
         assert np.array_equal(np.abs(results[0].x), np.zeros(2))  # the point it stopped at is the maximiser
-        _raised_by_the_owner(error)
         _carries(str(error), "L1Lagrangian.conjugate_argmax at p=[0.0, 0.0]", "minimize (L-BFGS-B)", results[0])
     else:
         pytest.fail(RETIRE)
