@@ -88,8 +88,8 @@ if __name__ == "__main__":
     # Configuration with tighter tolerance
     config_tight = MFGSolverConfig(
         picard=PicardConfig(
-            max_iterations=50,  # More iterations allowed
-            tolerance=1e-6,  # Tighter convergence tolerance
+            max_iterations=100,  # The default budget
+            tolerance=1e-8,  # Tighter than the default, 1e-6
         )
     )
 
@@ -168,8 +168,8 @@ if __name__ == "__main__":
     print()
 
     configurations = [
-        ("Default", result_default, 1e-5),
-        ("Tight (1e-6)", result_tight, 1e-6),
+        ("Default", result_default, 1e-6),
+        ("Tight (1e-8)", result_tight, 1e-8),
         ("Fast (1e-3)", result_fast, 1e-3),
     ]
 
@@ -238,12 +238,9 @@ if __name__ == "__main__":
         axes[1].grid(True, alpha=0.3)
 
         # Plot 3: Convergence comparison (error vs iteration)
-        if hasattr(result_default, "error_history_M") and result_default.error_history_M:
-            axes[2].semilogy(result_default.error_history_M, "b-", label="Default", linewidth=2)
-        if hasattr(result_tight, "error_history_M") and result_tight.error_history_M:
-            axes[2].semilogy(result_tight.error_history_M, "g--", label="Tight", linewidth=2)
-        if hasattr(result_fast, "error_history_M") and result_fast.error_history_M:
-            axes[2].semilogy(result_fast.error_history_M, "r:", label="Fast", linewidth=2)
+        axes[2].semilogy(result_default.error_history_M, "b-", label="Default", linewidth=2)
+        axes[2].semilogy(result_tight.error_history_M, "g--", label="Tight", linewidth=2)
+        axes[2].semilogy(result_fast.error_history_M, "r:", label="Fast", linewidth=2)
         axes[2].set_xlabel("Iteration")
         axes[2].set_ylabel("Error (log scale)")
         axes[2].set_title("Convergence History")
