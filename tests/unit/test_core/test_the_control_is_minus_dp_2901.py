@@ -20,7 +20,7 @@ H's was solved as a mixture with no error.
 - **What a source returns goes through the owner of its shape** (#2875). A value or a dm of shape (1,) at a point, and a
   control of shape (1, d), are refused at construction, naming the method and the shapes (a dp's row is
   `test_dp_has_ps_shape_2875.py`'s); the same values in the contract's shapes are accepted. A shape refusal at one probe is not skipped. A return of the right shape that
-  holds no number, `None`, is a probe the source could not be evaluated at, not a NaN value.
+  holds no number, `None`, is not refused as a NaN value.
 - **The control every reader must accept** (a necessary oracle): the library's own Hamiltonians, in 1-D and 2-D.
 """
 
@@ -543,8 +543,7 @@ class _ControlNoneAtTheLastEnd(_WrittenOutH):
 
 @pytest.mark.parametrize("make", [_ValueNoneAtTheLastEnd, _ControlNoneAtTheLastEnd], ids=["the value", "the control"])
 def test_a_return_that_holds_no_number_is_a_probe_not_evaluated_not_a_nan(make):
-    """numpy reads None in an object array as NaN; the reader does not, so the probe is not refused as a NaN, and the
-    other probes are compared."""
+    """numpy reads None in an object array as NaN; the reader does not, so the probe is not refused as a NaN."""
     result = _checked(make())
     issues = [str(i) for i in result.issues]
     assert result.is_valid, issues

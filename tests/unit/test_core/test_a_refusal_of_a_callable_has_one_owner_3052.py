@@ -472,7 +472,8 @@ def test_a_row_the_table_changes_reaches_the_caller_as_the_refusal_itself(
     refused by the solve's read of its batch (rows 14, 18, 30). Row 32 is the cost the rule accepts: the particle drift
     route reads no batch of the HJB's source, so nothing refuses it, and the solve returns. Footnote 10's refusal, a
     density term returning another count, is a `CallableRefusedError` (rows 10 and 21); on 2-D no `ConvergenceError`
-    holds it, and under `fallback` it reaches the caller as that type (rows 25 and 26)."""
+    holds it. Under `fallback` a potential's refusal reaches the caller as its own type, `ReadsDisagreeError` or
+    `NoEntryPerPointError` (rows 25 and 26)."""
     misreading = _Misreading(how, on=not in_the_solve)
     body = _bodies(misreading)[door]
     if where == "construction":

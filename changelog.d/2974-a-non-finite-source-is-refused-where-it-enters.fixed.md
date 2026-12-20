@@ -63,8 +63,8 @@
   - **For subclasses:** `HamiltonianBase` and `LagrangianBase` carry `HELD_SOURCES`. A source a class lists there is
     read by construction, as a potential or a density term by the slots it declares; one declared with other slots
     raises, naming the class and the parameter, when a problem is built on a grid with a probe node off the boundary
-    (on a network only node slots are read). `QuadraticMFGHamiltonian`'s constructor refuses a `coupling_coefficient`
-    that is NaN or infinite.
+    (on a network only node slots are read).
+  - **`QuadraticMFGHamiltonian`:** its constructor refuses a `coupling_coefficient` that is NaN or infinite.
 
   **Not seen at construction:**
   - a source finite at these reads and non-finite elsewhere: at a boundary node, which the solve reads under no-flux,

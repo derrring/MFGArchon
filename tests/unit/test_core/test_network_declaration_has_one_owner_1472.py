@@ -783,7 +783,7 @@ def test_a_network_problems_messages_name_its_own_inputs():
             T=0.3,
             Nt=4,
         )
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match=r"\bnone\b"):
         MFGProblem(
             geometry=GridNetwork(width=4, height=1),
             components=MFGComponents(
