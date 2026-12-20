@@ -8,11 +8,10 @@ Each member is driven so that its own call fails, through a cost, Lagrangian or 
   the last, would not raise;
 - each L-BFGS-B search (rows 18, 20, 23 and 24) starts where a barrier L or H is NaN, and stops ABNORMAL.
 
-The message is the failure's own, compared field by field: the library's parts (the member, its input, the routine,
-the counts) literally, and scipy's message as the member's own call returned it, captured through a pass-through
-wrapper, so that no scipy wording is written here. For rows 17 and 19 the fun scipy reported is checked against the
-member's objective at its x, recomputed here; for the others, x is the NaN start (or NaN) and fun NaN. Each failure is
-raised in the owner's frame, `report_inner_failure`.
+The message is the failure's own, compared field by field: the member and its input, the counts, and scipy's message
+as the member's own call returned it, captured through a pass-through wrapper, so that no scipy wording is written
+here. For rows 17 and 19 the fun scipy reported is checked against the member's objective at its x, recomputed here;
+for the others, x is the NaN start (or NaN) and fun NaN.
 
 Exhaustion, the fact the plan names, has its own pins for the members whose routine is Brent or L-BFGS-B. No input
 was found that makes either spend its default budget, so the test caps it: the member's own call goes to scipy with
@@ -220,8 +219,7 @@ def _spy(monkeypatch, name, maxiter=None):
 
 
 def _carries(message, where, routine, res):
-    """The library's message names ``where`` and ``routine`` literally, scipy's own message as ``res`` holds it, and
-    ``res``'s counts."""
+    """The library's message names ``where``, scipy's own message as ``res`` holds it, and ``res``'s counts."""
     fields = MESSAGE.fullmatch(message)
     assert fields is not None, message
     assert where in fields["where"], message

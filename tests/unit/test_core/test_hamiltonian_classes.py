@@ -355,7 +355,7 @@ class TestCreateHamiltonian:
 
     def test_create_invalid_raises(self):
         """Test that invalid type raises ValueError."""
-        with pytest.raises(ValueError, match="Unknown hamiltonian_type"):
+        with pytest.raises(ValueError, match=r"\binvalid_type\b"):
             create_hamiltonian("invalid_type")
 
 
@@ -676,6 +676,16 @@ class TestCongestionHamiltonian:
         dm_analytic = H_analytic.dm(x=x, m=m, p=p, t=0.0)
         dm_fd = H_fd.dm(x=x, m=m, p=p, t=0.0)
         np.testing.assert_allclose(dm_analytic, dm_fd, rtol=1e-4)
+
+    def test_optimal_control(self, congestion_1d):
+        """Optimal control is -sign * dp."""
+        x = np.array([0.5])
+        m = 1.0
+        p = np.array([3.0])
+        alpha = congestion_1d.optimal_control(x=x, m=m, p=p, t=0.0)
+        dp_val = congestion_1d.dp(x=x, m=m, p=p, t=0.0)
+        # MINIMIZE sense: alpha = -dp
+        np.testing.assert_allclose(alpha, -dp_val)
 
 
 # ============================================================================

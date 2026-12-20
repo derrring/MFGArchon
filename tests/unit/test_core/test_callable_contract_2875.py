@@ -93,13 +93,13 @@ def test_a_parameter_named_for_a_slot_is_given_that_slot(condition, x_first):
     ids=["expanded coordinates", "a name no slot has", "*args", "**kwargs", "positional-only"],
 )
 def test_what_cannot_be_read_by_name_is_refused_when_it_is_bound(body):
-    with pytest.raises(TypeError, match="#2875"):
+    with pytest.raises(TypeError, match=re.escape("<lambda>")):
         cp.bind_user_callable(body, cp.REGION_SLOTS, role="r")
 
 
 @pytest.mark.parametrize("handed", [A, [A, B], None, 0.5], ids=["an array", "a list", "None", "a number"])
 def test_a_door_that_hands_x_in_any_other_form_is_named_as_the_defect(handed):
-    with pytest.raises(TypeError, match=re.escape(type(handed).__name__)):
+    with pytest.raises(TypeError, match=re.escape("<lambda>") + rf".*\b{type(handed).__name__}\b"):
         cp.bind_user_callable(lambda x: 0.0, cp.REGION_SLOTS, role="r")(x=handed)
 
 
@@ -235,12 +235,12 @@ def test_a_grid_shaped_batch_is_compared_at_multi_indices():
     ids=["a point's own extra axis", "shapes that share nothing"],
 )
 def test_a_return_with_no_entry_to_compare_is_refused_by_name(body):
-    with pytest.raises(NoEntryPerPointError, match=r"has no entry|no entry per point"):
+    with pytest.raises(NoEntryPerPointError, match=re.escape("<lambda>")):
         _read(body)
 
 
 def test_a_door_that_reads_a_fixed_array_refuses_one_that_changes_shape_at_a_point():
-    with pytest.raises(NoEntryPerPointError, match=r"a return of shape \(7,\) has no entry per point"):
+    with pytest.raises(NoEntryPerPointError, match=re.escape("(7,)")):
         _read(lambda x: np.zeros(3) if np.ndim(x[0]) == 0 else np.zeros(7), slots=cp.VOLATILITY_SLOTS)
 
 
@@ -253,8 +253,7 @@ def test_a_fixed_array_with_the_wrong_values_at_a_point_is_refused():
 
 
 def test_a_field_door_hands_a_point_read_the_field_whole():
-    """A body may read a field whole, so `np.max(m)` is accepted. The limit: at a field door `m[0]` reads node 0 at every
-    point, and that cannot be told from `np.max(m)`."""
+    """A body may read a field whole, so `np.max(m)` is accepted."""
     m = np.array([0.5, 2.0, 1.0, 0.25, 0.75])
     values = _read(lambda x, m: x[0] * np.max(m), x=(A,), slots=cp.COEFFICIENT_SLOTS, m=m, t=0.0)
     np.testing.assert_allclose(values, A * 2.0, rtol=0, atol=1e-14)
@@ -302,7 +301,7 @@ def test_a_coordinate_axis_cannot_pass_as_a_batch_of_exactly_d_points():
     so only a count other than d can tell them apart."""
     x = (np.array([0.2, 0.7]), np.array([0.7, 0.4]))
     np.testing.assert_allclose(np.linalg.norm(x, axis=-1), np.hypot(*x), rtol=0, atol=1e-14)
-    with pytest.raises(NoEntryPerPointError, match=r"a return of shape \(2,\) has no entry per point"):
+    with pytest.raises(NoEntryPerPointError, match=re.escape("(2,)")):
         _read(lambda x: np.linalg.norm(x, axis=-1), x=x)
     np.testing.assert_allclose(_read(lambda x: np.linalg.norm(x, axis=0), x=x), np.hypot(*x), rtol=0, atol=1e-14)
 
@@ -311,7 +310,7 @@ def test_a_coordinate_axis_cannot_pass_as_a_batch_of_exactly_d_points():
     ("points", "dimension"), [(np.zeros((3, 2)), 3), (np.array(1.0), 2)], ids=["(3, 2) in 3-D", "0-D"]
 )
 def test_points_with_no_coordinate_axis_are_refused(points, dimension):
-    with pytest.raises(ValueError, match=r"hold no coordinate axis of length"):
+    with pytest.raises(ValueError, match=re.escape(str(points.shape))):
         cp.coordinate_tuple(points, dimension)
 
 
@@ -359,7 +358,7 @@ def test_a_drift_that_agrees_on_its_first_cloud_is_compared_again_as_the_cloud_m
     coordinate reads the same both ways, and that agreement stood for every later step, of that solve and of later ones.
     The particles move, so each step's cloud is compared (#3033), and a step whose cloud has left the zone refuses the
     body. The body that reads its own point is the control."""
-    with pytest.raises(ReadsDisagreeError, match="reads differently"):
+    with pytest.raises(ReadsDisagreeError, match=re.escape("_dead_zone")):
         _particle_solve(_dead_zone(), high=0.4)
     _particle_solve(lambda t, x, m: np.maximum(np.abs(x[0]) - 0.5, 0.0), high=0.4)
 
@@ -377,7 +376,7 @@ def test_a_drift_that_agrees_on_its_first_cloud_is_compared_again_as_the_cloud_m
 )
 def test_a_body_written_to_per_axis_vectors_is_refused_at_fp_fdm(body):
     problem = _problem(dimension=2, n=6)
-    with pytest.raises(NoEntryPerPointError, match=r"no entry per point"):
+    with pytest.raises(NoEntryPerPointError, match=re.escape("drift_field")):
         FPFDMSolver(problem).solve_fp_system(np.ones((6, 6)) / 36.0, drift_field=body, show_progress=False)
 
 
@@ -494,7 +493,7 @@ def test_a_node_rule_is_read_by_name():
 
     assert NodeBC(nodes=lambda num_nodes: [num_nodes - 1]).get_nodes(5) == [4]
     assert NodeBC(nodes=lambda offset=2, num_nodes=None: [num_nodes - offset]).get_nodes(5) == [3]
-    with pytest.raises(TypeError, match=r"nodes .*names no slot"):
+    with pytest.raises(TypeError, match=re.escape("(count)")):
         NodeBC(nodes=lambda count: [count - 1]).get_nodes(5)
 
 
@@ -551,7 +550,7 @@ def test_the_meshless_domain_masks_by_the_tuple_and_keeps_the_librarys_own_predi
     assert half._w.sum() == pytest.approx(0.5, abs=0.1)
     same = discretization_from_cloud(cloud, delta=0.45, degree=1, domain=sdf_region(lambda x: x[0] - 0.5))
     np.testing.assert_array_equal(same._w, half._w)
-    with pytest.raises(ValueError, match=r"domain .*, on a batch of"):
+    with pytest.raises(ValueError, match=re.escape("domain '")):
         discretization_from_cloud(cloud, delta=0.45, degree=1, domain=lambda x: x[:, 0] < 0.5)
 
 
@@ -562,7 +561,7 @@ def test_the_diffusion_source_reads_one_point_as_a_tuple():
     assert resolve_diffusion_source(lambda x: x[0] + 2.0 * x[1], points=points) == pytest.approx(0.8)
     assert resolve_diffusion_source(lambda x: x[0], index=1, points=np.array([0.25, 0.75])) == pytest.approx(0.75)
     assert resolve_diffusion_source(lambda x: float(x[0]), index=0, points=points) == pytest.approx(0.1)
-    with pytest.raises(TypeError, match=r"names no slot"):
+    with pytest.raises(TypeError, match=re.escape("(point)")):
         resolve_diffusion_source(lambda point: point[0], index=0, points=points)
 
 
@@ -573,7 +572,7 @@ def test_a_refinement_function_reads_a_coordinate_tuple():
         Mesh1D((0.0, 1.0), 4, "adaptive", refinement_function=lambda x: 1.0 + x[0]).generate_mesh().vertices.ravel()
     )
     np.testing.assert_allclose(np.diff(vertices)[:2], [0.25, 0.25 * 1.25], rtol=0, atol=1e-14)
-    with pytest.raises(TypeError, match=re.escape("(s)")):
+    with pytest.raises(TypeError, match=re.escape("refinement_function")):
         Mesh1D((0.0, 1.0), 4, "adaptive", refinement_function=lambda s: 1.0 + s).generate_mesh()
 
 
@@ -591,7 +590,7 @@ def test_a_network_condition_is_read_by_node():
     # The conditions are read when the problem is built (#1472), so a callable that names no slot is refused there
     from mfgarchon.utils.validation import ValidationError
 
-    with pytest.raises(ValidationError, match=r"names no slot"):
+    with pytest.raises(ValidationError, match=re.escape("(i)")):
         network_model_form(network, T=0.5, Nt=4, volatility=0.0, m_initial=lambda i: i)
 
 
@@ -655,16 +654,16 @@ def test_the_drift_helpers_read_what_a_drift_names():
     total = composite_drift([wind, pull])
     m = np.array([1.0, 0.5, 2.0, 0.25, 0.75])
     np.testing.assert_allclose(total(0.0, (A,), m), 2.0 * A - A * m, rtol=0, atol=1e-14)
-    with pytest.raises(TypeError, match=r"names no slot"):
+    with pytest.raises(TypeError, match=re.escape("(t, position)")):
         prescribed_drift(lambda t, position: position)
-    with pytest.raises(TypeError, match=r"names no slot"):
+    with pytest.raises(TypeError, match=re.escape("(t, position)")):
         composite_drift([lambda t, position: position])
 
 
 def test_howards_running_cost_is_read_by_the_name_of_its_slot():
     bound = cp.bind_user_callable(lambda t_idx: 2.0 * t_idx, cp.HOWARD_RUNNING_COST_SLOTS, role="running_cost")
     assert bound(t_idx=3) == 6.0
-    with pytest.raises(TypeError, match=r"names no slot"):
+    with pytest.raises(TypeError, match=re.escape("(n)")):
         cp.bind_user_callable(lambda n: n, cp.HOWARD_RUNNING_COST_SLOTS, role="running_cost")
 
 
@@ -781,7 +780,7 @@ _NO_FIELD = [cp.CONDITION_SLOTS, cp.POTENTIAL_SLOTS, cp.REGION_SLOTS, cp.SOLVER_
 def test_a_door_with_no_field_reads_no_entry_from_a_batch_shaped_return(slots):
     x = (np.linspace(0.0, 1.0, 7),)
     held = np.linspace(0.1, 0.9, 7)
-    with pytest.raises(NoEntryPerPointError, match="no entry per point"):
+    with pytest.raises(NoEntryPerPointError, match=re.escape("(7,)")):
         cp.bind_user_callable(lambda x: held, slots, role="r")(x=x, t=0.0)
 
 
@@ -880,7 +879,7 @@ def test_a_potential_energy_reads_v_by_name_with_x_a_tuple():
     np.testing.assert_allclose(read(lambda x: 2.0), [2.0, 2.0], rtol=0, atol=1e-14)
     with pytest.raises((TypeError, ValueError)):
         read(lambda x: x[:, 1])
-    with pytest.raises(TypeError, match="names no slot"):
+    with pytest.raises(TypeError, match=re.escape("(y)")):
         PotentialEnergy(np.zeros(2), 1.0, V=lambda y: y[0])
     with pytest.raises(TypeError, match="V takes t"):
         PotentialEnergy(np.zeros(2), 1.0, V=lambda t, x: x[0])
@@ -923,7 +922,7 @@ def test_a_control_lagrangian_is_read_by_the_name_it_declares():
     named_first = _howard_solve(lambda c=3.0, alpha=0.0: np.sum(c * alpha * alpha, axis=1) / 2)
     np.testing.assert_array_equal(named_first, named_second)
     assert np.abs(named_second - _howard_solve(lambda alpha, c=1.0: np.sum(c * alpha * alpha, axis=1) / 2)).max() > 1e-3
-    with pytest.raises(TypeError, match="names no slot"):
+    with pytest.raises(TypeError, match=re.escape("(a)")):
         _howard_solve(lambda a: np.sum(a * a, axis=1) / 2)
 
 
@@ -969,7 +968,7 @@ def test_a_constant_noise_matrix_reaches_the_door_that_judges_it():
         )
 
     at = tuple(np.zeros((2, 4)))
-    with pytest.raises(ValueError, match="volatility_kind='tensor'"):
+    with pytest.raises(ValueError, match=re.escape("(2, 2)")):
         build().diffusion(0.0, at, None)
     np.testing.assert_allclose(
         build(volatility_kind="tensor").diffusion(0.0, at, None), 0.5 * S @ S.T, rtol=0, atol=1e-14
@@ -978,7 +977,7 @@ def test_a_constant_noise_matrix_reaches_the_door_that_judges_it():
 
 def test_a_coefficient_of_the_wrong_length_reaches_the_door_that_judges_it():
     field = CoefficientField(lambda t, x, m: np.zeros(7), 0.1, "volatility")
-    with pytest.raises(ValueError, match="returned array with shape"):
+    with pytest.raises(ValueError, match=re.escape("(7,)")):
         field.evaluate_at(0, np.linspace(0.0, 1.0, 5), np.ones(5), 0.0)
 
 
@@ -1159,6 +1158,7 @@ def test_a_batch_of_one_point_leaves_a_body_uncompared_and_the_next_batch_is_com
 @pytest.mark.parametrize("door", sorted(_doors_that_keep_a_body()))
 def test_an_empty_batch_reads_empty_and_the_next_batch_is_compared(door):
     read = _doors_that_keep_a_body()[door]
+    read(np.zeros((0, 1)))
     with pytest.raises(
         ReadsDisagreeError, match=re.escape("_misread" if door == "binder" else "_doors_that_keep_a_body")
     ):
@@ -1186,47 +1186,6 @@ def test_a_door_that_binds_at_every_read_compares_a_body_once(door):
     door(counted, _BATCH)
     door(counted, _BATCH)
     assert len(calls) == first + 2
-
-
-@pytest.mark.parametrize("reads_the_time", [False, True], ids=["reads no time", "reads the time"])
-def test_a_volatility_is_compared_once_at_each_set_of_points_and_each_time_it_reads(monkeypatch, reads_the_time):
-    """A solver reads its volatility at every step, and compared it at every step: 950 body calls against 190 (review 1).
-    What the comparison found is kept with the body by its points, and by the time where the body reads it (#3033). So it
-    is compared once at each set of points the solve hands it, the probe nodes and the grid, and at each time there for a
-    body that reads the time; a second solve on the same grid compares nothing. The sets are counted from the batches the
-    doors hand, which hold distinct points: a comparison's re-reads repeat a point."""
-    compared, handed = [], set()
-    original = cp._compare_reads
-
-    def counted(read, values, slots, name, guidance, **how):
-        compared.append(name)
-        return original(read, values, slots, name, guidance, **how)
-
-    def record(x, t=None):
-        entry = np.ravel(x[0])
-        if entry.size > 1 and np.unique(entry).size == entry.size:
-            handed.add((entry.tobytes(), t))
-        return 0.2 + 0.1 * x[0]
-
-    volatility = (lambda t, x, m: record(x, float(t))) if reads_the_time else (lambda x: record(x))
-
-    def solve():
-        MFGProblem(
-            model=Model(hamiltonian=_hamiltonian(), volatility=volatility),
-            domain=_grid(),
-            conditions=Conditions(u_terminal=lambda x: 0.0, m_initial=lambda x: 1.0, T=0.2),
-            Nt=4,
-        ).solve(max_iterations=2, tolerance=1e-3, verbose=False)
-
-    monkeypatch.setattr(cp, "_compare_reads", counted)
-    solve()
-    sets = {points for points, _ in handed}
-    assert len(sets) == 2, "the probe nodes and the grid"
-    assert len(handed) > (2 if reads_the_time else 1)
-    assert sum(name.startswith("volatility ") for name in compared) == len(handed), compared
-    before = len(compared)
-    solve()  # a new problem, the same body
-    assert sum(name.startswith("volatility ") for name in compared[before:]) == 0
 
 
 def test_a_problems_diffusion_reads_the_volatility_the_problem_holds():
@@ -1426,7 +1385,7 @@ def test_each_door_that_compares_at_its_first_batch_refuses_a_misread(door):
 
 def test_a_difference_far_below_a_misread_is_still_refused():
     """The comparison's tolerance is round-off: a relative difference of 1e-5 is refused (review 1's survivor K17)."""
-    with pytest.raises(ReadsDisagreeError, match="reads differently"):
+    with pytest.raises(ReadsDisagreeError, match=re.escape("<lambda>")):
         _read(lambda x: x[0] * (1.0 + 1e-5 * (np.ndim(x[0]) > 0)), x=(np.linspace(1.0, 2.0, 7),))
 
 

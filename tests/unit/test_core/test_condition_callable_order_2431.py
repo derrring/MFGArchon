@@ -109,7 +109,7 @@ class _NotAFunction:
         (_GRID_1D, functools.partial(_exact, t=0.5), ValidationError, re.escape("functools.partial")),
         (_GRID_1D, _NotAFunction(), ValidationError, r"\b_NotAFunction\b"),
         (_GRID_1D, lambda t: t**2, TypeError, re.escape("u_terminal '<lambda>'")),
-        (_GRID_1D, lambda t, x: math.cos(x[0]) + t, ValueError, r"\bTypeError\b"),
+        (_GRID_1D, lambda t, x: math.cos(x[0]) + t, ValueError, re.escape("u_terminal '<lambda>'")),
     ],
     ids=["expanded", "unnamed_time", "varargs", "varkwargs", "partial_fixing_t", "instance", "time_only", "point_only"],
 )

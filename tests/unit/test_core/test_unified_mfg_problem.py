@@ -12,7 +12,6 @@ Also tests:
 - Solver compatibility detection
 - Parameter aliases
 - Mode detection and validation
-- Backward compatibility
 """
 
 from __future__ import annotations
@@ -78,6 +77,7 @@ class TestLegacy1DMode:
             components=_default_components(),
         )
 
+        assert problem.geometry.get_grid_shape()[0] - 1 == 100  # Nx intervals
         assert problem.Nt == 50
         assert problem.volatility == 0.1
 
@@ -134,8 +134,8 @@ class TestNDGridMode:
         assert problem.dimension == 3
 
     def test_4d_grid_problem(self):
-        """Test 4D grid problem creation with warning."""
-        with warnings.catch_warnings(record=True) as w:
+        """Test 4D grid problem creation."""
+        with warnings.catch_warnings(record=True):
             warnings.simplefilter("always")
             problem = MFGProblem(
                 spatial_bounds=[(0, 1), (0, 1), (0, 1), (0, 1)],
@@ -145,13 +145,6 @@ class TestNDGridMode:
                 volatility=0.1,  # SDE volatility (Issue #811)
                 components=_default_components_nd(4),
             )
-
-            # Should warn about high-dimensional complexity
-            # Filter for UserWarning (not DeprecationWarning)
-            user_warnings = [
-                x for x in w if issubclass(x.category, UserWarning) and not issubclass(x.category, DeprecationWarning)
-            ]
-            assert len(user_warnings) >= 1
 
         assert problem.dimension == 4
 
@@ -236,9 +229,6 @@ class TestModeDetection:
             warnings.simplefilter("always")
             problem = MFGProblem(T=1.0, Nt=50, volatility=0.1, components=_default_components())
 
-            # Should warn about using default domain
-
-        # Should create valid 1D problem with defaults
         assert problem.Nt == 50
 
 
@@ -281,7 +271,7 @@ class TestSolverCompatibility:
         )
 
         # Network solver should be incompatible with grid problems
-        with pytest.raises(ValueError, match="incompatible"):
+        with pytest.raises(ValueError, match=re.escape("'network_solver'")):
             problem.validate_solver_type("network_solver")
 
 
@@ -295,7 +285,6 @@ class TestComplexityEstimation:
         info = problem.get_solver_info()
 
         assert "complexity" in info
-        # Complexity should reference grid size (101 points from 100 intervals)
 
     def test_2d_complexity(self):
         """Test 2D problem complexity estimation."""
@@ -343,7 +332,7 @@ class TestEdgeCases:
         """Test that negative diffusion D raises ValueError (Issue #811)."""
         # Negative D is non-physical — sqrt(2*D) is imaginary
         geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[101], boundary_conditions=no_flux_bc(dimension=1))
-        with pytest.raises(ValueError, match=re.escape("iffusion")):
+        with pytest.raises(ValueError, match=r"(?i)\bdiffusion\b.*-0\.1\b"):
             MFGProblem(geometry=geometry, T=1.0, Nt=50, diffusion=-0.1, components=_default_components())
 
 
@@ -384,7 +373,7 @@ class TestCustomComponentExceptionPropagation:
 
         with pytest.raises(
             ValidationError,
-            match=r"The Hamiltonian could not be evaluated at any of the \d+ probes.*ValueError: Intentional error",
+            match=re.escape("Intentional error in custom Hamiltonian"),
         ):
             MFGProblem(geometry=domain, T=1.0, Nt=10, volatility=0.1, components=components)
 

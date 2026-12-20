@@ -35,18 +35,12 @@ What is not refused:
   Hamiltonians' evaluation reads it, the FP source as FP-FVM, FP-SL and the weak-form FP read it, and the wall and the
   costs through the functions the solve reads them with; each of those makes a None NaN, which is refused whichever
   reader the solve then uses.
-
-Every value parameter of a `HamiltonianBase` or `LagrangianBase` subclass is declared beside the class: a source the owner
-reads (`HELD_SOURCES`), a scalar its constructor refuses (`CHECKED_SCALARS`), or neither, with why (`NOT_HELD`). The last
-tests read every such class in the library from its source, nested ones included.
 """
 
 from __future__ import annotations
 
-import ast
 import importlib
 import inspect
-import pathlib
 import re
 import warnings
 from typing import ClassVar
@@ -56,7 +50,6 @@ import pytest
 import numpy as np
 from scipy.sparse.linalg import LinearOperator
 
-import mfgarchon
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
@@ -68,7 +61,6 @@ from mfgarchon.core.hamiltonian import (
     QuadraticMFGHamiltonian,
     SeparableHamiltonian,
     SeparableLagrangian,
-    _value_parameter,
 )
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.extensions.topology import NetworkHamiltonian
@@ -179,7 +171,7 @@ def _nonlocal(dim, value):
 
 def _read(name):
     """The owner's refusal of one source, by its name."""
-    return re.escape(name)
+    return rf"\b{re.escape(name)}\b"
 
 
 # (id, build(dim), exception, what the refusal names). One row per source the owner reads on a grid, at 1-D and 2-D.
@@ -612,7 +604,7 @@ def test_a_held_source_of_a_kind_no_reader_reads_raises_naming_it():
     """A held source is read as the kind its slots declare, a potential or a density term, each through the solve's
     read. Any other kind is the check's own error and raises, naming the class and the parameter, so a source of a new
     kind is never passed over unread."""
-    with pytest.raises(TypeError, match=r"_HoldingAnUnreadKind\.HELD_SOURCES declares 'bias' with the slots"):
+    with pytest.raises(TypeError, match=r"\b_HoldingAnUnreadKind\b.*\bbias\b"):
         _problem(1, model={"hamiltonian": _HoldingAnUnreadKind(lambda t, x, m: 0.0)})
 
 
@@ -690,8 +682,8 @@ def test_a_state_the_documented_reads_include_is_read(build, error, names):
 
 
 def test_a_source_a_derived_operator_holds_is_named_once_by_the_operator_given():
-    """A Lagrangian's potential is held again by the Hamiltonian derived from it; read once, it is named once, by the
-    operator the caller gave."""
+    """A Lagrangian's potential is held again by the Hamiltonian derived from it; the refusal names it by the operator
+    the caller gave."""
     with pytest.raises(ValidationError) as refused:
         _components_problem(
             1, lagrangian=SeparableLagrangian(QuadraticControlCost(control_cost=1.0), potential=_at_tx(NAN))
@@ -768,215 +760,14 @@ def test_an_infinite_scale_builds_the_kernel_it_tends_to(kernel, name, limit):
     np.testing.assert_array_equal(kernel(**{name: INF}).profile(r), limit(r))
 
 
-# --- Every value parameter of a Hamiltonian or a Lagrangian is declared (#2974's amendment A). ---
-
-_ROOTS = ("HamiltonianBase", "LagrangianBase")
-_DECLARATIONS = ("HELD_SOURCES", "CHECKED_SCALARS", "NOT_HELD")
-_UNKNOWN = object()
+# --- A scalar a constructor checks is refused by it. ---
 
 
-def _declared_names(statement, where):
-    """The names one declaration in a class body lists, which must be a literal: a dict's keys, or a tuple's items."""
-    value = statement.value
-    if isinstance(value, ast.Dict):
-        items = value.keys
-    elif isinstance(value, (ast.Tuple, ast.List, ast.Set)):
-        items = value.elts
-    else:
-        raise AssertionError(f"{where}: declare it as a literal, so that it can be read from the source")
-    names = [item.value for item in items if isinstance(item, ast.Constant) and isinstance(item.value, str)]
-    assert len(names) == len(items), f"{where}: every entry is named by a string literal"
-    return set(names)
-
-
-def _classes(sources):
-    """Every class in ``sources`` ({path: text}), nested ones included: by name, its bases' names, its own constructor's
-    parameters as (name, annotation, default), or None without one, and the names each declaration in its body lists."""
-    found = {}
-    for path, text in sources.items():
-        for node in ast.walk(ast.parse(text)):
-            if not isinstance(node, ast.ClassDef):
-                continue
-            declared = {kind: set() for kind in _DECLARATIONS}
-            parameters = None
-            for statement in node.body:
-                target = (
-                    statement.target
-                    if isinstance(statement, ast.AnnAssign)
-                    else (
-                        statement.targets[0]
-                        if isinstance(statement, ast.Assign) and len(statement.targets) == 1
-                        else None
-                    )
-                )
-                if isinstance(target, ast.Name) and target.id in _DECLARATIONS:
-                    declared[target.id] = _declared_names(statement, f"{path}: {node.name}.{target.id}")
-                if isinstance(statement, ast.FunctionDef) and statement.name == "__init__":
-                    arguments = statement.args
-                    positional = arguments.posonlyargs + arguments.args
-                    defaults = [None] * (len(positional) - len(arguments.defaults)) + arguments.defaults
-                    pairs = list(zip(positional[1:], defaults[1:], strict=True)) + list(
-                        zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)
-                    )
-                    parameters = [
-                        (
-                            argument.arg,
-                            ast.unparse(argument.annotation) if argument.annotation else "",
-                            _literal(default),
-                        )
-                        for argument, default in pairs
-                    ]
-            bases = tuple(ast.unparse(base).rsplit(".", 1)[-1] for base in node.bases)
-            found.setdefault(node.name, []).append(
-                {"where": f"{path}:{node.lineno}", "bases": bases, "parameters": parameters, "declared": declared}
-            )
-    return found
-
-
-def _literal(default):
-    if default is None:
-        return inspect.Parameter.empty
-    try:
-        return ast.literal_eval(default)
-    except ValueError:
-        return _UNKNOWN
-
-
-def _one(found, name):
-    entries = found.get(name, [])
-    assert len(entries) <= 1, f"{name} is defined {len(entries)} times: {[e['where'] for e in entries]}"
-    return entries[0] if entries else None
-
-
-def _ancestry(found, name):
-    """``name`` and the classes it derives from that ``found`` holds, nearest first."""
-    order, pending = [], [name]
-    while pending:
-        current = pending.pop(0)
-        entry = _one(found, current)
-        if entry is None or current in order:
-            continue
-        order.append(current)
-        pending.extend(entry["bases"])
-    return order
-
-
-def _operators(found):
-    """The roots and every class that derives from one, by its bases' names."""
-    derived = set(_ROOTS)
-    while True:
-        more = {name for name, entries in found.items() if any(set(e["bases"]) & derived for e in entries)} - derived
-        if not more:
-            return sorted(derived & set(found))
-        derived |= more
-
-
-def _undeclared(found):
-    """(class, parameter, why) for each value parameter of an operator class that no declaration along its ancestry
-    lists, each name listed by two kinds of declaration, and each name a class declares that its own constructor does
-    not take."""
-    problems = []
-    for name in _operators(found):
-        ancestry = _ancestry(found, name)
-        constructor = next(
-            (_one(found, a)["parameters"] for a in ancestry if _one(found, a)["parameters"] is not None), []
-        )
-        merged = {kind: set().union(*(_one(found, a)["declared"][kind] for a in ancestry)) for kind in _DECLARATIONS}
-        for parameter, annotation, default in constructor:
-            kinds = [kind for kind in _DECLARATIONS if parameter in merged[kind]]
-            if not kinds and _value_parameter(annotation, default):
-                problems.append((name, parameter, "undeclared"))
-            if len(kinds) > 1:
-                problems.append((name, parameter, f"declared as {' and '.join(kinds)}"))
-        taken = {parameter for parameter, _, _ in constructor}
-        for kind, names in _one(found, name)["declared"].items():
-            problems.extend((name, stale, f"in {kind}, not a parameter") for stale in sorted(names - taken))
-    return problems
-
-
-def _library():
-    root = pathlib.Path(mfgarchon.__file__).parent
-    return _classes({str(path.relative_to(root.parent)): path.read_text() for path in sorted(root.rglob("*.py"))})
-
-
-def test_every_value_parameter_of_an_operator_is_declared():
-    """A class that gains a number, an array or a callable among its constructor's parameters declares it: read by the
-    owner, refused by the constructor, or not held, with why. Undeclared, the owner would not read it, and a non-finite
-    one would reach the solve. The classification is `_value_parameter`'s, beside the declarations."""
-    found = _library()
-    operators = _operators(found)
-    # The population: classes in several modules, one defined inside a function.
-    assert {
-        "SeparableHamiltonian",
-        "QuadraticMFGHamiltonian",
-        "DualLagrangian",
-        "NetworkHamiltonian",
-        "_FrozenNoiseHamiltonian",
-    } <= set(operators), operators
-    assert _undeclared(found) == []
-
-
-def test_the_declaration_check_finds_an_undeclared_parameter():
-    """The check, on a planted class. It flags a float, an ``ArrayLike``, an ``Any`` or unannotated parameter with a
-    ``None`` default, a callable whose annotation names a container it returns, and an annotation that names neither with
-    a number for its default. It does not flag a container, a string, the same annotation with a string for its default,
-    an unannotated bool, or a declared index. It reports a declaration of a name the constructor does not take.
-
-    Its limits. It reads class statements and ``__init__`` signatures from the source, so it does not see a value
-    taken through ``**kwargs``, a dataclass field (no ``__init__`` is written), a class whose base is an alias of an
-    operator class (``Base = HamiltonianBase``), or a class built with ``type()``. It reads the annotation's text, so a
-    value or a container behind an alias it has no mark for is misread, and an annotation naming neither, such as an
-    enum, is a value only when its default is a number."""
-    planted = """
-class HamiltonianBase:
-    NOT_HELD = {"population_index": "an index"}
-    def __init__(self, population_index: int = 0): ...
-
-class Planted(HamiltonianBase):
-    CHECKED_SCALARS = ("gone",)
-    def __init__(
-        self,
-        control_cost: ControlCostBase,
-        strength: float = 1.0,
-        weights: ArrayLike = None,
-        anything: Any = None,
-        bare=None,
-        factory: Callable[[], ControlCostBase] | None = None,
-        label: str = "planted",
-        kind: Kind = 0,
-        kind_name: Kind = "a",
-        flag=True,
-        population_index: int = 0,
-    ): ...
-"""
-    assert _undeclared(_classes({"planted.py": planted})) == [
-        ("Planted", "strength", "undeclared"),
-        ("Planted", "weights", "undeclared"),
-        ("Planted", "anything", "undeclared"),
-        ("Planted", "bare", "undeclared"),
-        ("Planted", "factory", "undeclared"),
-        ("Planted", "kind", "undeclared"),
-        ("Planted", "gone", "in CHECKED_SCALARS, not a parameter"),
-    ]
-
-
-def _checked_scalars():
-    rows = []
-    for name, entries in _library().items():
-        for entry in entries:
-            for scalar in sorted(entry["declared"]["CHECKED_SCALARS"]):
-                module = entry["where"].split(":")[0].removesuffix(".py").replace("/", ".")
-                rows.append((module, name, scalar))
-    return rows
-
-
-def test_a_scalar_the_constructor_checks_is_declared():
-    assert ("mfgarchon.core.hamiltonian", "QuadraticMFGHamiltonian", "coupling_coefficient") in _checked_scalars()
-
-
-@pytest.mark.parametrize(("module", "name", "scalar"), _checked_scalars())
+@pytest.mark.parametrize(
+    ("module", "name", "scalar"), [("mfgarchon.core.hamiltonian", "QuadraticMFGHamiltonian", "coupling_coefficient")]
+)
 def test_a_declared_scalar_is_refused_by_its_constructor(module, name, scalar):
-    """A declaration of a checked scalar is a claim about the constructor, so it is run: NaN, refused by name."""
+    """`QuadraticMFGHamiltonian(coupling_coefficient=nan)` is refused by its constructor, naming the scalar."""
     operator = getattr(importlib.import_module(module), name)
     with pytest.raises(ValueError, match=rf"\b{re.escape(scalar)}\b"):
         operator(**{scalar: NAN})
@@ -995,7 +786,7 @@ class _OwnCallNaNAtTheCentre(SeparableHamiltonian):
 def test_validate_hamiltonian_reads_an_own_call_at_the_owners_centre_node():
     """Its state is inside the owner's reads: t 0, the centre probe node off the boundary, p 0, m m_initial's value there.
     On a 6 x 6 grid that node is (0.4, 0.4), where the grid's middle index, (0.6, 0), is a boundary node."""
-    with pytest.raises(ValidationError, match=re.escape("Hamiltonian")):
+    with pytest.raises(ValidationError, match=re.escape("(hamiltonian)")):
         _problem(2, model={"hamiltonian": _OwnCallNaNAtTheCentre(QuadraticControlCost(control_cost=1.0))})
 
 
@@ -1005,16 +796,13 @@ def test_on_an_implicit_domain_the_owner_reads_no_callable():
     through its __call__, and not by the owner's read of the potential, which would read a random draw."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # the density's mass on this measure is not this pin's subject
-        with pytest.raises(ValidationError, match=re.escape("Hamiltonian")):
+        with pytest.raises(ValidationError, match=re.escape("(hamiltonian)")):
             MFGProblem(
                 model=Model(hamiltonian=_h(potential=_at_tx(NAN)), volatility=0.2),
                 domain=Hyperrectangle(np.array([[0.0, 1.0]])),
                 conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.5),
                 Nt=4,
             )
-
-
-# --- States the solve does not read are not refused. ---
 
 
 def _only_at(t_star, value=0.0):

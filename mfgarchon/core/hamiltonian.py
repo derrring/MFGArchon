@@ -63,7 +63,6 @@ from __future__ import annotations
 import inspect
 import math
 import numbers
-import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
@@ -885,34 +884,6 @@ def held_sources(owner: Any) -> dict[str, tuple[str, Slots]]:
     return merged
 
 
-# What `_value_parameter` reads in a constructor parameter's annotation: a callable, an object holding its own sources,
-# which its own class declares, and the marks of a number or an array.
-_CALLABLE_MARKS = ("Callable", "callable")
-_CONTAINER_MARKS = ("ControlCostBase", "LagrangianBase", "HamiltonianBase", "Regularizer", "Problem", "NetworkData")
-_VALUE_MARKS = ("float", "int", "complex", "NDArray", "ndarray", "ArrayLike", "tuple")
-_SAYS_NOTHING = {"Any", "None", "Optional", "typing"}
-
-
-def _value_parameter(annotation: str, default: Any) -> bool:
-    """Whether a constructor parameter, by its annotation's text and its default, takes a caller's number, array or
-    callable: the classification test_a_non_finite_source_is_refused_where_it_enters_2974.py reads, so that a class
-    which gains such a parameter must declare it in ``HELD_SOURCES`` or ``NOT_HELD`` (#2974).
-
-    An annotation naming a callable is one, whatever it returns. One naming a container (a control cost, a Lagrangian,
-    a Hamiltonian, a problem, the graph) is not: the container's own class declares its sources. One naming a number,
-    an array or a tuple is. An annotation that says nothing of what it takes (none, or ``Any``, optionally with
-    ``None``) is one unless its default is a string or a bool; any other is one when its default is a number."""
-    if any(mark in annotation for mark in _CALLABLE_MARKS):
-        return True
-    if any(mark in annotation for mark in _CONTAINER_MARKS):
-        return False
-    if any(mark in annotation for mark in _VALUE_MARKS):
-        return True
-    if set(re.findall(r"[A-Za-z_][A-Za-z_0-9]*", annotation)) <= _SAYS_NOTHING:
-        return not isinstance(default, (str, bool))
-    return isinstance(default, (int, float)) and not isinstance(default, bool)
-
-
 def _terms_reading_every_population(owner: Any) -> list[str]:
     """The density terms of ``owner`` that declare ``cross_density``: the ones a door must hand every population's rows
     (#2335)."""
@@ -1464,16 +1435,6 @@ class HamiltonianBase(MFGOperatorBase):
     # non-finite value there by name (#2974). Each class declares what it adds; the reader merges the declarations along
     # the MRO (`held_sources`).
     HELD_SOURCES: ClassVar[dict[str, tuple[str, Slots]]] = {}
-    # The scalars this class's constructor refuses when NaN or infinite, by name ("<class>: <name> must be finite"),
-    # which the owner therefore does not read (#2974).
-    CHECKED_SCALARS: ClassVar[tuple[str, ...]] = ()
-    # The constructor's other parameters that take a number, an array or a callable (`_value_parameter`), each with why
-    # it is not read: a setting, or a source no solver reads (#2974). A parameter in none of the three declarations
-    # fails test_a_non_finite_source_is_refused_where_it_enters_2974.py.
-    NOT_HELD: ClassVar[dict[str, str]] = {
-        "finite_diff_eps": "the step of the finite-difference derivatives: a setting",
-        "population_index": "which population's rows a stacked density holds: an index, not a value",
-    }
 
     @property
     def is_hamiltonian(self) -> bool:
@@ -2064,16 +2025,6 @@ class LagrangianBase(MFGOperatorBase):
     # non-finite value there by name (#2974). Each class declares what it adds; the reader merges the declarations along
     # the MRO (`held_sources`).
     HELD_SOURCES: ClassVar[dict[str, tuple[str, Slots]]] = {}
-    # The scalars this class's constructor refuses when NaN or infinite, by name ("<class>: <name> must be finite"),
-    # which the owner therefore does not read (#2974).
-    CHECKED_SCALARS: ClassVar[tuple[str, ...]] = ()
-    # The constructor's other parameters that take a number, an array or a callable (`_value_parameter`), each with why
-    # it is not read: a setting, or a source no solver reads (#2974). A parameter in none of the three declarations
-    # fails test_a_non_finite_source_is_refused_where_it_enters_2974.py.
-    NOT_HELD: ClassVar[dict[str, str]] = {
-        "finite_diff_eps": "the step of the finite-difference derivatives: a setting",
-        "population_index": "which population's rows a stacked density holds: an index, not a value",
-    }
 
     def __init_subclass__(cls, **kwargs):
         """Refuse a subclass that defines ``legendre_transform``: a problem's Hamiltonian is built by the derivation,
@@ -2615,11 +2566,6 @@ class DualLagrangian(LagrangianBase):
     # Its n-D search over p is the true supremum only where H is convex in p (#1644).
     convex_in_alpha = True
 
-    NOT_HELD: ClassVar[dict[str, str]] = {
-        "p_bounds": "a search interval of the numerical Legendre transform: a setting",
-        "n_search": "the size of that search: a setting",
-    }
-
     def __init__(
         self,
         hamiltonian: HamiltonianBase,
@@ -2843,9 +2789,6 @@ class SeparableHamiltonian(HamiltonianBase):
     HELD_SOURCES: ClassVar[dict[str, tuple[str, Slots]]] = {
         "potential": ("_potential", POTENTIAL_SLOTS),
         "coupling": ("_coupling", DENSITY_SLOTS),
-    }
-    NOT_HELD: ClassVar[dict[str, str]] = {
-        "coupling_dm": "read as dm, which no grid solver reads (#2901's census)",
     }
 
     def __init__(
@@ -3085,10 +3028,6 @@ class CongestionHamiltonian(HamiltonianBase):
         "congestion_factor": ("_congestion_factor", DENSITY_SLOTS),
         "potential": ("_potential", POTENTIAL_SLOTS),
         "coupling": ("_coupling", DENSITY_SLOTS),
-    }
-    NOT_HELD: ClassVar[dict[str, str]] = {
-        "congestion_factor_dm": "read as dm, which no grid solver reads (#2901's census)",
-        "coupling_dm": "read as dm, which no grid solver reads (#2901's census)",
     }
 
     def __init__(
@@ -3342,8 +3281,6 @@ class QuadraticMFGHamiltonian(SeparableHamiltonian):
     This Hamiltonian leads to the classical optimal control:
     α* = -c·p.
     """
-
-    CHECKED_SCALARS: ClassVar[tuple[str, ...]] = ("coupling_coefficient",)
 
     def __init__(
         self,

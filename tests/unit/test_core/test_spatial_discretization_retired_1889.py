@@ -1,4 +1,4 @@
-"""`problem.spatial_discretization` is refused on both construction paths, naming the grid's counts (#1889).
+"""`problem.spatial_discretization` is retired (#1889): on both construction paths the grid's counts are the geometry's.
 
 It held the interval count when the problem was built from `spatial_bounds=` and the point count when
 it was built from `geometry=`, for the identical grid. #1888's initial-density normaliser read it under

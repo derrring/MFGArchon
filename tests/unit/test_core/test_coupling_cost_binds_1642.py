@@ -440,14 +440,13 @@ def test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs():
       4.2e-10, with the grid's weights or with one scalar weight, dx dy. The other two Lions sources read that slice
       too: ``create_nonlocal_source(W, w)`` gives W @ (w m), and ``create_lions_source`` on a bound energy its flat
       derivative (#2728). Each refused the slice as a trajectory.
-    - ``PotentialCost(V)`` with a ``V(t, x)`` is refused: binding reads V once. The route it names, the Hamiltonian's
-      ``potential(t, x)``, reads V at each time, at an array of points, so the 1-D V reads ``x[..., 0]`` as the
-      message says: with ``5 x (1 + 10 t)`` it solves 0.57 away from ``5 x``. A V the reader cannot take, ``V(x, t)``,
-      is refused naming the same route.
+    - ``PotentialCost(V)`` with a ``V(t, x)`` is refused: binding reads V once. The Hamiltonian's ``potential(t, x)``
+      reads V at each time, at an array of points, so the 1-D V reads ``x[..., 0]``: with ``5 x (1 + 10 t)`` it solves
+      0.57 away from ``5 x``. A V the reader cannot take, ``V(x, t)``, is refused too.
     - A ``terminal_coupling`` that is not a coupling cost, a plain ``G(x, m)``, is refused at the ``Model``, which is
       frozen, so no other can be set on it afterwards (#3018 stage 2).
-    - On a network a coupling cost is refused, naming the route that reaches its HJB's source, the ``Model``'s
-      ``NetworkHamiltonian(node_potential_func=...)``, which this pin runs (#1472)."""
+    - On a network a coupling cost is refused. The route that reaches its HJB's source, the ``Model``'s
+      ``NetworkHamiltonian(node_potential_func=...)``, is run by this pin (#1472)."""
     from mfgarchon.alg.numerical.coupling.lions_correction import create_lions_source
     from mfgarchon.utils.functional_calculus import FiniteDifferenceFunctionalDerivative
 
@@ -675,7 +674,7 @@ def test_the_coupling_part_evaluates_off_the_nodes_by_the_bound_energy(d):
 
 def test_an_energy_that_evaluates_only_at_its_nodes_is_refused_elsewhere():
     """Stage 1b-1. A user's bound energy that is not a ``PointwiseFlatDerivative`` evaluates only at its nodes, in
-    their order. At other points the part refuses it by name, and names the solvers that evaluate at the nodes; so it
+    their order. At other points the part refuses it by name; so it
     does a sum with such a part, and a library energy built without what an evaluation at x needs, V itself or the
     nodes. Reading the nodes' values by index at other points instead put the source 2.646 off V(x) on the nodes
     reordered (#2737, at 98d732b3)."""
@@ -941,8 +940,8 @@ def test_each_hjb_solve_is_given_u_T_at_its_own_density(loop, diverge_at):
 
 def test_what_stage_two_does_not_bind_is_refused():
     """A terminal coupling is refused in the multi-population iterator, which passes the stacked densities (#1642, the
-    user's ruling 5), and on a network, where no network solver binds one; the message names the route for u(T),
-    ``Conditions(u_terminal=...)`` read at each node, which this pin runs (#1472). Off a grid, on FEM and meshless geometries, the problem declares G
+    user's ruling 5), and on a network, where no network solver binds one; the route for u(T),
+    ``Conditions(u_terminal=...)`` read at each node, is run by this pin (#1472). Off a grid, on FEM and meshless geometries, the problem declares G
     and binds none, as it does F, and u(T) read with no binding is refused by name (stage 1b's G line; G and F bind on
     HJB-FEM P1, ``test_hjb_fem_binds_the_coupling_cost_1642``); and F
     and G alike by a weak-form HJB solver on a grid problem, meshless Galerkin on its own cloud, which would read the

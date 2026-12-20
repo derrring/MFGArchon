@@ -49,35 +49,11 @@ def test_a_reader_of_the_built_in_rates_refuses_a_custom_h(solver):
 
 @pytest.mark.parametrize(("domain", "density"), [(_network, 1.0 / 9)], ids=["network"])
 def test_the_geometry_decides_whether_construction_reads_the_hamiltonian(domain, density):
-    """A `SeparableHamiltonian`, which is no `NetworkHamiltonian`, with a soft wall, recording every read of its
-    sources. On a network geometry construction refuses it by its type (#1472 stage 2a: a problem on a network takes a
-    `NetworkHamiltonian`)."""
-    reads: list[str] = []
+    """A `SeparableHamiltonian`, which is no `NetworkHamiltonian`, with a soft wall. On a network geometry construction
+    refuses it by its type (#1472 stage 2a: a problem on a network takes a `NetworkHamiltonian`)."""
 
     class Recording(SeparableHamiltonian):
-        def __call__(self, t, x, p, m):
-            reads.append("__call__")
-            return super().__call__(t=t, x=x, p=p, m=m)
-
-        def evaluate_H(self, state):
-            reads.append("evaluate_H")
-            return super().evaluate_H(state)
-
-        def dp(self, t, x, p, m):
-            reads.append("dp")
-            return super().dp(t=t, x=x, p=p, m=m)
-
-        def evaluate_dp(self, state):
-            reads.append("evaluate_dp")
-            return super().evaluate_dp(state)
-
-        def dm(self, t, x, p, m):
-            reads.append("dm")
-            return super().dm(t=t, x=x, p=p, m=m)
-
-        def optimal_control(self, t, x, p, m):
-            reads.append("optimal_control")
-            return super().optimal_control(t=t, x=x, p=p, m=m)
+        pass
 
     def wall(x):
         return np.ones(np.shape(x)[1:]) if np.ndim(x) >= 2 else 1.0

@@ -84,11 +84,6 @@ class NetworkHamiltonian(HamiltonianBase):
     HELD_SOURCES: ClassVar[dict[str, tuple[str, Slots]]] = {
         "node_potential_func": ("_node_potential", _USER_CALLABLE_SLOTS["_node_potential"]),
     }
-    NOT_HELD: ClassVar[dict[str, str]] = {
-        "hamiltonian_func": "takes p and m, which the network solvers are handed by their caller, not the problem (#2974)",
-        "node_interaction_func": "takes m, which the network solvers are handed by their caller, not the problem (#2974)",
-        "hamiltonian_dm_func": "read only by dm, which no network solver calls; each refuses it (#1472)",
-    }
 
     def __init__(
         self,

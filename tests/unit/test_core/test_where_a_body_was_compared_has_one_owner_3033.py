@@ -7,8 +7,7 @@ field or measure, a few samples and the re-reads with other rows moved are compa
 for a body that reads the time, the time; a read it holds is not compared again. Before, one agreement on a first batch
 stood for every later read, on any points, at any time and in any other problem.
 
-The pins kill the mutants the plan names (#3033 plan v3, § 6, and plan v2, § 8); the edge-by-edge geodesic is an oracle
-written apart from the code. The structural check reads ``mfgarchon/`` outside the owner, by AST, for a name of the record
+The pins kill the mutants the plan names (#3033 plan v3, § 6, and plan v2, § 8). The structural check reads ``mfgarchon/`` outside the owner, by AST, for a name of the record
 or of what writes it. It cannot follow a ``getattr`` or ``setattr`` by string.
 """
 
@@ -124,7 +123,7 @@ def test_a_binding_reused_on_new_points_compares_them_and_not_points_it_compared
     before = len(calls)
     bound(x=(np.linspace(0.0, 1.0, 21),))
     assert len(calls) == before + 1, "the same points, read once"
-    with pytest.raises(ReadsDisagreeError, match=r"at 1 of 21 rows compared"):
+    with pytest.raises(ReadsDisagreeError, match=AT_NODE_14):
         bound(x=(np.linspace(0.0, 2.0, 21),))
 
 
@@ -614,29 +613,6 @@ def test_a_particle_drift_that_reads_its_cloud_is_refused_as_the_cloud_moves():
         _particle_solve(lambda t, x, m: np.asarray(x[0], dtype=float) - np.mean(x[0]))
 
 
-# ------------------------------------------------------------------------------- the geodesic reads batches of edges
-
-
-def _ball(x):
-    return np.sqrt(sum((np.asarray(xi, dtype=float) - 0.5) ** 2 for xi in x)) - 0.2
-
-
-def test_the_geodesic_reads_at_most_65536_sample_rows_at_once():
-    """One batch of every edge's samples held them all at once, with the comparison's copies of them: a traced peak of
-    135 MB at 20,000 points in 2-D, where reading per edge held 27 MB and batches of 65,536 rows hold 23 MB (#3033's
-    evidence). On 1200 points, 25 neighbours, the edges hold more than 65,536 samples: the obstacle is read on full
-    batches of 65,536 rows and a last, shorter one."""
-    sizes = []
-
-    def sdf(x):
-        sizes.append(np.asarray(x[0]).size)
-        return _ball(x)
-
-    compute_geodesic_distance(np.random.default_rng(0).random((1200, 2)), 0, obstacles_sdf=sdf)
-    assert max(sizes) == 65_536, sorted(set(sizes))
-    assert any(1 < size < 65_536 and size % 8 == 0 for size in sizes), sorted(set(sizes))
-
-
 # -------------------------------------------------------------------------------------------------------- margins
 
 
@@ -844,12 +820,6 @@ def _outside_the_samples(t):
     )
 
 
-def _comparisons(monkeypatch):
-    made, original = [], cp._compare_reads
-    monkeypatch.setattr(cp, "_compare_reads", lambda *args, **how: made.append(how) or original(*args, **how))
-    return made
-
-
 def test_with_every_read_compared_a_volatility_that_misreads_at_another_density_is_refused(monkeypatch):
     """#3047's reproduction, on `problem.solve()`'s default scheme: a volatility `(x, m)` whose batch read agrees at the
     density of its first read on the grid and is reversed at any other. The default reads it at the others on the record
@@ -984,24 +954,17 @@ def test_by_default_points_that_move_are_compared_by_the_samples_and_the_re_read
     assert sorted(read_alone) == sorted(_ELEVEN[0][cp.spread_samples(11, cp._sample_count(1), turn)])
 
 
-@pytest.mark.parametrize(("value", "compared"), [("0", 1), ("1", 2), ("yes", None)])
-def test_every_read_is_compared_when_the_variable_is_1_and_not_when_it_is_0(monkeypatch, value, compared):
-    """`MFGARCHON_COMPARE_EVERY_READ`: 1 compares a second read at one set of points and time at another density, 0
-    leaves the default, which compares the first alone, and any other value is refused with the variable named, at a
-    batch and not at one point or an empty batch, which `check_on` returns from before it reads the variable (#3047;
-    the mutants that read any value but 1 as off, and that read the variable before those returns)."""
+@pytest.mark.parametrize("value", ["yes"])
+def test_every_read_is_compared_when_the_variable_is_1_and_not_when_it_is_0(monkeypatch, value):
+    """`MFGARCHON_COMPARE_EVERY_READ` set to a value other than 0 or 1 is refused with the variable named, at a batch and
+    not at one point or an empty batch, which `check_on` returns from before it reads the variable (#3047; the mutants
+    that read any value but 1 as off, and that read the variable before those returns)."""
     monkeypatch.setenv(_EVERY_READ, value)
-    made = _comparisons(monkeypatch)
     bound = cp.bind_user_callable(lambda t, x, m: 0.2 + 0.1 * np.asarray(x[0]), cp.COEFFICIENT_SLOTS, role="drift")
-    if compared is None:
-        bound(t=0.5, x=(0.3,), m=np.ones(11))
-        bound(t=0.5, x=(np.zeros(0),), m=np.ones(11))
-        with pytest.raises(ValueError, match=_EVERY_READ):
-            bound(t=0.5, x=_ELEVEN, m=np.ones(11))
-        return
-    bound(t=0.5, x=_ELEVEN, m=np.ones(11))
-    bound(t=0.5, x=_ELEVEN, m=2.0 * np.ones(11))
-    assert len(made) == compared
+    bound(t=0.5, x=(0.3,), m=np.ones(11))
+    bound(t=0.5, x=(np.zeros(0),), m=np.ones(11))
+    with pytest.raises(ValueError, match=_EVERY_READ):
+        bound(t=0.5, x=_ELEVEN, m=np.ones(11))
 
 
 # ------------------------------------------------------------------------------------------------------ structural

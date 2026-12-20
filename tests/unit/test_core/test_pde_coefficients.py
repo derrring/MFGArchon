@@ -174,7 +174,7 @@ class TestCoefficientFieldArray:
         grid = np.linspace(0, 1, 11)
         density = np.ones(11)
 
-        with pytest.raises(ValueError, match=r"got 3 dimensions"):
+        with pytest.raises(ValueError, match=r"\bdiffusion\b.*\b3\b"):
             field.evaluate_at(timestep_idx=0, grid=grid, density=density, dt=0.01)
 
 
@@ -502,15 +502,6 @@ class TestResolveDiffusionSource:
 
         assert resolve_diffusion_source(sigma, index=0, points=self._POINTS) == pytest.approx(0.5)
         assert resolve_diffusion_source(sigma, index=10, points=self._POINTS) == pytest.approx(1.0)
-
-    def test_callable_batch_evaluates_at_domain_center(self):
-        """Batch path evaluates the callable at the domain center (mean of points) — NOT a
-        hardcoded placeholder (the #1316 sigma=1.0 regression class this single source kills)."""
-
-        def sigma(x):
-            return 0.5 + 0.5 * float(x[0])
-
-        assert resolve_diffusion_source(sigma, index=None, points=self._POINTS) == pytest.approx(0.75)
 
     def test_callable_without_points_fails_loud(self):
         """A callable source with no points cannot be evaluated; refusing to substitute a

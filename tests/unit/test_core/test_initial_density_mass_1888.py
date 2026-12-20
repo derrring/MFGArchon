@@ -214,13 +214,14 @@ class TestTheThreeTiers:
     def test_a_negative_density_is_refused_by_check_1_not_by_tier_1(self):
         """Pre-existing owner, named so the duplicate does not come back.
 
-        `x - 0.5` on [0, 1] integrates to exactly 0 by symmetry, so with Check 1 disabled the density
-        falls through to tier 1's mass check, which refuses it too: this fixture cannot tell the two
-        apart. That is a property of THIS fixture, not of the ladder: a density that is negative
+        Mutation: disable Check 1 and this fails on the `match=` pattern, the minimum Check 1 reports,
+        rather than on DID NOT RAISE -- measured. `x - 0.5` on [0, 1] integrates to exactly 0 by
+        symmetry, so the density falls through to tier 1's mass check, which refuses it with no
+        minimum. That is a property of THIS fixture, not of the ladder: a density that is negative
         somewhere but still has positive total mass has no owner once Check 1 is gone, which is why
         the check that survived is the one upstream and not the one this branch nearly kept.
         """
-        with pytest.raises(ValueError, match=re.escape("m_initial")):
+        with pytest.raises(ValueError, match=re.escape(f"min={-0.5:.6e}")):
             _problem(1, 11, m0=lambda x: np.asarray(x[0]) - 0.5)
 
     def test_a_non_finite_density_raises_ValidationError_and_not_ValueError(self):

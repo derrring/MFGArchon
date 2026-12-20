@@ -1,10 +1,8 @@
-"""A ``functools.partial`` handed to a binder reads what it freezes, or is refused with advice that keeps it (#2869, #2875).
+"""A ``functools.partial`` handed to a binder reads what it freezes, or is refused (#2869, #2875).
 
 The oracle is what the partial means by its own names: a frozen parameter reads the frozen value, and every other
 parameter reads the slot it is named for. Called by name, the slot passed overrides a value frozen by keyword, with no
-error, so that is refused. A positional freeze of a named parameter reads right, and stays accepted. Renaming or
-reordering a function a partial froze by position moves the frozen value to another parameter, so the refusals below do
-not say to.
+error, so that is refused. A positional freeze of a named parameter reads right, and stays accepted.
 """
 
 from __future__ import annotations
@@ -84,21 +82,37 @@ def test_a_slot_frozen_by_keyword_is_refused_on_every_binding_path(name):
     freeze, and in a partial Python leaves as two levels. Each read other at 2ace3724, with no error."""
     slots = _TABLES[name]
     order = slots.order
-    partials = [functools.partial(_written(order, order, order), **{slot: _frozen(slot)}) for slot in order]
+    partials = [
+        (functools.partial(_written(order, order, order), **{slot: _frozen(slot)}), cp.FrozenSlotError, slot)
+        for slot in order
+    ]
     if len(order) >= 2:
         partials.append(
-            functools.partial(_written(order, order, order), _frozen(order[0]), **{order[1]: _frozen(order[1])})
+            (
+                functools.partial(_written(order, order, order), _frozen(order[0]), **{order[1]: _frozen(order[1])}),
+                cp.FrozenSlotError,
+                order[1],
+            )
         )
     # Python flattens a partial of a partial only when the inner one has no __dict__. These stay two levels.
     wrapped = functools.partial(_written(order, order, order), **{order[0]: _frozen(order[0])})
-    partials.append(functools.partial(functools.update_wrapper(wrapped, _written(order, order, order))))
+    partials.append(
+        (
+            functools.partial(functools.update_wrapper(wrapped, _written(order, order, order))),
+            cp.FrozenSlotError,
+            order[0],
+        )
+    )
     marked = functools.partial(_written(order, order, order), **{order[0]: _frozen(order[0])})
     marked.note = "an attribute keeps it a level of its own"
-    partials.append(functools.partial(marked))
-    partials.append(_timed(functools.partial(_written(order, order, order), **{order[0]: _frozen(order[0])})))
-    for partial in partials:
-        # A wrapper's own names are read and not what it wraps, so it is refused for its stars.
-        with pytest.raises(TypeError, match="|".join(rf"\b{re.escape(s)}\b" for s in order)):
+    partials.append((functools.partial(marked), cp.FrozenSlotError, order[0]))
+    # A wrapper's own names are read and not what it wraps, so it is refused for its stars.
+    partials.append(
+        (_timed(functools.partial(_written(order, order, order), **{order[0]: _frozen(order[0])})), TypeError, None)
+    )
+    for partial, refused_as, frozen in partials:
+        token = rf"\b{re.escape(frozen)}=" if frozen else re.escape("_timed.<locals>.wrapper")
+        with pytest.raises(refused_as, match=token):
             cp.bind_user_callable(partial, slots, role="r")
 
 
@@ -291,14 +305,23 @@ _POTENTIAL = functools.partial(lambda t, x: 8.0 * t * (np.asarray(x[0], dtype=fl
 
 
 @pytest.mark.parametrize(
-    "arguments",
+    ("arguments", "refused_as"),
     [
-        {"hamiltonian": {"potential": _POTENTIAL}},
-        {"problem": {"source_term_hjb": functools.partial(lambda t, x, v, m: t * _in_space(x, v), t=0.45)}},
-        {"problem": {"source_term_fp": functools.partial(lambda t, x, m: t * _in_space(x, m), t=0.45)}},
-        {"hamiltonian": {"potential": _timed(_POTENTIAL)}},
-        {"problem": {"source_term_hjb": _timed(functools.partial(lambda t, x, v, m: t * _in_space(x, v), t=0.45))}},
-        {"model": {"volatility": _timed(functools.partial(lambda t, x, m: 0.2 + t, t=0.45))}},
+        ({"hamiltonian": {"potential": _POTENTIAL}}, cp.FrozenSlotError),
+        (
+            {"problem": {"source_term_hjb": functools.partial(lambda t, x, v, m: t * _in_space(x, v), t=0.45)}},
+            cp.FrozenSlotError,
+        ),
+        (
+            {"problem": {"source_term_fp": functools.partial(lambda t, x, m: t * _in_space(x, m), t=0.45)}},
+            cp.FrozenSlotError,
+        ),
+        ({"hamiltonian": {"potential": _timed(_POTENTIAL)}}, TypeError),
+        (
+            {"problem": {"source_term_hjb": _timed(functools.partial(lambda t, x, v, m: t * _in_space(x, v), t=0.45))}},
+            TypeError,
+        ),
+        ({"model": {"volatility": _timed(functools.partial(lambda t, x, m: 0.2 + t, t=0.45))}}, TypeError),
     ],
     ids=[
         "potential",
@@ -309,9 +332,9 @@ _POTENTIAL = functools.partial(lambda t, x: 8.0 * t * (np.asarray(x[0], dtype=fl
         "volatility, a wrapper",
     ],
 )
-def test_a_solve_refuses_a_keyword_frozen_slot_rather_than_solve_the_unfrozen_function(arguments):
+def test_a_solve_refuses_a_keyword_frozen_slot_rather_than_solve_the_unfrozen_function(arguments, refused_as):
     """Each returned converged at 2ace3724, equal to the unfrozen function, with no error."""
-    with pytest.raises(TypeError, match=re.escape(next(iter(*arguments.values())))):
+    with pytest.raises(refused_as, match=re.escape(next(iter(*arguments.values())))):
         _solve(**arguments)
 
 
@@ -324,20 +347,20 @@ def test_a_frozen_volatility_is_refused_before_the_solve_starts():
         calls.append(t)
         return 0.2 + t
 
-    with pytest.raises(TypeError, match=re.escape("volatility")):
+    with pytest.raises(cp.FrozenSlotError, match=re.escape("volatility")):
         _solve(model={"volatility": functools.partial(sigma, t=0.45)})
     assert not calls
 
 
 def test_a_frozen_volatility_is_refused_when_the_problem_is_built():
     """`MFGProblem` reads the check, so no ``solve()`` is needed to see it. `Model` holds what it is given."""
-    with pytest.raises(TypeError, match=re.escape("volatility")):
+    with pytest.raises(cp.FrozenSlotError, match=re.escape("volatility")):
         _problem(model={"volatility": functools.partial(lambda t, x, m: 0.2 + t, t=0.45)})
 
 
 def test_a_solvers_own_volatility_argument_is_refused_too():
     """A solver takes a volatility as its own argument, into `CoefficientField`, with no problem to read it first."""
-    with pytest.raises(TypeError, match=re.escape("volatility")):
+    with pytest.raises(cp.FrozenSlotError, match=re.escape("volatility")):
         CoefficientField(functools.partial(lambda t, x, m: 0.2 + t, t=0.45), 0.1, "volatility")
 
 
@@ -345,7 +368,7 @@ def test_what_a_raw_hamiltonian_is_told_about_a_frozen_measure_is_accepted_and_r
     def H(t, x, p, m):
         return 100.0 * p + x[0] + 1000.0 * m
 
-    with pytest.raises(TypeError, match=r"\bm\b"):
+    with pytest.raises(cp.FrozenSlotError, match=r"\bm\b"):
         cp.bind_user_callable(functools.partial(H, m=0.5), cp.HAMILTONIAN_SLOTS, role="r")
     bound = cp.bind_user_callable(lambda t, x, p: H(t=t, x=x, p=p, m=0.5), cp.HAMILTONIAN_SLOTS, role="r")
     assert bound(t=0.25, x=(3.0,), p=2.0, m=7.0) == 703.0
@@ -372,7 +395,7 @@ def test_a_coefficient_frozen_under_no_name_it_is_passed_stays_accepted():
 )
 def test_the_doors_off_the_default_path_read_the_same_check(read):
     """Each called by name with no binder, and read the slot and not the frozen value."""
-    with pytest.raises(TypeError, match=r"\bm\b"):
+    with pytest.raises(cp.FrozenSlotError, match=r"\bm\b"):
         read()
 
 
@@ -386,25 +409,43 @@ class _FamilyWithStars(SeparableHamiltonian):
 
 
 @pytest.mark.parametrize(
-    "read",
+    ("read", "refused_as"),
     [
-        lambda: CoefficientField(functools.partial(lambda x, m, **kw: 0.2 + kw["t"], t=0.45), 0.1, "volatility"),
-        lambda: CoefficientField(functools.partial(lambda **kw: 0.2 + kw["t"], t=0.45), 0.1, "volatility"),
-        lambda: CoefficientField(
-            functools.update_wrapper(functools.partial(lambda **kw: 0.2 + kw["t"], t=0.45), lambda x, m: 0.0),
-            0.1,
-            "volatility",
+        (
+            lambda: CoefficientField(functools.partial(lambda x, m, **kw: 0.2 + kw["t"], t=0.45), 0.1, "volatility"),
+            TypeError,
         ),
-        lambda: _problem(model={"volatility": functools.partial(lambda x, m, **kw: 0.2 + kw["t"], t=0.45)}),
-        lambda: DualLagrangian(functools.partial(lambda t, x, p, **kw: kw["m"], m=0.5)),
-        lambda: _call_h(
-            functools.partial(
-                _FamilyWithStars(control_cost=QuadraticControlCost(control_cost=1.0), coupling=lambda m: m).custom,
-                m=0.5,
+        (
+            lambda: CoefficientField(functools.partial(lambda **kw: 0.2 + kw["t"], t=0.45), 0.1, "volatility"),
+            TypeError,
+        ),
+        (
+            lambda: CoefficientField(
+                functools.update_wrapper(functools.partial(lambda **kw: 0.2 + kw["t"], t=0.45), lambda x, m: 0.0),
+                0.1,
+                "volatility",
             ),
-            0.0,
-            7.0,
-            1.0,
+            TypeError,
+        ),
+        (
+            lambda: _problem(model={"volatility": functools.partial(lambda x, m, **kw: 0.2 + kw["t"], t=0.45)}),
+            TypeError,
+        ),
+        (
+            lambda: DualLagrangian(functools.partial(lambda t, x, p, **kw: kw["m"], m=0.5)),
+            cp.FrozenSlotError,
+        ),
+        (
+            lambda: _call_h(
+                functools.partial(
+                    _FamilyWithStars(control_cost=QuadraticControlCost(control_cost=1.0), coupling=lambda m: m).custom,
+                    m=0.5,
+                ),
+                0.0,
+                7.0,
+                1.0,
+            ),
+            cp.FrozenSlotError,
         ),
     ],
     ids=[
@@ -416,10 +457,10 @@ class _FamilyWithStars(SeparableHamiltonian):
         "a validator, a family's method",
     ],
 )
-def test_a_door_that_passes_every_slot_overrides_what_is_frozen_into_kw(read):
+def test_a_door_that_passes_every_slot_overrides_what_is_frozen_into_kw(read, refused_as):
     """A binding passes the names it read, so a slot frozen into ``**kw`` stands there. These pass every slot, so it did not:
     through ``problem.solve()``, 6.78e-2 from the frozen function in ``U`` on a 21-node fixture, converged, at 2ace3724."""
-    with pytest.raises(TypeError, match=r"\b[tm]\b"):
+    with pytest.raises(refused_as, match=r"\b[tm]\b"):
         read()
 
 

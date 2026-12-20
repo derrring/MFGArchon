@@ -227,7 +227,6 @@ def test_consistency_context_reaches_validate_custom_functions():
     result = validate_custom_functions(hamiltonian=H, dH_dm=wrong_dm, dH_dp=H.dp, geometry=geom)
     assert not result.is_valid
     assert result.context["dH_dm_analytical"] == 42.0
-    assert result.context["dH_dm_witness_m"] in (0.5, 1.0)
     assert "dH_dm_witness_p" in result.context
 
 

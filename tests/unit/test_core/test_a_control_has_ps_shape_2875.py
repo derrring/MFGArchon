@@ -405,5 +405,5 @@ def test_a_0d_p_may_come_back_as_one_value():
     ids=["(1,) for p (3,)", "(2,) for a 0-d p", "(1,) for p (1, 1)"],
 )
 def test_the_owner_refuses_what_the_admission_does_not_cover(returned, p):
-    with pytest.raises(ValueError, match=re.escape(f"p of shape {np.shape(p)}")):
+    with pytest.raises(ValueError, match=rf"{re.escape(str(np.shape(p)))}.*{re.escape(str(np.shape(returned)))}"):
         checked_control(returned, p, reader="here", source=object())

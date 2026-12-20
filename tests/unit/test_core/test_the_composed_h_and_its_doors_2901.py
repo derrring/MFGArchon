@@ -256,7 +256,7 @@ class _PointOnlyBatchWrong(hm.SeparableHamiltonian):
 
 def test_reads_a_batch_false_excuses_a_raise_and_not_a_wrong_answer():
     """No solver reads the flag, so a batch reaches such a door on every batch path (#2901's 1c-ii, ruling Q2 as
-    revised): a raise on the batch is the declaration holding, and is not compared, silently; a wrong row is refused."""
+    revised): a raise on the batch is the declaration holding, and is not compared; a wrong row is refused."""
     with warnings.catch_warnings(record=True):
         warnings.simplefilter("always")
         _problem(_PointOnly(hm.QuadraticControlCost(), coupling=_coupling))

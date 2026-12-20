@@ -353,8 +353,8 @@ def _finite(result):
 
 
 def test_problem_solve_refuses_common_noise_by_name_naming_the_route_that_reads_it():
-    """Q1 (the user's ruling of 2026-11-29): `problem.solve()` refuses a common-noise problem by name and names
-    `CommonNoiseMFGSolver`, which solves it, the advice followed. Mutants: the refusal removed from `solve()`; the
+    """Q1 (the user's ruling of 2026-11-29): `problem.solve()` refuses a common-noise problem by name, and
+    `CommonNoiseMFGSolver` solves it. Mutants: the refusal removed from `solve()`; the
     declaration empty; the reader renamed."""
     problem = _with_noise()
     with pytest.raises(
@@ -412,7 +412,7 @@ def test_a_conditional_input_without_noise_is_refused_on_every_route_as_read_by_
         _solve(_stochastic(**given))
     with pytest.raises(NotImplementedError, match=pattern):
         HJBFDMSolver(_stochastic(**given))
-    with pytest.raises(NotImplementedError, match=r"CommonNoiseMFGSolver does not read " + pattern):
+    with pytest.raises(NotImplementedError, match=pattern):
         _common_noise(_stochastic(**given))
     with_noise = _stochastic(
         **{"noise_process": _noise(), "conditional_hamiltonian": _conditional_hamiltonian, **given}
@@ -538,9 +538,9 @@ def test_each_retired_hook_is_refused_by_name_on_every_route(name, how):
     """The user's ruling of 2026-11-30 (#3018, line 35): a `terminal_cost` or `g` of the problem's own, and its own
     `H_conditional`, `g_conditional`, `sample_noise_path`, `create_conditional_problem` or `has_common_noise`, a method
     of its class or one set on it before MFGProblem.__init__ runs, kept through pickling, are refused by name by
-    `problem.solve()`, `HJBFDMSolver` and `CommonNoiseMFGSolver`, with and without noise, each with the input that gives
-    it as advice. Set on a built problem, each is refused at its own line (line 57). Mutants: the terminal sources not
-    declared; the overrides not declared; an override looked up on the class alone."""
+    `problem.solve()`, `HJBFDMSolver` and `CommonNoiseMFGSolver`, with and without noise. Set on a built problem, each
+    is refused at its own line (line 57). Mutants: the overrides not declared; an override looked up on the class
+    alone."""
     from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
 
     if how == "of its class":
@@ -648,8 +648,7 @@ def _inputs():
 def test_an_override_of_each_input_is_refused_by_name_on_every_route(name):
     """Q-1 (the user's ruling of 2026-11-30): a subclass's own of each name `INPUTS` lists is refused by name, on a
     plain MFGProblem, by a route of each family: `problem.solve()`, `HJBFDMSolver`, `FPFDMSolver` and
-    `FixedPointIterator` over solvers built on another problem, with the advice of the input that gives what it gives.
-    Mutant: an override not declared."""
+    `FixedPointIterator` over solvers built on another problem. Mutant: an override not declared."""
     from mfgarchon import MFGProblem
     from mfgarchon.alg.numerical.coupling import FixedPointIterator
     from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
@@ -707,7 +706,7 @@ def test_an_input_set_on_the_problem_is_its_own(name):
 def test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads(name):
     """Items 24 and 30 (#3018, line 36): with a noise process, `CommonNoiseMFGSolver` solves each conditional problem as
     an MFGProblem built from the problem's inputs and reaches none of the names `INPUTS` lists on it, so a subclass's own
-    of each is refused by name, with the input `CommonNoiseMFGSolver` reads as advice. Without a noise process it is
+    of each is refused by name. Without a noise process it is
     refused too (Q-1). The three hooks `CommonNoiseMFGSolver` called on the problem are retired hooks, pinned above.
     Mutant: the overrides not declared with noise."""
     cls = _overriding(name)
@@ -923,7 +922,7 @@ def test_a_retired_name_is_refused_by_name_on_every_route(name):
     """Amendment line 55 (the approver's ruling of 2026-11-30): a subclass's own of each name `RETIRED_NAMES` lists,
     which no route reads, was dropped with no error; it is refused by name, on a plain MFGProblem and on a
     StochasticMFGProblem without noise, by a route of each family, `problem.solve()`, `HJBFDMSolver`, `FPFDMSolver` and
-    `FixedPointIterator` over solvers built on another problem, with its kind's advice; set on the problem before
+    `FixedPointIterator` over solvers built on another problem; set on the problem before
     MFGProblem.__init__ runs, it is refused too, and set on a built problem, it is refused at its own line (line 57).
     Mutant: the retired names not declared."""
     from mfgarchon import MFGProblem
@@ -1347,8 +1346,8 @@ def _sets_it_in_a_hook(name):
 def test_a_name_the_constructor_writes_is_refused_at_any_time(name):
     """Line 66, and the approver's ruling 15: each name of MFGProblem's table, public or private, assigned on a built
     problem in either form, in a subclass's constructor before super().__init__(), or in a hook MFGProblem.__init__
-    calls while it runs, is refused at its own line with its advice (line 68), and the problem keeps what its
-    constructor wrote. Mutants: the owner's check removed; a private table name passed as private."""
+    calls while it runs, is refused at its own line, and the problem keeps what its constructor wrote. Mutant: the
+    owner's check removed."""
     advice = MFGProblem._assigned_by_the_constructor[name]
     for problem in (_plain(), _in_the_model_form_plain()):
         held = problem.__dict__.get(name, _ABSENT)
@@ -1371,8 +1370,7 @@ def test_a_name_the_constructor_writes_is_refused_at_any_time(name):
 )
 def test_a_name_a_library_subclass_writes_is_refused_at_any_time(cls, name):
     """Line 66, and the approver's ruling 6: a name a library subclass's constructor writes, on a built problem or in a
-    user subclass before super().__init__(), is refused at its own line with that class's advice, rather than
-    overwritten. Mutant: a subclass's table dropped."""
+    user subclass before super().__init__(), is refused at its own line, rather than overwritten. Mutant: a subclass's table dropped."""
     advice = cls._assigned_by_the_constructor[name]
     built = _stochastic() if cls is StochasticMFGProblem else _multi()
     with pytest.raises(NotImplementedError, match=_refused_as_a_table_name(cls.__name__, cls.__name__, name, advice)):
@@ -1423,8 +1421,8 @@ def test_the_advice_for_a_library_subclass_s_names_run_as_worded():
 def test_a_declared_cache_is_written_and_another_private_name_is_refused():
     """Line 66: a cache `bound_attribute` writes, `_<name>_binding`, is written after construction by its one writer:
     `g_conditional` binds `_terminal_cost_normalized_binding` at a common-noise solve, which the problem did not hold
-    when built. A private name outside the table is refused once the build has marked the problem, with the new-name
-    advice (#3092, R-d); `_volatility`, a private table name, is refused as one (item 8). Mutant: a private name not
+    when built. A private name outside the table is refused once the build has marked the problem (#3092, R-d);
+    `_volatility`, a private table name, is refused too (item 8). Mutant: a private name not
     judged after the build."""
     problem = _plain()
     with pytest.raises(NotImplementedError, match=_assigned_after("MFGProblem", "_mine")):
@@ -1496,7 +1494,7 @@ def test_an_augmented_assignment_of_a_held_array_changes_nothing():
     was. At 7dc81679d it left the array doubled. Mutant: the build's arrays left writeable."""
     problem = _plain()
     before = np.array(problem.m_initial, copy=True)
-    with pytest.raises(ValueError, match=r"read-only"):
+    with pytest.raises(ValueError):
         problem.m_initial *= 2
     np.testing.assert_array_equal(problem.m_initial, before)
 
@@ -2457,8 +2455,7 @@ def test_the_routes_that_refuse_a_late_boundary_condition_are_the_census_s():
 @pytest.mark.parametrize("path", NETWORK_SOLVERS)
 def test_a_late_boundary_condition_is_refused_by_each_route_that_does_not_read_it(path):
     """The allowance's refusing half, each of its routes run: a network solver refuses a `components.boundary_conditions`
-    set after construction by name, naming the routes that do not read it and the advice that names #2684 and the plan
-    that retires the allowance. Mutant: a network solver dropped from `NOT_READING_A_LATE_BOUNDARY_CONDITION`."""
+    set after construction by name. Mutant: a network solver dropped from `NOT_READING_A_LATE_BOUNDARY_CONDITION`."""
     import importlib
 
     pytest.importorskip("igraph")

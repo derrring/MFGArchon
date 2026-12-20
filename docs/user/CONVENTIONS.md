@@ -613,9 +613,9 @@ the potential through `SeparableLagrangian`'s own call, which raises; `problem.s
 such a problem at its FP half whatever the potential. Which reading of a `None` is right for a Hamiltonian's return is
 #2901's, where the readers that disagree are listed.
 
-A volatility handed to `solve_hjb_system` or `solve_fp_system` is refused there. Each Hamiltonian and Lagrangian class
-declares every value its constructor takes: a source read here (`HELD_SOURCES`), a scalar its constructor refuses
-(`CHECKED_SCALARS`), or neither, with why (`NOT_HELD`). A held source is read as a potential or a density term, by the
+A volatility handed to `solve_hjb_system` or `solve_fp_system` is refused there. Construction reads the sources a
+Hamiltonian or Lagrangian class declares in `HELD_SOURCES`, and `QuadraticMFGHamiltonian`'s constructor refuses a
+`coupling_coefficient` that is NaN or infinite. A held source is read as a potential or a density term, by the
 slots it declares. One declared with any other slots raises when a problem is built on a grid with a probe node off the
 boundary, naming the class and the parameter. On a grid with an axis of 2 nodes held sources are not read, and none
 raises; on a grid a source with node slots is skipped (#2972's pairing), and on a network only node slots are read.
