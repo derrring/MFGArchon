@@ -14,7 +14,7 @@
       - At main `FictitiousPlayIterator`, `BlockIterator` and its two subclasses, `MultiPopulationIterator` and `RegimeSwitchingIterator` refused when built. They now build their state at the solve, and solve on the declarations in force there.
       - `MFGResidual` and `NewtonMFGSolver` still refuse when built.
   - **Not read, at main or here:** a BC changed after `MFGResidual` is built, when it is used on its own with HJB-GFDM carrying its own BC. It evaluates on the state it built (#3005). With HJB-GFDM on the problem's BC, HJB-GFDM's refresh refuses it.
-  - **The callers of the provider check this release removes (#2424), and of FixedPoint's per-sweep resolution,** each read the owner, and the reads in `IterationState` keep their refusals, except in the cases above that main refused and this change solves. They are FixedPoint, `problem.solve()` and `SolverFactory.create_solver` with solvers of your own, FictitiousPlay, `BlockIterator` and its two subclasses, `MFGResidual` used on its own and through Newton, RegimeSwitching and MultiPopulation.
+  - **The callers of the provider check this release removes (#2424), and of FixedPoint's per-sweep resolution,** each read the owner, and the reads in `IterationState` keep their refusals, except in the cases above that main refused and this change solves. They are FixedPoint, `problem.solve()` with solvers of your own, FictitiousPlay, `BlockIterator` and its two subclasses, `MFGResidual` used on its own and through Newton, RegimeSwitching and MultiPopulation.
   - **When they refuse:**
     - `MFGResidual` and `NewtonMFGSolver` when built, as at main;
     - FixedPoint and `problem.solve()` at the solve, as at main;

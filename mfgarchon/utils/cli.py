@@ -208,20 +208,7 @@ def create_solver_cli() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
     # Solve command
-    solve_parser = subparsers.add_parser("solve", help="Solve an MFG problem")
-    solve_parser.add_argument(
-        "problem_file",
-        type=str,
-        default=None,
-        nargs="?",
-        help="Python file defining the MFG problem class",
-    )
-    solve_parser.add_argument(
-        "--problem-class",
-        type=str,
-        default="MFGProblem",
-        help="Name of the problem class to instantiate",
-    )
+    subparsers.add_parser("solve", help="Solve the CLI's sample MFG problem")
 
     # Config command
     config_parser = subparsers.add_parser("config", help="Configuration management")
@@ -239,12 +226,20 @@ def create_solver_cli() -> argparse.ArgumentParser:
     return parser
 
 
-def _refuse_unread_keys(config: dict[str, Any], section: str, read: set[str]) -> None:
-    """Refuse a key of `config[section]` that the CLI does not read, naming it, rather than ignore it (#3025)."""
-    unread = sorted(set(config.get(section, {})) - read)
+def _refuse_unread_keys(file_config: dict[str, Any]) -> None:
+    """Refuse a key of the configuration file that the CLI does not read, naming it, rather than ignore it (#3025).
+
+    The file's ``solver.max_iterations`` and ``solver.tolerance`` are read; the command line states the rest, and its
+    defaults would override any other key of the file.
+    """
+    read = {"solver.max_iterations", "solver.tolerance"}
+    stated = [
+        f"{section}.{key}" for section, value in file_config.items() if isinstance(value, dict) for key in value
+    ] + [section for section, value in file_config.items() if not isinstance(value, dict)]
+    unread = sorted(set(stated) - read)
     if unread:
         raise InvalidConfigurationError(
-            f"the configuration's {section} section holds {', '.join(unread)}, which the CLI does not read; "
+            f"the configuration file holds {', '.join(unread)}, which the CLI does not read; "
             f"it reads {', '.join(sorted(read))}"
         )
 
@@ -258,9 +253,9 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
 
     Raises:
         ConfigurationError: If configuration loading or validation fails
-        InvalidConfigurationError: If the configuration's ``solver`` section holds a key other than ``max_iterations``
-            and ``tolerance``, or its ``execution`` section one other than ``verbose``, naming the key: nothing reads
-            it (#3025)
+        InvalidConfigurationError: If the configuration file holds a key other than ``solver.max_iterations`` and
+            ``solver.tolerance``, naming it as ``section.key``, or a section that is not a mapping, naming the section:
+            the CLI does not read it (#3025)
         DataError: If results cannot be saved
         Exception: If solver execution fails
     """
@@ -271,12 +266,10 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
     if args.config:
         try:
             file_config = load_config_file(args.config)
-            config = merge_configs(file_config, config)
         except (FileNotFoundError, ValueError) as e:
             raise InvalidConfigurationError(f"Failed to load config file: {e}") from e
-
-    _refuse_unread_keys(config, "solver", {"max_iterations", "tolerance"})
-    _refuse_unread_keys(config, "execution", {"verbose"})
+        _refuse_unread_keys(file_config)
+        config = merge_configs(file_config, config)
 
     # Set up logging level
     if config["execution"]["verbose"]:
@@ -292,7 +285,6 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
         from mfgarchon.core.mfg_components import MFGComponents
 
         # Create problem instance
-        # This is a simplified example - in practice, you'd load from problem_file
         from mfgarchon.geometry import TensorProductGrid
         from mfgarchon.geometry.boundary import no_flux_bc
 
@@ -381,23 +373,11 @@ def main():
         run_solver_from_cli(args)
     elif args.command == "config":
         if args.config_command == "generate":
-            # Generate sample configuration
-            sample_config = args_to_config(
-                argparse.Namespace(
-                    T=1.0,
-                    Nt=50,
-                    xmin=0.0,
-                    xmax=1.0,
-                    Nx=100,
-                    max_iterations=None,
-                    tolerance=None,
-                    verbose=True,
-                    quiet=False,
-                    output=None,
-                    save_config=None,
-                    config=None,
-                )
-            )
+            # The keys `solve` reads from a configuration file, at PicardConfig's own defaults (#3025)
+            from mfgarchon.config import PicardConfig
+
+            fields = PicardConfig.model_fields
+            sample_config = {"solver": {k: fields[k].default for k in ("max_iterations", "tolerance")}}
             save_config_file(sample_config, args.output_file)
         elif args.config_command == "validate":
             try:

@@ -146,13 +146,14 @@ if __name__ == "__main__":
     print(f"  Fast (loose) vs Default:    {diff_fast_default:.6e}")
     print()
 
-    # Mass conservation check
-    dx = problem.geometry.get_grid_spacing()[0]
-    mass_default = np.sum(result_default.M[-1, :]) * dx
-    mass_tight = np.sum(result_tight.M[-1, :]) * dx
-    mass_fast = np.sum(result_fast.M[-1, :]) * dx
+    # Mass check: the grid's integral of m, at t = 0 and at t = T
+    mass_initial = grid.integrate(result_default.M[0, :])
+    mass_default = grid.integrate(result_default.M[-1, :])
+    mass_tight = grid.integrate(result_tight.M[-1, :])
+    mass_fast = grid.integrate(result_fast.M[-1, :])
 
-    print("Final mass (should be ~1.0):")
+    print("Mass, the grid's integral of m (the initial density is not normalised, see above):")
+    print(f"  Initial:         {mass_initial:.6f}")
     print(f"  Default:         {mass_default:.6f}")
     print(f"  Tight tolerance: {mass_tight:.6f}")
     print(f"  Fast:            {mass_fast:.6f}")

@@ -4,6 +4,10 @@
   the CLI's `solve` and tutorial 04, raised `ValueError` in it, since neither passed an HJB and an FP solver; both now
   call `problem.solve()`.
 - **The CLI's `--solver-type`, `--preset`, `--progress`/`--no-progress`, `--timing`/`--no-timing`, `--warm-start`,
-  `--return-structured` and `--profile` are deleted** (#3025). `--profile` was read by nothing, and the others only on
-  `SolverFactory`'s path. A configuration file's `solver` section holds `max_iterations` and `tolerance`, and its
-  `execution` section `verbose`; any other key in either is refused by name with `InvalidConfigurationError`.
+  `--return-structured` and `--profile`, and `solve`'s positional problem file and `--problem-class`, are deleted**
+  (#3025). `--profile`, the problem file and `--problem-class` were read by nothing; `solve` solves the CLI's sample
+  problem. The other options were read only on `SolverFactory`'s path.
+- **A CLI configuration file holds `solver.max_iterations` and `solver.tolerance`** (#3025). `solve` refuses any other
+  key in it with `InvalidConfigurationError`, naming it as `section.key`, and a section that is not a mapping, naming
+  the section: the command line's values, its defaults included, overrode the file's `problem`, `execution` and `io`
+  sections. `config generate` writes those two keys at `PicardConfig`'s defaults.

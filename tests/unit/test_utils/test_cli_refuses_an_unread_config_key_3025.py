@@ -1,4 +1,4 @@
-"""#3025: a key in the CLI configuration's ``solver`` or ``execution`` section that the CLI does not read is refused,
+"""#3025: a key of the CLI's configuration file other than ``solver.max_iterations`` and ``solver.tolerance`` is refused,
 naming it, rather than ignored. ``execution.timing`` was read only on `SolverFactory`'s path, and it is deleted.
 """
 
