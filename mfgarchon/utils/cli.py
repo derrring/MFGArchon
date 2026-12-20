@@ -13,8 +13,6 @@ import json
 import sys
 from typing import Any
 
-from mfgarchon.utils.exceptions import InvalidConfigurationError
-
 
 def create_base_parser() -> argparse.ArgumentParser:
     """
@@ -59,7 +57,7 @@ def create_base_parser() -> argparse.ArgumentParser:
     # Execution options
     exec_group = parser.add_argument_group("Execution Options")
     exec_group.add_argument("--verbose", "-v", action="store_true", help="Enable verbose output")
-    exec_group.add_argument("--quiet", "-q", action="store_true", help="Suppress all output except errors")
+    exec_group.add_argument("--quiet", "-q", action="store_true", help="Cancel --verbose")
 
     return parser
 
@@ -123,7 +121,6 @@ def run_solver_from_cli(args: argparse.Namespace) -> None:
         args: Parsed command line arguments
 
     Raises:
-        DataError: If results cannot be saved
         Exception: If solver execution fails
     """
     # Convert args to configuration
@@ -227,9 +224,6 @@ if __name__ == "__main__":
     # This is the ONLY place sys.exit() should be called (Issue #546)
     try:
         main()
-    except InvalidConfigurationError as e:
-        print(f"Configuration error: {e}")
-        sys.exit(1)
     except Exception as e:
         print(f"Error: {e}")
         import traceback

@@ -12,4 +12,4 @@
   `mfgarchon.utils.cli`. The CLI reads only its command line: `--T`, `--Nt`, `--xmin`, `--xmax` and `--Nx` for the
   sample problem, `--max-iterations`, `--tolerance` and `--verbose`/`--quiet` for its solve, and `--output` for its
   result. A solver configuration kept in a file is read by `mfgarchon.config.load_solver_config` and passed as
-  `problem.solve(config=...)`.
+  `problem.solve(config=...)`; `save_solver_config` writes one, and `validate_yaml_config` checks one.
