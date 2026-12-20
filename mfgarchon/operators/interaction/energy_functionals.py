@@ -309,7 +309,7 @@ def as_single_population(m: NDArray, weights: NDArray, owner: str) -> NDArray:
             f"({weights.size},) matching its quadrature weights, got shape {arr.shape}. "
             "A stacked multi-population density (K*N,) is not supported here -- split it "
             "per population and combine the per-population energies explicitly "
-            "(see MultiPopulationMFGProblem; Issue #1642 D-5)."
+            "(Issue #1642 D-5)."
         )
     return arr
 

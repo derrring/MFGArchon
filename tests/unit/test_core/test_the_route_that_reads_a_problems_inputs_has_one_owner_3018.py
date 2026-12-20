@@ -52,7 +52,6 @@ from mfgarchon.core.mfg_problem import (
     _PRIVATE_ADVICE,
 )
 from mfgarchon.core.stochastic.stochastic_problem import StochasticMFGProblem
-from mfgarchon.extensions.multi_population import MultiPopulationMFGProblem
 
 PACKAGE = Path(mfgarchon.__file__).resolve().parent
 REFUSAL = "refuse_what_this_route_does_not_read"
@@ -316,14 +315,6 @@ class _PlainOwnFirst(MFGProblem):
         for name, value in own.items():
             setattr(self, name, value)
         super().__init__(**kwargs)
-
-
-def _multi():
-    from mfgarchon.extensions.multi_population import MultiPopulationMFGProblem
-
-    return MultiPopulationMFGProblem(
-        num_populations=2, volatility=0.3, geometry=_grid(), components=_components(), T=0.3, Nt=NT
-    )
 
 
 def _on_a_network(cls=None, **kw):
@@ -1141,7 +1132,7 @@ def test_the_constructor_tables_hold_what_each_constructor_assigns():
     assert set(_PARAMETER_ADVICE) == parameters
     assert drawn - {"<dynamic>"} - parameters - _caches(drawn) == set(_DERIVED_ADVICE) | set(_PRIVATE_ADVICE)
     assert _own_table(MFGProblem) == parameters | set(_DERIVED_ADVICE) | set(_PRIVATE_ADVICE)
-    for cls in (StochasticMFGProblem, MultiPopulationMFGProblem):
+    for cls in (StochasticMFGProblem,):
         own, _ = _drawn(cls)
         given = set(inspect.signature(cls.__init__).parameters) - {"self", "kwargs"} - parameters
         assert (own - drawn - {"<dynamic>"} - _caches(own)) | given == _own_table(cls), cls.__name__
@@ -1235,7 +1226,7 @@ def test_the_cache_check_flags_a_planted_writer():
 
 # The functions that may call the writer: MFGProblem.__init__ and what it calls, and the library subclasses' constructors
 def _may_write():
-    return _drawn(MFGProblem)[1] | {"StochasticMFGProblem.__init__", "MultiPopulationMFGProblem.__init__"}
+    return _drawn(MFGProblem)[1] | {"StochasticMFGProblem.__init__"}
 
 
 def _writers(sources):
@@ -1243,7 +1234,7 @@ def _writers(sources):
     `object.__setattr__` or ``setattr`` with a literal name, by ``x.__dict__[...] =`` or ``vars(x)[...] =``, or by
     ``x.__dict__.update(...)`` with a table name among its literal keys or its keywords, as (path, qualified name). It
     cannot read a name computed at run time, nor a writer reached by ``getattr`` (the PR body's Known pin gaps)."""
-    table = _own_table(MFGProblem) | _own_table(StochasticMFGProblem) | _own_table(MultiPopulationMFGProblem)
+    table = _own_table(MFGProblem) | _own_table(StochasticMFGProblem)
 
     def literal(arg):
         return arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else None
@@ -1365,14 +1356,13 @@ def test_a_name_the_constructor_writes_is_refused_at_any_time(name):
 
 @pytest.mark.parametrize(
     ("cls", "name"),
-    [(StochasticMFGProblem, name) for name in sorted(_own_table(StochasticMFGProblem))]
-    + [(MultiPopulationMFGProblem, name) for name in sorted(_own_table(MultiPopulationMFGProblem))],
+    [(StochasticMFGProblem, name) for name in sorted(_own_table(StochasticMFGProblem))],
 )
 def test_a_name_a_library_subclass_writes_is_refused_at_any_time(cls, name):
     """Line 66, and the approver's ruling 6: a name a library subclass's constructor writes, on a built problem or in a
     user subclass before super().__init__(), is refused at its own line, rather than overwritten. Mutant: a subclass's table dropped."""
     advice = cls._assigned_by_the_constructor[name]
-    built = _stochastic() if cls is StochasticMFGProblem else _multi()
+    built = _stochastic()
     with pytest.raises(NotImplementedError, match=_refused_as_a_table_name(cls.__name__, cls.__name__, name, advice)):
         setattr(built, name, 0.6)
 
@@ -1382,9 +1372,7 @@ def test_a_name_a_library_subclass_writes_is_refused_at_any_time(cls, name):
 
     first = type(f"My{cls.__name__}", (cls,), {"__init__": init})
     with pytest.raises(NotImplementedError, match=_refused_as_a_table_name(first.__name__, cls.__name__, name, advice)):
-        _stochastic(cls=first) if cls is StochasticMFGProblem else first(
-            num_populations=2, volatility=0.3, geometry=_grid(), components=_components(), T=0.3, Nt=NT
-        )
+        _stochastic(cls=first)
 
 
 @MASS_IS_NOT_THE_SUBJECT
@@ -1392,8 +1380,7 @@ def test_the_advice_for_a_library_subclass_s_names_run_as_worded():
     """Line 68, run: each library subclass's advice, given as it words it, builds a problem holding it:
     StochasticMFGProblem(xmin=, xmax=, Nx=), its grid on [0, 2] with 30 intervals, and StochasticMFGProblem(
     noise_process=, conditional_hamiltonian=, conditional_terminal_cost=, theta_initial=), its own
-    problem_type, and its _terminal_cost_normalized from the components' u_terminal; MultiPopulationMFGProblem(
-    num_populations=, population_labels=, coupling_matrix=) and its volatility_vec from volatility=."""
+    problem_type, and its _terminal_cost_normalized from the components' u_terminal."""
     on_its_grid = StochasticMFGProblem(xmin=0.0, xmax=2.0, Nx=30, T=0.3, Nt=NT, components=_components())
     assert on_its_grid.geometry.get_grid_shape() == (31,)
     assert on_its_grid.spatial_bounds[0][1] == pytest.approx(2.0)
@@ -1409,13 +1396,6 @@ def test_the_advice_for_a_library_subclass_s_names_run_as_worded():
     assert given.conditional_terminal_cost is _conditional_terminal_cost
     assert (given.theta_initial, given.problem_type) == (0.5, "stochastic_mfg")
     assert given._terminal_cost_normalized is _seven
-    multi = MultiPopulationMFGProblem(
-        num_populations=2, population_labels=["a", "b"], coupling_matrix=[[0.2, 0.0], [0.0, 0.2]], volatility=0.4,
-        geometry=_grid(), components=_components(), T=0.3, Nt=NT,
-    )  # fmt: skip
-    assert (multi.num_populations, multi.population_labels) == (2, ["a", "b"])
-    np.testing.assert_array_equal(multi.coupling_matrix, [[0.2, 0.0], [0.0, 0.2]])
-    np.testing.assert_array_equal(multi.volatility_vec, [0.4, 0.4])
 
 
 def test_a_declared_cache_is_written_and_another_private_name_is_refused():
@@ -1897,12 +1877,6 @@ class _ParameterSetter(MFGProblem):
         self.T = value
 
 
-class _MultiPopT(MultiPopulationMFGProblem):
-    def __init__(self, **kwargs):
-        super().__init__(num_populations=2, **kwargs)
-        self.T = 0.6
-
-
 RAISED: list = []
 
 
@@ -2121,9 +2095,6 @@ SHAPES = {
     ),
     "T: a property setter that writes a parameter's name": (
         lambda: _set(_plain(cls=_ParameterSetter), "horizon", 0.6), _refused_as_a_table_name("_ParameterSetter", "MFGProblem", "T", _T_ADVICE)
-    ),
-    "U: a user subclass of MultiPopulationMFGProblem, T after super()": (
-        lambda: _plain(cls=_MultiPopT), _refused_as_a_table_name("_MultiPopT", "MFGProblem", "T", _T_ADVICE)
     ),
     "V: a class built with type(), label": (
         lambda: _plain(cls=type("Typed", (MFGProblem,), {"__init__": _label_init})), _assigned_after("Typed", "label")

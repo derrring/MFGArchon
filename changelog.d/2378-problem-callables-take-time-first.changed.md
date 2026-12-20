@@ -1,7 +1,6 @@
 - **The Hamiltonian signature on other objects takes time first** (#2375 ruling 8, #2378 phase 5 part 3a). **This breaks code that defines, passes or calls these in the old order.**
   - **What changed.**
     - A problem's own `hamiltonian` and `running_cost` (`MFGProblemProtocol`): `(x, m, p, t)` → `(t, x, p, m)` and `(x, m, t)` → `(t, x, m)`.
-    - `MultiPopulationMFGProblem`: `hamiltonian_k(k, x, m_all, p, t)` → `(t, x, p, m_all, k)`; `running_cost_k(k, x, m_all, t)` → `(t, x, m_all, k)`; `terminal_cost_k` and `initial_density_k(k, x)` → `(x, k)`. The population index is a further parameter, after the measure.
     - `StochasticMFGProblem.H_conditional(x, p, m, theta, t)` → `(t, x, p, m, theta)`.
     - `HJBHowardSolver`'s `alpha_star(x, p, m, t_idx)` → `(t_idx, x, p, m)`.
     - A raw Hamiltonian callable given to `validate_hamiltonian` / `validate_custom_functions`: `(x, m, p, t)` → `(t, x, p, m)`.

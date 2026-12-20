@@ -10489,9 +10489,6 @@
     "tests/unit/test_alg/test_verdict_refuses_non_finite_2578.py::test_the_same_solve_without_a_nan_converges_at_that_sweep[regime]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_volatility_is_never_collapsed_2376.py::test_distinct_per_population_volatilities_are_refused": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_volatility_is_never_collapsed_2376.py::test_fp_fdm_callable_drift_reads_the_problems_tensor": [
       "optimal_control_sign"
     ],
@@ -12965,18 +12962,6 @@
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_model_and_its_conditions_are_frozen": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_a_library_subclass_writes_is_refused_at_any_time[MultiPopulationMFGProblem-coupling_matrix]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_a_library_subclass_writes_is_refused_at_any_time[MultiPopulationMFGProblem-num_populations]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_a_library_subclass_writes_is_refused_at_any_time[MultiPopulationMFGProblem-population_labels]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_a_library_subclass_writes_is_refused_at_any_time[MultiPopulationMFGProblem-volatility_vec]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_a_library_subclass_writes_is_refused_at_any_time[StochasticMFGProblem-Nx]": [
       "optimal_control_sign"
     ],
@@ -13431,9 +13416,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_each_class_shape_is_judged_at_the_assignment[T: a property setter that writes a private name]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_each_class_shape_is_judged_at_the_assignment[U: a user subclass of MultiPopulationMFGProblem, T after super()]": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_each_class_shape_is_judged_at_the_assignment[V: a class built with type(), label]": [
@@ -17133,7 +17115,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3720,
+      "kill_count": 3714,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -19780,7 +19762,6 @@
         "tests/unit/test_alg/test_verdict_refuses_non_finite_2578.py::test_the_same_solve_without_a_nan_converges_at_that_sweep[node]",
         "tests/unit/test_alg/test_verdict_refuses_non_finite_2578.py::test_the_same_solve_without_a_nan_converges_at_that_sweep[population]",
         "tests/unit/test_alg/test_verdict_refuses_non_finite_2578.py::test_the_same_solve_without_a_nan_converges_at_that_sweep[regime]",
-        "tests/unit/test_alg/test_volatility_is_never_collapsed_2376.py::test_distinct_per_population_volatilities_are_refused",
         "tests/unit/test_alg/test_volatility_is_never_collapsed_2376.py::test_fp_fdm_callable_drift_reads_the_problems_tensor",
         "tests/unit/test_alg/test_volatility_is_never_collapsed_2376.py::test_fp_fdm_callable_drift_reads_the_problems_tensor_on_the_same_object_route",
         "tests/unit/test_alg/test_volatility_is_never_collapsed_2376.py::test_fp_fdm_reads_a_declared_field_as_a_field_on_a_d_by_d_grid",
@@ -20481,10 +20462,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_library_class_listed_before_mfgproblem_leaves_the_problem_its_inputs[MFGProblemProtocol]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_mixin_is_compared_with_the_library_class_behind_it",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_model_and_its_conditions_are_frozen",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_a_library_subclass_writes_is_refused_at_any_time[MultiPopulationMFGProblem-coupling_matrix]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_a_library_subclass_writes_is_refused_at_any_time[MultiPopulationMFGProblem-num_populations]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_a_library_subclass_writes_is_refused_at_any_time[MultiPopulationMFGProblem-population_labels]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_a_library_subclass_writes_is_refused_at_any_time[MultiPopulationMFGProblem-volatility_vec]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_a_library_subclass_writes_is_refused_at_any_time[StochasticMFGProblem-Nx]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_a_library_subclass_writes_is_refused_at_any_time[StochasticMFGProblem-_terminal_cost_normalized]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_a_name_a_library_subclass_writes_is_refused_at_any_time[StochasticMFGProblem-conditional_hamiltonian]",
@@ -20637,7 +20614,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_each_class_shape_is_judged_at_the_assignment[S: a functools.cached_property]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_each_class_shape_is_judged_at_the_assignment[T: a property setter that writes a parameter's name]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_each_class_shape_is_judged_at_the_assignment[T: a property setter that writes a private name]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_each_class_shape_is_judged_at_the_assignment[U: a user subclass of MultiPopulationMFGProblem, T after super()]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_each_class_shape_is_judged_at_the_assignment[V: a class built with type(), label]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_each_class_shape_is_judged_at_the_assignment[base: MFGProblem]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_each_class_shape_is_judged_at_the_assignment[base: a subclass's T after super()]",
