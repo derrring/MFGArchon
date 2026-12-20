@@ -45,6 +45,29 @@ Usage:
     python scripts/test_discrimination.py --only diffusion_scalar_2x
     python scripts/test_discrimination.py --paths tests/unit --json out.json
     python scripts/test_discrimination.py --shard 2/5      # the weekly workflow's slices (#2389)
+
+Recording the matrix and the baseline. Re-record them in a PR of their own, monthly (`discrimination.yml`'s header)
+and when a mutation is added; admitting a test re-runs nothing. Run the sweep in a detached worktree:
+
+    git worktree add --detach /tmp/wt-discrim <sha> && cd /tmp/wt-discrim
+    J=scripts/discrimination_killmatrix.json B=scripts/discrimination_baseline.json
+    PYTHONPATH=/tmp/wt-discrim "$MFG_PYTHON" scripts/test_discrimination.py --json $J --write-baseline $B
+
+- Bind PYTHONPATH. `python scripts/...` puts the script's directory on `sys.path`, never the working directory, so
+  without it the import falls through to the editable install in the main checkout and every kill reads zero
+  (#1677). `_assert_import_is_the_mutated_tree` then confirms the tree rather than you assuming it.
+- Its cost is a property of the recorded matrix, in minutes:
+      "$MFG_PYTHON" -c "import json; d = json.load(open('scripts/discrimination_killmatrix.json')); print((d['baseline_seconds'] + sum(m['seconds'] for m in d['mutations'].values())) / 60)"
+- Before recording, compare the kill lists with the latest `kill-matrix-shard-*` artifacts of `discrimination.yml`
+  (kept 90 days), and remove by script any pair the runner cannot fire: `$MFG_PYTHON` holds backends the runner
+  does not install.
+- Write both files from the one run: `--write-baseline` alone leaves the matrix at the old run.
+- Then, from the main checkout, copy both back and remove the worktree, which the written files leave dirty:
+      cp /tmp/wt-discrim/$J scripts/ && cp /tmp/wt-discrim/$B scripts/ && git worktree remove --force /tmp/wt-discrim && git worktree prune
+  `--force` deletes the only copy of a long measurement, so the `&&` chain keeps a failed `cp` from reaching it.
+  `cp` clobbers silently: read `git status` afterwards.
+- One writer: the two files are one pair from one run, `git status` shows no sign of another checkout mid-sweep, and
+  a second session writing them wins silently.
 """
 
 from __future__ import annotations

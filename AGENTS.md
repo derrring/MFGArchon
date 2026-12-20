@@ -1,65 +1,40 @@
 # MFGArchon project instructions
 
-`AGENTS.md` is this repository's authoritative project guidance. `CLAUDE.md` is only a
-compatibility symlink to the same bytes. Cross-project guidance may be supplied by the host, but
-project facts, rulings, and operating procedures are owned here and must not depend on a central
-project manifest. Keep incident evidence in this repository's issues, docs, code, tests, or git
-history. Record a separately generalized cross-project lesson outside the repository only when it
-remains true after the MFGArchon-specific names and facts are removed.
+`AGENTS.md` is this repository's authoritative project guidance, and `CLAUDE.md` is a symlink to the same bytes.
+Project facts, rulings and procedures are owned here and depend on no guidance kept outside the repository. Incident
+evidence stays in this repository's issues, pull requests, docs, code, tests or git history. A lesson is recorded
+outside the repository only when it stays true with MFGArchon's names and facts removed.
 
 ---
 
-## 🎯 Repository Mission & Scope ⚠️ CRITICAL
+## Scope
 
-### MFGArchon: Public Infrastructure Package
-Production-ready infrastructure for Mean Field Games research and applications.
+### MFGArchon and mfg-research
 
-**Scope**: ✅ core infrastructure (solvers, backends, config, geometry, visualization); ✅ classical numerical algorithms (FDM, FEM, GFDM); ⛔ the neural and RL families (DGM, PINN, Actor-Critic, PPO) are **out of scope as code (deleted); the direction stays open** — see the next section; ✅ standard examples (LQ, crowd motion, traffic flow, tutorials).
+MFGArchon is the public package: core infrastructure (solvers, backends, config, geometry, visualization), classical
+numerical methods (FDM, FEM, GFDM) and standard examples (LQ, crowd motion, traffic flow, tutorials). mfg-research is
+the private repository for unpublished and experimental methods: it **imports** MFGArchon but **never modifies** it. A
+method comes here once it is published and tested.
 
-### `alg/neural/` and `alg/reinforcement/` were deleted, not frozen
+The neural and RL families (DGM, PINN, Actor-Critic, PPO: `alg/neural/` and `alg/reinforcement/`) were deleted, not
+frozen: built before the geometry and boundary-condition layer, they had no seam to it. If either paradigm returns, it
+returns designed around the geometry/BC layer rather than beside it. There is no `archive/` either: git history is the
+archive (#1710).
 
-They are gone: designed before the geometry and boundary-condition layer this library is built
-on, they had no seam to make them BC-aware. The gap was architectural, not a set of defects to patch.
+**Migration (research → infra)**: when research matures — verify it by a run that would go red if it were wrong and
+commit only what § *Admission* admits, write docs, ensure API consistency, open a PR in MFGArchon.
 
-Git history is the archive, the same reasoning that removed `archive/` in #1710. If either
-paradigm returns, it returns designed around the geometry/BC layer rather than beside it.
+### Bug fixes from research
 
-### MFG-Research: Private Research Repository
-Novel/experimental algorithms, unpublished methods. **Key principle**: MFG-Research **imports** MFGArchon but **never modifies** it.
-
-### Decision criteria
-
-| Criterion | MFGArchon (Public) | MFG-Research (Private) |
-|:----------|:-----------------|:-----------------------|
-| Maturity | Production-ready, tested | Experimental |
-| Publication | Published methods | Unpublished |
-| Stability | Pre-1.0; breaking changes ship as changelog fragments | Breaking changes OK |
-| Documentation | Comprehensive | Minimal |
-| Testing | Admitted tests only (§ *Admission*) | Exploratory |
-
-**Migration (research → infra)**: when research matures — verify it by a run that would go red if it were wrong and commit only what § *Admission* admits, write docs, ensure API consistency, open a PR in MFGArchon.
-
-### Bug fixes from research ⚠️ CRITICAL
 Before modifying MFGArchon for a bug found in mfg-research:
-1. GitHub issue with quantified validation evidence — anchored so it does not expire (§ *Closing out a fix*).
-2. Standalone validation experiment in mfg-research demonstrating the fix.
-3. Discussion + approval of approach.
-4. Reference the validation experiment in code comments:
-```python
-# Issue #542 fix. Validated in:
-# mfg-research/experiments/crowd_evacuation_2d/runners/exp14b_fdm_bc_fix_validation.py
-```
-Keep changes minimal + focused; no legacy fallbacks (use mature utilities directly); run tests before and after; verify by re-running the research experiment.
+1. A GitHub issue holds quantified validation evidence, anchored so it does not expire (§ *Closing out a fix*).
+2. A standalone validation experiment in mfg-research demonstrates the fix, and is re-run against it. The evidence
+   comment names the experiment; a code comment does not, since a reader of this public repository cannot open it.
+3. The approach is discussed and approved before the code changes.
 
----
+Keep changes minimal + focused, with no legacy fallback: use the mature utility directly.
 
-## 🏗️ Repository Structure
-
-**Top-level**: `mfgarchon/` (package), `tests/`, `benchmarks/`, `examples/` (`basic/ advanced/ applications/ tutorials/ validation/ outputs/`), `scripts/`, `changelog.d/`, `docs/`. There is no `archive/`: git history is the archive (#1710).
-
-**Package** (`mfgarchon/`): `alg/ backends/ config/ core/ extensions/ factory/ geometry/ operators/ types/ utils/ visualization/`.
-
-### Layers ⚠️ (user ruling, 2026-11-10; #2938)
+### Layers (user ruling, 2026-11-10; #2938)
 
 The package has seven layers, low to high: base, numerics, geometry, operators, model, solve, entry. Which module sits in which layer is `scripts/check_layering.py`'s `LAYERS` table, and only there.
 
@@ -82,10 +57,11 @@ A key not in its list fails the check, and so does a listed key the scan no long
 
 ---
 
-## 🎨 MFGArchon-specific conventions
+## Conventions
 
 ### Primary API pattern
-The domain model **is** the API (kernel scope discipline: no premature convenience/factory explosion — wrappers wait until post-1.0):
+
+The domain model **is** the API; convenience wrappers and factories wait until after 1.0:
 ```python
 problem = MFGProblem(...)
 result = problem.solve()                                     # Auto Mode
@@ -93,32 +69,25 @@ result = problem.solve(scheme=NumericalScheme.FDM_UPWIND)    # Safe Mode: pick t
 result = problem.solve(hjb_solver=hjb, fp_solver=fp)         # Expert Mode: bring your own pair
 result = problem.solve(max_iterations=200, tolerance=1e-8)   # explicit params, not magic "mode=" strings
 ```
-There is no factory to reach for.
 
 No interface is fixed for v1.0 yet, so user-facing text does not call any constructor form "the v1.0 API" (user ruling, 2026-10-12). `MFGProblem(model=Model(...), domain=..., conditions=Conditions(...))` is "the model/domain/conditions form", and `MFGProblem(geometry=, components=, ...)` is "the components= form".
 
-### Naming a parameter (user ruling, 2026-12-14)
-A qualifier that changes the kind of the object goes first: `terminal_coupling` is $G[m(T)]$, an object of its own and not the running coupling taken at $T$, and `conditional_terminal_cost` is a terminal cost that takes $\theta$. A qualifier written as a subscript goes after its object: a time or a place of a symbol of the problem (`m_initial` for $m_0$, `u_terminal` for $u_T$, `theta_initial`), and max, min, mean, rel or tol, abbreviated or spelled out, on any object, even where it changes the object's kind (`kappa_max` for $\kappa_{\max}$, `cfl_max`, `stagnation_tol`). A name in words whose qualifier only places the object, such as `initial_guess`, is not ruled. These clauses govern a name the library does not yet declare; a new declaration of a name it already declares keeps that name. An existing name that reads against them, such as `max_iterations`, is renamed only on the user's ruling for that name, in one PR that renames every declaration of it (§ *Removal before 1.0*). A family of descriptions of the game given per value of the common noise $\theta$ goes into the existing `hamiltonian=` or `lagrangian=`, as a type that says it is a family, and takes no parameter of its own: two parameters stating one description are two owners of it (§ *Local patches are the anti-pattern*).
-
-### Import style
+Imports, and the notation `u(t,x)`, `m(t,x)` in code, plots and documents:
 ```python
 from mfgarchon import MFGProblem, BoundaryConditions
 from mfgarchon.types import NumericalScheme
 from mfgarchon.utils.mfg_logging import get_logger, configure_research_logging
 ```
 
-### Mathematical typesetting & emoji
-There is no local override to the host's cross-project typography rules. Project notation is `u(t,x)`, `m(t,x)`.
+### Naming a parameter (user ruling, 2026-12-14)
+A qualifier that changes the kind of the object goes first: `terminal_coupling` is $G[m(T)]$, an object of its own and not the running coupling taken at $T$, and `conditional_terminal_cost` is a terminal cost that takes $\theta$. A qualifier written as a subscript goes after its object: a time or a place of a symbol of the problem (`m_initial` for $m_0$, `u_terminal` for $u_T$, `theta_initial`), and max, min, mean, rel or tol, abbreviated or spelled out, on any object, even where it changes the object's kind (`kappa_max` for $\kappa_{\max}$, `cfl_max`, `stagnation_tol`). A name in words whose qualifier only places the object, such as `initial_guess`, is not ruled. These clauses govern a name the library does not yet declare; a new declaration of a name it already declares keeps that name. An existing name that reads against them, such as `max_iterations`, is renamed only on the user's ruling for that name, in one PR that renames every declaration of it (§ *Removal before 1.0*). A family of descriptions of the game given per value of the common noise $\theta$ goes into the existing `hamiltonian=` or `lagrangian=`, as a type that says it is a family, and takes no parameter of its own: two parameters stating one description are two owners of it (§ *Local patches are the anti-pattern*).
 
 ### Physics conventions → `docs/user/CONVENTIONS.md`
-The library's conventions are stated in `docs/user/CONVENTIONS.md` and only there; this file does not
-restate them. Cite a rule by its section name, never by line number. The sections a code change most
-often needs: *The HJB equation, and the sign of every term in it*; *Hamiltonian and Lagrangian* (one
-drift owner, and what the FP solver receives); *Volatility and diffusion* (the kinds, the per-solver
-table, the one converter); *Callable signatures*; *Arrays, grids and time*. Where the code does not yet
-meet a convention, the file says so and points at the tracking issue; #2429 collects them.
+The library's conventions are stated in `docs/user/CONVENTIONS.md` and only there; this file does not restate them.
+Cite a rule by its section name, never by line number. Where the code does not yet meet a convention, the file says so
+and points at the tracking issue; #2429 collects them.
 
-### The library does not repair data ⚠️
+### The library does not repair data
 
 A value the computation produced, or the caller supplied, is not moved to where the code would like it to be, whatever the quantity: no clip, floor, renormalization, filled NaN or fallback of the library's own, warned or not (maintainer ruling, #1884; user ruling, 2026-11-04). A step is the method's only if its equations or a cited source define it; describing it does not qualify. Refuse it, report it with its size, or expose the bound as a parameter the caller sets. Any other change is the caller's, because it changes the equation solved. `docs/user/CONVENTIONS.md` § *The measure* states the input-side rule for rescaling a caller's density. Not repairs in this sense include:
 
@@ -135,14 +104,37 @@ A value the computation produced, or the caller supplied, is not moved to where 
 #2485 classifies the `np.clip` calls against this and lists the other shapes it keeps; the
 `np.maximum(·, 0)` clamps are not yet classified.
 
-### File-path anchoring ⚠️ CRITICAL
-Anchor output paths to **project root**, never CWD: ✅ `Path(__file__).resolve().parent.parent / "results"` or `${hydra:runtime.cwd}/results`; ❌ `Path("results")` / `os.getcwd()` (recursive nesting under `cd`).
+### Package management
+**Dependencies.** `[project].dependencies` in `pyproject.toml` is the one list of what an install guarantees: there is one base install, and an extra only adds to it. A package on the list is imported plainly: no code, test or document decides what happens without it, and a missing one is Python's own `ModuleNotFoundError`. A package outside the list may be guarded, whether an extra adds it or the project does not declare it. Support dev (`pip install -e .`) and user installs.
+
+### Output, plots and logging
+
+- **Anchor an output path to the project root, never the working directory:** `Path(__file__).resolve().parent.parent
+  / "results"`, not `Path("results")` or `os.getcwd()`, which nest under a `cd`.
+- **Output directories**: `examples/outputs/[category]/` and `benchmarks/results/`, both gitignored; never the root.
+- **`.gitignore` patterns stay targeted:** root-level only, `/*.png` and `/*_analysis.py` (not a global `*.png`), and
+  always `!examples/**/*.py`, `!tests/**/*.py`, `!docs/**/*.md`.
+- **Plotting**: matplotlib with `plt.show()`; Plotly or Bokeh on request.
+- **A research report** (an algorithm comparison, a convergence or validation study) is a notebook, tracked with
+  cleared outputs and an exported HTML.
+- **A long computation** (a GFDM run, a Picard sweep) saves after each iteration, appending to HDF5 with its metadata,
+  so a crash loses nothing. Run it in the background, monitor it through its log, and do not cap its time.
+- **Logging and progress bars:**
+```python
+from mfgarchon.utils.mfg_logging import get_logger, configure_research_logging
+from mfgarchon.utils.progress import create_progress_bar
+configure_research_logging("session_name", level="INFO"); logger = get_logger(__name__)
+progress = create_progress_bar(range(max_iterations), verbose=True, desc="Picard")
+for i in progress:
+    progress.update_metrics(error=error)        # a typed Protocol (#587): no hasattr on a progress bar
+    if converged: progress.log("Converged!"); break
+```
 
 ---
 
-## 🧪 Testing — repo strategy
+## Testing
 
-### Admission ⚠️ — a test earns its place before it is written (#2227)
+### Admission — a test earns its place before it is written (#2227)
 
 Before a stable version, write few tests; a necessary oracle is exempt (user ruling, 2026-09-10).
 
@@ -156,8 +148,7 @@ or a redesign. A rename, a moved owner, a narrowed input contract, a reworded me
 reorganised call path are redesigns, and an assertion that only a redesign turns red pins the
 arrangement.
 
-**Do not write a test because a change "should have one".** Most of this suite was deleted for being
-unauditable; adding to it casually is how it got there.
+**Do not write a test because a change "should have one":** a test is justified by a failure it discriminates.
 
 **A new test must be one of these, and the PR says which:**
 
@@ -180,81 +171,18 @@ unauditable; adding to it casually is how it got there.
    fails under *every* mutation and would add +1 to every kill count. Deleting on a zero count is the
    error #1715 and #1901 already record.
 
-   **A kill counts only when the test's own assertion turns red.** A mutation the library refuses
-   while a problem is built is killed by every test that builds one: #2901's consistency check
-   refuses `optimal_control_sign` that way, for the costs it checks. The matrix records every
-   `FAILED` or `ERROR` node, and every test of a module that fails to collect, as a kill
-   (`_FAILED` and `killed = set(run.failed)` in `scripts/test_discrimination.py`), so it cannot tell
-   the two apart. A kill that admits a test is confirmed by running the test under the mutation and
-   reading its own assertion fail. A `match=` that misses on a refusal that still raises, or an exact
-   comparison that differs by rounding, is not the property failing either.
+   **A kill counts only when the test's own assertion turns red.** The matrix records every `FAILED` or `ERROR`
+   node, and every test of a module that fails to collect, as a kill (`_FAILED` and `killed = set(run.failed)` in
+   `scripts/test_discrimination.py`), so a mutation the library refuses while a problem is built is killed by every
+   test that builds one (#2901's consistency check refuses `optimal_control_sign` that way). A `match=` that misses on
+   a refusal that still raises, or an exact comparison that differs by rounding, is not the property failing either.
 
-   **Kill count is a property column, not a criterion**, neither sufficient nor necessary. Not
-   sufficient: a test can kill a mutation incidentally while pinning nothing it claims. Not necessary,
-   and this is the direction that is invisible: the mutations are a **fixed, small alphabet**
-   (`MUTATIONS` declares them and `test_the_mutation_list_matches_the_parametrisation` owns the count),
-   so a test pinning a convention outside it reads zero however sharp it is.
+   **Every count is over `tests` under `scripts/ci_markers.txt`**, which leaves out `slow` and with it most of the
+   oracles: `kill_count: 2` means two defenders *in that selection*. A cost quoted over the excluded tests takes
+   numerator and denominator from the same set, and the marker filter is not a knob that could be widened.
 
-   **And every count is over `tests` under `scripts/ci_markers.txt`, a selection whose complement is
-   not merely unmeasured but unmeasurable by this instrument.** The excluded set is disproportionately
-   the oracles, because value correlates with runtime, runtime with `slow`, and `slow` with exclusion.
-
-   A cost quoted over the excluded tests takes numerator and denominator from the same set. A run over
-   part of the set gives no per-test figure, and does not license widening the marker filter.
-
-   So `kill_count: 2` means two defenders *in that selection*, and the marker filter is not a knob
-   that could be widened. Re-running the kill-matrix sweep is not the price of
-   admission, so re-measure only when adding a mutation. It leaves mutations in the tree when killed
-   (#1849, #2229), and it is **expensive**. Derive its current cost, which is a property of the file
-   beside it:
-
-   ```bash
-   "$MFG_PYTHON" -c "import json; d = json.load(open('scripts/discrimination_killmatrix.json')); print((d['baseline_seconds'] + sum(m['seconds'] for m in d['mutations'].values())) / 60)"
-   ```
-
-   ⚠️ **Run it in a detached worktree or the kills are fake.** The script mutates the checkout in
-   place (`REPO = Path(__file__).resolve().parent.parent`) and its own docstring records #1677 — a
-   run that leaves the *original* module imported gives all-zero kills that read as "nothing
-   discriminates". Both `.venv` and `mfg_env` editable-install `mfgarchon` to the main checkout, so
-   that is the tree an import can fall back to. Setuptools *appends* `_EditableFinder` to
-   `sys.meta_path`, after `PathFinder`, so under `-c` and `-m`, which both put cwd on `sys.path`, a
-   `cd <worktree>` alone resolves `mfgarchon` to the worktree with no `PYTHONPATH`. **Not under script
-   form**: `python scripts/foo.py` puts the *script's* directory on `sys.path[0]` and never cwd, and the
-   import then falls through to the editable install. Bind `PYTHONPATH` because of that asymmetry, and
-   because `_assert_import_is_the_mutated_tree` in `scripts/test_discrimination.py` then *confirms* the
-   tree rather than you assuming it. The recipe:
-
-   ```bash
-   git worktree add --detach /tmp/wt-discrim <sha>
-   cd /tmp/wt-discrim && PYTHONPATH=/tmp/wt-discrim "$MFG_PYTHON" scripts/test_discrimination.py \
-       --json scripts/discrimination_killmatrix.json \
-       --write-baseline scripts/discrimination_baseline.json
-   ```
-
-   Before recording, compare the sweep's kill lists with the latest `kill-matrix-shard-*` artifacts of
-   `discrimination.yml` (kept 90 days), and remove by script any pair the runner cannot fire, since
-   `$MFG_PYTHON` holds backends the runner does not install.
-
-   Write **both** files from the one run: `--write-baseline` alone leaves the matrix at the old run,
-   which the script says in its own error message.
-
-   **The two JSONs land inside the worktree, so copy them back and tear it down** — neither is
-   automatic, and a worktree `git status` cannot see:
-
-   ```bash
-   cp /tmp/wt-discrim/scripts/discrimination_killmatrix.json scripts/ \
-     && cp /tmp/wt-discrim/scripts/discrimination_baseline.json scripts/ \
-     && git worktree remove --force /tmp/wt-discrim && git worktree prune
-   ```
-
-   `--force` is **required**, not a convenience: the sweep leaves mutations in the tree when killed,
-   so the worktree is dirty by construction and plain `git worktree remove` refuses it every time. The
-   `&&` chain is what makes that safe: `--force` deletes the only copy of a long measurement, so a
-   failed `cp` must not reach it. The `cp` clobbers silently, so check `git status` afterwards
-   rather than assuming you were the only writer.
-
-   And **do not let two sessions write these files**: they are one artifact pair recorded by one run,
-   `git status` shows no sign of another checkout mid-sweep, and the second writer silently wins.
+   **Re-running the kill-matrix sweep is not the price of admission.** When to re-record, its recipe and its cost are
+   in `scripts/test_discrimination.py`'s docstring. Write **both** files from the one run.
 
    A PR that deletes a test the matrix credits removes, by script, that test's node ID from the
    matrix's `killed_by` and from each mutation's `killed` list, lowers each such mutation's
@@ -419,83 +347,52 @@ the evidence comment holds the scan's run at the head and on one planted decider
 The sweep's PRs go by area, and the kill matrix is re-recorded
 once, after the last.
 
-**Three questions, three sections. None overrules another.**
+**State in the test the convention it defends.** The Joplin `[Principle] Conventions Index` is a private note a reader
+outside this machine cannot open, and it and the mutations in `scripts/discrimination_baseline.json` are nearly
+disjoint (#2227): neither is the list. A test defending something on neither is admissible under class 1 or 2 on its
+own merits.
 
-| question | answered by |
-|---|---|
-| what does a **fix** end with? | § *Closing out a fix* — and *"there is no oracle for this yet"* plus a filed issue is an accepted close-out that writes **no test**, with the symptom's run where it can be reproduced |
-| does a proposed **test** earn its place? | here |
-| **where** does an admitted test live? | the table below, under this same `##`. It says which *kind* a thing gets **if** a test is written; it does not oblige one |
+**Nothing here licenses deleting a test on a count.** The deletable sets are the structurally tautological one, found
+by **reading**, the assertions a change deletes when it breaks them, and what the suite sweep deletes; never the inert
+one, found by counting, inside which #1715 records five genuine cross-path pins (#1901). The four classes are
+judgements: apply them by reading the candidate, and for class 1, other than a refusal it admits by reading, by running
+it under its regression, never by matching a keyword.
 
-This section and § *Closing out a fix* differ in order and in membership. A happy-path run that
-went red with the fix reverted can be an honest way to **close** a fix, recorded and saying what it
-would not catch; it is not a reason to **add** a test, and it is never committed. Committing a test for it
-anyway is the moment to file the "no oracle yet" issue instead.
-
-**"Which convention does it defend" is a question, not a lookup.** The Joplin `[Principle]
-Conventions Index` and the mutations in `scripts/discrimination_baseline.json` are nearly disjoint (#2227),
-and neither is the list. A test defending something on neither is admissible under class 1 or 2 on its
-own merits. The index is a private Joplin note that a reader outside this machine cannot open, so state
-the convention in the test rather than cite the index.
-
-**Nothing here licenses deleting a test on a count.** The deletable sets are the structurally
-tautological one, found by **reading**, the assertions a change deletes when it breaks them, and what
-the suite sweep deletes (above); inert-by-counting is a different set, and #1715 records five
-genuine cross-path pins inside it. The four classes are judgements: apply them by reading the
-candidate, and for class 1, other than a refusal it admits by reading, by running it under its
-regression, never by matching a keyword.
-
-Cross-project testing discipline governs what a change's verification covers (edge/stress/failure cases, "coverage = paths whose failure you'd catch"); § *Admission* decides what of it is committed. This section governs **where** an admitted test lives — a hybrid approach for research code that evolves fast:
-
-- **Unit tests (`tests/unit`, `tests/integration`)** — public APIs (`problem.solve()`), core infra (config/problem/result/backend), numerical correctness that must not regress. They run in the local gate on every push, and on GitHub in the smoke subset, `python-compat.yml`, `discrimination.yml`, nightly and release.
-- **Examples (`examples/`)** — complete user workflows, not quick algorithm testing.
-- **No `if __name__ == "__main__":` block in a library module.** The CLI entry point `utils/cli.py` is the one exception.
+**Where an admitted test lives** (this obliges no test):
 
 | Code type | Test type |
 |:----------|:----------|
-| `problem.solve()`, config system | Unit |
-| New HJB/FP solver | Unit: one oracle (an exact or manufactured solution) |
-| Visualization | An example in `examples/` |
-| Utility function | Unit |
+| `problem.solve()`, config, core infrastructure | `tests/unit` or `tests/integration` |
+| New HJB/FP solver | one oracle there (an exact or manufactured solution) |
+| Visualization | an example in `examples/`, which holds complete user workflows, not algorithm tests |
+| Utility function | `tests/unit` |
 
-### The dimension must be able to express the property under test ⚠️
+No library module has an `if __name__ == "__main__":` block; the CLI entry point `utils/cli.py` is the one exception.
 
-Not "prefer 2D" and not "1D is cheaper". The rule is that **a test in a dimension that cannot
-express the property is not a weak test — it cannot fail at all**, and it reads exactly like a
-passing one.
+### The dimension must be able to express the property under test
 
-- **Needs d ≥ 2**: anything involving a normal/tangential decomposition, an axis pairing, a corner,
-  a transpose, or anisotropy. A 1D wall's normal is always the coordinate axis and there is no
-  tangential component, so a scheme that mishandles the tangential part passes 1D by construction.
-  Note the scope: d ≥ 2 is **necessary** for these, not sufficient.
-- **Fully expressed in d = 1**: sign conventions, time-stepping order, convergence criteria, scalar
-  contracts, source-term plumbing. Here 2D buys runtime and nothing else.
+A test in a dimension that cannot express the property is not a weak test — **it cannot fail at all**, and it reads
+exactly like a passing one.
 
-**The discriminator is measurable, so do not argue it.** Write a mutation that breaks the property,
-run it in 1D, and read the difference.
+- **Needs $d \geq 2$**: a normal/tangential decomposition, an axis pairing, a corner, a transpose, anisotropy. A 1-D
+  wall's normal is always the coordinate axis and there is no tangential component, so a scheme that mishandles the
+  tangential part passes 1-D by construction.
+- **Fully expressed in $d = 1$**: sign conventions, time-stepping order, convergence criteria, scalar contracts,
+  source-term plumbing. Here 2-D buys runtime and nothing else.
 
-**`max|diff| = 0` in 1D means a test § *Admission* admits must go up a dimension. It does not mean going up is
-sufficient.** A 2D fixture that is symmetric in the relevant variable cannot express a defect in
-that variable either, and it looks exactly as healthy as one that can.
+**The discriminator is measurable, so do not argue it.** Write a mutation that breaks the property, run it in 1-D, and
+read the difference. `max|diff| = 0` in 1-D means a test § *Admission* admits must go up a dimension. It does not mean
+going up is sufficient: a 2-D fixture that is symmetric in the relevant variable cannot express a defect in that
+variable either. A half-period wavenumber, so that the mirror ghost and the periodic ghost stop coinciding, and an
+asymmetry between the axes, so that a transposed field shows, are what let a fixture separate a defect from its
+absence. A 2-D test whose 1-D reduction separates the same mutants owes its runtime an explanation, and a test of a
+directional property, in any dimension, owes a mutant showing it can fail.
 
-Two things make a fixture able to separate a defect from its absence: a half-period wavenumber, so the mirror
-ghost and the periodic ghost stop coinciding; and an asymmetry between the axes, so transposing the
-field is detectable. Neither is about dimension. **The question is never "is this 2D" — it is "can this fixture express the defect",
-and dimension is only the first thing that can make the answer no.**
+### Capturing a log record in a test
 
-The burden runs both ways: a 2D test whose 1D reduction separates the same mutants owes its runtime
-an explanation, and a test of a directional property — in any dimension — owes a mutant showing it
-can fail.
-
-This is the cross-project "non-discriminating test data" rule applied to dimension — the same shape
-as a uniform density that cannot separate a gradient-form bug from a correct scheme.
-
-### Capturing a log record in a test ⚠️
-
-Use the **`mfg_caplog`** fixture (`tests/conftest.py`), never plain `caplog`. `MFGLogger` sets
-`propagate = False` (`logger.py:211`), so whether `caplog` sees an mfgarchon record differs by
-pytest version, and the two in use here — the gate interpreter's and the one `uv run --group dev`
-resolves — disagree. `mfg_caplog` removes the dependence.
+Use the **`mfg_caplog`** fixture (`tests/conftest.py`), never plain `caplog`: whether `caplog` sees an mfgarchon record
+depends on the pytest version (#2083). `logger=` is required — there is no root to fall back to, and the no-argument
+form would capture nothing silently.
 
 ```python
 def test_the_drift_is_reported(mfg_caplog):
@@ -504,74 +401,47 @@ def test_the_drift_is_reported(mfg_caplog):
     assert mfg_caplog.messages  # or .records for the LogRecord itself
 ```
 
-`logger=` is required — there is no root to fall back to, and the no-argument form would capture
-nothing silently.
+**Pair every absence assertion with a presence assertion on the same logger name.** `assert not mfg_caplog.records` is
+satisfied by a misspelt name exactly as by a solve that did not warn.
 
-**A *wrong* name is the same failure wearing a different face, and the fixture does not catch it.**
-`assert not mfg_caplog.records` is satisfied by a typo exactly as it is by a solve that did not warn.
-The discipline that catches it is at the call site: **pair every absence assertion with a presence
-assertion on the same logger name**, so a typo fails the presence half loudly.
+### Closing out a fix — name the oracle, or say there isn't one
 
-### Closing out a fix ⚠️ — name the oracle, or say there isn't one
+"Add a test" is **not** the default close-out for a fix here. State which of these the fix ends with, in the PR body,
+in this order of preference:
 
-"Add a test" is **not** the default close-out for a fix here. Most of this suite does not react when
-the physics the library exists to get right is broken, and the conventions that are defended are
-defended very unevenly.
+1. **An external oracle** — a law the scheme must reproduce, computed independently of the scheme: regime masses
+   against `M(0) @ expm(Qt)`, an LQG analytic solution, a closed form. It cannot go tautological when the two paths are
+   later consolidated, which is what kills agreement tests.
+2. **A mutation-verified convention pin** — the mutation stated, with the run in which the pin's own assertion turned
+   red under it. It is committed only where § *Admission* admits it; otherwise its run stays in the evidence comment.
+3. **A capability cell** — when the question is "can this configuration solve at all". Deliberately fixed-size: the
+   matrix must not grow with the library.
+4. **A happy-path run that went red with the fix reverted** — recorded in the evidence comment and not committed,
+   saying what it would not catch. It is not a reason to add a test.
 
-**The current numbers are not written here, on purpose.** `./scripts/local_ci.sh` prints them beside
-the suite result, with its own staleness flag when the suite has moved since the baseline was
-recorded. A fraction copied into this file goes stale the day the mutation list or the suite moves.
+"There is no oracle for this yet" is an acceptable close-out and a fileable issue; for a fix whose symptom can be
+reproduced, that run, red at the base and green at the head, is still owed. A green suite is not evidence: independent
+review has found defects with the full local gate green (#1802).
 
-**The same expiry governs a quantified claim in an issue; where the number is mandatory
-(§ *Bug fixes from research*), so is the anchor.** Write it over something that cannot move — a
-commit sha, a count over past commits, a published constant — or name the command that owns it.
-A count of solvers that drop a source term expires on the next fix; the same sentence at a named sha
-does not, and neither does a count of the tests one campaign added, which is quantified over history
-rather than over the tree. That is the whole test: **a claim quantified over the current
-tree drifts the moment someone fixes it; one quantified over immutable history cannot.** It also
-runs backwards — read what an existing claim quantifies over and you know whether it has already
-expired, without executing it.
+**The discrimination figures are not written here.** `./scripts/local_ci.sh` prints them beside the suite result, with
+its own staleness flag. Read the vector, not the fraction (#2148): `scripts/discrimination_baseline.json` holds the
+per-convention kill counts, and an aggregate cannot show a convention held by two tests. The distinct-test figure is
+in `scripts/discrimination_killmatrix.json` and nowhere else; summing the baseline's counts counts a test once for
+each mutation it kills.
 
-The **title** carries this hardest, because it is what a reader takes without opening anything. When
-a re-derivation moves the number, move the title with it in the same pass.
-
-**Read the vector, not the fraction** — an aggregate over the whole suite cannot show a convention
-held by two tests, which is the thing you would act on (#2148). Two cautions when you do:
-`scripts/discrimination_baseline.json` holds the per-convention kill counts — the vector. The
-distinct-test figure the gate prints is in `scripts/discrimination_killmatrix.json` and nowhere
-else; summing the baseline's counts does not give it, because a test that kills several mutations is
-counted in each.
-**Inert is not the same as worthless.** The deletable sets are the **structurally tautological**
-one, found by reading, the assertions a change deletes when it breaks them, and what the suite
-sweep deletes (§ *Admission*); never the inert one,
-found by counting (#1901, #1715).
-
-So state which of these the fix ends with, in the PR body, in this order of preference:
-
-1. **An external oracle** — a law the scheme must reproduce, computed independently of the scheme.
-   Regime masses against `M(0) @ expm(Qt)`; an LQG analytic solution; a closed form. Cannot go
-   tautological when the two paths are later consolidated, which is what kills agreement tests.
-2. **A mutation-verified convention pin** — the mutation stated, with the run in which the pin's own
-   assertion turned red under it. Unverified, a
-   pin is a claim about discrimination with no measurement behind it. It is committed only where
-   § *Admission* admits it; otherwise its run stays in the evidence comment.
-3. **A capability cell** — when the question is "can this configuration solve at all". Deliberately
-   fixed-size: the matrix must not grow with the library.
-4. **A happy-path run that went red with the fix reverted** — recorded in the evidence comment and
-   not committed, saying what it would not catch.
-
-"There is no oracle for this yet" is an acceptable close-out and a fileable issue; for a fix whose symptom can be reproduced, that run, red at the base and green at the head, is still owed. A green suite is not evidence: independent review has found defects with the full local gate green (#1802).
-
-Adding tests must be justified by a failure they discriminate, not by "should test more". Assert on
-the relevant disagreement, not merely on validity; every defect above sat on a covered line.
+**A quantified claim must be anchored or it expires**, in an issue and above all in its title, which is what a reader
+takes without opening anything. Write it over something that cannot move — a commit sha, a count over past commits, a
+published constant — or name the command that owns it. A claim quantified over the current tree drifts the moment
+someone fixes it; one quantified over immutable history cannot. When a re-derivation moves the number, move the title
+with it in the same pass.
 
 ---
 
-## 🔧 Development workflow
+## Development workflow
 
 A rule here states what to do and why. An incident, a measurement or a figure that supports it stays in the issue or pull request that holds it; a passage here that holds one is rewritten to its rule. A rule in this file that proves wrong, or that costs more than it catches, is revised or deleted as soon as that is seen, not worked around (user ruling, 2026-12-18).
 
-### Removal before 1.0 ⚠️ (user rulings, 2026-11-09)
+### Removal before 1.0 (user rulings, 2026-11-09)
 Before 1.0 nothing is deprecated. A name, parameter, keyword or value the library no longer wants is deleted in the PR that replaces it, with a `removed` changelog fragment naming it and what replaces it. It is not kept behind a warning, an alias, a redirect, or a stub that raises.
 - No `DeprecationWarning` or `PendingDeprecationWarning` is added, and no deprecation or retirement decorator. A retired name is not refused by name: Python's own `TypeError`, `AttributeError` or `ImportError` names it. The exception is a function that swallows unknown keywords (`**kwargs`): drop the `**kwargs` if no caller needs it; otherwise refuse the retired keyword by name, inline, and the PR says which.
 - A symbol another of the user's repositories uses is deleted only on the user's ruling, and that repository's migration is the user's.
@@ -584,7 +454,7 @@ This repository is pre-1.0: fix a cross-cutting defect at the highest owning abs
 the redundant path instead of preserving a local fork. Breaking changes accumulate as `changelog.d/` fragments (#1521) and ship in the current `v0.MINOR.x` patch line unless the
 maintainer explicitly chooses a minor release; do not add compatibility shims for unreleased code.
 
-### Local patches are the anti-pattern ⚠️ (user ruling, 2026-10-12; #2626)
+### Local patches are the anti-pattern (user ruling, 2026-10-12; #2626)
 
 The paragraph above states the target. A **local patch** fixes a defect where it was found while other members of its class remain, which that paragraph rules out. The level is chosen when the work is planned, so the plan and the PR body of every defect fix carry a **class line**, whose class is the fact its item 1 names:
 
@@ -611,7 +481,7 @@ A census is written at plan, by script, and re-run at the head. A member present
 
 **Removing a duplicate** (user ruling, 2026-12-18). Where two or more places do one job — two classes, two code paths, two ways of declaring one input — the user rules which stays, and one PR deletes the others and moves their callers to it. Its census is the callers and readers of each deleted symbol, found by searching the tracked tree for the symbol's name, a string, a `getattr` or a registry use included. Its evidence is the gate and one comparison run: on each moved caller's input, the deleted place's result at the base against the survivor's at the head, with each difference the ruling intends named in the PR body. It owes no census script beyond that search; where it fixes a defect, its class line names the survivor as owner and the first guarantee of item 4 as what holds the fact. § *Removal before 1.0* and § *Review before merge* apply to it as to any PR. A duplicate found during other work is filed as § *Before filing an issue* says, and its removal waits for the user's ruling on which place stays.
 
-### A PR stays at its plan ⚠️ (user ruling, 2026-10-25)
+### A PR stays at its plan (user ruling, 2026-10-25)
 
 The plan approved for a PR fixes its scope, as its class line (§ *Local patches are the anti-pattern*) fixes its fact and members. A finding made during the work that is neither in the plan nor a member of the class its class line names goes through § *GitHub issue/PR management*'s *Before filing an issue*, and the work continues on the plan. Its author does not widen the PR on their own judgement. A member of that class found during the work is not such a finding: § *Local patches are the anti-pattern* decides it. Nor is anything § *Review before merge* makes a blocker in the diff, including a defect the diff newly exposes: the PR fixes it.
 
@@ -623,20 +493,16 @@ A finding is **structural** when any of these holds:
 
 The author sends a structural finding to the plan's approver in one line and keeps working the plan. The approver rules whether the PR takes it or it goes through *Before filing an issue*; anything the first paragraph has the PR fix, the PR takes. For a finding present at the base sha that is not a member of a class line the plan names, the default is *Before filing an issue*, which decides whether it is folded, ledgered, or given an issue and a plan of its own; the PR takes it only when the class fix of a class line its approved plan already names, or the stage of that fix this PR carries, cannot be completed without it, and the ruling names which (user ruling, 2026-11-27; #3007, class lines 5–7). The default changes where the fix lands, not how soon: § *Local patches are the anti-pattern*'s paragraph on how soon a class is searched still sets the order. A PR that takes it records this where the plan's approval is recorded (for a defect fix, the issue comment that holds it), and the PR body and its class lines follow. From review 1 on, the finding's fix is a class fix with its own class line; for a defect present at the base sha, § *Review before merge*'s bullet on a defect that predates the PR already requires this.
 
-### Version-bump checklist ⚠️ MANDATORY
-In a single commit:
-1. `pyproject.toml:11` — `version = "X.Y.Z"` + inline `# vX.Y.Z: <one-line scope>`.
-2. `CHANGELOG.md` — collate the `changelog.d/` fragments into a new `## [X.Y.Z] - YYYY-MM-DD` section: `python scripts/collate_changelog.py --version X.Y.Z --date $(date +%F)`, paste it under the new heading, then `git rm changelog.d/*.md` (keep the README). Keep-a-Changelog categories. *One-time (#1521):* the pre-#1521 `## [Unreleased]` block is promoted by hand at the first release after #1521; from then on fragments own the changelog.
-3. `scripts/citation_baseline.json` — re-record it: `python scripts/check_citations.py --write-baseline`. Step 2 moves `changelog.d/` prose into `CHANGELOG.md`, which the citation ratchet exempts, so **both its pins fire on a correct release**. This is mechanical and expected; the gate says so in its own message.
-
-Do **not** edit: `mfgarchon/utils/version.py` (reads `importlib.metadata`; `mfgarchon/__init__.py` re-exports it as `__version__`), backend version reporting (external libs), historical version notes in docstrings. Sanity check: `grep -rn "^version =\|^__version__ =" pyproject.toml mfgarchon/` — only `pyproject.toml:11` should change.
-
 ### Branches & PRs
 - **Branch naming (MANDATORY)**: `<type>/<short-description>` — `feature/ fix/ chore/ docs/ refactor/ test/`.
 - **Never commit directly to `main`.** The server enforces it: a ruleset on `main` requires a pull request, signed commits and the fast-tier status checks, and refuses a force push or deletion; re-check with `gh api repos/derrring/MFGArchon/rules/branches/main`. The local hook does not check the ref. Create the PR when you push; delete merged branches.
-- **Prune local branches periodically**: `./scripts/prune_local_branches.sh` **classifies and prints evidence; it never deletes.** Deletion stays manual because each of its three signals can be wrong in a way that costs unmerged work — the content check reverse-applies against the *working tree* rather than `main`, so its verdict moves with the checkout and with uncommitted edits; the merged-PR check matches head-ref *names*, and a head-ref name can belong to more than one merged PR; and a 3–4 digit run in a branch name may be a grid size rather than an issue. Read the branch, record the sha, then `git branch -D`. The script aborts rather than guessing if the merged-PR fetch looks truncated. Note `git status` never reports what a worktree costs: one `??` entry at best, and nothing at all under an ignored path such as `.claude/worktrees/` (`.gitignore:77`), so use `git worktree list`.
+- **Local branches**: `./scripts/prune_local_branches.sh` **classifies and prints evidence; it never deletes**, because
+  each of its signals can be wrong in a way that costs unmerged work. Read the branch, record the sha, then
+  `git branch -D`. `git status` does not show a worktree under the ignored `.claude/worktrees/`; use
+  `git worktree list`.
 - **PR granularity is a preference, not a mandate.** Granular (one fix / PR) is fine; batch *related, low-risk* fixes into one PR (one commit each, `Closes #A #B #C`) when the plan is made, to save CI runs. Split out anything *risky / independent / large (>~1d)* regardless.
-- **Changelog per PR (#1521)**: add a `changelog.d/<slug>.<category>.md` fragment (category ∈ `added/changed/removed/fixed`) — do **not** edit `CHANGELOG.md`. Fragments are separate files, so PRs never conflict on the changelog (batched or not). See `changelog.d/README.md`.
+- **Changelog per PR (#1521)**: add a `changelog.d/<slug>.<category>.md` fragment, as `changelog.d/README.md` says —
+  do **not** edit `CHANGELOG.md`.
 - **Before merge**: the **local** full suite is authoritative — `./scripts/local_ci.sh` (see *Pre-commit / pre-merge checks*). GitHub's PR checks are a fast tier only and green there is **not** sufficient.
 - **Review before merge (MANDATORY)**: run an **independent adversarial review** of the PR before merging — a fresh reviewer (subagent / cross-model / worktree-isolated), *not* just author self-review. Merge only when it returns MERGE-OK, or after fixing every blocker it raises and re-reviewing. Local-green ≠ correct. A review blocks only on substance (user ruling, 2026-10-08):
   - **Blocker**: a behaviour defect in the diff; a user-facing false statement (docs, error message, changelog) that would lead a user to solve a different problem; or a claimed fix with no test that goes red without it, committed only where § *Admission* admits it and otherwise kept in scratch with its run in the evidence comment, unless the body lists it under *Known pin gaps* as having no oracle yet, with the issue that records it, and the evidence comment holds a run of its symptom red at the base and green at the head wherever the symptom can be reproduced (user rulings, 2026-11-26 and 2026-12-10); or a partial fix that no admission in § *Local patches are the anti-pattern* covers, whatever its class line says. Fix it, then re-review. For a user-facing false statement, the re-review reads only the corrected text, since a corrected statement needs a second reader too. It counts as the next of the PR's three reviews.
@@ -653,7 +519,7 @@ Do **not** edit: `mfgarchon/utils/version.py` (reads `importlib.metadata`; `mfga
   - **An evidence comment carries what a claim reads, once** (user ruling, 2026-11-27; #3002). A comment on an issue the PR or its plan addresses, or on the PR where it addresses none, holds the command, the sha or shas, and the output rows a claim in it reads; a reader who wants the rest runs the cited command at the cited sha. A script's source goes up once per version and is cited after that by its comment id, the number in the comment's URL. Such a comment restates no ruling, plan or earlier comment, and links them instead, because a copy costs each reader who opens it and does not follow its source. In such a comment a count, and in such a comment or the body a universal claim (one over every member of a set, such as "all", "each", "every", "any", "always", "none", "never" or "no") or a claim that something was checked or confirmed, is written after its command has run and sits beside that command and its sha or shas; the review record's line in the body keeps the exemption the bullet above gives it.
   - **A review's checkouts are worktrees, not copies, and they leave with the review** (user ruling, 2026-11-11). Whoever puts a review's base or head on disk, the reviewer or the session that dispatches it, takes `git worktree add --detach <scratch>/<name> <sha>`, or `mkdir -p <dir> && git archive <sha> | tar -x -C <dir>` where it needs no git, and the session that opened it removes it once the review has returned: `git worktree remove <scratch>/<name>`, or `rm -rf <dir>` for an archive. `git worktree remove` deletes ignored caches without `--force` and refuses only on a tracked change or an untracked file, which a read-only review should not have made, so read `git -C <scratch>/<name> status` before adding `--force`. A script run there imports the main checkout unless `PYTHONPATH` names the worktree (#1868). A recursive copy of a working tree carries its ignored directories along (`.venv`, `.mypy_cache`, `__pycache__`), and macOS's daily `/usr/libexec/tmp_cleaner` deletes a file under `/tmp` only once its access, modification and change times are all more than three days old, so a long session's copies outlive their reviews.
 
-### GitHub issue/PR management ⚠️ MANDATORY
+### GitHub issue/PR management
 
 **What needs no per-item approval.** Filing an issue under the filing rule, a comment, a label, a fold line, a push and opening a PR need no per-item approval. A merge needs none when its last review is MERGE-OK, its gate is green and it is not a partial fix. Everything else stays with the user: a merge with a Blocker outstanding or under an admission, the third of three PRs in a row that raise the test count (§ *Admission*), a fourth review, a change to `AGENTS.md`, anything sent to an external contributor, and any ruling other than a plan approver's on its plan's scope and structure, or than the approving session's on the suite sweep's held deletions (§ *Admission*).
 
@@ -663,10 +529,9 @@ Do **not** edit: `mfgarchon/utils/version.py` (reads `importlib.metadata`; `mfga
 
 ```bash
 gh issue edit N --add-label "priority: medium,area: algorithms,size: small,type: enhancement"
-git checkout -b feature/descriptive-name
 gh pr create --title "…" --body "Fixes #N" --label "priority: medium,area: algorithms,size: small,type: enhancement,status: in-review"
 ```
-Feature process: issue (labelled) → branch → core code in `mfgarchon/<sub>` → examples → verification (§ *Admission*) → docs → benchmarks → label PR to match.
+Bugs go to GitHub issues (`gh issue create`), not to `docs/bugs/*.md`.
 
 **Before filing an issue** (user rulings, 2026-10-09, 2026-10-18, 2026-10-19 and 2026-12-07). Search issues by family label, `gh issue list --label "family: <name>" --state all --limit 1000`, and by code site or owner, `gh issue list --search "<name>" --state all --limit 1000`. Leave out any `in:` qualifier, so the search reads comments too: folds and ledger entries sit in comments. `--state all` brings in the closed issues the reopen case needs. 1000 is the search API's cap. Piped or with `--json`, a smaller limit truncates without any sign, and so does the cap, so a result as long as its limit may have been cut off. Then take the first of these that applies:
 1. **Open a new issue** when the finding needs a separate decision, or when folding would lose its priority or size, even if an open issue's fix or approved staged plan covers it. A default-path wrong result "pre-empts as before" (#2573), so folding it into a lower-priority issue loses its priority. During the #2512 phase, a low-priority behaviour defect off the default path that this case would open is ledgered instead (case 4), and its decision is made when the ledger is triaged (user ruling, 2026-12-07).
@@ -677,133 +542,83 @@ Feature process: issue (labelled) → branch → core code in `mfgarchon/<sub>` 
 
 **Before merging** (user ruling, 2026-10-18). Search open issues for the functions and files the diff changes (`gh issue list --search "<name>" --limit 1000`, again with no `in:` qualifier), and judge each hit as still live or fixed. An issue the diff fixes is closed by reference (`Fixes #N`) or, found at merge, closed with the commit named. Report each issue the merge closed beyond the PR's `Fixes` list, or that there was none.
 
-### Ruff pinning
-Pin the ruff version (reproducible formatting, no surprise CI failures). Update it by hand, with `python scripts/update_ruff_version.py --update`.
+**Before closing an issue, or opening a PR for it**, read the *original* issue, not the commit messages: check every
+acceptance criterion, answer every discussion point, confirm every subtask, and record any deviation in the issue before
+closing it.
 
-### `.gitignore` — targeted patterns (preserve valuable code) ⚠️
-Root-level only: `/*.png`, `/*_analysis.py` (not global `*.png`). Always `!examples/**/*.py`, `!tests/**/*.py`, `!docs/**/*.md`.
+### Version-bump checklist
+In a single commit:
+1. `pyproject.toml` — `version = "X.Y.Z"` + inline `# vX.Y.Z: <one-line scope>`.
+2. `CHANGELOG.md` — collate the `changelog.d/` fragments into a new `## [X.Y.Z] - YYYY-MM-DD` section: `python scripts/collate_changelog.py --version X.Y.Z --date $(date +%F)`, paste it under the new heading, then `git rm changelog.d/*.md` (keep the README).
+3. `scripts/citation_baseline.json` — re-record it: `python scripts/check_citations.py --write-baseline`. Step 2 moves `changelog.d/` prose into `CHANGELOG.md`, which the citation ratchet exempts, so **both its pins fire on a correct release**. This is mechanical and expected; the gate says so in its own message.
+
+Do **not** edit: `mfgarchon/utils/version.py` (reads `importlib.metadata`; `mfgarchon/__init__.py` re-exports it as
+`__version__`), backend version reporting (external libs), historical version notes in docstrings. Sanity check:
+`grep -rn "^version =\|^__version__ =" pyproject.toml mfgarchon/` — only the `version =` line of `pyproject.toml`
+should change.
 
 ### Pre-commit / pre-merge checks
 ```bash
 pytest tests/unit/test_affected_module.py            # iterate on the affected module
 ./scripts/local_ci.sh --fast                         # lint/format/ratchet only — this is the one you run
-./scripts/local_ci.sh                                # THE GATE — the pre-push hook runs this; see the note below
+./scripts/local_ci.sh                                # THE GATE — the pre-push hook runs this
 ./scripts/local_ci.sh --release                      # the gate with @slow; every slow: oracle target must pass — at a version bump
 ruff check mfgarchon/affected_module.py && ruff format --check mfgarchon/affected_module.py
 mypy mfgarchon/affected_module.py
 ```
-⚠️ **Do not run the full gate by hand before pushing — the `pre-push` hook runs it.** Running it
-manually and then pushing pays for it twice, and the second run is the one that decides. The ladder
-for this repo is:
-
-| step | command |
-|---|---|
-| after every edit | `ruff check --fix … && ruff format …`, or `./scripts/local_ci.sh --fast` |
-| after every edit | the test files you touched, by path |
-| when behaviour could have changed | the blast radius **by path**, not by `-k` name match |
-| at the boundary | **`git push`** — the hook runs the gate, once |
-
-The one case for running it by hand: you need to *read* its diagnostics (discrimination fraction,
-capability baseline, fail-fast counts) rather than just pass. Then run it, and push with
-`--no-verify` only if the working tree has not moved since.
+**Do not run the full gate by hand before pushing — the `pre-push` hook runs it.** Running it manually and then pushing
+pays for it twice, and the second run is the one that decides. After every edit, `ruff check --fix … && ruff format …`
+or `./scripts/local_ci.sh --fast`, and the test files you touched, by path; when behaviour could have changed, the
+blast radius **by path**, not by `-k` name match; at the boundary, **`git push`**, and the hook runs the gate once. Run
+it by hand only to *read* its diagnostics (discrimination fraction, capability baseline, fail-fast counts), and then
+push with `--no-verify` only if the working tree has not moved since.
 
 Between fix rounds, push, so the hook runs the gate, and run what the fix's reach touches and the red runs for the tests the round adds. The second stack (main's `.venv`, beside `mfg_env`) and a repeated fuzz run once, when a review returns MERGE-OK; a failure there that does not reproduce at the base sha is a Blocker, and one that does goes through *Before filing an issue*. Logic a correction adds still gets its own fuzz before the next review.
 
-⚠️ **From a `git worktree` the gate names the tree it measured, and refuses if it is the wrong
-one.** `gate package : <path>` sits beside `gate interpreter`, in the head and in the pasted tail,
-and `scripts/local_ci.sh` exits before any check when that path is not under the tree being gated
-(#2154).
+**Ruff is pinned** (reproducible formatting, no surprise CI failures). Update it by hand, with
+`python scripts/update_ruff_version.py --update`.
 
-**No static count tells you which steps import.** `capability_census.py` calls
-`importlib.import_module(package)`, a real in-process import that no import-shaped text pattern and
-no AST import-scan can see. Run the blocking finder over the actual invocation instead.
+**Set `MFG_PYTHON`; the gate binds `PYTHONPATH` itself** (#2154). `MFG_PYTHON` is **not optional when a virtualenv is
+active**, because the gate's `CANDIDATES` try `python` and `python3` on `PATH` before `mfg_env`.
 
-**Set `MFG_PYTHON`; `PYTHONPATH` is not yours to remember** — the gate binds it for itself
-(#2154) — bound onto its own `scripts/*.py` invocations, deliberately **not** an `export`, because
-`-P` removes CWD from `sys.path` but not `PYTHONPATH`, and an exported root re-arms the `-m`
-shadowing the `-P` exists to prevent. That is what makes the pre-push hook usable from a worktree. `MFG_PYTHON` stays yours:
-interpreter selection is a judgement the gate cannot make for you, and it is **not optional when a
-virtualenv is active**, because the gate's `CANDIDATES=(python python3 <mfg_env>)` tries PATH first.
+**Do not give a worktree its own virtualenv.** An activated venv satisfies the gate's probe in full, so nothing about the
+selection looks wrong while it runs the wrong toolchain. `uv sync` reproduces the project's resolved set; ruff is not
+in it and has one owner: `uv pip install "ruff==$(python scripts/update_ruff_version.py --print-current)"`. Treat the
+gate's `WARN ruff <version> ran, but .pre-commit-config.yaml pins <version>` as a refusal.
 
-⚠️ **Do not give a worktree its own virtualenv.** The hazard is the activated venv itself, whatever
-it holds: it satisfies the gate's probe in full, so nothing about the selection looks wrong while it
-runs the wrong toolchain and reports warning identities the pinned one cannot emit. `uv sync`
-reproduces the project's resolved set; ruff is not in it and has one owner:
-`uv pip install "ruff==$(python scripts/update_ruff_version.py --print-current)"`.
-
-The gate names the mismatch while it happens, in a line that reads as a nag: `WARN ruff <version> ran,
-but .pre-commit-config.yaml pins <version>`. Treat that WARN as a refusal.
-
-⚠️ `local_ci.sh` runs `-n auto` (xdist parallel) + skip `slow` for you. If you invoke pytest by hand, match that: a bare `pytest tests/` is *serial* and includes `@slow`, which takes **hours** (not a hang — Issue #1522). A 900s per-test `timeout` (pytest-timeout) is the safety net for a genuine infinite loop. Set `MFG_PYTHON` if `python` is not the env you want.
+`local_ci.sh` runs `-n auto` (xdist parallel) and skips `slow`. If you invoke pytest by hand, match that: a bare
+`pytest tests/` is *serial* and includes `@slow`, which takes **hours** (not a hang — Issue #1522). The per-test
+`timeout` in `pytest.ini` (pytest-timeout) is the safety net for a genuine infinite loop.
 
 **CI shape — the full suite runs LOCALLY, not on GitHub:**
 
 | Tier | What | Where |
 |:-----|:-----|:------|
-| Gate (authoritative) | fail-fast ratchet, capability matrix, test count (cannot run unless every test module imports, cvxpy today), full suite (CI marker set, `-n auto`, no coverage) | **local**, `./scripts/local_ci.sh` |
+| Gate (authoritative) | fail-fast ratchet, capability matrix, test count (cannot run unless every test module imports), full suite (CI marker set, `-n auto`, no coverage) | **local**, `./scripts/local_ci.sh` |
 | Release gate | the gate with `@slow` included; every `slow:` target of `scripts/oracle_pins.txt` must pass in that run; refuses before any check unless `cvxpy` and `gmsh` import; prints the commit and whether the tree is clean; skips the warning ratchet | **local**, `./scripts/local_ci.sh --release`, once at a version bump's commit, beside the regular gate on the same commit |
 | PR checks | syntax, ruff format+lint, fail-fast ratchet, imports, **smoke subset** (`test_core` + `test_backends`) | GitHub `ci.yml` |
-| Backstop | full suite **incl. `@slow`**, excluding `@manual`; plus the capability matrix + its self-test | GitHub `nightly.yml`, 03:00 |
+| Backstop | full suite **incl. `@slow`**, excluding `@manual`; plus the capability matrix + its self-test | GitHub `nightly.yml` |
 | Release | full suite incl. `@slow`, excluding `@manual`, with coverage | GitHub `ci.yml` on `release` |
 
 **The consequence you must not forget:** a GitHub-green PR has NOT had its tests run. The gate is `scripts/local_ci.sh`, run by the pre-push hook; state its result in the PR. A regression outside `test_core`/`test_backends` will otherwise reach `main` and only surface in nightly.
 
 ---
 
-## 📚 Documentation
+## Documentation
 
-### Three-tier policy ⚠️ CRITICAL
+### Three-tier policy
 
 | Content | Location |
 |---------|----------|
-| User docs (tutorials, guides, API) | `docs/user/` (public, future book) |
+| User docs (tutorials, guides, API) | `docs/user/` (public) |
 | Theory & design, architecture, roadmaps | **Joplin MFG notebook** (private) |
 | Development guides (coding style, CI/CD, tooling) | `mfg-research/docs/archon-notes/development/` |
 | Research notes (experiments, analysis) | `mfg-research/docs/`, `experiments/*/docs/` |
 | Completed/historical | `mfg-research/docs/archon-notes/archive/` |
 
-**Joplin ↔ archon-notes split**: see the Joplin Dev `[Principle]` note "Joplin MFG vs archon-notes — doc division of labor" (Joplin = evergreen knowledge-graph; archon-notes = git-versioned chronicle + dev handbook). Rules: never create `docs/theory|development|architecture/` in mfgarchon; never put internal planning/theory in the public repo; never create markdown design docs in repos — use Joplin. Cross-repo: design in Joplin → GitHub issue → implement with issue ref → update user docs if user-facing → bidirectional-link Joplin + issue.
-
-### Development Plan Management
-Plans, their naming, status prefixes and lifecycle: Joplin `MFG/Dev/Dev Principles` →
-`[Principle] Joplin MFG vs archon-notes — doc division of labor` § Plan management.
-Agent-facing rule not already stated above: do not start a second cross-Plan roadmap.
-
-### Progressive logging ⚠️
-Log incrementally, summarize at milestones only. During work: technical notes + TodoWrite, no frequent summaries. Bugs → GitHub issues (`gh issue create`), not `docs/bugs/*.md`. Create a summary only at phase completion / milestone / investigation conclusion — and **ask first**.
-
----
-
-## 🎨 Visualization & Output
-
-- **Plotting**: matplotlib with immediate `plt.show()` (primary); Plotly/Bokeh on demand. Publication-ready; notation `u(t,x)`, `m(t,x)`.
-- **Notebook-based reporting** ⚠️ is the primary research-output form (algorithm comparisons, convergence, validation). Track `.ipynb` with cleared outputs + exported HTML.
-- **Output dirs**: `examples/outputs/` and `benchmarks/results/`, both gitignored. Python scripts → `examples/outputs/[category]/`, never root.
-- **Incremental data saving** ⚠️: long computations (GFDM, Picard sweeps) save after each iteration to HDF5 (append + metadata) — a crash must not lose progress.
-- **Heavy tasks** ⚠️: never cap timeouts on long solvers; run in background (`run_in_background` / `&`); monitor via logs; trust incremental saves.
-
----
-
-## 📊 Package management
-**Dependencies.** `[project].dependencies` in `pyproject.toml` is the one list of what an install guarantees: there is one base install, and an extra only adds to it. A package on the list is imported plainly: no code, test or document decides what happens without it, and a missing one is Python's own `ModuleNotFoundError`. A package outside the list may be guarded, whether an extra adds it or the project does not declare it. Support dev (`pip install -e .`) and user installs.
-
----
-
-## 🪵 Logging & progress bars
-```python
-from mfgarchon.utils.mfg_logging import get_logger, configure_research_logging
-from mfgarchon.utils.progress import create_progress_bar, solver_progress
-configure_research_logging("session_name", level="INFO"); logger = get_logger(__name__)
-progress = create_progress_bar(range(max_iterations), verbose=True, desc="Picard")
-for i in progress:
-    progress.update_metrics(error=error)        # type-safe Protocol (Issue #587) — no hasattr
-    if converged: progress.log("Converged!"); break
-```
-Rich-only backend (v0.16.15+; external tqdm removed — legacy alias kept). Use `create_progress_bar()`; no hasattr checks on progress bars.
-
----
-
-## 📜 Solo Maintainer's Protocol
-1. Propose in issue → 2. implement in a feature-branch PR → 3. **independent adversarial review** (fresh reviewer, not just self-review — mandatory, see *Branches & PRs*) → 4. **verify issue completion** → 5. merge under § *Review before merge* with the gate green and all checks passing.
-
-**Issue-completion verification** ⚠️ (before closing an issue / opening a PR): read the *original* issue (not commit messages); check every acceptance criterion; answer every discussion point; confirm all subtasks; document deviations (update the issue before closing). Anti-pattern: closing on commit messages without re-reading the requirements.
+Never create `docs/theory|development|architecture/` in mfgarchon; never put internal planning or theory in the public
+repo; never create markdown design docs in repos — use Joplin. Cross-repo: design in Joplin → GitHub issue → implement
+with issue ref → update user docs if user-facing → bidirectional-link Joplin + issue. The division between Joplin and
+archon-notes, and plans with their naming, status prefixes and lifecycle, are the Joplin Dev `[Principle]` note
+"Joplin MFG vs archon-notes — doc division of labor"; do not start a second cross-Plan roadmap. Write a summary
+document only at phase completion, a milestone or an investigation's conclusion, and **ask first**.
