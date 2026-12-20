@@ -6,6 +6,10 @@
 - **The CLI's `--solver-type`, `--preset`, `--progress`/`--no-progress`, `--timing`/`--no-timing`, `--warm-start`,
   `--return-structured` and `--profile`, and `solve`'s positional problem file and `--problem-class`, are deleted**
   (#3025). `--profile`, the problem file and `--problem-class` were read by nothing; `solve` solves the CLI's sample
-  problem. The other options were read only on `SolverFactory`'s path. A configuration file's `solver` section holds
-  `max_iterations` and `tolerance`, and its `execution` section `verbose`; any other key in either is refused by name
-  with `InvalidConfigurationError`.
+  problem. The other options were read only on `SolverFactory`'s path.
+- **The CLI's configuration file is deleted** (user ruling, #3025): the options `--config` and `--save-config`, the
+  commands `config generate` and `config validate`, and `load_config_file`, `save_config_file` and `merge_configs` in
+  `mfgarchon.utils.cli`. The CLI reads only its command line: `--T`, `--Nt`, `--xmin`, `--xmax` and `--Nx` for the
+  sample problem, `--max-iterations`, `--tolerance` and `--verbose`/`--quiet` for its solve, and `--output` for its
+  result. A solver configuration kept in a file is read by `mfgarchon.config.load_solver_config` and passed as
+  `problem.solve(config=...)`.

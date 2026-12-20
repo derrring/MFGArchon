@@ -287,7 +287,6 @@
 {"path": "types/callable_protocols.py", "qualname": "BoundCallable.check_on", "type": "re-raise", "members": 1, "raises": 1},
 {"path": "types/callable_protocols.py", "qualname": "bind_user_callable", "type": "TypeError", "members": 6, "raises": 6},
 {"path": "types/callable_protocols.py", "qualname": "coordinate_tuple", "type": "ValueError", "members": 1, "raises": 1},
-{"path": "utils/cli.py", "qualname": "load_config_file", "type": "ValueError", "members": 2, "raises": 2},
 {"path": "utils/data/recorder.py", "qualname": "load_experiment", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "utils/io/hdf5_utils.py", "qualname": "save_solution", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "utils/manufactured.py", "qualname": "_drift_coefficient", "type": "NotImplementedError", "members": 1, "raises": 2},

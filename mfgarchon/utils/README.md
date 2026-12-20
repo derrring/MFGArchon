@@ -198,12 +198,10 @@ arguments or its config (#2922).
 
 **Key Features**:
 - Comprehensive argument parsing
-- Configuration file support (JSON/YAML)
 - Subcommand structure
 
 **Main Functions**:
 - `create_base_parser()`: Base argument parser setup
-- `load_config_file()`: Configuration file loading
 - `run_solver_from_cli()`: CLI-based solver execution
 - `main()`: Primary CLI entry point
 
@@ -211,37 +209,10 @@ arguments or its config (#2922).
 ```bash
 # Solve MFG problem (options go before the subcommand)
 python -m mfgarchon.utils.cli --max-iterations 200 --tolerance 1e-8 solve
-
-# Generate configuration
-python -m mfgarchon.utils.cli config generate sample_config.json
-
-# Validate configuration
-python -m mfgarchon.utils.cli config validate my_config.yaml
-```
-
-**Configuration Example**:
-```json
-{
-  "problem": {
-    "T": 1.0,
-    "Nt": 50,
-    "xmin": 0.0,
-    "xmax": 1.0,
-    "Nx": 100
-  },
-  "solver": {
-    "max_iterations": 200,
-    "tolerance": 1e-8
-  },
-  "execution": {
-    "verbose": true
-  }
-}
 ```
 
 **Benefits**:
 - Easy automation and scripting
-- Reproducible research through configuration files
 - Professional command-line experience
 - Integration with existing workflow tools
 
@@ -389,7 +360,6 @@ class MyAdvancedSolver(SolverProgressMixin):
 python -m mfgarchon.utils.cli \
     --max-iterations 100 \
     --output results.json \
-    --config my_experiment.yaml \
     --verbose \
     solve
 ```
@@ -456,6 +426,7 @@ with solver_progress(max_iterations, "My Solver") as progress:
 ### Research Workflow
 ```python
 # Complete research workflow with utilities
+from mfgarchon.config import load_solver_config
 from mfgarchon.utils import progress, validation, exceptions
 from mfgarchon.utils.solver_result import SolverResult
 
@@ -463,7 +434,7 @@ def run_experiment(config_file):
     """Complete experiment with error handling and monitoring."""
     try:
         # Load configuration
-        config = load_config_file(config_file)
+        config = load_solver_config(config_file)
         
         # Solve with progress monitoring and timing
         with SolverTimer("Experiment") as timer:

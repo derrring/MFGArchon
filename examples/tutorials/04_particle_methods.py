@@ -152,7 +152,7 @@ if __name__ == "__main__":
     mass_tight = grid.integrate(result_tight.M[-1, :])
     mass_fast = grid.integrate(result_fast.M[-1, :])
 
-    print("Mass, the grid's integral of m (the initial density is not normalised, see above):")
+    print("Mass, the grid's integral of m, at t = 0 and at t = T (the initial density is not normalised, see above):")
     print(f"  Initial:         {mass_initial:.6f}")
     print(f"  Default:         {mass_default:.6f}")
     print(f"  Tight tolerance: {mass_tight:.6f}")
