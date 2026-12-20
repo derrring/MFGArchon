@@ -212,20 +212,29 @@ arguments or its config (#2922).
 # Solve MFG problem (options go before the subcommand)
 python -m mfgarchon.utils.cli --max-iterations 200 --tolerance 1e-8 solve
 
-# Write a configuration file holding the keys solve reads from one, at their defaults
+# Generate configuration
 python -m mfgarchon.utils.cli config generate sample_config.json
 
 # Validate configuration
 python -m mfgarchon.utils.cli config validate my_config.yaml
 ```
 
-**Configuration Example**: a configuration file holds `solver.max_iterations` and `solver.tolerance`, and the
-command line states the rest. `solve` refuses any other key in the file, naming it.
+**Configuration Example**:
 ```json
 {
+  "problem": {
+    "T": 1.0,
+    "Nt": 50,
+    "xmin": 0.0,
+    "xmax": 1.0,
+    "Nx": 100
+  },
   "solver": {
     "max_iterations": 200,
     "tolerance": 1e-8
+  },
+  "execution": {
+    "verbose": true
   }
 }
 ```
