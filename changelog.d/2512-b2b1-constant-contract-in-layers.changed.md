@@ -25,13 +25,8 @@
 - **A provider's result is one number, read as a callable's return is**, by `boundary_value` with a `state`. Providers, with this bullet's readers of them, were removed later in this release (#2424).
   - Before, the owner returned a provider's non-scalar result raw. It is now refused, naming #2600, the planned
     per-node capability.
-  - **`resolve_bc` resolves a provider on the value of every passthrough segment**, with the solver state, for
-    `HJBResolver` and `FPResolver` alike: Dirichlet, Neumann, Robin, periodic, and linear or quadratic
-    extrapolation. Before the first half, only `HJBResolver`'s Robin branch resolved one, and every other
-    passthrough read a provider as 0.0. The first half's passthrough read the value with no state and refused every
-    provider, a regression on that Robin branch. The branch, which no longer ran, is gone.
-  - **Two paths still read a provider their own way:** the HJB resolver's NO_FLUX/REFLECTING branch with its own
-    `float()`, and `with_resolved_providers`, whose result a reader then reads as a constant.
+  - **One path still reads a provider its own way:** `with_resolved_providers`, whose result a reader then reads
+    as a constant.
 - **A Robin segment's `alpha` and `beta` are read by one reader, `segment_robin_coefficients`.**
   - It replaces 24 reads, on 19 lines, in 11 functions. Each took its own `getattr` default or `float()`, or passed
     the raw field.
@@ -39,9 +34,7 @@
     callable coefficient is refused, naming #1237; so is `None`, and a field from a provider is refused naming
     #2600.
   - Only a Robin segment's coefficients are read: the readers use them in their Robin arm alone. So a Dirichlet,
-    Neumann or no-flux segment solves as before whatever its `alpha` and `beta` hold. `resolve_bc` gives such a
-    segment's `ResolvedBC` the field defaults, alpha 1.0 and beta 0.0, where it copied the segment's own;
-    `resolved_bc_to_calculator` reads them only for a Robin segment.
+    Neumann or no-flux segment solves as before whatever its `alpha` and `beta` hold.
   - **These change for a Robin segment:**
     - FEM's Robin operator refused a NumPy scalar coefficient that is not a Python `float` (`np.float32(2.0)`); it
       reads it now.

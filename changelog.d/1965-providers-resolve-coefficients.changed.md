@@ -13,7 +13,7 @@ the one coefficient that needs the iterate could not be supplied, and could not 
 if it were.
 
 `BCValueProvider.compute` has always declared `-> float | NDArray[np.floating]`. This is the third
-layer in a row found narrowing that back to a scalar on one field, after `ResolvedBC` (#1957).
+layer in a row found narrowing that back to a scalar on one field.
 
 `has_providers()` widens with it. It gates the fast path — `with_resolved_providers` returns
 `self` unchanged when it is False — so a gate covering fewer fields than the resolver would hand

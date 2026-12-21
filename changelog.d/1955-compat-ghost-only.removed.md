@@ -16,9 +16,9 @@ silent ones.
 **Coverage this removes and does not replace:** no test now asserts that
 `BCType.EXTRAPOLATION_LINEAR` or `EXTRAPOLATION_QUADRATIC` routes to its ghost formula. The
 formulas themselves stay pinned (`ghost_cell_linear_extrapolation`,
-`ghost_cell_quadratic_extrapolation` are tested directly). **Two** dispatches still reach them —
-`bc_to_topology_calculator` and `resolution.resolved_bc_to_calculator` — and both are untested,
-measured: a `raise` inserted at either fires in none of the 6061 tests, while the same probe in
+`ghost_cell_quadratic_extrapolation` are tested directly). **One** dispatch still reaches them,
+`bc_to_topology_calculator`, and it is untested,
+measured: a `raise` inserted there fires in none of the 6061 tests, while the same probe in
 the `NEUMANN` case fires immediately.
 
 Neither is on a live solve path. `pad_array_with_ghosts` routes to `PreallocatedGhostBuffer`,

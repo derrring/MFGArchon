@@ -27,8 +27,7 @@
   - Nor is a value on a Robin face. This applicator's Robin enforcement is a stub: it imposes alpha = beta = 1,
     g = 0 whatever the segment says, as at 91f90824 for a constant value (#2374). HJB-SL refuses a Robin BC
     at construction, so only a direct caller reaches the stub.
-- **Four readers still have no time to pass, and refuse a value that declares `t`:**
+- **Three readers still have no time to pass, and refuse a value that declares `t`:**
   - the FDM calculator route (`bc_to_topology_calculator`);
   - `MeshfreeApplicator.apply_field_bc`;
-  - the BC resolver's passthrough (`resolve_bc`);
   - FEM's Robin and Neumann load (`assemble_robin_terms`), which stays one constant per segment (#1237).
