@@ -25,8 +25,8 @@ name: Weekly Test-Discrimination Sweep
 # and lists gains (a count that rises, a new killer) in its log and as one warning per shard, without
 # failing (user ruling, 2026-10-15). What a gain leaves open is a new killer that departs before
 # anything records it: neither run sees it. Re-recording the baseline MONTHLY -- a full
-# `--write-baseline` sweep in its own PR, by AGENTS.md's recipe -- bounds that window to a month; it
-# does not close it. The last one is dated by the baseline's `_measured_at.swept_on`, which the gate's
+# `--write-baseline` sweep in its own PR, by the recipe in test_discrimination.py's docstring --
+# bounds that window to a month; it does not close it. The last one is dated by the baseline's `_measured_at.swept_on`, which the gate's
 # discrimination report prints, not by its last commit: PRs hand-edit counts there.
 
 on:
@@ -99,8 +99,8 @@ jobs:
         OMP_NUM_THREADS: 1
         OPENBLAS_NUM_THREADS: 1
       run: |
-        # The path is the COMMITTED one, matching AGENTS.md's local command, because the sweep
-        # embeds it in the artifact's `reproduce` field: `git log --follow <path>`. A bare
+        # The path is the COMMITTED one, matching the local command in test_discrimination.py's
+        # docstring, because the sweep embeds it in the artifact's `reproduce` field: `git log --follow <path>`. A bare
         # `killmatrix.json` is not a committed path, so that instruction fatals with "ambiguous
         # argument" in the artifact a maintainer downloads to diagnose a failing sweep (#2349).
         # The checkout is ephemeral, so writing over the committed file costs nothing here.

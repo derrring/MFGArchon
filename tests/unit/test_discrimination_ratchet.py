@@ -2,8 +2,8 @@
 
 The sweep costs one full-suite run per mutation plus a baseline, which makes it a weekly job rather
 than a gate. The duration is deliberately not stated here: `scripts/discrimination_killmatrix.json`
-records `baseline_seconds` and a per-mutation `seconds`, and AGENTS.md carries the one-liner that
-adds them up. (~~26 minutes, seven runs~~: both were wrong. 26 was 2.6x low against the file it
+records `baseline_seconds` and a per-mutation `seconds`, and the script's docstring carries the
+one-liner that adds them up. (~~26 minutes, seven runs~~: both were wrong. 26 was 2.6x low against the file it
 shipped beside, and `MUTATIONS` has held far more than six entries for as long as the matrix has
 recorded them; the count is `len(td.MUTATIONS)`, owned by
 `test_the_mutation_list_matches_the_parametrisation`.) These tests pin the parts that decide what

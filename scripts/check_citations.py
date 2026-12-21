@@ -2,18 +2,19 @@
 """Measure `path.py:NNN` citations in durable prose that no longer point at what they name.
 
 A line number in a document is a claim with an expiry date, and nothing marks it when it stops
-being true. At `WINDOW = 12`: 5 of the 17 adjudicable citations in this repository's live prose
--- 29% -- name a symbol that is not near the cited line (Issue #2102).
+being true. At `WINDOW = 12`: 4 of the 16 adjudicable citations in this repository's live prose
+-- 25% -- name a symbol that is not near the cited line (Issue #2102).
 
 THIS IS A REVIEW QUEUE, NOT A DEFECT LIST, and the distinction is measured rather than modest.
-All 5 rows were read by hand, and they contain both kinds -- **genuinely wrong citations, and the
+All 4 rows were read by hand, and they contain both kinds -- **genuinely wrong citations, and the
 instrument mis-attributing a symbol** -- in a proportion two independent hand-reads disagreed
 about, so none is stated here. The row whose disposition was already settled, a claim withdrawn
 under this repository's retraction convention (#2112), has left the population: the prose carrying
 it was deleted. So have a stale line number whose prose #2378 rewrote, a citation of a line #2583
 deleted, a citation whose claim #2648 removed with the restatement it described, two citations
-in one sentence, about two log writers that #2058 fixed and #1919 deleted, and a stale line number in
-the meshless HJB that #3057 replaced with the symbol it meant.
+in one sentence, about two log writers that #2058 fixed and #1919 deleted, a stale line number in
+the meshless HJB that #3057 replaced with the symbol it meant, and the logger line AGENTS.md's
+`mfg_caplog` rule cited, which its rewrite replaced with the issue (#2083).
 A prose line often carries a citation and a backticked name belonging to a DIFFERENT clause
 -- "`propagate = False` (logger.py, line 211), so whether `caplog` sees..." is a CORRECT citation
 whose target line really is `logger.propagate = False`, with `caplog` sitting in the consequence
@@ -788,10 +789,11 @@ def compare_to_baseline(result: dict, path: Path) -> int:
             + "\n      - the citation is right and this line's backticked name belongs to a"
             + "\n        neighbouring clause. Then change nothing and record it -- a"
             + "\n        legitimate outcome, not a workaround."
-            + "\n    Of the 5 rows in the standing backlog (seven more left with the prose carrying"
+            + "\n    Of the 4 rows in the standing backlog (eight more left with the prose carrying"
             + "\n    them: #2112's withdrawn claim, a stale line #2378 rewrote, a line #2583"
             + "\n    deleted, a claim #2648 removed, two citations in a sentence #1919"
-            + "\n    deleted, and a stale line #3057 replaced with its symbol) two independent hand-reads disagreed"
+            + "\n    deleted, a stale line #3057 replaced with its symbol, and a logger line AGENTS.md"
+            + "\n    stopped citing) two independent hand-reads disagreed"
             + "\n    about which fall in which kind -- so no proportion here is worth acting on."
             + "\n    Read the line."
         )
