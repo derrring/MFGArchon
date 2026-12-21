@@ -353,7 +353,8 @@ class TestHyperrectangleTorusEndToEnd:
         solver, M_initial = self._make_solver_and_m_initial(dim=2)
         # A torus answers a BC with no face to govern from the problem's BC owner (#2530 row B9, #3125).
         bc = solver.boundary_conditions
-        assert bc.segments == [] and bc.default_bc is None, f"Torus solver should hold an empty BC, got {bc!r}"
+        assert bc.segments == [], f"Torus solver should hold an empty BC, got {bc!r}"
+        assert bc.default_bc is None, f"Torus solver should hold an empty BC, got {bc!r}"
 
         # Must not raise TypeError (or any exception)
         result = solver.solve_fp_system(drift_field=None, M_initial=M_initial)
@@ -376,7 +377,8 @@ class TestHyperrectangleTorusEndToEnd:
         Refs #1255 (D2), 2026-06-11.
         """
         solver, M_initial = self._make_solver_and_m_initial(dim=1)
-        assert solver.boundary_conditions.segments == [] and solver.boundary_conditions.default_bc is None
+        assert solver.boundary_conditions.segments == []
+        assert solver.boundary_conditions.default_bc is None
 
         result = solver.solve_fp_system(drift_field=None, M_initial=M_initial)
 

@@ -1,6 +1,6 @@
 {
   "_comment": "Warning identities the suite emits (#2119). Keyed (file, kind, digits-normalised text[:40]) -- NOT line numbers, which move under any edit, and NOT occurrence counts, which jitter run to run. Bidirectional: a new identity is a regression, a removed one is progress that must be recorded here. `occurrences` is reported, never gated. `toolchain_when_written` is attribution for a later diff (#2158), also never gated; a value of `ambiguous:a|b` or `unreadable` cannot be written here, because it would name a broken environment rather than a version. Regenerate with --write-baseline.",
-  "occurrences_when_written": 164617,
+  "occurrences_when_written": 164611,
   "toolchain_when_written": {
     "python": "3.12.15",
     "pytest": "9.1.1",
@@ -25,7 +25,7 @@
     "mfgarchon/core/stochastic/stochastic_problem.py\tUserWarning\tinitial density mass N.N on the grid mea",
     "mfgarchon/factory/scheme_factory.py\tUserWarning\tcfl_target=N.N is above N: a sub-step's ",
     "mfgarchon/geometry/graph/network_geometry.py\tFutureWarning\tInput has data type intN, but the output",
-    "mfgarchon/geometry/grids/tensor_grid.py:125\tUserWarning\tTensorProductGrid with dimension=N requi",
+    "mfgarchon/geometry/grids/tensor_grid.py:124\tUserWarning\tTensorProductGrid with dimension=N requi",
     "mfgarchon/operators/differential/function_gradient.py\tRuntimeWarning\tinvalid value encountered in subtract",
     "mfgarchon/utils/convergence/convergence_monitors.py\tUserWarning\tWasserstein computation failed: operands",
     "mfgarchon/utils/numerical/particle/sampling.py\tUserWarning\tThe balance properties of Sobol' points ",
@@ -68,7 +68,6 @@
     "tests/unit/test_alg/test_fp_particle.py\tUserWarning\tinitial density mass N.N on the grid mea",
     "tests/unit/test_alg/test_fp_particle.py\tUserWarning\tinitial density mass N.N on the uniform-",
     "tests/unit/test_alg/test_fp_particle_anisotropic_sigma_1256.py\tUserWarning\tinitial density mass N.N on the grid mea",
-    "tests/unit/test_alg/test_fp_particle_gradient_bc_1255.py\tUserWarning\tinitial density mass N.N on the grid mea",
     "tests/unit/test_alg/test_fp_particle_gradient_bc_1255.py\tUserWarning\tinitial density mass N.N on the uniform-",
     "tests/unit/test_alg/test_fp_particle_solver.py\tUserWarning\tinitial density mass N.N on the grid mea",
     "tests/unit/test_alg/test_fp_particle_time_level_1792.py\tUserWarning\tinitial density mass N.N on the grid mea",
@@ -130,7 +129,6 @@
     "tests/unit/test_fp_fvm.py\tUserWarning\tinitial density mass N on the grid measu",
     "tests/unit/test_geometry/grids/test_tensor_grid_regions.py\tUserWarning\tTensorProductGrid with dimension=N requi",
     "tests/unit/test_geometry/test_grid_owns_the_measure_2145.py\tUserWarning\tinitial density mass N.N on the grid mea",
-    "tests/unit/test_geometry/test_mixed_bc_refused_1697.py\tUserWarning\tinitial density mass N.N on the grid mea",
     "tests/unit/test_geometry/test_tensor_product_grid_ndim.py\tUserWarning\tTensorProductGrid with dimension=N requi",
     "tests/unit/test_utils/test_mass_conservation_error_1672.py\tUserWarning\tinitial density mass N.N on the grid mea",
     "tests/unit/test_utils/test_runtime_validation.py\tUserWarning\tinitial density mass N.N on the grid mea",

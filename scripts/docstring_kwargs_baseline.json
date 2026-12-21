@@ -1,16 +1,12 @@
 {
   "_comment": "Every keyword argument in a docstring example must be a real parameter of the callee it names.",
-  "checked": 979,
-  "blocks": 550,
+  "checked": 992,
+  "blocks": 543,
   "findings": [
     "mfgarchon.geometry.protocol.detect_geometry_type: NetworkGeometry(n_nodes=...)",
     "mfgarchon.geometry.protocol.detect_geometry_type: NetworkGeometry(topology=...)",
     "mfgarchon.geometry.protocols.graph.SupportsGraphLaplacian: NetworkGeometry(adjacency_matrix=...)",
     "mfgarchon.geometry.protocols.graph.SupportsSpatialEmbedding: MazeGeometry(grid=...)",
-    "mfgarchon.geometry.protocols.topology.SupportsPeriodic.compute_periodic_distance: TensorProductGrid(periodic_dims=...)",
-    "mfgarchon.geometry.protocols.topology.SupportsPeriodic.get_periods: TensorProductGrid(periodic_dims=...)",
-    "mfgarchon.geometry.protocols.topology.SupportsPeriodic.periodic_dimensions: TensorProductGrid(periodic_dims=...)",
-    "mfgarchon.geometry.protocols.topology.SupportsPeriodic.wrap_coordinates: TensorProductGrid(periodic_dims=...)",
     "mfgarchon.operators.interpolation.projection._grid_to_mesh_interpolation: TensorProductGrid(resolution=...)",
     "mfgarchon.operators.interpolation.projection._mesh_to_grid_delaunay: TensorProductGrid(resolution=...)",
     "mfgarchon.operators.reconstruction: compute_weno5_derivative_1d(direction=...)",

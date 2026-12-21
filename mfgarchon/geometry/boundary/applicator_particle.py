@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 
     from .conditions import BoundaryConditions
 
-ParticleAction = Literal["reflecting", "absorbing", "periodic"]
+ParticleAction = Literal["reflecting", "absorbing"]
 
 
 def particle_action_for_bc_type(
