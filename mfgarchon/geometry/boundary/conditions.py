@@ -718,11 +718,19 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
     ) -> tuple[list[str | None], np.ndarray | None, list[BoundaryFace]]:
         """The faces :meth:`segment_for_point` reads ``point`` on, the box they come from, and the corner's faces when
         the point lies on several and no ``face`` was passed (else empty): ``face`` itself; else every face the point lies
-        on (:meth:`_point_faces`), or ``[None]`` where it lies on none."""
+        on (:meth:`_point_faces`), or ``[None]`` where it lies on none. A ``face`` of an axis ``geometry`` declares
+        periodic is refused, as :meth:`segment_for_face` refuses it (#3125)."""
         if face is None:
             on, bounds = self._point_faces(point, geometry, tolerance, reader)
             return [f.to_string() for f in on] or [None], bounds, on if len(on) > 1 else []
-        return [face.to_string() if isinstance(face, BoundaryFace) else face], self._query_bounds(geometry), []
+        named = face.to_string() if isinstance(face, BoundaryFace) else face
+        target = parse_boundary_face(named)
+        if target is not None and target.axis in periodic_axes(geometry):
+            raise ValueError(
+                f"BoundaryConditions.{reader}: the {named} face is a face of axis {target.axis}, which "
+                f"{type(geometry).__name__} declares periodic, so it does not exist and no segment governs it (#3125)."
+            )
+        return [named], self._query_bounds(geometry), []
 
     def _segments_holding(
         self,
