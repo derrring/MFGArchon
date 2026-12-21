@@ -20981,7 +20981,7 @@
         "tests/unit/test_geometry/test_periodic_topology_has_one_owner_2911.py::test_every_reader_wraps_the_axes_the_rule_gives[per face-the grid's Laplacian]",
         "tests/unit/test_geometry/test_periodic_topology_has_one_owner_2911.py::test_every_reader_wraps_the_axes_the_rule_gives[uniform-the grid's Laplacian]"
       ],
-      "owner": "where the last node sits, MEASURED from the coordinates the grid built (#1822). `_axis_convention` is the single owner: `periodic_convention` calls it (tensor_grid.py:354), and so do `bind_periodic_convention` and `periodic_axis_spans`, the layout owner (#2910). The property docstring states why it is derived rather than asserted: \"Derive",
+      "owner": "where the last node of a periodic axis sits, decided from its period L, node count n and spacing h (#1822, #3125): L/h = n - 1 is ENDPOINT_INCLUSIVE, the last node the first's twin, and L/h = n is ENDPOINT_EXCLUSIVE. `periodic_layout` is the single owner: `periodic_spans`, the layout every periodic operator and the grid's `periodic_axis_spans` read, calls it, and so does the ghost buffer's wrap.",
       "seconds": 361.2,
       "status": "ok",
       "verify": "TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1)).periodic_convention is PeriodicGridConvention.ENDPOINT_EXCLUSIVE"

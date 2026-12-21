@@ -199,11 +199,11 @@ MUTATIONS: list[Mutation] = [
     ),
     Mutation(
         name="periodic_endpoint_convention_inverted",
-        path="mfgarchon/geometry/grids/tensor_grid.py",
-        old="        if abs(coords[-1] - hi) > 0.5 * abs(coords[-1] - coords[-2]):\n            return PeriodicGridConvention.ENDPOINT_EXCLUSIVE\n        return PeriodicGridConvention.ENDPOINT_INCLUSIVE",
-        new="        if abs(coords[-1] - hi) > 0.5 * abs(coords[-1] - coords[-2]):  # MUTATED: verdicts swapped\n            return PeriodicGridConvention.ENDPOINT_INCLUSIVE\n        return PeriodicGridConvention.ENDPOINT_EXCLUSIVE",
-        owner='where the last node sits, MEASURED from the coordinates the grid built (#1822). `_axis_convention` is the single owner: `periodic_convention` calls it (tensor_grid.py:354), and so do `bind_periodic_convention` and `periodic_axis_spans`, the layout owner (#2910). The property docstring states why it is derived rather than asserted: "Derive',
-        verify="TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1)).periodic_convention is PeriodicGridConvention.ENDPOINT_EXCLUSIVE",
+        path="mfgarchon/geometry/boundary/periodic.py",
+        old="        return PeriodicGridConvention.ENDPOINT_INCLUSIVE\n    if abs(ratio - n) <= _LAYOUT_TOLERANCE:\n        return PeriodicGridConvention.ENDPOINT_EXCLUSIVE",
+        new="        return PeriodicGridConvention.ENDPOINT_EXCLUSIVE  # MUTATED: verdicts swapped\n    if abs(ratio - n) <= _LAYOUT_TOLERANCE:\n        return PeriodicGridConvention.ENDPOINT_INCLUSIVE",
+        owner="where the last node of a periodic axis sits, decided from its period L, node count n and spacing h (#1822, #3125): L/h = n - 1 is ENDPOINT_INCLUSIVE, the last node the first's twin, and L/h = n is ENDPOINT_EXCLUSIVE. `periodic_layout` is the single owner: `periodic_spans`, the layout every periodic operator and the grid's `periodic_axis_spans` read, calls it, and so does the ghost buffer's wrap.",
+        verify="periodic_layout(0, 1.0, 11, 0.1) is PeriodicGridConvention.ENDPOINT_EXCLUSIVE",
     ),
     Mutation(
         name="quadrature_wall_node_counting_measure",
@@ -349,7 +349,7 @@ MUTATIONS: list[Mutation] = [
         old="    return 1 if convention is PeriodicGridConvention.ENDPOINT_INCLUSIVE else 0",
         new="    return 0 if convention is PeriodicGridConvention.ENDPOINT_INCLUSIVE else 1  # MUTATED: wrap convention swapped",
         owner='how many trailing nodes of a periodic axis repeat a node the array already holds -- the ONE number both the ghost skip and the modular span derive from (#1822). types.py:126-130 states the ownership verbatim: "Every periodic wrap in the package is one of two expressions of this single number, which ',
-        verify="pad_array_with_ghosts(np.array([1.0, 2.0, 3.0]), periodic_bc(dimension=1), ghost_depth=1, spacing=1.0)[0] == 2.0",
+        verify="pad_array_with_ghosts(np.array([1.0, 2.0, 3.0]), None, ghost_depth=1, spacing=1.0, periods={0: 3.0})[0] == 2.0",
     ),
     Mutation(
         name="bc_uniform_dispatch_reads_as_mixed",
@@ -417,7 +417,7 @@ MUTATIONS: list[Mutation] = [
         old="    for n_idx_hjb in range(Nt - 2, -1, -1):  # Solves for U_solution_this_picard_iter at t_idx_n = n_idx_hjb",
         new="    for n_idx_hjb in range(0, Nt - 1):  # MUTATED: HJB marched forward from t=0, not backward from T",
         owner='The HJB marches BACKWARD in time, from the terminal row down to t=0, while the FP marches forward -- the adjoint pairing. Single site: base_hjb.py:1780, the only time loop in solve_hjb_system_backward. The M-indexing that rides on it is documented in the same loop body at base_hjb.py:1790: "# BUG #7',
-        verify="float(solve_hjb_system_backward(np.ones((3, 6)), np.full(6, 3.0), np.zeros((3, 6)), MFGProblem(model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0), coupling=lambda m: 0.0 * m, coupling_dm=lambda m: 0.0), volatility=0.3), domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[6], boundary_conditions=no_flux_bc(dimension=1)), conditions=Conditions(u_terminal=lambda x: 3.0 + 0.0 * x[0], m_initial=lambda x: 1.0 + 0.0 * x[0], T=0.1), Nt=2))[0, 0]) < 1.0",
+        verify="float(solve_hjb_system_backward(np.ones((3, 6)), np.full(6, 3.0), np.zeros((3, 6)), MFGProblem(model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0), coupling=lambda m: 0.0 * m, coupling_dm=lambda m: 0.0), volatility=0.3), domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[6], boundary_conditions=no_flux_bc(dimension=1)), conditions=Conditions(u_terminal=lambda x: 3.0 + 0.0 * x[0], m_initial=lambda x: 1.0 + 0.0 * x[0], T=0.1), Nt=2), bc=no_flux_bc(dimension=1))[0, 0]) < 1.0",
     ),
     Mutation(
         name="fp_initial_condition_written_at_final_index",
@@ -791,6 +791,7 @@ from mfgarchon.geometry.boundary import dirichlet_bc, periodic_bc, robin_bc
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.boundary import periodic_bc   # _VERIFY_PRELUDE line 301 currently imports only `neumann_bc` from this module; it must become `from mfgarchon.geometry.boundary import neumann_bc, periodic_bc`
 from mfgarchon.geometry.boundary.types import PeriodicGridConvention
+from mfgarchon.geometry.boundary.periodic import periodic_layout
 from mfgarchon.operators.differential.advection import AdvectionOperator
 from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver

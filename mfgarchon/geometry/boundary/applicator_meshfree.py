@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from .types import BCSegment
 
 from mfgarchon.geometry.protocol import GeometryProtocol
+from mfgarchon.geometry.protocols.topology import periodic_axes
 
 # Import base class for inheritance
 from .applicator_base import BaseMeshfreeApplicator
@@ -149,6 +150,8 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
                 - "reflecting": Project particles back into domain
                 - "absorbing": Remove particles on or past the domain's wall (`_apply_absorbing_bc`)
                 - "periodic": Wrap particles (hyperrectangle only)
+                On a geometry periodic on every axis there is no wall, and every particle wraps whatever the type; a
+                geometry periodic on some axes only is refused (#3125).
 
         Returns:
             Updated particle positions (may have fewer particles for "absorbing")
@@ -158,6 +161,8 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             >>> updated = applicator.apply_particle_bc(particles, "reflecting")
         """
         particles = np.atleast_2d(particles)
+        if self._wraps_every_axis("apply_particle_bc"):
+            return self._apply_periodic_bc(particles)
 
         if bc_type == "reflecting":
             return self._apply_reflecting_bc(particles)
@@ -170,6 +175,17 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
 
         else:
             raise ValueError(f"Unknown particle BC type: {bc_type}")
+
+    def _wraps_every_axis(self, reader: str) -> bool:
+        """Whether the geometry declares every axis periodic (`periodic_axes`, #3125). Some axes only is refused: walls
+        beside a periodic axis are not handled by this applicator."""
+        periodic = periodic_axes(self.geometry)
+        if periodic and len(periodic) < self.geometry.dimension:
+            raise NotImplementedError(
+                f"MeshfreeApplicator.{reader}: {type(self.geometry).__name__} declares axes {sorted(periodic)} of "
+                f"{self.geometry.dimension} periodic; walls beside a periodic axis are not handled here (#3125)."
+            )
+        return bool(periodic)
 
     def _apply_reflecting_bc(
         self,
@@ -503,6 +519,8 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             >>> bc = neumann_bc(dimension=2)  # Zero-flux = reflecting
             >>> particles_updated = applicator.apply_particles(particles, bc)
         """
+        if self._wraps_every_axis("apply_particles"):
+            return self._apply_periodic_bc(np.atleast_2d(particles))  # no wall for the BC to govern (#3125)
         segment = the_one_condition(boundary_conditions, "MeshfreeBoundaryApplicator.apply_particles")
         bc_type = segment.bc_type
 

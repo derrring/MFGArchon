@@ -19,15 +19,13 @@ References:
 
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
 from mfgarchon.geometry.base import CartesianGrid, nearest_point_on_box_boundary
-from mfgarchon.geometry.boundary.periodic import periodic_distance, wrap_positions
+from mfgarchon.geometry.boundary.periodic import periodic_distance, periodic_spans, wrap_positions
 from mfgarchon.geometry.boundary.tolerances import ONWALL_TOL
-from mfgarchon.geometry.boundary.types import PeriodicGridConvention
 from mfgarchon.geometry.protocol import GeometryType
 from mfgarchon.geometry.protocols import (
     SupportsAdvection,
@@ -133,7 +131,7 @@ class TensorProductGrid(
 
     #: The flattened nodes, filled at their first read by their one writer, `flatten`, from the axes a built problem
     #: holds fixed: a listed cache (#3092)
-    _listed_caches: ClassVar[frozenset[str]] = frozenset({"_flattened_cache"})
+    _listed_caches: ClassVar[frozenset[str]] = frozenset({"_flattened_cache", "_periodic_spans_cache"})
 
     def __init__(
         self,
@@ -168,12 +166,13 @@ class TensorProductGrid(
             custom_coordinates: Optional list of 1-D coordinate arrays, each strictly ascending. The grid holds
                 each as its own read-only float64 copy, in a tuple, so a later change to the caller's array does not
                 reach it (#2490).
-            boundary_conditions: **REQUIRED** - Spatial BC specification.
-                Must be explicitly provided (Issue #674 - Fail Fast principle).
-                Use no_flux_bc(), neumann_bc(), dirichlet_bc(), or periodic_bc()
-                from mfgarchon.geometry.boundary.
-                This is the SSOT for spatial BC - both HJB and FP solvers
-                query this geometry for consistent boundary conditions.
+            boundary_conditions: The conditions on the faces of the axes that are not periodic, required while one
+                exists (Issue #674 - Fail Fast principle): no_flux_bc(), neumann_bc(), dirichlet_bc() and the others
+                from mfgarchon.geometry.boundary. A uniform BC or a ``default_bc`` fills only the faces that exist; a
+                segment naming a face of a periodic axis is refused, since that face does not exist (#3125). Omitted
+                when every axis is periodic: the grid's BC is then ``BoundaryConditions(dimension=d)``, with no face
+                to condition. This is the SSOT for spatial BC - both HJB and FP solvers query this geometry for
+                consistent boundary conditions.
             periodic_dims: The axes identified with their opposites, each named once: (0, 1) for a 2-D torus,
                 (0,) for a cylinder periodic in x. None, the default, declares none. Each axis's period is the
                 span of its bounds (#3125).
@@ -277,10 +276,8 @@ class TensorProductGrid(
 
         # Create coordinate arrays.
         #
-        # Issue #1822: `np.linspace(lo, hi, N)` INCLUDES both endpoints, which is what makes
-        # `periodic_convention` below ENDPOINT_INCLUSIVE. The two facts must move together --
-        # switching to `endpoint=False` here without changing that property would leave every
-        # periodic ghost stencil one cell off, silently.
+        # Issue #1822: `np.linspace(lo, hi, N)` INCLUDES both endpoints, so a periodic axis's L/h is N - 1, which
+        # `periodic_layout` reads as ENDPOINT_INCLUSIVE (#3125).
         if spacing_type == "uniform":
             self.coordinates = self._own_axes(
                 [np.linspace(bounds[i][0], bounds[i][1], self._Nx_points[i]) for i in range(self._dimension)],
@@ -306,27 +303,45 @@ class TensorProductGrid(
             raise ValueError(f"Unknown spacing_type: {spacing_type}")
 
         # Store boundary conditions (SSOT for spatial BC)
-        # Issue #674: Require explicit BC specification (Fail Fast principle)
-        if boundary_conditions is None:
-            raise ValueError(
-                "boundary_conditions must be explicitly specified. "
-                "Use no_flux_bc(), neumann_bc(), dirichlet_bc(), or periodic_bc() "
-                "from mfgarchon.geometry.boundary. "
-                "Example: boundary_conditions=no_flux_bc(dimension=1)"
-            )
         self._periodic_dims = validated_periodic_dims(periodic_dims, dimension)
+        if boundary_conditions is None:
+            walls = [axis for axis in range(dimension) if axis not in self._periodic_dims]
+            if walls:
+                # Issue #674: Require explicit BC specification (Fail Fast principle)
+                raise ValueError(
+                    f"boundary_conditions must be explicitly specified for the faces of axes {walls}, which are not "
+                    "periodic. Use no_flux_bc(), neumann_bc(), dirichlet_bc() and the others from "
+                    "mfgarchon.geometry.boundary. Example: boundary_conditions=no_flux_bc(dimension=1)"
+                )
+            # Every axis is periodic: there is no face to condition (#3125).
+            from mfgarchon.geometry.boundary.conditions import BoundaryConditions
+
+            boundary_conditions = BoundaryConditions(dimension=dimension)
 
         # Cache for flattened grid (computed lazily, perf optimization)
         self._flattened_cache: NDArray | None = None
+        self._periodic_spans_cache: tuple[int | None, ...] | None = None
 
         # Region registry for named boundary/subdomain marking (Issue #590 Phase 1.3)
         self._regions: dict[str, NDArray[np.bool_]] = {}
 
         # The bind reads a placed segment's faces through this grid, which needs the two above (#2910).
-        # bind_dimension returns a new BC with dimension set, or validates if already set.
-        boundary_conditions = boundary_conditions.bind_dimension(dimension)
-        boundary_conditions = self._bind_periodic_convention(boundary_conditions)
-        self._boundary_conditions = boundary_conditions.bind_geometry(self)  # owner queries decide on it (#2512 B1)
+        self._boundary_conditions = self._bound(boundary_conditions)
+
+    def _bound(self, bc: BoundaryConditions) -> BoundaryConditions:
+        """``bc`` bound to this grid: its dimension set or validated, a segment naming a face of a periodic axis refused
+        (#3125), and the face owner's queries decided on this grid (#2512 B1)."""
+        from mfgarchon.geometry.boundary.types import parse_boundary_face
+
+        bc = bc.bind_dimension(self._dimension)
+        for segment in bc.segments:
+            face = parse_boundary_face(segment.boundary)
+            if face is not None and face.axis in self._periodic_dims:
+                raise ValueError(
+                    f"Segment {segment.name!r} names the {face.to_string()} face, but axis {face.axis} is periodic "
+                    f"(periodic_dims={self._periodic_dims}), so that face does not exist (#3125)."
+                )
+        return bc.bind_geometry(self)
 
     # Geometry ABC implementation - properties
     @property
@@ -338,45 +353,6 @@ class TensorProductGrid(
     def geometry_type(self) -> GeometryType:
         """Type of geometry (always CARTESIAN_GRID for tensor product grids)."""
         return GeometryType.CARTESIAN_GRID
-
-    def _bind_periodic_convention(self, bc):
-        """Complete a periodic BC with the node layout this grid measures on the axes it wraps, and refuse one that
-        contradicts it (`bind_periodic_convention`, #1822, #2910)."""
-        return bind_periodic_convention(self, bc)
-
-    def _axis_convention(self, axis: int) -> PeriodicGridConvention:
-        """Where the last node sits on one axis, measured."""
-        coords = self.coordinates[axis]
-        hi = self.bounds[axis][1]
-        if abs(coords[-1] - hi) > 0.5 * abs(coords[-1] - coords[-2]):
-            return PeriodicGridConvention.ENDPOINT_EXCLUSIVE
-        return PeriodicGridConvention.ENDPOINT_INCLUSIVE
-
-    @property
-    def periodic_convention(self) -> PeriodicGridConvention:
-        """Where the last node sits, MEASURED from the coordinates this grid actually built, when every axis agrees.
-
-        Issue #1822. Derived rather than asserted, so that changing how ``coordinates`` is
-        constructed cannot leave a stale claim behind: the whole defect class here is a wrap that
-        believes something about the node layout which stopped being true.
-
-        The layout is per axis (`_axis_convention`), and `periodic_axis_spans` reads it so (#2910). This one value is
-        the layout the axes share, so a grid whose axes differ has none and is refused here; collapsing it to one value
-        wrapped the other axes a node off (#2910, disagreement 6).
-        """
-        conventions = {self._axis_convention(axis) for axis, coords in enumerate(self.coordinates) if len(coords) >= 2}
-        if len(conventions) > 1:
-            per_axis = {
-                axis: self._axis_convention(axis).name
-                for axis, coords in enumerate(self.coordinates)
-                if len(coords) >= 2
-            }
-            raise ValueError(
-                f"This grid's axes differ in where the last node sits ({per_axis}), so it has no one periodic "
-                "convention for a boundary condition to carry. Read each axis's span from periodic_axis_spans "
-                "(#2910)."
-            )
-        return conventions.pop() if conventions else PeriodicGridConvention.ENDPOINT_INCLUSIVE
 
     @property
     def num_spatial_points(self) -> int:
@@ -759,9 +735,7 @@ class TensorProductGrid(
             bc: BoundaryConditions object (or None to clear)
         """
         if bc is not None:
-            # Validate dimension if BC has one set
-            bc = bc.bind_dimension(self._dimension)
-            bc = self._bind_periodic_convention(bc).bind_geometry(self)
+            bc = self._bound(bc)
         self._boundary_conditions = bc
 
     @property
@@ -1430,7 +1404,7 @@ class TensorProductGrid(
 
         Example:
             >>> # Assuming 1D periodic domain [0, 2π)
-            >>> grid = TensorProductGrid(bounds=[(0, 2*np.pi)], Nx=[100], boundary_conditions=periodic_bc(dimension=1))
+            >>> grid = TensorProductGrid(bounds=[(0, 2*np.pi)], Nx=[100], periodic_dims=(0,))
             >>> float(grid.wrap_coordinates(np.array([3 * np.pi]))[0])  # 3.141592653589793
         """
         return wrap_positions(points, self.bounds, periodic_dims=self.periodic_dimensions)
@@ -1456,8 +1430,8 @@ class TensorProductGrid(
 
         Example:
             >>> # 1D periodic [0, 1)
-            >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx=[100], boundary_conditions=periodic_bc(dimension=1))
-            >>> # Wrapped distance: 0.2 under periodic BC, 0.8 under no-flux.
+            >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx=[100], periodic_dims=(0,))
+            >>> # Wrapped distance: 0.2 on the periodic axis, 0.8 on a bounded one.
             >>> float(grid.compute_periodic_distance(np.array([0.1]), np.array([0.9])))  # 0.2
         """
         # Minimum image delegated to its single owner (Issue #1853).  The former inline
@@ -1496,17 +1470,15 @@ class TensorProductGrid(
         """
         from mfgarchon.operators import LaplacianOperator
 
-        # Use grid's BC if not provided. A supplied one never went through attachment, so its
-        # periodic node layout is unstated and would wrap the historical way on a grid whose two
-        # endpoints are one point -- the operator returned here must use THIS grid's layout,
-        # whoever supplied the boundary condition (Issue #1822, and #1825's stalled seam).
-        bc = self.get_boundary_conditions() if bc is None else self._bind_periodic_convention(bc)
+        # Use grid's BC if not provided. The operator wraps this grid's periodic axes, whoever supplied the BC (#3125).
+        bc = self.get_boundary_conditions() if bc is None else bc
 
         return LaplacianOperator(
             spacings=self.spacing,
             field_shape=tuple(self.Nx_points),
             bc=bc,
             order=order,
+            periods=periodic_axes(self),
         )
 
     def get_gradient_operator(
@@ -1549,12 +1521,8 @@ class TensorProductGrid(
 
         # Use caller-supplied BC if provided, otherwise fall back to grid's own BC.
         # Matches the pattern of get_laplacian_operator.
-        # Issue #1255 (A), 2026-06-10 audit.
-        # A caller-supplied BC never met this grid, so its periodic convention is unstated and
-        # would wrap the historical way on a grid whose two endpoints are one point. Complete it
-        # the same way attachment does (Issue #1822): the operator this returns must use THIS
-        # grid's node layout, whoever supplied the boundary condition.
-        bc = self._bind_periodic_convention(bc) if bc is not None else self.get_boundary_conditions()
+        # Issue #1255 (A), 2026-06-10 audit. The operator wraps this grid's periodic axes, whoever supplied the BC (#3125).
+        bc = bc if bc is not None else self.get_boundary_conditions()
 
         # Create operator(s)
         if direction is not None:
@@ -1567,6 +1535,7 @@ class TensorProductGrid(
                 scheme=scheme,
                 bc=bc,
                 time=time,
+                periods=periodic_axes(self),
             )
 
         # Return all directions
@@ -1578,6 +1547,7 @@ class TensorProductGrid(
                 scheme=scheme,
                 bc=bc,
                 time=time,
+                periods=periodic_axes(self),
             )
             for d in range(self.dimension)
         )
@@ -1614,6 +1584,7 @@ class TensorProductGrid(
             spacings=self.spacing,
             field_shape=tuple(self.Nx_points),
             bc=bc,
+            periods=periodic_axes(self),
         )
 
     def get_advection_operator(
@@ -1659,6 +1630,7 @@ class TensorProductGrid(
             scheme=scheme,
             form=form,
             bc=bc,
+            periods=periodic_axes(self),
         )
 
     def get_interpolation_operator(
@@ -1967,6 +1939,7 @@ class TensorProductGrid(
         self.__dict__.update(state)
         # A grid saved before the domain declared its periodic axes declares none (#3125).
         self.__dict__.setdefault("_periodic_dims", ())
+        self.__dict__.setdefault("_periodic_spans_cache", None)
         # An array unpickled at protocols 0-4 comes back writeable whatever its flag was (protocol 5 keeps it), and a
         # state can hold any axes: own them again (#2490).
         self.coordinates = self._own_axes(self.coordinates, "restored")
@@ -2058,115 +2031,34 @@ def tensor_grid_axes(nodes: NDArray, grid_shape: tuple[int, ...]) -> list[NDArra
     return axes if points_are_grid_nodes(product, nodes) else None
 
 
-def _contradicted_layout(
-    grid: Any, axis: int, measured: PeriodicGridConvention, declared: PeriodicGridConvention
-) -> str:
-    """The refusal of a stated convention that contradicts the layout a TensorProductGrid measures on ``axis``."""
-    return (
-        f"This grid's coordinates are {measured.name} on axis {axis} "
-        f"(x[-1] = {grid.coordinates[axis][-1]!r} against an upper bound of "
-        f"{grid.bounds[axis][1]!r}), but the periodic boundary condition declares "
-        f"{declared.name}. They differ by exactly one node, so wrapping under the declared "
-        f"one would shift every periodic stencil by a cell and still return a finite field. "
-        f"Build the BC with periodic_bc(..., convention=PeriodicGridConvention."
-        f"{measured.name}), or build the grid to match (Issue #1822)."
-    )
+def periodic_axis_spans(geometry: Any) -> tuple[int | None, ...]:
+    """How many distinct nodes each axis of a Cartesian ``geometry`` wraps over, or None where it does not wrap (#2910,
+    #3125).
 
-
-def bind_periodic_convention(grid: Any, bc: Any) -> Any:
-    """Complete a periodic BC with the node layout ``grid`` measures on the axes it wraps, or refuse one that
-    contradicts it (#1822, #2910).
-
-    ``TensorProductGrid`` binds every BC attached to it through here. The convention travels on the BC, because that is
-    what reaches solvers and operators that hold no grid; an unstated one wraps as if all N nodes were distinct, which
-    is wrong on an inclusive axis, so binding it is what makes those paths read the layout without declaring anything.
-
-    Where the grid's axes share one layout, that layout is the convention. Where they differ, only the axes the BC
-    wraps are read, from the topology owner (`wrapping_axes`), which refuses a BC periodic on one face of an axis: a
-    BC that wraps none of them, such as a periodic ``default_bc`` every face overrides, is returned as it is, and one
-    that wraps axes of one layout carries that one.
-    A BC carries one convention, so wrapped axes that differ in layout cannot be carried by it and are refused;
-    reading each such axis's span is `periodic_axis_spans`, and carrying them is stage 2 of #2910. A BC that states a
-    convention is not overridden: it is checked, and a contradiction raises.
-
-    Returns the BC to store -- a completed copy when it was unstated, otherwise the original.
+    Which axes wrap, and their periods, are the geometry's (`periodic_axes`). Where each one's last node sits is
+    `periodic_layout`'s, from that period and the nodes the geometry built: their count and their mean spacing. A
+    `TensorProductGrid` answers once and keeps the answer, since its nodes and periodic axes are fixed when it is built.
     """
-    from mfgarchon.geometry.boundary.bc_utils import declares_periodic
-    from mfgarchon.geometry.boundary.conditions import wrapping_axes
+    if isinstance(geometry, TensorProductGrid):
+        if geometry._periodic_spans_cache is None:
+            fill_cache(geometry, "_periodic_spans_cache", _measured_periodic_axis_spans(geometry))
+        return geometry._periodic_spans_cache
+    return _measured_periodic_axis_spans(geometry)
 
-    if not declares_periodic(bc):
-        return bc
-    layouts = {axis: grid._axis_convention(axis) for axis, coords in enumerate(grid.coordinates) if len(coords) >= 2}
-    if len(set(layouts.values())) > 1:
-        axes = list(wrapping_axes(bc, grid.dimension, grid))
-        if not axes:
-            return bc
-        layouts = {axis: layouts[axis] for axis in axes if axis in layouts}
-        if len(set(layouts.values())) > 1:
+
+def _measured_periodic_axis_spans(geometry: Any) -> tuple[int | None, ...]:
+    periods = periodic_axes(geometry)
+    axes = geometry_grid_axes(geometry)
+    if axes is None:
+        if periods:
             raise ValueError(
-                f"The periodic boundary condition wraps axes {axes}, which differ in where the last node sits "
-                f"({ {axis: layout.name for axis, layout in layouts.items()} }), and a boundary condition carries one "
-                "convention, so it cannot carry them. Wrap only axes of one layout, or build the grid with one layout "
-                "on its wrapped axes; each axis's span is read from periodic_axis_spans (#2910)."
+                f"{type(geometry).__name__} declares periodic axes {sorted(periods)} but no Cartesian grid of nodes, so "
+                "no axis has a node count to wrap over."
             )
-    measured = next(iter(layouts.values()), PeriodicGridConvention.ENDPOINT_INCLUSIVE)
-    declared = getattr(bc, "periodic_convention", None)
-    if declared is None:
-        return replace(bc, periodic_convention=measured)
-    if declared is not measured:
-        raise ValueError(_contradicted_layout(grid, next(iter(layouts), 0), measured, declared))
-    return bc
-
-
-def periodic_axis_spans(grid: Any, bc: Any) -> tuple[int | None, ...]:
-    """How many distinct nodes each axis of ``grid`` wraps over under ``bc``, or None where the axis does not wrap: the
-    one owner of the periodic layout on a Cartesian grid (#2910).
-
-    Which axes wrap is the topology owner's (`wrapping_axes`). Where the last node sits, on each wrapped axis:
-    - a `TensorProductGrid` measures it on that axis from its coordinates, and a convention stated on ``bc`` that
-      contradicts an axis is refused with the grid's message;
-    - any other Cartesian grid states it as ``periodic_convention``; one that states none takes the convention stated
-      on ``bc``; a stated convention on both must agree;
-    - where neither the grid nor ``bc`` states a layout, the owner refuses rather than choose one.
-    An axis whose last node repeats node 0 (ENDPOINT_INCLUSIVE) spans n - 1 distinct nodes, and one whose last node is
-    distinct (ENDPOINT_EXCLUSIVE) spans n.
-    """
-    from mfgarchon.geometry.boundary.conditions import wrapping_axes
-    from mfgarchon.geometry.boundary.types import repeated_endpoint_count
-
-    shape = tuple(int(n) for n in grid.get_grid_shape())
-    wrapped = wrapping_axes(bc, len(shape), grid)
-    if not wrapped:
-        return (None,) * len(shape)
-    stated = getattr(bc, "periodic_convention", None)
-    if isinstance(grid, TensorProductGrid):
-        layout = {
-            axis: grid._axis_convention(axis) if shape[axis] >= 2 else PeriodicGridConvention.ENDPOINT_INCLUSIVE
-            for axis in wrapped
-        }
-        for axis in wrapped:
-            if stated is not None and stated is not layout[axis]:
-                raise ValueError(_contradicted_layout(grid, axis, layout[axis], stated))
-    else:
-        declared = getattr(grid, "periodic_convention", None)
-        if declared is not None and stated is not None and stated is not declared:
-            raise ValueError(
-                f"{type(grid).__name__} states the layout {declared.name}, but the periodic boundary condition "
-                f"declares {stated.name}. They differ by exactly one node, so wrapping under the declared one would "
-                "shift every periodic stencil by a cell. State the same layout on both (#2910)."
-            )
-        source = declared if declared is not None else stated
-        if source is None:
-            raise ValueError(
-                f"{type(grid).__name__} wraps axes {list(wrapped)}, and neither it nor the periodic boundary condition "
-                "states a node layout, so periodic_axis_spans cannot tell whether the last node repeats node 0 and "
-                "does not choose. Give the grid a periodic_convention, state convention= on the boundary condition, or "
-                "use a TensorProductGrid, which measures its own (#2910)."
-            )
-        layout = dict.fromkeys(wrapped, source)
-    return tuple(
-        shape[axis] - repeated_endpoint_count(layout[axis]) if axis in wrapped else None for axis in range(len(shape))
-    )
+        return (None,) * geometry.dimension
+    shape = tuple(len(x) for x in axes)
+    spacing = tuple((x[-1] - x[0]) / (len(x) - 1) if len(x) > 1 else float("nan") for x in axes)
+    return periodic_spans(periods, shape, spacing)
 
 
 def geometry_grid_axes(geometry: Any) -> list[NDArray] | None:

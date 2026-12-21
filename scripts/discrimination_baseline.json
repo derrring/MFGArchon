@@ -154,7 +154,7 @@
     },
     "periodic_endpoint_convention_inverted": {
       "kill_count": 104,
-      "owner": "where the last node sits, MEASURED from the coordinates the grid built (#1822). `_axis_convention` is the single owner: `periodic_convention` calls it (tensor_grid.py:354), and so do `bind_periodic_convention` and `periodic_axis_spans`, the layout owner (#2910). The property docstring states why it is derived rather than asserted: \"Derive",
+      "owner": "where the last node of a periodic axis sits, decided from its period L, node count n and spacing h (#1822, #3125): L/h = n - 1 is ENDPOINT_INCLUSIVE, the last node the first's twin, and L/h = n is ENDPOINT_EXCLUSIVE. `periodic_layout` is the single owner: `periodic_spans`, the layout every periodic operator and the grid's `periodic_axis_spans` read, calls it, and so does the ghost buffer's wrap.",
       "status": "ok"
     },
     "periodic_wrap_endpoint_inverted": {

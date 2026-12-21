@@ -30,9 +30,11 @@ Part of: Unified Boundary Condition Architecture (Issue #536)
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
+
+from mfgarchon.geometry.protocols.topology import periodic_axes as declared_periodic_axes
 
 from .corner.position import absorb_at_walls, reflect_positions, walls_reached
 from .periodic import wrap_positions
@@ -191,7 +193,7 @@ def on_the_box(bc: BoundaryConditions, box: NDArray[np.floating]) -> BoundaryCon
 
 
 def segment_at_box_contact(
-    bc_on_box: BoundaryConditions, point: NDArray[np.floating], tolerance: float
+    bc_on_box: BoundaryConditions, point: NDArray[np.floating], tolerance: float, geometry: Any = None
 ) -> tuple[str | None, BCSegment | None]:
     """The face a contact at ``point`` is read on and the segment the owner governs it by, or (None, None) where the
     point lies on no face of the box ``bc_on_box`` is read on (`on_the_box`): there every contact reflects, #2733 D2's
@@ -199,35 +201,48 @@ def segment_at_box_contact(
     (`BoundaryConditions.face_segments_at_point`); at a corner or
     an edge no one face, and the owner resolves the faces by its corner rule (`BoundaryConditions.segment_for_point`,
     D4), so the loop never restates that rule. The contact loop and `ParticleApplicator.refuse_segments_it_would_drop`
-    reach the owner only through this, so the check reads every face cell as the loop reads a contact there."""
-    readings = bc_on_box.face_segments_at_point(point, tolerance=tolerance)
+    reach the owner only through this, so the check reads every face cell as the loop reads a contact there. The owner
+    decides on ``geometry``, else the one ``bc_on_box`` is bound to, and a face of an axis it declares periodic is no
+    face (#3125)."""
+    readings = bc_on_box.face_segments_at_point(point, geometry=geometry, tolerance=tolerance)
     if not readings:
         return None, None
     if len(readings) == 1:
         return readings[0][0].to_string(), readings[0][1]
-    return None, bc_on_box.get_bc_at_point(point, tolerance=tolerance)
+    return None, bc_on_box.get_bc_at_point(point, tolerance=tolerance, geometry=geometry)
+
+
+def query_periodic_axes(bc: BoundaryConditions, geometry: Any = None) -> dict[int, float]:
+    """The axes the geometry a query of ``bc`` is decided on declares periodic, each with its period (`periodic_axes`,
+    #3125): ``geometry``, else the one ``bc`` is bound to. A face of such an axis is not a face: the face owner reads the
+    same geometry and places no point on it (`BoundaryConditions.face_segments_at_point`), and a particle that crosses
+    it wraps."""
+    return declared_periodic_axes(bc._query_geometry(geometry))
 
 
 def periodic_corner_actions(
-    bc_on_box: BoundaryConditions, point: NDArray[np.floating], tolerance: float, reader: str
+    bc_on_box: BoundaryConditions, point: NDArray[np.floating], tolerance: float, reader: str, geometry: Any = None
 ) -> tuple[bool, list[tuple[int, int, bool]]] | None:
-    """The tie rule at a corner of the box one of whose faces is periodic (CONVENTIONS.md § *Particles at a wall*):
-    ``None`` where ``point`` is on fewer than two faces, or on no periodic one, and `segment_at_box_contact` decides.
-    Otherwise ``(absorbed, [(axis, side, wraps), ...])``: the owner's corner order (`BoundaryConditions.segment_for_point`)
-    decides only whether the particle is absorbed, the one bit a corner cannot split per axis, and every face at the
-    corner comes with whether its segment wraps, ``side`` 0 for the min face. The faces are listed where it absorbs too.
-    If it is not absorbed, the caller acts on the faces the step crosses there, or the end has reached: a periodic face wraps its
-    axis, and any other returns the particle along it."""
-    readings = bc_on_box.face_segments_at_point(point, tolerance=tolerance)
-    if len(readings) < 2:
+    """The tie rule at a point of the box on a face of a periodic axis (CONVENTIONS.md § *Particles at a wall*):
+    ``None`` where ``point`` is on no such face, and `segment_at_box_contact` decides. Otherwise
+    ``(absorbed, [(axis, side, wraps), ...])``, every box face at the point with whether it wraps, ``side`` 0 for the
+    min face: a face of an axis the query's geometry declares periodic wraps (`query_periodic_axes`, #3125), and the
+    owner's corner order over the other faces (`BoundaryConditions.segment_for_point`) decides only whether the
+    particle is absorbed, the one bit a corner cannot split per axis. The faces are listed where it absorbs too. If it
+    is not absorbed, the caller acts on the faces the step crosses there, or the end has reached: a periodic face wraps
+    its axis, and any other returns the particle along it."""
+    periodic = query_periodic_axes(bc_on_box, geometry)
+    if not periodic:
         return None
-    wraps = [segment_particle_action(segment, reader) == "periodic" for _, segment, _ in readings]
-    if not any(wraps):
+    faces = bc_on_box._faces_at_point(np.asarray(point, dtype=float), tolerance)
+    if not any(face.axis in periodic for face in faces):
         return None
-    corner = bc_on_box.get_bc_at_point(point, tolerance=tolerance)
-    return segment_particle_action(corner, reader) == "absorbing", [
-        (face.axis, 0 if face.side == "min" else 1, wrap) for (face, _, _), wrap in zip(readings, wraps, strict=True)
-    ]
+    walls = [face for face in faces if face.axis not in periodic]
+    absorbed = bool(walls) and (
+        segment_particle_action(bc_on_box.get_bc_at_point(point, tolerance=tolerance, geometry=geometry), reader)
+        == "absorbing"
+    )
+    return absorbed, [(face.axis, 0 if face.side == "min" else 1, face.axis in periodic) for face in faces]
 
 
 #: #2733 D4's ε, relative to the box's diagonal: two contacts this close along a path are one tie, a leg's start this
@@ -326,6 +341,7 @@ class ParticleApplicator:
         particles: NDArray[np.floating],
         bc: BoundaryConditions,
         bounds: list[tuple[float, float]],
+        geometry: Any = None,
     ) -> tuple[NDArray[np.floating], NDArray[np.bool_], NDArray[np.floating]]:
         """
         Apply segment-aware boundary conditions to particles, read by where each step ended (the end-position rule,
@@ -342,6 +358,8 @@ class ParticleApplicator:
             particles: Particle positions, shape (N, d). Read, never written.
             bc: BoundaryConditions with segment definitions. Read, never written (#2738).
             bounds: Domain bounds per dimension [(xmin, xmax), ...] - the box every query is read on (`on_the_box`)
+            geometry: The grid the particles move on, else the one ``bc`` is bound to: a face of an axis it declares
+                periodic wraps (#3125)
 
         Returns:
             Tuple of:
@@ -361,7 +379,7 @@ class ParticleApplicator:
         result_particles = particles.copy()
 
         for idx in np.flatnonzero((reached >= 0).any(axis=1)):
-            segment = self._segment_at(bc, particles[idx], box)
+            segment = self._segment_at(bc, particles[idx], box, geometry)
             # The matched segment's own beta classifies a Robin wall, so a mixed BC with a different Robin coefficient
             # per wall is read per wall; the meshfree applicator's uniform path reads the BC's one condition and refuses
             # a mixed BC (`applicator_meshfree.the_one_condition`). No matching segment: reflect.
@@ -369,7 +387,7 @@ class ParticleApplicator:
             if action == "absorbing":
                 leaves[idx] = True
                 continue
-            result_particles[idx] = self._act_per_face(bc, particles[idx], box, reached[idx], action)
+            result_particles[idx] = self._act_per_face(bc, particles[idx], box, reached[idx], action, geometry)
 
         absorbed_mask, exit_positions = absorb_at_walls(particles, box, self._boundary_tolerance, leaves)
         return result_particles[~absorbed_mask], absorbed_mask, exit_positions
@@ -380,6 +398,7 @@ class ParticleApplicator:
         bounds: list[tuple[float, float]],
         reader: str = "ParticleApplicator",
         domain: ImplicitDomain | None = None,
+        geometry: Any = None,
     ) -> None:
         """Refuse, by name, a segment of ``bc`` that governs no part of the faces of ``bounds`` a particle crosses
         (#2490 B1e-2), so its condition would be dropped: the boundary owner's point-family check
@@ -411,7 +430,9 @@ class ParticleApplicator:
         bc = on_the_box(bc, box)
         cells, lattice = bc.face_cells(box)
         diagonal = float(np.linalg.norm(box[:, 1] - box[:, 0]))
-        readings = [(point, *segment_at_box_contact(bc, point, CONTACT_EPS * diagonal)) for _, _, _, point in cells]
+        readings = [
+            (point, *segment_at_box_contact(bc, point, CONTACT_EPS * diagonal, geometry)) for _, _, _, point in cells
+        ]
         if domain is not None and _absorbs_somewhere(bc, reader):
             _refuse_exits_no_particle_crosses(cells, readings, domain, box, diagonal, reader)
         notes = []
@@ -439,7 +460,11 @@ class ParticleApplicator:
         )
 
     def _segment_at(
-        self, bc_on_box: BoundaryConditions, particle: NDArray[np.floating], box: NDArray[np.floating]
+        self,
+        bc_on_box: BoundaryConditions,
+        particle: NDArray[np.floating],
+        box: NDArray[np.floating],
+        geometry: Any = None,
     ) -> BCSegment | None:
         """The segment that governs a boundary particle: read at its nearest point of ``box`` through the contact
         loop's reader (`segment_at_box_contact`), at the owner's default tolerance (``SDF_BOUNDARY_TOL``), the one the
@@ -448,7 +473,7 @@ class ParticleApplicator:
         (#2512 row B1, stage B1d), where the first face found, x before y, used to. The applicator's own band,
         ``ONWALL_TOL``, only decides which particles are at the boundary (`walls_reached`)."""
         point = np.clip(particle, box[:, 0], box[:, 1])
-        return segment_at_box_contact(bc_on_box, point, SDF_BOUNDARY_TOL)[1]
+        return segment_at_box_contact(bc_on_box, point, SDF_BOUNDARY_TOL, geometry)[1]
 
     def _act_per_face(
         self,
@@ -457,6 +482,7 @@ class ParticleApplicator:
         box: NDArray[np.floating],
         reached: NDArray[np.int8],
         action: str,
+        geometry: Any = None,
     ) -> NDArray[np.floating]:
         """``end`` returned to the box by each face it is at or past (``reached``, its row of `walls_reached`), each on
         its own axis by its own segment: a periodic face wraps the axis (`periodic.wrap_positions`), any other folds it
@@ -465,7 +491,7 @@ class ParticleApplicator:
         `_segment_at` read: on one face that is the face's own, and at a corner none of whose faces wraps every face
         folds."""
         point = np.clip(end, box[:, 0], box[:, 1])
-        corner = periodic_corner_actions(bc_on_box, point, SDF_BOUNDARY_TOL, "ParticleApplicator.apply")
+        corner = periodic_corner_actions(bc_on_box, point, SDF_BOUNDARY_TOL, "ParticleApplicator.apply", geometry)
         wraps = None if corner is None else {(axis, side): wrap for axis, side, wrap in corner[1]}
         out = end.copy()
         for axis in np.flatnonzero(reached >= 0):

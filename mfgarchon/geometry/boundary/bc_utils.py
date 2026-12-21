@@ -229,10 +229,11 @@ def per_axis_operations(
     this consumer applies one operation per face, so a sub-face segment changes nothing only then.
 
     ``geometry`` is the grid the consumer solves on, which tells the owner how far a ``region`` or
-    ``sdf_region`` placement covers each face.
+    ``sdf_region`` placement covers each face. An axis it declares periodic (`periodic_axes`) wraps, ``"periodic"``,
+    and has no face to read (#3125).
 
     ``None`` and a legacy BC without ``segments`` carry no per-face information: their one operation, from
-    :func:`get_bc_type_string`, applies to every axis.
+    :func:`get_bc_type_string`, applies to every axis that does not wrap.
 
     Raises:
         NotImplementedError: when an axis's two faces ask for different operations. A fold has one rule per
@@ -240,10 +241,16 @@ def per_axis_operations(
             than resolved by whichever face is read first.
         ValueError: from the owner, for a placement it cannot represent on a face (#2512 row B1).
     """
+    from mfgarchon.geometry.protocols.topology import periodic_axes
+
     from .types import BoundaryFace
 
+    periodic = periodic_axes(geometry) if geometry is not None else {}
+    if len(periodic) == dimension:
+        return ("periodic",) * dimension
     if boundary_conditions is None or getattr(boundary_conditions, "segments", None) is None:
-        return (bc_type_to_geometric_operation(get_bc_type_string(boundary_conditions)),) * dimension
+        wall = bc_type_to_geometric_operation(get_bc_type_string(boundary_conditions))
+        return tuple("periodic" if axis in periodic else wall for axis in range(dimension))
     # Refuses the #1691 rename signature -- `segments` with `default_bc` renamed away -- by name, before
     # the per-face read would fail on it for a different reason (#2284).
     geometric_operations(boundary_conditions)
@@ -256,6 +263,9 @@ def per_axis_operations(
 
     operations = []
     for axis in range(dimension):
+        if axis in periodic:
+            operations.append("periodic")
+            continue
         ops = [
             operation(
                 boundary_conditions.segment_for_face(BoundaryFace(axis, side), geometry, equivalent=same_operation)
@@ -305,34 +315,6 @@ def _describe_bc_value(value: Any) -> object | None:
         return f"<{type(value).__name__} no float holds>"
     except (TypeError, ValueError):
         return f"<unrecognised {type(value).__name__}>"
-
-
-def with_geometry_periodic_convention(boundary_conditions: Any, geometry: Any) -> Any:
-    """Complete a periodic BC with the node layout of the geometry it is solved on (#1822).
-
-    A grid binds this when a BC is attached to it, but a BC handed straight to a solver never met the grid, so its
-    convention is unstated and would wrap the historical way (all N nodes distinct) on a grid where the two endpoints
-    are one point. Measured on that path: the periodic gradient at the seam came out -1.5 where the grid's own layout
-    gives -1.0. On a ``TensorProductGrid`` the completion is the grid's own, `bind_periodic_convention`, which reads
-    the layout of the axes the BC wraps (#2910); another geometry gives its stated ``periodic_convention``.
-
-    Only fills a gap; a stated convention is left alone, and the grid refuses one that contradicts it at attachment
-    time. The one owner of that completion: ``BaseMFGSolver._with_geometry_periodic_convention`` delegates here.
-    """
-    from dataclasses import replace
-
-    if getattr(boundary_conditions, "periodic_convention", None) is not None:
-        return boundary_conditions
-    if not declares_periodic(boundary_conditions):
-        return boundary_conditions
-    from mfgarchon.geometry.grids.tensor_grid import TensorProductGrid, bind_periodic_convention
-
-    if isinstance(geometry, TensorProductGrid):
-        return bind_periodic_convention(geometry, boundary_conditions)
-    measured = getattr(geometry, "periodic_convention", None)
-    if measured is None:
-        return boundary_conditions
-    return replace(boundary_conditions, periodic_convention=measured)
 
 
 def fp_view_of_shared_bc(boundary_conditions: Any, *, consumer: str) -> Any:

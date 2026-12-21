@@ -101,6 +101,7 @@ class DiffusionOperator(LinearOperator):
         bc: BoundaryConditions | None = None,
         time: float | None = None,
         geometry: Any = None,
+        periods: dict[int, float] | None = None,
     ):
         """
         Initialize diffusion operator.
@@ -114,11 +115,14 @@ class DiffusionOperator(LinearOperator):
                 - (*field_shape, d, d) array: spatially varying tensor D(x)
             spacings: Grid spacing per dimension [h₀, h₁, ..., hd₋₁]
             field_shape: Shape of field arrays (N₀, N₁, ...) or N for 1D
-            bc: Boundary conditions (None for periodic)
+            bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
+                must then be periodic.
             time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
             geometry: The grid ``u`` lives on, on which the face owner decides a ``region`` or ``sdf_region``
                 placement for the tensor kernels (#2512 row B1); a BC read without one is decided on the grid it is
-                bound to, if any
+                bound to, if any. Its periodic axes wrap.
+            periods: Without ``geometry``, the periodic axes of the grid ``u`` lives on, each with its period L, as
+                ``periodic_axes(geometry)`` gives them (#3125); absent, no axis wraps.
 
         Raises:
             ValueError: If coefficient shape is invalid for the field shape
@@ -134,6 +138,7 @@ class DiffusionOperator(LinearOperator):
         self.bc = bc
         self.time = time
         self.geometry = geometry
+        self.periods = dict(periods) if periods else {}
         self._ndim = len(field_shape)
 
         # Validate spacings
@@ -155,6 +160,7 @@ class DiffusionOperator(LinearOperator):
         field_shape: tuple[int, ...] | int,
         bc: BoundaryConditions | None = None,
         time: float | None = None,
+        periods: dict[int, float] | None = None,
     ) -> DiffusionOperator:
         """Construct from SDE **volatility** σ (a standard deviation), converting σ→D through the
         single-source :func:`diffusion_from_volatility` (Issue #811, RFC #1596).
@@ -178,7 +184,7 @@ class DiffusionOperator(LinearOperator):
                 D = diffusion_from_volatility(S, kind="tensor")
             else:
                 D = diffusion_from_volatility(S, kind="tensor")  # (*spatial, d, d) noise matrix
-        return cls(D, spacings, field_shape, bc=bc, time=time)
+        return cls(D, spacings, field_shape, bc=bc, time=time, periods=periods)
 
     def _process_coefficient(self, coeff: float | NDArray) -> tuple[float | NDArray, str]:
         """
@@ -285,7 +291,9 @@ class DiffusionOperator(LinearOperator):
         from mfgarchon.operators.stencils.finite_difference import laplacian_with_bc
 
         D = float(self.coefficient)
-        lap = laplacian_with_bc(u, self.spacings, bc=self.bc, time=self.time, geometry=self.geometry)
+        lap = laplacian_with_bc(
+            u, self.spacings, bc=self.bc, time=self.time, geometry=self.geometry, periods=self.periods
+        )
         return D * lap
 
     def _apply_tensor_diffusion(self, u: NDArray) -> NDArray:
@@ -302,12 +310,12 @@ class DiffusionOperator(LinearOperator):
         from mfgarchon.utils.numerical.tensor_calculus import diffusion as tensor_calculus_diffusion
 
         return tensor_calculus_diffusion(
-            u, self.coefficient, self.spacings, bc=self.bc, time=self.time, geometry=self.geometry
+            u, self.coefficient, self.spacings, bc=self.bc, time=self.time, geometry=self.geometry, periods=self.periods
         )
 
     def __repr__(self) -> str:
         """String representation for debugging."""
-        bc_str = f"bc={self.bc.bc_type.value}" if self.bc else "bc=periodic"
+        bc_str = ("bc=None" if self.bc is None else f"bc={self.bc}") + f", periods={self.periods}"
         coeff_str = (
             f"coefficient={self.coefficient}"
             if self._coeff_type == "scalar"
@@ -336,6 +344,7 @@ def apply_diffusion(
     bc: BoundaryConditions | None = None,
     time: float | None = None,
     geometry: Any = None,
+    periods: dict[int, float] | None = None,
 ) -> NDArray:
     """
     Apply diffusion operator ∇·(Σ∇u) to a field.
@@ -348,8 +357,10 @@ def apply_diffusion(
         u: Input field array
         coefficient: Diffusion coefficient (scalar or tensor)
         spacings: Grid spacing per dimension
-        bc: Boundary conditions (None for periodic)
+        bc: Boundary conditions of the faces of the axes that do not wrap (None governs no face)
         time: Time for time-dependent BCs
+        geometry: The grid ``u`` lives on; its periodic axes wrap
+        periods: Without ``geometry``, the periodic axes, each with its period L (#3125)
 
     Returns:
         Diffusion of u, same shape as input
@@ -365,5 +376,6 @@ def apply_diffusion(
         bc=bc,
         time=time,
         geometry=geometry,
+        periods=periods,
     )
     return op(u)

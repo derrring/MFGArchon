@@ -213,18 +213,7 @@ class BaseMFGSolver(ABC):
             if self._boundary_conditions is not None
             else self.problem.get_boundary_conditions()
         )
-        if bc is None:  # a graph geometry with no node BCs (#1471): its documented answer
-            return None
-        return self._with_geometry_periodic_convention(bc)
-
-    def _with_geometry_periodic_convention(self, bc):
-        """Complete a periodic BC with the node layout of this problem's geometry (#1822), through the one owner of
-        that completion, `bc_utils.with_geometry_periodic_convention`."""
-        # Local import: this module is imported from mfgarchon.alg.__init__, and reaching
-        # geometry.boundary at module scope closes an import cycle.
-        from mfgarchon.geometry.boundary.bc_utils import with_geometry_periodic_convention
-
-        return with_geometry_periodic_convention(bc, getattr(self.problem, "geometry", None))
+        return bc  # None on a graph geometry with no node BCs (#1471): its documented answer
 
     #: Issue #1686: does this solver apply the *value* attached to a NEUMANN segment, or only
     #: its type? Every FP family currently reads the type and drops the value, so they override

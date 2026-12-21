@@ -630,13 +630,11 @@ def compute_fp_velocity_field(
             averaged by ``_density_at_faces``, for the density terms that declare it (#2335). ``None`` =>
             single-population. In nD only a stack with one value per node (K = 1) is accepted, and it is read as
             ``m`` (#2330).
-        boundary_conditions: The BC of the FP solver the velocity is for, which decides which axes wrap. ``None``
-            => the problem's shared BC as an FP solver reads it (`fp_view_of_shared_bc`), which refuses a Neumann
-            value that is not zero and a Robin condition. Either is read with the grid's layout, from its one owner
-            `periodic_axis_spans` (#2910): a `TensorProductGrid` measures it from its coordinates, any other
-            Cartesian grid states it as ``periodic_convention`` or, stating none, takes the one the BC states; a
-            stated convention that contradicts the grid is refused with the grid's message, and a layout neither
-            states is refused. A BC periodic on some faces only is refused (`_refuse_partial_periodic`).
+        boundary_conditions: The BC of the FP solver the velocity is for. ``None`` => the problem's shared BC as an
+            FP solver reads it (`fp_view_of_shared_bc`), which refuses a Neumann value that is not zero and a Robin
+            condition. Which axes wrap is the grid's, each over the nodes its layout makes distinct, from their one
+            owner `periodic_axis_spans` (#2910, #3125). A grid periodic on some axes only is refused
+            (`_refuse_partial_periodic`).
 
     Returns:
         Velocity $\\alpha^*$.
@@ -652,12 +650,12 @@ def compute_fp_velocity_field(
 
     Raises:
         ValueError: when the geometry's `get_grid_spacing` refuses a grid that is not uniform; when U's shape has
-            no tensor grid of the problem's geometry to sit on (#2756); when a stated periodic convention contradicts
-            the grid's layout, or neither the grid nor the BC states a layout (#2910); and when
+            no tensor grid of the problem's geometry to sit on (#2756); when a periodic axis's period and node spacing
+            fit neither layout (`periodic_layout`, #3125); and when
             ``evaluate_optimal_control`` does not return p's shape, ``(N, 1)`` in 1-D and ``(N, d)`` in nD
             (`checked_control`, #2875).
         NotImplementedError: handed no BC, when the problem's shared BC has a Neumann value that is not zero or a
-            Robin condition; when the BC is periodic on some faces only; on a 1-D grid that wraps with its last node
+            Robin condition; when the grid is periodic on some axes only; on a 1-D grid that wraps with its last node
             distinct from node 0, whose wrap face this does not build yet (#2910); and in nD, when
             ``cross_density[n]`` does not hold exactly one value per node.
     """
@@ -671,13 +669,11 @@ def compute_fp_velocity_field(
     Nt = U.shape[0]
     spatial_shape = U.shape[1:]
     ndim = len(spatial_shape)
-    bc = (
+    if boundary_conditions is None:
+        # Read as an FP solver reads the shared BC, which refuses what no FP solver honours.
         fp_view_of_shared_bc(problem.get_boundary_conditions(), consumer="compute_fp_velocity_field")
-        if boundary_conditions is None
-        else boundary_conditions
-    )
-    # A BC periodic on some faces only is refused, since FP-FDM's stencil wraps every axis or none.
-    _refuse_partial_periodic(bc, ndim, geometry, consumer="compute_fp_velocity_field")
+    # A grid periodic on some axes only is refused, since FP-FDM's stencil wraps every axis or none.
+    _refuse_partial_periodic(geometry, ndim, consumer="compute_fp_velocity_field")
 
     # The grid's own node axes, from their one owner (#2756).
     axes = geometry_grid_axes(geometry)
@@ -691,7 +687,7 @@ def compute_fp_velocity_field(
     # number n - 1, which an axis whose last node is distinct from node 0 wraps across n of; in 2-D and 3-D this builds
     # that wrap.
     grid_shape = tuple(int(n) for n in geometry.get_grid_shape())
-    spans = list(periodic_axis_spans(geometry, bc))
+    spans = list(periodic_axis_spans(geometry))
     if len(grid_shape) == 1 and spans[0] == grid_shape[0]:
         raise NotImplementedError(
             "compute_fp_velocity_field: this 1-D grid wraps with its last node distinct from node 0 (the "
@@ -850,15 +846,13 @@ def _what_the_router_read(problem: Any, fp_solver: Any, M: np.ndarray, cross_den
     """What the closed set read, for its refusal to state (#2900): the grid's dimension, whether one population is
     solved, and for a solver that holds its walls, those, then the shape of M. Whether the solve then reads the
     velocity is the solve's own decision, at FP-FDM's #1632 guard (#2915)."""
-    from mfgarchon.geometry.boundary.types import BoundaryFace
-
     read = [
         f"a {problem.dimension}-D grid",
         "one population" if cross_density is None else "a MultiPopulationIterator solve",
     ]
     bc = getattr(fp_solver, "boundary_conditions", None)
     if bc is not None:
-        faces = [BoundaryFace(axis, side) for axis in range(problem.dimension) for side in ("min", "max")]
+        faces = bc.box_faces(problem.dimension, problem.geometry)
         read.append(f"walls {[bc.segment_for_face(face, problem.geometry).bc_type.name for face in faces]}")
     read.append(f"M of shape {np.shape(M)}")
     return ", ".join(read)

@@ -51,6 +51,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 import numpy as np
 from scipy import sparse
 
+from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.utils.numerical.implicit_diffusion import cn_alpha, neumann_cn_stencil, wall_factor
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 
@@ -205,6 +206,23 @@ def _checked_bc_type(bc_type: str, builder: str) -> str:
             f"condition you did not ask for, and nothing downstream can tell."
         )
     return bc_type
+
+
+def _refuse_periodic_from_geometry(geometry: object, bc_type: str, builder: str) -> None:
+    """A builder that holds a geometry takes its periodic axes from it (#3125), and this module's periodic closure, a
+    circulant over the N nodes, is not matched to the layouts a periodic geometry declares. So a geometry with a
+    periodic axis is refused, and so is ``bc_type="periodic"``, which would declare one the geometry does not."""
+    periodic = periodic_axes(geometry)
+    if periodic:
+        raise NotImplementedError(
+            f"{builder}: {type(geometry).__name__} declares axes {sorted(periodic)} periodic, and this builder has no "
+            "periodic closure matched to the geometry's node layout (#3125)."
+        )
+    if bc_type == "periodic":
+        raise ValueError(
+            f"{builder}: bc_type='periodic' on {type(geometry).__name__}, which declares no periodic axis. Which axes "
+            "are periodic is the geometry's to declare (periodic_dims=, #3125)."
+        )
 
 
 def _build_1d_laplacian(N: int, bc_type: str) -> sparse.csr_matrix:
@@ -658,7 +676,7 @@ def build_diffusion_matrix_from_geometry(
         volatility: SDE volatility σ (the diffusion is D = σ²/2)
         dt: Time step
         theta: Crank-Nicolson parameter (0.5 for CN, 1.0 for implicit Euler)
-        bc_type: Boundary condition type ('neumann', 'dirichlet', 'periodic')
+        bc_type: Boundary condition type ('neumann' or 'dirichlet'); a geometry with a periodic axis is refused (#3125)
 
     Returns:
         Sparse CSR matrix for implicit diffusion solve
@@ -669,6 +687,7 @@ def build_diffusion_matrix_from_geometry(
         >>> A_diff = build_diffusion_matrix_from_geometry(grid, volatility=0.2, dt=0.01)
         >>> # A_diff is 2500x2500 sparse matrix for 2D problem
     """
+    _refuse_periodic_from_geometry(geometry, bc_type, "build_diffusion_matrix_from_geometry")
     grid_shape = geometry.get_grid_shape()
     spacing = geometry.get_grid_spacing()
 
@@ -697,7 +716,7 @@ def build_advection_matrix_from_geometry(
         geometry: Any geometry implementing OperatorGeometry protocol
         velocity: Velocity field matching geometry shape
         dt: Time step
-        bc_type: Boundary condition type
+        bc_type: Boundary condition type ('neumann' or 'dirichlet'); a geometry with a periodic axis is refused (#3125)
         upwind: Whether to use upwind scheme
 
     Returns:
@@ -713,6 +732,7 @@ def build_advection_matrix_from_geometry(
             "Use Semi-Lagrangian interpolation/splatting for nD advection."
         )
 
+    _refuse_periodic_from_geometry(geometry, bc_type, "build_advection_matrix_from_geometry")
     grid_shape = geometry.get_grid_shape()
     spacing = geometry.get_grid_spacing()
 

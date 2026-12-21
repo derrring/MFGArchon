@@ -527,8 +527,8 @@ def pair_for(
     """A ``(u*, m*)`` that satisfies ``bc_type`` on ``geometry``'s walls exactly, with its BCs.
 
     The shape is a separable product of one profile per axis, on the geometry's own bounds:
-    ``cos(pi z)`` for NO_FLUX (zero normal derivative), ``cos(2 pi z)`` for PERIODIC (value and
-    derivative agree across the seam), ``sin(pi z)`` for DIRICHLET (vanishes on every wall), with
+    ``cos(pi z)`` for NO_FLUX (zero normal derivative), ``cos(2 pi z)`` on a geometry periodic on every
+    axis, with ``bc_type=None`` (value and derivative agree across the seam, #3125), ``sin(pi z)`` for DIRICHLET (vanishes on every wall), with
     ``z`` the coordinate normalised onto ``[0, 1]`` per axis. Derivatives are analytic, as
     :class:`ManufacturedPair` requires -- differentiating numerically would put the difference's own
     truncation error into a source that is supposed to be exact.
@@ -554,7 +554,8 @@ def pair_for(
     must satisfy but a quantity computed FROM it, ``g = alpha*m + beta*d_n m`` evaluated at the
     wall, so only ``_profile`` and the BC construction below need a branch.
     """
-    from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc, periodic_bc
+    from mfgarchon.geometry.boundary import BoundaryConditions, dirichlet_bc, no_flux_bc
+    from mfgarchon.geometry.protocols.topology import periodic_axes
 
     bounds = np.asarray(geometry.bounds, dtype=float)
     if bounds.ndim != 2 or bounds.shape[1] != 2:
@@ -568,10 +569,21 @@ def pair_for(
         raise ValueError(f"pair_for: every axis needs positive extent; got spans {span}.")
 
     key = getattr(bc_type, "value", bc_type)
-    if key in ("no_flux", "reflecting", "neumann"):
+    periodic = periodic_axes(geometry)
+    if periodic and len(periodic) < dim:
+        raise NotImplementedError(
+            f"pair_for: the geometry declares axes {sorted(periodic)} of {dim} periodic. A pair is generated for a "
+            "geometry periodic on every axis or on none."
+        )
+    if periodic:
+        if bc_type is not None:
+            raise ValueError(
+                f"pair_for: every axis of this geometry is periodic, so it has no wall for bc_type={bc_type!r} to "
+                "govern (#3125). Pass bc_type=None."
+            )
+        kind, bc_u, bc_m = "periodic", BoundaryConditions(dimension=dim), BoundaryConditions(dimension=dim)
+    elif key in ("no_flux", "reflecting", "neumann"):
         kind, bc_u, bc_m = "no_flux", no_flux_bc(dimension=dim), no_flux_bc(dimension=dim)
-    elif key == "periodic":
-        kind, bc_u, bc_m = "periodic", periodic_bc(dimension=dim), periodic_bc(dimension=dim)
     elif key == "dirichlet":
         kind = "dirichlet"
         bc_u = dirichlet_bc(dimension=dim, value=0.0)

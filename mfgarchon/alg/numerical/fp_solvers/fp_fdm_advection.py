@@ -48,6 +48,7 @@ def compute_advection_term_nd(
     boundary_conditions: Any,
     scheme: str = "upwind",
     mass_conservative: bool = False,
+    periods: dict[int, float] | None = None,
 ) -> np.ndarray:
     """
     Compute advection term div(alpha * m) where alpha = -coupling_coefficient * grad(U).
@@ -76,6 +77,9 @@ def compute_advection_term_nd(
         zeroes the advective flux through no-flux walls (Issue #1184/#1428), so density driven
         against a wall by strong drift does not leak mass. Default False takes the node-based
         divergence upwinded by the sign of the velocity (#2309).
+    periods : dict[int, float], optional
+        The periodic axes of the grid, each with its period, as ``periodic_axes(geometry)`` returns them (#3125).
+        ``boundary_conditions`` governs the faces of the other axes.
 
     Returns
     -------
@@ -114,6 +118,7 @@ def compute_advection_term_nd(
         form="divergence",  # Conservative form: ∇·(vm)
         bc=boundary_conditions,
         mass_conservative=mass_conservative,  # Issue #1428: zero advective flux through no-flux walls
+        periods=periods,
     )
 
     # Apply operator
@@ -128,6 +133,7 @@ def compute_advection_from_drift_nd(
     scheme: str = "upwind",
     bc: Any | None = None,
     mass_conservative: bool = False,
+    periods: dict[int, float] | None = None,
 ) -> np.ndarray:
     """
     Compute advection term div(alpha * m) with drift alpha provided directly.
@@ -149,12 +155,15 @@ def compute_advection_from_drift_nd(
     scheme : str, optional
         Advection scheme: "upwind" (default) or "centered"
     bc : BoundaryConditions, optional
-        Boundary conditions. If None, uses periodic.
+        The conditions on the faces of the axes ``periods`` does not name. None is refused unless every axis is
+        periodic (#3125).
     mass_conservative : bool, optional
         If True (upwind only), use the discretely-conservative finite-volume divergence
         that zeroes the advective flux through no-flux walls, so a density driven against
         a wall by strong drift does not leak mass (Issue #1184). Default False takes the
         node-based divergence upwinded by the sign of the velocity (#2309).
+    periods : dict[int, float], optional
+        The periodic axes of the grid, each with its period, as ``periodic_axes(geometry)`` returns them (#3125).
 
     Returns
     -------
@@ -204,6 +213,7 @@ def compute_advection_from_drift_nd(
         form="divergence",  # Conservative form: ∇·(vm)
         bc=bc,
         mass_conservative=mass_conservative,
+        periods=periods,
     )
 
     # Apply operator

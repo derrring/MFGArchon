@@ -75,6 +75,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 
 import numpy as np
 
+from mfgarchon.geometry.protocols.topology import resolved_periods
 from mfgarchon.utils.mfg_logging import get_logger
 
 from .applicator_base import (
@@ -99,6 +100,7 @@ from .ghost_cells import (
     ghost_cell_linear_extrapolation,
     ghost_cell_quadratic_extrapolation,
 )
+from .periodic import periodic_layout
 from .types import (
     BCSegment,
     BCType,
@@ -312,7 +314,7 @@ class FDMApplicator(BaseStructuredApplicator):
 
         corners = boundary_conditions.corner_nodes(field.shape, geometry)
         original = field.copy() if corners else None
-        for face in (BoundaryFace(d, side) for d in range(field.ndim) for side in ("min", "max")):
+        for face in boundary_conditions.box_faces(field.ndim, geometry):
             write(field, face, boundary_conditions.segment_for_face(face, geometry))
         # Where faces share a node, the owner's choice (`corner_nodes`): its segment written along its face, at the
         # node. A segment this applicator does not write leaves the node as it was before the faces were written.
@@ -1028,15 +1030,14 @@ def dirichlet_wall_rows(
             segment, t=time, time_keyword="time", x=None, where=f"the FDM Dirichlet rows of {segment.name!r}"
         )
 
-    for axis in range(len(shape)):
-        for side in ("min", "max"):
-            segment = face_segment(bc, BoundaryFace(axis, side), geometry)
-            slot: list[int | slice] = [slice(None)] * len(shape)
-            slot[axis] = 0 if side == "min" else -1
-            index = tuple(slot)
-            dirichlet = segment.bc_type == BCType.DIRICHLET
-            mask[index] = dirichlet
-            values[index] = wall_value(segment) if dirichlet else 0.0
+    for face in bc.box_faces(len(shape), geometry):
+        segment = face_segment(bc, face, geometry)
+        slot: list[int | slice] = [slice(None)] * len(shape)
+        slot[face.axis] = 0 if face.side == "min" else -1
+        index = tuple(slot)
+        dirichlet = segment.bc_type == BCType.DIRICHLET
+        mask[index] = dirichlet
+        values[index] = wall_value(segment) if dirichlet else 0.0
     for node, (_, segment) in bc.corner_nodes(shape, geometry).items():
         dirichlet = segment.bc_type == BCType.DIRICHLET
         mask[node] = dirichlet
@@ -1097,14 +1098,14 @@ class PreallocatedGhostBuffer:
     def __init__(
         self,
         interior_shape: tuple[int, ...],
-        boundary_conditions: BoundaryConditions,
+        boundary_conditions: BoundaryConditions | None,
         domain_bounds: NDArray[np.floating] | None = None,
         dtype: np.dtype = np.float64,
         ghost_depth: int = 1,
         order: int = 2,
         geometry: object | None = None,
-        periodic_convention: PeriodicGridConvention | None = None,
         spacing: float | Sequence[float] | None = None,
+        periods: dict[int, float] | None = None,
     ):
         """
         Initialize pre-allocated ghost buffer.
@@ -1122,10 +1123,18 @@ class PreallocatedGhostBuffer:
                 - order = 2: Linear reflection (simple mirror for Neumann)
                 - order > 2: Polynomial extrapolation (high-order schemes like WENO)
             geometry: Geometry object for region_name resolution (Issue #577 Phase 3).
-                     Required if BC segments use region_name.
+                     Required if BC segments use region_name. Its periodic axes are wrapped
+                     (``periodic_axes(geometry)``, #3125), with its spacing when ``spacing`` is not given.
+            spacing: Grid spacing, a scalar or one value per axis.
+            periods: For an array with no ``geometry``: its periodic axes, each with its period L, as
+                ``periodic_axes(geometry)`` gives them for the grid it lives on (#3125); with ``geometry``, periods that
+                differ from its own are refused. Such an axis is wrapped, not given a wall, and where its last node sits
+                is decided from L, its node count and the spacing (``periodic_layout``). With neither, no axis wraps,
+                and the BC answers every face.
 
         Raises:
-            ValueError: If order < 1
+            ValueError: If order < 1, if a periodic axis is out of range, if ``periods`` is given without
+                ``spacing``, or if a periodic axis's L, node count and spacing fit neither layout
         """
         # Validate order parameter
         if order < 1:
@@ -1135,13 +1144,16 @@ class PreallocatedGhostBuffer:
         self._dimension = len(interior_shape)
         self._ghost_depth = ghost_depth
         self._order = order
-        self._boundary_conditions = boundary_conditions
+        # None governs no face: an axis ``periods`` does not wrap is then refused where its ghosts are filled (#3125).
+        self._boundary_conditions = (
+            BoundaryConditions(dimension=self._dimension) if boundary_conditions is None else boundary_conditions
+        )
         self._domain_bounds = domain_bounds
         self._geometry = geometry  # For region_name resolution (Issue #577 Phase 3)
-        # Issue #1822. An override for a buffer built from a bare BoundaryConditions; normally
-        # the convention arrives ON the BC, bound there by the grid. Consulted only where PERIODIC
-        # is actually filled, so callers using any other BC never meet it.
-        self._periodic_convention = periodic_convention
+        periods = resolved_periods(geometry, periods)
+        if periods and spacing is None and geometry is not None:
+            get_spacing = getattr(geometry, "get_grid_spacing", None)
+            spacing = get_spacing() if get_spacing is not None else None
 
         # Compute padded shape
         self._padded_shape = tuple(s + 2 * ghost_depth for s in interior_shape)
@@ -1176,6 +1188,21 @@ class PreallocatedGhostBuffer:
                 spacing.append(extent / (n_points - 1) if n_points > 1 else extent)
             self._grid_spacing = tuple(spacing)
 
+        # Each periodic axis's layout, decided once from its period, node count and spacing (#3125). The spacing must be
+        # the caller's: the one derived from domain_bounds above divides by n - 1, which assumes the inclusive layout and
+        # would decide it.
+        self._layouts: dict[int, PeriodicGridConvention] = {}
+        if periods:
+            if spacing is None:
+                raise ValueError(
+                    f"periods {dict(periods)} were given without spacing=: where a periodic axis's last node sits is "
+                    "decided from its period, node count and spacing, so pass the grid's spacing."
+                )
+            for axis, period in sorted(periods.items()):
+                if not 0 <= axis < self._dimension:
+                    raise ValueError(f"periods names axis {axis} of a {self._dimension}-D array.")
+                self._layouts[axis] = periodic_layout(axis, period, interior_shape[axis], self._grid_spacing[axis])
+
     @property
     def padded(self) -> NDArray[np.floating]:
         """Full padded buffer including ghost cells."""
@@ -1201,29 +1228,20 @@ class PreallocatedGhostBuffer:
         """Number of ghost cells per side."""
         return self._ghost_depth
 
-    def _periodic_convention_in_force(self) -> PeriodicGridConvention:
-        """Which grid this buffer wraps under. Issue #1822.
+    def _wall_axes(self):
+        """Each axis in order, the periodic ones wrapped here and not yielded (#3125).
 
-        Read off the BOUNDARY CONDITION, because a periodic fill happens only because the BC says
-        PERIODIC -- so the BC is the one carrier that reaches every wrapping site without a new
-        argument threaded through the 31 that construct or pad. An earlier revision of this change
-        required each caller to pass it and reddened 74 tests, most in paths with no periodic
-        content, which is what a grid property looks like when it is put on the call sites.
-
-        An explicit ``periodic_convention=`` still wins, for a buffer built directly from a bare
-        ``BoundaryConditions`` in a test.
-
-        Unstated means ENDPOINT_EXCLUSIVE, which is how this package wrapped before #1822, so a
-        caller that says nothing gets exactly the numbers it got before. The other choice was
-        measured and reverted: defaulting to INCLUSIVE reinterprets every BC that already meant
-        exclusive, and took the operator layer's own Laplacian from 1.3e-02 to 6.3e+02 error with
-        no test going red. A grid binds the right one in on attachment, so solver paths do not
-        rely on this fallback.
-        """
-        if self._periodic_convention is not None:
-            return self._periodic_convention
-        declared = getattr(self._boundary_conditions, "periodic_convention", None)
-        return declared if declared is not None else PeriodicGridConvention.ENDPOINT_EXCLUSIVE
+        A fill writes whole slabs, so a later axis reads at its corners the ghosts an earlier axis wrote; wrapping a
+        periodic axis at its own place in the order keeps that order whatever the BC fills the other axes with."""
+        for axis in range(self._dimension):
+            if axis in self._layouts:
+                for side in ("min", "max"):
+                    ghost, source = _periodic_ghost_slices(
+                        axis, side, self._dimension, self._ghost_depth, self._layouts[axis]
+                    )
+                    self._buffer[ghost] = self._buffer[source]
+            else:
+                yield axis
 
     def update_ghosts(self, time: float | None = None) -> None:
         """
@@ -1308,17 +1326,10 @@ class PreallocatedGhostBuffer:
 
         v = value  # read by `segment_value` in `update_ghosts` (#2512 row B2)
 
-        if bc_type == BCType.PERIODIC:
-            convention = self._periodic_convention_in_force()
-            for axis in range(d):
-                for side in ("min", "max"):
-                    ghost, source = _periodic_ghost_slices(axis, side, d, g, convention)
-                    buf[ghost] = buf[source]
-
-        elif bc_type == BCType.DIRICHLET:
+        if bc_type == BCType.DIRICHLET:
             # u = v on the wall node: the odd reflection about it, ghost = 2 v - mirror (#1968). The wall is a node,
             # as for the Neumann branch below (#1935).
-            for axis in range(d):
+            for axis in self._wall_axes():
                 for side in ("min", "max"):
                     _write_wall_ghosts(buf, axis, side, g, None, v, alpha=1.0, beta=0.0)
 
@@ -1327,7 +1338,7 @@ class PreallocatedGhostBuffer:
             # (#1262), the layer order and the separation growing with the layer (#1967) live in
             # `_write_wall_ghosts`, shared with the per-face path and with ROBIN.
             flux = v if bc_type == BCType.NEUMANN else 0.0
-            for axis in range(d):
+            for axis in self._wall_axes():
                 dx = None if self._grid_spacing is None else self._grid_spacing[axis]
                 for side in ("min", "max"):
                     _write_wall_ghosts(buf, axis, side, g, dx, flux)
@@ -1335,7 +1346,7 @@ class PreallocatedGhostBuffer:
         elif bc_type == BCType.ROBIN:
             # alpha*u + beta*du/dn = v with du/dn the OUTWARD normal derivative, which is what
             # `BCSegment.beta` and `BCType.ROBIN` declare (#1262, #2063), about the wall node (#1935).
-            for axis in range(d):
+            for axis in self._wall_axes():
                 dx = None if self._grid_spacing is None else self._grid_spacing[axis]
                 for side in ("min", "max"):
                     _write_wall_ghosts(buf, axis, side, g, dx, v, alpha, beta)
@@ -1356,7 +1367,7 @@ class PreallocatedGhostBuffer:
                 if bc_type == BCType.EXTRAPOLATION_LINEAR
                 else ghost_cell_quadratic_extrapolation
             )
-            for axis in range(d):
+            for axis in self._wall_axes():
                 if buf.shape[axis] - 2 * g < n_pts:
                     raise ValueError(
                         f"{bc_type.name} needs {n_pts} interior cells along axis {axis} to build "
@@ -1409,18 +1420,11 @@ class PreallocatedGhostBuffer:
             time: Current time for time-dependent BCs
 
         Raises:
-            NotImplementedError: Periodic/Robin BCs not yet supported for high order.
+            NotImplementedError: For a type other than NEUMANN, NO_FLUX, REFLECTING and DIRICHLET.
         """
-        d = self._dimension
         buf = self._buffer
 
         v = value  # read by `segment_value` in `update_ghosts` (#2512 row B2)
-
-        # Only support Neumann and Dirichlet for now
-        if bc_type == BCType.PERIODIC:
-            # Periodic should use linear reflection (shouldn't reach here)
-            self._apply_linear_reflection(bc_type, value, time)
-            return
 
         if bc_type not in [BCType.NEUMANN, BCType.NO_FLUX, BCType.REFLECTING, BCType.DIRICHLET]:
             raise NotImplementedError(
@@ -1433,7 +1437,7 @@ class PreallocatedGhostBuffer:
         n_stencil = self._order
 
         # Apply extrapolation to each axis
-        for axis in range(d):
+        for axis in self._wall_axes():
             # Low boundary extrapolation
             self._extrapolate_boundary_1d(buf, axis, is_low=True, bc_type=bc_type, bc_value=v, n_stencil=n_stencil)
 
@@ -1609,11 +1613,10 @@ class PreallocatedGhostBuffer:
         Issue #577 Phase 3: Rewritten to not use deprecated apply_boundary_conditions_nd.
         Iterates over (axis, side) pairs and applies the matching BC segment's ghost formula.
         """
-        d = self._dimension
         g = self._ghost_depth
         buf = self._buffer
 
-        for axis in range(d):
+        for axis in self._wall_axes():
             for side in ["min", "max"]:
                 target_face = BoundaryFace(axis, side)
 
@@ -1670,11 +1673,7 @@ class PreallocatedGhostBuffer:
             interior_next[axis] = slice(-3 * g, -2 * g) if 3 * g <= buf.shape[axis] else slice(-2 * g, -g)
 
         # Apply ghost cell formula based on BC type
-        if bc_type == BCType.PERIODIC:
-            ghost, source = _periodic_ghost_slices(axis, side, d, g, self._periodic_convention_in_force())
-            buf[ghost] = buf[source]
-
-        elif bc_type == BCType.DIRICHLET:
+        if bc_type == BCType.DIRICHLET:
             # u = v on the wall node: the odd reflection about it, as the uniform branch (#1968).
             _write_wall_ghosts(buf, axis, side, g, None, v, alpha=1.0, beta=0.0)
 
@@ -1801,12 +1800,12 @@ class PreallocatedGhostBuffer:
 
 def pad_array_with_ghosts(
     array: NDArray[np.floating],
-    bc: BoundaryConditions,
+    bc: BoundaryConditions | None,
     ghost_depth: int = 1,
     time: float | None = None,
     geometry: object | None = None,
-    periodic_convention: PeriodicGridConvention | None = None,
     spacing: float | Sequence[float] | None = None,
+    periods: dict[int, float] | None = None,
 ) -> NDArray[np.floating]:
     """
     Pad array with ghost cells based on boundary conditions.
@@ -1816,17 +1815,18 @@ def pad_array_with_ghosts(
 
     Args:
         array: Interior field array (any dimension)
-        bc: Boundary conditions specification
+        bc: Boundary conditions specification. None governs no face, so every axis must be periodic.
         ghost_depth: Number of ghost layers (default 1)
         time: Current time for time-dependent BC values
         geometry: Geometry object for region_name resolution (Issue #577 Phase 3).
-                 Required if BC segments use region_name.
-        periodic_convention: Overrides the convention carried on ``bc`` (see
-                 ``PeriodicGridConvention``). Normally unnecessary: a grid binds the right one onto
-                 the BC, and unstated means the historical layout.
+                 Required if BC segments use region_name. Its periodic axes are wrapped
+                 (``periodic_axes(geometry)``, #3125).
         spacing: Grid spacing, a scalar or one value per axis. Required unless ``geometry`` gives it
                  through ``get_grid_spacing()``: the Neumann and Robin ghost formulas use it, and the
                  former fallback, dx = 1.0, applied a Neumann value g as g/h (#2140, #1904).
+        periods: For an array with no ``geometry``: its periodic axes, each with its period L, as
+                 ``periodic_axes(geometry)`` gives them for the grid it lives on (#3125). With ``geometry``,
+                 the geometry gives them, and ``periods`` that differ are refused.
 
     Returns:
         New array with ghost cells added on all boundaries
@@ -1857,6 +1857,7 @@ def pad_array_with_ghosts(
     domain_bounds = None
     if geometry is not None:
         domain_bounds = getattr(geometry, "domain_bounds", None)
+    periods = resolved_periods(geometry, periods)
 
     buffer = PreallocatedGhostBuffer(
         interior_shape=array.shape,
@@ -1864,8 +1865,8 @@ def pad_array_with_ghosts(
         domain_bounds=domain_bounds,
         ghost_depth=ghost_depth,
         geometry=geometry,
-        periodic_convention=periodic_convention,
         spacing=spacing,
+        periods=periods,
     )
     # Copy array into interior view and update ghosts
     buffer.interior[:] = array

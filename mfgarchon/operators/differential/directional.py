@@ -90,6 +90,7 @@ class DirectDerivOperator(LinearOperator):
         scheme: Literal["central", "upwind", "one_sided"] = "central",
         bc: BoundaryConditions | None = None,
         time: float | None = None,
+        periods: dict[int, float] | None = None,
     ):
         """
         Initialize directional derivative operator.
@@ -104,8 +105,10 @@ class DirectDerivOperator(LinearOperator):
                 - "central": 2nd-order central differences (default)
                 - "upwind": Godunov upwind (monotone, 1st-order)
                 - "one_sided": 2nd-order one-sided at edges (forward at left, backward at right)
-            bc: Boundary conditions (None for periodic)
+            bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
+                must then be in ``periods``.
             time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
+            periods: The periodic axes, each with its period L, as ``periodic_axes(geometry)`` gives them (#3125)
 
         Raises:
             ValueError: If direction shape is incompatible with field_shape
@@ -115,6 +118,7 @@ class DirectDerivOperator(LinearOperator):
         self.scheme = scheme
         self.bc = bc
         self.time = time
+        self.periods = dict(periods) if periods else {}
         self.ndim = len(field_shape)
 
         # Validate and store direction
@@ -132,6 +136,7 @@ class DirectDerivOperator(LinearOperator):
                 scheme=scheme,
                 bc=bc,
                 time=time,
+                periods=periods,
             )
             for i in range(self.ndim)
         ]
@@ -214,7 +219,7 @@ class DirectDerivOperator(LinearOperator):
             dir_str = f"direction={self.direction.tolist()}"
         else:
             dir_str = f"direction=varying{self.direction.shape}"
-        bc_str = f"bc={self.bc.bc_type.value}" if self.bc else "bc=periodic"
+        bc_str = ("bc=None" if self.bc is None else f"bc={self.bc}") + f", periods={self.periods}"
 
         return (
             f"DirectDerivOperator(\n"
@@ -256,7 +261,7 @@ class NormalDerivOperator(DirectDerivOperator):
         >>> du_dn = D_n(u)
         >>>
         >>> # From SDF (signed distance function)
-        >>> D_n = NormalDerivOperator.from_sdf(sdf, spacings=[dx, dy])
+        >>> D_n = NormalDerivOperator.from_sdf(sdf, spacings=[dx, dy], bc=bc)
         >>> du_dn = D_n(u)
         >>>
         >>> # For axis-aligned boundary (e.g., left boundary in 1D)
@@ -275,6 +280,7 @@ class NormalDerivOperator(DirectDerivOperator):
         scheme: Literal["central", "upwind", "one_sided"] = "central",
         bc: BoundaryConditions | None = None,
         time: float | None = None,
+        periods: dict[int, float] | None = None,
         normal_source: str = "explicit",
     ):
         """
@@ -288,8 +294,10 @@ class NormalDerivOperator(DirectDerivOperator):
             spacings: Grid spacing per dimension [h₀, h₁, ..., hd₋₁]
             field_shape: Shape of field arrays (Nx, Ny, ...)
             scheme: Difference scheme for gradient computation
-            bc: Boundary conditions (None for periodic)
+            bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
+                must then be in ``periods``.
             time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
+            periods: The periodic axes, each with its period L, as ``periodic_axes(geometry)`` gives them (#3125)
             normal_source: How normal was computed ("explicit", "sdf", "axis")
 
         Raises:
@@ -311,6 +319,7 @@ class NormalDerivOperator(DirectDerivOperator):
             scheme=scheme,
             bc=bc,
             time=time,
+            periods=periods,
         )
 
     def _validate_unit_normal(self, normal: NDArray, tol: float = 1e-6) -> None:
@@ -336,6 +345,7 @@ class NormalDerivOperator(DirectDerivOperator):
         scheme: Literal["central", "upwind", "one_sided"] = "central",
         bc: BoundaryConditions | None = None,
         time: float | None = None,
+        periods: dict[int, float] | None = None,
     ) -> NormalDerivOperator:
         """
         Create NormalDerivOperator from signed distance function.
@@ -348,8 +358,9 @@ class NormalDerivOperator(DirectDerivOperator):
                 Convention: φ < 0 inside, φ > 0 outside, φ = 0 on boundary
             spacings: Grid spacing per dimension
             scheme: Difference scheme for gradient computation
-            bc: Boundary conditions
+            bc: Boundary conditions of the faces of the axes that do not wrap
             time: Time for time-dependent BCs
+            periods: The periodic axes, each with its period L (#3125)
 
         Returns:
             NormalDerivOperator with outward normals from SDF gradient
@@ -358,7 +369,7 @@ class NormalDerivOperator(DirectDerivOperator):
             >>> # Create SDF for a circle
             >>> X, Y = np.meshgrid(x, y, indexing="ij")
             >>> sdf = np.sqrt((X - cx)**2 + (Y - cy)**2) - radius  # + outside
-            >>> D_n = NormalDerivOperator.from_sdf(sdf, spacings=[dx, dy])
+            >>> D_n = NormalDerivOperator.from_sdf(sdf, spacings=[dx, dy], bc=bc)
         """
         field_shape = sdf.shape
         ndim = len(field_shape)
@@ -373,6 +384,7 @@ class NormalDerivOperator(DirectDerivOperator):
                 scheme=scheme,
                 bc=bc,
                 time=time,
+                periods=periods,
             )
             grad_components.append(partial_op(sdf))
 
@@ -393,6 +405,7 @@ class NormalDerivOperator(DirectDerivOperator):
             scheme=scheme,
             bc=bc,
             time=time,
+            periods=periods,
             normal_source="sdf",
         )
 
@@ -406,6 +419,7 @@ class NormalDerivOperator(DirectDerivOperator):
         scheme: Literal["central", "upwind", "one_sided"] = "central",
         bc: BoundaryConditions | None = None,
         time: float | None = None,
+        periods: dict[int, float] | None = None,
     ) -> NormalDerivOperator:
         """
         Create NormalDerivOperator for axis-aligned boundary.
@@ -421,8 +435,9 @@ class NormalDerivOperator(DirectDerivOperator):
             spacings: Grid spacing per dimension
             field_shape: Shape of field arrays
             scheme: Difference scheme
-            bc: Boundary conditions
+            bc: Boundary conditions of the faces of the axes that do not wrap
             time: Time for time-dependent BCs
+            periods: The periodic axes, each with its period L (#3125)
 
         Returns:
             NormalDerivOperator with constant axis-aligned normal
@@ -454,6 +469,7 @@ class NormalDerivOperator(DirectDerivOperator):
             scheme=scheme,
             bc=bc,
             time=time,
+            periods=periods,
             normal_source="axis",
         )
 
@@ -463,7 +479,7 @@ class NormalDerivOperator(DirectDerivOperator):
             normal_str = f"normal={self.normal.tolist()}"
         else:
             normal_str = f"normal=varying{self.normal.shape}"
-        bc_str = f"bc={self.bc.bc_type.value}" if self.bc else "bc=periodic"
+        bc_str = ("bc=None" if self.bc is None else f"bc={self.bc}") + f", periods={self.periods}"
 
         return (
             f"NormalDerivOperator(\n"

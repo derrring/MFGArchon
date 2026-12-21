@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from mfgarchon.geometry.boundary.conditions import periodic_axis_span
+from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 
 if TYPE_CHECKING:
@@ -101,9 +101,9 @@ def add_interior_entries_divergence_upwind(
         multi_idx_plus[d] = multi_idx[d] + 1
         multi_idx_minus[d] = multi_idx[d] - 1
 
-        # Handle boundary wrapping for periodic BC. `span` is shape[d] only on an
-        # endpoint-exclusive grid; see periodic_axis_span for why (Issue #1822).
-        span = periodic_axis_span(boundary_conditions, shape[d], ndim, grid)
+        # Wrap a periodic axis of the grid over its distinct nodes: `span` is shape[d] only on an
+        # endpoint-exclusive axis (Issue #1822, #3125).
+        span = periodic_axis_spans(grid)[d]
         is_periodic = span is not None
         if is_periodic:
             multi_idx_plus[d] = multi_idx_plus[d] % span

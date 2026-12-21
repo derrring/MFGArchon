@@ -351,6 +351,10 @@ class SupportsPeriodic(Protocol):
         - GraphGeometry: Cyclic graph structure
     """
 
+    def get_bounds(self) -> tuple[NDArray[np.floating], NDArray[np.floating]]:
+        """The box ``(low, high)``: each periodic axis's period is its span, ``high - low`` (`periodic_axes`, #3125)."""
+        ...
+
     @property
     def periodic_dimensions(self) -> tuple[int, ...]:
         """
@@ -524,10 +528,30 @@ def periodic_axes(geometry: Any) -> dict[int, float]:
     """Which axes of ``geometry`` wrap, and with what period: the one answer (#3125).
 
     The axes are the ones the domain declares (``periodic_dimensions``, set by ``periodic_dims=`` when it is built),
-    and each axis's period L is the span of its bounds, ``high - low``. A boundary condition does not decide it.
+    and each axis's period L is the span of its bounds, ``high - low``. A boundary condition does not decide it. A
+    geometry that does not implement `SupportsPeriodic` has no periodic axis.
     """
+    if not isinstance(geometry, SupportsPeriodic):
+        return {}
     dims = geometry.periodic_dimensions
     if not dims:
         return {}
     low, high = (np.asarray(bound, dtype=float) for bound in geometry.get_bounds())
     return {axis: float(high[axis] - low[axis]) for axis in dims}
+
+
+def resolved_periods(geometry: Any, periods: dict[int, float] | None) -> dict[int, float]:
+    """The periodic axes a computation wraps: the geometry's when it is given, otherwise ``periods`` (#3125).
+
+    A caller holding no geometry hands ``periods`` as `periodic_axes` gave them for the grid its array lives on. One
+    holding both may hand ``periods`` that agree with the geometry's; different ones are refused.
+    """
+    if geometry is None:
+        return dict(periods) if periods else {}
+    declared = periodic_axes(geometry)
+    if periods and dict(periods) != declared:
+        raise ValueError(
+            f"periods {dict(periods)} contradict the periodic axes {declared} the geometry declares; the geometry "
+            "decides them (#3125)."
+        )
+    return declared

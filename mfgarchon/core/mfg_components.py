@@ -688,7 +688,8 @@ class ConditionsMixin:
         - The components BC, on a geometry that declares none: an implicit domain, a point cloud, a mesh with no
           BC attached.
         - The geometry's own default, where it has one.
-        - A geometry periodic on every axis, a torus, answers `periodic_bc`.
+        - A geometry periodic on every axis, a torus, answers ``BoundaryConditions(dimension=d)``, bound to it: it has
+          no face to condition (#3125).
         - Otherwise no channel declares a BC, and it is refused by name (#2589).
 
         A FLUX in the BC it returns is refused (`refuse_shared_flux`): it is the FP's alone, given to the FP solver as
@@ -696,7 +697,7 @@ class ConditionsMixin:
         """
         from mfgarchon.geometry.base import Geometry, GraphGeometry
         from mfgarchon.geometry.boundary.bc_utils import refuse_shared_flux
-        from mfgarchon.geometry.boundary.conditions import periodic_bc
+        from mfgarchon.geometry.boundary.conditions import BoundaryConditions
         from mfgarchon.geometry.protocols import SupportsPeriodic
 
         geometry = self.geometry
@@ -738,5 +739,5 @@ class ConditionsMixin:
                     "new mesh -- and build a new problem from it; or, on a geometry that holds none (an implicit "
                     "domain, a point cloud), in components.boundary_conditions (#2589)."
                 )
-            bc = periodic_bc(dimension=dimension)
+            bc = BoundaryConditions(dimension=dimension).bind_geometry(geometry)
         return refuse_shared_flux(bc, consumer="MFGProblem.get_boundary_conditions")

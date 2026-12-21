@@ -572,6 +572,7 @@ def laplacian_with_bc(
     bc: BoundaryConditions | None = None,
     time: float | None = None,
     geometry: Any = None,
+    periods: dict[int, float] | None = None,
 ) -> NDArray:
     """
     Compute Laplacian with boundary condition handling.
@@ -584,10 +585,13 @@ def laplacian_with_bc(
     Args:
         u: Input n-dimensional array
         spacings: Grid spacing per dimension [h₀, h₁, ..., hd₋₁]
-        bc: Boundary conditions. If None, uses periodic BC.
+        bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
+            must then be periodic.
         geometry: The grid ``u`` lives on, on which the face owner decides a ``region`` or ``sdf_region``
-            placement (#2512 row B1); without it, the grid ``bc`` is bound to, if any.
+            placement (#2512 row B1); without it, the grid ``bc`` is bound to, if any. Its periodic axes wrap.
         time: Current time for time-dependent BCs
+        periods: Without ``geometry``, the periodic axes of the grid ``u`` lives on, each with its period, as
+            ``periodic_axes(geometry)`` gives them (#3125).
 
     Returns:
         Laplacian of u with same shape as input
@@ -602,24 +606,12 @@ def laplacian_with_bc(
     """
     from mfgarchon.geometry.boundary import pad_array_with_ghosts
 
-    # Apply ghost cells if BC provided
-    if bc is not None:
-        # spacing threaded: without it the buffer falls back to dx = 1.0 and an inhomogeneous
-        # Neumann value is applied as g/h rather than g (#1904). `spacings` is already a
-        # parameter of this function -- it was simply not passed on.
-        u_work = pad_array_with_ghosts(u, bc, ghost_depth=1, time=time, geometry=geometry, spacing=spacings)
-    else:
-        u_work = u
-
-    # Compute laplacian
-    lap = laplacian_stencil_nd(u_work, spacings)
-
-    # Extract interior if ghost cells were added
-    if bc is not None:
-        slices = [slice(1, -1)] * u.ndim
-        lap = lap[tuple(slices)]
-
-    return lap
+    # spacing threaded: without it the buffer falls back to dx = 1.0 and an inhomogeneous Neumann value is applied as
+    # g/h rather than g (#1904).
+    u_work = pad_array_with_ghosts(
+        u, bc, ghost_depth=1, time=time, geometry=geometry, spacing=spacings, periods=periods
+    )
+    return laplacian_stencil_nd(u_work, spacings)[(slice(1, -1),) * u.ndim]
 
 
 def weighted_laplacian_with_bc(
@@ -628,6 +620,7 @@ def weighted_laplacian_with_bc(
     axis_weights: NDArray,
     bc: BoundaryConditions | None = None,
     time: float | None = None,
+    periods: dict[int, float] | None = None,
 ) -> NDArray:
     """
     Compute weighted Laplacian with boundary condition handling.
@@ -641,32 +634,21 @@ def weighted_laplacian_with_bc(
         u: Input n-dimensional array
         spacings: Grid spacing per dimension [h_0, h_1, ..., h_{d-1}]
         axis_weights: Per-axis weights (e.g., diagonal of diffusion tensor), shape (ndim,)
-        bc: Boundary conditions. If None, uses periodic BC.
+        bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
+            must then be periodic.
         time: Current time for time-dependent BCs
+        periods: The periodic axes of the grid ``u`` lives on, each with its period, as ``periodic_axes(geometry)``
+            gives them (#3125).
 
     Returns:
         Weighted Laplacian of u with same shape as input
     """
     from mfgarchon.geometry.boundary import pad_array_with_ghosts
 
-    # Apply ghost cells if BC provided
-    if bc is not None:
-        # spacing threaded: without it the buffer falls back to dx = 1.0 and an inhomogeneous
-        # Neumann value is applied as g/h rather than g (#1904). `spacings` is already a
-        # parameter of this function -- it was simply not passed on.
-        u_work = pad_array_with_ghosts(u, bc, ghost_depth=1, time=time, spacing=spacings)
-    else:
-        u_work = u
-
-    # Compute weighted laplacian
-    lap = weighted_laplacian_stencil_nd(u_work, spacings, axis_weights)
-
-    # Extract interior if ghost cells were added
-    if bc is not None:
-        slices = [slice(1, -1)] * u.ndim
-        lap = lap[tuple(slices)]
-
-    return lap
+    # spacing threaded: without it the buffer falls back to dx = 1.0 and an inhomogeneous Neumann value is applied as
+    # g/h rather than g (#1904).
+    u_work = pad_array_with_ghosts(u, bc, ghost_depth=1, time=time, spacing=spacings, periods=periods)
+    return weighted_laplacian_stencil_nd(u_work, spacings, axis_weights)[(slice(1, -1),) * u.ndim]
 
 
 __all__ = [

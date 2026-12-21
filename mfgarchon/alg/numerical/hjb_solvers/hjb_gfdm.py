@@ -35,6 +35,7 @@ from mfgarchon.geometry.boundary.conditions import BoundaryConditions, _equal_as
 from mfgarchon.geometry.boundary.tolerances import BOUNDARY_TOL
 from mfgarchon.geometry.boundary.types import BCSegment, BCType, BoundaryFace, segment_robin_coefficients
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes, points_are_grid_nodes
+from mfgarchon.geometry.protocols.topology import SupportsPeriodic, periodic_axes
 from mfgarchon.types.callable_protocols import coordinate_tuple, evaluate_solver_source
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
@@ -1570,19 +1571,13 @@ class HJBGFDMSolver(BaseHJBSolver):
         return np.where(boundary_mask)[0]
 
     def _periodic_dims_for_detection(self) -> tuple[int, ...]:
-        """Which axes are periodic, per the geometry that supplied the bounds.
-
-        `SupportsPeriodic.periodic_dimensions` is the declared source; a geometry that does not
-        implement it reports nothing periodic, which is the pre-#1841 behaviour.
+        """Which axes are periodic, per the geometry that supplied the bounds: `periodic_axes` (#3125).
 
         Read from `self._collocation_geometry` -- the SAME object the operator's periodic wrap is
         built from, and the same one `_get_domain_bounds_for_detection` takes bounds from -- so no
-        two of the three can disagree. `len(...)`, not truthiness: `np.array([0])` is
-        falsy on its single element and would silently demote a geometry whose only periodic axis
-        is 0, and a multi-element array raises on `if dims` outright.
+        two of the three can disagree.
         """
-        dims = getattr(self._collocation_geometry, "periodic_dimensions", None)
-        return tuple(dims) if dims is not None and len(dims) > 0 else ()
+        return tuple(sorted(periodic_axes(self._collocation_geometry)))
 
     def _refuse_topology_disagreeing_with_bc(self) -> None:
         """A periodic axis and a wall on that same axis are different problems; say so.
@@ -1604,18 +1599,17 @@ class HJBGFDMSolver(BaseHJBSolver):
         if self._collocation_geometry is self.problem.geometry:
             return  # one object cannot disagree with itself
 
-        collocation_periodic = self._periodic_dims_for_detection()
-        problem_dims = getattr(self.problem.geometry, "periodic_dimensions", None)
-        if problem_dims is None:
+        if not isinstance(self.problem.geometry, SupportsPeriodic):
             return  # the problem's geometry states no topology, so there is nothing to contradict
-        bc_periodic = tuple(problem_dims)
-        if set(collocation_periodic) != set(bc_periodic):
+        collocation_periodic = self._periodic_dims_for_detection()
+        problem_periodic = tuple(sorted(periodic_axes(self.problem.geometry)))
+        if set(collocation_periodic) != set(problem_periodic):
             raise ValueError(
                 f"collocation_geometry declares periodic axes {collocation_periodic or '()'} while the "
-                f"problem's boundary conditions imply {bc_periodic or '()'}. A periodic axis has no "
+                f"problem's geometry declares {problem_periodic or '()'}. A periodic axis has no "
                 f"boundary and a wall is a boundary, so these describe different problems and the "
                 f"solver cannot honour both. Pass a collocation_geometry whose periodic_dims match "
-                f"the boundary conditions, or omit it and the problem's own geometry is used."
+                f"the problem's geometry, or omit it and the problem's own geometry is used."
             )
 
     def _get_domain_bounds_for_detection(self) -> list[tuple[float, float]] | None:

@@ -105,8 +105,9 @@ class AdvectionOperator(LinearOperator):
         field_shape: Shape of scalar fields (Nx, Ny, ...) or (Nx,) for 1D
         scheme: "upwind" (1st-order) or "centered" (2nd-order)
         form: "gradient" (v·∇m) or "divergence" (∇·(vm))
-        bc: Boundary conditions (None for periodic)
+        bc: Boundary conditions of the faces of the axes that do not wrap (None governs no face)
         time: Time for time-dependent BCs
+        periods: The periodic axes, each with its period L (#3125)
         shape: Operator shape (N, N)
         dtype: Data type (float64)
 
@@ -170,6 +171,7 @@ class AdvectionOperator(LinearOperator):
         bc: BoundaryConditions | None = None,
         time: float | None = None,
         mass_conservative: bool = False,
+        periods: dict[int, float] | None = None,
     ):
         """
         Initialize advection operator.
@@ -184,7 +186,8 @@ class AdvectionOperator(LinearOperator):
             form: Advection form
                 - "gradient": v·∇m (non-conservative, for HJB)
                 - "divergence": ∇·(vm) (conservative, for FP)
-            bc: Boundary conditions (None for periodic/wrap)
+            bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
+                must then be in ``periods``.
             time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
             mass_conservative: If True (only for ``form="divergence"``, ``scheme="upwind"``),
                 use a finite-volume flux-difference discretisation that is discretely
@@ -200,6 +203,8 @@ class AdvectionOperator(LinearOperator):
                 velocity (#2309), which is conservative in the interior but leaks ``±(v·m)``
                 at no-flux walls. Mirrors ``LaplacianOperator.mass_conservative``
                 (Issue #1184 diffusion half / #1202).
+            periods: The periodic axes of the grid the field lives on, each with its period L, as
+                ``periodic_axes(geometry)`` gives them (#3125); absent, no axis wraps.
 
         Raises:
             ValueError: If scheme or form invalid
@@ -240,6 +245,7 @@ class AdvectionOperator(LinearOperator):
         self.bc = bc
         self.time = time
         self.mass_conservative = mass_conservative
+        self.periods = dict(periods) if periods else {}
         self.dimension = len(field_shape)
 
         # Validate
@@ -280,25 +286,28 @@ class AdvectionOperator(LinearOperator):
         if self.mass_conservative:
             return self._divergence_upwind_conservative(m).ravel()
 
-        # Apply ghost cell padding if BC provided (for non-periodic)
-        if self.bc is not None:
-            from mfgarchon.geometry.boundary import pad_array_with_ghosts
+        # The ghosts wrap a periodic axis and carry the BC on the others (#3125).
+        from mfgarchon.geometry.boundary import pad_array_with_ghosts
 
-            m_work = pad_array_with_ghosts(m, self.bc, ghost_depth=1, time=self.time, spacing=self.spacings)
-            # Only the upwind selection reads the ghost velocity's sign; centered keeps the padding it had.
-            v_bc = velocity_boundary_conditions(self.bc) if self.scheme == "upwind" else self.bc
-            v_work = np.stack(
-                [
-                    pad_array_with_ghosts(
-                        self.velocity_field[d], v_bc, ghost_depth=1, time=self.time, spacing=self.spacings
-                    )
-                    for d in range(self.dimension)
-                ],
-                axis=0,
-            )
-        else:
-            m_work = m
-            v_work = self.velocity_field
+        m_work = pad_array_with_ghosts(
+            m, self.bc, ghost_depth=1, time=self.time, spacing=self.spacings, periods=self.periods
+        )
+        # Only the upwind selection reads the ghost velocity's sign; centered keeps the padding it had.
+        v_bc = velocity_boundary_conditions(self.bc) if self.scheme == "upwind" else self.bc
+        v_work = np.stack(
+            [
+                pad_array_with_ghosts(
+                    self.velocity_field[d],
+                    v_bc,
+                    ghost_depth=1,
+                    time=self.time,
+                    spacing=self.spacings,
+                    periods=self.periods,
+                )
+                for d in range(self.dimension)
+            ],
+            axis=0,
+        )
 
         # Upwind by the sign of the VELOCITY (#2309). This path used `gradient_upwind`, which selects on
         # the sign of the differentiated field -- the HJB momentum rule -- and was non-monotone for
@@ -326,13 +335,8 @@ class AdvectionOperator(LinearOperator):
         else:
             raise ValueError(f"Unknown form: {self.form}")
 
-        # Extract interior if ghost cells were added
-        if self.bc is not None:
-            slices = [slice(1, -1)] * len(self.field_shape)
-            adv_m = adv_m[tuple(slices)]
-
-        # Return flattened
-        return adv_m.ravel()
+        # Extract the interior, flattened
+        return adv_m[(slice(1, -1),) * len(self.field_shape)].ravel()
 
     def _divergence_upwind_conservative(self, m: NDArray) -> NDArray:
         """Discretely-conservative finite-volume upwind divergence ``∇·(vm)`` (Issue #1184).
@@ -347,29 +351,24 @@ class AdvectionOperator(LinearOperator):
           ``w`` the trapezoid weights (mass conserved even when strong drift piles density
           against the wall). #2145; ``1ᵀA`` is 4.39 in 1-D and 17.06 in 2-D and is not the
           statement that holds.
-        - **Periodic (bc=None)**: every cell on the torus is full width once #1822 drops the
-          repeated node, so the wrap face closes the telescope and ``1ᵀA = 0`` there -- the two
-          agree because the weights are uniform on a torus.
+        - **A periodic axis** (``periods``, #3125): every cell on it is full width once #1822 drops the
+          repeated node, so the wrap face closes the telescope and ``1ᵀA = 0`` along it -- the two
+          agree because the weights are uniform along a wrapped axis.
 
-        Only no-flux / Neumann / reflecting / periodic boundaries are supported here (the
+        Only no-flux / Neumann / reflecting walls are supported on the axes that do not wrap (the
         FP use case); other BCs would need an inflow flux and should not opt in.
         """
         from mfgarchon.geometry.boundary import BCType, BoundaryConditions
-        from mfgarchon.geometry.boundary.conditions import periodic_axis_span
+        from mfgarchon.geometry.boundary.periodic import periodic_spans
 
-        # Issue #1428: an explicit periodic BoundaryConditions object must be treated like
-        # bc=None (wrap-face telescoping), not rejected — previously only bc=None counted as
-        # periodic, so a periodic BoundaryConditions raised despite periodic being supported.
-        periodic = self.bc is None
-        if not periodic:
+        spans = periodic_spans(self.periods, self.field_shape, self.spacings)
+        if any(span is None for span in spans):
             segment = self.bc.uniform_segment if isinstance(self.bc, BoundaryConditions) else None
             seg_type = segment.bc_type if segment is not None else None
-            if seg_type == BCType.PERIODIC:
-                periodic = True
-            elif seg_type not in (BCType.NO_FLUX, BCType.NEUMANN, BCType.REFLECTING):
+            if seg_type not in (BCType.NO_FLUX, BCType.NEUMANN, BCType.REFLECTING):
                 raise NotImplementedError(
                     "mass_conservative divergence supports only no-flux/Neumann/reflecting "
-                    f"(zero wall flux) or periodic boundaries; got {self.bc!r}."
+                    f"(zero wall flux) walls on the axes that do not wrap; got {self.bc!r}."
                 )
 
         div = np.zeros_like(m, dtype=np.float64)
@@ -381,11 +380,10 @@ class AdvectionOperator(LinearOperator):
             # its own control volume and the wrap face sits one cell earlier (#1822). Wrapping all
             # N cells there telescopes over a torus of length L + h: measured on the callable-drift
             # FP path, a seam of 3.9e-02 from exactly periodic data and 0.54% of the mass lost.
-            # `bc=None` means periodic with no convention stated, i.e. the exclusive layout, and
-            # `periodic_axis_span` returns None for it -- so that path is untouched.
             n_full = md.shape[-1]
-            span = periodic_axis_span(self.bc, n_full) if periodic else None
-            repeats = span is not None and span < n_full
+            span = spans[d]
+            periodic = span is not None
+            repeats = periodic and span < n_full
             if repeats:
                 md = md[..., :span]
                 vd = vd[..., :span]
@@ -437,7 +435,7 @@ class AdvectionOperator(LinearOperator):
                 - Divergence form: ∇·(vm)
 
         Example:
-            >>> adv_op = AdvectionOperator(v, spacings=[0.1, 0.1], field_shape=(50, 50))
+            >>> adv_op = AdvectionOperator(v, spacings=[0.1, 0.1], field_shape=(50, 50), bc=bc)
             >>> m = np.random.rand(50, 50)
             >>> adv_m = adv_op(m)  # Shape: (50, 50)
         """
@@ -474,7 +472,7 @@ class AdvectionOperator(LinearOperator):
             ValueError: If grid too large (N > max_grid_size)
 
         Example:
-            >>> adv_op = AdvectionOperator(v, spacings=[0.1], field_shape=(100,))
+            >>> adv_op = AdvectionOperator(v, spacings=[0.1], field_shape=(100,), bc=bc)
             >>> A_adv = adv_op.as_scipy_sparse()
             >>> print(f"Sparsity: {A_adv.nnz / (100*100) * 100:.1f}%")
 
@@ -527,7 +525,8 @@ class AdvectionOperator(LinearOperator):
             f"  spacings={self.spacings},\n"
             f"  scheme='{self.scheme}',\n"
             f"  form='{self.form}',\n"
-            f"  bc={'None (periodic)' if self.bc is None else type(self.bc).__name__},\n"
+            f"  bc={'None' if self.bc is None else type(self.bc).__name__},\n"
+            f"  periods={self.periods},\n"
             f"  operator_shape={self.shape}\n"
             f")"
         )

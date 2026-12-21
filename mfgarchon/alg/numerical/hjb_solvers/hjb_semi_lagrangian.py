@@ -33,6 +33,7 @@ from mfgarchon.geometry.boundary.bc_utils import per_axis_diffusion_types, per_a
 from mfgarchon.geometry.boundary.enforcement import enforce_periodic_value_nd
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
+from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.operators.differential.gradient import value_gradient
 from mfgarchon.types.callable_protocols import evaluate_solver_source, point_tuple
 from mfgarchon.utils.mfg_logging import get_logger
@@ -840,7 +841,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             Issues a CFL warning if the foot of a full step crosses more than one cell (``_foot_cfl``).
             Gradient clipping (Issue #583): Clips gradients > gradient_clip_threshold to prevent overflow.
         """
-        components = value_gradient(self.problem.geometry, u_values, time, bc=self.get_boundary_conditions())
+        components = value_gradient(self.problem.geometry, u_values, time)
 
         if self.dimension == 1:
             # 1D gradient computation via operator
@@ -2832,15 +2833,17 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         bc = self.get_boundary_conditions()
         shape = (len(self.x_grid),) if self.dimension == 1 else self._grid_shape
         index = np.unravel_index(int(point_idx), shape)
+        geometry = self.problem.geometry
+        periodic = periodic_axes(geometry)
         faces = [
             BoundaryFace(axis, side)
             for axis, (i, n) in enumerate(zip(index, shape, strict=True))
+            if axis not in periodic
             for side, edge in (("min", 0), ("max", n - 1))
             if i == edge
         ]
         if not faces:
             return "none"
-        geometry = self.problem.geometry
         if len(faces) == 1:
             return bc.segment_for_face(faces[0], geometry).bc_type.value
         return bc.segment_for_corner(faces, geometry).bc_type.value

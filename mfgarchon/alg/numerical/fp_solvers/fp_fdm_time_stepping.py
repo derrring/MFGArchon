@@ -68,9 +68,10 @@ from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.boundary.applicator_base import (
     LinearConstraint,
 )
-from mfgarchon.geometry.boundary.bc_utils import declares_periodic
-from mfgarchon.geometry.boundary.conditions import periodic_faces, periodic_on_every_face, repeated_endpoint_mirror
+from mfgarchon.geometry.boundary.periodic import periodic_spans, repeated_endpoint_mirror
 from mfgarchon.geometry.boundary.types import BCType, BoundaryFace, segment_value
+from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
+from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.types.callable_protocols import VOLATILITY_SLOTS, _remembered, evaluate_solver_source, point_tuple
 from mfgarchon.utils.numerical import clip_nonnegative_or_raise, mass_fabricated_by_clip
 from mfgarchon.utils.numerical.mass_fabrication_gate import MAX_CLIP_MASS_FABRICATION, refuse_what_a_flux_takes_negative
@@ -240,14 +241,11 @@ def _flux_sources(
     """
     if not _declares_flux(boundary_conditions):
         return None
-    ndim = len(shape)
     flux_faces = []
-    for axis in range(ndim):
-        for side in ("min", "max"):
-            face = BoundaryFace(axis, side)
-            segment = boundary_conditions.segment_for_face(face, grid)
-            if segment.bc_type == BCType.FLUX:
-                flux_faces.append((face, segment))
+    for face in _wall_faces(grid, len(shape)):
+        segment = boundary_conditions.segment_for_face(face, grid)
+        if segment.bc_type == BCType.FLUX:
+            flux_faces.append((face, segment))
     if not flux_faces:
         return None
     sources = np.zeros(int(np.prod(shape)))
@@ -337,7 +335,7 @@ def _capped_exit_nodes(
     holds on the capped face less that corner's half cell, an O(h) difference.
     """
     _refuse_an_inadmissible_cap(boundary_conditions)
-    faces = [BoundaryFace(axis, side) for axis in range(len(shape)) for side in ("min", "max")]
+    faces = _wall_faces(grid, len(shape))
     governing = {face: boundary_conditions.segment_for_face(face, grid) for face in faces}
     for face, segment in governing.items():
         if segment.flux_capacity is None:
@@ -357,7 +355,7 @@ def _capped_exit_nodes(
         segment = _segment_at_node(boundary_conditions, multi_idx, shape, grid)
         if segment is None or segment.flux_capacity is None:
             continue
-        exit_face = next(face for face in _faces_of_node(multi_idx, shape) if governing[face] is segment)
+        exit_face = next(face for face in _faces_of_node(multi_idx, shape, grid) if governing[face] is segment)
         capped[idx] = (segment, spacing[exit_face.axis] / 2.0)
     return capped
 
@@ -435,10 +433,20 @@ def _refuse_a_capped_node_negative(
     )
 
 
-def _faces_of_node(multi_idx: tuple[int, ...], shape: tuple[int, ...]) -> list[BoundaryFace]:
-    """The faces a grid node lies on: none inside, one on a face's interior, two or more at a corner or edge."""
+def _wall_faces(grid: Any, ndim: int) -> list[BoundaryFace]:
+    """The faces ``grid`` has: both faces of each axis it does not declare periodic, which has none (#3125)."""
+    periodic = periodic_axes(grid) if grid is not None else {}
+    return [BoundaryFace(axis, side) for axis in range(ndim) if axis not in periodic for side in ("min", "max")]
+
+
+def _faces_of_node(multi_idx: tuple[int, ...], shape: tuple[int, ...], grid: Any) -> list[BoundaryFace]:
+    """The faces of ``grid`` a node lies on: none inside, one on a face's interior, two or more at a corner or edge. An
+    axis ``grid`` declares periodic has no face, so a node at its first or last index lies on none (#3125)."""
+    periodic = periodic_axes(grid) if grid is not None else {}
     faces = []
     for d in range(len(shape)):
+        if d in periodic:
+            continue
         if multi_idx[d] == 0:
             faces.append(BoundaryFace(d, "min"))
         if multi_idx[d] == shape[d] - 1:
@@ -457,7 +465,7 @@ def _segment_at_node(
     on a face is refused, not read as "no Dirichlet here" (this used to catch ValueError and AttributeError
     and answer False).
     """
-    faces = _faces_of_node(multi_idx, shape)
+    faces = _faces_of_node(multi_idx, shape, geometry)
     if not faces:
         return None
     return boundary_conditions.segment_for_corner(faces, geometry)
@@ -772,6 +780,7 @@ def solve_timestep_explicit_with_drift(
     boundary_conditions: BoundaryConditions | None = None,
     source_term: np.ndarray | None = None,
     cached_laplacian: Any | None = None,  # Issue #927: pre-computed Laplacian sparse matrix
+    periods: dict[int, float] | None = None,
 ) -> np.ndarray:
     """
     Solve one timestep using semi-implicit scheme with direct drift.
@@ -800,7 +809,9 @@ def solve_timestep_explicit_with_drift(
     ndim : int
         Spatial dimension
     boundary_conditions : BoundaryConditions, optional
-        Boundary conditions for the domain (default: no-flux on all boundaries)
+        Boundary conditions on the faces of the axes that are not periodic (default: no-flux on all of them)
+    periods : dict[int, float], optional
+        The grid's periodic axes, each with its period, as ``periodic_axes(geometry)`` returns them (#3125)
 
     Returns
     -------
@@ -828,11 +839,12 @@ def solve_timestep_explicit_with_drift(
         boundary_conditions = no_flux_bc(dimension=ndim)
 
     sigma_arr = np.asarray(volatility)
+    spans = periodic_spans(periods or {}, shape, spacing)
     # The nodes whose own volatility this step reads: every node its shared coefficient keeps, which is all but a
     # periodic repeated endpoint (it takes the value of the node it repeats, below).
     if sigma_arr.ndim > 0 and sigma_arr.shape[: len(shape)] == tuple(shape):
         nodes = np.arange(int(np.prod(shape)), dtype=float).reshape(shape)
-        kept = shared_at_repeated_endpoints(nodes, boundary_conditions, shape).reshape(-1) == nodes.reshape(-1)
+        kept = shared_at_repeated_endpoints(nodes, spans, shape).reshape(-1) == nodes.reshape(-1)
         varying_sigma = volatility_varies(sigma_arr, np.flatnonzero(kept))
     else:
         varying_sigma = volatility_varies(sigma_arr, np.arange(sigma_arr.size))
@@ -844,10 +856,10 @@ def solve_timestep_explicit_with_drift(
         # face-averaged div(D grad m), which conserved mass too but is the FP of another SDE; on a periodic grid
         # LaplacianOperator read no coefficient_field, so the step had diffused with D = 1 whatever sigma was.
         d_field = shared_at_repeated_endpoints(
-            np.asarray(diffusion_from_volatility(sigma_arr, kind="field")), boundary_conditions, shape
+            np.asarray(diffusion_from_volatility(sigma_arr, kind="field")), spans, shape
         )
         unit = LaplacianOperator(
-            spacings=list(spacing), field_shape=shape, bc=boundary_conditions, mass_conservative=True
+            spacings=list(spacing), field_shape=shape, bc=boundary_conditions, mass_conservative=True, periods=periods
         ).as_scipy_sparse()
         L_matrix = ito_diffusion({"laplacian": unit}, {"laplacian": d_field})
         A_diffusion = sparse.eye(N_total) / dt - L_matrix
@@ -860,7 +872,11 @@ def solve_timestep_explicit_with_drift(
             L_matrix = cached_laplacian
         else:
             L_matrix = LaplacianOperator(
-                spacings=list(spacing), field_shape=shape, bc=boundary_conditions, mass_conservative=True
+                spacings=list(spacing),
+                field_shape=shape,
+                bc=boundary_conditions,
+                mass_conservative=True,
+                periods=periods,
             ).as_scipy_sparse()
         A_diffusion = sparse.eye(N_total) / dt - D * L_matrix
 
@@ -877,7 +893,7 @@ def solve_timestep_explicit_with_drift(
     # Issue #1184: conservative FV divergence so mass driven against a no-flux wall by
     # strong drift does not leak (the explicit upwind advection was non-conservative there).
     advection_term = compute_advection_from_drift_nd(
-        M_star, drift, spacing, ndim, bc=boundary_conditions, mass_conservative=True
+        M_star, drift, spacing, ndim, bc=boundary_conditions, mass_conservative=True, periods=periods
     )
     M_next = M_star - dt * advection_term
 
@@ -888,41 +904,24 @@ def solve_timestep_explicit_with_drift(
     return M_next
 
 
-def _refuse_partial_periodic(
-    boundary_conditions: Any, dimension: int, geometry: Any = None, consumer: str | None = None
-) -> None:
-    """Refuse a BC that is periodic on some faces and not others. Issue #2495.
+def _refuse_partial_periodic(geometry: Any, dimension: int, consumer: str | None = None) -> None:
+    """Refuse a grid that declares some of its axes periodic and not others. Issue #2495.
 
-    This assembly wraps every axis or none. A wall node of any non-uniform BC is routed to
-    `_BOUNDARY_HANDLERS`, which cannot wrap, and `periodic_axis_span` wraps an axis only when every
-    face is periodic. A channel -- no-flux walls beside a periodic axis -- or an axis periodic on one
-    face only was therefore assembled as no-flux on every face, bit for bit, with no error.
-
-    The faces are read through `periodic_faces`, the face owner asked with periodicity as the equivalence
-    (#2512 row B1): a periodic segment covers exactly the faces its placement holds, and a segment covering
-    part of a face is refused there unless it agrees with the rest of the face on periodicity. A BC that declares
-    periodicity but shows it on no face -- a periodic default every face overrides -- is not periodic
-    anywhere and is not refused.
+    This assembly wraps every axis or none. A wall node is routed to `_BOUNDARY_HANDLERS`, which cannot wrap, so a
+    channel -- no-flux walls beside a periodic axis -- would be assembled as no-flux on every face, with no error.
+    Which axes wrap is the grid's (`periodic_axes`, #3125).
 
     Called where the handlers are dispatched, `solve_timestep_full_nd`, and by `FPFDMSolver` at hand-over, and by the
     FP velocity builder, which names itself as ``consumer`` (#2904).
-    The tensor and callable-drift paths never reach them; their operators refuse a non-uniform BC.
     """
-    if boundary_conditions is None or not declares_periodic(boundary_conditions):
-        return
-    try:
-        if boundary_conditions.is_uniform:
-            return
-    except AttributeError:
-        return  # not a BoundaryConditions: refused in `solve_timestep_full_nd` (#1559)
-    periodic = periodic_faces(boundary_conditions, dimension, geometry)
-    if any(periodic) and not all(periodic):
+    periodic = periodic_axes(geometry) if geometry is not None else {}
+    if periodic and len(periodic) < dimension:
         raise NotImplementedError(
             (f"{consumer}, which builds for FP-FDM: " if consumer else "")
-            + "FP-FDM wraps every axis or none, and this boundary condition is periodic on some faces "
-            "only (a channel, or an axis periodic on one face). Its wall rows cannot wrap, so it would be "
-            "solved as no-flux on every face. Use a BC periodic on every face, or the semi-Lagrangian "
-            "pair, which honours a different BC on each axis (#1560). Per-axis FP-FDM is #2505. (#2495)"
+            + f"FP-FDM wraps every axis or none, and this grid declares axes {sorted(periodic)} of {dimension} "
+            "periodic (a channel). Its wall rows cannot wrap, so it would be solved as no-flux on every face. Use a "
+            "grid periodic on every axis or on none, or the semi-Lagrangian pair, which honours a different BC on "
+            "each axis (#1560). Per-axis FP-FDM is #2505. (#2495)"
         )
 
 
@@ -1267,14 +1266,20 @@ def solve_fp_nd_full_system(
     # reader runs: the explicit step for a callable drift with scalar diffusion (the time loop's second arm). The
     # implicit step builds its own operator and never reads it.
     _bc_is_uniform = getattr(boundary_conditions, "is_uniform", False) if boundary_conditions is not None else False
-    if _is_constant_sigma and _bc_is_uniform and drift.is_callable() and not use_tensor_diffusion:
+    periods = periodic_axes(grid)
+    cacheable = _bc_is_uniform or len(periods) == ndim
+    if _is_constant_sigma and cacheable and drift.is_callable() and not use_tensor_diffusion:
         try:
             from mfgarchon.operators.differential.laplacian import LaplacianOperator
 
             # mass_conservative=True: cached implicit-FP diffusion matrix must conserve mass
             # at no-flux walls (control-volume-weighted column conservation, wᵀL = 0; #1184/#2145).
             _L_op = LaplacianOperator(
-                spacings=list(spacing), field_shape=shape, bc=boundary_conditions, mass_conservative=True
+                spacings=list(spacing),
+                field_shape=shape,
+                bc=boundary_conditions,
+                mass_conservative=True,
+                periods=periods,
             )
             _cached_laplacian = _L_op.as_scipy_sparse()
         except (ValueError, AttributeError):
@@ -1370,6 +1375,7 @@ def solve_fp_nd_full_system(
                     boundary_conditions,
                     source_term=read.get("source_term"),
                     cached_laplacian=_cached_laplacian,  # Issue #927
+                    periods=periods,
                 )
             # MFG-coupled mode: scalar diffusion + U/velocity-based drift - implicit solver
             return solve_timestep_full_nd(
@@ -1601,7 +1607,7 @@ def solve_timestep_tensor_explicit(
     # converter so the tensor path matches the scalar path D = sigma^2/2 (2026-06-10 audit, #1249).
     D_tensor = np.asarray(diffusion_from_volatility(Sigma, kind="tensor"))
     if D_tensor.ndim > 2:
-        D_tensor = shared_at_repeated_endpoints(D_tensor, boundary_conditions, shape)
+        D_tensor = shared_at_repeated_endpoints(D_tensor, periodic_axis_spans(grid), shape)
     if D_tensor.ndim == 2:
         # a constant A: d_i d_j(A_ij m) is div(A grad m), the kernel's own form
         diffusion_term = apply_diffusion(M_current, D_tensor, list(spacing), bc=boundary_conditions, geometry=grid)
@@ -1628,7 +1634,7 @@ def solve_timestep_tensor_explicit(
         # so a no-flux domain does not default to periodic and wrap wall mass.
         # Issue #1184: conservative FV divergence (zero advective flux through no-flux walls).
         advection_term = compute_advection_from_drift_nd(
-            M_current, drift, spacing, ndim, bc=boundary_conditions, mass_conservative=True
+            M_current, drift, spacing, ndim, bc=boundary_conditions, mass_conservative=True, periods=periodic_axes(grid)
         )
     else:
         # MFG coupled mode: derive drift from U
@@ -1636,7 +1642,14 @@ def solve_timestep_tensor_explicit(
         # matching the direct-drift branch above and every other FP path (#1184). Previously this
         # branch alone used the non-conservative node divergence, leaking mass at no-flux walls.
         advection_term = compute_advection_term_nd(
-            M_current, U_current, coupling_coefficient, spacing, ndim, boundary_conditions, mass_conservative=True
+            M_current,
+            U_current,
+            coupling_coefficient,
+            spacing,
+            ndim,
+            boundary_conditions,
+            mass_conservative=True,
+            periods=periodic_axes(grid),
         )
 
     # Explicit Forward Euler update
@@ -1746,13 +1759,10 @@ def solve_timestep_full_nd(
                 "Use 'no_flux' or 'neumann' for zero-flux (reflecting) walls. (Issue #1250)"
             )
 
-    # A BC periodic on every face wraps every wall node, however it is spelt: routed by the face reader,
-    # not by `is_uniform`, which sent one PERIODIC segment per face to the no-flux handler (#2495).
-    _refuse_partial_periodic(boundary_conditions, ndim, grid)
-    try:
-        wraps_everywhere = periodic_on_every_face(boundary_conditions, ndim, grid)
-    except AttributeError:
-        wraps_everywhere = False  # not a BoundaryConditions: refused below (#1559)
+    # A grid periodic on every axis wraps every node; which axes wrap is the grid's (#2495, #3125).
+    _refuse_partial_periodic(grid, ndim)
+    spans = periodic_axis_spans(grid)
+    wraps_everywhere = all(span is not None for span in spans)
 
     # Nodes that an inclusive periodic wrap makes duplicates of another node (Issue #1822).
     # They get a constraint row instead of a stencil row: they are not unknowns.
@@ -1781,7 +1791,7 @@ def solve_timestep_full_nd(
         # one. Assembling a stencil row for it solves for one cell too many on a torus one cell too
         # long, and the duplicated pair drifts apart because their neighbourhoods differ -- the
         # #1822 seam. Constrain it to the node it repeats.
-        mirror = repeated_endpoint_mirror(boundary_conditions, multi_idx, shape, grid)
+        mirror = repeated_endpoint_mirror(spans, multi_idx)
         if mirror is not None:
             return "repeated", grid.get_index(tuple(mirror))
         is_boundary = is_boundary_point(multi_idx, shape, ndim)

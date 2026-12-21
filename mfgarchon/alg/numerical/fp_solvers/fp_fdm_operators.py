@@ -74,17 +74,19 @@ def ito_diffusion(unit: Mapping[Any, Any], coefficients: Mapping[Any, float | np
     return apply
 
 
-def shared_at_repeated_endpoints(values: np.ndarray, boundary_conditions: Any, shape: tuple[int, ...]) -> np.ndarray:
-    """``values`` on the grid (grid axes leading), each repeated endpoint of an inclusive periodic grid given the value
+def shared_at_repeated_endpoints(
+    values: np.ndarray, spans: tuple[int | None, ...], shape: tuple[int, ...]
+) -> np.ndarray:
+    """``values`` on the grid (grid axes leading), each repeated endpoint of an inclusive periodic axis given the value
     at the node it repeats (#1822, #2841).
 
-    The node is the same point, so it has one coefficient; a sigma that differs at its two copies would otherwise reach
-    the unit operator's row for the repeated node and split the seam. On any other grid ``values`` is returned as is.
+    ``spans`` are the grid's periodic spans (`periodic_axis_spans`, #3125). The node is the same point, so it has one
+    coefficient; a sigma that differs at its two copies would otherwise reach the unit operator's row for the repeated
+    node and split the seam. Where no axis repeats an endpoint ``values`` is returned as is.
     """
-    from mfgarchon.geometry.boundary.bc_utils import declares_periodic
-    from mfgarchon.geometry.boundary.conditions import repeated_endpoint_mirror
+    from mfgarchon.geometry.boundary.periodic import repeated_endpoint_mirror
 
-    if boundary_conditions is None or not declares_periodic(boundary_conditions):
+    if not any(span is not None and span < n for span, n in zip(spans, shape, strict=True)):
         return values
     if np.shape(values)[: len(shape)] != tuple(shape):
         raise ValueError(
@@ -93,10 +95,9 @@ def shared_at_repeated_endpoints(values: np.ndarray, boundary_conditions: Any, s
         )
     shared = np.array(values, dtype=float, copy=True)
     for idx in np.ndindex(*shape):
-        if is_boundary_point(idx, shape, len(shape)):
-            mirror = repeated_endpoint_mirror(boundary_conditions, idx, shape)
-            if mirror is not None:
-                shared[idx] = shared[tuple(mirror)]
+        mirror = repeated_endpoint_mirror(spans, idx)
+        if mirror is not None:
+            shared[idx] = shared[tuple(mirror)]
     return shared
 
 

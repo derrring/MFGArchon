@@ -92,6 +92,7 @@ class PartialDerivOperator(LinearOperator):
         scheme: Literal["central", "upwind", "backward", "forward", "one_sided", "weno5"] = "central",
         bc: BoundaryConditions | None = None,
         time: float | None = None,
+        periods: dict[int, float] | None = None,
     ):
         """
         Initialize partial derivative operator.
@@ -105,8 +106,11 @@ class PartialDerivOperator(LinearOperator):
                 - "upwind": the Rouy-Tourin HJB momentum (monotone, 1st-order; #2313)
                 - "one_sided": 2nd-order one-sided at edges (forward at left, backward at right)
                 - "weno5": 5th-order WENO reconstruction (high-order, shock-capturing)
-            bc: Boundary conditions (None for periodic)
+            bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
+                must then be in ``periods``.
             time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
+            periods: The periodic axes of the grid the field lives on, each with its period L, as
+                ``periodic_axes(geometry)`` gives them (#3125); absent, no axis wraps.
 
         Raises:
             ValueError: If direction >= len(field_shape)
@@ -117,6 +121,7 @@ class PartialDerivOperator(LinearOperator):
         self.scheme = scheme
         self.bc = bc
         self.time = time
+        self.periods = dict(periods) if periods else {}
 
         # Validate
         if direction >= len(field_shape):
@@ -169,13 +174,12 @@ class PartialDerivOperator(LinearOperator):
         h = self.spacings[self.direction]
         axis = self.direction
 
-        # Apply ghost cell padding if BC provided (for non-periodic)
-        if self.bc is not None:
-            from mfgarchon.geometry.boundary import pad_array_with_ghosts
+        # The ghosts wrap a periodic axis and carry the BC on the others (#3125).
+        from mfgarchon.geometry.boundary import pad_array_with_ghosts
 
-            u_work = pad_array_with_ghosts(u, self.bc, ghost_depth=1, time=self.time, spacing=self.spacings)
-        else:
-            u_work = u
+        u_work = pad_array_with_ghosts(
+            u, self.bc, ghost_depth=1, time=self.time, spacing=self.spacings, periods=self.periods
+        )
 
         # Compute gradient based on scheme
         if self.scheme == "central":
@@ -193,12 +197,8 @@ class PartialDerivOperator(LinearOperator):
         else:
             raise ValueError(f"Unknown scheme: {self.scheme}")
 
-        # Extract interior if ghost cells were added
-        if self.bc is not None:
-            slices = [slice(1, -1)] * len(self.field_shape)
-            du_dxi = du_dxi[tuple(slices)]
-
-        return du_dxi.ravel()
+        # Extract the interior
+        return du_dxi[(slice(1, -1),) * len(self.field_shape)].ravel()
 
     def __call__(self, u: NDArray) -> NDArray:
         """
@@ -225,7 +225,7 @@ class PartialDerivOperator(LinearOperator):
         """String representation for debugging."""
         dim_names = ["x", "y", "z", "w"]
         dim_name = dim_names[self.direction] if self.direction < len(dim_names) else f"x{self.direction}"
-        bc_str = f"bc={self.bc.bc_type.value}" if self.bc else "bc=periodic"
+        bc_str = "bc=None" if self.bc is None else f"bc={self.bc}"
 
         return (
             f"PartialDerivOperator(d/d{dim_name},\n"
@@ -263,7 +263,7 @@ class GradientOperator:
         components: Tuple of PartialDerivOperator for each dimension
 
     Example:
-        >>> grad = GradientOperator(spacings=[dx, dy], field_shape=(Nx, Ny))
+        >>> grad = GradientOperator(spacings=[dx, dy], field_shape=(Nx, Ny), bc=no_flux_bc(dimension=2))
         >>> gradient_field = grad(u)  # Shape: (Nx, Ny, 2)
         >>>
         >>> # Access individual components
@@ -284,6 +284,7 @@ class GradientOperator:
         scheme: Literal["central", "upwind", "backward", "forward", "one_sided", "weno5"] = "central",
         bc: BoundaryConditions | None = None,
         time: float | None = None,
+        periods: dict[int, float] | None = None,
     ):
         """
         Initialize gradient operator.
@@ -297,8 +298,11 @@ class GradientOperator:
                 - "upwind": the Rouy-Tourin HJB momentum (monotone, 1st-order; #2313)
                 - "one_sided": 2nd-order one-sided at edges (forward at left, backward at right)
                 - "weno5": 5th-order WENO reconstruction
-            bc: Boundary conditions (None for periodic)
+            bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
+                must then be in ``periods``.
             time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
+            periods: The periodic axes of the grid the field lives on, each with its period L, as
+                ``periodic_axes(geometry)`` gives them (#3125); absent, no axis wraps.
         """
         self.spacings = list(spacings)
         self.field_shape = tuple(field_shape)
@@ -320,6 +324,7 @@ class GradientOperator:
                 scheme=scheme,
                 bc=bc,
                 time=time,
+                periods=periods,
             )
             for d in range(self.ndim)
         )
@@ -367,7 +372,7 @@ class GradientOperator:
 
     def __repr__(self) -> str:
         """String representation for debugging."""
-        bc_str = f"bc={self.bc.bc_type.value}" if self.bc else "bc=periodic"
+        bc_str = "bc=None" if self.bc is None else f"bc={self.bc}"
         return (
             f"GradientOperator(\n"
             f"  ndim={self.ndim},\n"
@@ -419,72 +424,23 @@ def wall_gradient_from_values(
     return tuple(closed)
 
 
-def value_gradient(
-    geometry: Any, values: np.ndarray, time: float, bc: BoundaryConditions | None = None
-) -> tuple[np.ndarray, ...]:
+def value_gradient(geometry: Any, values: np.ndarray, time: float) -> tuple[np.ndarray, ...]:
     """The gradient of data, for a consumer that takes a velocity from U rather than imposing a condition on it.
 
     The SL pair's control and drift (#2467) and the particle FP drift (#2470). An FD residual -- HJB-FDM's
     H(grad u), the Laplacian -- wants the ghost instead, and keeps the operator.
 
-    The geometry's central operator, whose ghosts carry ``bc`` (the geometry's when omitted); then every
-    axis whose two faces are not periodic has its wall nodes replaced by the one-sided difference of
-    ``values`` (`wall_gradient_from_values`). A periodic axis keeps the operator's wrap.
-
-    Each face is asked separately, of the face owner (:meth:`BoundaryConditions.segment_for_face`, #2512 row B1),
-    with the geometry: reading one type for the whole boundary took the first segment's, so on a geometry mixing
-    periodic and non-periodic faces -- reachable wherever the solver does not refuse such a BC itself:
-    ``FPParticleSolver``, and ``FPSLSolver`` given its own ``boundary_conditions`` -- the answer depended on the
-    segments' order. The owner places every segment the way the ghosts do, so no segment is refused here for being
-    unplaced; a segment covering part of a face is accepted only if it agrees with the rest of the face on
-    periodicity, the one thing this consumer reads. An axis periodic on one face only is refused.
-
-    On a closed axis the wall values the ghosts produced are discarded, so ``time`` reaches nothing there;
-    it is passed for the operator's reads, whose clock #2453 pins.
+    The geometry's central operator, which wraps each axis the geometry declares periodic (`periodic_axes`, #3125);
+    every other axis has its wall nodes replaced by the one-sided difference of ``values``
+    (`wall_gradient_from_values`). No boundary condition is read: periodicity is the geometry's, and on a closed axis
+    the wall values the ghosts produced are discarded, so the operator gets a no-flux ghost there and ``time`` reaches
+    nothing; it is passed for the operator's reads, whose clock #2453 pins.
     """
-    from mfgarchon.geometry.boundary.types import BCType, BoundaryFace
+    from mfgarchon.geometry.boundary import no_flux_bc
+    from mfgarchon.geometry.protocols.topology import periodic_axes
 
-    bc = geometry.get_boundary_conditions() if bc is None else bc
-
-    def is_periodic(segment: Any) -> bool:
-        return segment.bc_type == BCType.PERIODIC
-
-    def same_periodicity(part: Any, governing: Any) -> bool:
-        return is_periodic(part) == is_periodic(governing)
-
-    closed_axes = []
-    for axis in range(values.ndim):
-        periodic = [
-            is_periodic(bc.segment_for_face(BoundaryFace(axis, side), geometry, equivalent=same_periodicity))
-            for side in ("min", "max")
-        ]
-        if periodic[0] != periodic[1]:
-            raise NotImplementedError(
-                f"axis {axis} is periodic on one face only; a periodic axis needs both, so a velocity taken from U "
-                f"cannot tell which neighbour its wall nodes have"
-            )
-        if not periodic[0]:
-            closed_axes.append(axis)
-    # The operator gets the BC this consumer reads: the wrap on a periodic axis, and on a closed one a no-flux
-    # ghost whose wall values are replaced below anyway. Handing it the full BC asked its ghosts to impose every
-    # condition on every face -- a Dirichlet door on part of a closed face among them, which no face-level ghost
-    # can represent and which this consumer then discards.
-    from mfgarchon.geometry.boundary import BCSegment, BoundaryConditions
-
-    read = BoundaryConditions(
-        dimension=values.ndim,
-        segments=[
-            BCSegment(
-                name=f"{'periodic' if axis not in closed_axes else 'closed'} {face.to_string()}",
-                bc_type=BCType.NO_FLUX if axis in closed_axes else BCType.PERIODIC,
-                boundary=face.to_string(),
-            )
-            for axis in range(values.ndim)
-            for face in (BoundaryFace(axis, "min"), BoundaryFace(axis, "max"))
-        ],
-        default_bc=BCType.NO_FLUX,
-        periodic_convention=bc.periodic_convention,
-    )
-    ops = geometry.get_gradient_operator(scheme="central", time=time, bc=read)
+    periods = periodic_axes(geometry)
+    closed_axes = [axis for axis in range(values.ndim) if axis not in periods]
+    ops = geometry.get_gradient_operator(scheme="central", time=time, bc=no_flux_bc(dimension=values.ndim))
     components = tuple(op(values) for op in ops)
     return wall_gradient_from_values(values, components, geometry.get_grid_spacing(), closed_axes)

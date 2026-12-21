@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 import numpy as np
 
 from mfgarchon.geometry.protocols import SupportsRegionMarking
+from mfgarchon.geometry.protocols.topology import periodic_axes as declared_periodic_axes
 from mfgarchon.types.callable_protocols import read_region
 from mfgarchon.types.held import _RefusesWritesOnceBuilt, fill_cache
 
@@ -456,6 +457,12 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         if target is None:
             return self._segment_for_tag(face)
         geometry = self._query_geometry(geometry)
+        if target.axis in declared_periodic_axes(geometry):
+            raise ValueError(
+                f"BoundaryConditions.segment_for_face: the {target.to_string()} face is a face of axis {target.axis}, "
+                f"which {type(geometry).__name__} declares periodic, so it does not exist and no segment governs it. A "
+                "reader that writes conditions face by face takes its faces from box_faces (#3125)."
+            )
         governing, part = self._face_resolution(target, geometry, equivalent, "segment_for_face")
         if part is None:
             return governing
@@ -601,17 +608,26 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         reader's own ``equivalent``). The reader writes its faces, then writes each node's segment, along that face,
         at the node, so the node takes the owner's choice whatever order the faces were written in (#2512 row B1).
         Under ``corner_strategy="average"`` or ``"mollify"`` a node whose faces' segments impose different conditions
-        is refused here."""
+        is refused here. An axis the query's geometry declares periodic has no face, so its end nodes are on the faces
+        of the other axes only (#3125)."""
         geometry = self._query_geometry(geometry)
+        periodic = frozenset(declared_periodic_axes(geometry))
         key = ("corner nodes", tuple(shape), equivalent)
         return self._owner_memo(
             key,
             geometry,
             lambda: {
                 node: self._corner_resolution(faces, geometry, equivalent)
-                for node, faces in _multi_face_nodes(tuple(shape))
+                for node, faces in _multi_face_nodes(tuple(shape), periodic)
             },
         )
+
+    def box_faces(self, ndim: int, geometry: Any = None) -> list[BoundaryFace]:
+        """The faces of an ``ndim`` box, for a reader that writes conditions face by face: both faces of each axis but
+        those of an axis the query's geometry declares periodic, which has none (#3125). The query's geometry is
+        ``geometry``, else the one this BC is bound to."""
+        periodic = declared_periodic_axes(self._query_geometry(geometry))
+        return [BoundaryFace(axis, side) for axis in range(ndim) if axis not in periodic for side in ("min", "max")]
 
     def _corner_resolution(
         self, faces: tuple[BoundaryFace, ...], geometry: Any, equivalent: Any
@@ -1112,13 +1128,15 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         self, point: np.ndarray, geometry: Any, tolerance: float, reader: str
     ) -> tuple[list[BoundaryFace], np.ndarray | None]:
         """The faces ``point`` lies on, for both point readers (#2512 row B1), and the box they were read from: every
-        face of the box (:meth:`_query_bounds`) within ``tolerance``; else, for a BC with ``domain_sdf``, the one face
-        its SDF gives the point (:meth:`identify_boundary_face`, the gradient's dominant axis), or none where the SDF
-        puts the point off its boundary; else refused. Under an SDF a point has one face, so no corner rule applies
-        there (#2675)."""
+        face of the box (:meth:`_query_bounds`) within ``tolerance`` but those of an axis the query's geometry declares
+        periodic, which has no face (#3125); else, for a BC with ``domain_sdf``, the one face its SDF gives the point
+        (:meth:`identify_boundary_face`, the gradient's dominant axis), or none where the SDF puts the point off its
+        boundary; else refused. Under an SDF a point has one face, so no corner rule applies there (#2675)."""
         bounds = self._query_bounds(geometry)
         if bounds is not None:
-            return self._faces_at_point(point, tolerance, bounds), bounds
+            periodic = declared_periodic_axes(self._query_geometry(geometry))
+            faces = [face for face in self._faces_at_point(point, tolerance, bounds) if face.axis not in periodic]
+            return faces, bounds
         if self.domain_sdf is not None:
             face = self.identify_boundary_face(point, tolerance)
             return ([] if face is None else [face]), None
@@ -2668,16 +2686,22 @@ def _group_nodes(
     return [(face, segment, tuple(np.array(nodes, dtype=np.intp).T)) for face, segment, nodes in groups.values()]
 
 
-def _multi_face_nodes(shape: tuple[int, ...]):
+def _multi_face_nodes(shape: tuple[int, ...], periodic: frozenset[int] = frozenset()):
     """Every node of a ``shape`` grid that lies on two or more faces, with those faces: the corners, and in 3-D the
-    edges. Each node once, from the set of axes it sits at an end of."""
+    edges. Each node once, from the set of axes it sits at an end of. An axis in ``periodic`` has no face (#3125): its
+    end nodes are interior along it."""
     ndim = len(shape)
-    for count in range(2, ndim + 1):
-        for axes in itertools.combinations(range(ndim), count):
+    walled = [d for d in range(ndim) if d not in periodic]
+    for count in range(2, len(walled) + 1):
+        for axes in itertools.combinations(walled, count):
             for sides in itertools.product(("min", "max"), repeat=count):
                 fixed = dict(zip(axes, sides, strict=True))
                 ranges = [
-                    [0 if fixed[d] == "min" else shape[d] - 1] if d in fixed else range(1, shape[d] - 1)
+                    [0 if fixed[d] == "min" else shape[d] - 1]
+                    if d in fixed
+                    else range(shape[d])
+                    if d in periodic
+                    else range(1, shape[d] - 1)
                     for d in range(ndim)
                 ]
                 faces = tuple(BoundaryFace(d, fixed[d]) for d in axes)

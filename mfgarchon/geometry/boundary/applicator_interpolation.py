@@ -41,6 +41,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
+from mfgarchon.geometry.protocols.topology import periodic_axes
+
 from .applicator_base import BaseBCApplicator, DiscretizationType
 from .conditions import BoundaryConditions, _group_nodes
 from .enforcement import (
@@ -49,6 +51,7 @@ from .enforcement import (
     enforce_periodic_value_nd,
     enforce_robin_value_nd,
 )
+from .periodic import periodic_spans
 from .types import BCType, BoundaryFace, segment_robin_coefficients, segment_value
 
 if TYPE_CHECKING:
@@ -182,8 +185,8 @@ class InterpolationApplicator(BaseBCApplicator):
                 value g, which is imposed as du/dn = g against the outward normal; refused without
                 it (#2141).
             time: Current time for time-dependent BC values
-            geometry: The grid the field lives on. The face owner reads a ``region``, ``sdf_region`` or
-                ``region_name`` placement on it (#2512 row B1); without it such a placement is refused unless
+            geometry: The grid the field lives on. Its periodic axes have no face (#3125), and the face owner reads a
+                ``region``, ``sdf_region`` or ``region_name`` placement on it (#2512 row B1); without it such a placement is refused unless
                 the whole BC is zero flux.
 
         Returns:
@@ -215,6 +218,19 @@ class InterpolationApplicator(BaseBCApplicator):
             self._validate_bc_support(boundary_conditions)  # #1948
 
         h_per_axis = None if spacing is None else np.broadcast_to(np.asarray(spacing, dtype=float).ravel(), (ndim,))
+
+        # An axis the geometry declares periodic has no face (#3125). Where its last node is the first's twin, the two
+        # hold one value computed twice, and their mean is written to both (`enforce_periodic_value_nd`).
+        periods = periodic_axes(geometry)
+        if periods:
+            if h_per_axis is None:
+                raise ValueError(
+                    f"enforce_values: {type(geometry).__name__} declares axes {sorted(periods)} periodic, and where each "
+                    "one's last node sits is decided from its period, node count and spacing, so pass spacing= (#3125)."
+                )
+            for axis, span in enumerate(periodic_spans(periods, field.shape, tuple(h_per_axis))):
+                if span is not None and span < field.shape[axis]:
+                    enforce_periodic_value_nd(field, axis)
 
         # Each face's type, and its value where the type's enforcement reads one, from one segment. Then each node
         # several faces share, from the owner's choice for that node (`BoundaryConditions.corner_nodes`): its
@@ -315,8 +331,7 @@ class InterpolationApplicator(BaseBCApplicator):
         if bc.default_bc is not None:
             conditions.append((bc.default_bc, bc.default_value))
             if all(_zero_flux(kind, value) for kind, value in conditions):
-                faces = [BoundaryFace(axis, side) for axis in range(ndim) for side in ("min", "max")]
-                return [(face, "no_flux", None) for face in faces], []
+                return [(face, "no_flux", None) for face in bc.box_faces(ndim, geometry)], []
 
         def written(segment: Any, face: BoundaryFace) -> tuple[str, float | None]:
             kind = _as_str(segment.bc_type)
@@ -328,7 +343,7 @@ class InterpolationApplicator(BaseBCApplicator):
             )
             return kind, value
 
-        faces = [BoundaryFace(axis, side) for axis in range(ndim) for side in ("min", "max")]
+        faces = bc.box_faces(ndim, geometry)
         result = [
             (face, *written(bc.segment_for_face(face, geometry, equivalent=_same_enforcement), face)) for face in faces
         ]
