@@ -139,7 +139,7 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
     def apply_particle_bc(
         self,
         particles: NDArray[np.floating],
-        bc_type: Literal["reflecting", "absorbing", "periodic"] = "reflecting",
+        bc_type: Literal["reflecting", "absorbing"] = "reflecting",
     ) -> NDArray[np.floating]:
         """
         Apply boundary conditions to particles.
@@ -149,9 +149,9 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             bc_type: Boundary condition type
                 - "reflecting": Project particles back into domain
                 - "absorbing": Remove particles on or past the domain's wall (`_apply_absorbing_bc`)
-                - "periodic": Wrap particles (hyperrectangle only)
-                On a geometry periodic on every axis there is no wall, and every particle wraps whatever the type; a
-                geometry periodic on some axes only is refused (#3125).
+                On a geometry periodic on every axis (`periodic_axes`) there is no wall, and every particle wraps
+                whatever the type; a geometry periodic on some axes only is refused (#3125). A type cannot declare
+                an axis periodic: the geometry does.
 
         Returns:
             Updated particle positions (may have fewer particles for "absorbing")
@@ -169,9 +169,6 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
 
         elif bc_type == "absorbing":
             return self._apply_absorbing_bc(particles)
-
-        elif bc_type == "periodic":
-            return self._apply_periodic_bc(particles)
 
         else:
             raise ValueError(f"Unknown particle BC type: {bc_type}")
@@ -409,7 +406,6 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             - BCType.DIRICHLET → Direct value assignment at boundary
             - BCType.NEUMANN → Not directly applicable (raises error)
             - BCType.ROBIN → Penalty method with α, β weights
-            - BCType.PERIODIC → Not applicable for field values
             - BCType.NO_FLUX → Zero gradient (extrapolation)
 
         Examples:
@@ -475,14 +471,6 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
                 "geometry is implicit."
             )
 
-        elif bc_type == BCType.PERIODIC:
-            # Periodic BC doesn't apply directly to field values at points
-            # Would need to handle during interpolation/evaluation
-            raise NotImplementedError(
-                "Periodic BC for field values requires special handling during interpolation. "
-                "Use apply_particles() for particle-based periodic BC."
-            )
-
         else:
             raise ValueError(f"Unsupported BC type for meshfree: {bc_type}")
 
@@ -510,7 +498,7 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             - BCType.NEUMANN (zero-flux) → Reflecting BC
             - BCType.NO_FLUX → Reflecting BC
             - BCType.DIRICHLET → Absorbing BC (particles removed at boundary)
-            - BCType.PERIODIC → Wrap-around BC
+            - a geometry periodic on every axis (`periodic_axes`) → every particle wraps (#3125)
             - BCType.ROBIN with β >> α → Reflecting BC
             - BCType.ROBIN with α >> β → Absorbing BC
 

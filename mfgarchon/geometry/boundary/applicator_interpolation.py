@@ -75,12 +75,10 @@ def _zero_flux(bc_type: BCType | str, value: object) -> bool:
 
 
 def _enforcement(segment: Any) -> tuple:
-    """What `InterpolationApplicator` writes for ``segment``: zero flux, periodic, or the type with its data."""
+    """What `InterpolationApplicator` writes for ``segment``: zero flux, or the type with its data."""
     kind = _as_str(segment.bc_type)
     if _zero_flux(kind, segment.value):
         return ("zero flux",)
-    if kind == "periodic":
-        return (kind,)
     if kind == "robin":
         where = "InterpolationApplicator, comparing two Robin segments on one face"
         return (kind, segment.value, *segment_robin_coefficients(segment, where=where, as_stored=True))
@@ -129,7 +127,7 @@ class InterpolationApplicator(BaseBCApplicator):
     #: extrapolation, so they are refused (#1948). `extrapolation_order` is the order of the
     #: zero-Neumann extrapolation and is unrelated to them.
     _SUPPORTED_BC_TYPES: frozenset[BCType] = frozenset(
-        {BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.REFLECTING, BCType.PERIODIC, BCType.ROBIN}
+        {BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.REFLECTING, BCType.ROBIN}
     )
 
     def __init__(
@@ -286,9 +284,6 @@ class InterpolationApplicator(BaseBCApplicator):
         elif bc_type == "dirichlet":
             if bc_value is not None:
                 enforce_dirichlet_value_nd(field, axis, side, bc_value)
-
-        elif bc_type == "periodic":
-            enforce_periodic_value_nd(field, axis)
 
         elif bc_type == "robin":
             # Robin defaults to Neumann-like extrapolation

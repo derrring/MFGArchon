@@ -577,7 +577,7 @@ def _get_bc_type(boundary_conditions: Any) -> str | None:
         boundary_conditions: Any BC object
 
     Returns:
-        BC type string (e.g., "periodic", "dirichlet", "no_flux") or None
+        BC type string (e.g., "dirichlet", "no_flux") or None
     """
     from mfgarchon.geometry.boundary import BoundaryConditions
 
@@ -1781,7 +1781,7 @@ def solve_timestep_full_nd(
         # which this branch once routed per type, is removed, and nothing else without `is_uniform` is read.
         raise TypeError(
             f"Unsupported boundary_conditions type: {type(boundary_conditions).__name__}. "
-            "Expected BoundaryConditions from mfgarchon.geometry.boundary (periodic_bc, dirichlet_bc, no_flux_bc)."
+            "Expected BoundaryConditions from mfgarchon.geometry.boundary (dirichlet_bc, no_flux_bc)."
         ) from None
 
     def row_kind(multi_idx: tuple[int, ...]) -> tuple[str, int | None]:

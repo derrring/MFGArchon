@@ -71,8 +71,7 @@ class ImplicitApplicator(MeshfreeApplicator):
     #: Overrides the parent's set: this subclass has its own `apply` with more branches. Measured on
     #: a cloud WITH interior points -- a boundary-only ring makes every boundary point its own
     #: nearest interior neighbour, the normal interpolation collapses to a no-op, and NO_FLUX reads
-    #: as silent when it is not. PERIODIC is genuinely SILENT here and is deliberately NOT declared,
-    #: so the gate refuses it rather than returning the field untouched. #1948
+    #: as silent when it is not. #1948
     #: REFLECTING is a zero normal flux on a field. The two EXTRAPOLATION types have no branch here: they fell
     #: to a fallback that imposed u = 0, so they are not declared, and the gate refuses them (#2717, review 2).
     _SUPPORTED_BC_TYPES: frozenset[BCType] = frozenset(
@@ -167,8 +166,6 @@ class ImplicitApplicator(MeshfreeApplicator):
             result[boundary_mask] = self._apply_robin_along_normal(
                 result, boundary_mask, normals, alpha, beta, bc_value, points, spacing
             )
-        elif bc_type == BCType.PERIODIC:
-            result[boundary_mask] = self._apply_periodic(result, boundary_mask, points)
         else:
             # The gate refuses every type without a branch above; this is reached only past it.
             raise NotImplementedError(f"ImplicitApplicator has no branch for {bc_type.name} (#1948, #2717)")
@@ -362,38 +359,6 @@ class ImplicitApplicator(MeshfreeApplicator):
 
         return numerator / denominator
 
-    def _apply_periodic(
-        self,
-        field: NDArray[np.floating],
-        boundary_mask: NDArray[np.bool_],
-        points: NDArray[np.floating],
-    ) -> NDArray[np.floating]:
-        """
-        Apply periodic BC by wrapping to opposite boundary.
-
-        Args:
-            field: Full field values
-            boundary_mask: Boundary point mask
-            points: All point coordinates
-
-        Returns:
-            Values from opposite boundary
-        """
-        # Get domain bounds
-        bounds = getattr(self.geometry, "bounds", None)
-        if bounds is None:
-            # Cannot apply periodic without bounds
-            return field[boundary_mask]
-
-        bounds = np.asarray(bounds)
-        boundary_points = points[boundary_mask]
-
-        # Find corresponding points on opposite boundary
-        wrapped_points = self._wrap_to_opposite_boundary(boundary_points, bounds)
-
-        # Interpolate field values at wrapped points
-        return self._interpolate_at_points(field, points, wrapped_points)
-
     def _interpolate_along_normal(
         self,
         field: NDArray[np.floating],
@@ -451,34 +416,6 @@ class ImplicitApplicator(MeshfreeApplicator):
         tree = cKDTree(source_points)
         _, indices = tree.query(target_points, k=1)
         return field[indices]
-
-    def _wrap_to_opposite_boundary(
-        self,
-        points: NDArray[np.floating],
-        bounds: NDArray[np.floating],
-    ) -> NDArray[np.floating]:
-        """
-        Wrap points to opposite boundary for periodic BC.
-
-        Args:
-            points: Boundary points
-            bounds: Domain bounds (dim, 2)
-
-        Returns:
-            Wrapped point coordinates
-        """
-        wrapped = points.copy()
-
-        for d in range(points.shape[1]):
-            # Points near min boundary -> map to max
-            near_min = points[:, d] < bounds[d, 0] + self._boundary_tolerance
-            wrapped[near_min, d] = bounds[d, 1] - self._boundary_tolerance
-
-            # Points near max boundary -> map to min
-            near_max = points[:, d] > bounds[d, 1] - self._boundary_tolerance
-            wrapped[near_max, d] = bounds[d, 0] + self._boundary_tolerance
-
-        return wrapped
 
     def _estimate_spacing(self, points: NDArray[np.floating]) -> float:
         """

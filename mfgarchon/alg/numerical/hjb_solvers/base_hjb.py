@@ -2185,13 +2185,10 @@ def solve_hjb_timestep_newton(
                     U_n_current_newton_iterate[0] = backend.array([new_val])[0]
                 else:
                     U_n_current_newton_iterate[0] = (left_value + left_beta * u1 / dx) / denom
-        elif left_type == BCType.PERIODIC:
-            # Periodic: No enforcement needed - values wrap around via ghost cells
-            pass
         else:
             raise ValueError(
                 f"Unsupported BC type '{left_type}' at left boundary for enforcement. "
-                f"Supported types: DIRICHLET, NEUMANN, ROBIN, PERIODIC."
+                f"Supported types: DIRICHLET, NEUMANN, NO_FLUX, ROBIN."
             )
 
         # Right boundary - Issue #638: Use _get_bc_info_1d for Robin BC support
@@ -2223,13 +2220,10 @@ def solve_hjb_timestep_newton(
                     U_n_current_newton_iterate[-1] = backend.array([new_val])[0]
                 else:
                     U_n_current_newton_iterate[-1] = (right_value + right_beta * u_m2 / dx) / denom
-        elif right_type == BCType.PERIODIC:
-            # Periodic: No enforcement needed - values wrap around via ghost cells
-            pass
         else:
             raise ValueError(
                 f"Unsupported BC type '{right_type}' at right boundary for enforcement. "
-                f"Supported types: DIRICHLET, NEUMANN, ROBIN, PERIODIC."
+                f"Supported types: DIRICHLET, NEUMANN, NO_FLUX, ROBIN."
             )
 
     return U_n_current_newton_iterate

@@ -1,16 +1,17 @@
 """
 Periodic boundary condition utilities (Issue #711).
 
-This module provides utilities for PERIODIC boundary conditions, parallel to
-enforcement.py which handles DIRICHLET/NEUMANN/ROBIN.
+This module provides utilities for periodic axes, parallel to enforcement.py, which
+handles DIRICHLET/NEUMANN/ROBIN. A periodic axis is the domain's, not a boundary
+condition: the geometry declares it (`periodic_axes`, #3125).
 
 Architecture:
     BCType.DIRICHLET/NEUMANN/ROBIN → enforcement.py (value-based)
-    BCType.PERIODIC                → periodic.py (topology-based)
+    a periodic axis                → periodic.py (topology-based)
 
-The key difference is that periodic BCs work at the TOPOLOGY level
+The key difference is that a periodic axis works at the TOPOLOGY level
 (index wrapping, ghost point augmentation) rather than computing
-ghost cell VALUES like other BC types.
+ghost cell VALUES like a boundary condition.
 
 Functions:
     wrap_positions: Wrap particle positions to fundamental domain

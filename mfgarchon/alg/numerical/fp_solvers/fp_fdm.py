@@ -102,12 +102,11 @@ class FPFDMSolver(BaseFPSolver):
     _scheme_family = SchemeFamily.FDM
     _forms_its_drift_from_u = True  # potential_field=U gives alpha = -c*grad(U), from fp_drift_coefficient (#2900)
 
-    # BoundaryCapable protocol (Issue #1456): FP-FDM assembles Dirichlet / Neumann / no-flux /
-    # periodic boundary rows, and a prescribed flux on its implicit step (FLUX, #2581); Robin has no
+    # BoundaryCapable protocol (Issue #1456): FP-FDM assembles Dirichlet / Neumann / no-flux
+    # boundary rows, and a prescribed flux on its implicit step (FLUX, #2581); Robin has no
     # stencil (fails loud — Issue #1250), and Reflecting/Extrapolation are not field-BC types it handles.
-    _SUPPORTED_BC_TYPES: frozenset = frozenset(
-        {BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.PERIODIC, BCType.FLUX}
-    )
+    # A periodic axis is the geometry's, not a BC type (#3125).
+    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.FLUX})
 
     #: Issue #1686: no FP solver applies a Neumann value, so this stays False. It is no longer reached
     #: with one: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared NEUMANN(g != 0) and an

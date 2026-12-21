@@ -213,9 +213,9 @@ class HJBFDMSolver(BaseHJBSolver):
     # fails loud for K>1 on backends that lack it rather than silently decoupling the HJB.
     _honors_multipop_cross_density = True
 
-    # BoundaryCapable protocol (Issue #1456): FDM assembles Dirichlet / Neumann / no-flux / periodic
-    # boundary rows; Robin / Reflecting / Extrapolation are not handled and fail loud.
-    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.PERIODIC})
+    # BoundaryCapable protocol (Issue #1456): FDM assembles Dirichlet / Neumann / no-flux
+    # boundary rows; Robin / Reflecting / Extrapolation are not handled and fail loud. A periodic axis is the geometry's, not a BC type (#3125).
+    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX})
     # The nD Newton can retry a step with value iteration, so it also takes "fallback" (#2644).
     _inner_failure_policies = ("raise", "record", "fallback")
 

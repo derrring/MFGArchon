@@ -317,12 +317,15 @@ def apply_boundary_conditions(u: JAXArray, bc_type: str = "neumann", bc_value: f
 
     Args:
         u: Array to apply boundary conditions to
-        bc_type: Type of boundary condition ('neumann', 'dirichlet', 'periodic')
+        bc_type: Type of boundary condition ('neumann' or 'dirichlet'); any other is refused. A periodic axis is
+            the geometry's (#3125), and a wrap needs the array's layout, which this function is not given.
         bc_value: Boundary condition value
 
     Returns:
         Array with boundary conditions applied
     """
+    if bc_type not in ("dirichlet", "neumann"):
+        raise ValueError(f"apply_boundary_conditions: bc_type must be 'dirichlet' or 'neumann', got {bc_type!r}.")
     # Handle both JAX and numpy arrays
     if HAS_JAX and hasattr(u, "at"):
         # JAX array - use immutable updates with type-safe access
@@ -333,9 +336,6 @@ def apply_boundary_conditions(u: JAXArray, bc_type: str = "neumann", bc_value: f
             elif bc_type == "neumann":
                 u = u.at[0].set(u[1])
                 u = u.at[-1].set(u[-2])
-            elif bc_type == "periodic":
-                u = u.at[0].set(u[-2])
-                u = u.at[-1].set(u[1])
         except AttributeError:
             # Fallback to numpy path if .at access fails
             u = u.copy()
@@ -345,9 +345,6 @@ def apply_boundary_conditions(u: JAXArray, bc_type: str = "neumann", bc_value: f
             elif bc_type == "neumann":
                 u[0] = u[1]
                 u[-1] = u[-2]
-            elif bc_type == "periodic":
-                u[0] = u[-2]
-                u[-1] = u[1]
     else:
         # Numpy array - use mutable updates
         u = u.copy()  # Make a copy to avoid modifying input
@@ -357,9 +354,6 @@ def apply_boundary_conditions(u: JAXArray, bc_type: str = "neumann", bc_value: f
         elif bc_type == "neumann":
             u[0] = u[1]
             u[-1] = u[-2]
-        elif bc_type == "periodic":
-            u[0] = u[-2]
-            u[-1] = u[1]
 
     return u
 

@@ -140,9 +140,9 @@ class FPSLSolver(BaseFPSolver):
     _forms_its_drift_from_u = True  # alpha = -c*grad(U), from fp_drift_coefficient (#2900)
 
     # BoundaryCapable protocol (Issue #1456): the implicit diffusion sub-step is zero-flux
-    # (no-flux / Neumann g=0) and the advection wraps for periodic; Dirichlet / Robin / absorbing
-    # are silently collapsed to Neumann downstream, so they fail loud here instead.
-    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN, BCType.PERIODIC})
+    # (no-flux / Neumann g=0); Dirichlet / Robin / absorbing
+    # are silently collapsed to Neumann downstream, so they fail loud here instead. A periodic axis is the geometry's, not a BC type (#3125).
+    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN})
 
     #: Issue #1686: no FP solver applies a Neumann value, so this stays False. It is no longer reached
     #: with one: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared NEUMANN(g != 0) and an

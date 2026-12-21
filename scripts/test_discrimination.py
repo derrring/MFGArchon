@@ -787,9 +787,8 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import solve_hjb_system_backwa
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import SpatialMeasure
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import dirichlet_bc, periodic_bc, robin_bc
+from mfgarchon.geometry.boundary import dirichlet_bc, robin_bc
 from mfgarchon.geometry.boundary import no_flux_bc
-from mfgarchon.geometry.boundary import periodic_bc   # _VERIFY_PRELUDE line 301 currently imports only `neumann_bc` from this module; it must become `from mfgarchon.geometry.boundary import neumann_bc, periodic_bc`
 from mfgarchon.geometry.boundary.types import PeriodicGridConvention
 from mfgarchon.geometry.boundary.periodic import periodic_layout
 from mfgarchon.operators.differential.advection import AdvectionOperator

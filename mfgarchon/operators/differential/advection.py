@@ -51,7 +51,8 @@ if TYPE_CHECKING:
 
 
 def velocity_boundary_conditions(bc: BoundaryConditions) -> BoundaryConditions:
-    """The conditions to pad a velocity with: wrap where ``bc`` wraps, hold the edge value elsewhere.
+    """The conditions to pad a velocity with: hold the edge value at every wall. A periodic axis has no wall; the
+    padding wraps it through ``periods=`` (#3125).
 
     ``bc`` constrains the transported density, not the velocity. Padding the velocity with it turns a
     Dirichlet value ``g`` into a ghost velocity ``2g - v_0``, and upwinding by the sign of the velocity
@@ -65,11 +66,8 @@ def velocity_boundary_conditions(bc: BoundaryConditions) -> BoundaryConditions:
     if not isinstance(bc, BoundaryConditions):
         # An object that is not a BoundaryConditions carries no segments to rewrite; it keeps the padding it had.
         return bc
-    segments = [
-        seg if seg.bc_type == BCType.PERIODIC else replace(seg, bc_type=BCType.NEUMANN, value=0.0)
-        for seg in bc.segments
-    ]
-    default = bc.default_bc if bc.default_bc in (None, BCType.PERIODIC) else BCType.NEUMANN
+    segments = [replace(seg, bc_type=BCType.NEUMANN, value=0.0) for seg in bc.segments]
+    default = None if bc.default_bc is None else BCType.NEUMANN
     return replace(bc, segments=segments, default_bc=default, default_value=0.0)
 
 

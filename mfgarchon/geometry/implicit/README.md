@@ -195,7 +195,7 @@ class ImplicitDomain(ABC):
     
     def apply_boundary_conditions(
         self, particles: NDArray[np.float64], 
-        bc_type: Literal["reflecting", "absorbing", "periodic"] = "reflecting"
+        bc_type: Literal["reflecting", "absorbing"] = "reflecting"
     ) -> NDArray[np.float64]: ...
     
     def compute_volume(self, n_monte_carlo: int = 100000) -> float: ...
@@ -218,7 +218,7 @@ domain = Hyperrectangle(np.array([[0, 2], [0, 1], [0, 3]]))
 
 **Special Methods:**
 - `sample_uniform()`: O(n*d) - no rejection needed!
-- `apply_boundary_conditions(bc_type="periodic")`: Supports periodic BC
+- `periodic_dims=`: declares periodic axes, which are the domain's, not a boundary condition (#3125)
 
 ### Hypersphere
 

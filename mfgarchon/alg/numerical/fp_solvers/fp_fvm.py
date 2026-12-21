@@ -145,9 +145,9 @@ class FPFVMSolver(BaseFPSolver):
     _scheme_family = SchemeFamily.FVM
 
     # BoundaryCapable protocol (Issue #1456): the conservative FV scheme handles no-flux / Neumann
-    # and periodic (wrap) walls; Dirichlet fails loud via the specific Issue #422 guard below, and
-    # Robin / Reflecting / Extrapolation are not represented.
-    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN, BCType.PERIODIC})
+    # walls; Dirichlet fails loud via the specific Issue #422 guard below, and
+    # Robin / Reflecting / Extrapolation are not represented. A periodic axis is the geometry's, not a BC type (#3125).
+    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN})
 
     #: Issue #1686: no FP solver applies a Neumann value, so this stays False. It is no longer reached
     #: with one: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared NEUMANN(g != 0) and an

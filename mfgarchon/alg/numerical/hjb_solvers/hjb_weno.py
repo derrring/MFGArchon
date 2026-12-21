@@ -141,7 +141,8 @@ class HJBWENOSolver(BaseHJBSolver):
     # 5th order) and IC/BC-inconsistent data blows the degree-5 Vandermonde ghost to NaN. Robin,
     # Reflecting and Extrapolation are likewise unsupported. All fail loud rather than silently
     # mis-enforcing. (Strong boundary-node enforcement is a follow-up before re-declaring Dirichlet.)
-    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NEUMANN, BCType.NO_FLUX, BCType.PERIODIC})
+    # A periodic axis is the geometry's, not a BC type (#3125).
+    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NEUMANN, BCType.NO_FLUX})
 
     def __init__(
         self,

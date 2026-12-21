@@ -550,7 +550,7 @@ class BaseRLSolver(BaseMFGSolver):
         Returns a config dict that environments can use to handle boundaries:
         - bounds: Domain bounds (low, high)
         - boundary_mode: How to handle boundary crossings
-            - "wrap": Periodic (wrap around)
+            - "wrap": a geometry periodic on every axis (`periodic_axes`)
             - "reflect": Elastic bounce (reflecting)
             - "clip": Clip to bounds (default)
             - "absorb": Episode ends at boundary
@@ -569,6 +569,19 @@ class BaseRLSolver(BaseMFGSolver):
                 "high": max_coords,
             }
 
+        # A periodic axis is the geometry's (#3125): it wraps, and a BC governs only the walls.
+        from mfgarchon.geometry.protocols.topology import periodic_axes
+
+        periodic = periodic_axes(self.problem.geometry)
+        if periodic:
+            if len(periodic) < self.problem.geometry.dimension:
+                raise NotImplementedError(
+                    f"get_environment_boundary_config: the geometry declares axes {sorted(periodic)} of "
+                    f"{self.problem.geometry.dimension} periodic, and boundary_mode is one mode for every axis (#3125)."
+                )
+            config["boundary_mode"] = "wrap"
+            return config
+
         # Map BC type to environment behavior
         bc = self.get_boundary_conditions()
         if bc is not None:
@@ -581,9 +594,7 @@ class BaseRLSolver(BaseMFGSolver):
             else:
                 bc_type = getattr(bc, "default_bc", None)
 
-            if bc_type == BCType.PERIODIC:
-                config["boundary_mode"] = "wrap"
-            elif bc_type in (BCType.REFLECTING, BCType.NO_FLUX, BCType.NEUMANN):
+            if bc_type in (BCType.REFLECTING, BCType.NO_FLUX, BCType.NEUMANN):
                 config["boundary_mode"] = "reflect"
             elif bc_type == BCType.DIRICHLET:
                 config["boundary_mode"] = "absorb"

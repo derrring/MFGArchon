@@ -405,7 +405,7 @@ class HJBConfig(BaseConfig):
     ----------
     method : Literal["fdm", "fem", "gfdm", "semi_lagrangian", "weno"]
         Solver method (default: fdm)
-    boundary_conditions : Literal["dirichlet", "neumann", "periodic"]
+    boundary_conditions : Literal["dirichlet", "neumann"]
         Boundary condition type (default: neumann)
     newton : NewtonConfig
         Newton iteration configuration
@@ -422,7 +422,7 @@ class HJBConfig(BaseConfig):
     """
 
     method: Literal["fdm", "fem", "gfdm", "semi_lagrangian", "weno"] = "fdm"
-    boundary_conditions: Literal["dirichlet", "neumann", "periodic"] = "neumann"
+    boundary_conditions: Literal["dirichlet", "neumann"] = "neumann"
     newton: NewtonConfig = Field(default_factory=NewtonConfig)
 
     # Method-specific configs

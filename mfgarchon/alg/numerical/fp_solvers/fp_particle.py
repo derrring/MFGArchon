@@ -206,12 +206,10 @@ class FPParticleSolver(BaseFPSolver):
     _drift_convention = DriftConvention.VALUE_FUNCTION
 
     # BoundaryCapable protocol (Issue #1456): particle walls are reflect (no-flux / Neumann /
-    # reflecting, see reflective_types), wrap (periodic), or ABSORB (Dirichlet — particles crossing
+    # reflecting, see reflective_types) or ABSORB (Dirichlet — particles crossing
     # the boundary are removed / marked NaN, the preserve_indices path). Robin is not represented
-    # and fails loud rather than being silently ignored.
-    _SUPPORTED_BC_TYPES: frozenset = frozenset(
-        {BCType.NO_FLUX, BCType.NEUMANN, BCType.REFLECTING, BCType.PERIODIC, BCType.DIRICHLET}
-    )
+    # and fails loud rather than being silently ignored. A periodic axis is the geometry's, not a BC type (#3125).
+    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN, BCType.REFLECTING, BCType.DIRICHLET})
 
     #: Issue #1686: no FP solver applies a Neumann value, so this stays False. It is no longer reached
     #: with one: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared NEUMANN(g != 0) and an

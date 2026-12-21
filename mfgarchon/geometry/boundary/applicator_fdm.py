@@ -86,7 +86,6 @@ from .applicator_base import (
     GridType,
     LinearExtrapolationCalculator,
     NeumannCalculator,
-    PeriodicTopology,
     QuadraticExtrapolationCalculator,
     RobinCalculator,
     Topology,
@@ -153,7 +152,6 @@ class FDMApplicator(BaseStructuredApplicator):
             BCType.DIRICHLET,
             BCType.NEUMANN,
             BCType.ROBIN,
-            BCType.PERIODIC,
             BCType.REFLECTING,
             BCType.NO_FLUX,
             BCType.EXTRAPOLATION_LINEAR,
@@ -371,7 +369,7 @@ def bc_to_topology_calculator(
     use_zero_flux: bool = False,
     drift_velocity: float = 0.0,
     diffusion_coeff: float = 1.0,
-) -> tuple[Topology, BoundaryCalculator | None]:
+) -> tuple[Topology, BoundaryCalculator]:
     """
     Convert BoundaryConditions to Topology + Calculator pair.
 
@@ -392,7 +390,7 @@ def bc_to_topology_calculator(
         diffusion_coeff: For ZeroFluxCalculator, the diffusion coefficient D = σ²/2
 
     Returns:
-        Tuple of (Topology, Calculator | None). Calculator is None for periodic.
+        Tuple of (Topology, Calculator). A periodic axis is the geometry's, not a BC's: this route has none (#3125).
 
     Examples:
         >>> from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
@@ -434,9 +432,7 @@ def bc_to_topology_calculator(
         )
     bc_type = seg.bc_type
 
-    if bc_type == BCType.PERIODIC:
-        return PeriodicTopology(dimension, shape), None
-    elif bc_type == BCType.DIRICHLET:
+    if bc_type == BCType.DIRICHLET:
         value = segment_value(seg, t=None, x=None, where="the FDM calculator route (bc_to_topology_calculator)")
         return BoundedTopology(dimension, shape), DirichletCalculator(value, grid_type)
     elif bc_type == BCType.NEUMANN:
@@ -517,7 +513,7 @@ class GhostBuffer:
     Ghost cell buffer using Topology/Calculator composition.
 
     This is the structural foundation for the 2-layer BC architecture:
-    - Layer 1: Topology (Memory/Indexing) - periodic vs bounded connectivity
+    - Layer 1: Topology (Memory/Indexing) - the grid's shape and connectivity
     - Layer 2: Calculator (Physics Strategy) - ghost value computation
 
     The separation enables:
@@ -527,7 +523,7 @@ class GhostBuffer:
 
     Usage:
         >>> from mfgarchon.geometry.boundary.applicator_base import (
-        ...     BoundedTopology, DirichletCalculator, PeriodicTopology
+        ...     BoundedTopology, DirichletCalculator
         ... )
 
         >>> # Bounded domain with Dirichlet BC
@@ -541,10 +537,6 @@ class GhostBuffer:
         >>> # Update ghosts (in-place, zero allocation)
         >>> buffer.update()
 
-        >>> # Periodic domain (no calculator needed)
-        >>> topology = PeriodicTopology(dimension=2, shape=(100, 100))
-        >>> buffer = GhostBuffer(topology)  # Calculator ignored for periodic
-
     See Also:
         - PreallocatedGhostBuffer: Legacy interface with BoundaryConditions
         - Issue #516: Topology/Calculator composition design
@@ -553,8 +545,8 @@ class GhostBuffer:
     def __init__(
         self,
         topology: Topology,
-        calculator: BoundaryCalculator | None = None,
-        dx: float | tuple[float, ...] | None = None,
+        calculator: BoundaryCalculator,
+        dx: float | tuple[float, ...],
         ghost_depth: int = 1,
         dtype: type = np.float64,
     ):
@@ -562,15 +554,13 @@ class GhostBuffer:
         Initialize ghost buffer with topology and calculator.
 
         Args:
-            topology: Grid topology (PeriodicTopology or BoundedTopology)
-            calculator: Ghost value calculator (required for bounded, ignored for periodic)
-            dx: Grid spacing (scalar or tuple for each dimension). Required for a bounded topology, whose
-                calculator receives it; a periodic topology does not read it.
+            topology: Grid topology (BoundedTopology). A periodic axis is the geometry's (#3125): a periodic
+                ghost fill is `PreallocatedGhostBuffer`'s, with ``periods=``.
+            calculator: Ghost value calculator
+            dx: Grid spacing (scalar or tuple for each dimension), which the calculator receives
             ghost_depth: Number of ghost cells per boundary
             dtype: Data type for the buffer
 
-        Raises:
-            ValueError: If bounded topology provided without calculator
         """
 
         self._topology = topology
@@ -578,23 +568,9 @@ class GhostBuffer:
         self._ghost_depth = ghost_depth
         self._dtype = dtype
 
-        # Validate: bounded topology requires calculator
-        if not topology.is_periodic and calculator is None:
-            raise ValueError(
-                "Bounded topology requires a BoundaryCalculator. "
-                "Use PeriodicTopology for periodic boundaries, or provide a calculator."
-            )
-
         # Parse grid spacing
-        if dx is None:
-            if not topology.is_periodic:
-                raise ValueError(
-                    "a bounded GhostBuffer passes the grid spacing to its calculator, and dx was not given. The "
-                    "former default, dx = 1.0, applied a Neumann value g as g/h (#1936)."
-                )
-            self._dx: tuple[float, ...] = ()
-        elif isinstance(dx, (int, float)):
-            self._dx = tuple([float(dx)] * topology.dimension)
+        if isinstance(dx, (int, float)):
+            self._dx: tuple[float, ...] = tuple([float(dx)] * topology.dimension)
         else:
             self._dx = tuple(float(d) for d in dx)
 
@@ -620,8 +596,8 @@ class GhostBuffer:
         return self._topology
 
     @property
-    def calculator(self) -> BoundaryCalculator | None:
-        """Ghost value calculator (None for periodic topology)."""
+    def calculator(self) -> BoundaryCalculator:
+        """Ghost value calculator."""
         return self._calculator
 
     @property
@@ -658,40 +634,13 @@ class GhostBuffer:
         """
         Update ghost cells in-place based on current interior values.
 
-        This is the core zero-allocation operation. The update strategy
-        depends on topology type:
-        - Periodic: ghost = wrap-around (opposite boundary interior)
-        - Bounded: ghost = calculator.compute(interior, dx, side)
+        This is the core zero-allocation operation: ghost = calculator.compute(interior, dx, side).
 
         Args:
             **kwargs: Additional arguments passed to calculator.compute()
                      (e.g., time for time-dependent BCs, drift for FP no-flux)
         """
-        if self._topology.is_periodic:
-            self._update_periodic()
-        else:
-            self._update_bounded(**kwargs)
-
-    def _update_periodic(self) -> None:
-        """Update ghost cells for periodic topology (wrap-around)."""
-        d = self._dimension
-        g = self._ghost_depth
-        buf = self._buffer
-
-        for axis in range(d):
-            # Low ghost = high interior
-            lo_ghost = [slice(None)] * d
-            lo_ghost[axis] = slice(0, g)
-            hi_interior = [slice(None)] * d
-            hi_interior[axis] = slice(-2 * g, -g)
-            buf[tuple(lo_ghost)] = buf[tuple(hi_interior)]
-
-            # High ghost = low interior
-            hi_ghost = [slice(None)] * d
-            hi_ghost[axis] = slice(-g, None)
-            lo_interior = [slice(None)] * d
-            lo_interior[axis] = slice(g, 2 * g)
-            buf[tuple(hi_ghost)] = buf[tuple(lo_interior)]
+        self._update_bounded(**kwargs)
 
     def _update_bounded(self, **kwargs) -> None:
         """Update ghost cells for bounded topology using calculator (vectorized)."""

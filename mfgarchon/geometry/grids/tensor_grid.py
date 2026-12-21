@@ -887,7 +887,7 @@ class TensorProductGrid(
 
         return interpolate_linear
 
-    def get_boundary_handler(self, bc_type: str = "periodic"):
+    def get_boundary_handler(self, bc_type: str | None = None):
         """
         Get or create dimension-agnostic boundary condition handler.
 
@@ -899,14 +899,14 @@ class TensorProductGrid(
         properly propagated to solvers that call this method.
 
         Args:
-            bc_type: Standard boundary condition type (only used if no BC stored). Supported:
-                - "periodic": Periodic on all boundaries
+            bc_type: Standard boundary condition type (only used if no BC stored, and then required). Supported:
                 - "dirichlet_zero": Zero Dirichlet on all boundaries
                 - "neumann_zero": zero Neumann on all boundaries; "no_flux": NO_FLUX, a zero total flux (#2512 B3)
                 - "neumann": Zero Neumann
-                An unrecognized bc_type raises ValueError (Issue #1558) rather than silently
-                defaulting to periodic (1D) / neumann (nD). Per-axis / mixed BC are NOT created
-                here -- build a BoundaryConditions and store it on the grid (Priority 1) instead.
+                An unrecognized or missing bc_type raises ValueError (Issue #1558) rather than silently
+                defaulting. Per-axis / mixed BC are NOT created here -- build a BoundaryConditions and
+                store it on the grid (Priority 1) instead. A periodic axis is the grid's (``periodic_dims=``,
+                #3125), not a bc_type.
 
         Returns:
             Boundary condition handler appropriate for grid dimension
@@ -933,25 +933,22 @@ class TensorProductGrid(
         # Priority 2: Create BC from parameters, by one factory for every dimension; "no_flux" is NO_FLUX (#2512 B3).
         return self._create_bc_nd(bc_type)
 
-    def _create_bc_nd(self, bc_type: str):
+    def _create_bc_nd(self, bc_type: str | None):
         """Create boundary conditions of any dimension using the unified BC framework."""
         from mfgarchon.geometry.boundary import (
             dirichlet_bc,
             neumann_bc,
             no_flux_bc,
-            periodic_bc,
         )
 
         bc_factory = {
-            "periodic": periodic_bc,
             "neumann": neumann_bc,
             "neumann_zero": neumann_bc,
             "dirichlet_zero": lambda dimension=None: dirichlet_bc(value=0.0, dimension=dimension),
             "no_flux": no_flux_bc,
         }
         # Fail loud (Issue #1558): an unrecognized bc_type previously fell through to neumann_bc,
-        # silently substituting the wrong BC (and the advertised periodic_x/periodic_both/mixed
-        # keys were never in this factory, so they all silently became Neumann).
+        # silently substituting the wrong BC.
         if bc_type not in bc_factory:
             raise ValueError(
                 f"Unsupported {self._dimension}D bc_type {bc_type!r}. Supported: {sorted(bc_factory)}. "

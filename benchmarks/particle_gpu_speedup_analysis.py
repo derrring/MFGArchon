@@ -14,7 +14,6 @@ from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
 from mfgarchon.backends.torch_backend import TorchBackend
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
 
 print("=" * 80)
 print("Track B Phase 2.1: GPU Speedup Analysis")
@@ -27,7 +26,7 @@ def benchmark_particle_solver(Nx: int, Nt: int, N_particles: int, device: str = 
     print("-" * 80)
 
     # Create problem, its initial density of mass 1 on the grid's measure
-    domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[Nx + 1], boundary_conditions=no_flux_bc(dimension=1))
+    domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[Nx + 1], periodic_dims=(0,))
     mass = float(domain.integrate(np.exp(-((domain.coordinates[0] - 0.5) ** 2) / 0.1)))
     problem = MFGProblem(
         model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=0.1),
@@ -55,7 +54,6 @@ def benchmark_particle_solver(Nx: int, Nt: int, N_particles: int, device: str = 
         problem,
         num_particles=N_particles,
         kde_bandwidth=0.1,
-        boundary_conditions=periodic_bc(dimension=1),
     )
     solver_cpu.backend = None
 
@@ -71,7 +69,6 @@ def benchmark_particle_solver(Nx: int, Nt: int, N_particles: int, device: str = 
         problem,
         num_particles=N_particles,
         kde_bandwidth=0.1,
-        boundary_conditions=periodic_bc(dimension=1),
     )
     solver_gpu.backend = backend_gpu
 

@@ -24,46 +24,6 @@ from .protocols import FieldData, GridType
 # =============================================================================
 
 
-class PeriodicTopology:
-    """
-    Periodic boundary topology.
-
-    In periodic topology, boundaries wrap around: the ghost cell at the
-    low boundary equals the interior value at the high boundary, and vice versa.
-
-    This is a MEMORY/INDEXING concept, not a physics concept. The Calculator
-    is NOT used for periodic boundaries - values come from wrap-around.
-    """
-
-    def __init__(self, dimension: int, shape: tuple[int, ...]):
-        """
-        Initialize periodic topology.
-
-        Args:
-            dimension: Spatial dimension (1, 2, 3, ...)
-            shape: Grid shape (interior points)
-        """
-        if len(shape) != dimension:
-            raise ValueError(f"Shape length {len(shape)} must match dimension {dimension}")
-        self._dimension = dimension
-        self._shape = shape
-
-    @property
-    def is_periodic(self) -> bool:
-        return True
-
-    @property
-    def dimension(self) -> int:
-        return self._dimension
-
-    @property
-    def shape(self) -> tuple[int, ...]:
-        return self._shape
-
-    def __repr__(self) -> str:
-        return f"PeriodicTopology(dimension={self._dimension}, shape={self._shape})"
-
-
 class BoundedTopology:
     """
     Bounded (non-periodic) boundary topology.
@@ -89,10 +49,6 @@ class BoundedTopology:
             raise ValueError(f"Shape length {len(shape)} must match dimension {dimension}")
         self._dimension = dimension
         self._shape = shape
-
-    @property
-    def is_periodic(self) -> bool:
-        return False
 
     @property
     def dimension(self) -> int:
@@ -557,7 +513,6 @@ class LinearConstraint:
 
 __all__ = [
     # Topology implementations
-    "PeriodicTopology",
     "BoundedTopology",
     # Calculator implementations (physics-based naming)
     "DirichletCalculator",

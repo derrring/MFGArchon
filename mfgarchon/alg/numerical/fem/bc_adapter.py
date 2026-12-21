@@ -24,8 +24,6 @@ Mapping, per governing segment:
                        weak-form operator ``M_t/dt + D*K`` upstream, M_t the time mass (#2845) (the solver's
                        ``_robin_operator_terms`` hook). Robin dofs stay free, so the
                        condensation path here treats Robin as a no-op (Issue #1237).
-    BCType.PERIODIC  → NotImplementedError (needs DOF pairing across boundaries — Issue #1237,
-                       still deferred)
 
 Issue #773: BC framework integration for FEM solvers
 Issue #1237: Robin BC via weak-form operator augmentation
@@ -103,21 +101,16 @@ def apply_bc_to_fem_system(
 
 
 def _refuse_what_fem_has_no_imposition_for(groups: list[tuple[BCSegment, NDArray]]) -> None:
-    """Refuse a facet governed by a condition this path cannot impose: PERIODIC, and any type with no arm here."""
+    """Refuse a facet governed by a condition this path cannot impose: any type with no arm here."""
     from mfgarchon.geometry.boundary.types import BCType
 
     # FLUX is the FP's prescribed total flux, a load (`assemble_flux_load`, #2581); only FP-FEM declares it.
     imposable = {BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.REFLECTING, BCType.ROBIN, BCType.FLUX}
     for segment, _ in groups:
-        if segment.bc_type == BCType.PERIODIC:
-            raise NotImplementedError(
-                f"Periodic BC on segment '{segment.name}' is not implemented for the FEM solver "
-                "path (needs DOF identification across paired boundaries; see Issue #1237)."
-            )
         if segment.bc_type not in imposable:
             # Issue #1260: EXTRAPOLATION_LINEAR / EXTRAPOLATION_QUADRATIC (and any future BCType
             # added without a matching branch) must fail loud rather than silently degrade to
-            # natural (Neumann) BC — the same design intent as Robin/Periodic above (#1241).
+            # natural (Neumann) BC (#1241).
             raise NotImplementedError(
                 f"BC type '{segment.bc_type.value}' on segment '{segment.name}' is not implemented "
                 "for the FEM solver path. EXTRAPOLATION_LINEAR/QUADRATIC are ghost-cell FDM concepts "

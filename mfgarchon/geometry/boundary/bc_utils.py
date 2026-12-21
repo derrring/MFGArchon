@@ -35,7 +35,7 @@ def get_bc_type_string(boundary_conditions: Any) -> str | None:
         boundary_conditions: Any BC object
 
     Returns:
-        BC type string (e.g., "periodic", "dirichlet", "no_flux") or None
+        BC type string (e.g., "dirichlet", "no_flux") or None
 
     Raises:
         ValueError: for a BoundaryConditions that is not uniform.
@@ -61,7 +61,6 @@ def get_bc_type_string(boundary_conditions: Any) -> str | None:
 #: not here is refused by name rather than read as a stop at the wall, which it used to be (#2292).
 _GEOMETRIC_OPERATION = MappingProxyType(
     {
-        "periodic": "periodic",  # wrap around the domain
         "neumann": "reflect",  # mirror at the boundary
         "no_flux": "reflect",
         "robin": "reflect",
@@ -98,10 +97,10 @@ def bc_type_to_geometric_operation(bc_type: str | BCType | None) -> str:
         bc_type: BC type string from get_bc_type_string(), or a BCType member, which is read by its value
 
     Returns:
-        Geometric operation: 'reflect', 'clamp', or 'periodic'
+        Geometric operation: 'reflect' or 'clamp'. A periodic axis has no BC type: `per_axis_operations` reads it
+        from the geometry (#3125).
 
     Mapping:
-        - 'periodic' → 'periodic' (wrap around domain)
         - 'neumann', 'no_flux', 'robin', 'reflecting' → 'reflect' (mirror at boundary)
         - 'dirichlet', 'absorbing', None → 'clamp' (stay at boundary)
 
@@ -114,8 +113,6 @@ def bc_type_to_geometric_operation(bc_type: str | BCType | None) -> str:
     Example:
         >>> bc_type_to_geometric_operation('no_flux')
         'reflect'
-        >>> bc_type_to_geometric_operation('periodic')
-        'periodic'
         >>> bc_type_to_geometric_operation('dirichlet')
         'clamp'
     """
@@ -201,21 +198,6 @@ def geometric_operations(boundary_conditions: Any) -> set[str]:
     return ops
 
 
-def declares_periodic(boundary_conditions: Any) -> bool:
-    """Whether a face of ``boundary_conditions`` can be periodic: a periodic segment, or a periodic ``default_bc``.
-
-    The one predicate both periodic-convention binders read (#1822): ``TensorProductGrid`` when a BC is
-    attached to it, and ``BaseNumericalSolver`` for a BC the caller hands the solver. Both read segments
-    only until #1560, so a seam left to the default reached the solvers with no convention.
-    """
-    from .types import BCType
-
-    segments = getattr(boundary_conditions, "segments", None) or ()
-    if any(getattr(seg, "bc_type", None) is BCType.PERIODIC for seg in segments):
-        return True
-    return getattr(boundary_conditions, "default_bc", None) is BCType.PERIODIC
-
-
 def per_axis_operations(
     boundary_conditions: Any, dimension: int, *, consumer: str, geometry: Any = None
 ) -> tuple[str, ...]:
@@ -223,7 +205,7 @@ def per_axis_operations(
 
     The per-axis owner for the semi-Lagrangian pair: axis ``d``'s operation is
     :func:`bc_type_to_geometric_operation` of the segment :meth:`BoundaryConditions.segment_for_face`
-    gives each of its two faces. No-flux on one axis and periodic on another is then two operations, one
+    gives each of its two faces. No-flux on one axis and Dirichlet on another is then two operations, one
     per axis, instead of the first segment's applied to both. Where a segment covers part of a face, the
     owner accepts it only if it asks for the same operation as the segment governing the rest of the face:
     this consumer applies one operation per face, so a sub-face segment changes nothing only then.
@@ -237,8 +219,8 @@ def per_axis_operations(
 
     Raises:
         NotImplementedError: when an axis's two faces ask for different operations. A fold has one rule per
-            axis, so periodic on one face only, or reflect on one and clamp on the other, is refused rather
-            than resolved by whichever face is read first.
+            axis, so reflect on one face and clamp on the other is refused rather than resolved by whichever
+            face is read first.
         ValueError: from the owner, for a placement it cannot represent on a face (#2512 row B1).
     """
     from mfgarchon.geometry.protocols.topology import periodic_axes
