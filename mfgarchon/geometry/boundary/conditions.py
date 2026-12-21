@@ -1380,7 +1380,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         else:
             self._check_shadowed(dimension, geometry, equivalent)
 
-    def _check_shadowed(self, dimension: int, geometry: Any, equivalent: Any) -> bool:
+    def _check_shadowed(
+        self, dimension: int, geometry: Any, equivalent: Any, wrapped: dict[int, float] | None = None
+    ) -> bool:
         """The shadow check itself, for :meth:`_refuse_shadowed_segments`: raises, or returns True.
 
         A segment governs a face, or it is shadowed where it reaches, or it covers part of a face ahead of that face's
@@ -1390,11 +1392,12 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         review 2: a REFLECTING strip between two grid nodes changes no axis's periodicity, so the particle topology
         query accepts it). A node several faces share takes the corner choice among those faces' segments
         (:meth:`segment_for_corner`), so a placement holding only such nodes reaches no face either. The faces are
-        :meth:`box_faces`', so a face of an axis ``geometry`` declares periodic is none, and a segment placed only there
-        is refused as on a walled domain (#3125).
+        :meth:`box_faces`', so a face of an axis ``geometry`` declares periodic is none, and so is one of an axis in
+        ``wrapped``, the ``periods`` a caller with no geometry wraps (`wrapped_axes`); a segment placed only there is
+        refused as on a walled domain (#3125).
         """
         same = _same_condition if equivalent is None else equivalent
-        faces = self.box_faces(dimension, geometry)
+        faces = [face for face in self.box_faces(dimension, geometry) if not wrapped or face.axis not in wrapped]
         order = self._face_order()
         touched: dict[int, list[tuple[str, BCSegment]]] = {id(seg): [] for seg in order}
         governs: set[int] = set()
@@ -2122,9 +2125,11 @@ def wrapped_axes(
     not exist; and, where every axis of the domain wraps, a BC carrying any segment or a ``default_bc``, since the
     domain then has no face for it to govern. ``None`` and ``BoundaryConditions(dimension=d)`` pass. The domain's
     dimension is ``geometry``'s, else ``dimension``, the caller's array's, which a call with ``periods`` and a BC
-    passes. `BoundaryConditions.bind_geometry` runs this, and so does each reader that holds a BC and asks which axes
-    wrap. With a geometry the check is kept in ``bc``'s per-geometry memo, so a reader that asks at every point runs it
-    once.
+    passes. With ``periods`` and no geometry, ``bc`` also meets the owner's whole-BC check
+    (`BoundaryConditions._check_shadowed`) on the faces of the axes that do not wrap, so a segment placed only on a
+    face of a wrapped axis, by ``region``, ``sdf_region``, ``region_name`` or ``normal_direction``, is refused as on a
+    walled domain. `BoundaryConditions.bind_geometry` runs this, and so does each reader that holds a BC and asks which
+    axes wrap. The checks are kept in ``bc``'s per-geometry memo, so a reader that asks at every point runs them once.
     """
     if geometry is not None:
         axes = periodic_axes(geometry)
@@ -2141,6 +2146,11 @@ def wrapped_axes(
         if dimension is None:
             raise TypeError("wrapped_axes: a BC checked against periods needs the dimension of the caller's array.")
         _refuse_conditions_on_wrapped_axes(bc, axes, dimension, f"periods={axes} make")
+        if isinstance(bc, BoundaryConditions):
+            on = bc._query_geometry(None)
+            bc._owner_memo(
+                ("shadow", dimension, tuple(sorted(axes))), on, lambda: bc._check_shadowed(dimension, on, None, axes)
+            )
     elif isinstance(bc, BoundaryConditions):
 
         def checked() -> bool:  # the memo keeps only that the check passed; the axes are built afresh each call

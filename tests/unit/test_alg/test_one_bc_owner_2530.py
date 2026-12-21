@@ -786,11 +786,13 @@ def test_a_bc_used_without_binding_is_refused_on_a_periodic_axis(route, token):
         route()
 
 
-def _seam_by_region():
-    """A segment named ``exit`` placed by ``region`` on x = 1, which on the cylinders below is the seam of the periodic
-    axis: it holds no node of any face the cylinder has."""
+def _seam_by_region(**placement):
+    """A segment named ``exit`` placed by ``region`` on x = 1, or by ``placement``, which on the cylinders below is the
+    seam of the periodic axis: it holds no node of any face the cylinder has."""
     return BoundaryConditions(
-        segments=[BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=0.0, region={"x": (1.0, 1.0)})],
+        segments=[
+            BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=0.0, **(placement or {"region": {"x": (1.0, 1.0)}}))
+        ],
         default_bc=BCType.NO_FLUX,
         dimension=2,
     )
@@ -812,15 +814,24 @@ def _fp_particle_by_region_route():
     )
 
 
+def _laplacian_periods_by_region_name_route():
+    from mfgarchon.operators import LaplacianOperator
+
+    _, u = _cylinder_and_field()
+    LaplacianOperator(_H, _SHAPE, bc=_seam_by_region(region_name="x_max"), periods=_PERIODS)(u)
+
+
 @pytest.mark.parametrize(
-    "route", [_pad_by_region_route, _fp_particle_by_region_route], ids=["pad_array_with_ghosts", "FPParticleSolver"]
+    "route",
+    [_pad_by_region_route, _fp_particle_by_region_route, _laplacian_periods_by_region_name_route],
+    ids=["pad_array_with_ghosts", "FPParticleSolver", "LaplacianOperator with periods="],
 )
 def test_a_segment_placed_only_on_a_periodic_axis_is_refused(route):
-    """A segment placed by ``region`` on the seam of a cylinder governs no face the cylinder has, and is refused by
-    the check that refuses one governing no face of a walled domain, because a face of a periodic axis is none
-    (`BoundaryConditions.box_faces`, #3125): the owner's shadow check for the ghost layer, and the particle solver's
-    face-cell check (`ParticleApplicator.refuse_segments_it_would_drop`). Without it the condition would be dropped,
-    with no error."""
+    """A segment placed by ``region`` or ``region_name`` on the seam of a cylinder governs no face the cylinder has,
+    and is refused by the check that refuses one governing no face of a walled domain, because a face of a periodic
+    axis is none (`BoundaryConditions.box_faces`, #3125): the owner's shadow check for the ghost layer, and with
+    ``periods=`` and no geometry (`wrapped_axes`), and the particle solver's face-cell check
+    (`ParticleApplicator.refuse_segments_it_would_drop`). Without it the condition would be dropped, with no error."""
     with pytest.raises(ValueError, match="'exit'"):
         route()
 
