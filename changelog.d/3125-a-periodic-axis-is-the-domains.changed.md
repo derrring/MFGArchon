@@ -11,16 +11,19 @@
     `AdvectionOperator`, `DivergenceOperator`, `PartialDerivOperator`, `GradientOperator`, `DirectDerivOperator`,
     `DiffusionOperator`, a `TensorProductGrid`'s `get_laplacian_operator` and `get_gradient_operator` (through which
     `ImplicitHeatSolver` passes its own), `tensor_calculus.diffusion`, `FDMApplicator.enforce_values`,
-    `InterpolationApplicator.enforce_values`, `MeshfreeApplicator.apply`, `apply_particles` and `apply_particle_bc`,
+    `InterpolationApplicator.enforce_values`, `MeshfreeApplicator.apply` and `apply_particles`,
     `ParticleApplicator.apply`, `per_axis_operations`, `HJBGFDMSolver`, and a `components.boundary_conditions` given on
     a geometry that declares none. Before, the BC handed in decided which axes `pad_array_with_ghosts` and a grid's
     operator getters wrapped, so a Dirichlet BC handed beside a periodic grid gave Dirichlet ghosts there, and on a torus
     `HJBGFDMSolver` solved as if a `components.boundary_conditions` or its own BC were not given. A
     `components.boundary_conditions` bound to another grid whose periodic axes differ from the problem's geometry is
-    refused too.
-  - `MeshfreeApplicator`'s `apply`, `apply_particles` and `apply_particle_bc` refuse a geometry periodic on some axes
-    only (`NotImplementedError`): walls beside a periodic axis are not handled there. On a geometry periodic on every
-    axis, `apply_particles` and `apply_particle_bc` wrap every particle, whatever `bc_type` asks.
+    refused too. A segment placed by `region`, `sdf_region` or `region_name` that governs no face the domain has, such
+    as one placed only on the seam of a periodic axis, is refused by the same check as on a walled domain.
+  - `MeshfreeApplicator`'s `apply` and `apply_particles` refuse a geometry periodic on some axes only
+    (`NotImplementedError`): walls beside a periodic axis are not handled there. On a geometry periodic on every axis,
+    `apply_particles` wraps every particle. `apply_particle_bc` and `apply_field_bc`, which take a wall action as a
+    string, refuse a geometry with a periodic axis: `NotImplementedError` on some axes only, and `ValueError` on every
+    axis, where there is no wall.
   - `TensorProductGrid.set_boundary_conditions(None)` on a grid periodic on every axis leaves
     `BoundaryConditions(dimension=d)`, as construction does, and `solve_fp_nd_full_system` and
     `solve_timestep_explicit_with_drift` default to it there instead of a no-flux BC.

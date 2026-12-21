@@ -913,8 +913,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         An ``sdf_region``, and a ``normal_direction`` read from ``domain_sdf``, have no such cuts. Where one is present,
         each face is also cut into a lattice of at most `FACE_LATTICE_CELLS` cells, ``n`` equal parts along each of its
         axes (``n`` is 1, no lattice, from a 12-dimensional box on), and the reading can then miss a set such a segment
-        holds only where that set contains no box of side ``1/n`` of the face's extent. Returns each cell as (axis,
-        side, its bounds along the face's own axes, shape (d - 1, 2), its centre), and ``n``, or None where no lattice was
+        holds only where that set contains no box of side ``1/n`` of the face's extent. The faces are :meth:`box_faces`',
+        so a face of an axis ``geometry`` declares periodic has no cell (#3125). Returns each cell as (axis, side, its
+        bounds along the face's own axes, shape (d - 1, 2), its centre), and ``n``, or None where no lattice was
         needed."""
         box = np.asarray(box, dtype=float)
         geometry = self._query_geometry(geometry)
@@ -935,51 +936,43 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         # nodes. Any other geometry's region is refused where it is read at a point (`_region_node`) (#2490).
         nodes = geometry.coordinates if isinstance(geometry, CartesianGrid) else None
         centres = []
-        for axis in range(dimension):
-            for side in (0, 1):
-                face = BoundaryFace(axis, "min" if side == 0 else "max")
-                # Only a segment that can hold this face cuts it; a BC read in another box than the face's keeps all.
-                cutting = [
-                    seg
-                    for seg in self.segments
-                    if (own is not None and not np.array_equal(own, box))
-                    or self._width_on_face(seg, face, box, tolerance) is not None
-                ]
-                along = []
-                for t in (t for t in range(dimension) if t != axis):
-                    low, high = box[t]
-                    at = [low, high] + ([] if own is None else list(own[t]))
-                    for seg in cutting:
-                        if seg.region is not None:
-                            at += [
-                                c
-                                for key, ends in seg.region.items()
-                                if region_axis(seg, key, dimension) == t
-                                for c in ends
-                            ]
-                        if (
-                            seg.region_name is not None
-                            and _marks_region(geometry, seg.region_name)
-                            and nodes is not None
-                        ):
-                            grid = np.asarray(nodes[t], dtype=float)
-                            at += list((grid[1:] + grid[:-1]) / 2.0)
-                    if n is not None:
-                        at += list(np.linspace(low, high, n + 1))
-                    kept: list[float] = []
-                    for c in sorted(float(c) for c in at if low <= c <= high):
-                        if not kept or c - kept[-1] > 4.0 * tolerance:
-                            kept.append(c)
-                    if len(kept) > 1:
-                        kept[-1] = high
-                    cuts = np.asarray(kept)
-                    along.append(list(itertools.pairwise(cuts)))
-                for spans in itertools.product(*along):
-                    bounds = np.asarray(spans, dtype=float).reshape(dimension - 1, 2)
-                    point = np.empty(dimension)
-                    point[axis] = box[axis, side]
-                    point[[t for t in range(dimension) if t != axis]] = bounds.mean(axis=1)
-                    centres.append((axis, side, bounds, point))
+        for face in self.box_faces(dimension, geometry):
+            axis, side = face.axis, 0 if face.side == "min" else 1
+            # Only a segment that can hold this face cuts it; a BC read in another box than the face's keeps all.
+            cutting = [
+                seg
+                for seg in self.segments
+                if (own is not None and not np.array_equal(own, box))
+                or self._width_on_face(seg, face, box, tolerance) is not None
+            ]
+            along = []
+            for t in (t for t in range(dimension) if t != axis):
+                low, high = box[t]
+                at = [low, high] + ([] if own is None else list(own[t]))
+                for seg in cutting:
+                    if seg.region is not None:
+                        at += [
+                            c for key, ends in seg.region.items() if region_axis(seg, key, dimension) == t for c in ends
+                        ]
+                    if seg.region_name is not None and _marks_region(geometry, seg.region_name) and nodes is not None:
+                        grid = np.asarray(nodes[t], dtype=float)
+                        at += list((grid[1:] + grid[:-1]) / 2.0)
+                if n is not None:
+                    at += list(np.linspace(low, high, n + 1))
+                kept: list[float] = []
+                for c in sorted(float(c) for c in at if low <= c <= high):
+                    if not kept or c - kept[-1] > 4.0 * tolerance:
+                        kept.append(c)
+                if len(kept) > 1:
+                    kept[-1] = high
+                cuts = np.asarray(kept)
+                along.append(list(itertools.pairwise(cuts)))
+            for spans in itertools.product(*along):
+                bounds = np.asarray(spans, dtype=float).reshape(dimension - 1, 2)
+                point = np.empty(dimension)
+                point[axis] = box[axis, side]
+                point[[t for t in range(dimension) if t != axis]] = bounds.mean(axis=1)
+                centres.append((axis, side, bounds, point))
         return centres, n
 
     def _width_on_face(self, segment: BCSegment, face: BoundaryFace, box: np.ndarray, tolerance: float) -> float | None:
@@ -1009,16 +1002,19 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
                 width = min(width, extent)
         return float(width)
 
-    def why_no_face_cell(self, segment: BCSegment, box: np.ndarray, tolerance: float = SDF_BOUNDARY_TOL) -> str | None:
+    def why_no_face_cell(
+        self, segment: BCSegment, box: np.ndarray, geometry: Any = None, tolerance: float = SDF_BOUNDARY_TOL
+    ) -> str | None:
         """Why ``segment`` holds none of :meth:`face_cell_centres`' points on ``box``, where the reading can say (#2490
         B1e-2): a ``normal_direction`` no face's outward normal lies within; a ``region`` that meets every face it
         reaches in a set of no width; ``domain_bounds`` reaching past ``box`` where the ``region`` lies -- across the face
         its ``boundary`` names, where it names one; a ``boundary`` naming no face is not this reason. None where none of
         these is the reason. Each is a set a reader of where particles cross the faces never meets; where `apply`
         catches particles in one today, it is only because a particle is read where its step ends, not where it
-        crossed (#2733)."""
+        crossed (#2733). The faces are :meth:`box_faces`' on ``geometry``, else the one this BC is bound to, so a face of
+        an axis it declares periodic is none the segment reaches (#3125)."""
         box = np.asarray(box, dtype=float)
-        faces = [BoundaryFace(axis, side) for axis in range(box.shape[0]) for side in ("min", "max")]
+        faces = self.box_faces(box.shape[0], geometry)
         reasons = []
         if segment.normal_direction is not None and not any(_normal_selects_face(segment, face) for face in faces):
             reasons.append(
@@ -1393,10 +1389,12 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         equivalent to every face's segment changes nothing there and passes, and any other is refused (#2634,
         review 2: a REFLECTING strip between two grid nodes changes no axis's periodicity, so the particle topology
         query accepts it). A node several faces share takes the corner choice among those faces' segments
-        (:meth:`segment_for_corner`), so a placement holding only such nodes reaches no face either.
+        (:meth:`segment_for_corner`), so a placement holding only such nodes reaches no face either. The faces are
+        :meth:`box_faces`', so a face of an axis ``geometry`` declares periodic is none, and a segment placed only there
+        is refused as on a walled domain (#3125).
         """
         same = _same_condition if equivalent is None else equivalent
-        faces = [BoundaryFace(axis, side) for axis in range(dimension) for side in ("min", "max")]
+        faces = self.box_faces(dimension, geometry)
         order = self._face_order()
         touched: dict[int, list[tuple[str, BCSegment]]] = {id(seg): [] for seg in order}
         governs: set[int] = set()

@@ -450,10 +450,13 @@ WRAPPED = [[0.25, 0.5], [0.0, 0.0], [0.0, 0.0], [0.25, 0.5], [0.75, 0.5], [0.25,
 @pytest.mark.parametrize(("mode", "expected"), [("reflecting", FOLDED), ("periodic", WRAPPED)])
 def test_meshfree_reflecting_and_periodic_read_the_owners(mode, expected):
     """`MeshfreeApplicator` folds through `corner.reflect_positions` on a box, and wraps through
-    `periodic.wrap_positions` on the box declared periodic on both axes (#3125): inside, on the max and the min corner,
-    past a face, past a corner, and several spans past both faces."""
-    domain = BOX if mode == "reflecting" else TORUS
-    np.testing.assert_array_equal(MeshfreeApplicator(domain).apply_particle_bc(OFF_THE_BOX, "reflecting"), expected)
+    `periodic.wrap_positions` on the box declared periodic on both axes, through `apply_particles` with no condition
+    (#3125): inside, on the max and the min corner, past a face, past a corner, and several spans past both faces."""
+    if mode == "reflecting":
+        moved = MeshfreeApplicator(BOX).apply_particle_bc(OFF_THE_BOX, "reflecting")
+    else:
+        moved = MeshfreeApplicator(TORUS).apply_particles(OFF_THE_BOX, BoundaryConditions(dimension=2))
+    np.testing.assert_array_equal(moved, expected)
 
 
 def test_wrap_coordinates_wraps_only_the_periodic_axes():

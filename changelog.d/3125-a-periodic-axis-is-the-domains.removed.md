@@ -21,7 +21,8 @@
     axes with `periodic_dims=`; with no BC stored, the call now needs a `bc_type`.
   - `"periodic"` passed as a BC type to the adjoint operators' matrix builders
     (`alg/numerical/adjoint/operators.py`), `MeshfreeApplicator.apply_particle_bc` and
-    `jax_utils.apply_boundary_conditions`.
+    `jax_utils.apply_boundary_conditions`. In place of `apply_particle_bc`'s, `apply_particles` with
+    `BoundaryConditions(dimension=d)` wraps every particle on a geometry periodic on every axis.
   - A problem pickled by v0.21.0 with a periodic boundary condition no longer loads: its BC names
     `BCType("periodic")`, which no longer exists.
   - Entries of this release that name `periodic_bc`, `BCType.PERIODIC`, `wrapping_axes`, `periodic_convention` or

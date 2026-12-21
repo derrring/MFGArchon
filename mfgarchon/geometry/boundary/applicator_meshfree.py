@@ -149,9 +149,10 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             bc_type: Boundary condition type
                 - "reflecting": Project particles back into domain
                 - "absorbing": Remove particles on or past the domain's wall (`_apply_absorbing_bc`)
-                On a geometry periodic on every axis (`periodic_axes`) there is no wall, and every particle wraps
-                whatever the type; a geometry periodic on some axes only is refused (#3125). A type cannot declare
-                an axis periodic: the geometry does.
+                Either is a wall action, so a geometry with a periodic axis is refused (#3125): one periodic on
+                every axis has no wall (``ValueError``; `apply_particles` with ``BoundaryConditions(dimension=d)``
+                wraps every particle there), and walls beside a periodic axis are not handled here
+                (``NotImplementedError``). A type cannot declare an axis periodic: the geometry does.
 
         Returns:
             Updated particle positions (may have fewer particles for "absorbing")
@@ -161,8 +162,11 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             >>> updated = applicator.apply_particle_bc(particles, "reflecting")
         """
         particles = np.atleast_2d(particles)
-        if self._wraps_every_axis("apply_particle_bc"):
-            return self._apply_periodic_bc(particles)
+        self._refuse_a_wall_action_on_a_torus(
+            "apply_particle_bc",
+            bc_type,
+            f". apply_particles with BoundaryConditions(dimension={self.geometry.dimension}) wraps every particle there",
+        )
 
         if bc_type == "reflecting":
             return self._apply_reflecting_bc(particles)
@@ -172,6 +176,16 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
 
         else:
             raise ValueError(f"Unknown particle BC type: {bc_type}")
+
+    def _refuse_a_wall_action_on_a_torus(self, reader: str, bc_type: str, remedy: str = "") -> None:
+        """Refuse a wall action named by ``bc_type`` on a geometry with a periodic axis (#3125): on some axes only by
+        `_wraps_every_axis`, and on every axis here, since a torus has no wall for it to act on. ``remedy`` ends the
+        message."""
+        if self._wraps_every_axis(reader):
+            raise ValueError(
+                f"MeshfreeApplicator.{reader}: bc_type={bc_type!r} acts on a wall, and {type(self.geometry).__name__} "
+                f"declares every axis periodic, so it has none{remedy} (#3125)."
+            )
 
     def _wraps_every_axis(self, reader: str, boundary_conditions: BoundaryConditions | None = None) -> bool:
         """Whether the geometry declares every axis periodic (`wrapped_axes`, #3125). Some axes only is refused: walls
@@ -279,6 +293,10 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
                 interpolant over space, is refused too; wrap it, ``lambda x: s(x[0])``.
             penalty_weight: Weight for penalty method
 
+        Each type acts on the geometry's boundary points, so a geometry with a periodic axis is refused (#3125): one
+        periodic on every axis has no wall (``ValueError``), and the points of a periodic face are not a boundary, which
+        this method cannot tell apart from a wall's (``NotImplementedError``).
+
         Returns:
             Updated field values with BC applied
 
@@ -287,6 +305,7 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             >>> points = domain.sample_interior(100)
             >>> u_bc = applicator.apply_field_bc(u, points, "dirichlet", bc_value=0.0)
         """
+        self._refuse_a_wall_action_on_a_torus("apply_field_bc", bc_type)
         field = field.copy()
         points = np.atleast_2d(points)
 

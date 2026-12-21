@@ -784,3 +784,79 @@ def test_a_bc_used_without_binding_is_refused_on_a_periodic_axis(route, token):
     and every function that pads through it; `GradientOperator`, which builds ``PartialDerivOperator``s."""
     with pytest.raises(ValueError, match=token):
         route()
+
+
+def _seam_by_region():
+    """A segment named ``exit`` placed by ``region`` on x = 1, which on the cylinders below is the seam of the periodic
+    axis: it holds no node of any face the cylinder has."""
+    return BoundaryConditions(
+        segments=[BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=0.0, region={"x": (1.0, 1.0)})],
+        default_bc=BCType.NO_FLUX,
+        dimension=2,
+    )
+
+
+def _pad_by_region_route():
+    from mfgarchon.geometry.boundary import pad_array_with_ghosts
+
+    grid, u = _cylinder_and_field()
+    pad_array_with_ghosts(u, _seam_by_region(), geometry=grid)
+
+
+def _fp_particle_by_region_route():
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0), (0.0, 1.0)], Nx_points=[N, N], boundary_conditions=_seam_by_region(), periodic_dims=(0,)
+    )
+    FPParticleSolver(
+        MFGProblem(geometry=grid, components=_components(), T=T, Nt=NT, volatility=SIGMA), num_particles=100
+    )
+
+
+@pytest.mark.parametrize(
+    "route", [_pad_by_region_route, _fp_particle_by_region_route], ids=["pad_array_with_ghosts", "FPParticleSolver"]
+)
+def test_a_segment_placed_only_on_a_periodic_axis_is_refused(route):
+    """A segment placed by ``region`` on the seam of a cylinder governs no face the cylinder has, and is refused by
+    the check that refuses one governing no face of a walled domain, because a face of a periodic axis is none
+    (`BoundaryConditions.box_faces`, #3125): the owner's shadow check for the ghost layer, and the particle solver's
+    face-cell check (`ParticleApplicator.refuse_segments_it_would_drop`). Without it the condition would be dropped,
+    with no error."""
+    with pytest.raises(ValueError, match="'exit'"):
+        route()
+
+
+def _torus():
+    return TensorProductGrid(
+        bounds=[(0.0, 1.0), (0.0, 1.0)],
+        Nx_points=[N, N],
+        boundary_conditions=BoundaryConditions(dimension=2),
+        periodic_dims=(0, 1),
+    )
+
+
+def _apply_particle_bc_route():
+    from mfgarchon.geometry.boundary import MeshfreeApplicator
+
+    MeshfreeApplicator(geometry=_torus()).apply_particle_bc(np.array([[0.5, 0.5], [1.02, 0.5]]), "absorbing")
+
+
+def _apply_field_bc_route():
+    from mfgarchon.geometry.boundary import MeshfreeApplicator
+
+    MeshfreeApplicator(geometry=_torus()).apply_field_bc(
+        np.zeros(2), np.array([[0.0, 0.5], [0.5, 0.5]]), "dirichlet", 5.0
+    )
+
+
+@pytest.mark.parametrize(
+    ("route", "token"),
+    [(_apply_particle_bc_route, "'absorbing'"), (_apply_field_bc_route, "'dirichlet'")],
+    ids=["MeshfreeApplicator.apply_particle_bc", "MeshfreeApplicator.apply_field_bc"],
+)
+def test_a_wall_action_named_by_a_string_is_refused_on_a_torus(route, token):
+    """`MeshfreeApplicator`'s two entries that take the condition as a string apply a wall action, and a domain
+    periodic on every axis has no wall, so they refuse it, naming the action (#3125). Without the refusal the
+    particle entry would wrap whatever action it was asked for, and the field entry would write its value on the
+    nodes of the seam."""
+    with pytest.raises(ValueError, match=token):
+        route()

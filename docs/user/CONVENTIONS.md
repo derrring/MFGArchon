@@ -1577,7 +1577,11 @@ does not decide it. On a domain with a periodic axis a BC governs the faces of t
 the periodic axes, when it is bound (`BoundaryConditions.bind_geometry`) and wherever a computation reads it beside
 a domain or `periods=`, one function decides what is refused (`wrapped_axes` in `geometry/boundary/conditions.py`):
 a segment naming a face of a periodic axis; and on a domain periodic on every axis, which has no face, a BC carrying
-any segment or a `default_bc`. `BoundaryConditions(dimension=d)` passes, and so does `bc=None`. A computation handed
+any segment or a `default_bc`. `BoundaryConditions(dimension=d)` passes, and so does `bc=None`. A face of a periodic
+axis is not a face of the domain (`BoundaryConditions.box_faces`), so a segment placed by `region`, `sdf_region` or
+`region_name` only on such a face governs none, and is refused where a segment that governs no face of a walled
+domain is: by the owner's check before it resolves a face, and by the particle solver's check of the faces its
+particles cross. A computation handed
 an array and no geometry takes `periods=` as `periodic_axes` gave them for the grid the array lives on; one handed
 both may pass periods that agree with the geometry's, and different ones are refused. A ghost buffer handed
 `bc=None` wraps every axis, and refuses an axis that has no period.

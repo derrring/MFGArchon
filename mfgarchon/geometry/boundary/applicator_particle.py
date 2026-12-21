@@ -405,7 +405,10 @@ class ParticleApplicator:
         of positive width on a face governs one of them, except where a placement read from a signed distance is
         sampled on a lattice. A set of no width -- a corner, an edge, a range that is one coordinate on the face -- is
         not read: a crossing meets it with probability zero, so such a segment is refused here. Each cell is read
-        within ``CONTACT_EPS`` of the box's diagonal, the tolerance the loop reads a contact at.
+        within ``CONTACT_EPS`` of the box's diagonal, the tolerance the loop reads a contact at. The faces are those
+        ``geometry`` has, else the BC's bound one (`BoundaryConditions.box_faces`): a face of an axis it declares periodic
+        has no cell, so a segment placed only there, by ``region``, ``sdf_region`` or ``region_name``, is refused here
+        as on a walled box (#3125).
 
         With the particles' ``domain``, an obstacle domain or a curved one, an absorbing segment that governs face
         cells and none a particle can cross is refused first, naming its faces and the domain
@@ -422,7 +425,7 @@ class ParticleApplicator:
         declared = _with_box(bc, box)
         own = None if bc.domain_bounds is None else np.asarray(bc.domain_bounds, dtype=float).reshape(box.shape)
         bc = on_the_box(bc, box)
-        cells, lattice = bc.face_cells(box)
+        cells, lattice = bc.face_cells(box, geometry)
         diagonal = float(np.linalg.norm(box[:, 1] - box[:, 0]))
         readings = [
             (point, *segment_at_box_contact(bc, point, CONTACT_EPS * diagonal, geometry)) for _, _, _, point in cells
@@ -450,7 +453,7 @@ class ParticleApplicator:
             "arrangement of each face",
             equivalent=same_particle_action,
             note=". ".join(notes),
-            explain=lambda segment: declared.why_no_face_cell(segment, box),
+            explain=lambda segment: declared.why_no_face_cell(segment, box, geometry),
         )
 
     def _segment_at(
