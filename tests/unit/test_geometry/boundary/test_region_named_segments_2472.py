@@ -262,7 +262,7 @@ def test_the_only_region_on_every_face_is_uniform():
     path and solved 0.135 away from periodic_bc under FDM_UPWIND (review 3, NB1)."""
     from mfgarchon.geometry.boundary import periodic_bc
 
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[N], boundary_conditions=periodic_bc(dimension=1))
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[N], periodic_dims=(0,))
     grid.mark_region("ends", predicate=lambda x: np.isclose(x[0], 0.0) | np.isclose(x[0], 1.0))
     bc = mixed_bc_from_regions(grid, {"ends": BCSegment(name="p", bc_type=BCType.PERIODIC)})
     assert bc.is_uniform

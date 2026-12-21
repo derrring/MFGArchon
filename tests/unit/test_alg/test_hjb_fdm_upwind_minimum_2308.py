@@ -32,7 +32,7 @@ import numpy as np
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-from mfgarchon.geometry import TensorProductGrid, periodic_bc
+from mfgarchon.geometry import TensorProductGrid
 
 _T = 0.3
 _K = 2.0 * np.pi
@@ -48,7 +48,7 @@ def _error(nx: int, sigma: float) -> float:
     def source(t, x):
         return 0.5 * (_K * np.sin(_K * np.ravel(x[0])) * np.exp(-diffusion * _K**2 * (_T - t))) ** 2
 
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], boundary_conditions=periodic_bc(dimension=1))
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], periodic_dims=(0,))
     problem = MFGProblem(
         model=Model(
             hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=sigma

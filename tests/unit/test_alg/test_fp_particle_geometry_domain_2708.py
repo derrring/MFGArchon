@@ -165,7 +165,7 @@ def test_a_box_on_the_grid_reaches_no_placement(case):
         assert obstacle.contains(recorded).all()
         return
     if case == "a keyword box on a periodic grid":
-        grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[21, 21], boundary_conditions=periodic_bc(2))
+        grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[21, 21], periodic_dims=(0, 1))
         solver = _solver(grid, bc=periodic_bc(2), implicit_domain=_box())
         assert solver._implicit_domain is None
         assert np.isfinite(_solve(solver, _corner_start(), [0.5, 0.5])).all()

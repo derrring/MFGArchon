@@ -114,9 +114,7 @@ class TestFDMSolversMFGIntegration:
         makes wrap and reflect produce the same wall values -- the data has to be able to tell the
         boundary treatments apart before any assertion about them means anything.
         """
-        geometry = TensorProductGrid(
-            bounds=[(0.0, 1.0)], Nx_points=[41], boundary_conditions=periodic_bc(dimension=1)
-        )  # Nx=40 -> 41 points
+        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[41], periodic_dims=(0,))  # Nx=40 -> 41 points
         components = MFGComponents(
             m_initial=lambda x: np.exp(-10 * (x[0] - 0.3) ** 2),
             u_terminal=lambda x: 0.0,

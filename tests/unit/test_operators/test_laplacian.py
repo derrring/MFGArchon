@@ -197,7 +197,7 @@ class TestLaplacianSparse:
         from mfgarchon.geometry import TensorProductGrid
 
         n = 31
-        grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=periodic_bc(dimension=1))
+        grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], periodic_dims=(0,))
         bc = grid.boundary_conditions
         assert bc.periodic_convention is not None, "the grid must bind the convention, or this proves nothing"
 

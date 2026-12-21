@@ -161,7 +161,7 @@ def test_periodic_wrap_with_a_volatility_field_does_not_collapse_the_jacobian():
     an identity Jacobian has no wrap entries and a diagonal of exactly 1/dt.
     """
     nx, dt = 21, 0.02
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], boundary_conditions=periodic_bc(dimension=1))
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], periodic_dims=(0,))
     problem = MFGProblem(
         geometry=grid,
         Nt=10,
@@ -306,9 +306,7 @@ def test_extracted_bands_equal_a_column_by_column_reference(bc_name):
     elif bc_name == "periodic":
         bc = periodic_bc(dimension=1)
     else:
-        bc = TensorProductGrid(
-            bounds=[(0.0, 1.0)], Nx_points=[nx], boundary_conditions=periodic_bc(dimension=1)
-        ).boundary_conditions
+        bc = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], periodic_dims=(0,)).boundary_conditions
 
     zero = base_hjb._compute_laplacian_1d(np.zeros(nx), dx, bc=bc, time=0.0)
     reference = np.column_stack([base_hjb._compute_laplacian_1d(e, dx, bc=bc, time=0.0) - zero for e in np.eye(nx)])

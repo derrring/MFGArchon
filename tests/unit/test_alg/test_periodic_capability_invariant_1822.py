@@ -249,7 +249,7 @@ def _declaring_solvers() -> dict[str, type]:
 
 def _periodic_problem(nx: int = NX, nt: int = NT) -> MFGProblem:
     return MFGProblem(
-        geometry=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], boundary_conditions=periodic_bc(dimension=1)),
+        geometry=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], periodic_dims=(0,)),
         T=0.5,
         Nt=nt,
         volatility=0.3,

@@ -56,7 +56,7 @@ def _datum(z, k=1.0):
 
 def _problem(nx, sigma, k=1.0):
     return MFGProblem(
-        geometry=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], boundary_conditions=periodic_bc(dimension=1)),
+        geometry=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], periodic_dims=(0,)),
         T=T_FINAL,
         Nt=NT,
         volatility=sigma,

@@ -51,7 +51,7 @@ from mfgarchon.core.coupling_costs import CombinedCost, InteractionCost, Potenti
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.model import _COMPOSED_BY_A_PROBLEM, Conditions, Model
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.operators.interaction import GaussianKernel
 from mfgarchon.operators.interaction.energy_functionals import PotentialEnergy, nodes_an_energy_was_bound_on
 
@@ -656,9 +656,7 @@ GRIDS = {
         custom_coordinates=[np.linspace(0.0, 1.0, 21) ** 2],
         boundary_conditions=no_flux_bc(dimension=1),
     ),
-    "periodic": lambda: TensorProductGrid(
-        bounds=[(0.0, 1.0)], Nx_points=[21], boundary_conditions=periodic_bc(dimension=1)
-    ),
+    "periodic": lambda: TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[21], periodic_dims=(0,)),
 }
 COSTS = {
     "PotentialCost": lambda: PotentialCost(lambda x: 0.5 * np.asarray(x[0], dtype=float)),

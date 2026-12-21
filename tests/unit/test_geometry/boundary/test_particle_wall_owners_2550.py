@@ -56,7 +56,6 @@ from mfgarchon.geometry.boundary import (
     corner,
     no_flux_bc,
     periodic,
-    periodic_bc,
 )
 from mfgarchon.geometry.boundary.applicator_particle import ParticleApplicator
 from mfgarchon.geometry.boundary.corner import (
@@ -481,18 +480,18 @@ def test_the_grids_wrap_coordinates_is_the_periodic_owner():
       no span. The grid's own body wrapped it (3e-15 on (0, 1e-15) to 1e-15)."""
     bounds = [(0.0, 1.0), (0.0, 2.0)]
     given = OFF_THE_BOX.copy()
-    grid = TensorProductGrid(bounds=bounds, Nx=[4, 4], boundary_conditions=periodic_bc(dimension=2))
+    grid = TensorProductGrid(bounds=bounds, Nx=[4, 4], periodic_dims=(0, 1))
     np.testing.assert_array_equal(grid.wrap_coordinates(given), WRAPPED)
     np.testing.assert_array_equal(grid.wrap_coordinates(given[4]), [0.75, 0.5])
     walls = TensorProductGrid(bounds=bounds, Nx=[4, 4], boundary_conditions=no_flux_bc(dimension=2))
     np.testing.assert_array_equal(walls.wrap_coordinates(given), OFF_THE_BOX)
     np.testing.assert_array_equal(given, OFF_THE_BOX)
 
-    narrow = TensorProductGrid(bounds=[(0.0, 0.3), (0.0, 2.0)], Nx=[4, 4], boundary_conditions=periodic_bc(dimension=2))
+    narrow = TensorProductGrid(bounds=[(0.0, 0.3), (0.0, 2.0)], Nx=[4, 4], periodic_dims=(0, 1))
     wrapped = narrow.wrap_coordinates(np.array([[2.2, 0.5]], dtype=np.float32))
     assert wrapped.dtype == np.float32
     assert wrapped[0, 0] == np.float32(0.1000000476837159), wrapped
-    no_span = TensorProductGrid(bounds=[(0.0, 1e-15)], Nx=[4], boundary_conditions=periodic_bc(dimension=1))
+    no_span = TensorProductGrid(bounds=[(0.0, 1e-15)], Nx=[4], periodic_dims=(0,))
     np.testing.assert_array_equal(no_span.wrap_coordinates(np.array([3e-15])), [3e-15])
 
 

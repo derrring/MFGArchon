@@ -768,7 +768,6 @@ class TestMMSHJB1D:
         only by failing a 1.5 bound at 1.486.
         """
         from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
-        from mfgarchon.geometry import periodic_bc
 
         sigma = 0.2
         T = 0.3
@@ -783,9 +782,7 @@ class TestMMSHJB1D:
 
         errors = []
         for Nx in (81, 161, 321):
-            geometry = TensorProductGrid(
-                bounds=[(0.0, 1.0)], Nx_points=[Nx], boundary_conditions=periodic_bc(dimension=1)
-            )
+            geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[Nx], periodic_dims=(0,))
             problem = MFGProblem(geometry=geometry, T=T, Nt=Nt, volatility=sigma, components=components)
             x_grid = geometry.coordinates[0]
 

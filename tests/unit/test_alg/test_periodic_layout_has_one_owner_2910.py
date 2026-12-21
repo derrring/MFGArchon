@@ -185,7 +185,7 @@ class _Recording(SeparableHamiltonian):
 
 
 def _problem_1d(n=21):
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=periodic_bc(dimension=1))
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], periodic_dims=(0,))
     return MFGProblem(
         model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=0.3),
         domain=grid,
@@ -233,7 +233,7 @@ def test_the_velocity_builder_reads_the_same_span_on_a_grid_that_states_its_layo
     geometry (#2909 review 3, F1(a)) or, where it states none, by the BC (#2916 review 1, X4) builds what the builder
     builds on the grid itself."""
     n = 21
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=periodic_bc(dimension=1))
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], periodic_dims=(0,))
     x = np.linspace(0.0, 1.0, n)
     U = np.stack([0.3 * np.sin(2 * np.pi * x) + 0.2 * x] * 2)
     H = SeparableHamiltonian(QuadraticControlCost(control_cost=1.0))
@@ -275,9 +275,7 @@ def _user_grid(d, n, nodes, states):
     m = n if nodes == "exclusive" else n + 1
     h = 1.0 / n
     axis = np.arange(m) * h
-    inner = TensorProductGrid(
-        bounds=[(0.0, 1.0)] * d, Nx_points=[n + 1] * d, boundary_conditions=periodic_bc(dimension=d)
-    )
+    inner = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n + 1] * d, periodic_dims=tuple(range(d)))
     mesh = np.meshgrid(*[axis] * d, indexing="ij")
 
     class UserGrid(CartesianGrid):
@@ -409,7 +407,7 @@ def test_one_torus_in_two_layouts_gives_one_density(dimension, route):
     grid = TensorProductGrid(
         bounds=[(0.0, 1.0)] * dimension,
         Nx_points=[n + 1] * dimension,
-        boundary_conditions=periodic_bc(dimension=dimension),
+        periodic_dims=tuple(range(dimension)),
     )
     oracle = _density(_on(grid), np.meshgrid(*grid.coordinates, indexing="ij"), route)
     exclusive, mesh = _user_grid(dimension, n, "exclusive", EXC)
@@ -484,7 +482,7 @@ def test_every_reader_refuses_a_layout_the_owner_refuses(case, reader):
 def test_the_builder_checks_u_against_the_grid_before_reading_the_layout():
     """#2756's shape check runs before the layout's 1-D check (#2916 review 2, B2): a U one node short on a periodic
     TensorProductGrid is refused for its shape, not as the exclusive layout its node count would suggest."""
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[21], boundary_conditions=periodic_bc(dimension=1))
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[21], periodic_dims=(0,))
     U = np.ones((2, 20))
     with pytest.raises(ValueError, match=r"U has spatial shape \(20,\).* no tensor grid of that shape .*\(#2756\)"):
         compute_fp_velocity_field(_Problem(grid, grid.get_boundary_conditions()), U, U, _QUADRATIC)
