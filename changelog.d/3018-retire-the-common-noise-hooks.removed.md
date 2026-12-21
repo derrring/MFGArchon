@@ -5,4 +5,3 @@
   - its own `sample_noise_path`: `noise_process=`, an object whose `sample_path(T, Nt, theta0, seed)` draws the path;
   - its own `create_conditional_problem`: the constructor's inputs, from which `CommonNoiseMFGSolver` builds each conditional problem;
   - its own `has_common_noise`: `noise_process=`, or the problem built without one.
-- **`StochasticMFGProblem._ruling8_methods`** (#3018), which checked the argument order of a subclass's `H_conditional` at class creation, is deleted with the override it checked.

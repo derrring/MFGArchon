@@ -770,9 +770,6 @@ EXCLUDED = {
             ),
         ),
     },
-    "mfgarchon/extensions/multi_population.py": {
-        "MultiPopulationMFGProblem.hamiltonian_k": (OBJECTIVE, ("sum of squares",)),
-    },
     "mfgarchon/extensions/topology.py": {
         "NetworkHamiltonian._default_hamiltonian": (OBJECTIVE, ("weighted accumulation",)),
     },

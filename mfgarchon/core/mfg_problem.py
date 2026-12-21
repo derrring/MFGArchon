@@ -45,11 +45,9 @@ from mfgarchon.operators.interaction.energy_functionals import (
 from mfgarchon.types.callable_protocols import (
     SOURCE_TERM_SLOTS,
     VOLATILITY_SLOTS,
-    Slots,
     bind_user_callable,
     bound_attribute,
     coordinate_tuple,
-    refuse_methods_out_of_order,
 )
 from mfgarchon.types.held import _RefusesWritesOnceBuilt, writes_refused
 from mfgarchon.utils.numerical.quadrature import integrate_on_weights, trailing_axes
@@ -563,20 +561,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     So the same effect through either channel takes an input of the SAME sign.
     """
 
-    # Methods a subclass may define that take #2375 ruling 8's order, checked at class creation. A subclass that adds
-    # such methods declares them here too; the tables are merged along the MRO. An MFGProblem declares none: a
-    # subclass's `hamiltonian` and `running_cost` are retired inputs, refused at every route (#3018 stage 2).
-    _ruling8_methods: ClassVar[dict[str, Slots | None]] = {}
     # The names MFGProblem.__init__ writes, and only there, through `_hold`, each with its advice (#3018 stage 2, line 66).
     # A subclass whose constructor writes names of its own declares them here too; the tables are merged along the MRO.
     _assigned_by_the_constructor: ClassVar[dict[str, str]] = {**_PARAMETER_ADVICE, **_DERIVED_ADVICE, **_PRIVATE_ADVICE}
-
-    def __init_subclass__(cls, **kwargs):
-        super().__init_subclass__(**kwargs)
-        table: dict[str, Slots | None] = {}
-        for base in reversed(cls.__mro__):
-            table.update(vars(base).get("_ruling8_methods", {}))
-        refuse_methods_out_of_order(cls, table)
 
     def __setattr__(self, name: str, value: Any) -> None:
         """Assign ``name``, refused at this line where `_assignment_refused` refuses it (#3018 stage 2, line 66)."""

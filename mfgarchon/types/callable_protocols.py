@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class Slots:
     """What one kind of user callable may read. A callable is read by the names it declares (#2875), so ``order`` says
-    which names there are, and the order the operator family's methods keep them in (`refuse_methods_out_of_order`).
+    which names there are.
     ``required`` are slots it must declare to be read at all: a raw Hamiltonian reads ``p``, and may read nothing else.
 
     What the slots beside ``x`` hold is stated, and `BoundCallable.check_on` reads the statement. ``fields`` hold a field
@@ -279,45 +279,6 @@ def bind_user_callable(fn: Callable[..., Any], slots: Slots, *, role: str) -> Bo
         )
     refuse_overridden(fn, named, role=role)
     return BoundCallable(fn, named, role, slots=slots)
-
-
-def _out_of_order(names: Sequence[str], slots: Slots) -> bool:
-    """Whether a method's positional parameter ``names`` break ``slots``' order: a time parameter anywhere but at the
-    ``t`` slot's position, or slot-named parameters out of slot order."""
-    ranked = [slots.order.index(name) for name in names if name in slots.order]
-    t_at = slots.order.index("t") if "t" in slots.order else None
-    return any(name == "t" and i != t_at for i, name in enumerate(names)) or ranked != sorted(ranked)
-
-
-def refuse_methods_out_of_order(cls: type, table: Mapping[str, Slots | None]) -> None:
-    """Refuse, at class creation, a method ``cls`` defines under a name in ``table`` whose
-    parameters break that name's slot order (#2375 ruling 8).
-
-    The library calls these methods by keyword, so an out-of-order definition would compute
-    correctly from the library and wrongly for anyone calling it positionally. A ``None`` entry
-    leaves that name unchecked, for a subclass whose method of the same name is another API.
-    """
-    for name, slots in table.items():
-        if slots is None:  # a subclass whose method of that name has another signature
-            continue
-        member = cls.__dict__.get(name)
-        fn = member.__func__ if isinstance(member, (staticmethod, classmethod)) else member
-        if not callable(fn):
-            continue
-        try:
-            params = list(inspect.signature(fn).parameters.values())
-        except (TypeError, ValueError):
-            continue
-        kinds = inspect.Parameter
-        names = [p.name for p in params if p.kind in (kinds.POSITIONAL_ONLY, kinds.POSITIONAL_OR_KEYWORD)]
-        if not isinstance(member, staticmethod) and names:
-            names = names[1:]  # self, or cls
-        if _out_of_order(names, slots):
-            raise TypeError(
-                f"{cls.__qualname__}.{name} takes ({', '.join(names)}), which is out of order. Since #2378 phase 5 "
-                f"(#2375 ruling 8) it takes ({', '.join(slots.order)}){', time first' if 't' in slots.order else ''}: "
-                f"reorder the parameters, and call the method by keyword."
-            )
 
 
 @dataclass(eq=False)

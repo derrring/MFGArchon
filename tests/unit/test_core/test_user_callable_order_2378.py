@@ -65,25 +65,6 @@ def test_a_measure_field_reads_x_as_a_tuple_from_a_query_of_points():
 # ---------------------------------------------------------------------------
 
 
-def test_the_extensions_register_their_own_method_orders():
-    """Each problem class declares the methods it owns; the tables merge along the MRO. `MFGProblem` and
-    `StochasticMFGProblem` declare none since #3018 retired a subclass's own `hamiltonian`, `running_cost` and
-    `H_conditional`, which every route now refuses by name."""
-    from mfgarchon.extensions.multi_population import MultiPopulationMFGProblem
-
-    with pytest.raises(TypeError, match=r"\bhamiltonian_k\b.*\(k, x, m_all, p, t\)"):
-
-        class _OldPopulations(MultiPopulationMFGProblem):
-            def hamiltonian_k(self, k, x, m_all, p, t):
-                return 0.0
-
-    with pytest.raises(TypeError, match=r"\bterminal_cost_k\b.*\(k, x\)"):
-
-        class _OldTerminal(MultiPopulationMFGProblem):
-            def terminal_cost_k(self, k, x):
-                return 0.0
-
-
 @pytest.mark.parametrize(
     ("callable_", "expected"),
     [

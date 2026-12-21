@@ -4,6 +4,6 @@
   - `PotentialCost`'s refusal said `SeparableHamiltonian(potential=lambda t, x: ...)`, the same rename in place, which read `lambda a, b: 100*b + a` as 300.25 for 28.0. It now names the keyword with no lambda, and says to name each parameter after what it reads and order them by slot.
   - `adapt_ic_callable`'s refusal of a `functools.partial` that fixes time said "pass lambda x: f(0.25, x)", which read `f = 100 t + x` written `(x, t)` as 300.25 for 28.0. It now gives that sentence too, with one example that says what it holds for: `lambda x: f(x=x, t=T)` for an f that takes just x and t, with T the time you want.
 
-  `adapt_ic_callable`'s refusals no longer say a callable "takes (t, x) or (x)", which is false of a `PotentialCost`'s `V`, and `refuse_methods_out_of_order` no longer says "time first" for `terminal_cost_k` and `initial_density_k`, which take no time.
+  `adapt_ic_callable`'s refusals no longer say a callable "takes (t, x) or (x)", which is false of a `PotentialCost`'s `V`.
 
   One case stays open in #2861: a `functools.partial` that freezes a slot by position, whose function is rewritten in slot order with the partial kept, moves the frozen value to another slot.

@@ -20,7 +20,6 @@ import numpy as np
 
 from mfgarchon import MFGProblem
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.model import Conditions, Model
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
@@ -31,15 +30,6 @@ RAMP = np.linspace(0.2, 0.6, N)  # mean 0.4: a consumer averaging it would look 
 
 def _hamiltonian():
     return SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0))
-
-
-def _components(dim=1):
-    """The MultiPopulationMFGProblem inputs, which that class takes as components."""
-    return MFGComponents(
-        hamiltonian=_hamiltonian(),
-        m_initial=lambda x: np.exp(-10 * sum((np.atleast_1d(xi) - 0.5) ** 2 for xi in x)),
-        u_terminal=lambda x: np.zeros(np.shape(x[0])) if dim > 1 else 0.0 * np.asarray(x[0]),
-    )
 
 
 def _v1_problem(bounds, nx_points, **volatility):
@@ -156,25 +146,6 @@ def test_the_pairing_guard_compares_arrays_by_content():
     with pytest.raises(ValueError, match="different volatility"):
         assert_paired_solver_sigma(_Solver(a), _Solver(b), "test")
     assert_paired_solver_sigma(_Solver(a), _Solver(a), "test")  # control: the same problem passes
-
-
-def test_distinct_per_population_volatilities_are_refused():
-    """No multi-population solver reads a population's own volatility; all were solved at population 0's."""
-    from mfgarchon.extensions.multi_population import MultiPopulationMFGProblem
-
-    kwargs = {
-        "num_populations": 2,
-        "spatial_bounds": [(0.0, 1.0)],
-        "spatial_discretization": [N - 1],
-        "T": 0.2,
-        "Nt": 4,
-        "components": _components(),
-    }
-    with pytest.raises(NotImplementedError, match="population 0's"):
-        MultiPopulationMFGProblem(volatility=[0.1, 0.3], **kwargs)
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message="initial density mass", category=UserWarning)
-        assert MultiPopulationMFGProblem(volatility=[0.2, 0.2], **kwargs).volatility == 0.2
 
 
 # --- The #2378 review round: the None paths, a declared kind, and refusals by name. -------------

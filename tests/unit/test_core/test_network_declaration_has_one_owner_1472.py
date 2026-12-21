@@ -808,23 +808,6 @@ def test_a_read_at_a_node_refuses_an_x_that_is_not_an_int():
         bound.at_a_node(x=True)
 
 
-def _a_multi_population_problem_on_a_network():
-    from mfgarchon.core.mfg_components import MFGComponents
-    from mfgarchon.extensions.multi_population import MultiPopulationMFGProblem
-    from mfgarchon.extensions.topology import NetworkHamiltonian
-    from mfgarchon.geometry.graph.network_geometry import GridNetwork
-
-    return MultiPopulationMFGProblem(
-        num_populations=2,
-        coupling_matrix=np.array([[0.1, 0.5], [0.5, 0.1]]),
-        volatility=0.3,
-        geometry=GridNetwork(width=3, height=3),
-        components=MFGComponents(hamiltonian=NetworkHamiltonian(), m_initial=lambda x: 1 / 9, u_terminal=lambda x: 0.0),
-        T=0.3,
-        Nt=6,
-    )
-
-
 def _a_stochastic_problem_on_a_network(common_noise: bool):
     from mfgarchon.core.mfg_components import MFGComponents
     from mfgarchon.core.stochastic.noise_processes import OrnsteinUhlenbeckProcess
@@ -851,17 +834,15 @@ def _a_stochastic_problem_on_a_network(common_noise: bool):
 
 
 @pytest.mark.parametrize("solver", SOLVER_NAMES)
-def test_a_network_solver_refuses_a_multi_population_problem_and_common_noise_by_name(solver):
-    """BL-1 of review 1 of #3017: a network solver solves one population and samples no noise, so it refuses by name,
-    when it is built, a `MultiPopulationMFGProblem` and a `StochasticMFGProblem` given common noise; it solved them as
-    one population without noise. Since #3018 the refusal is every route's, reading the problem's declaration
-    (`refuse_what_this_route_does_not_read`), which the network solvers reach through their base; on a network it names
-    no reader of the noise. A `StochasticMFGProblem` without common noise is built, the control. Mutants: #3018's."""
+def test_a_network_solver_refuses_common_noise_by_name(solver):
+    """BL-1 of review 1 of #3017: a network solver samples no noise, so it refuses by name, when it is built, a
+    `StochasticMFGProblem` given common noise; it solved it without noise. Since #3018 the refusal is every route's,
+    reading the problem's declaration (`refuse_what_this_route_does_not_read`), which the network solvers reach through
+    their base; on a network it names no reader of the noise. A `StochasticMFGProblem` without common noise is built,
+    the control. Mutants: #3018's."""
     pytest.importorskip("igraph")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        with pytest.raises(NotImplementedError, match=re.escape("num_populations=2")):
-            _solver(solver)(_a_multi_population_problem_on_a_network())
         with pytest.raises(
             NotImplementedError,
             match=re.escape("noise_process="),
