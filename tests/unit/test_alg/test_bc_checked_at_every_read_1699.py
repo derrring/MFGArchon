@@ -11,8 +11,10 @@ once at its solve entry, refusing before any numerical work. The n-D Newton hand
 NotImplementedError if a capability refusal arises inside its residual (#2477).
 
 Each case is refused twice: once before the first solve, and once after solves have succeeded.
-In between, it swaps to a SUPPORTED BC that changes the answer.
-This confirms the solver reads the problem's BC live, and it rules out a refusal that fires on every swap.
+In between, it swaps to a SUPPORTED BC, which rules out a refusal that fires on every swap; for HJB-FDM that
+BC changes the answer, which confirms the solver reads the problem's BC live. The semi-Lagrangian solvers support no
+shared BC that changes their answer: a periodic axis is the grid's declaration, not a BC (#3125), and they refuse a
+NEUMANN value (#1686, #2512 row B3).
 
 A grid a built problem holds refuses a new BC (#3092), so the late BC goes where one is still read: the problem's
 components, on a grid that declares none, which `MFGProblem.get_boundary_conditions` then reads.
@@ -32,7 +34,7 @@ from mfgarchon.alg.numerical.fp_solvers.fp_semi_lagrangian_adjoint import FPSLSo
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBSemiLagrangianSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import dirichlet_bc, neumann_bc, no_flux_bc, periodic_bc, robin_bc
+from mfgarchon.geometry.boundary import dirichlet_bc, neumann_bc, no_flux_bc, robin_bc
 
 NT = 4
 N = {1: 21, 2: 9}
@@ -70,18 +72,18 @@ def _solve(solver, dim):
 
 
 @pytest.mark.parametrize(
-    ("cls", "dim", "unsupported", "refusal"),
+    ("cls", "dim", "unsupported", "refusal", "supported"),
     [
-        (HJBFDMSolver, 1, robin_bc(alpha=1.0, beta=1.0, dimension=1), "ROBIN"),
-        (HJBFDMSolver, 2, robin_bc(alpha=1.0, beta=1.0, dimension=2), "ROBIN"),
-        (HJBSemiLagrangianSolver, 1, dirichlet_bc(dimension=1), "DIRICHLET"),
-        (FPSLSolver, 1, dirichlet_bc(dimension=1), "DIRICHLET"),
+        (HJBFDMSolver, 1, robin_bc(alpha=1.0, beta=1.0, dimension=1), "ROBIN", dirichlet_bc(value=0.5, dimension=1)),
+        (HJBFDMSolver, 2, robin_bc(alpha=1.0, beta=1.0, dimension=2), "ROBIN", dirichlet_bc(value=0.5, dimension=2)),
+        (HJBSemiLagrangianSolver, 1, dirichlet_bc(dimension=1), "DIRICHLET", None),
+        (FPSLSolver, 1, dirichlet_bc(dimension=1), "DIRICHLET", None),
         # The other half: a shared Neumann value, which an FP solver refuses at every read (#2512, row B3).
-        (FPSLSolver, 1, neumann_bc(value=-0.3, dimension=1), "has a NEUMANN value that is not zero"),
+        (FPSLSolver, 1, neumann_bc(value=-0.3, dimension=1), "has a NEUMANN value that is not zero", None),
     ],
     ids=["hjb_fdm-1d-robin", "hjb_fdm-2d-robin", "hjb_sl-dirichlet", "fp_sl-dirichlet", "fp_sl-neumann_value"],
 )
-def test_a_bc_swapped_onto_the_geometry_is_checked_before_it_is_solved(cls, dim, unsupported, refusal):
+def test_a_bc_swapped_onto_the_geometry_is_checked_before_it_is_solved(cls, dim, unsupported, refusal, supported):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         logging.disable(logging.WARNING)
@@ -93,11 +95,12 @@ def test_a_bc_swapped_onto_the_geometry_is_checked_before_it_is_solved(cls, dim,
 
             components.boundary_conditions = no_flux_bc(dimension=dim)
             reference = _solve(solver, dim)
-            components.boundary_conditions = periodic_bc(dimension=dim)
-            assert np.abs(_solve(solver, dim) - reference).max() > 1e-3, (
-                f"{cls.__name__} did not move under a supported swap: it no longer reads the problem's BC at "
-                "solve time, so the refusal above does not show that a swapped BC is checked"
-            )
+            if supported is not None:
+                components.boundary_conditions = supported
+                assert np.abs(_solve(solver, dim) - reference).max() > 1e-3, (
+                    f"{cls.__name__} did not move under a supported swap: it no longer reads the problem's BC at "
+                    "solve time, so the refusal above does not show that a swapped BC is checked"
+                )
 
             # And after solves have succeeded: a check that lapses once the solver has run is also a bypass.
             components.boundary_conditions = unsupported

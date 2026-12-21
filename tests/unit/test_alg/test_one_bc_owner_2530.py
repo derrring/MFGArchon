@@ -10,8 +10,8 @@ Rulings of the audit session (2026-10-13), plan at #2530 comment 6133804095:
 - D1: a components BC and a geometry BC both given are two declarations of one BC: refused when they differ, the
   geometry's when they agree (`BoundaryConditions.declares_the_same_as`).
 - D2: the ``spatial_bounds=`` route builds its grid with the components BC, and the owner returns that grid's object.
-- D4: no BC on any channel is refused by name (#2589); a torus answers ``periodic_bc``; a graph geometry's node BCs
-  are its own (#1471).
+- D4: no BC on any channel is refused by name (#2589); a torus answers a BC that conditions no face (#3125); a graph
+  geometry's node BCs are its own (#1471).
 """
 
 from __future__ import annotations
@@ -23,10 +23,8 @@ import numpy as np
 from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
 from mfgarchon.alg.numerical.fp_solvers.fp_fvm import FPFVMSolver
 from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
-from mfgarchon.alg.numerical.fp_solvers.fp_semi_lagrangian_adjoint import FPSLSolver
 from mfgarchon.alg.numerical.hjb_solvers import ConvergenceError, HJBFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
-from mfgarchon.alg.numerical.hjb_solvers.hjb_semi_lagrangian import HJBSemiLagrangianSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
@@ -35,12 +33,9 @@ from mfgarchon.geometry.boundary import (
     BCSegment,
     BCType,
     BoundaryConditions,
-    PeriodicGridConvention,
     dirichlet_bc,
     no_flux_bc,
-    periodic_bc,
 )
-from mfgarchon.operators.differential.gradient import value_gradient
 
 N, NT, T, SIGMA = 21, 10, 0.5, 0.4
 TWICE = "declares its boundary conditions twice"
@@ -112,7 +107,6 @@ def test_a_bc_declared_without_a_dimension_agrees_with_its_bound_copy():
         ("domain_sdf", lambda x: np.asarray(x)[..., 0] - 0.5),
         ("corner_strategy", "average"),
         ("corner_mollification_radius", 0.2),
-        ("periodic_convention", PeriodicGridConvention.ENDPOINT_INCLUSIVE),
     ],
 )
 def test_declares_the_same_as_refuses_a_difference_in_each_declared_field(field, other):
@@ -126,7 +120,6 @@ def test_declares_the_same_as_refuses_a_difference_in_each_declared_field(field,
         default_bc=BCType.DIRICHLET,
         default_value=0.0,
         domain_bounds=np.array([[0.0, 1.0]]),
-        periodic_convention=PeriodicGridConvention.ENDPOINT_EXCLUSIVE,
     )
     assert base.declares_the_same_as(replace(base))
     assert not base.declares_the_same_as(replace(base, **{field: other}))
@@ -188,11 +181,13 @@ def test_a_mesh_with_no_bc_on_any_channel_is_refused_by_name_and_the_advice_runs
 
 
 def test_a_torus_answers_periodic_bc():
+    """A torus has no face to condition, so the owner answers a BC with no segment and no default (#3125)."""
     from mfgarchon.geometry.implicit import Hyperrectangle
 
     torus = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]), periodic_dims=(0, 1))
     bc = MFGProblem(geometry=torus, components=_components(), T=T, Nt=NT).get_boundary_conditions()
-    assert bc.type == "periodic"
+    assert bc.segments == []
+    assert bc.default_bc is None
     assert bc.dimension == 2
     box = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]), periodic_dims=(0,))
     with pytest.raises(ValueError, match=r"no channel declares boundary conditions.*on a geometry that holds none"):
@@ -248,7 +243,9 @@ def test_hjb_fdm_builds_its_gradients_on_the_bc_it_resolved(scheme):
     )
     problem = MFGProblem(geometry=grid, components=_components(), T=T, Nt=NT, volatility=SIGMA)
     solver = HJBFDMSolver(problem, advection_scheme=scheme)
-    solver._boundary_conditions = periodic_bc(dimension=2)  # a BC handed to the solver, which outranks the grid's
+    solver._boundary_conditions = dirichlet_bc(
+        dimension=2, value=0.7
+    )  # a BC handed to the solver, which outranks the grid's
     U = _x_field((9, 9))
     if scheme == "gradient_centered":
         got = solver._compute_gradients_nd(U, time=0.0)[0]
@@ -260,27 +257,6 @@ def test_hjb_fdm_builds_its_gradients_on_the_bc_it_resolved(scheme):
         on_grid = grid.get_gradient_operator(scheme="backward", time=0.0)[0](U)
     assert not np.allclose(on_own, on_grid)
     np.testing.assert_allclose(got, on_own)
-
-
-def test_hjb_sl_builds_its_gradient_on_the_bc_it_resolved():
-    problem = _on_grid(no_flux_bc(dimension=1))
-    solver = HJBSemiLagrangianSolver(problem)
-    solver._boundary_conditions = periodic_bc(dimension=1)
-    U = np.linspace(0.0, 1.0, N)
-    on_own = value_gradient(problem.geometry, U, 0.0, bc=solver.get_boundary_conditions())[0]
-    on_grid = value_gradient(problem.geometry, U, 0.0)[0]
-    assert not np.allclose(on_own, on_grid)
-    np.testing.assert_allclose(solver._compute_gradient(U, time=0.0), on_own)
-
-
-def test_fp_sl_builds_its_gradient_of_u_on_the_bc_it_resolved():
-    problem = _on_grid(no_flux_bc(dimension=1))
-    solver = FPSLSolver(problem, boundary_conditions=periodic_bc(dimension=1))
-    U = np.linspace(0.0, 1.0, N)
-    on_own = value_gradient(problem.geometry, U, 0.0, bc=solver.get_boundary_conditions())[0]
-    on_grid = value_gradient(problem.geometry, U, 0.0)[0]
-    assert not np.allclose(on_own, on_grid)
-    np.testing.assert_allclose(solver._gradient(U, 0.0)[0], on_own)
 
 
 # --- #2530's oracle: each solver imposes the BC the owner returns -------------------------------------------------
@@ -305,10 +281,7 @@ def _fp(make, problem, kind):
 _EXIT = dirichlet_bc(dimension=1, value=0.7)
 _SOLVERS = {
     "HJB-FDM": (lambda p: _hjb(HJBFDMSolver, p, _X.copy()), _EXIT),
-    "HJB-SL": (lambda p: _hjb(HJBSemiLagrangianSolver, p, _X.copy()), periodic_bc(dimension=1)),
     "FP-FDM": (lambda p: _fp(FPFDMSolver, p, "fdm"), _EXIT),
-    "FP-FVM": (lambda p: _fp(FPFVMSolver, p, "fvm"), periodic_bc(dimension=1)),
-    "FP-SL": (lambda p: _fp(FPSLSolver, p, "sl"), periodic_bc(dimension=1)),
     "FP-particle": (lambda p: _fp(lambda q: FPParticleSolver(q, num_particles=2000, seed=2530), p, "particle"), _EXIT),
 }
 
@@ -317,8 +290,8 @@ _SOLVERS = {
 def test_on_the_legacy_route_each_solver_solves_the_bc_the_owner_returns(name):
     """Route A of the plan: the components BC on ``spatial_bounds=``. Each solver's solution equals its solution on a
     grid that declares the same BC, and differs from the no-flux grid's -- which is what the legacy route used to
-    solve for every solver but FP-FDM. Solvers that refuse DIRICHLET (HJB-SL, FP-SL, FP-FVM) are read with
-    periodic against no-flux. Route B, a grid BC and a different components BC, is refused (D1)."""
+    solve for every solver but FP-FDM. HJB-SL, FP-SL and FP-FVM accept no BC on this route but no-flux, which cannot
+    tell the two apart, and have no row (#3125). Route B, a grid BC and a different components BC, is refused (D1)."""
     run, bc = _SOLVERS[name]
     legacy = run(_legacy(bc))
     np.testing.assert_allclose(legacy, run(_on_grid(bc)))
@@ -604,7 +577,9 @@ def test_the_owner_answers_every_geometry_type_in_every_channel_state(build, sta
     elif stored is not None:  # the geometry answers a default of its own, a new object per call (#2639)
         assert problem.get_boundary_conditions().declares_the_same_as(stored)
     elif len(getattr(geometry, "periodic_dimensions", ())) == dimension:
-        assert problem.get_boundary_conditions().type == "periodic"
+        torus = problem.get_boundary_conditions()
+        assert torus.segments == []
+        assert torus.default_bc is None
     else:
         with pytest.raises(ValueError, match="no channel declares boundary conditions"):
             problem.get_boundary_conditions()

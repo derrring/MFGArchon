@@ -15,7 +15,8 @@ implementation of the fill, so it cannot go tautological if the fill is later re
 what a same-side pin would have missed: `slice(-2g, -g)` and the correct `slice(-2g-1, -g-1)` agree
 on nothing, but "ghost equals some interior value" is true of both.
 
-Issue #1822; same convention #1829 settled for `enforce_periodic_value_nd`.
+Issue #1822; same convention #1829 settled for `enforce_periodic_value_nd`. Since #3125 a periodic axis is declared
+by its period, and the period decides the layout: L = (N - 1) dx is the inclusive grid, L = N dx the exclusive one.
 """
 
 from __future__ import annotations
@@ -24,35 +25,39 @@ import pytest
 
 import numpy as np
 
-from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
+from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
 from mfgarchon.geometry.boundary.applicator_fdm import PreallocatedGhostBuffer
-from mfgarchon.geometry.boundary.types import PeriodicGridConvention
 
-NX = 21
+NX, NY = 21, 5
 BOUNDS = (0.0, 1.0)
 
 
-def _periodic_bc(uniform: bool) -> BoundaryConditions:
-    """One segment takes `update_ghosts`' uniform path; two take the mixed one.
+def _walls_on_y(uniform: bool) -> BoundaryConditions:
+    """No-flux on the y faces of an array periodic in x: one segment takes `update_ghosts`' uniform path, two take the
+    mixed one.
 
     Both are exercised because both carried the defect. A single-path test passed over the other
-    for as long as the two copies existed.
+    for as long as the two copies existed. A 1-D periodic array has no face for a BC, so the path is chosen by y's.
     """
-    # Stated, because these BCs are built bare and never attached to a grid: unstated means the
-    # historical layout, and a grid is what would otherwise bind the inclusive one here.
     if uniform:
-        return BoundaryConditions(
-            segments=[BCSegment(name="all", bc_type=BCType.PERIODIC)],
-            dimension=1,
-            periodic_convention=PeriodicGridConvention.ENDPOINT_INCLUSIVE,
-        )
+        return no_flux_bc(dimension=2)
     return BoundaryConditions(
-        segments=[
-            BCSegment(name="lo", bc_type=BCType.PERIODIC, boundary="x_min"),
-            BCSegment(name="hi", bc_type=BCType.PERIODIC, boundary="x_max"),
-        ],
-        dimension=1,
-        periodic_convention=PeriodicGridConvention.ENDPOINT_INCLUSIVE,
+        segments=[BCSegment(name=f"y_{s}", bc_type=BCType.NO_FLUX, boundary=f"y_{s}") for s in ("min", "max")],
+        dimension=2,
+    )
+
+
+def _inclusive_buffer(uniform: bool, ghost_depth: int) -> PreallocatedGhostBuffer:
+    """x on `np.linspace(*BOUNDS, NX)`, periodic with period (NX - 1) dx: the inclusive layout."""
+    dx = (BOUNDS[1] - BOUNDS[0]) / (NX - 1)
+    return PreallocatedGhostBuffer(
+        interior_shape=(NX, NY),
+        boundary_conditions=_walls_on_y(uniform),
+        domain_bounds=np.array([list(BOUNDS), [0.0, 1.0]]),
+        ghost_depth=ghost_depth,
+        order=2,
+        spacing=(dx, 1.0 / (NY - 1)),
+        periods={0: BOUNDS[1] - BOUNDS[0]},
     )
 
 
@@ -65,30 +70,19 @@ def test_periodic_ghosts_hold_the_analytic_continuation(ghost_depth, uniform):
     field = np.sin(2 * np.pi * x)
     assert abs(field[0] - field[-1]) < 1e-15, "the input must be periodic, or the ghosts prove nothing"
 
-    bc = _periodic_bc(uniform)
-    assert bc.is_uniform is uniform, "this test selects the dispatch path by is_uniform; it moved"
-    assert bc.periodic_convention is PeriodicGridConvention.ENDPOINT_INCLUSIVE, (
-        "this case measures the inclusive continuation; the BC default moved out from under it"
-    )
+    assert _walls_on_y(uniform).is_uniform is uniform, "this test selects the dispatch path by is_uniform; it moved"
 
-    buf = PreallocatedGhostBuffer(
-        interior_shape=(NX,),
-        boundary_conditions=bc,
-        domain_bounds=np.array([list(BOUNDS)]),
-        ghost_depth=ghost_depth,
-        order=2,
-    )
-    buf.interior[...] = field
+    buf = _inclusive_buffer(uniform, ghost_depth)
+    buf.interior[...] = field[:, None]
     buf.update_ghosts()
-    padded = np.asarray(buf.padded)
-
     g = ghost_depth
+    padded = np.asarray(buf.padded)[:, g:-g]  # the interior columns: x's ghosts, each column the same
     want_low = np.sin(2 * np.pi * (x[0] - dx * np.arange(g, 0, -1)))
     want_high = np.sin(2 * np.pi * (x[-1] + dx * np.arange(1, g + 1)))
 
     np.testing.assert_allclose(
         padded[:g],
-        want_low,
+        np.broadcast_to(want_low[:, None], padded[:g].shape),
         atol=1e-14,
         err_msg=(
             f"low ghosts (depth {g}) are not the periodic continuation. Reading the last {g} "
@@ -96,7 +90,12 @@ def test_periodic_ghosts_hold_the_analytic_continuation(ghost_depth, uniform):
             f"shifts the stencil one cell"
         ),
     )
-    np.testing.assert_allclose(padded[-g:], want_high, atol=1e-14, err_msg=f"high ghosts (depth {g}) likewise")
+    np.testing.assert_allclose(
+        padded[-g:],
+        np.broadcast_to(want_high[:, None], padded[-g:].shape),
+        atol=1e-14,
+        err_msg=f"high ghosts (depth {g}) likewise",
+    )
 
 
 @pytest.mark.parametrize("ghost_depth", [1, 2, 3])
@@ -114,17 +113,14 @@ def test_the_exclusive_convention_wraps_without_skipping_a_node(ghost_depth):
     dx = x[1] - x[0]
     field = np.sin(2 * np.pi * x / (BOUNDS[1] - BOUNDS[0]))
 
-    bc = BoundaryConditions(
-        segments=[BCSegment(name="all", bc_type=BCType.PERIODIC)],
-        dimension=1,
-        periodic_convention=PeriodicGridConvention.ENDPOINT_EXCLUSIVE,
-    )
     buf = PreallocatedGhostBuffer(
         interior_shape=(n,),
-        boundary_conditions=bc,
+        boundary_conditions=None,
         domain_bounds=np.array([list(BOUNDS)]),
         ghost_depth=ghost_depth,
         order=2,
+        spacing=dx,
+        periods={0: BOUNDS[1] - BOUNDS[0]},  # = n dx: the exclusive layout
     )
     buf.interior[...] = field
     buf.update_ghosts()
@@ -147,13 +143,7 @@ def test_a_constant_field_is_unchanged_by_the_periodic_fill(uniform):
     this passing while the parametrised test fails is the expected pattern, and it is the reason a
     constant or symmetric fixture cannot be the pin for this class.
     """
-    buf = PreallocatedGhostBuffer(
-        interior_shape=(NX,),
-        boundary_conditions=_periodic_bc(uniform),
-        domain_bounds=np.array([list(BOUNDS)]),
-        ghost_depth=2,
-        order=2,
-    )
+    buf = _inclusive_buffer(uniform, 2)
     buf.interior[...] = 3.25
     buf.update_ghosts()
 

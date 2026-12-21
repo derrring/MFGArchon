@@ -8,7 +8,8 @@
 # pins yet: it counts in the denominator and keeps its label unmet. A label is met only when it has at
 # least one target, no `-` part, and every one of its targets passed. Kinds:
 #   oracle      an oracle cell of #2512 (a), labelled <family>/<cell>; 98 cells: for each family counted so far, each BC
-#               it declares in `_SUPPORTED_BC_TYPES` x dimension 1 and 2, on its default configuration, and HJB-GFDM's
+#               it declares in `_SUPPORTED_BC_TYPES`, and a domain periodic on every axis where the family accepts one,
+#               x dimension 1 and 2, on its default configuration, and HJB-GFDM's
 #               cells for each distinct discrete equation it ships. (a) covers every shipped family (comment
 #               6395444642, user ruling 2026-10-25, confirming 6014400413); an off-default family gains its cells when
 #               its batch lands (comment 6217184763, user ruling 2026-10-16): HJB-SL, HJB-WENO, FP-FVM and FP-SL have

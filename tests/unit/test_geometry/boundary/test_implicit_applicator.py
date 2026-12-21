@@ -425,9 +425,9 @@ class TestAgainstAPackageGeometry:
         for _label, bc in refused:
             with pytest.raises(NotImplementedError, match=r"cannot represent this boundary condition.*'exit'.*#2712"):
                 applicator.apply(np.zeros(len(points)), bc, points)
-        # The refusal's remedy, run: a uniform BC, one segment with no placement. Its default_bc, PERIODIC, governs no
+        # The refusal's remedy, run: a uniform BC, one segment with no placement. Its default_bc, FLUX, governs no
         # location and is a type this applicator does not declare, so the type gate reads the one condition (#2717).
-        uniform = bc_of([BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=7.0)], BCType.PERIODIC, 9.0)
+        uniform = bc_of([BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=7.0)], BCType.FLUX, 9.0)
         result = applicator.apply(np.zeros(len(points)), uniform, points)
         np.testing.assert_allclose(result[on_boundary], 7.0, atol=1e-12)
 

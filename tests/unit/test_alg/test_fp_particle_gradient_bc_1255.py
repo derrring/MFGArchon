@@ -3,8 +3,8 @@ Pinning tests for Issue #1255 — three residual holes in the #1246 FP-particle
 drift-gradient fix.
 
 (A) fp_particle.py: _compute_gradient_nd used the geometry's own BC, ignoring
-    the solver's boundary_conditions override.  With a no-flux geometry BC and a
-    periodic solver override the gradient at the wall was wrong by O(1/h).
+    the solver's boundary_conditions override.  Its tests left with #3125: an axis
+    wraps by the grid's declaration, and the gradient reads no BC.
 
 (B) fp_particle.py: on implicit geometries (Hyperrectangle/CSG torus),
     get_gradient_operator(self) accepted no kwargs, so the scheme="central" call
@@ -24,114 +24,6 @@ from __future__ import annotations
 import pytest
 
 import numpy as np
-
-# ---------------------------------------------------------------------------
-# Helpers shared across tests
-# ---------------------------------------------------------------------------
-
-
-def _default_hamiltonian():
-    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-
-    return SeparableHamiltonian(
-        control_cost=QuadraticControlCost(control_cost=1.0),
-        coupling=lambda m: m,
-        coupling_dm=lambda m: 1.0,
-    )
-
-
-def _default_components():
-    from mfgarchon.core.mfg_components import MFGComponents
-
-    return MFGComponents(
-        m_initial=lambda x: np.exp(-10 * (x[0] - 0.5) ** 2),
-        u_terminal=lambda x: 0.0,
-        hamiltonian=_default_hamiltonian(),
-    )
-
-
-# ===========================================================================
-# (A) Solver boundary_conditions override threads into _compute_gradient_nd
-# ===========================================================================
-
-
-class TestGradientBCOverrideThreaded:
-    """
-    Issue #1255 (A): _compute_gradient_nd must use the solver's
-    boundary_conditions, not the geometry's default BC.
-
-    Setup: TensorProductGrid with NO_FLUX BC; solver created with periodic BC
-    override.  On u = [0, 1, 2, 3, 4] (spacing=1):
-
-      periodic:  ghost_lo = u[4] = 4  →  du/dx|_{x=0} = (u[1]-ghost_lo)/(2h) = (1-4)/2 = -1.5
-      no_flux:   ghost_lo = u[0] = 0  →  du/dx|_{x=0} = (u[1]-ghost_lo)/(2h) = (1-0)/2 = 0.5
-
-    Bug: get_gradient_operator always called self.get_boundary_conditions()
-    (geometry BC), so the override had no effect → gradient = 0.5.
-    Fix: bc_override is forwarded to get_gradient_operator(bc=bc_override).
-    """
-
-    def _make_solver(self):
-        from mfgarchon.alg.numerical.fp_solvers import FPParticleSolver
-        from mfgarchon.core.mfg_problem import MFGProblem
-        from mfgarchon.geometry import TensorProductGrid
-        from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
-
-        # 1-D grid [0,4] with 5 points, spacing = 1.0 — BC is NO_FLUX
-        geom = TensorProductGrid(
-            bounds=[(0.0, 4.0)],
-            Nx_points=[5],
-            boundary_conditions=no_flux_bc(dimension=1),
-        )
-        problem = MFGProblem(
-            geometry=geom,
-            T=1.0,
-            Nt=2,
-            volatility=0.1,
-            components=_default_components(),
-        )
-        # Solver overrides BC with periodic — priority-1 source per docs
-        solver = FPParticleSolver(
-            problem,
-            num_particles=10,
-            boundary_conditions=periodic_bc(dimension=1),
-        )
-        return solver
-
-    def test_override_bc_is_stored(self):
-        """Solver stores the override BC, not the geometry BC."""
-        from mfgarchon.geometry.boundary.conditions import BoundaryConditions
-        from mfgarchon.geometry.boundary.types import BCType
-
-        solver = self._make_solver()
-        assert isinstance(solver.boundary_conditions, BoundaryConditions)
-        assert solver.boundary_conditions.segments[0].bc_type == BCType.PERIODIC
-
-    def test_gradient_uses_periodic_override_not_noflux_geometry(self):
-        """
-        _compute_gradient_nd must return the periodic-wrap gradient, not the
-        no-flux one.  Fails on buggy code (returns 0.5), passes after fix (-1.5).
-        """
-        solver = self._make_solver()
-        u = np.array([0.0, 1.0, 2.0, 3.0, 4.0])
-        spacings = [1.0]
-
-        grads = solver._compute_gradient_nd(u, spacings, use_backend=False)
-
-        grad_x = grads[0]
-        # The grid is np.linspace(0, 4, 5), so x[0] and x[4] are the SAME physical point under a
-        # periodic BC and the node left of x[0] is x[3] (Issue #1822):
-        #   Periodic: at x=0, du/dx = (u[1] - u[3])/(2*1) = (1-3)/2 = -1.0
-        #   No-flux:  at x=0, du/dx = (u[1] - u[0])/(2*1) = (1-0)/2 = 0.5
-        # This expected -1.5 = (u[1] - u[4])/2 until #1822, which is the wrap that treats the two
-        # coincident endpoints as distinct nodes -- it reads across a separation of dx while
-        # dividing by 2*dx. The discrimination this test exists for is untouched: no-flux still
-        # gives 0.5, and the two remain far apart.
-        assert abs(grad_x[0] - (-1.0)) < 1e-9, (
-            f"Expected -1.0 (periodic override), got {grad_x[0]:.4f}. "
-            "Bug: geometry's no-flux BC was used instead of solver's periodic override."
-        )
-
 
 # ===========================================================================
 # (B) Implicit geometry (torus) no longer raises TypeError on scheme=
@@ -190,9 +82,9 @@ class TestImplicitGeometryGradientNoTypeError:
         solver = object.__new__(FPParticleSolver)
         solver.problem = problem
         solver.backend = None  # No GPU; numpy only
-        from mfgarchon.geometry.boundary import periodic_bc
+        from mfgarchon.geometry.boundary import BoundaryConditions
 
-        solver.boundary_conditions = periodic_bc(dimension=1)  # a torus's BC (#2530, row B9)
+        solver.boundary_conditions = BoundaryConditions(dimension=1)  # a torus's BC (#2530 row B9, #3125)
         return solver
 
     def test_zero_drift_on_implicit_geom_does_not_raise_type_error(self):
@@ -459,10 +351,9 @@ class TestHyperrectangleTorusEndToEnd:
         Refs #1255 (D2), 2026-06-11.
         """
         solver, M_initial = self._make_solver_and_m_initial(dim=2)
-        # A torus answers periodic_bc from the problem's BC owner (#2530, row B9), where it was a "periodic" string.
-        assert solver.boundary_conditions.type == "periodic", (
-            f"Torus solver should solve a periodic BC, got {solver.boundary_conditions!r}"
-        )
+        # A torus answers a BC with no face to govern from the problem's BC owner (#2530 row B9, #3125).
+        bc = solver.boundary_conditions
+        assert bc.segments == [] and bc.default_bc is None, f"Torus solver should hold an empty BC, got {bc!r}"
 
         # Must not raise TypeError (or any exception)
         result = solver.solve_fp_system(drift_field=None, M_initial=M_initial)
@@ -485,7 +376,7 @@ class TestHyperrectangleTorusEndToEnd:
         Refs #1255 (D2), 2026-06-11.
         """
         solver, M_initial = self._make_solver_and_m_initial(dim=1)
-        assert solver.boundary_conditions.type == "periodic"
+        assert solver.boundary_conditions.segments == [] and solver.boundary_conditions.default_bc is None
 
         result = solver.solve_fp_system(drift_field=None, M_initial=M_initial)
 

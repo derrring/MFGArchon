@@ -2,9 +2,9 @@
 (#2920) works: mark the region, attach the BC with ``set_boundary_conditions``, read it back with
 ``get_boundary_conditions``.
 
-A refusal is matched by the region's name, the input it refuses, not by its wording. The route is run over the axes its path branches on -- the grid's layout (one, or
-mixed), whether the BC is periodic, and the face and cover of the region (`bind_periodic_convention`, `periodic_faces`,
-`_region_faces`) -- and after it, the call that had refused does not refuse this way again: it reads the segment, or
+A refusal is matched by the region's name, the input it refuses, not by its wording. The route is run over the grid's
+layout (one, or mixed), whether the grid declares y periodic (#3125), and the face and cover of the region
+(`_region_faces`) -- and after it, the call that had refused does not refuse this way again: it reads the segment, or
 refuses for a reason of its own, named per cell. The point rule is read on the face the point lies on; read at a
 corner without a face, a region on the corner node alone gives the face's own segment (#2573's ledger). The segment and
 the region have different names, and the message names the region. Every other geometry keeps the text it had.
@@ -27,7 +27,9 @@ BASE_ADVICE = (
 )
 
 
-def _grid(layout, bc):
+def _grid(layout, bc, periodic=False):
+    """``periodic``: the grid declares y periodic (#3125)."""
+    declared = {"periodic_dims": (1,)} if periodic else {}
     if layout == "mixed":
         # The issue's grid: axis 0 endpoint-inclusive (11 nodes), axis 1 endpoint-exclusive (10 nodes).
         return TensorProductGrid(
@@ -36,27 +38,22 @@ def _grid(layout, bc):
             spacing_type="custom",
             custom_coordinates=[np.linspace(0, 1, 11), np.linspace(0, 1, 10, endpoint=False)],
             boundary_conditions=bc,
+            **declared,
         )
-    return TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[11, 11], boundary_conditions=bc)
+    return TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[11, 11], boundary_conditions=bc, **declared)
 
 
 def _bc(periodic):
-    """A segment per face -- y periodic when ``periodic`` -- and a Dirichlet segment placed by the region."""
+    """A segment per face -- none on y when the grid declares y ``periodic`` -- and a Dirichlet segment placed by the
+    region."""
     faces = [
-        BCSegment(
-            name=f"{axis}{side}",
-            bc_type=BCType.PERIODIC if (periodic and axis == "y") else BCType.NO_FLUX,
-            boundary=f"{axis}_{side}",
-        )
+        BCSegment(name=f"{axis}{side}", bc_type=BCType.NO_FLUX, boundary=f"{axis}_{side}")
         for axis in "xy"
+        if not (periodic and axis == "y")
         for side in ("min", "max")
     ]
     exit_ = BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=1.0, region_name="door", priority=1)
     return BoundaryConditions(segments=[*faces, exit_], dimension=2)
-
-
-def _set_before_marking():
-    _grid("mixed", no_flux_bc(dimension=2)).set_boundary_conditions(_bc(periodic=True))
 
 
 def _face_rule():
@@ -71,8 +68,6 @@ def _point_rule():
 
 #: Each call that refuses on a TensorProductGrid without the region.
 REFUSING_CALLS = {
-    "built with the BC, axes differing in layout": lambda: _grid("mixed", _bc(periodic=True)),
-    "BC attached before marking, axes differing in layout": _set_before_marking,
     "face rule": _face_rule,
     "point rule": _point_rule,
 }
@@ -101,24 +96,19 @@ OTHER_REFUSALS = {
 }
 
 #: After the route, per (layout, periodic, region): (attaching, then the face rule and the point rule on the BC read
-#: back). On a grid whose axes differ in layout, a periodic BC is checked face by face when attached (`periodic_faces`).
+#: back). A y_min region on a grid that declares y periodic is on no face, so it is no cell.
 ROUTE = {
-    **{
-        (layout, periodic, region): ("attached", face, "reads exit")
-        for layout, periodic in (("one", False), ("one", True), ("mixed", False))
-        for region, face in (
-            ("x_min whole", "governs no face"),
-            ("x_min part", "covers part of"),
-            ("y_min whole", "governs no face"),
-            ("y_min part", "covers part of"),
-            ("corner only", "covers no node"),
-        )
-    },
-    ("mixed", True, "x_min whole"): ("attached", "governs no face", "reads exit"),
-    ("mixed", True, "x_min part"): ("attached", "covers part of", "reads exit"),
-    ("mixed", True, "y_min whole"): ("governs no face", None, None),
-    ("mixed", True, "y_min part"): ("covers part of", None, None),
-    ("mixed", True, "corner only"): ("covers no node", None, None),
+    (layout, periodic, region): ("attached", face, "reads exit")
+    for layout in ("one", "mixed")
+    for periodic in (False, True)
+    for region, face in (
+        ("x_min whole", "governs no face"),
+        ("x_min part", "covers part of"),
+        ("y_min whole", "governs no face"),
+        ("y_min part", "covers part of"),
+        ("corner only", "covers no node"),
+    )
+    if not (periodic and region.startswith("y_min"))
 }
 
 
@@ -135,7 +125,7 @@ def _outcome(call):
 @pytest.mark.parametrize(("layout", "periodic", "region"), list(ROUTE))
 def test_the_route_run_as_written_ends_this_refusal(layout, periodic, region):
     predicate, point, face = REGIONS[region]
-    grid = _grid(layout, no_flux_bc(dimension=2))
+    grid = _grid(layout, no_flux_bc(dimension=2), periodic)
     grid.mark_region("door", predicate=predicate)
     attach, face_rule, point_rule = ROUTE[(layout, periodic, region)]
     if attach != "attached":

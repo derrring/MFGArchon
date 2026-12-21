@@ -114,10 +114,11 @@ class TestDiffusionOperatorShapeConsistency:
         u = rng.standard_normal((18, 18))
         spac = [0.1, 0.1]
         fs = (18, 18)
+        torus = {0: fs[0] * spac[0], 1: fs[1] * spac[1]}  # every axis wraps (#3125)
         D = 0.005
-        a = DiffusionOperator(D, spac, fs)(u)
-        b = DiffusionOperator(np.array([D, D]), spac, fs)(u)
-        c = DiffusionOperator(np.diag([D, D]), spac, fs)(u)
+        a = DiffusionOperator(D, spac, fs, periods=torus)(u)
+        b = DiffusionOperator(np.array([D, D]), spac, fs, periods=torus)(u)
+        c = DiffusionOperator(np.diag([D, D]), spac, fs, periods=torus)(u)
         np.testing.assert_allclose(a, b, atol=1e-12)
         np.testing.assert_allclose(a, c, atol=1e-12)
 
@@ -126,9 +127,10 @@ class TestDiffusionOperatorShapeConsistency:
         u = rng.standard_normal((16, 16))
         spac = [0.1, 0.1]
         fs = (16, 16)
+        torus = {0: fs[0] * spac[0], 1: fs[1] * spac[1]}  # every axis wraps (#3125)
         sigma = 0.2
-        from_vol = DiffusionOperator.from_volatility(sigma, spac, fs)(u)
-        manual = DiffusionOperator(0.5 * sigma**2, spac, fs)(u)
+        from_vol = DiffusionOperator.from_volatility(sigma, spac, fs, periods=torus)(u)
+        manual = DiffusionOperator(0.5 * sigma**2, spac, fs, periods=torus)(u)
         np.testing.assert_allclose(from_vol, manual, atol=1e-14)
 
     def test_from_volatility_tensor_matches_half_SSt(self) -> None:
@@ -139,9 +141,10 @@ class TestDiffusionOperatorShapeConsistency:
         u = rng.standard_normal((16, 16))
         spac = [0.1, 0.1]
         fs = (16, 16)
+        torus = {0: fs[0] * spac[0], 1: fs[1] * spac[1]}  # every axis wraps (#3125)
         S = np.array([[0.2, 0.05], [0.05, 0.3]])  # symmetric PSD, nonzero off-diagonal
-        from_vol = DiffusionOperator.from_volatility(S, spac, fs)(u)
-        direct = DiffusionOperator(0.5 * S @ S.T, spac, fs)(u)
+        from_vol = DiffusionOperator.from_volatility(S, spac, fs, periods=torus)(u)
+        direct = DiffusionOperator(0.5 * S @ S.T, spac, fs, periods=torus)(u)
         np.testing.assert_allclose(from_vol, direct, atol=1e-14)
 
     def test_from_volatility_vector_matches_diag_half_sigma_sq(self) -> None:
@@ -150,9 +153,10 @@ class TestDiffusionOperatorShapeConsistency:
         u = rng.standard_normal((16, 16))
         spac = [0.1, 0.1]
         fs = (16, 16)
+        torus = {0: fs[0] * spac[0], 1: fs[1] * spac[1]}  # every axis wraps (#3125)
         sigma = np.array([0.2, 0.3])
-        from_vol = DiffusionOperator.from_volatility(sigma, spac, fs)(u)
-        direct = DiffusionOperator(np.diag(0.5 * sigma**2), spac, fs)(u)
+        from_vol = DiffusionOperator.from_volatility(sigma, spac, fs, periods=torus)(u)
+        direct = DiffusionOperator(np.diag(0.5 * sigma**2), spac, fs, periods=torus)(u)
         np.testing.assert_allclose(from_vol, direct, atol=1e-14)
 
     def test_tensor_coefficient_asymmetric_rejected(self) -> None:

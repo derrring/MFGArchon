@@ -98,30 +98,26 @@ def test_the_fp_drift_moves_wall_mass_at_the_velocity_of_u():
 
 
 @pytest.mark.parametrize("door", [False, True], ids=["whole-faces", "door-on-x_max"])
-@pytest.mark.parametrize("periodic_first", [False, True])
-def test_a_periodic_axis_keeps_its_wrap_beside_a_closed_one(periodic_first, door):
-    """Periodicity is decided per axis, whatever order the segments come in.
+def test_a_periodic_axis_keeps_its_wrap_beside_a_closed_one(door):
+    """Periodicity is decided per axis, by the grid (#3125).
 
     x is no-flux and y periodic. On x the closure is exact on a quadratic, walls included. On y the seam has
     neighbours, and the central stencil on sin(2 pi (y - s)) returns cos(2 pi (y - s)) sin(2 pi h) / h exactly
     at every node -- the discrete operator is translation-invariant -- which only the wrap keeps at the seam.
-    Reading one type for the whole boundary takes the first segment's: no-flux first closes the seam,
-    periodic first leaves the x walls on the ghost. Reachable through `FPSLSolver`'s own
-    ``boundary_conditions``, which is m's and is what that solver validates. Closing the seam is still
-    consistent, which is why no periodic solve in the suite noticed it.
+    Closing the seam is still consistent, which is why no periodic solve in the suite noticed it when it happened.
 
-    The door is a Dirichlet segment on part of x_max, named by its face and restricted by a region. Both
-    resolvers match it by its face, so it changes no axis's periodicity and must not be refused (#2471).
+    The door is a Dirichlet segment on part of x_max, named by its face and restricted by a region; it changes no
+    axis's periodicity and must not be refused (#2471).
     """
     from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
     from mfgarchon.operators.differential.gradient import value_gradient
 
     walls = [BCSegment(name=f"x{s}", boundary=f"x_{s}", bc_type=BCType.NO_FLUX) for s in ("min", "max")]
-    seam = [BCSegment(name=f"y{s}", boundary=f"y_{s}", bc_type=BCType.PERIODIC) for s in ("min", "max")]
     doors = [BCSegment(name="door", boundary="x_max", bc_type=BCType.DIRICHLET, region={"y": (0.3, 0.7)}, priority=5)]
-    segments = (seam + walls if periodic_first else walls + seam) + (doors if door else [])
-    bc = BoundaryConditions(dimension=2, segments=segments)
-    grid = TensorProductGrid(bounds=[(0.0, 1.0), (0.0, 1.0)], Nx_points=[9, 41], boundary_conditions=bc)
+    bc = BoundaryConditions(dimension=2, segments=walls + (doors if door else []))
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0), (0.0, 1.0)], Nx_points=[9, 41], boundary_conditions=bc, periodic_dims=(1,)
+    )
     x, y = np.meshgrid(*grid.coordinates, indexing="ij")
     h = float(grid.get_grid_spacing()[1])
     shift = 0.137
@@ -136,66 +132,26 @@ def test_a_periodic_axis_keeps_its_wrap_beside_a_closed_one(periodic_first, door
     )
 
 
-def _half_periodic():
-    from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
-
-    return BoundaryConditions(
-        dimension=2,
-        default_bc=BCType.NO_FLUX,
-        segments=[BCSegment(name="seam", boundary="x_min", bc_type=BCType.PERIODIC)],
-    )
-
-
-def _region_named_mix():
+def _region_named_walls():
     from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
 
     walls = [BCSegment(name=f"x{s}", region_name=f"x_{s}", bc_type=BCType.NO_FLUX) for s in ("min", "max")]
-    seam = [BCSegment(name=f"y{s}", region_name=f"y_{s}", bc_type=BCType.PERIODIC) for s in ("min", "max")]
-    return BoundaryConditions(dimension=2, default_bc=BCType.NO_FLUX, segments=walls + seam)
-
-
-def _region_only_exit():
-    from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
-
-    exit_ = BCSegment(name="exit", bc_type=BCType.DIRICHLET, region={"x": (0.95, 1.0), "y": (0.3, 0.7)})
-    return BoundaryConditions(dimension=2, default_bc=BCType.PERIODIC, segments=[exit_])
-
-
-@pytest.mark.parametrize(
-    ("make_bc", "error", "message"),
-    [
-        (_half_periodic, NotImplementedError, "periodic on one face only"),
-        (_region_only_exit, ValueError, "covers part of the x_max face"),
-    ],
-    ids=["half-periodic-axis", "region-only-exit"],
-)
-def test_a_boundary_whose_axes_cannot_be_read_per_face_is_refused(make_bc, error, message):
-    """Two shapes the per-face reading cannot settle, refused rather than guessed.
-
-    An axis periodic on one face has no answer: the ghosts would wrap one wall and mirror the other. The exit,
-    given only a region, covers part of x_max and is not periodic where the periodic default governs the rest:
-    the face owner refuses it (#2512 row B1). Before the owner, the ghosts read it as nowhere -- every face
-    periodic -- and the accessor as every face.
-    """
-    from mfgarchon.operators.differential.gradient import value_gradient
-
-    grid = TensorProductGrid(bounds=[(0.0, 1.0), (0.0, 1.0)], Nx_points=[9, 9], boundary_conditions=make_bc())
-    x, _ = np.meshgrid(*grid.coordinates, indexing="ij")
-    with pytest.raises(error, match=message):
-        value_gradient(grid, x**2, time=0.0)
+    return BoundaryConditions(dimension=2, segments=walls)
 
 
 def test_region_named_faces_are_read_as_their_faces():
-    """Walls and seam placed by face-label region names are a channel, read the same way by every reader.
+    """Walls placed by face-label region names beside a periodic y are a channel, read the same way by every reader.
 
     This was refused while the ghosts' resolver and `get_bc_type_at_boundary` disagreed on a segment with no
-    ``boundary``: in segment order it closed the seam or left the walls on the ghost, a drift difference of 0.36.
-    The face owner (#2512 row B1) reads ``region_name="x_min"`` as the x_min face for every reader, so x is closed
-    and y periodic: on u = x**2 the closed axis gives 2x exactly (walls included) and the periodic one 0.
+    ``boundary``. The face owner (#2512 row B1) reads ``region_name="x_min"`` as the x_min face for every reader, so
+    x is closed, and y is the grid's periodic axis (#3125): on u = x**2 the closed axis gives 2x exactly (walls
+    included) and the periodic one 0.
     """
     from mfgarchon.operators.differential.gradient import value_gradient
 
-    grid = TensorProductGrid(bounds=[(0.0, 1.0), (0.0, 1.0)], Nx_points=[9, 9], boundary_conditions=_region_named_mix())
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0), (0.0, 1.0)], Nx_points=[9, 9], boundary_conditions=_region_named_walls(), periodic_dims=(1,)
+    )
     x, _ = np.meshgrid(*grid.coordinates, indexing="ij")
     gx, gy = value_gradient(grid, x**2, time=0.0)
     np.testing.assert_allclose(gx, 2 * x, rtol=0, atol=1e-11, err_msg="the closed axis is not closed")
@@ -203,21 +159,13 @@ def test_region_named_faces_are_read_as_their_faces():
 
 
 def test_a_uniform_periodic_boundary_is_periodic_whatever_its_default():
-    """One unrestricted periodic segment covers every face for both resolvers, and neither reads the default.
-
-    `geometric_operations` counts the default all the same, so a no-flux default made this look like a mix
-    of periodic and non-periodic faces and its segment, having no ``boundary``, was refused (#2471). The
-    shape comes from ``mixed_bc`` with one periodic segment.
-    Both axes must keep the wrap: the central stencil on a sinusoid is exact up to its own factor
-    sin(2 pi h) / h at every node, seams included.
+    """A grid periodic on both axes keeps the wrap on both: the central stencil on a sinusoid is exact up to its own
+    factor sin(2 pi h) / h at every node, seams included. Named for the BC spelling it pinned until periodicity became
+    the grid's (#2471, #3125).
     """
-    from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
     from mfgarchon.operators.differential.gradient import value_gradient
 
-    bc = BoundaryConditions(
-        dimension=2, default_bc=BCType.NO_FLUX, segments=[BCSegment(name="all", bc_type=BCType.PERIODIC)]
-    )
-    grid = TensorProductGrid(bounds=[(0.0, 1.0), (0.0, 1.0)], Nx_points=[21, 31], boundary_conditions=bc)
+    grid = TensorProductGrid(bounds=[(0.0, 1.0), (0.0, 1.0)], Nx_points=[21, 31], periodic_dims=(0, 1))
     x, y = np.meshgrid(*grid.coordinates, indexing="ij")
     hx, hy = (float(h) for h in grid.get_grid_spacing())
     gx, gy = value_gradient(grid, np.sin(2 * np.pi * (x - 0.137)) + np.sin(2 * np.pi * (y - 0.41)), time=0.0)

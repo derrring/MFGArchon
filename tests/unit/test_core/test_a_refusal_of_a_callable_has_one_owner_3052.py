@@ -158,7 +158,10 @@ _STAGE_1_LEFT = {
 #: moved since: `HJBFDMSolver.__init__`'s refusal of its ``newton_tolerance`` is `base_hjb.checked_inner_tolerance`'s,
 #: still a ``ValueError`` (#1885, ruling 7575160952). And one has been added: `HJBFDMSolver.__init__`'s refusal of an
 #: unnamed ``solver_type``, a member as its refusal of ``relaxation`` is (#1885; ruling 7594630314). Two have been
-#: deleted with `load_config_file` (#3025).
+#: deleted with `load_config_file` (#3025). Five left with the periodic boundary condition (#3125): `wrapping_axes`'s,
+#: `bind_periodic_convention`'s two, `get_topology_per_dimension`'s ``TypeError`` (it reads the geometry) and one of
+#: `MeshfreeApplicator.apply`'s; its new raises beside members in five functions are none of them members, and the raise
+#: it removed from `HJBGFDMSolver._bc_row_for_point`, of a PERIODIC type, was not one.
 _STAGE_2 = json.loads((Path(__file__).resolve().parent / "fixtures" / "stage_2_members_3052.json").read_text())
 
 #: Stage 3 (#3052): the clauses taking ``Exception`` that plan v3's census 2 finds between a member's raise and the caller

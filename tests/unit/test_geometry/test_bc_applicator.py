@@ -17,7 +17,6 @@ from mfgarchon.geometry.boundary import (
     neumann_bc,
     no_flux_bc,
     # Factory functions for creating BCs
-    periodic_bc,
 )
 
 
@@ -76,12 +75,6 @@ class TestLazyDimensionBinding:
     def test_neumann_bc_no_dimension(self):
         """Test creating Neumann BC without dimension."""
         bc = neumann_bc(value=0.0)  # No dimension specified
-        assert bc.dimension is None
-        assert not bc.is_bound
-
-    def test_periodic_bc_no_dimension(self):
-        """Test creating Periodic BC without dimension."""
-        bc = periodic_bc()  # No dimension specified
         assert bc.dimension is None
         assert not bc.is_bound
 
@@ -312,40 +305,26 @@ class TestSDFParticleBCHandler:
 
 
 class TestTopologyClasses:
-    """Test Topology implementations (PeriodicTopology, BoundedTopology)."""
-
-    def test_periodic_topology_creation(self):
-        """Test PeriodicTopology initialization."""
-        from mfgarchon.geometry.boundary import PeriodicTopology
-
-        topo = PeriodicTopology(dimension=2, shape=(10, 15))
-        assert topo.is_periodic is True
-        assert topo.dimension == 2
-        assert topo.shape == (10, 15)
+    """Test the BoundedTopology implementation."""
 
     def test_bounded_topology_creation(self):
         """Test BoundedTopology initialization."""
         from mfgarchon.geometry.boundary import BoundedTopology
 
         topo = BoundedTopology(dimension=3, shape=(5, 6, 7))
-        assert topo.is_periodic is False
         assert topo.dimension == 3
         assert topo.shape == (5, 6, 7)
 
     def test_topology_dimension_shape_mismatch_error(self):
         """Test that mismatched dimension and shape raises error."""
-        from mfgarchon.geometry.boundary import PeriodicTopology
+        from mfgarchon.geometry.boundary import BoundedTopology
 
         with pytest.raises(ValueError, match="Shape length"):
-            PeriodicTopology(dimension=2, shape=(10, 15, 20))
+            BoundedTopology(dimension=2, shape=(10, 15, 20))
 
     def test_topology_repr(self):
         """Test topology string representation."""
-        from mfgarchon.geometry.boundary import BoundedTopology, PeriodicTopology
-
-        periodic = PeriodicTopology(dimension=2, shape=(10, 10))
-        assert "PeriodicTopology" in repr(periodic)
-        assert "dimension=2" in repr(periodic)
+        from mfgarchon.geometry.boundary import BoundedTopology
 
         bounded = BoundedTopology(dimension=2, shape=(10, 10))
         assert "BoundedTopology" in repr(bounded)
@@ -690,24 +669,7 @@ class TestCalculatorClasses:
 
 
 class TestGhostBuffer:
-    """Test GhostBuffer with Topology/Calculator composition."""
-
-    def test_ghost_buffer_periodic_2d(self):
-        """Test GhostBuffer with periodic topology in 2D."""
-        from mfgarchon.geometry.boundary import GhostBuffer, PeriodicTopology
-
-        topo = PeriodicTopology(dimension=2, shape=(5, 5))
-        buffer = GhostBuffer(topo)
-
-        # Set interior to a gradient
-        buffer.interior[:] = np.arange(25).reshape(5, 5)
-        buffer.update()
-
-        # Check periodic wrap-around
-        # Low ghost should equal high interior
-        np.testing.assert_array_equal(buffer.padded[0, 1:-1], buffer.padded[-2, 1:-1])
-        # High ghost should equal low interior
-        np.testing.assert_array_equal(buffer.padded[-1, 1:-1], buffer.padded[1, 1:-1])
+    """Test GhostBuffer with BoundedTopology/Calculator composition."""
 
     def test_ghost_buffer_bounded_dirichlet_2d(self):
         """Test GhostBuffer with bounded topology and Dirichlet BC."""
@@ -748,34 +710,6 @@ class TestGhostBuffer:
         # Zero Neumann: ghost = interior (edge extension)
         np.testing.assert_array_almost_equal(buffer.padded[0, 1:-1], buffer.interior[0, :])
 
-    def test_ghost_buffer_bounded_requires_calculator(self):
-        """Test that bounded topology requires calculator."""
-        from mfgarchon.geometry.boundary import BoundedTopology, GhostBuffer
-
-        topo = BoundedTopology(dimension=2, shape=(5, 5))
-        with pytest.raises(ValueError, match="requires a BoundaryCalculator"):
-            GhostBuffer(topo)  # No calculator provided
-
-    def test_ghost_buffer_periodic_ignores_calculator(self):
-        """Test that periodic topology ignores calculator (uses wrap-around)."""
-        from mfgarchon.geometry.boundary import (
-            DirichletCalculator,
-            GhostBuffer,
-            PeriodicTopology,
-        )
-
-        topo = PeriodicTopology(dimension=2, shape=(5, 5))
-        calc = DirichletCalculator(boundary_value=999.0)  # Should be ignored
-        buffer = GhostBuffer(topo, calc)
-
-        buffer.interior[:] = np.arange(25).reshape(5, 5)
-        buffer.update()
-
-        # Should use wrap-around, not Dirichlet
-        # If Dirichlet were used, ghost would be 2*999 - interior
-        # With wrap-around, ghost[0] = interior[-1]
-        np.testing.assert_array_equal(buffer.padded[0, 1:-1], buffer.padded[-2, 1:-1])
-
     def test_ghost_buffer_properties(self):
         """Test GhostBuffer property accessors."""
         from mfgarchon.geometry.boundary import (
@@ -797,10 +731,10 @@ class TestGhostBuffer:
 
     def test_ghost_buffer_reset(self):
         """Test GhostBuffer reset method."""
-        from mfgarchon.geometry.boundary import GhostBuffer, PeriodicTopology
+        from mfgarchon.geometry.boundary import BoundedTopology, DirichletCalculator, GhostBuffer
 
-        topo = PeriodicTopology(dimension=1, shape=(10,))
-        buffer = GhostBuffer(topo)
+        topo = BoundedTopology(dimension=1, shape=(10,))
+        buffer = GhostBuffer(topo, DirichletCalculator(boundary_value=0.0), dx=0.1)
 
         buffer.interior[:] = 5.0
         buffer.reset(fill_value=0.0)
@@ -809,32 +743,15 @@ class TestGhostBuffer:
 
     def test_ghost_buffer_copy_to_interior(self):
         """Test GhostBuffer copy_to_interior method."""
-        from mfgarchon.geometry.boundary import GhostBuffer, PeriodicTopology
+        from mfgarchon.geometry.boundary import BoundedTopology, DirichletCalculator, GhostBuffer
 
-        topo = PeriodicTopology(dimension=2, shape=(3, 3))
-        buffer = GhostBuffer(topo)
+        topo = BoundedTopology(dimension=2, shape=(3, 3))
+        buffer = GhostBuffer(topo, DirichletCalculator(boundary_value=0.0), dx=0.1)
 
         data = np.array([[1, 2, 3], [4, 5, 6], [7, 8, 9]], dtype=float)
         buffer.copy_to_interior(data)
 
         np.testing.assert_array_equal(buffer.interior, data)
-
-    def test_ghost_buffer_3d_periodic(self):
-        """Test GhostBuffer with 3D periodic topology."""
-        from mfgarchon.geometry.boundary import GhostBuffer, PeriodicTopology
-
-        topo = PeriodicTopology(dimension=3, shape=(4, 4, 4))
-        buffer = GhostBuffer(topo)
-
-        # Set a 3D gradient
-        for i in range(4):
-            buffer.interior[i, :, :] = float(i)
-
-        buffer.update()
-
-        # Check wrap-around on first axis
-        np.testing.assert_array_equal(buffer.padded[0, 1:-1, 1:-1], buffer.padded[-2, 1:-1, 1:-1])
-        np.testing.assert_array_equal(buffer.padded[-1, 1:-1, 1:-1], buffer.padded[1, 1:-1, 1:-1])
 
 
 class TestLinearReflectionNeumannFlux:

@@ -305,8 +305,14 @@ class TestDiffusionOperatorSingleSource:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             for name, u, coeff, sp, bc in cases:
-                a = np.asarray(apply_diffusion(u, coeff, sp, bc=bc))
-                b = np.asarray(tc_diffusion(u, coeff, sp, bc=bc))
+                # Without a BC every axis wraps (#3125).
+                periods = (
+                    None
+                    if bc is not None
+                    else {axis: n * h for axis, (n, h) in enumerate(zip(u.shape, sp, strict=True))}
+                )
+                a = np.asarray(apply_diffusion(u, coeff, sp, bc=bc, periods=periods))
+                b = np.asarray(tc_diffusion(u, coeff, sp, bc=bc, periods=periods))
                 np.testing.assert_array_equal(a, b, err_msg=name)
 
 

@@ -26,16 +26,16 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import compute_hjb_jacobian, c
 from mfgarchon.backends import NumPyBackend
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 
 NX = 21
 X = np.linspace(0.0, 1.0, NX)
 BOUNDS = np.array([[0.0, 1.0]])
 
 
-@pytest.mark.parametrize("bc_factory", [no_flux_bc, periodic_bc], ids=["no_flux", "periodic"])
+@pytest.mark.parametrize("periodic", [False, True], ids=["no_flux", "periodic"])
 @pytest.mark.parametrize("upwind", [True, False], ids=["upwind", "central"])
-def test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip(bc_factory, upwind):
+def test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip(periodic, upwind):
     problem = MFGProblem(
         model=Model(
             hamiltonian=SeparableHamiltonian(
@@ -43,7 +43,12 @@ def test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip(bc_
             ),
             volatility=0.3,
         ),
-        domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[NX], boundary_conditions=bc_factory(dimension=1)),
+        domain=TensorProductGrid(
+            bounds=[(0.0, 1.0)],
+            Nx_points=[NX],
+            boundary_conditions=None if periodic else no_flux_bc(dimension=1),
+            periodic_dims=(0,) if periodic else None,
+        ),
         conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=1.0),
         Nt=10,
     )

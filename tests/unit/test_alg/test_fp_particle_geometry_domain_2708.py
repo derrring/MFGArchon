@@ -17,7 +17,7 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers import FPParticleSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.implicit import DifferenceDomain, Hyperrectangle, Hypersphere
 
 _N = 500
@@ -166,7 +166,10 @@ def test_a_box_on_the_grid_reaches_no_placement(case):
         return
     if case == "a keyword box on a periodic grid":
         grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[21, 21], periodic_dims=(0, 1))
-        solver = _solver(grid, bc=periodic_bc(2), implicit_domain=_box())
+        # Every axis wraps by the grid's declaration, so the solver has no BC of its own (#3125).
+        solver = FPParticleSolver(
+            _problem(grid), num_particles=_N, seed=1, density_mode="query_only", implicit_domain=_box()
+        )
         assert solver._implicit_domain is None
         assert np.isfinite(_solve(solver, _corner_start(), [0.5, 0.5])).all()
         return

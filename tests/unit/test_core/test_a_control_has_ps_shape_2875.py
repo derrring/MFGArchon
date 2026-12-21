@@ -34,7 +34,7 @@ from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonia
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.geometry import Mesh1D, TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 
 T, NT, SIGMA = 0.5, 10, 0.3
 
@@ -91,9 +91,14 @@ def _components(h, dim=1, level=1.0):
     )
 
 
-def _grid_problem(h, n, dim=1, bc=None):
-    bc = no_flux_bc(dimension=dim) if bc is None else bc
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, boundary_conditions=bc)
+def _grid_problem(h, n, dim=1, periodic=False):
+    """``periodic``: the grid declares every axis periodic (#3125); otherwise every face is a wall."""
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0)] * dim,
+        Nx_points=[n] * dim,
+        boundary_conditions=None if periodic else no_flux_bc(dimension=dim),
+        periodic_dims=tuple(range(dim)) if periodic else None,
+    )
     return MFGProblem(geometry=grid, T=T, Nt=NT, volatility=SIGMA, components=_components(h, dim))
 
 
@@ -134,16 +139,16 @@ def _particle(h):
     return solver.solve_fp_system(_m0(x), potential_field=_u(x), show_progress=False)
 
 
-def _fvm(h, bc=None):
+def _fvm(h, periodic=False):
     from mfgarchon.alg.numerical.fp_solvers.fp_fvm import FPFVMSolver
 
-    problem = _grid_problem(h, 15, bc=bc)
+    problem = _grid_problem(h, 15, periodic=periodic)
     x = problem.geometry.coordinates[0]
     return FPFVMSolver(problem).solve_fp_system(_m0(x), potential_field=_u(x), show_progress=False)
 
 
 def _fvm_periodic(h):
-    return _fvm(h, bc=periodic_bc(dimension=1))
+    return _fvm(h, periodic=True)
 
 
 def _network_problem(form):

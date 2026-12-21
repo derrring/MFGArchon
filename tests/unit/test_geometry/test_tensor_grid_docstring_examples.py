@@ -24,7 +24,6 @@ from mfgarchon.geometry.boundary import (
     dirichlet_bc,
     neumann_bc,
     no_flux_bc,
-    periodic_bc,
 )
 from mfgarchon.geometry.grids.tensor_grid import TensorProductGrid
 
@@ -70,7 +69,6 @@ def test_constructor_docstring_example_runs(lineno, code):
         "no_flux_bc": no_flux_bc,
         "dirichlet_bc": dirichlet_bc,
         "neumann_bc": neumann_bc,
-        "periodic_bc": periodic_bc,
         "BoundaryConditions": BoundaryConditions,
         "BCType": BCType,
     }
@@ -136,7 +134,6 @@ def test_annotated_example_values_are_truthful(lineno, expr, expected):
         "no_flux_bc": no_flux_bc,
         "dirichlet_bc": dirichlet_bc,
         "neumann_bc": neumann_bc,
-        "periodic_bc": periodic_bc,
         "BoundaryConditions": BoundaryConditions,
         "BCType": BCType,
     }

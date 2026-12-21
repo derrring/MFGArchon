@@ -351,21 +351,6 @@ class TestRobinFailLoud:
         with pytest.raises(NotImplementedError, match="declares x, but the FEM Robin load"):
             assemble_robin_terms(basis, bc, D=0.5, lump=False)
 
-    def test_periodic_still_fails_loud(self):
-        """Periodic FEM BC remains deferred (Issue #1237): the condensation adapter must still
-        raise. This is unchanged behavior -- the Robin work does not touch Periodic."""
-        from mfgarchon.alg.numerical.fem.assembly import assemble_stiffness, create_basis
-        from mfgarchon.alg.numerical.fem.bc_adapter import apply_bc_to_fem_system
-
-        mesh = skfem.MeshTri.init_sqsymmetric().refined(1)
-        basis = create_basis(mesh, order=1)
-        A = assemble_stiffness(basis)
-        bc = BoundaryConditions(
-            dimension=2, segments=[BCSegment(name="p", bc_type=BCType.PERIODIC, alpha=1.0, beta=1.0)]
-        )
-        with pytest.raises(NotImplementedError, match="Periodic"):
-            apply_bc_to_fem_system(A, np.zeros(basis.N), basis, bc)
-
 
 @pytest.mark.integration
 class TestRobinHookIsNoOpWithoutRobin:

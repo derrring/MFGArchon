@@ -163,13 +163,11 @@ def test_every_other_member_is_untouched(build, bc_type):
         ("mixed", "DIRICHLET"): (-3.1, -5.2),
         ("mixed", "NEUMANN"): (3.1, 5.2),
         ("mixed", "NO_FLUX"): (3.1, 5.2),
-        ("mixed", "PERIODIC"): (6.6, 2.5),
         ("mixed", "REFLECTING"): (3.1, 5.2),
         ("mixed", "ROBIN"): (-3.1, -5.2),
         ("uniform", "DIRICHLET"): (-3.1, -5.2),
         ("uniform", "NEUMANN"): (3.1, 5.2),
         ("uniform", "NO_FLUX"): (3.1, 5.2),
-        ("uniform", "PERIODIC"): (6.6, 2.5),
         ("uniform", "REFLECTING"): (3.1, 5.2),
         ("uniform", "ROBIN"): (-3.1, -5.2),
     }

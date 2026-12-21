@@ -949,8 +949,6 @@ class TestBoundaryGradientBCAware1384:
         the analytic derivative instead cannot go stale that way: it is external to both stencils.
         """
         from mfgarchon.alg.numerical.hjb_solvers import base_hjb
-        from mfgarchon.geometry.boundary import periodic_bc as _pb
-        from mfgarchon.geometry.boundary.types import PeriodicGridConvention
 
         Nx = 21
         x = np.linspace(0.0, 1.0, Nx)
@@ -958,10 +956,9 @@ class TestBoundaryGradientBCAware1384:
         U = np.sin(2 * np.pi * x)
         analytic = 2 * np.pi * np.cos(2 * np.pi * x)
 
-        # The field lives on np.linspace(0, 1, Nx) -- endpoint-inclusive -- and this BC is built
-        # bare, so it says which layout it is for; a grid would otherwise bind that (Issue #1822).
-        bc = _pb(dimension=1, convention=PeriodicGridConvention.ENDPOINT_INCLUSIVE)
-        bc_aware = base_hjb._compute_gradient_array_1d(U, dx, bc=bc, upwind=False, time=0.0)
+        # The field lives on np.linspace(0, 1, Nx) -- endpoint-inclusive: the period 1.0 is (Nx - 1) * dx, which
+        # decides that layout (#1822, #3125).
+        bc_aware = base_hjb._compute_gradient_array_1d(U, dx, bc=None, upwind=False, time=0.0, periods={0: 1.0})
 
         # A central difference on this grid is O(h^2); at Nx=21 that is ~0.10 for this field, and
         # the tolerance is set from the INTERIOR error so the endpoints cannot hide behind a

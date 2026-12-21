@@ -521,7 +521,7 @@ def test_a_declaration_that_is_absent_disables_the_gate_rather_than_failing_clos
         _SUPPORTED_BC_TYPES = None
 
     assert _Undeclared(dimension=1).supported_bc_types is None
-    _Undeclared(dimension=1).apply(_LINE.copy(), _uniform_bc(BCType.PERIODIC, 1), grid_spacing=0.25)
+    _Undeclared(dimension=1).apply(_LINE.copy(), _uniform_bc(BCType.NO_FLUX, 1), grid_spacing=0.25)
 
 
 def test_the_gate_reads_default_bc_and_not_only_the_segments():
@@ -540,7 +540,7 @@ def test_the_gate_reads_default_bc_and_not_only_the_segments():
     bc = BoundaryConditions(
         segments=[BCSegment(name="s", bc_type=BCType.DIRICHLET, value=1.0)],
         dimension=1,
-        default_bc=BCType.PERIODIC,
+        default_bc=BCType.NO_FLUX,
     )
     with pytest.raises(NotImplementedError, match="does not support"):
         _DirichletOnly(dimension=1).apply(_LINE.copy(), bc, grid_spacing=0.25)

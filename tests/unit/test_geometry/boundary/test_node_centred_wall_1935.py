@@ -47,12 +47,12 @@ def test_the_no_flux_wall_row_converges_at_second_order():
     assert np.log2(coarse / wall) > 1.9, f"wall order {np.log2(coarse / wall):.2f} (0.00 with the cell mirror)"
     assert wall < 1.1 * interior, f"wall error {wall:.3e} against interior {interior:.3e}"
 
-    # Control: the ghost path is what the wall row reads. Without a BC the operator wraps, and the wall row of
-    # this non-periodic field is wrong by O(1/h^2) -- 795 at 21 points in #1935's measurement.
+    # Control: the ghost path is what the wall row reads. Wrapped instead (periods=, #3125), the wall row of this
+    # non-periodic field is wrong by O(1/h^2) -- 795 at 21 points in #1935's measurement.
     from mfgarchon.operators.differential.laplacian import LaplacianOperator
 
     x = np.linspace(0.0, 1.0, 81)
-    bare = np.asarray(LaplacianOperator(spacings=[x[1] - x[0]], field_shape=(81,), bc=None) @ u(x)).ravel()
+    bare = np.asarray(LaplacianOperator(spacings=[x[1] - x[0]], field_shape=(81,), periods={0: 1.0}) @ u(x)).ravel()
     assert abs(bare[0] - lap_true(x)[0]) > 100 * wall, "without a BC the wall row did not move: the ghost is not read"
 
 

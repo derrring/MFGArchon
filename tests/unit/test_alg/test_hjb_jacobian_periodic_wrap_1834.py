@@ -5,8 +5,7 @@ row i's neighbours as ``(i - 1) % Nx`` and ``(i + 1) % Nx``. On the endpoint-inc
 `TensorProductGrid` builds, node Nx-1 is node 0, so the residual's ghost for row 0 is ``U[Nx-2]`` and for row
 Nx-1 is ``U[1]``. The `% Nx` columns were never those, and the Hamiltonian half of both wrap entries was
 missing: ``J[0, 19] = -18`` against a residual derivative of ``-155.7`` on #1822's fixture at 6c0610d2, and
-Newton stalled. Under ``bc=None``, the legacy exclusive-periodic residual, the band assembly dropped the wrap
-entries too: 85% relative on a random state, on both schemes, at 1fcd15b4.
+Newton stalled.
 
 Both presets of #2313's numerical Hamiltonian are covered: the FD-fallback arm is the default production path, and it
 reads the preset through its own gradient of the perturbed state.
@@ -29,14 +28,21 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.backends import create_backend
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 
 _N = 21
 _X = np.linspace(0.0, 1.0, _N)
 _M = 1.0 + 0.5 * np.cos(2 * np.pi * _X + 1.1)
 
 
-def _problem(bc):
+def _grid(boundary: str) -> TensorProductGrid:
+    """No-flux, or x periodic: the grid declares it (#3125)."""
+    if boundary == "no_flux":
+        return TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[_N], boundary_conditions=no_flux_bc(dimension=1))
+    return TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[_N], periodic_dims=(0,))
+
+
+def _problem(boundary: str):
     hamiltonian = SeparableHamiltonian(
         control_cost=QuadraticControlCost(control_cost=1.0), coupling=lambda m: m, coupling_dm=lambda m: 1.0
     )
@@ -44,7 +50,7 @@ def _problem(bc):
         warnings.simplefilter("ignore")
         return MFGProblem(
             model=Model(hamiltonian=hamiltonian, volatility=0.3),
-            domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[_N], boundary_conditions=bc),
+            domain=_grid(boundary),
             conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.5),
             Nt=10,
         )
@@ -53,9 +59,7 @@ def _problem(bc):
 def _states(identify_endpoints: bool):
     """Four states: two phases, each with both signs, so each wrap row sees the forward and the backward branch.
 
-    ``identify_endpoints`` makes ``U[-1] == U[0]``, which the grid-periodic convention requires. The legacy
-    ``bc=None`` residual wraps between those two columns, so on such a state its wrap difference is zero and
-    its wrap entries carry no Hamiltonian part to get wrong: that case gets states whose ends differ.
+    ``identify_endpoints`` makes ``U[-1] == U[0]``, which the endpoint-inclusive layout requires.
     """
     for phase in (0.7, 2.4):
         for sign in (1.0, -1.0):
@@ -70,12 +74,12 @@ def _states(identify_endpoints: bool):
 @pytest.mark.parametrize("numerical_hamiltonian", ["engquist_osher", "rouy_tourin"])
 @pytest.mark.parametrize("assembly", ["fd_fallback", "analytic"])
 @pytest.mark.parametrize("upwind", [True, False], ids=["upwind", "central"])
-@pytest.mark.parametrize("boundary", ["periodic", "periodic_bc_none", "no_flux"])
+@pytest.mark.parametrize("boundary", ["periodic", "no_flux"])
 def test_the_jacobian_is_the_derivative_of_the_residual(
     boundary: str, upwind: bool, assembly: str, numerical_hamiltonian: str
 ):
-    problem = _problem(no_flux_bc(dimension=1) if boundary == "no_flux" else periodic_bc(dimension=1))
-    bc = None if boundary == "periodic_bc_none" else problem.geometry.get_boundary_conditions()
+    problem = _problem(boundary)
+    bc = problem.geometry.get_boundary_conditions()
     bounds = problem.geometry.get_bounds()
     domain_bounds = np.array([[bounds[0][0], bounds[1][0]]])
     backend = create_backend("numpy") if assembly == "fd_fallback" else None

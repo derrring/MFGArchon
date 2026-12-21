@@ -63,14 +63,13 @@ import numpy as np
 
 from mfgarchon.alg.numerical.fp_solvers.fp_fvm import FPFVMSolver
 from mfgarchon.alg.numerical.fp_solvers.fp_semi_lagrangian_adjoint import FPSLSolver
-from mfgarchon.geometry.boundary import neumann_bc, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import neumann_bc, no_flux_bc
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from mfgarchon.alg.numerical.fp_solvers.base_fp import BaseFPSolver
     from mfgarchon.core.mfg_problem import MFGProblem
-    from mfgarchon.geometry.boundary import BoundaryConditions
 
 FAMILIES: dict[str, Callable[[MFGProblem], BaseFPSolver]] = {
     "fvm_upwind": lambda problem: FPFVMSolver(problem, reconstruction="upwind"),
@@ -246,11 +245,15 @@ def _ids(cases: list[tuple]) -> list[str]:
     return ["-".join(str(part) for part in case) for case in cases]
 
 
-def solve(family: str, name: str, level: int, bc: BoundaryConditions | None = None) -> tuple[float, dict, np.ndarray]:
-    """At ladder level ``level``: the L1 error at T under the problem's measure, the per-face max error, the density."""
+_CELLS_OWN = object()
+
+
+def solve(family: str, name: str, level: int, bc: object = _CELLS_OWN) -> tuple[float, dict, np.ndarray]:
+    """At ladder level ``level``: the L1 error at T under the problem's measure, the per-face max error, the density.
+    ``bc`` replaces the cell's own, None being every axis periodic, as in `_problem`."""
     cell = CELLS[name]
     n, nt = LEVELS[level], NTS[cell.d][level]
-    _, problem = _problem(cell.d, n, nt, bc if bc is not None else cell.bc())
+    _, problem = _problem(cell.d, n, nt, cell.bc() if bc is _CELLS_OWN else bc)
     shape = (n,) * cell.d
     axes = np.meshgrid(*[np.linspace(0.0, 1.0, n)] * cell.d, indexing="ij")
     u = np.broadcast_to(np.asarray(cell.u(axes, cell.d), dtype=float), shape)
@@ -295,7 +298,8 @@ def test_every_declared_bc_type_has_a_cell_in_both_dimensions():
         if dim in NEUMANN_DIMS:
             covered.add("neumann")
         for cls in (FPFVMSolver, FPSLSolver):
-            declared = {t.value for t in cls._SUPPORTED_BC_TYPES}
+            # and a domain periodic on every axis, which the family accepts and the geometry declares (#3125)
+            declared = {t.value for t in cls._SUPPORTED_BC_TYPES} | {"periodic"}
             assert declared == covered, (
                 f"{cls.__name__} {dim}-D: declared {sorted(declared)}, covered {sorted(covered)}"
             )
@@ -355,7 +359,7 @@ def test_the_rival_condition_misses_the_record(family: str, name: str):
         with pytest.raises(ValueError, match="Clipping it to zero would fabricate"):
             solve(family, name, 0, bc=no_flux_bc(dimension=d))
         return
-    got = solve(family, name, 0, bc=periodic_bc(dimension=d))[0]
+    got = solve(family, name, 0, bc=None)[0]
     want = MEASURED[(family, name)][0][0]
     assert not want / LEVEL_FACTOR <= got <= want * LEVEL_FACTOR, (
         f"{family} {name}: under the rival condition the L1 error is {got:.4e}, inside the band around the recorded "

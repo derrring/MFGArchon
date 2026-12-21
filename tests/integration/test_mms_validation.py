@@ -226,7 +226,6 @@ class TestMMSFokkerPlanck1D:
         Expected: 2nd order convergence (error ~ O(h^2))
         """
         from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-        from mfgarchon.geometry import periodic_bc
 
         sigma = 0.2
         T = 0.5
@@ -237,10 +236,8 @@ class TestMMSFokkerPlanck1D:
         errors = []
 
         for Nx in resolutions:
-            # Create problem
-            geometry = TensorProductGrid(
-                bounds=[(0.0, 1.0)], Nx_points=[Nx], boundary_conditions=no_flux_bc(dimension=1)
-            )
+            # Create problem: the axis is periodic, which the grid declares (#3125)
+            geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[Nx], periodic_dims=(0,))
             problem = MFGProblem(
                 geometry=geometry,
                 T=T,
@@ -254,8 +251,7 @@ class TestMMSFokkerPlanck1D:
             m_init = manufactured.solution(0.0, x_grid)
 
             # For pure diffusion (no advection), solve FP
-            bc = periodic_bc(dimension=1)
-            solver = FPFDMSolver(problem, boundary_conditions=bc)
+            solver = FPFDMSolver(problem)
 
             # Create zero drift field (shape: Nt+1 x Nx)
             U_zero = np.zeros((problem.Nt + 1, Nx))
@@ -350,7 +346,6 @@ class TestMMSFokkerPlanck1D:
         Expected: convergence as grid refines (error dominated by spatial discretization).
         """
         from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-        from mfgarchon.geometry import periodic_bc
 
         sigma = 0.2
         T = 0.3
@@ -360,9 +355,8 @@ class TestMMSFokkerPlanck1D:
         errors = []
 
         for Nx in resolutions:
-            geometry = TensorProductGrid(
-                bounds=[(0.0, 1.0)], Nx_points=[Nx], boundary_conditions=no_flux_bc(dimension=1)
-            )
+            # The axis is periodic, which the grid declares (#3125)
+            geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[Nx], periodic_dims=(0,))
             # Fine time stepping to minimize temporal error
             Nt = max(200, Nx * 4)
             problem = MFGProblem(geometry=geometry, T=T, Nt=Nt, volatility=sigma, components=_default_components())
@@ -370,8 +364,7 @@ class TestMMSFokkerPlanck1D:
             x_grid = geometry.coordinates[0]
             m_init = manufactured.solution(0.0, x_grid)
 
-            bc = periodic_bc(dimension=1)
-            solver = FPFDMSolver(problem, boundary_conditions=bc)
+            solver = FPFDMSolver(problem)
 
             # Zero drift (pure diffusion + source)
             U_zero = np.zeros((problem.Nt + 1, Nx))
@@ -455,15 +448,12 @@ class TestMMSConvergenceRates:
         - dirichlet: Gaussian (absorbed at boundaries)
         """
         from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-        from mfgarchon.geometry import dirichlet_bc, no_flux_bc, periodic_bc
+        from mfgarchon.geometry import dirichlet_bc, no_flux_bc
 
         sigma = 0.15
         T = 0.2
 
-        # Select manufactured solution and BC based on type
-        def make_periodic_bc():
-            return periodic_bc(dimension=1)
-
+        # Select manufactured solution and BC based on type; a periodic axis is the grid's, with no BC (#3125)
         def make_no_flux_bc():
             return no_flux_bc(dimension=1)
 
@@ -472,7 +462,7 @@ class TestMMSConvergenceRates:
 
         if bc_type == "periodic":
             manufactured = DiffusionSinusoid1D(sigma=sigma, amplitude=0.3)
-            bc_func = make_periodic_bc
+            bc_func = None
         elif bc_type == "no_flux":
             manufactured = GaussianDensity1D(x0=0.5, s0=0.1, sigma=sigma)
             bc_func = make_no_flux_bc
@@ -484,9 +474,8 @@ class TestMMSConvergenceRates:
         errors = []
 
         for Nx in resolutions:
-            geometry = TensorProductGrid(
-                bounds=[(0.0, 1.0)], Nx_points=[Nx], boundary_conditions=no_flux_bc(dimension=1)
-            )
+            walls = {"periodic_dims": (0,)} if bc_func is None else {"boundary_conditions": no_flux_bc(dimension=1)}
+            geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[Nx], **walls)
             # Use more time steps to minimize temporal error
             Nt = max(100, Nx * 2)
             problem = MFGProblem(geometry=geometry, T=T, Nt=Nt, volatility=sigma, components=_default_components())
@@ -494,8 +483,7 @@ class TestMMSConvergenceRates:
             x_grid = geometry.coordinates[0]  # 1D grid
             m_init = manufactured.solution(0.0, x_grid)
 
-            bc = bc_func()
-            solver = FPFDMSolver(problem, boundary_conditions=bc)
+            solver = FPFDMSolver(problem, **({} if bc_func is None else {"boundary_conditions": bc_func()}))
 
             U_zero = np.zeros((problem.Nt + 1, Nx))
             M_numerical = solver.solve_fp_system(M_initial=m_init, potential_field=U_zero, show_progress=False)
@@ -810,15 +798,13 @@ class TestMMSHJB1D:
         At t=T, the numerical solution should match the terminal condition.
         """
         from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
-        from mfgarchon.geometry import periodic_bc
 
         sigma = 0.2
         T = 0.5
         Nx = 51
 
-        # Pass BC to geometry - solvers retrieve BC via geometry.get_boundary_conditions()
-        bc = periodic_bc(dimension=1)
-        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[Nx], boundary_conditions=bc)
+        # The grid declares its periodic axis (#3125); solvers read it from the geometry
+        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[Nx], periodic_dims=(0,))
         problem = MFGProblem(geometry=geometry, T=T, Nt=50, volatility=sigma, components=_default_components())
 
         x_grid = geometry.coordinates[0]

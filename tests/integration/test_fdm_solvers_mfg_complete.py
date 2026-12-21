@@ -17,7 +17,7 @@ from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
-from mfgarchon.geometry import TensorProductGrid, dirichlet_bc, no_flux_bc, periodic_bc
+from mfgarchon.geometry import TensorProductGrid, dirichlet_bc, no_flux_bc
 
 
 def _default_hamiltonian():
@@ -122,8 +122,7 @@ class TestFDMSolversMFGIntegration:
         )
         problem = MFGProblem(geometry=geometry, components=components, T=1.0, Nt=30)
 
-        bc = periodic_bc()
-        fp_solver = FPFDMSolver(problem, boundary_conditions=bc)
+        fp_solver = FPFDMSolver(problem)
         hjb_solver = HJBFDMSolver(problem)
 
         mfg_solver = FixedPointIterator(

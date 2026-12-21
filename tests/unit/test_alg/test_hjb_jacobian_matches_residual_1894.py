@@ -23,7 +23,7 @@ from mfgarchon.backends import create_backend
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
 
 
 def _problem(sigma: float, nx: int) -> MFGProblem:
@@ -107,7 +107,7 @@ def test_the_extraction_refuses_an_operator_that_has_no_jacobian():
     """
     from mfgarchon.alg.numerical.hjb_solvers import base_hjb
 
-    def nonlinear(u, dx, bc=None, domain_bounds=None, time=0.0):
+    def nonlinear(u, dx, bc=None, domain_bounds=None, time=0.0, periods=None):
         return np.asarray(u, dtype=float) ** 2
 
     original = base_hjb._compute_laplacian_1d
@@ -127,7 +127,7 @@ def test_a_wide_operator_is_carried_rather_than_refused():
     """
     from mfgarchon.alg.numerical.hjb_solvers import base_hjb
 
-    def pentadiagonal(u, dx, bc=None, domain_bounds=None, time=0.0):
+    def pentadiagonal(u, dx, bc=None, domain_bounds=None, time=0.0, periods=None):
         a = np.asarray(u, dtype=float)
         return a + np.roll(a, 2)
 
@@ -222,9 +222,10 @@ def test_the_comb_tier_actually_fires_for_a_banded_operator(nx):
 
     base_hjb._compute_laplacian_1d = counting
     try:
-        for bc in (no_flux_bc(dimension=1), periodic_bc(dimension=1)):
+        # Periodic: x wraps with period nx * dx, the endpoint-exclusive layout (#3125).
+        for bc, periods in ((no_flux_bc(dimension=1), None), (None, {0: nx / (nx - 1)})):
             calls.clear()
-            base_hjb._bc_laplacian_bands(nx, 1.0 / (nx - 1), bc, 0.0)
+            base_hjb._bc_laplacian_bands(nx, 1.0 / (nx - 1), bc, 0.0, periods=periods)
             assert len(calls) <= 9, (
                 f"nx={nx}, {type(bc).__name__}: {len(calls)} probes -- the comb tier did not fire, "
                 f"so the O(Nx^2) fallback ran on a banded operator"
@@ -254,6 +255,7 @@ def test_nx_6_degenerates_the_comb_and_that_is_recorded_rather_than_assumed_away
     original = base_hjb._compute_laplacian_1d
 
     def count_for(nx, bc):
+        periods = {0: nx / (nx - 1)} if bc is None else None  # endpoint-exclusive (#3125)
         calls = []
 
         def counting(*args, **kwargs):
@@ -262,12 +264,12 @@ def test_nx_6_degenerates_the_comb_and_that_is_recorded_rather_than_assumed_away
 
         base_hjb._compute_laplacian_1d = counting
         try:
-            bands = base_hjb._bc_laplacian_bands(nx, 1.0 / (nx - 1), bc, 0.0)
+            bands = base_hjb._bc_laplacian_bands(nx, 1.0 / (nx - 1), bc, 0.0, periods=periods)
         finally:
             base_hjb._compute_laplacian_1d = original
         return len(calls), bands
 
-    for bc in (no_flux_bc(dimension=1), dirichlet_bc(dimension=1, value=0.0), periodic_bc(dimension=1)):
+    for bc in (no_flux_bc(dimension=1), dirichlet_bc(dimension=1, value=0.0), None):
         n6, bands6 = count_for(6, bc)
         n7, _ = count_for(7, bc)
         assert n6 > 9, f"Nx=6 no longer degenerates ({n6} probes); the recorded cost is stale"
@@ -275,12 +277,13 @@ def test_nx_6_degenerates_the_comb_and_that_is_recorded_rather_than_assumed_away
 
         # ...and the answer is still right, which is why this is a cost and not a defect.
         nx, dx = 6, 1.0 / 5
-        zero = base_hjb._compute_laplacian_1d(np.zeros(nx), dx, bc=bc, time=0.0)
+        periods = {0: nx * dx} if bc is None else None
+        zero = base_hjb._compute_laplacian_1d(np.zeros(nx), dx, bc=bc, time=0.0, periods=periods)
         reference = np.zeros((nx, nx))
         for j in range(nx):
             e = np.zeros(nx)
             e[j] = 1.0
-            reference[:, j] = base_hjb._compute_laplacian_1d(e, dx, bc=bc, time=0.0) - zero
+            reference[:, j] = base_hjb._compute_laplacian_1d(e, dx, bc=bc, time=0.0, periods=periods) - zero
         sub, diag, sup, extras = bands6
         rebuilt = np.diag(diag) + np.diag(sub[1:], -1) + np.diag(sup[:-1], 1)
         for i, j, v in extras:
@@ -301,17 +304,19 @@ def test_extracted_bands_equal_a_column_by_column_reference(bc_name):
 
     nx = 21
     dx = 1.0 / (nx - 1)
-    if bc_name == "no_flux":
-        bc = no_flux_bc(dimension=1)
-    elif bc_name == "periodic":
-        bc = periodic_bc(dimension=1)
-    else:
-        bc = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], periodic_dims=(0,)).boundary_conditions
+    # The period decides the layout (#3125): nx * dx is endpoint-exclusive, (nx - 1) * dx endpoint-inclusive.
+    bc, periods = {
+        "no_flux": (no_flux_bc(dimension=1), None),
+        "periodic": (None, {0: nx * dx}),
+        "periodic_endpoint_inclusive": (None, {0: (nx - 1) * dx}),
+    }[bc_name]
 
-    zero = base_hjb._compute_laplacian_1d(np.zeros(nx), dx, bc=bc, time=0.0)
-    reference = np.column_stack([base_hjb._compute_laplacian_1d(e, dx, bc=bc, time=0.0) - zero for e in np.eye(nx)])
+    zero = base_hjb._compute_laplacian_1d(np.zeros(nx), dx, bc=bc, time=0.0, periods=periods)
+    reference = np.column_stack(
+        [base_hjb._compute_laplacian_1d(e, dx, bc=bc, time=0.0, periods=periods) - zero for e in np.eye(nx)]
+    )
 
-    sub, diag, sup, extras = base_hjb._bc_laplacian_bands(nx, dx, bc, 0.0)
+    sub, diag, sup, extras = base_hjb._bc_laplacian_bands(nx, dx, bc, 0.0, periods=periods)
     got = np.diag(diag)
     for i in range(1, nx):
         got[i, i - 1] = sub[i]

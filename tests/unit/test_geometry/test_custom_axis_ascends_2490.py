@@ -24,7 +24,7 @@ import pytest
 import numpy as np
 
 from mfgarchon.geometry import Hyperrectangle, TensorProductGrid
-from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
 
 _ASCENDING = np.array([0.0, 0.25, 0.5, 0.75, 1.0])
 _DESCENDING = _ASCENDING[::-1].copy()
@@ -190,7 +190,13 @@ def test_an_axis_strictly_ascends_and_the_grid_owns_it(row, check):
 
 def test_a_periodic_axis_short_of_its_bounds_builds():
     """#2769's periodic axis, np.linspace(0, 1, 20, endpoint=False), ascends and builds."""
-    _grid([np.linspace(0.0, 1.0, 20, endpoint=False)], bc=periodic_bc(dimension=1))
+    TensorProductGrid(
+        bounds=[(0.0, 1.0)],
+        Nx_points=[20],
+        spacing_type="custom",
+        custom_coordinates=[np.linspace(0.0, 1.0, 20, endpoint=False)],
+        periodic_dims=(0,),
+    )
 
 
 class _NotAGrid:

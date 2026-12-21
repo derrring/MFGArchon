@@ -13,7 +13,7 @@ import numpy as np
 
 from mfgarchon.alg.numerical.pde_solvers import ImplicitHeatSolver
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import neumann_bc, periodic_bc
+from mfgarchon.geometry.boundary import neumann_bc
 from mfgarchon.geometry.boundary.invariants import seam
 
 
@@ -162,14 +162,12 @@ class TestImplicitHeatSolver1D:
     # The #1825 xfail is GONE, not silenced. That seam stalled at ~1.5e-02 under refinement
     # because the periodic ghost fill read the last g interior entries -- which on this
     # endpoint-inclusive grid includes the node that IS x[0] -- so every periodic stencil sat one
-    # cell off and no amount of refinement could close it. Fixed in
-    # applicator_fdm._periodic_ghost_slices, which now takes the convention from the BC
-    # (Issue #1822). Closes #1825.
+    # cell off and no amount of refinement could close it. The layout is now decided from the
+    # grid's period (periodic_layout, #3125). Closes #1825.
     def test_periodic_bc(self):
         """Test periodic boundary conditions."""
-        grid = TensorProductGrid(bounds=[(0, 1)], Nx=[100], boundary_conditions=neumann_bc(dimension=1))
-        bc = periodic_bc(dimension=1)
-        solver = ImplicitHeatSolver(grid, alpha=0.01, bc=bc, theta=0.5)
+        grid = TensorProductGrid(bounds=[(0, 1)], Nx=[100], periodic_dims=(0,))
+        solver = ImplicitHeatSolver(grid, alpha=0.01, bc=grid.get_boundary_conditions(), theta=0.5)
 
         x = grid.coordinates[0]
         # Pulse NOT at center (should wrap around)

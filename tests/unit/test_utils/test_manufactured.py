@@ -323,8 +323,12 @@ def test_a_generated_pair_satisfies_the_boundary_condition_it_names(family, dim)
     """
     bounds = [(0.0, 1.0)] if dim == 1 else [(0.0, 2.0), (0.0, 1.0)]
     points = [21] if dim == 1 else [9, 7]
-    geometry = TensorProductGrid(bounds=bounds, Nx_points=points, boundary_conditions=no_flux_bc(dimension=dim))
-    generated = pair_for(geometry, BCType(family))
+    if family == "periodic":  # a geometry periodic on every axis, which has no wall for a BC (#3125)
+        geometry = TensorProductGrid(bounds=bounds, Nx_points=points, periodic_dims=tuple(range(dim)))
+        generated = pair_for(geometry, None)
+    else:
+        geometry = TensorProductGrid(bounds=bounds, Nx_points=points, boundary_conditions=no_flux_bc(dimension=dim))
+        generated = pair_for(geometry, BCType(family))
     x = geometry.get_spatial_grid()
 
     worst, where = 0.0, ""

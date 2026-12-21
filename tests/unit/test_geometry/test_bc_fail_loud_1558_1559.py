@@ -50,7 +50,7 @@ def test_tensor_grid_unknown_bc_type_fails_loud():
         grid2d.get_boundary_handler("periodic_x")  # advertised in the old docstring, never implemented
 
     # A supported key must still resolve (the raise is scoped to unknown keys only).
-    assert grid1d.get_boundary_handler("periodic") is not None
+    assert grid1d.get_boundary_handler("dirichlet_zero") is not None
     assert grid2d.get_boundary_handler("no_flux") is not None
 
 
@@ -119,7 +119,7 @@ def test_periodic_and_no_flux_diverge_by_o1_which_is_why_coercion_is_not_harmles
     from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
     from mfgarchon.core.mfg_problem import MFGComponents, MFGProblem
     from mfgarchon.geometry import TensorProductGrid
-    from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+    from mfgarchon.geometry.boundary import no_flux_bc
 
     n_points, n_steps = 61, 20
     xs = np.linspace(0.0, 1.0, n_points)
@@ -135,7 +135,14 @@ def test_periodic_and_no_flux_diverge_by_o1_which_is_why_coercion_is_not_harmles
     geometry_of: dict[str, TensorProductGrid] = {}
 
     def final_density(label, boundary_conditions):
-        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n_points], boundary_conditions=boundary_conditions)
+        # A periodic axis is the grid's to declare (#3125): no BC then.
+        geometry = TensorProductGrid(
+            bounds=[(0.0, 1.0)],
+            Nx_points=[n_points],
+            **(
+                {"periodic_dims": (0,)} if boundary_conditions is None else {"boundary_conditions": boundary_conditions}
+            ),
+        )
         geometry_of[label] = geometry
         components = MFGComponents(
             m_initial=lambda x: 1.0,
@@ -152,7 +159,7 @@ def test_periodic_and_no_flux_diverge_by_o1_which_is_why_coercion_is_not_harmles
         )[-1]
 
     reflecting = final_density("no-flux", no_flux_bc(dimension=1))
-    wrapping = final_density("periodic", periodic_bc(dimension=1))
+    wrapping = final_density("periodic", None)
 
     far_wall = slice(-5, None)
     assert wrapping[far_wall].sum() > 100 * reflecting[far_wall].sum(), (
@@ -231,7 +238,6 @@ def test_a_1d_grid_builds_the_unified_bc_and_no_flux_is_a_zero_total_flux():
     grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1))
     grid.boundary_conditions = None  # the only way to reach the bc_type default: the constructor requires a BC
     expected = {
-        "periodic": BCType.PERIODIC,
         "dirichlet_zero": BCType.DIRICHLET,
         "neumann_zero": BCType.NEUMANN,
         "no_flux": BCType.NO_FLUX,
@@ -241,4 +247,4 @@ def test_a_1d_grid_builds_the_unified_bc_and_no_flux_is_a_zero_total_flux():
         assert isinstance(bc, BoundaryConditions), (bc_type, type(bc))
         assert {seg.bc_type for seg in bc.segments} | ({bc.default_bc} - {None}) == {kind}, bc_type
     with pytest.raises(TypeError, match=r"unexpected keyword argument 'custom_conditions'"):
-        grid.get_boundary_handler("periodic", custom_conditions={"type": "periodic"})
+        grid.get_boundary_handler("no_flux", custom_conditions={"type": "no_flux"})

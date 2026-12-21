@@ -129,7 +129,9 @@ def test_the_default_momentum_is_engquist_osher_at_a_local_maximum():
     At a maximum with a+ = -b- = 1 the two presets differ by construction: sqrt(2) against 1.
     """
     backward, forward = np.array([1.0]), np.array([-1.0])
-    default = _compute_gradient_array_1d(np.array([-1.0, 0.0, -1.0]), 1.0, bc=None, upwind=True, time=0.0)[1]
+    default = _compute_gradient_array_1d(
+        np.array([-1.0, 0.0, -1.0]), 1.0, bc=no_flux_bc(dimension=1), upwind=True, time=0.0
+    )[1]
     assert default == pytest.approx(float(upwind_momentum(backward, forward, "engquist_osher")[0]))
     assert default != pytest.approx(float(upwind_momentum(backward, forward, "rouy_tourin")[0]))
 

@@ -15,7 +15,7 @@ import pytest
 
 import numpy as np
 
-from mfgarchon.geometry.boundary import neumann_bc, periodic_bc
+from mfgarchon.geometry.boundary import neumann_bc
 from mfgarchon.operators.differential.diffusion import (
     DiffusionOperator,
 )
@@ -117,8 +117,8 @@ class TestIsotropicDiffusion:
         u = np.sin(2 * np.pi * x)
         D_coef = 1.0
 
-        bc = periodic_bc(dimension=1)
-        D = DiffusionOperator(coefficient=D_coef, spacings=[dx], field_shape=(n,), bc=bc)
+        # x wraps with period 1 (#3125)
+        D = DiffusionOperator(coefficient=D_coef, spacings=[dx], field_shape=(n,), periods={0: 1.0})
         Du = D(u)
 
         expected = -D_coef * ((2 * np.pi) ** 2) * np.sin(2 * np.pi * x)

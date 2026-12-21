@@ -32,7 +32,7 @@ from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 
 _N = 41
 
@@ -51,12 +51,16 @@ def _ripple(dimension: int):
     return lambda x: np.cos(4 * np.pi * np.asarray(x[0])) * np.cos(4 * np.pi * np.asarray(x[1]))
 
 
-def _problem(n: int = _N, shape: tuple[int, ...] | None = None) -> MFGProblem:
-    """No-flux fixture whose terminal condition has interior local maxima, where the presets separate."""
+def _problem(n: int = _N, shape: tuple[int, ...] | None = None, periodic: bool = False) -> MFGProblem:
+    """No-flux fixture whose terminal condition has interior local maxima, where the presets separate. ``periodic``:
+    the grid declares every axis periodic instead (#3125)."""
     points = list(shape) if shape is not None else [n]
     dimension = len(points)
     grid = TensorProductGrid(
-        bounds=[(0.0, 1.0)] * dimension, Nx_points=points, boundary_conditions=no_flux_bc(dimension=dimension)
+        bounds=[(0.0, 1.0)] * dimension,
+        Nx_points=points,
+        boundary_conditions=None if periodic else no_flux_bc(dimension=dimension),
+        periodic_dims=tuple(range(dimension)) if periodic else None,
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -310,21 +314,19 @@ def test_it_refuses_an_fp_solver_with_no_adjoint_step_at_construction():
 
 
 def test_the_operator_follows_the_solvers_resolved_boundary_conditions():
-    """The BC the operator assembles under must be the one the solve uses, and those had two owners (#2338).
+    """The operator's wall rows must be the ones the solve assembles (#2338).
 
-    `build_advection_operator` read `geometry.get_boundary_conditions()` while every real assembly call passes
-    `self.boundary_conditions`, which the constructor resolves through components, geometry and the periodic
-    convention (#527). The two disagree whenever a caller passes a BC to the solver over a differently-configured
-    geometry, and the disagreement is silent: a periodic solver would have had its wall rows assembled as if no-flux,
-    so the check would compare the right HJB operator against the wrong FP one and report a defect that is its own.
-    This is the one fix in the review of #2344 that fails silently rather than loudly, which is why it has a pin.
+    A periodic wall dispatches through the interior stencil, so on a grid that declares x periodic (#3125) the
+    operator fills its wall rows and they wrap; on a no-flux grid it leaves them to the boundary handlers. Assembled
+    as if no-flux, the check would compare the right HJB operator against the wrong FP one and report a defect that
+    is its own, silently.
     """
     problem = _problem(n=11)
     x = np.asarray(problem.geometry.coordinates[0])
     u = np.cos(4 * np.pi * x) + 0.1 * x
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        as_configured = FPFDMSolver(problem, boundary_conditions=periodic_bc(dimension=1))
+        as_configured = FPFDMSolver(_problem(n=11, periodic=True))
         as_default = FPFDMSolver(problem)
         periodic_rows = as_configured.build_advection_operator(u).toarray()
         no_flux_rows = as_default.build_advection_operator(u).toarray()
@@ -332,15 +334,15 @@ def test_the_operator_follows_the_solvers_resolved_boundary_conditions():
     filled = lambda matrix: int(np.count_nonzero(np.abs(matrix).sum(axis=1)))  # noqa: E731
     assert filled(periodic_rows) == 11, (
         f"the periodic solver filled {filled(periodic_rows)} of 11 rows; a periodic wall dispatches through the "
-        f"interior stencil, so reading the geometry's no-flux BC instead leaves it empty"
+        f"interior stencil, so assembling it as a no-flux wall leaves it empty"
     )
     assert filled(no_flux_rows) == 9, "the no-flux default should leave its two wall rows to the boundary handlers"
     # The row COUNT alone is a proxy: the review of #2344 kept it at 11/11 while changing the operator's contents by
-    # 70.1, by stripping the constructor's #1822 periodic convention. So also require the wall row to WRAP. It takes
+    # 70.1, by stripping the #1822 periodic layout. So also require the wall row to WRAP. It takes
     # a state whose faces all flow the same way: under the cosine above, node 0 is a discrete maximum, both faces
     # flow outward, the upwind cell for each is node 0 itself, and the row is correctly diagonal. A ramp makes every
-    # face flow one way, so row 0 must reach the far side -- column 9, since #1822's convention makes node 10 the
-    # seam's duplicate of node 0.
+    # face flow one way, so row 0 must reach the far side -- column 9, since the endpoint-inclusive layout (#1822)
+    # makes node 10 the seam's duplicate of node 0.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         ramp = as_configured.build_advection_operator(x.copy()).toarray()

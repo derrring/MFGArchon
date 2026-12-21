@@ -43,7 +43,6 @@ from mfgarchon.geometry.boundary import (
     dirichlet_bc,
     neumann_bc,
     no_flux_bc,
-    periodic_bc,
 )
 from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
 from mfgarchon.geometry.boundary.applicator_interpolation import InterpolationApplicator, _same_enforcement
@@ -270,7 +269,7 @@ def test_a_face_of_an_axis_the_domain_lacks_is_refused_whichever_reader_asks():
 
 
 @pytest.mark.parametrize("dimension", [1, 2, 3])
-@pytest.mark.parametrize("factory", [dirichlet_bc, neumann_bc, no_flux_bc, periodic_bc])
+@pytest.mark.parametrize("factory", [dirichlet_bc, neumann_bc, no_flux_bc])
 def test_the_uniform_shortcut_is_the_owners_answer_on_every_face(factory, dimension):
     """`uniform_segment` is the read a uniform-only fast path takes instead of `segments[0]` (#2512 row B1)."""
     bc = factory(dimension=dimension)
@@ -762,24 +761,6 @@ def _sdf_exit_on_part_of_x_max():
     )
 
 
-def test_the_particle_topology_asks_only_whether_an_axis_wraps():
-    """`get_topology_per_dimension` reads the faces with periodicity as the equivalence, on the solver's grid: a strip
-    of a different, non-periodic condition is not a reason to refuse an axis's topology (#2634, B2), and an sdf
-    placement is decided on the grid it is given."""
-    from mfgarchon.alg.numerical.fp_solvers.fp_particle_bc import get_topology_per_dimension
-
-    strip = BoundaryConditions(
-        dimension=2,
-        default_bc=BCType.NO_FLUX,
-        segments=[_seg("strip", BCType.REFLECTING, boundary="x_max", region={"y": (0.4, 0.6)})],
-    )
-    assert get_topology_per_dimension(strip, 2, _grid(no_flux_bc(dimension=2))) == ["bounded", "bounded"]
-    sdf = _sdf_exit_on_part_of_x_max()
-    assert get_topology_per_dimension(sdf, 2, _grid(no_flux_bc(dimension=2))) == ["bounded", "bounded"]
-    with pytest.raises(ValueError, match="placed by sdf_region"):
-        get_topology_per_dimension(sdf, 2, None)  # no grid, and a BC bound to none
-
-
 def test_a_particle_solver_handed_an_sdf_placed_bc_reads_it_on_its_grid():
     """The explicit route (#2634, D2): a BC handed to the particle solver, never attached to a grid, is read on the
     solver's grid -- the topology query is given it."""
@@ -863,30 +844,13 @@ def _strip_between_nodes(bc_type):
 
 def test_a_strip_holding_no_node_is_judged_by_the_readers_own_equivalence():
     """B-b: "covers nothing" reads the segment as shadowed on every face, so the reader's equivalence decides. The
-    particle topology query asks only whether an axis wraps: a REFLECTING strip changes no axis's wrap and passes
-    (the particles still meet it, by the point owner); a PERIODIC one would be dropped and is refused. A face reader
-    asks for the whole condition and refuses the REFLECTING strip, which differs from the walls."""
-    from mfgarchon.alg.numerical.fp_solvers.fp_particle_bc import get_topology_per_dimension
-
+    particles still meet a REFLECTING strip, by the point owner; a face reader asks for the whole condition and refuses
+    it, since it differs from the walls."""
     grid = _grid(no_flux_bc(dimension=2))
     reflecting = _strip_between_nodes(BCType.REFLECTING)
-    assert get_topology_per_dimension(reflecting, 2, grid) == ["bounded", "bounded"]
     assert reflecting.segment_for_point(np.array([1.0, 0.42])).name == "strip"
     with pytest.raises(ValueError, match="'strip' cover no node of any face's interior"):
-        get_topology_per_dimension(_strip_between_nodes(BCType.PERIODIC), 2, grid)
-    with pytest.raises(ValueError, match="'strip' cover no node of any face's interior"):
         reflecting.segment_for_face("x_max", grid)
-
-
-def test_the_topology_query_refuses_what_is_not_a_bc():
-    """Read as bounded walls, a stray string or object would solve a boundary nobody declared (review 2, fail-fast)."""
-    from mfgarchon.alg.numerical.fp_solvers.fp_particle_bc import get_topology_per_dimension
-
-    # "periodic" was the particle solver's torus sentinel; a torus now answers periodic_bc (#2530, row B9).
-    for stray in ("dirichlet", "periodic", object()):
-        with pytest.raises(TypeError, match="takes a BoundaryConditions"):
-            get_topology_per_dimension(stray, 2)
-    assert get_topology_per_dimension(None, 2) == ["bounded", "bounded"]
 
 
 def _strip_at_a_corner(strip_value=0.0, d_type=BCType.DIRICHLET, d_value=5.0, d_priority=1):
@@ -1174,16 +1138,10 @@ def _same_operation(part, governing):
     )
 
 
-def _same_periodicity(first, second):
-    """`periodic_faces`' and the gradient's equivalence: both periodic or both not."""
-    return (first.bc_type is BCType.PERIODIC) == (second.bc_type is BCType.PERIODIC)
-
-
 _EQUIVALENCES = {
     "default": None,
     "_same_enforcement": _same_enforcement,
     "same_operation": _same_operation,
-    "same_periodicity": _same_periodicity,
 }
 
 
@@ -1194,8 +1152,8 @@ def test_the_owners_face_corner_and_point_answers_agree_at_every_boundary_node(d
     the corner against the point, "covers nothing" against the reader's equivalence. One invariant over generated
     BCs instead of more single cases: at every boundary node, the point rule (`segment_for_point`) gives the face or
     corner rule's segment (`segment_for_face` on one face, `segment_for_corner` on several) or an equivalent one,
-    under each equivalence a consumer passes -- the default, the interpolation applicator's, `per_axis_operations`'
-    and the periodicity readers' (review 1 of #2663, B3) -- or both refuse, for the same reason. Where the face rule refuses what one
+    under each equivalence a consumer passes -- the default, the interpolation applicator's and `per_axis_operations`'
+    (review 1 of #2663, B3) -- or both refuse, for the same reason. Where the face rule refuses what one
     condition per face cannot hold -- a partial cover, a segment holding no node of a face's interior, a segment
     shadowed on every face, or a face part of which nothing governs while the point is held -- a point may still
     answer; those nodes are counted, not compared. Whether a point should refuse what no face holds is the point

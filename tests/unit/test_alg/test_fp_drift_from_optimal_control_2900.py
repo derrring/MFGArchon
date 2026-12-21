@@ -44,7 +44,6 @@ from mfgarchon.core.regime_switching import RegimeSwitchingConfig
 from mfgarchon.factory.scheme_factory import create_paired_solvers
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, dirichlet_bc, no_flux_bc
-from mfgarchon.geometry.boundary.conditions import periodic_bc
 from mfgarchon.types import NumericalScheme
 from mfgarchon.utils import pde_coefficients
 from mfgarchon.utils.pde_coefficients import (
@@ -240,7 +239,7 @@ def _faces(left, right):
 
 WALLS = {
     "no_flux": no_flux_bc,
-    "periodic": periodic_bc,
+    "periodic": lambda dimension: None,  # the grid declares every axis periodic (#3125)
     "dirichlet": functools.partial(dirichlet_bc, value=0.0),
     "no_flux_per_face": lambda dimension: _faces((BCType.NO_FLUX, None), (BCType.NO_FLUX, None)),
     "no_flux_and_neumann_0": lambda dimension: _faces((BCType.NO_FLUX, None), (BCType.NEUMANN, 0.0)),
@@ -251,7 +250,12 @@ def _problem(hamiltonian, *, d=1, walls="no_flux", centre=0.3, volatility=0.3, n
     n = n or (21 if d == 1 else 11)
     nodes = np.linspace(0.0, 1.0, n)
     mass = np.trapezoid(0.2 + np.exp(-40 * (nodes - centre) ** 2), nodes)  # the grid's measure, so the 1-D mass is 1
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n] * d, boundary_conditions=WALLS[walls](dimension=d))
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0)] * d,
+        Nx_points=[n] * d,
+        boundary_conditions=WALLS[walls](dimension=d),
+        periodic_dims=tuple(range(d)) if walls == "periodic" else None,
+    )
     return MFGProblem(
         model=Model(hamiltonian=hamiltonian, volatility=volatility),
         domain=grid,

@@ -41,7 +41,7 @@ from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_problem import SpatialMeasure
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import BCSegment, BCType, dirichlet_bc, mixed_bc, neumann_bc, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import BCSegment, BCType, dirichlet_bc, mixed_bc, neumann_bc, no_flux_bc
 from mfgarchon.utils.numerical import nonlinear_solvers as nls
 
 pytestmark = pytest.mark.filterwarnings("ignore:initial density mass")
@@ -58,7 +58,7 @@ def _bc(kind: str, dim: int, g: float = 0.5):
     if kind == "dirichlet":
         return dirichlet_bc(value=g, dimension=dim)
     if kind == "periodic":
-        return periodic_bc(dimension=dim)
+        return None  # the grid declares every axis periodic (#3125)
     left = BCSegment(name="L", bc_type=BCType.DIRICHLET, value=g, boundary="x_min")
     return mixed_bc([left], dimension=dim, default_bc=BCType.NEUMANN, default_value=0.0)
 
@@ -77,7 +77,12 @@ def _problem(dim: int, n: int, bc, *, T: float = 1.0, Nt: int = 4, potential=Non
             ),
             volatility=0.3,
         ),
-        domain=TensorProductGrid(bounds=[(0.0, length)] * dim, Nx_points=[n] * dim, boundary_conditions=bc),
+        domain=TensorProductGrid(
+            bounds=[(0.0, length)] * dim,
+            Nx_points=[n] * dim,
+            boundary_conditions=bc,
+            periodic_dims=tuple(range(dim)) if bc is None else None,
+        ),
         conditions=Conditions(
             u_terminal=lambda x: 0.1 * sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim)),
             m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0], dtype=float),
@@ -447,8 +452,9 @@ def test_a_1d_grid_finer_than_1e_12_is_measured_by_its_weights():
     problem = _problem(1, n, no_flux_bc(dimension=1), length=length)
     x = np.linspace(0.0, length, n)
     U, M = 0.1 * np.cos(np.pi * x / length), 1.0 + 0.5 * x / length
-    F = np.asarray(base_hjb.compute_hjb_residual(U.copy(), U, M, problem, 0), dtype=float)
-    _, _, read = base_hjb.newton_hjb_step(U.copy(), U, U, M, problem, 0)
+    bc = problem.geometry.get_boundary_conditions()  # without one, no face is governed (#3125)
+    F = np.asarray(base_hjb.compute_hjb_residual(U.copy(), U, M, problem, 0, bc=bc), dtype=float)
+    _, _, read = base_hjb.newton_hjb_step(U.copy(), U, U, M, problem, 0, bc=bc)
     h = length / (n - 1)
     weights = np.full(n, h)
     weights[[0, -1]] = h / 2

@@ -20,19 +20,17 @@ so neither lever reaches them. The channel the collapse used to break is pinned 
 
 from __future__ import annotations
 
-from functools import partial
-
 import pytest
 
 import numpy as np
 
+from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import (
     BCSegment,
     BCType,
     BoundaryConditions,
     bc_utils,
     no_flux_bc,
-    periodic_bc,
 )
 from mfgarchon.geometry.boundary.bc_utils import (
     geometric_operations,
@@ -47,8 +45,8 @@ def _seg(name, bc_type, boundary):
     return BCSegment(name=name, bc_type=bc_type, boundary=boundary)
 
 
-def _two_segments(first_periodic=False):
-    order = [BCType.PERIODIC, BCType.NO_FLUX] if first_periodic else [BCType.NO_FLUX, BCType.PERIODIC]
+def _two_segments(first_dirichlet=False):
+    order = [BCType.DIRICHLET, BCType.NO_FLUX] if first_dirichlet else [BCType.NO_FLUX, BCType.DIRICHLET]
     return BoundaryConditions(
         dimension=2,
         default_bc=order[0],
@@ -72,9 +70,9 @@ def test_the_accessor_passes_on_the_raise_that_marks_a_bc_mixed():
 
 def test_segment_order_no_longer_reaches_the_accessor():
     """Lever 1, the form the issue was originally filed against: either order is refused, not answered."""
-    for first_periodic in (False, True):
+    for first_dirichlet in (False, True):
         with pytest.raises(ValueError, match="only valid for uniform BCs"):
-            get_bc_type_string(_two_segments(first_periodic=first_periodic))
+            get_bc_type_string(_two_segments(first_dirichlet=first_dirichlet))
 
 
 def test_default_bc_is_a_second_lever_with_no_permutation_available():
@@ -84,10 +82,10 @@ def test_default_bc_is_a_second_lever_with_no_permutation_available():
     collapsed to different operations until #2512 row B1. A guard unioning only over ``segments`` sees a single element
     in both cases and permits them.
     """
-    a = BoundaryConditions(dimension=2, default_bc=BCType.PERIODIC, segments=[_seg("w", BCType.NO_FLUX, "x_min")])
-    b = BoundaryConditions(dimension=2, default_bc=BCType.NO_FLUX, segments=[_seg("p", BCType.PERIODIC, "y_min")])
+    a = BoundaryConditions(dimension=2, default_bc=BCType.DIRICHLET, segments=[_seg("w", BCType.NO_FLUX, "x_min")])
+    b = BoundaryConditions(dimension=2, default_bc=BCType.NO_FLUX, segments=[_seg("d", BCType.DIRICHLET, "y_min")])
 
-    # Until #2512 row B1 the accessor answered "no_flux" and "periodic" here; neither is the BC's type.
+    # Until #2512 row B1 the accessor answered one segment's type here; neither is the BC's type.
     for bc in (a, b):
         with pytest.raises(ValueError, match="only valid for uniform BCs"):
             get_bc_type_string(bc)
@@ -98,8 +96,8 @@ def test_default_bc_is_a_second_lever_with_no_permutation_available():
         assert len(ops_from_segments) == 1, "a segments-only guard cannot see this disagreement"
 
     # What `geometric_operations` sees, because it also unions default_bc:
-    assert geometric_operations(a) == {"reflect", "periodic"}
-    assert geometric_operations(b) == {"reflect", "periodic"}
+    assert geometric_operations(a) == {"reflect", "clamp"}
+    assert geometric_operations(b) == {"reflect", "clamp"}
 
 
 @pytest.mark.parametrize(
@@ -109,15 +107,15 @@ def test_default_bc_is_a_second_lever_with_no_permutation_available():
         pytest.param(lambda: _two_segments(True), id="two-segments-reordered"),
         pytest.param(
             lambda: BoundaryConditions(
-                dimension=2, default_bc=BCType.PERIODIC, segments=[_seg("w", BCType.NO_FLUX, "x_min")]
+                dimension=2, default_bc=BCType.DIRICHLET, segments=[_seg("w", BCType.NO_FLUX, "x_min")]
             ),
             id="one-segment-plus-differing-default",
         ),
     ],
 )
 def test_an_axis_whose_faces_disagree_is_refused(bc_factory):
-    """Each BC here leaves one axis periodic on one face only -- the default covers the other face, and
-    a fold has one rule per axis. It is refused rather than resolved by whichever face is read first."""
+    """Each BC here asks for reflect on one face of an axis and clamp on the other -- the default covers the other
+    face, and a fold has one rule per axis. It is refused rather than resolved by whichever face is read first."""
     with pytest.raises(NotImplementedError, match="the two faces of an axis must agree"):
         per_axis_operations(bc_factory(), 2, **CONSUMER)
 
@@ -131,17 +129,17 @@ def test_an_axis_whose_faces_disagree_is_refused(bc_factory):
                 default_bc=BCType.NO_FLUX,
                 domain_bounds=np.array([[0.0, 1.0], [0.0, 1.0]]),
                 segments=[
-                    BCSegment(name=f"y{s}", bc_type=BCType.PERIODIC, boundary=f"y_{s}", region={"x": (0.0, 0.5)})
+                    BCSegment(name=f"y{s}", bc_type=BCType.DIRICHLET, boundary=f"y_{s}", region={"x": (0.0, 0.5)})
                     for s in ("min", "max")
                 ],
             ),
             "covers part of the",
-            id="seam-on-half-of-each-face",
+            id="exit-on-half-of-each-face",
         ),
         pytest.param(
             lambda: BoundaryConditions(
                 dimension=2,
-                default_bc=BCType.PERIODIC,
+                default_bc=BCType.DIRICHLET,
                 domain_bounds=np.array([[0.0, 1.0], [0.0, 1.0]]),
                 segments=[
                     BCSegment(name=f"x{s}", bc_type=BCType.NO_FLUX, boundary=f"x_{s}", region={"y": (0.25, 0.75)})
@@ -149,40 +147,41 @@ def test_an_axis_whose_faces_disagree_is_refused(bc_factory):
                 ],
             ),
             "covers part of the",
-            id="partial-barrier-on-a-seam",
+            id="partial-barrier-on-an-exit",
         ),
         pytest.param(
             lambda: BoundaryConditions(
                 dimension=2,
-                default_bc=BCType.PERIODIC,
+                default_bc=BCType.DIRICHLET,
                 segments=[_seg(f"x{s}", BCType.NO_FLUX, f"X_{s.upper()}") for s in ("min", "max")],
             ),
             "names no face of a box domain",
-            id="walls-misspelt-over-a-periodic-default",
+            id="walls-misspelt-over-a-dirichlet-default",
         ),
     ],
 )
 def test_a_segment_the_face_reader_cannot_place_is_refused_in_a_mix(bc_factory, refusal):
     """The per-axis read takes each face's operation from the face owner (#2512 row B1), which refuses what it
     cannot represent. A ``region``-restricted segment covering part of a face with a different operation is
-    refused: a periodic seam on half of each face would otherwise be solved as the full channel, and a
-    barrier on part of a seam as a full wall (#2490). A segment whose ``boundary`` names no face of the
-    domain is refused rather than dropped, so walls spelt ``"X_MIN"`` over a periodic default are not solved
-    as a fully periodic domain. (``boundary="all"`` is every face, so a seam on "all" under x walls is the
-    channel; that case is in the next test.)"""
+    refused: an exit on half of each face would otherwise be solved as a full exit, and a barrier on part of an
+    exit as a full wall (#2490). A segment whose ``boundary`` names no face of the domain is refused rather than
+    dropped, so walls spelt ``"X_MIN"`` over a Dirichlet default are not solved as exits on every face.
+    (``boundary="all"`` is every face, so an exit on "all" under x walls is walls on x; that case is in the next
+    test.)"""
     with pytest.raises(ValueError, match=refusal):
         per_axis_operations(bc_factory(), 2, **CONSUMER)
 
 
 @pytest.mark.parametrize(
-    ("bc_factory", "expected"),
+    ("bc_factory", "periodic_dims", "expected"),
     [
-        pytest.param(lambda: no_flux_bc(dimension=2), ("reflect", "reflect"), id="uniform-no-flux"),
-        pytest.param(lambda: periodic_bc(dimension=2), ("periodic", "periodic"), id="uniform-periodic"),
+        pytest.param(lambda: no_flux_bc(dimension=2), (), ("reflect", "reflect"), id="uniform-no-flux"),
+        pytest.param(lambda: None, (0, 1), ("periodic", "periodic"), id="uniform-periodic"),
         pytest.param(
             lambda: BoundaryConditions(
                 dimension=2, default_bc=BCType.NO_FLUX, segments=[_seg("w", BCType.NO_FLUX, "x_min")]
             ),
+            (),
             ("reflect", "reflect"),
             id="segments-agree-with-default",
         ),
@@ -192,19 +191,23 @@ def test_a_segment_the_face_reader_cannot_place_is_refused_in_a_mix(bc_factory, 
                 default_bc=BCType.NO_FLUX,
                 segments=[_seg("w", BCType.NO_FLUX, "x_min"), _seg("n", BCType.NEUMANN, "y_min")],
             ),
+            (),
             ("reflect", "reflect"),
             id="different-bctypes-same-operation",
         ),
-        pytest.param(lambda: _x_walls_y_periodic(walls_first=True), ("reflect", "periodic"), id="channel"),
-        pytest.param(lambda: _x_walls_y_periodic(walls_first=False), ("reflect", "periodic"), id="channel-reordered"),
+        pytest.param(lambda: _x_walls(), (1,), ("reflect", "periodic"), id="channel"),
+        pytest.param(
+            lambda: _x_walls_y_exits(walls_first=False), (), ("reflect", "clamp"), id="walls-and-exits-reordered"
+        ),
         pytest.param(
             lambda: BoundaryConditions(
                 dimension=2,
-                default_bc=BCType.PERIODIC,
+                default_bc=BCType.DIRICHLET,
                 segments=[_seg(f"x{s}", BCType.NO_FLUX, f"x_{s}") for s in ("min", "max")],
             ),
-            ("reflect", "periodic"),
-            id="walls-over-a-periodic-default",
+            (),
+            ("reflect", "clamp"),
+            id="walls-over-a-dirichlet-default",
         ),
         pytest.param(
             lambda: BoundaryConditions(
@@ -213,6 +216,7 @@ def test_a_segment_the_face_reader_cannot_place_is_refused_in_a_mix(bc_factory, 
                 domain_bounds=np.array([[0.0, 1.0], [0.0, 1.0]]),
                 segments=[BCSegment(name="n", bc_type=BCType.NEUMANN, boundary="x_min", region={"y": (0.0, 0.5)})],
             ),
+            (),
             ("reflect", "reflect"),
             id="part-of-a-face-with-one-operation",
         ),
@@ -221,30 +225,40 @@ def test_a_segment_the_face_reader_cannot_place_is_refused_in_a_mix(bc_factory, 
                 dimension=2,
                 default_bc=BCType.NO_FLUX,
                 segments=[
-                    BCSegment(name="seam", bc_type=BCType.PERIODIC, boundary="all", priority=0),
+                    BCSegment(name="exit", bc_type=BCType.DIRICHLET, boundary="all", priority=0),
                     *(
                         BCSegment(name=f"x{s}", bc_type=BCType.NO_FLUX, boundary=f"x_{s}", priority=1)
                         for s in ("min", "max")
                     ),
                 ],
             ),
-            ("reflect", "periodic"),
-            id="seam-everywhere-walls-over-it",
+            (),
+            ("reflect", "clamp"),
+            id="exit-everywhere-walls-over-it",
         ),
-        pytest.param(lambda: None, ("clamp", "clamp"), id="none"),
+        pytest.param(lambda: None, (), ("clamp", "clamp"), id="none"),
     ],
 )
-def test_each_axis_gets_the_operation_its_faces_ask_for(bc_factory, expected):
+def test_each_axis_gets_the_operation_its_faces_ask_for(bc_factory, periodic_dims, expected):
     """An axis is refused when its two faces disagree, and in a mix of operations when a segment's face
     cannot be told or covers part of one -- never for having segments, for BCType identity, or for asking
     for a different operation on each axis.
 
     ``NEUMANN`` and ``NO_FLUX`` are distinct BCTypes that map to the same geometric operation; refusing
-    them would be a false positive on a legitimate wall. The channel is answered the same in both segment
-    orders, which is lever 1 gone, and the walls laid over a periodic default are read face by face, which
-    is lever 2 gone. ``None`` carries no faces and keeps the one operation the accessor gives it.
+    them would be a false positive on a legitimate wall. Walls and exits are answered the same with the exits
+    listed first, which is lever 1 gone, and the walls laid over a Dirichlet default are read face by face, which
+    is lever 2 gone. An axis the grid declares periodic wraps and reads no face (#3125). ``None`` carries no faces
+    and keeps the one operation the accessor gives it.
     """
-    assert per_axis_operations(bc_factory(), 2, **CONSUMER) == expected
+    bc = bc_factory()
+    geometry = (
+        TensorProductGrid(
+            bounds=[(0.0, 1.0)] * 2, Nx_points=[9, 9], boundary_conditions=bc, periodic_dims=periodic_dims
+        )
+        if periodic_dims
+        else None
+    )
+    assert per_axis_operations(bc, 2, **CONSUMER, geometry=geometry) == expected
 
 
 def test_reflect_and_periodic_coincide_without_a_boundary_crossing_drift():
@@ -268,78 +282,18 @@ def test_reflect_and_periodic_coincide_without_a_boundary_crossing_drift():
     assert np.max(np.abs(reflect(crossing) - periodic(crossing))) > 0.1
 
 
-def _sl_problem(bc, dim=2, n=9, nt=4, late=False):
-    """``late``: ``bc`` is the components', on a grid that declares none, so a BC given after the build is read."""
-    from mfgarchon import MFGProblem
-    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-    from mfgarchon.core.mfg_components import MFGComponents
-    from mfgarchon.geometry import TensorProductGrid
-
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, boundary_conditions=bc)
-    if late:
-        grid.set_boundary_conditions(None)
-    components = MFGComponents(
-        m_initial=lambda x: np.exp(-sum((xi - 0.5) ** 2 for xi in x)),
-        u_terminal=lambda x: 0.0,
-        hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
-        boundary_conditions=bc if late else None,
-    )
-    return grid, MFGProblem(geometry=grid, Nt=nt, T=0.5, components=components)
+def _x_walls():
+    """No-flux on the x faces; the y faces are the grid's (periodic in a channel)."""
+    return BoundaryConditions(dimension=2, segments=[_seg(f"x{s}", BCType.NO_FLUX, f"x_{s}") for s in ("min", "max")])
 
 
-def _x_walls_y_periodic(walls_first=True):
+def _x_walls_y_exits(walls_first=True):
     """Every face named, each axis whole: one geometric operation per axis, two across the boundary."""
     walls = [_seg(f"x{s}", BCType.NO_FLUX, f"x_{s}") for s in ("min", "max")]
-    seam = [_seg(f"y{s}", BCType.PERIODIC, f"y_{s}") for s in ("min", "max")]
+    exits = [_seg(f"y{s}", BCType.DIRICHLET, f"y_{s}") for s in ("min", "max")]
     return BoundaryConditions(
-        dimension=2, default_bc=BCType.NO_FLUX, segments=walls + seam if walls_first else seam + walls
+        dimension=2, default_bc=BCType.NO_FLUX, segments=walls + exits if walls_first else exits + walls
     )
-
-
-@pytest.mark.parametrize("solver_name", ["HJBSemiLagrangianSolver", "FPSLSolver"])
-@pytest.mark.parametrize("when", ["construction", "solve"])
-def test_a_half_periodic_axis_is_refused_where_each_solver_reads_it(solver_name, when):
-    """The wiring, not the helper: each solver reads its BC per axis when it is built and again when it
-    solves.
-
-    Asserting on ``per_axis_operations`` alone does not pin that a solver calls it -- those assertions
-    stay green with every call site removed. This builds each solver, and solves.
-
-    For ``solve`` the BC is swapped in after construction on purpose: both solvers resolve the
-    problem's BC live at each point of use unless a BC was passed explicitly, so a construction-time
-    read alone would be bypassed (#1560). A grid a built problem holds refuses a new BC (#3092), so
-    the swap is made in the problem's components, on a grid that declares none.
-
-    The message is matched because since #2467 the velocity reads U's BC per face and refuses a
-    half-periodic axis on its own: with a solver's solve-time read removed, the solve still raises, with
-    that other message.
-    """
-    from mfgarchon.alg.numerical.fp_solvers.fp_semi_lagrangian_adjoint import FPSLSolver
-    from mfgarchon.alg.numerical.hjb_solvers.hjb_semi_lagrangian import HJBSemiLagrangianSolver
-
-    solver_cls = {"HJBSemiLagrangianSolver": HJBSemiLagrangianSolver, "FPSLSolver": FPSLSolver}[solver_name]
-    refusal = f"{solver_name}: axis 1 asks for"
-
-    if when == "construction":
-        _, problem = _sl_problem(_two_segments())
-        with pytest.raises(NotImplementedError, match=refusal):
-            solver_cls(problem)
-        return
-
-    _, problem = _sl_problem(no_flux_bc(dimension=2), late=True)
-    solver = solver_cls(problem)
-
-    # ONLY the problem's BC is replaced. Writing solver.boundary_conditions as well would pass
-    # even if the solver never re-read anything -- review of #1702 found exactly that: the test
-    # asserted a re-read mechanism the FP solver did not have, and passed by poking the cache.
-    problem.components.boundary_conditions = _two_segments()
-
-    if solver_cls is FPSLSolver:
-        solve = partial(solver.solve_fp_system, M_initial=np.ones((9, 9)) / 81.0, potential_field=np.zeros((5, 9, 9)))
-    else:
-        solve = partial(solver.solve_hjb_system, np.ones((5, 9, 9)), np.zeros((9, 9)), np.zeros((5, 9, 9)))
-    with pytest.raises(NotImplementedError, match=refusal):
-        solve()
 
 
 def test_a_duck_typed_bc_is_checked_not_waved_through():
@@ -353,10 +307,10 @@ def test_a_duck_typed_bc_is_checked_not_waved_through():
     from types import SimpleNamespace
 
     duck = SimpleNamespace(
-        segments=[_seg("w", BCType.NO_FLUX, "x_min"), _seg("p", BCType.PERIODIC, "y_min")],
+        segments=[_seg("w", BCType.NO_FLUX, "x_min"), _seg("d", BCType.DIRICHLET, "y_min")],
         default_bc=BCType.NO_FLUX,
     )
-    assert geometric_operations(duck) == {"reflect", "periodic"}
+    assert geometric_operations(duck) == {"reflect", "clamp"}
 
     # It lacks the surface the per-axis read uses (`is_uniform`, `get_bc_type_at_boundary`), so it cannot
     # be read per axis -- and must fail rather than collapse.
@@ -431,7 +385,7 @@ def test_hjb_sl_refuses_the_rename_signature_at_construction_2284(monkeypatch):
                 _seg("wy", BCType.NO_FLUX, "y_min"),
                 _seg("ey", BCType.NO_FLUX, "y_max"),
             ]
-            self.default = BCType.PERIODIC  # not `default_bc`
+            self.default = BCType.DIRICHLET  # not `default_bc`
             self.dimension = 2
 
         def get_bc_type_string(self):

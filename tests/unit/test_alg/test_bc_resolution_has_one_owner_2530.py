@@ -8,8 +8,9 @@ own BC uses that one (`BaseMFGSolver._lookup_boundary_conditions`). Plan: #2530 
   ``<..>problem.boundary_conditions``, a ``<..>geometry.get_boundary_conditions()`` call, a
   ``get_boundary_handler()`` call -- the holder matched by the end of its name, so ``network_geometry`` and
   ``hjb_geometry`` count;
-- an operator built on the grid's BC instead of the caller's: ``get_gradient_operator``, ``get_laplacian_operator``
-  or ``value_gradient`` with no ``bc=`` (or 4th positional for ``value_gradient``).
+- an operator built on the grid's BC instead of the caller's: ``get_gradient_operator`` or
+  ``get_laplacian_operator`` with no ``bc=``. ``value_gradient`` reads no BC since #3125 (a periodic axis is the
+  geometry's, and a closed axis takes one-sided differences), so it is no member.
 
 At 79fae339 these matched 11 members, by function: the five resolution chains (the base lookup, FP-FDM, FP-FVM, the
 particle solver, and the owner's own order, which ranked a components BC above a mesh's) and six operator calls in
@@ -44,7 +45,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 CHANNELS = ("geometry", "components", "problem")
-OPERATORS = frozenset({"get_gradient_operator", "get_laplacian_operator", "value_gradient"})
+OPERATORS = frozenset({"get_gradient_operator", "get_laplacian_operator"})
 
 _PHI = "pads or differentiates a level-set function, a geometry field no solver reaches"
 #: (file, function) -> (site count, why it is allowed).
@@ -61,10 +62,6 @@ ALLOWED = {
     ("mfgarchon/geometry/boundary/applicator_graph.py", "of_the_geometry"): (
         1,
         "a graph's node BCs, which the graph geometry owns (#1471), read where they are applied (#1472 stage 2a)",
-    ),
-    ("mfgarchon/operators/differential/gradient.py", "value_gradient"): (
-        1,
-        "the operators' callee: the BC its caller hands it, else the grid's",
     ),
     ("mfgarchon/operators/differential/interface_jump.py", "_compute_gradient_jump_nd"): (
         1,
@@ -97,8 +94,7 @@ def _kind(node: ast.AST) -> str | None:
     if isinstance(node, ast.Call):
         name = _holder(node.func)
         if name in OPERATORS and not any(keyword.arg == "bc" for keyword in node.keywords):
-            if not (name == "value_gradient" and len(node.args) >= 4):
-                return f"{name} without bc="
+            return f"{name} without bc="
     return None
 
 
@@ -168,10 +164,6 @@ PLANTED = {
     "an operator on the grid's BC, in a solver": (
         "mfgarchon/alg/numerical/hjb_solvers/hjb_fdm.py",
         "def _rival(self):\n    return self.problem.geometry.get_gradient_operator(scheme='central')\n",
-    ),
-    "value_gradient on the grid's BC, in a solver": (
-        "mfgarchon/alg/numerical/fp_solvers/fp_particle.py",
-        "def _rival(geometry, U):\n    return value_gradient(geometry, U, 0.0)\n",
     ),
     "an operator on the grid's BC, outside alg/": (
         "mfgarchon/operators/differential/divergence.py",

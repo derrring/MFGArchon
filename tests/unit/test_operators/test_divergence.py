@@ -11,7 +11,7 @@ import pytest
 
 import numpy as np
 
-from mfgarchon.geometry.boundary import neumann_bc
+from mfgarchon.geometry.boundary import neumann_bc, no_flux_bc
 from mfgarchon.operators.differential.advection import AdvectionOperator
 from mfgarchon.operators.differential.divergence import DivergenceOperator
 
@@ -137,6 +137,7 @@ class TestAdvectionGradientForm:
             spacings=[dx, dy],
             field_shape=(30, 30),
             form="gradient",
+            bc=no_flux_bc(dimension=2),
         )
         result = adv(m)
 
@@ -157,6 +158,7 @@ class TestAdvectionGradientForm:
             field_shape=(n,),
             scheme="upwind",
             form="gradient",
+            bc=no_flux_bc(dimension=1),
         )
         result = adv(m)
 
@@ -272,10 +274,9 @@ class TestAdvectionInterface:
 class TestAdvectionPeriodicGridConvention:
     """The conservative wrap face must sit on the torus the grid describes. Issue #1822.
 
-    ``bc=None`` selects the wrap closure but states no convention, so it means the layout this
-    package always used: all N cells distinct. A periodic ``BoundaryConditions`` carrying
-    ``ENDPOINT_INCLUSIVE`` says the last cell IS the first, and then the wrap face is one cell
-    earlier and the repeated cell is not its own control volume.
+    A periodic axis is handed over with its period L (``periods=``, #3125). N cells at spacing h with
+    L = (N-1)h say the last cell IS the first (``periodic_layout``: endpoint-inclusive), and then the
+    wrap face is one cell earlier and the repeated cell is not its own control volume.
 
     Pinned here rather than through a solver because nothing downstream can see it: reverting the
     operator's convention handling left 3096 tests green across `test_operators`, `test_alg`,
@@ -284,11 +285,9 @@ class TestAdvectionPeriodicGridConvention:
     """
 
     @staticmethod
-    def _stamped_periodic(dimension):
-        from mfgarchon.geometry.boundary import periodic_bc
-        from mfgarchon.geometry.boundary.types import PeriodicGridConvention
-
-        return periodic_bc(dimension=dimension, convention=PeriodicGridConvention.ENDPOINT_INCLUSIVE)
+    def _inclusive_torus(shape, spacings):
+        """Each axis periodic with L = (N-1)h: the endpoint-inclusive layout."""
+        return {axis: (n - 1) * h for axis, (n, h) in enumerate(zip(shape, spacings, strict=True))}
 
     @pytest.mark.unit
     def test_inclusive_periodic_conserves_mass_over_the_distinct_cells(self):
@@ -311,7 +310,7 @@ class TestAdvectionPeriodicGridConvention:
                 field_shape=shape,
                 scheme="upwind",
                 form="divergence",
-                bc=self._stamped_periodic(len(shape)),
+                periods=self._inclusive_torus(shape, spacings),
                 mass_conservative=True,
             )
             div = adv(m)
@@ -332,7 +331,7 @@ class TestAdvectionPeriodicGridConvention:
             field_shape=(5,),
             scheme="upwind",
             form="divergence",
-            bc=self._stamped_periodic(1),
+            periods=self._inclusive_torus((5,), [0.25]),
             mass_conservative=True,
         )
         div = adv(m)
@@ -361,7 +360,7 @@ class TestAdvectionPeriodicGridConvention:
             field_shape=(5,),
             scheme="upwind",
             form="divergence",
-            bc=self._stamped_periodic(1),
+            periods=self._inclusive_torus((5,), [0.25]),
             mass_conservative=True,
         )
         div = adv(m)
@@ -375,35 +374,6 @@ class TestAdvectionPeriodicGridConvention:
             "cell 0; taking it from the repeated node is conservative and still wrong"
         )
         assert div[span - 1] == pytest.approx((flux_wrap - 0.5 * (v[0, span - 2] + v[0, span - 1]) * m[span - 2]) / h)
-
-    @pytest.mark.unit
-    def test_bc_none_still_means_the_exclusive_layout(self):
-        """The historical caller stated nothing and must keep its numbers (#1822).
-
-        `bc=None` and an unstated periodic BC are the same request, and neither may pick up the
-        inclusive layout by accident -- that is what makes this change safe for callers that never
-        met a grid.
-        """
-        from mfgarchon.geometry.boundary import periodic_bc
-
-        m = np.array([1.0, 2.0, 3.0, 4.0, 1.0])
-        v = np.array([[0.5, 0.7, 0.2, 0.9, 0.5]])
-        kw = {
-            "velocity_field": v,
-            "spacings": [0.25],
-            "field_shape": (5,),
-            "scheme": "upwind",
-            "form": "divergence",
-            "mass_conservative": True,
-        }
-        unstated = AdvectionOperator(bc=periodic_bc(dimension=1), **kw)(m)
-        no_bc = AdvectionOperator(bc=None, **kw)(m)
-        inclusive = AdvectionOperator(bc=self._stamped_periodic(1), **kw)(m)
-
-        np.testing.assert_allclose(unstated, no_bc, atol=0, rtol=0)
-        assert not np.allclose(unstated, inclusive), (
-            "the two conventions must give different operators, or this pins nothing"
-        )
 
 
 if __name__ == "__main__":

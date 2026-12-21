@@ -38,7 +38,7 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
 from mfgarchon.core.hamiltonian import HamiltonianBase, HEvalState, QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import dirichlet_bc, neumann_bc, no_flux_bc, periodic_bc, robin_bc
+from mfgarchon.geometry.boundary import dirichlet_bc, neumann_bc, no_flux_bc, robin_bc
 from mfgarchon.operators.stencils.finite_difference import DEFAULT_NUMERICAL_HAMILTONIAN
 
 NX = 21
@@ -49,7 +49,7 @@ BOUNDS = np.array([[0.0, 1.0]])
 BC_FACTORIES = {
     "no_flux": lambda: no_flux_bc(dimension=1),
     "dirichlet": lambda: dirichlet_bc(dimension=1, value=0.0),
-    "periodic": lambda: periodic_bc(dimension=1),
+    "periodic": lambda: None,  # the grid declares x periodic (#3125)
     # Robin is the BC most likely to break the forward/backward identity, by padding the Laplacian
     # differently from the gradient. alpha == beta specifically: the ghost is u_ghost = a*u[0] + c
     # with a = (2 + alpha/beta)/(2 - alpha/beta), so a == 3 there, and that is the wall where review
@@ -76,9 +76,16 @@ class _TiltedQuadratic(HamiltonianBase):
         return np.asarray(p, dtype=float) + 0.7
 
 
+def _periods(bc):
+    """The fixture grid's own wrap when it declares x periodic (``bc`` None): endpoint-inclusive, period 1 (#3125)."""
+    return {0: (NX - 1) * DX} if bc is None else None
+
+
 def _fixture(bc_name: str, sigma: float = 0.3, hamiltonian=None):
     bc = BC_FACTORIES[bc_name]()
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[NX], boundary_conditions=bc)
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0)], Nx_points=[NX], boundary_conditions=bc, periodic_dims=(0,) if bc is None else None
+    )
     problem = MFGProblem(
         geometry=grid,
         Nt=10,
@@ -170,10 +177,14 @@ def _switching_nodes(u, bc, upwind: bool):
     """
     if not upwind:
         return np.zeros(NX, dtype=bool)
-    g_c = _compute_gradient_array_1d(np.asarray(u, dtype=float), DX, bc=bc, upwind=False, time=0.0)
+    g_c = _compute_gradient_array_1d(
+        np.asarray(u, dtype=float), DX, bc=bc, upwind=False, time=0.0, periods=_periods(bc)
+    )
     tied = np.abs(g_c) < 1e-9
     generic = np.sin(3.0 * X) + 0.37 * X + 0.2  # nonzero at both walls, so a Robin wall with alpha != 0 is not tied
-    structural = np.abs(_compute_gradient_array_1d(generic, DX, bc=bc, upwind=False, time=0.0)) < 1e-9
+    structural = (
+        np.abs(_compute_gradient_array_1d(generic, DX, bc=bc, upwind=False, time=0.0, periods=_periods(bc))) < 1e-9
+    )
     structural[1:-1] = False
     return tied & ~structural
 
@@ -347,8 +358,8 @@ def test_a_minimum_band_is_zero_where_dH_dp_is_not(bc_name: str):
     """
     problem, bc, m = _fixture(bc_name, hamiltonian=_TiltedQuadratic())
     u = SMOOTH_STATES["rough"]
-    central = _compute_gradient_array_1d(u, DX, bc=bc, upwind=False, time=0.0)
-    lap = _compute_laplacian_1d(u, DX, bc=bc, time=0.0)
+    central = _compute_gradient_array_1d(u, DX, bc=bc, upwind=False, time=0.0, periods=_periods(bc))
+    lap = _compute_laplacian_1d(u, DX, bc=bc, time=0.0, periods=_periods(bc))
     rows = np.nonzero((central - DX / 2 * lap < 0) & (central + DX / 2 * lap > 0))[0]
     assert rows.size >= 2, f"{bc_name}: only {rows.size} strict minima -- nothing discriminates the band"
 
@@ -414,25 +425,6 @@ def test_a_volatility_field_does_not_disturb_the_advection_block(bc_name: str):
             dtype=float,
         )
 
-    assert float(np.abs(jac - _fd_columns(residual, u)).max()) < 1e-5
-
-
-@pytest.mark.parametrize("upwind", [False, True])
-def test_the_legacy_no_bc_path_linearises_its_own_residual_too(upwind: bool):
-    """`bc=None` is a separate dispatch branch: both operators fall back to the periodic %Nx roll.
-
-    The parametrised cases above all pass a real BC object, so none of them reaches it. It matters
-    because the residual takes the same branch -- whatever operator `bc=None` selects, the Jacobian
-    has to be the derivative of that one and not of the BC-aware one.
-    """
-    problem, _, m = _fixture("no_flux")
-    u = SMOOTH_STATES["bump_off_node"]
-    u_next = np.zeros(NX)
-
-    def residual(state):
-        return np.asarray(compute_hjb_residual(state, u_next, m, problem, 5, None, None, upwind, bc=None), dtype=float)
-
-    jac = compute_hjb_jacobian(u, u, m, problem, 5, None, None, upwind, bc=None).toarray()
     assert float(np.abs(jac - _fd_columns(residual, u)).max()) < 1e-5
 
 
@@ -511,16 +503,17 @@ def test_a_cancelled_wrap_entry_is_dropped_rather_than_kept_at_rounding_scale():
     leave a `~1e-16` entry in the matrix — numerically invisible, but it changes `nnz` and so
     changes what every downstream sparse solve is handed.
     """
-    _, bc, _ = _fixture("periodic")
+    bc = None
+    periods = {0: NX * DX}  # the endpoint-exclusive wrap these rows were written for (#3125)
     # A strictly monotone state cannot be periodic, so the branch is pinned at row 0 only: the wrap
     # ghost makes `central[0]` follow the sign of `u[1] - u[-1]`. These two differ there and agree
     # nowhere else that matters, which is exactly the discriminating pair.
     takes_forward, takes_backward = -np.sin(2 * np.pi * X), np.sin(2 * np.pi * X)
-    assert _compute_gradient_array_1d(takes_forward, DX, bc=bc, upwind=False, time=0.0)[0] < 0
-    assert _compute_gradient_array_1d(takes_backward, DX, bc=bc, upwind=False, time=0.0)[0] > 0
+    assert _compute_gradient_array_1d(takes_forward, DX, bc=bc, upwind=False, time=0.0, periods=periods)[0] < 0
+    assert _compute_gradient_array_1d(takes_backward, DX, bc=bc, upwind=False, time=0.0, periods=periods)[0] > 0
 
-    _, _, _, fwd_extras = _advection_bands(takes_forward, DX, bc, 0.0, True, "rouy_tourin")
-    _, _, _, back_extras = _advection_bands(takes_backward, DX, bc, 0.0, True, "rouy_tourin")
+    _, _, _, fwd_extras = _advection_bands(takes_forward, DX, bc, 0.0, True, "rouy_tourin", periods=periods)
+    _, _, _, back_extras = _advection_bands(takes_backward, DX, bc, 0.0, True, "rouy_tourin", periods=periods)
     scale = 1.0 / DX
     assert all(abs(v) > 1e-6 * scale for _, _, v in fwd_extras), f"a cancelled entry survived: {fwd_extras}"
     assert all(abs(v) > 1e-6 * scale for _, _, v in back_extras), f"a cancelled entry survived: {back_extras}"

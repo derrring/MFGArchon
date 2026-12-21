@@ -5,8 +5,8 @@ needs a spacing, so a Neumann value g was applied as g/h (#1904 measured 40 / 80
 `enforce_values` did the same for an axis its `spacing` had no entry for, and `GhostBuffer` defaulted
 `dx` to 1.0. Each wall formula now refuses, and only where it reads the spacing: a pure mirror (zero flux,
 no Robin coefficient), a Robin wall with beta = 0, and the polynomial extrapolation of Dirichlet data are the
-same at every scale, so they still run without one. `GhostBuffer` cannot see inside its calculator, so a bounded
-one refuses at construction without `dx`, whatever the calculator.
+same at every scale, so they still run without one. `GhostBuffer` cannot see inside its calculator, so it takes `dx`
+as a required argument, whatever the calculator, and refuses one that does not match its topology.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from mfgarchon.geometry.boundary.applicator_fdm import (
     PreallocatedGhostBuffer,
     _write_wall_ghosts,
 )
-from mfgarchon.geometry.boundary.calculators import BoundedTopology, NeumannCalculator, PeriodicTopology
+from mfgarchon.geometry.boundary.calculators import BoundedTopology, NeumannCalculator
 
 REFUSAL = r"needs the grid spacing.*#1936\)"
 INTERIOR = np.array([0.0, 1.0, 4.0, 9.0, 16.0, 25.0])
@@ -104,9 +104,7 @@ def test_enforce_values_wants_one_spacing_per_axis(spacing):
 
 
 def test_a_bounded_ghost_buffer_wants_its_spacing():
-    with pytest.raises(ValueError, match=r"bounded GhostBuffer passes the grid spacing.*\(#1936\)"):
-        GhostBuffer(BoundedTopology(1, (5,)), NeumannCalculator(2.0))
     with pytest.raises(ValueError, match=r"Grid spacing dimension 0 must match topology dimension 1"):
         GhostBuffer(BoundedTopology(1, (5,)), NeumannCalculator(2.0), dx=())
-    # Control: a periodic buffer does not read the spacing.
-    GhostBuffer(PeriodicTopology(1, (5,))).update()
+    # Control: given its spacing, the bounded buffer builds and updates.
+    GhostBuffer(BoundedTopology(1, (5,)), NeumannCalculator(2.0), dx=0.25).update()

@@ -149,6 +149,7 @@ def _drive(steps_and_residuals, budget):
                 M_density_at_n_plus_1=np.ones(21),
                 problem=problem,
                 t_idx_n=0,
+                bc=problem.geometry.get_boundary_conditions(),
                 max_newton_iterations=budget,
                 newton_tolerance=1e-12,
                 failures=failures,
@@ -239,14 +240,16 @@ def test_a_step_whose_norm_overflows_is_not_computed(monkeypatch):
 
     monkeypatch.setattr(bh.sparse.linalg, "spsolve", lambda J, b: np.full(np.shape(b), 1e200))
     failures = []
+    problem = _stiff_problem()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         returned = bh.solve_hjb_timestep_newton(
             U_n_plus_1_from_hjb_step=np.zeros(21),
             U_k_n_from_prev_picard=np.zeros(21),
             M_density_at_n_plus_1=np.ones(21),
-            problem=_stiff_problem(),
+            problem=problem,
             t_idx_n=0,
+            bc=problem.geometry.get_boundary_conditions(),
             max_newton_iterations=30,
             newton_tolerance=1e-12,
             failures=failures,
