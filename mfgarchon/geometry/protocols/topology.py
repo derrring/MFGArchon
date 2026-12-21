@@ -29,9 +29,13 @@ Part of: Geometry & BC Architecture Implementation (Issue #589)
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+
+import numpy as np
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from numpy.typing import NDArray
 
 
@@ -492,3 +496,38 @@ class SupportsPeriodic(Protocol):
         (Issue #1853; owner established in #1841, #1847).
         """
         ...
+
+
+def validated_periodic_dims(periodic_dims: Sequence[int] | None, dimension: int) -> tuple[int, ...]:
+    """The axes a domain declares periodic, checked where the domain is built (#3125).
+
+    ``None`` declares none. Each entry is an axis of the domain, ``0`` to ``dimension - 1``, named once; the axes come
+    back sorted.
+    """
+    if periodic_dims is None:
+        return ()
+    dims = tuple(periodic_dims)
+    for axis in dims:
+        if isinstance(axis, bool) or not isinstance(axis, (int, np.integer)) or not 0 <= axis < dimension:
+            raise ValueError(
+                f"periodic_dims names axis {axis!r}, but this {dimension}-D domain's axes are 0 to {dimension - 1}."
+            )
+    repeated = sorted({int(axis) for axis in dims if dims.count(axis) > 1})
+    if repeated:
+        raise ValueError(
+            f"periodic_dims names axis {repeated[0]} more than once ({dims}). Name each periodic axis once."
+        )
+    return tuple(sorted(int(axis) for axis in dims))
+
+
+def periodic_axes(geometry: Any) -> dict[int, float]:
+    """Which axes of ``geometry`` wrap, and with what period: the one answer (#3125).
+
+    The axes are the ones the domain declares (``periodic_dimensions``, set by ``periodic_dims=`` when it is built),
+    and each axis's period L is the span of its bounds, ``high - low``. A boundary condition does not decide it.
+    """
+    dims = geometry.periodic_dimensions
+    if not dims:
+        return {}
+    low, high = (np.asarray(bound, dtype=float) for bound in geometry.get_bounds())
+    return {axis: float(high[axis] - low[axis]) for axis in dims}

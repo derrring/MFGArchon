@@ -43,6 +43,7 @@ from mfgarchon.geometry.protocols import (
     SupportsPeriodic,
     SupportsRegionMarking,
 )
+from mfgarchon.geometry.protocols.topology import periodic_axes, validated_periodic_dims
 from mfgarchon.types.callable_protocols import read_region
 from mfgarchon.types.held import fill_cache
 from mfgarchon.utils.numerical.quadrature import integrate_on_weights, quadrature_weights_1d, quadrature_weights_nd
@@ -145,6 +146,7 @@ class TensorProductGrid(
         spacing_type: str = "uniform",
         custom_coordinates: Sequence[NDArray] | None = None,
         boundary_conditions: BoundaryConditions | None = None,
+        periodic_dims: Sequence[int] | None = None,
     ):
         """
         Initialize tensor product grid.
@@ -172,6 +174,9 @@ class TensorProductGrid(
                 from mfgarchon.geometry.boundary.
                 This is the SSOT for spatial BC - both HJB and FP solvers
                 query this geometry for consistent boundary conditions.
+            periodic_dims: The axes identified with their opposites, each named once: (0, 1) for a 2-D torus,
+                (0,) for a cylinder periodic in x. None, the default, declares none. Each axis's period is the
+                span of its bounds (#3125).
 
         Note:
             Must specify exactly one of: Nx, Nx_points, or num_points.
@@ -183,6 +188,7 @@ class TensorProductGrid(
             ValueError: If boundary_conditions is not provided
             ValueError: If dimension is provided and doesn't match len(bounds)
             ValueError: If none or multiple of Nx/Nx_points/num_points specified
+            ValueError: If periodic_dims names an axis the grid does not have, or names one twice
             UserWarning: If dimension > 3 (performance warning)
         """
         # Infer dimension from bounds (SSOT: bounds defines the domain)
@@ -308,6 +314,8 @@ class TensorProductGrid(
                 "from mfgarchon.geometry.boundary. "
                 "Example: boundary_conditions=no_flux_bc(dimension=1)"
             )
+        self._periodic_dims = validated_periodic_dims(periodic_dims, dimension)
+
         # Cache for flattened grid (computed lazily, perf optimization)
         self._flattened_cache: NDArray | None = None
 
@@ -581,6 +589,7 @@ class TensorProductGrid(
             Nx_points=new_Nx_points,
             spacing_type=self.spacing_type,
             boundary_conditions=self._boundary_conditions,
+            periodic_dims=self._periodic_dims,
         )
 
     def coarsen(self, factor: int | Sequence[int]) -> TensorProductGrid:
@@ -606,6 +615,7 @@ class TensorProductGrid(
             Nx_points=new_Nx_points,
             spacing_type=self.spacing_type,
             boundary_conditions=self._boundary_conditions,
+            periodic_dims=self._periodic_dims,
         )
 
     def quadrature_weights(self, dimension_idx: int = 0) -> NDArray:
@@ -1383,31 +1393,24 @@ class TensorProductGrid(
 
     @property
     def periodic_dimensions(self) -> tuple[int, ...]:
-        """The axes this grid's boundary condition wraps, read from the topology owner `wrapping_axes` (#2911).
-
-        Every spelling of a periodic face counts: a uniform periodic BC, a PERIODIC segment per face, or a periodic
-        ``default_bc``. A BC periodic on one face of an axis is refused there.
+        """The axes this grid declares periodic, ``periodic_dims=`` at construction (#3125).
 
         Example:
-            >>> from mfgarchon.geometry.boundary import periodic_bc
             >>> grid = TensorProductGrid(bounds=[(0, 1), (0, 2)], Nx_points=[11, 21],
-            ...                          boundary_conditions=periodic_bc(dimension=2))
+            ...                          boundary_conditions=BoundaryConditions(dimension=2), periodic_dims=(0, 1))
             >>> grid.periodic_dimensions  # (0, 1)
         """
-        from mfgarchon.geometry.boundary.conditions import wrapping_axes
-
-        return wrapping_axes(self._boundary_conditions, self._dimension, self)
+        return self._periodic_dims
 
     def get_periods(self) -> dict[int, float]:
-        """Period lengths of the wrapping axes, read from the topology owner `periodic_axes` (#2911): L = xmax - xmin.
+        """Each periodic axis's period, from the one answer `periodic_axes` (#3125): L = xmax - xmin.
 
         Example:
-            >>> grid = TensorProductGrid(bounds=[(0, 2*np.pi)], Nx=[100], boundary_conditions=periodic_bc(dimension=1))
+            >>> grid = TensorProductGrid(bounds=[(0, 2*np.pi)], Nx=[100],
+            ...                          boundary_conditions=BoundaryConditions(dimension=1), periodic_dims=(0,))
             >>> grid.get_periods()[0]  # 6.283185307179586
         """
-        from mfgarchon.geometry.boundary.conditions import periodic_axes
-
-        return periodic_axes(self._boundary_conditions, self._dimension, self)
+        return periodic_axes(self)
 
     def wrap_coordinates(
         self,
@@ -1962,6 +1965,8 @@ class TensorProductGrid(
         A BC leaves its binding behind when it is pickled or copied (`BoundaryConditions.__getstate__`), so the BC
         this grid stores would otherwise come back unbound (#2634, review 2)."""
         self.__dict__.update(state)
+        # A grid saved before the domain declared its periodic axes declares none (#3125).
+        self.__dict__.setdefault("_periodic_dims", ())
         # An array unpickled at protocols 0-4 comes back writeable whatever its flag was (protocol 5 keeps it), and a
         # state can hold any axes: own them again (#2490).
         self.coordinates = self._own_axes(self.coordinates, "restored")

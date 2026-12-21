@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 
 from mfgarchon.geometry.boundary.periodic import periodic_distance
+from mfgarchon.geometry.protocols.topology import periodic_axes, validated_periodic_dims
 
 from .implicit_domain import _NO_SURFACE, ImplicitDomain, _closed_inside, _closed_outside, _surface_tag
 
@@ -72,12 +73,12 @@ class Hyperrectangle(ImplicitDomain):
 
         Args:
             bounds: Array of shape (d, 2) where bounds[i] = [min_i, max_i]
-            periodic_dims: Dimensions with periodic topology (for torus).
-                E.g., (0, 1) for 2D torus, None for bounded domain.
-                Issue #711: Periodic support for GFDM.
+            periodic_dims: The axes identified with their opposites, each named once: (0, 1) for a 2-D torus,
+                (0,) for a cylinder periodic in x, None for a bounded box (#711, #3125).
 
         Raises:
-            ValueError: If bounds are invalid (min >= max)
+            ValueError: If bounds are invalid (min >= max), or periodic_dims names an axis the box does not
+                have or names one twice.
 
         Example:
             >>> # 2D rectangle [0,2] × [0,1]
@@ -99,7 +100,7 @@ class Hyperrectangle(ImplicitDomain):
 
         self.bounds = bounds
         self._dimension = bounds.shape[0]
-        self._periodic_dims = tuple(periodic_dims) if periodic_dims else ()
+        self._periodic_dims = validated_periodic_dims(periodic_dims, self._dimension)
 
     @property
     def dimension(self) -> int:
@@ -112,12 +113,12 @@ class Hyperrectangle(ImplicitDomain):
 
     @property
     def periodic_dimensions(self) -> tuple[int, ...]:
-        """Get dimensions with periodic topology."""
+        """The axes this box declares periodic (``periodic_dims=``)."""
         return self._periodic_dims
 
     def get_periods(self) -> dict[int, float]:
-        """Get period lengths for periodic dimensions."""
-        return {dim: self.bounds[dim, 1] - self.bounds[dim, 0] for dim in self._periodic_dims}
+        """Each periodic axis's period, from the one answer `periodic_axes` (#3125)."""
+        return periodic_axes(self)
 
     def wrap_coordinates(self, points: NDArray) -> NDArray:
         """
