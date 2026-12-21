@@ -360,7 +360,7 @@ class FPParticleSolver(BaseFPSolver):
                 self._get_grid_params()["bounds"],
                 reader=type(self).__name__,
                 domain=self._implicit_domain,
-                geometry=self.problem.geometry,
+                geometry=self._owner_query_geometry(),
             )
 
     def _refuse_absorbing_off_the_box(self) -> None:
@@ -1150,6 +1150,13 @@ class FPParticleSolver(BaseFPSolver):
         label and every condition in play, default_bc whenever it is set, reflects a particle (#2490)."""
         return _needs_segment_bc(self.boundary_conditions, self.problem.geometry)
 
+    def _owner_query_geometry(self) -> Any:
+        """The geometry the per-point owner decides on: none where this solver's BC is bound, so its binding reads its
+        region names, box and periodic axes, as for every reader of a bound BC (#2490); the problem's where it is bound
+        to none -- a shared BC translated for the FP, or one handed unbound -- so the problem's periodic axes wrap
+        (#3125)."""
+        return self.problem.geometry if self.boundary_conditions._query_geometry(None) is None else None
+
     def _get_topology_per_dimension(
         self,
         dimension: int,
@@ -1218,7 +1225,7 @@ class FPParticleSolver(BaseFPSolver):
             box,
             self.boundary_conditions,
             reader=type(self).__name__,
-            geometry=self.problem.geometry,
+            geometry=self._owner_query_geometry(),
         )
         self.obstacle_placement_history.append(stepped.counts)
         absorbed = stepped.absorbed
