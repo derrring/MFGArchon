@@ -4,7 +4,6 @@
     - `StochasticMFGProblem.H_conditional(x, p, m, theta, t)` → `(t, x, p, m, theta)`.
     - `HJBHowardSolver`'s `alpha_star(x, p, m, t_idx)` → `(t_idx, x, p, m)`.
     - A raw Hamiltonian callable given to `validate_hamiltonian` / `validate_custom_functions`: `(x, m, p, t)` → `(t, x, p, m)`.
-  - **Refused, when the class is created:** an `MFGProblem` subclass defining `hamiltonian` or `running_cost`, or a multi-population or stochastic subclass defining one of the methods above, in another order.
   - **Refused, when the callable is accepted:**
     - a `conditional_hamiltonian` written `(x, p, m, theta, t)`. The time-free `(x, p, m, theta)` every example uses is still accepted, since time is optional there;
     - an `alpha_star` in the old order, including under the name `t_idx`;
