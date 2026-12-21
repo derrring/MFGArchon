@@ -402,6 +402,27 @@ def test_a_positional_only_function_is_refused_and_its_advised_wrap_reads():
     assert _fdm_ghost_wall(_fdm_bc(lambda t: math.sin(t))) == pytest.approx(math.sin(0.5), abs=1e-12)
 
 
+def test_a_reader_with_neither_time_nor_point_advises_a_constant_and_reads_one():
+    """Review 2 of #2598 (M1): the FDM calculator route (`bc_to_topology_calculator`) has neither t nor x, so advising
+    g(x) for a g(t), or g(t) for a g(x), led into a second refusal. Its advice is a constant, and a constant reads
+    there."""
+    from mfgarchon.geometry.boundary.applicator_fdm import bc_to_topology_calculator
+
+    def calculator(value):
+        bc = BoundaryConditions(dimension=1, segments=[BCSegment(name="d", bc_type=BCType.DIRICHLET, value=value)])
+        return bc_to_topology_calculator(bc, (5,))[1]
+
+    with pytest.raises(
+        NotImplementedError, match=r"declares t, but the FDM calculator route .* write it as a constant"
+    ):
+        calculator(lambda t: t)
+    with pytest.raises(
+        NotImplementedError, match=r"declares x, but the FDM calculator route .* write it as a constant"
+    ):
+        calculator(lambda x: x[0])
+    assert calculator(0.75).boundary_value == pytest.approx(0.75, abs=1e-15)
+
+
 def test_fdm_advises_g_of_t_and_reads_it():
     """FDM has a time and no point: it advises g(t), and g(t) reads at its wall."""
     with pytest.raises(NotImplementedError, match=r"declares x, but the FDM .* write it as g\(t\)"):

@@ -21,7 +21,7 @@ formulas themselves stay pinned (`ghost_cell_linear_extrapolation`,
 measured: a `raise` inserted there fires in none of the 6061 tests, while the same probe in
 the `NEUMANN` case fires immediately.
 
-Neither is on a live solve path. `pad_array_with_ghosts` routes to `PreallocatedGhostBuffer`,
+It is not on a live solve path. `pad_array_with_ghosts` routes to `PreallocatedGhostBuffer`,
 whose two chains have no extrapolation branch at all, so a `EXTRAPOLATION_*` BC there is silently
 dropped — filed as #1958 with a measured 2000% boundary error on the FP semi-Lagrangian path.
 That defect is pre-existing and out of scope here; this fragment states it because the sentence it

@@ -7,7 +7,7 @@
     first.
   - FEM and meshless Galerkin called it with the point alone.
   - HJB-GFDM (`BCSegment.get_value`) tried four positional signatures.
-  - The BC resolver's passthrough and `bc_to_topology_calculator` read any callable as 0.0.
+  - `bc_to_topology_calculator` read any callable as 0.0.
 
   Every one now reads through `mfgarchon.geometry.boundary.types.boundary_value`, reached for a segment through
   `segment_value`:
@@ -40,9 +40,8 @@
       `def f(t, *, x=0)` and `partial(g, x=...)` as 0.75 at t = 0.5; they are refused now, since a default for `x`
       reads one fixed position, not the face. Write `g(t)` if the value does not vary along the face. Likewise at
       a FEM DOF for a `t` with a default.
-    - FEM, meshless Galerkin, the FDM calculator route (`bc_to_topology_calculator`),
-      `MeshfreeApplicator.apply_field_bc` and the BC resolver's passthrough have no time to pass yet, so `t` is
-      refused there.
+    - FEM, meshless Galerkin, the FDM calculator route (`bc_to_topology_calculator`) and
+      `MeshfreeApplicator.apply_field_bc` have no time to pass yet, so `t` is refused there.
   - **`BCSegment.get_value`, HJB-GFDM's Dirichlet read, now reads what the callable names.** Measured at the
     point [0.9] and t = 0.5:
     - `(t)` reads the time, 0.5; it read the position, 0.9.
@@ -60,8 +59,7 @@
     The contract is read in three layers: see the entry for row B2's second half (#2512).
 
     At a Dirichlet exit, HJB-FDM's ghost imposed 1.0 for `True`, 0.0 for `np.complex128(1j)` and NaN for `nan`;
-    each is now refused. The BC resolver's passthrough read `np.float32(0.7)` and `np.array([0.7])` as 0.0; it now
-    reads both as 0.7.
+    each is now refused.
   - **What a callable returns is read as a constant is**, so the owner holds one reading of a value:
     - a return of one element, an array of any shape, masked arrays included, is that element;
     - a longer return is refused, and so are NaN, a boolean and a complex value;

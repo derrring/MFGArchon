@@ -12,8 +12,8 @@ and living on `alpha` rather than on `value`. `with_resolved_providers` resolved
 the one coefficient that needs the iterate could not be supplied, and could not have been a field
 if it were.
 
-`BCValueProvider.compute` has always declared `-> float | NDArray[np.floating]`. This is the third
-layer in a row found narrowing that back to a scalar on one field.
+`BCValueProvider.compute` has always declared `-> float | NDArray[np.floating]`. This layer narrowed
+that back to a scalar on one field.
 
 `has_providers()` widens with it. It gates the fast path — `with_resolved_providers` returns
 `self` unchanged when it is False — so a gate covering fewer fields than the resolver would hand
