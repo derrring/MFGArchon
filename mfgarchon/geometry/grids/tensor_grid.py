@@ -717,8 +717,14 @@ class TensorProductGrid(
         and a new problem from it.
 
         Args:
-            bc: BoundaryConditions object (or None to clear)
+            bc: BoundaryConditions object (or None to clear). On a grid periodic on every axis, None leaves
+                ``BoundaryConditions(dimension=d)``, as construction does: there is no face for a default to govern
+                (#3125).
         """
+        if bc is None and len(self._periodic_dims) == self.dimension:
+            from mfgarchon.geometry.boundary.conditions import BoundaryConditions
+
+            bc = BoundaryConditions(dimension=self.dimension)
         if bc is not None:
             bc = bc.bind_geometry(self)
         self._boundary_conditions = bc
@@ -1439,7 +1445,7 @@ class TensorProductGrid(
             order: Discretization order (currently only order=2 supported)
             bc: Boundary conditions (None uses grid's default BC). A BC that names a face this grid declares
                 periodic, or any BC beyond ``BoundaryConditions(dimension=d)`` on a grid periodic on every axis, is
-                refused (`BoundaryConditions.refuse_faces_absent_from`, #3125).
+                refused by the operator (`wrapped_axes`, #3125).
 
         Returns:
             LaplacianOperator: scipy LinearOperator for Laplacian
@@ -1454,12 +1460,10 @@ class TensorProductGrid(
         """
         from mfgarchon.operators import LaplacianOperator
 
-        # Use grid's BC if not provided. The operator wraps this grid's periodic axes, whoever supplied the BC; a passed
-        # BC is refused where part of it would be dropped (#3125).
+        # Use grid's BC if not provided. The operator wraps this grid's periodic axes, whoever supplied the BC, and
+        # refuses a BC part of which would be dropped (#3125).
         if bc is None:
             bc = self.get_boundary_conditions()
-        else:
-            bc.refuse_faces_absent_from(self)
 
         return LaplacianOperator(
             spacings=self.spacing,
@@ -1512,8 +1516,6 @@ class TensorProductGrid(
         # Issue #1255 (A), 2026-06-10 audit. The operator wraps this grid's periodic axes, whoever supplied the BC (#3125).
         if bc is None:
             bc = self.get_boundary_conditions()
-        else:
-            bc.refuse_faces_absent_from(self)
 
         # Create operator(s)
         if direction is not None:

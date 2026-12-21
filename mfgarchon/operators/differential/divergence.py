@@ -121,7 +121,8 @@ class DivergenceOperator(LinearOperator):
                 must then be in ``periods``.
             time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
             periods: The periodic axes of the grid the field lives on, each with its period L, as
-                ``periodic_axes(geometry)`` gives them (#3125); absent, no axis wraps.
+                ``periodic_axes(geometry)`` gives them (#3125); absent, no axis wraps. A ``bc`` that names a face of
+                such an axis, or carries any condition when every axis wraps, is refused (`wrapped_axes`).
 
         Note:
             The vector field input has shape (dimension, Nx, Ny, ...).
@@ -137,7 +138,9 @@ class DivergenceOperator(LinearOperator):
         self.field_shape = field_shape
         self.bc = bc
         self.time = time
-        self.periods = dict(periods) if periods else {}
+        from mfgarchon.geometry.boundary.conditions import wrapped_axes
+
+        self.periods = wrapped_axes(bc, periods=periods, dimension=len(field_shape))
         self.dimension = len(field_shape)
 
         # Validate

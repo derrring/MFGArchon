@@ -38,11 +38,11 @@ if TYPE_CHECKING:
     from .types import BCSegment
 
 from mfgarchon.geometry.protocol import GeometryProtocol
-from mfgarchon.geometry.protocols.topology import periodic_axes
 
 # Import base class for inheritance
 from .applicator_base import BaseMeshfreeApplicator
 from .applicator_particle import particle_action_for_bc_type
+from .conditions import wrapped_axes
 from .types import BCType, boundary_value, segment_robin_coefficients, segment_value
 
 
@@ -173,10 +173,11 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
         else:
             raise ValueError(f"Unknown particle BC type: {bc_type}")
 
-    def _wraps_every_axis(self, reader: str) -> bool:
-        """Whether the geometry declares every axis periodic (`periodic_axes`, #3125). Some axes only is refused: walls
-        beside a periodic axis are not handled by this applicator."""
-        periodic = periodic_axes(self.geometry)
+    def _wraps_every_axis(self, reader: str, boundary_conditions: BoundaryConditions | None = None) -> bool:
+        """Whether the geometry declares every axis periodic (`wrapped_axes`, #3125). Some axes only is refused: walls
+        beside a periodic axis are not handled by this applicator. A ``boundary_conditions`` that names a face of a
+        periodic axis, or carries any condition when every axis is periodic, is refused (`wrapped_axes`)."""
+        periodic = wrapped_axes(boundary_conditions, self.geometry)
         if periodic and len(periodic) < self.geometry.dimension:
             raise NotImplementedError(
                 f"MeshfreeApplicator.{reader}: {type(self.geometry).__name__} declares axes {sorted(periodic)} of "
@@ -408,11 +409,16 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             - BCType.ROBIN → Penalty method with α, β weights
             - BCType.NO_FLUX → Zero gradient (extrapolation)
 
+        A geometry periodic on some axes only is refused, since the nodes of a periodic face are not a boundary; a BC
+        that names a face of a periodic axis, or carries any condition when every axis is periodic, is refused
+        (`wrapped_axes`, #3125).
+
         Examples:
             >>> from mfgarchon.geometry.boundary import dirichlet_bc
             >>> bc = dirichlet_bc(dimension=2, value=0.0)
             >>> u_with_bc = applicator.apply(u, bc, points)
         """
+        self._wraps_every_axis("apply", boundary_conditions)
         field = field.copy()
         points = np.atleast_2d(points)
         segment = the_one_condition(boundary_conditions, "MeshfreeBoundaryApplicator.apply")
@@ -498,7 +504,8 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             - BCType.NEUMANN (zero-flux) → Reflecting BC
             - BCType.NO_FLUX → Reflecting BC
             - BCType.DIRICHLET → Absorbing BC (particles removed at boundary)
-            - a geometry periodic on every axis (`periodic_axes`) → every particle wraps (#3125)
+            - a geometry periodic on every axis (`wrapped_axes`) → every particle wraps; a BC there that carries any
+              condition is refused, as is one that names a face of a periodic axis (#3125)
             - BCType.ROBIN with β >> α → Reflecting BC
             - BCType.ROBIN with α >> β → Absorbing BC
 
@@ -507,7 +514,7 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             >>> bc = neumann_bc(dimension=2)  # Zero-flux = reflecting
             >>> particles_updated = applicator.apply_particles(particles, bc)
         """
-        if self._wraps_every_axis("apply_particles"):
+        if self._wraps_every_axis("apply_particles", boundary_conditions):
             return self._apply_periodic_bc(np.atleast_2d(particles))  # no wall for the BC to govern (#3125)
         segment = the_one_condition(boundary_conditions, "MeshfreeBoundaryApplicator.apply_particles")
         bc_type = segment.bc_type

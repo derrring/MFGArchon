@@ -532,8 +532,8 @@ def _cells():
 @pytest.mark.parametrize(("build", "state"), list(_cells()))
 def test_the_owner_answers_every_geometry_type_in_every_channel_state(build, state):
     """Each cell is one of the rulings: the declared BC; D1 (two declarations that differ are refused, the same one
-    is the geometry's); D4 (none on any channel is refused by name, a torus answers periodic_bc, a graph its own
-    node config, None included). A components BC that governs a face, given on a torus, is refused: the torus has no
+    is the geometry's); D4 (none on any channel is refused by name, a torus answers BoundaryConditions(dimension=d), a
+    graph its own node config, None included). A components BC that governs a face, given on a torus, is refused: the torus has no
     face for it (#3125). A geometry that holds no BC has no "geometry" states. Never an unnamed exception.
     One cell answers a default the library declares for the user -- a grid after ``set_boundary_conditions(None)``
     falls back to its parent class's no-flux -- and is kept by the audit session's ruling; that family is #2639."""
@@ -574,7 +574,7 @@ def test_the_owner_answers_every_geometry_type_in_every_channel_state(build, sta
     elif state in (_STATES[2], _STATES[3]):
         assert problem.get_boundary_conditions() is stored
     elif state == _STATES[1] and len(getattr(geometry, "periodic_dimensions", ())) == dimension:
-        with pytest.raises(ValueError, match="declares every axis periodic"):
+        with pytest.raises(ValueError, match="'uniform'"):
             problem.get_boundary_conditions()
     elif state == _STATES[1]:
         assert problem.get_boundary_conditions() is declared
@@ -629,16 +629,20 @@ def test_a_solver_on_an_implicit_domain_solves_the_components_bc():
         )
 
 
-def _components_route():
-    from mfgarchon.geometry.implicit import Hyperrectangle
-
-    cylinder = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]), periodic_dims=(0,))
-    exit_on_the_seam = BoundaryConditions(
+def _seam():
+    """A segment named ``exit`` on the x_max face, a face of the periodic axis of every cylinder below."""
+    return BoundaryConditions(
         segments=[BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=0.0, boundary="x_max")],
         default_bc=BCType.NO_FLUX,
         dimension=2,
     )
-    MFGProblem(geometry=cylinder, components=_components(exit_on_the_seam), T=T, Nt=NT).get_boundary_conditions()
+
+
+def _components_route():
+    from mfgarchon.geometry.implicit import Hyperrectangle
+
+    cylinder = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]), periodic_dims=(0,))
+    MFGProblem(geometry=cylinder, components=_components(_seam()), T=T, Nt=NT).get_boundary_conditions()
 
 
 def _gfdm_own_route():
@@ -650,32 +654,133 @@ def _gfdm_own_route():
     )
 
 
-def _grid_operator_route():
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[N], periodic_dims=(0,))
-    grid.get_laplacian_operator(bc=dirichlet_bc(dimension=1, value=5.0))
+_H, _SHAPE, _PERIODS = [1.0 / (N - 1)] * 2, (N, N), {0: 1.0}
 
 
-def _apply_bc_route():
-    from mfgarchon.geometry.boundary.dispatch import apply_bc
+def _cylinder_and_field():
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0), (0.0, 1.0)],
+        Nx_points=[N, N],
+        boundary_conditions=no_flux_bc(dimension=2),
+        periodic_dims=(0,),
+    )
+    x, y = np.meshgrid(*grid.coordinates, indexing="ij")
+    return grid, np.sin(2.0 * np.pi * x) + y
 
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[N], periodic_dims=(0,))
-    apply_bc(grid, np.ones(N), dirichlet_bc(dimension=1, value=5.0))
+
+def _pad_route():
+    from mfgarchon.geometry.boundary import pad_array_with_ghosts
+
+    grid, u = _cylinder_and_field()
+    pad_array_with_ghosts(u, _seam(), geometry=grid)
+
+
+def _laplacian_route():
+    from mfgarchon.operators import LaplacianOperator
+
+    LaplacianOperator(_H, _SHAPE, bc=_seam(), periods=_PERIODS)
+
+
+def _advection_route():
+    from mfgarchon.operators import AdvectionOperator
+
+    AdvectionOperator(np.full((2, *_SHAPE), 0.5), _H, _SHAPE, form="divergence", bc=_seam(), periods=_PERIODS)
+
+
+def _divergence_route():
+    from mfgarchon.operators import DivergenceOperator
+
+    DivergenceOperator(_H, _SHAPE, bc=_seam(), periods=_PERIODS)
+
+
+def _partial_deriv_route():
+    from mfgarchon.operators import PartialDerivOperator
+
+    PartialDerivOperator(0, _H, _SHAPE, bc=_seam(), periods=_PERIODS)
+
+
+def _diffusion_operator_route():
+    from mfgarchon.operators.differential.diffusion import DiffusionOperator
+
+    grid, _ = _cylinder_and_field()
+    DiffusionOperator(0.1, _H, _SHAPE, bc=_seam(), geometry=grid)
+
+
+def _tensor_calculus_diffusion_route():
+    from mfgarchon.utils.numerical import tensor_calculus
+
+    grid, u = _cylinder_and_field()
+    tensor_calculus.diffusion(u, 0.1, _H, bc=_seam(), geometry=grid)
+
+
+def _fdm_enforce_values_route():
+    from mfgarchon.geometry.boundary import FDMApplicator
+
+    grid, u = _cylinder_and_field()
+    FDMApplicator(dimension=2).enforce_values(u, _seam(), _H, geometry=grid)
+
+
+def _interpolation_enforce_values_route():
+    from mfgarchon.geometry.boundary import InterpolationApplicator
+
+    grid, u = _cylinder_and_field()
+    InterpolationApplicator(dimension=2).enforce_values(u, _seam(), spacing=_H, geometry=grid)
+
+
+def _meshfree_route():
+    from mfgarchon.geometry.boundary import MeshfreeApplicator
+
+    grid, u = _cylinder_and_field()
+    points = np.stack([axis.ravel() for axis in np.meshgrid(*grid.coordinates, indexing="ij")], axis=1)
+    MeshfreeApplicator(geometry=grid).apply(u.ravel(), _seam(), points)
+
+
+def _particle_route():
+    from mfgarchon.geometry.boundary import ParticleApplicator
+
+    grid, _ = _cylinder_and_field()
+    ParticleApplicator().apply(np.array([[0.5, 0.5], [1.02, 0.5]]), _seam(), [(0.0, 1.0), (0.0, 1.0)], geometry=grid)
 
 
 @pytest.mark.parametrize(
     ("route", "token"),
     [
-        (_components_route, "x_max"),
-        (_gfdm_own_route, "declares every axis periodic"),
-        (_grid_operator_route, "declares every axis periodic"),
-        (_apply_bc_route, "declares every axis periodic"),
+        (_components_route, "'exit'"),
+        (_gfdm_own_route, "'uniform'"),
+        (_pad_route, "'exit'"),
+        (_laplacian_route, "'exit'"),
+        (_advection_route, "'exit'"),
+        (_divergence_route, "'exit'"),
+        (_partial_deriv_route, "'exit'"),
+        (_diffusion_operator_route, "'exit'"),
+        (_tensor_calculus_diffusion_route, "'exit'"),
+        (_fdm_enforce_values_route, "'exit'"),
+        (_interpolation_enforce_values_route, "'exit'"),
+        (_meshfree_route, "'exit'"),
+        (_particle_route, "'exit'"),
     ],
-    ids=["components.boundary_conditions", "HJBGFDMSolver's own BC", "a grid operator's bc=", "apply_bc"],
+    ids=[
+        "components.boundary_conditions",
+        "HJBGFDMSolver's own BC",
+        "pad_array_with_ghosts",
+        "LaplacianOperator",
+        "AdvectionOperator",
+        "DivergenceOperator",
+        "PartialDerivOperator",
+        "DiffusionOperator",
+        "tensor_calculus.diffusion",
+        "FDMApplicator.enforce_values",
+        "InterpolationApplicator.enforce_values",
+        "MeshfreeApplicator.apply",
+        "ParticleApplicator.apply",
+    ],
 )
 def test_a_bc_used_without_binding_is_refused_on_a_periodic_axis(route, token):
-    """Each route that uses a BC without binding it refuses what binding refuses
-    (`BoundaryConditions.refuse_faces_absent_from`, #3125): a segment on the face of an axis the geometry declares
-    periodic, which the components row puts on a cylinder's seam, and any condition on a geometry periodic on every
-    axis, which the other rows hand a torus. The condition was dropped there, with no error."""
+    """Each public entry that takes a BC and reads it beside a geometry or ``periods=``, without binding it, refuses
+    what binding refuses (`wrapped_axes`, #3125): a segment on the face of an axis the domain declares periodic, which
+    the cylinder rows put on its seam, and any condition on a domain periodic on every axis, which the GFDM row hands a
+    torus. Without the refusal the condition on a face that does not exist would be dropped, with no error. An entry
+    that goes through one of these shares its row: `PreallocatedGhostBuffer`, which ``pad_array_with_ghosts`` builds,
+    and every function that pads through it; `GradientOperator`, which builds ``PartialDerivOperator``s."""
     with pytest.raises(ValueError, match=token):
         route()

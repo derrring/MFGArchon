@@ -255,7 +255,7 @@ def test_each_library_control_is_read_at_the_exact_gradient_at_its_face(dimensio
 def test_an_own_bc_on_a_grid_periodic_on_every_axis_is_refused():
     """A grid periodic on every axis has no face for the solver's own BC to govern: it is refused, not dropped (#3125)."""
     problem = _problem(CONTROLS["bounded"][0](), 2, 9, _walls("periodic", 2))
-    with pytest.raises(ValueError, match="declares every axis periodic"):
+    with pytest.raises(ValueError, match="'uniform'"):
         FPFDMSolver(problem, boundary_conditions=_walls("Dirichlet", 2))
 
 

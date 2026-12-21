@@ -1573,13 +1573,14 @@ count (#2429), and many docstrings write a shape with `Nx` or `Nx+1` where `Nx_p
 **Which axes wrap, and with what period, has one owner** (`periodic_axes` in
 `geometry/protocols/topology.py`, #3125): the axes the domain declares when it is built (`periodic_dims=` on a
 `TensorProductGrid` or a `Hyperrectangle`), each with the span of its bounds as its period. A boundary condition
-does not decide it. On a domain with a periodic axis a BC governs the faces of the other axes, and when it is bound
-(`BoundaryConditions.bind_geometry`) a segment naming a face of a periodic axis is refused; on a domain periodic on
-every axis, which has no face, a BC carrying any segment or a `default_bc` is refused there too, and
-`BoundaryConditions(dimension=d)` passes. A computation handed an array and no geometry takes `periods=` as
-`periodic_axes` gave them for the grid the array lives on; one handed both may pass periods that agree with the
-geometry's, and different ones are refused (`resolved_periods`). A ghost buffer handed `bc=None` wraps every axis,
-and refuses an axis that has no period.
+does not decide it. On a domain with a periodic axis a BC governs the faces of the other axes. Wherever a BC meets
+the periodic axes, when it is bound (`BoundaryConditions.bind_geometry`) and wherever a computation reads it beside
+a domain or `periods=`, one function decides what is refused (`wrapped_axes` in `geometry/boundary/conditions.py`):
+a segment naming a face of a periodic axis; and on a domain periodic on every axis, which has no face, a BC carrying
+any segment or a `default_bc`. `BoundaryConditions(dimension=d)` passes, and so does `bc=None`. A computation handed
+an array and no geometry takes `periods=` as `periodic_axes` gave them for the grid the array lives on; one handed
+both may pass periods that agree with the geometry's, and different ones are refused. A ghost buffer handed
+`bc=None` wraps every axis, and refuses an axis that has no period.
 
 **How many distinct nodes a wrapping axis spans has one owner** (`periodic_layout` in
 `geometry/boundary/periodic.py`, #2910, #3125), decided per axis from its period $L$, its node count $n$ and its

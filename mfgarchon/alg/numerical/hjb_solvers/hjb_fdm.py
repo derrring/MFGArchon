@@ -19,6 +19,7 @@ import numpy as np
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_dH_dp_batch, eval_H_batch
 from mfgarchon.geometry.base import CartesianGrid  # nD FDM needs structured grid ABC
 from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
+from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.operators.stencils.finite_difference import (
@@ -1125,7 +1126,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 axis_weights=diffusion_from_volatility(sigma_diag, kind="field"),
                 bc=bc,
                 time=time,
-                periods=periodic_axes(self.problem.geometry),
+                periods=wrapped_axes(bc, self.problem.geometry),
             ).ravel()
 
             H_values_flat = H_convective - aniso_lap
@@ -1244,7 +1245,7 @@ class HJBFDMSolver(BaseHJBSolver):
             upwind=True,
             time=time,
             numerical_hamiltonian=self.numerical_hamiltonian,
-            periods=periodic_axes(self.problem.geometry),
+            periods=wrapped_axes(bc, self.problem.geometry),
         )
 
         # Compute velocity: v = -coupling * ∂U/∂x

@@ -68,6 +68,7 @@ from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.boundary.applicator_base import (
     LinearConstraint,
 )
+from mfgarchon.geometry.boundary.conditions import BoundaryConditions, wrapped_axes
 from mfgarchon.geometry.boundary.periodic import periodic_spans, repeated_endpoint_mirror
 from mfgarchon.geometry.boundary.types import BCType, BoundaryFace, segment_value
 from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
@@ -85,8 +86,6 @@ from mfgarchon.utils.pde_coefficients import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    from mfgarchon.geometry import BoundaryConditions
 
 # Import from responsibility-based modules per issue #388
 from mfgarchon.utils.mfg_logging import get_logger
@@ -809,9 +808,12 @@ def solve_timestep_explicit_with_drift(
     ndim : int
         Spatial dimension
     boundary_conditions : BoundaryConditions, optional
-        Boundary conditions on the faces of the axes that are not periodic (default: no-flux on all of them)
+        Boundary conditions on the faces of the axes that are not periodic (default: no-flux on all of them, and none
+        where every axis is periodic)
     periods : dict[int, float], optional
-        The grid's periodic axes, each with its period, as ``periodic_axes(geometry)`` returns them (#3125)
+        The grid's periodic axes, each with its period, as ``periodic_axes(geometry)`` returns them (#3125). A
+        ``boundary_conditions`` that names a face of such an axis, or carries any condition when every axis is
+        periodic, is refused (`wrapped_axes`).
 
     Returns
     -------
@@ -832,14 +834,15 @@ def solve_timestep_explicit_with_drift(
     shape = M_current.shape
     N_total = int(np.prod(shape))
 
-    # Set default boundary conditions
+    # Set default boundary conditions: none where every axis wraps, since there is no face to govern (#3125).
     if boundary_conditions is None:
-        from mfgarchon.geometry.boundary import no_flux_bc
-
-        boundary_conditions = no_flux_bc(dimension=ndim)
+        boundary_conditions = (
+            BoundaryConditions(dimension=ndim) if len(periods or {}) == ndim else no_flux_bc(dimension=ndim)
+        )
+    periods = wrapped_axes(boundary_conditions, periods=periods, dimension=ndim)
 
     sigma_arr = np.asarray(volatility)
-    spans = periodic_spans(periods or {}, shape, spacing)
+    spans = periodic_spans(periods, shape, spacing)
     # The nodes whose own volatility this step reads: every node its shared coefficient keeps, which is all but a
     # periodic repeated endpoint (it takes the value of the node it repeats, below).
     if sigma_arr.ndim > 0 and sigma_arr.shape[: len(shape)] == tuple(shape):
@@ -1234,9 +1237,11 @@ def solve_fp_nd_full_system(
         return M_solution
     steps_out: list[dict[str, float]] | None = [] if outflow is not None else None
 
-    # Set default boundary conditions
+    # Set default boundary conditions: none where every axis wraps, since there is no face to govern (#3125).
     if boundary_conditions is None:
-        boundary_conditions = no_flux_bc(dimension=ndim)
+        boundary_conditions = (
+            BoundaryConditions(dimension=ndim) if len(periodic_axes(grid)) == ndim else no_flux_bc(dimension=ndim)
+        )
 
     # Progress bar for forward timesteps
     # n_time_points - 1 steps to go from t=0 to t=T
@@ -1266,7 +1271,7 @@ def solve_fp_nd_full_system(
     # reader runs: the explicit step for a callable drift with scalar diffusion (the time loop's second arm). The
     # implicit step builds its own operator and never reads it.
     _bc_is_uniform = getattr(boundary_conditions, "is_uniform", False) if boundary_conditions is not None else False
-    periods = periodic_axes(grid)
+    periods = wrapped_axes(boundary_conditions, grid)
     cacheable = _bc_is_uniform or len(periods) == ndim
     if _is_constant_sigma and cacheable and drift.is_callable() and not use_tensor_diffusion:
         try:
@@ -1634,7 +1639,13 @@ def solve_timestep_tensor_explicit(
         # so a no-flux domain does not default to periodic and wrap wall mass.
         # Issue #1184: conservative FV divergence (zero advective flux through no-flux walls).
         advection_term = compute_advection_from_drift_nd(
-            M_current, drift, spacing, ndim, bc=boundary_conditions, mass_conservative=True, periods=periodic_axes(grid)
+            M_current,
+            drift,
+            spacing,
+            ndim,
+            bc=boundary_conditions,
+            mass_conservative=True,
+            periods=wrapped_axes(boundary_conditions, grid),
         )
     else:
         # MFG coupled mode: derive drift from U
@@ -1649,7 +1660,7 @@ def solve_timestep_tensor_explicit(
             ndim,
             boundary_conditions,
             mass_conservative=True,
-            periods=periodic_axes(grid),
+            periods=wrapped_axes(boundary_conditions, grid),
         )
 
     # Explicit Forward Euler update

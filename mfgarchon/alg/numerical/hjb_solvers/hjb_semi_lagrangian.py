@@ -30,10 +30,10 @@ from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_dH_dp_batch, eval_H_
 from mfgarchon.geometry.boundary.applicator_fdm import FDMApplicator
 from mfgarchon.geometry.boundary.applicator_interpolation import InterpolationApplicator
 from mfgarchon.geometry.boundary.bc_utils import per_axis_diffusion_types, per_axis_operations
+from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.enforcement import enforce_periodic_value_nd
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
-from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.operators.differential.gradient import value_gradient
 from mfgarchon.types.callable_protocols import evaluate_solver_source, point_tuple
 from mfgarchon.utils.mfg_logging import get_logger
@@ -2834,7 +2834,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         shape = (len(self.x_grid),) if self.dimension == 1 else self._grid_shape
         index = np.unravel_index(int(point_idx), shape)
         geometry = self.problem.geometry
-        periodic = periodic_axes(geometry)
+        periodic = wrapped_axes(bc, geometry)
         faces = [
             BoundaryFace(axis, side)
             for axis, (i, n) in enumerate(zip(index, shape, strict=True))

@@ -2,17 +2,28 @@
   - A solver's own `boundary_conditions` no longer decides which axes wrap; the grid's `periodic_dims` does. On a grid
     periodic on some axes the BC governs the faces of the others, and on a grid periodic on every axis it is refused
     (next item).
-  - On a geometry that declares every axis periodic, a BC carrying any segment or a `default_bc` is refused when it is
-    bound (`BoundaryConditions.bind_geometry`): the domain has no face for it to govern. `BoundaryConditions(dimension=d)`
-    passes, and so does passing none.
-  - A segment naming a face of a periodic axis is refused when the BC is bound, naming the axis: that face does not
-    exist.
-  - The same two refusals hold for a BC that is used without being bound: one given in `components.boundary_conditions`
-    on a geometry that declares none, one handed to `HJBGFDMSolver`, and one passed as `bc=` to a `TensorProductGrid`'s
-    `get_laplacian_operator` or `get_gradient_operator`, through which `ImplicitHeatSolver` passes its own. Before, on a
-    torus `HJBGFDMSolver` solved as if the first two were not given, and the third decided which axes the operator
-    wrapped. A `components.boundary_conditions` bound to another grid whose periodic axes differ from the problem's
-    geometry is refused too.
+  - **A BC that would condition a face of a periodic axis is refused wherever it meets that axis**, whether it is bound
+    (`BoundaryConditions.bind_geometry`) or read beside a geometry or `periods=` without being bound. Two inputs are
+    refused: a segment naming a face of a periodic axis, naming the segment and the face, which does not exist; and, on a
+    domain periodic on every axis, which has no face, a BC carrying any segment or a `default_bc`.
+    `BoundaryConditions(dimension=d)` passes, and so does passing none. The public functions that read a BC handed to
+    them this way are `pad_array_with_ghosts`, `PreallocatedGhostBuffer`, `apply_bc`, `LaplacianOperator`,
+    `AdvectionOperator`, `DivergenceOperator`, `PartialDerivOperator`, `GradientOperator`, `DirectDerivOperator`,
+    `DiffusionOperator`, a `TensorProductGrid`'s `get_laplacian_operator` and `get_gradient_operator` (through which
+    `ImplicitHeatSolver` passes its own), `tensor_calculus.diffusion`, `FDMApplicator.enforce_values`,
+    `InterpolationApplicator.enforce_values`, `MeshfreeApplicator.apply`, `apply_particles` and `apply_particle_bc`,
+    `ParticleApplicator.apply`, `per_axis_operations`, `HJBGFDMSolver`, and a `components.boundary_conditions` given on
+    a geometry that declares none. Before, the BC handed in decided which axes `pad_array_with_ghosts` and a grid's
+    operator getters wrapped, so a Dirichlet BC handed beside a periodic grid gave Dirichlet ghosts there, and on a torus
+    `HJBGFDMSolver` solved as if a `components.boundary_conditions` or its own BC were not given. A
+    `components.boundary_conditions` bound to another grid whose periodic axes differ from the problem's geometry is
+    refused too.
+  - `MeshfreeApplicator`'s `apply`, `apply_particles` and `apply_particle_bc` refuse a geometry periodic on some axes
+    only (`NotImplementedError`): walls beside a periodic axis are not handled there. On a geometry periodic on every
+    axis, `apply_particles` and `apply_particle_bc` wrap every particle, whatever `bc_type` asks.
+  - `TensorProductGrid.set_boundary_conditions(None)` on a grid periodic on every axis leaves
+    `BoundaryConditions(dimension=d)`, as construction does, and `solve_fp_nd_full_system` and
+    `solve_timestep_explicit_with_drift` default to it there instead of a no-flux BC.
   - `bc=None` governs no face. `PreallocatedGhostBuffer`, `pad_array_with_ghosts` and the operators that take `bc=`
     wrap the axes the geometry declares, or those in `periods=` where no geometry is passed, and refuse `bc=None`
     beside an axis that has no period. Before, `bc=None` wrapped every axis, as if the grid were periodic.
@@ -23,9 +34,9 @@
     `NotImplementedError` on one periodic on some axes only, since `boundary_mode` is one mode for every axis.
   - The meshless Galerkin pair refuses a geometry with a periodic axis (`refuse_what_nitsche_cannot_place`,
     `NotImplementedError`), where it refused a periodic BC.
-  - `tensor_calculus.gradient`, `divergence`, `laplacian`, `hessian` and `advection` no longer take a torch tensor
-    (`backend=` a `TorchBackend`) on a periodic field: they raise `TypeError` there, as they always did on a walled
-    field.
+  - `tensor_calculus.gradient`, `divergence`, `laplacian`, `hessian` and `advection`, and `diffusion` with a scalar
+    coefficient, no longer take a torch tensor (`backend=` a `TorchBackend`) on a periodic field: they raise `TypeError`
+    there, as they always did on a walled field.
   - `HJBFDMSolver.build_linearized_operator`, and so `BlockIterator(adjoint_mode="jacobian_transpose")`, refuses a
     geometry with a periodic axis (`NotImplementedError`), where it refused a periodic BC.
   - On a 2-D `Hyperrectangle`, `periodic_dims=(0, 0)` and `periodic_dims=(5,)` are refused, naming the repeated or

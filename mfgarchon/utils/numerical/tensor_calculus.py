@@ -19,7 +19,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
-from mfgarchon.geometry.protocols.topology import resolved_periods
 from mfgarchon.operators.differential.advection import velocity_boundary_conditions
 from mfgarchon.operators.stencils.finite_difference import (
     divergence_upwind_by_velocity,
@@ -476,7 +475,8 @@ def diffusion(
         placement (#2512 row B1); without it, the grid ``bc`` is bound to, if any. Its periodic axes wrap.
     periods : dict[int, float], optional
         The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
-        gives them (#3125). Absent, no axis wraps, and ``bc`` must govern every face.
+        gives them (#3125). Absent, no axis wraps, and ``bc`` must govern every face. A ``bc`` that names a face of
+        an axis that wraps, or carries any condition when every axis wraps, is refused (`wrapped_axes`).
 
     Returns
     -------
@@ -508,8 +508,10 @@ def diffusion(
     >>> Sigma_field[..., 1, 1] = sigma_y  # σ_yy(x,y)
     >>> diff = diffusion(u, Sigma_field, [dx, dy], bc=bc)
     """
+    from mfgarchon.geometry.boundary.conditions import wrapped_axes
+
     d = u.ndim
-    periods = resolved_periods(geometry, periods)
+    periods = wrapped_axes(bc, geometry, periods, dimension=d)
 
     # Dispatch based on coefficient type. RFC #1596 (Path A): coeff is the PDE diffusion tensor D,
     # applied directly with NO internal squaring on any branch; conversion sigma->D lives in the one

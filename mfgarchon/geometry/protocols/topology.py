@@ -538,20 +538,3 @@ def periodic_axes(geometry: Any) -> dict[int, float]:
         return {}
     low, high = (np.asarray(bound, dtype=float) for bound in geometry.get_bounds())
     return {axis: float(high[axis] - low[axis]) for axis in dims}
-
-
-def resolved_periods(geometry: Any, periods: dict[int, float] | None) -> dict[int, float]:
-    """The periodic axes a computation wraps: the geometry's when it is given, otherwise ``periods`` (#3125).
-
-    A caller holding no geometry hands ``periods`` as `periodic_axes` gave them for the grid its array lives on. One
-    holding both may hand ``periods`` that agree with the geometry's; different ones are refused.
-    """
-    if geometry is None:
-        return dict(periods) if periods else {}
-    declared = periodic_axes(geometry)
-    if periods and dict(periods) != declared:
-        raise ValueError(
-            f"periods {dict(periods)} contradict the periodic axes {declared} the geometry declares; the geometry "
-            "decides them (#3125)."
-        )
-    return declared

@@ -179,8 +179,8 @@ def apply_bc(
 
     Raises:
         ValueError: when ``boundary_conditions`` conditions a face ``geometry`` declares periodic, or, on a geometry
-            periodic on every axis, carries any segment or a ``default_bc``
-            (`BoundaryConditions.refuse_faces_absent_from`, #3125).
+            periodic on every axis, carries any segment or a ``default_bc``: the FDM route's ghost layer and the
+            meshfree applicator refuse it (`wrapped_axes`, #3125).
 
     Example:
         >>> from mfgarchon.geometry import TensorProductGrid
@@ -198,11 +198,6 @@ def apply_bc(
         get_applicator_for_geometry() to get a reusable applicator
         instead of calling apply_bc() repeatedly.
     """
-    # The BC is used on this geometry without being bound to it, so what binding refuses is refused here: a condition
-    # on a face the geometry declares periodic would be dropped (#3125).
-    if boundary_conditions is not None:
-        boundary_conditions.refuse_faces_absent_from(geometry)
-
     # Normalize discretization type
     if isinstance(discretization, str):
         discretization = DiscretizationType[discretization.upper()]

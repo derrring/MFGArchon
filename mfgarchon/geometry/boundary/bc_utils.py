@@ -211,8 +211,9 @@ def per_axis_operations(
     this consumer applies one operation per face, so a sub-face segment changes nothing only then.
 
     ``geometry`` is the grid the consumer solves on, which tells the owner how far a ``region`` or
-    ``sdf_region`` placement covers each face. An axis it declares periodic (`periodic_axes`) wraps, ``"periodic"``,
-    and has no face to read (#3125).
+    ``sdf_region`` placement covers each face. An axis it declares periodic wraps, ``"periodic"``, and has no face to
+    read; a BC that names a face of one, or carries any condition when every axis is periodic, is refused
+    (`wrapped_axes`, #3125).
 
     ``None`` and a legacy BC without ``segments`` carry no per-face information: their one operation, from
     :func:`get_bc_type_string`, applies to every axis that does not wrap.
@@ -221,13 +222,13 @@ def per_axis_operations(
         NotImplementedError: when an axis's two faces ask for different operations. A fold has one rule per
             axis, so reflect on one face and clamp on the other is refused rather than resolved by whichever
             face is read first.
-        ValueError: from the owner, for a placement it cannot represent on a face (#2512 row B1).
+        ValueError: from the owner, for a placement it cannot represent on a face (#2512 row B1); from
+            `wrapped_axes`, for a BC on a face ``geometry`` does not have (#3125).
     """
-    from mfgarchon.geometry.protocols.topology import periodic_axes
-
+    from .conditions import wrapped_axes
     from .types import BoundaryFace
 
-    periodic = periodic_axes(geometry) if geometry is not None else {}
+    periodic = wrapped_axes(boundary_conditions, geometry) if geometry is not None else {}
     if len(periodic) == dimension:
         return ("periodic",) * dimension
     if boundary_conditions is None or getattr(boundary_conditions, "segments", None) is None:

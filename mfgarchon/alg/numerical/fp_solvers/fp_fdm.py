@@ -6,9 +6,8 @@ import numpy as np
 import scipy.sparse as sparse
 
 from mfgarchon.geometry.base import CartesianGrid
-from mfgarchon.geometry.boundary.conditions import BoundaryConditions
+from mfgarchon.geometry.boundary.conditions import BoundaryConditions, wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
-from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical import clip_nonnegative_or_raise
@@ -313,7 +312,7 @@ class FPFDMSolver(BaseFPSolver):
                 f"Unsupported boundary_conditions type: {type(boundary_conditions).__name__}. "
                 "Expected BoundaryConditions from mfgarchon.geometry.boundary."
             )
-        periodic = bool(periodic_axes(geometry))
+        periodic = bool(wrapped_axes(boundary_conditions, geometry))
 
         rows: list[int] = []
         cols: list[int] = []
@@ -737,7 +736,7 @@ class FPFDMSolver(BaseFPSolver):
 
         spacing = list(self.problem.geometry.get_grid_spacing())
         bc = self.boundary_conditions
-        periods = periodic_axes(self.problem.geometry)
+        periods = wrapped_axes(bc, self.problem.geometry)
         # The system below is I/dt + A^T - D with right-hand side m/dt and no Dirichlet row: the Laplacian's
         # Dirichlet stencil puts g = 0 one cell outside the wall (first order) and drops any other g -- a
         # uniform 0.7 solved identically to 0 (#2531). Refused rather than solved as something else.

@@ -75,7 +75,6 @@ from typing import TYPE_CHECKING, Any, NoReturn
 
 import numpy as np
 
-from mfgarchon.geometry.protocols.topology import resolved_periods
 from mfgarchon.utils.mfg_logging import get_logger
 
 from .applicator_base import (
@@ -92,7 +91,7 @@ from .applicator_base import (
     ZeroFluxCalculator,
     ZeroGradientCalculator,
 )
-from .conditions import BoundaryConditions, _group_nodes
+from .conditions import BoundaryConditions, _group_nodes, wrapped_axes
 from .enforcement import enforce_dirichlet_value_nd, enforce_neumann_value_nd
 from .ghost_cells import (
     GhostCellConfig,
@@ -1073,7 +1072,7 @@ class PreallocatedGhostBuffer:
                 - order > 2: Polynomial extrapolation (high-order schemes like WENO)
             geometry: Geometry object for region_name resolution (Issue #577 Phase 3).
                      Required if BC segments use region_name. Its periodic axes are wrapped
-                     (``periodic_axes(geometry)``, #3125), with its spacing when ``spacing`` is not given.
+                     (`wrapped_axes`, #3125), with its spacing when ``spacing`` is not given.
             spacing: Grid spacing, a scalar or one value per axis.
             periods: For an array with no ``geometry``: its periodic axes, each with its period L, as
                 ``periodic_axes(geometry)`` gives them for the grid it lives on (#3125); with ``geometry``, periods that
@@ -1084,7 +1083,9 @@ class PreallocatedGhostBuffer:
         Raises:
             ValueError: If order < 1, if a periodic axis is out of range, if ``periods`` is given without
                 ``spacing``, if a periodic axis's L, node count and spacing fit neither layout, or if
-                ``boundary_conditions`` is None and an axis has no period
+                ``boundary_conditions`` is None and an axis has no period; from `wrapped_axes`, if
+                ``boundary_conditions`` names a face of a wrapped axis, or carries any condition where every axis
+                wraps (#3125)
         """
         # Validate order parameter
         if order < 1:
@@ -1096,7 +1097,7 @@ class PreallocatedGhostBuffer:
         self._order = order
         self._domain_bounds = domain_bounds
         self._geometry = geometry  # For region_name resolution (Issue #577 Phase 3)
-        periods = resolved_periods(geometry, periods)
+        periods = wrapped_axes(boundary_conditions, geometry, periods, dimension=self._dimension)
         # None governs no face, so every axis must wrap (#3125).
         unwrapped = [axis for axis in range(self._dimension) if axis not in (periods or {})]
         if boundary_conditions is None and unwrapped:
@@ -1778,7 +1779,7 @@ def pad_array_with_ghosts(
         time: Current time for time-dependent BC values
         geometry: Geometry object for region_name resolution (Issue #577 Phase 3).
                  Required if BC segments use region_name. Its periodic axes are wrapped
-                 (``periodic_axes(geometry)``, #3125).
+                 (`wrapped_axes`, #3125).
         spacing: Grid spacing, a scalar or one value per axis. Required unless ``geometry`` gives it
                  through ``get_grid_spacing()``: the Neumann and Robin ghost formulas use it, and the
                  former fallback, dx = 1.0, applied a Neumann value g as g/h (#2140, #1904).
@@ -1792,7 +1793,8 @@ def pad_array_with_ghosts(
     Raises:
         TypeError: If neither ``spacing`` nor ``geometry.get_grid_spacing()`` gives the spacing.
         ValueError: From ``geometry.get_grid_spacing()`` on a non-uniform grid, when no ``spacing`` is
-            passed; the ghost formulas assume one spacing per axis.
+            passed; the ghost formulas assume one spacing per axis. From `wrapped_axes`, when ``bc`` names a face of
+            a wrapped axis, or carries any condition where every axis wraps (#3125).
 
     Example:
         The zero-gradient ghost mirrors the node beside the wall, because the wall is a node (#1935):
@@ -1815,7 +1817,6 @@ def pad_array_with_ghosts(
     domain_bounds = None
     if geometry is not None:
         domain_bounds = getattr(geometry, "domain_bounds", None)
-    periods = resolved_periods(geometry, periods)
 
     buffer = PreallocatedGhostBuffer(
         interior_shape=array.shape,

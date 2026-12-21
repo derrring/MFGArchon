@@ -202,7 +202,8 @@ class AdvectionOperator(LinearOperator):
                 at no-flux walls. Mirrors ``LaplacianOperator.mass_conservative``
                 (Issue #1184 diffusion half / #1202).
             periods: The periodic axes of the grid the field lives on, each with its period L, as
-                ``periodic_axes(geometry)`` gives them (#3125); absent, no axis wraps.
+                ``periodic_axes(geometry)`` gives them (#3125); absent, no axis wraps. A ``bc`` that names a face of
+                such an axis, or carries any condition when every axis wraps, is refused (`wrapped_axes`).
 
         Raises:
             ValueError: If scheme or form invalid
@@ -243,7 +244,9 @@ class AdvectionOperator(LinearOperator):
         self.bc = bc
         self.time = time
         self.mass_conservative = mass_conservative
-        self.periods = dict(periods) if periods else {}
+        from mfgarchon.geometry.boundary.conditions import wrapped_axes
+
+        self.periods = wrapped_axes(bc, periods=periods, dimension=len(field_shape))
         self.dimension = len(field_shape)
 
         # Validate

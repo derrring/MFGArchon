@@ -31,7 +31,7 @@ from mfgarchon.alg.numerical.hjb_solvers.h_eval import (
 )
 from mfgarchon.geometry.boundary.applicator_base import DiscretizationType
 from mfgarchon.geometry.boundary.bc_utils import _describe_bc_value
-from mfgarchon.geometry.boundary.conditions import BoundaryConditions, _equal_as_stored
+from mfgarchon.geometry.boundary.conditions import BoundaryConditions, _equal_as_stored, wrapped_axes
 from mfgarchon.geometry.boundary.tolerances import BOUNDARY_TOL
 from mfgarchon.geometry.boundary.types import BCSegment, BCType, BoundaryFace, segment_robin_coefficients
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes, points_are_grid_nodes
@@ -698,7 +698,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                     "BoundaryConditions from mfgarchon.geometry.boundary, or None to use the problem's (#2597)."
                 )
             # Refused where part of it would be dropped: the problem's geometry decides which axes wrap (#3125).
-            boundary_conditions.refuse_faces_absent_from(problem.geometry)
+            wrapped_axes(boundary_conditions, problem.geometry)
             self.boundary_conditions = boundary_conditions
             # Explicit param is the caller's authoritative static choice; never
             # re-read at solve time (Issue #1118 BC refresh).

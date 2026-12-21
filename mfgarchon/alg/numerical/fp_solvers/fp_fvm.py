@@ -82,9 +82,9 @@ from scipy.sparse.linalg import splu
 from mfgarchon.alg.base_solver import SchemeFamily
 from mfgarchon.alg.numerical.fp_solvers.base_fp import BaseFPSolver, DriftConvention
 from mfgarchon.alg.numerical.fp_solvers.fp_fvm_flux import advective_divergence, advective_outflow_rate
+from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes, periodic_axis_spans
-from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.operators.differential.laplacian import LaplacianOperator
 from mfgarchon.types.callable_protocols import coordinate_tuple, evaluate_solver_source, grid_coordinates, point_tuple
 from mfgarchon.utils.mfg_logging import get_logger
@@ -220,7 +220,7 @@ class FPFVMSolver(BaseFPSolver):
     def _resolve_bc_types(bc: BoundaryConditions, geometry: Any, ndim: int) -> list[str]:
         """Per-axis BC type strings: "periodic" on every axis of a grid periodic on every axis (#3125), else the type
         of a uniform BC on every axis. Only these two are supported in v1."""
-        periodic = periodic_axes(geometry)
+        periodic = wrapped_axes(bc, geometry)
         if len(periodic) == ndim:
             return ["periodic"] * ndim
         if periodic:
@@ -288,7 +288,7 @@ class FPFVMSolver(BaseFPSolver):
             field_shape=shape,
             bc=self.boundary_conditions,
             mass_conservative=True,
-            periods=periodic_axes(self.problem.geometry),
+            periods=wrapped_axes(self.boundary_conditions, self.problem.geometry),
         ).as_scipy_sparse()
         n_total = int(np.prod(shape))
         system = sparse.eye(n_total, format="csc") - dt * diffusion * laplacian

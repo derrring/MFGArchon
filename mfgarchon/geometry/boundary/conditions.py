@@ -226,40 +226,13 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
     def bind_geometry(self, geometry: Any) -> BoundaryConditions:
         """This BC bound to ``geometry``: its dimension, and the geometry the owner decides a placement on when a reader
         asks without one (#2512 row B1). Returns ``self`` when it is already bound to this geometry, and otherwise a
-        copy, so binding a BC that two solves share never redirects the other one's queries. What
-        `refuse_faces_absent_from` refuses is refused here (#3125)."""
+        copy, so binding a BC that two solves share never redirects the other one's queries. What `wrapped_axes`
+        refuses is refused here (#3125)."""
         bound = self.bind_dimension(geometry.dimension)
-        bound.refuse_faces_absent_from(geometry)
+        wrapped_axes(bound, geometry)
         if bound._geometry_ref is not None and bound._geometry_ref() is geometry:
             return bound
         return replace(bound, segments=list(bound.segments), _geometry_ref=weakref.ref(geometry))
-
-    def refuse_faces_absent_from(self, geometry: Any) -> None:
-        """Refuse this BC on ``geometry`` where part of it would be dropped, without binding it (#3125).
-
-        A segment naming a face of an axis ``geometry`` declares periodic is refused: that face does not exist. On a
-        geometry that declares every axis periodic, a BC carrying any segment or a ``default_bc`` is refused: the
-        domain has no face for it to govern. ``BoundaryConditions(dimension=d)`` passes. `bind_geometry` runs this,
-        and so does a reader that uses a BC on a geometry while the BC keeps its own binding: the problem's components
-        BC, `HJBGFDMSolver`'s own BC, a BC handed to a `TensorProductGrid`'s operators, and one handed to
-        `apply_bc`."""
-        periodic = periodic_axes(geometry)
-        if len(periodic) == geometry.dimension and (self.segments or self.default_bc is not None):
-            carried = [f"segments {[segment.name for segment in self.segments]}"] if self.segments else []
-            if self.default_bc is not None:
-                carried.append(f"default_bc={self.default_bc.value!r}")
-            raise ValueError(
-                f"{type(geometry).__name__} declares every axis periodic, so the domain has no face for a boundary "
-                f"condition to govern, and this BC, which carries {' and '.join(carried)}, would be dropped. Pass no "
-                f"boundary condition, or BoundaryConditions(dimension={geometry.dimension}) (#3125)."
-            )
-        for segment in self.segments:
-            face = parse_boundary_face(segment.boundary)
-            if face is not None and face.axis in periodic:
-                raise ValueError(
-                    f"Segment {segment.name!r} names the {face.to_string()} face, but {type(geometry).__name__} "
-                    f"declares axis {face.axis} periodic, so that face does not exist (#3125)."
-                )
 
     def _query_geometry(self, geometry: Any) -> Any:
         """The geometry a query is decided on: the one passed, else the one this BC is bound to, if it is alive."""
@@ -470,7 +443,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         if target is None:
             return self._segment_for_tag(face)
         geometry = self._query_geometry(geometry)
-        if target.axis in periodic_axes(geometry):
+        if target.axis in wrapped_axes(self, geometry):
             raise ValueError(
                 f"BoundaryConditions.segment_for_face: the {target.to_string()} face is a face of axis {target.axis}, "
                 f"which {type(geometry).__name__} declares periodic, so it does not exist and no segment governs it. A "
@@ -624,7 +597,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         is refused here. An axis the query's geometry declares periodic has no face, so its end nodes are on the faces
         of the other axes only (#3125)."""
         geometry = self._query_geometry(geometry)
-        periodic = frozenset(periodic_axes(geometry))
+        periodic = frozenset(wrapped_axes(self, geometry))
         key = ("corner nodes", tuple(shape), equivalent)
         return self._owner_memo(
             key,
@@ -639,7 +612,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         """The faces of an ``ndim`` box, for a reader that writes conditions face by face: both faces of each axis but
         those of an axis the query's geometry declares periodic, which has none (#3125). The query's geometry is
         ``geometry``, else the one this BC is bound to."""
-        periodic = periodic_axes(self._query_geometry(geometry))
+        periodic = wrapped_axes(self, self._query_geometry(geometry))
         return [BoundaryFace(axis, side) for axis in range(ndim) if axis not in periodic for side in ("min", "max")]
 
     def _corner_resolution(
@@ -745,7 +718,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
             return [f.to_string() for f in on] or [None], bounds, on if len(on) > 1 else []
         named = face.to_string() if isinstance(face, BoundaryFace) else face
         target = parse_boundary_face(named)
-        if target is not None and target.axis in periodic_axes(geometry):
+        if target is not None and target.axis in wrapped_axes(self, geometry):
             raise ValueError(
                 f"BoundaryConditions.{reader}: the {named} face is a face of axis {target.axis}, which "
                 f"{type(geometry).__name__} declares periodic, so it does not exist and no segment governs it (#3125)."
@@ -1155,7 +1128,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         boundary; else refused. Under an SDF a point has one face, so no corner rule applies there (#2675)."""
         bounds = self._query_bounds(geometry)
         if bounds is not None:
-            periodic = periodic_axes(self._query_geometry(geometry))
+            periodic = wrapped_axes(self, self._query_geometry(geometry))
             faces = [face for face in self._faces_at_point(point, tolerance, bounds) if face.axis not in periodic]
             return faces, bounds
         if self.domain_sdf is not None:
@@ -2131,6 +2104,81 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 # =============================================================================
 # Factory Functions for Boundary Conditions
 # =============================================================================
+
+
+def wrapped_axes(
+    bc: BoundaryConditions | None,
+    geometry: Any = None,
+    periods: dict[int, float] | None = None,
+    *,
+    dimension: int | None = None,
+) -> dict[int, float]:
+    """Which axes a computation that holds ``bc`` wraps, each with its period L: the one answer for a reader that holds
+    a boundary condition (#3125). A reader that holds none asks `periodic_axes`.
+
+    The axes are ``geometry``'s (`periodic_axes`) when it is given, and ``periods`` that differ from them are refused;
+    with no geometry they are ``periods``, as `periodic_axes` gave them for the grid the caller's array lives on; with
+    neither, no axis wraps.
+
+    ``bc`` is refused where part of it would be dropped: a segment naming a face of a wrapped axis, since that face does
+    not exist; and, where every axis of the domain wraps, a BC carrying any segment or a ``default_bc``, since the
+    domain then has no face for it to govern. ``None`` and ``BoundaryConditions(dimension=d)`` pass. The domain's
+    dimension is ``geometry``'s, else ``dimension``, the caller's array's, which a call with ``periods`` and a BC
+    passes. `BoundaryConditions.bind_geometry` runs this, and so does each reader that holds a BC and asks which axes
+    wrap. With a geometry the check is kept in ``bc``'s per-geometry memo, so a reader that asks at every point runs it
+    once.
+    """
+    if geometry is not None:
+        axes = periodic_axes(geometry)
+        if periods and dict(periods) != axes:
+            raise ValueError(
+                f"periods {dict(periods)} contradict the periodic axes {axes} the geometry declares; the geometry "
+                "decides them (#3125)."
+            )
+    else:
+        axes = dict(periods) if periods else {}
+    if bc is None or not axes:
+        return axes
+    if geometry is None:
+        if dimension is None:
+            raise TypeError("wrapped_axes: a BC checked against periods needs the dimension of the caller's array.")
+        _refuse_conditions_on_wrapped_axes(bc, axes, dimension, f"periods={axes} make")
+    elif isinstance(bc, BoundaryConditions):
+
+        def checked() -> bool:  # the memo keeps only that the check passed; the axes are built afresh each call
+            _refuse_conditions_on_wrapped_axes(bc, axes, geometry.dimension, f"{type(geometry).__name__} declares")
+            return True
+
+        bc._owner_memo(("wrapped axes",), geometry, checked)
+    else:
+        _refuse_conditions_on_wrapped_axes(bc, axes, geometry.dimension, f"{type(geometry).__name__} declares")
+    return axes
+
+
+def _refuse_conditions_on_wrapped_axes(bc: Any, axes: dict[int, float], dimension: int, declares: str) -> None:
+    """`wrapped_axes`'s refusal of ``bc`` on a ``dimension``-D domain whose wrapped axes are ``axes``. ``declares`` says
+    who makes them wrap: "TensorProductGrid declares", or "periods={0: 1.0} make"."""
+    segments = bc.segments if isinstance(bc, BoundaryConditions) else []
+    if len(axes) == dimension:
+        if isinstance(bc, BoundaryConditions):
+            carried = [f"segments {[segment.name for segment in segments]}"] if segments else []
+            if bc.default_bc is not None:
+                carried.append(f"default_bc={bc.default_bc.value!r}")
+        else:
+            carried = [f"the condition of a {type(bc).__name__}"]
+        if carried:
+            raise ValueError(
+                f"{declares} every axis periodic, so the domain has no face for a boundary condition to govern, and "
+                f"this BC, which carries {' and '.join(carried)}, would be dropped. Pass no boundary condition, or "
+                f"BoundaryConditions(dimension={dimension}) (#3125)."
+            )
+    for segment in segments:
+        face = parse_boundary_face(segment.boundary)
+        if face is not None and face.axis in axes:
+            raise ValueError(
+                f"Segment {segment.name!r} names the {face.to_string()} face, but {declares} axis {face.axis} "
+                "periodic, so that face does not exist (#3125)."
+            )
 
 
 def uniform_bc(

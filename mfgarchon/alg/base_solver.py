@@ -569,10 +569,12 @@ class BaseRLSolver(BaseMFGSolver):
                 "high": max_coords,
             }
 
-        # A periodic axis is the geometry's (#3125): it wraps, and a BC governs only the walls.
-        from mfgarchon.geometry.protocols.topology import periodic_axes
+        # A periodic axis is the geometry's (#3125): it wraps, and a BC governs only the walls; one that names a face
+        # of a periodic axis, or carries any condition when every axis is periodic, is refused.
+        from mfgarchon.geometry.boundary.conditions import wrapped_axes
 
-        periodic = periodic_axes(self.problem.geometry)
+        bc = self.get_boundary_conditions()
+        periodic = wrapped_axes(bc, self.problem.geometry)
         if periodic:
             if len(periodic) < self.problem.geometry.dimension:
                 raise NotImplementedError(
@@ -583,7 +585,6 @@ class BaseRLSolver(BaseMFGSolver):
             return config
 
         # Map BC type to environment behavior
-        bc = self.get_boundary_conditions()
         if bc is not None:
             from mfgarchon.geometry.boundary import BCType, BoundaryConditions
 

@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 # Issue #625: Migrated from tensor_calculus to operators/stencils (tensor_calculus deprecated v0.18.0)
 from mfgarchon.geometry.boundary import pad_array_with_ghosts
 from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
-from mfgarchon.geometry.protocols.topology import periodic_axes
+from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.operators.stencils.finite_difference import (
     DEFAULT_NUMERICAL_HAMILTONIAN,
     NumericalHamiltonian,
@@ -849,7 +849,7 @@ def compute_hjb_residual(
     Nx = problem.geometry.get_grid_shape()[0]
     dx = problem.geometry.get_grid_spacing()[0]
     dt = problem.dt
-    periods = periodic_axes(problem.geometry)
+    periods = wrapped_axes(bc, problem.geometry)
 
     # The volatility at t_n; None is the problem's own. NumPy broadcasts a scalar automatically.
     sigma = _volatility_at_n(problem, volatility_at_n)
@@ -1517,7 +1517,7 @@ def compute_hjb_jacobian(
     Nx = problem.geometry.get_grid_shape()[0]
     dx = problem.geometry.get_grid_spacing()[0]
     dt = problem.dt
-    periods = periodic_axes(problem.geometry)
+    periods = wrapped_axes(bc, problem.geometry)
     eps = 1e-7
 
     # The volatility at t_n; None is the problem's own. NumPy broadcasts a scalar automatically.
@@ -2120,7 +2120,7 @@ def solve_hjb_timestep_newton(
     # Enforce BC on solution (Issue #542)
     # BC-aware Laplacian uses ghost cells for derivatives, but boundary values must be explicitly set.
     # A periodic axis has no face to set (#3125).
-    if bc is not None and 0 not in periodic_axes(problem.geometry):
+    if bc is not None and 0 not in wrapped_axes(bc, problem.geometry):
         from mfgarchon.geometry.boundary.types import BCType
 
         # Grid spacing from the geometry that owns it, not re-derived here. The re-derivation

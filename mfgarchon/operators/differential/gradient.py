@@ -110,7 +110,8 @@ class PartialDerivOperator(LinearOperator):
                 must then be in ``periods``.
             time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
             periods: The periodic axes of the grid the field lives on, each with its period L, as
-                ``periodic_axes(geometry)`` gives them (#3125); absent, no axis wraps.
+                ``periodic_axes(geometry)`` gives them (#3125); absent, no axis wraps. A ``bc`` that names a face of
+                such an axis, or carries any condition when every axis wraps, is refused (`wrapped_axes`).
 
         Raises:
             ValueError: If direction >= len(field_shape)
@@ -121,7 +122,9 @@ class PartialDerivOperator(LinearOperator):
         self.scheme = scheme
         self.bc = bc
         self.time = time
-        self.periods = dict(periods) if periods else {}
+        from mfgarchon.geometry.boundary.conditions import wrapped_axes
+
+        self.periods = wrapped_axes(bc, periods=periods, dimension=len(self.field_shape))
 
         # Validate
         if direction >= len(field_shape):
@@ -435,7 +438,7 @@ def value_gradient(geometry: Any, values: np.ndarray, time: float) -> tuple[np.n
     (`wall_gradient_from_values`). No boundary condition is read: periodicity is the geometry's, and on a closed axis
     the wall values the ghosts produced are discarded, so the operator gets a no-flux ghost there and ``time`` reaches
     nothing; it is passed for the operator's reads, whose clock #2453 pins. A geometry periodic on every axis has no
-    wall, and the operator is handed no BC.
+    wall: ``value_gradient`` hands no BC, and the grid's operator takes the grid's own, which governs no face there.
     """
     from mfgarchon.geometry.boundary import no_flux_bc
     from mfgarchon.geometry.protocols.topology import periodic_axes

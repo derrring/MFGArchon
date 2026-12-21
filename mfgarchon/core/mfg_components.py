@@ -687,7 +687,7 @@ class ConditionsMixin:
           the two are one.
         - The components BC, on a geometry that declares none: an implicit domain, a point cloud, a mesh with no
           BC attached. It is refused where part of it would be dropped on this geometry
-          (`BoundaryConditions.refuse_faces_absent_from`), and so is one bound to another grid whose periodic axes
+          (`wrapped_axes`), and so is one bound to another grid whose periodic axes
           differ from this geometry's; it keeps its own binding (#3125).
         - A geometry periodic on every axis, a torus, answers ``BoundaryConditions(dimension=d)``, bound to it: it has
           no face to condition (#3125). This comes before the geometry's own default, which on a torus is one it has
@@ -700,7 +700,7 @@ class ConditionsMixin:
         """
         from mfgarchon.geometry.base import Geometry, GraphGeometry
         from mfgarchon.geometry.boundary.bc_utils import refuse_shared_flux
-        from mfgarchon.geometry.boundary.conditions import BoundaryConditions
+        from mfgarchon.geometry.boundary.conditions import BoundaryConditions, wrapped_axes
         from mfgarchon.geometry.protocols.topology import periodic_axes
 
         geometry = self.geometry
@@ -729,7 +729,7 @@ class ConditionsMixin:
                 )
         elif declared is not None:
             if geometry is not None:
-                declared.refuse_faces_absent_from(geometry)
+                wrapped_axes(declared, geometry)
                 bound_to = declared._query_geometry(None)
                 if bound_to is not None and periodic_axes(bound_to) != periodic_axes(geometry):
                     raise ValueError(

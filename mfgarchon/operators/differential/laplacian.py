@@ -143,7 +143,9 @@ class LaplacianOperator(LinearOperator):
                 ``None`` (default) builds the unit Laplacian (caller multiplies by a scalar ``D``).
             periods: The periodic axes of the grid the field lives on, each with its period L, as
                 ``periodic_axes(geometry)`` gives them (#3125). Such an axis wraps, over ``n - 1`` distinct nodes when
-                its last node is the first's twin and ``n`` otherwise (``periodic_layout``); absent, no axis wraps.
+                its last node is the first's twin and ``n`` otherwise (``periodic_layout``); absent, no axis wraps. A
+                ``bc`` that names a face of such an axis, or carries any condition when every axis wraps, is refused
+                (`wrapped_axes`).
 
         Raises:
             ValueError: If order != 2 (higher orders not yet implemented)
@@ -157,7 +159,9 @@ class LaplacianOperator(LinearOperator):
         self.spacings = list(spacings)
         self.field_shape = field_shape
         self.bc = bc
-        self.periods = dict(periods) if periods else {}
+        from mfgarchon.geometry.boundary.conditions import wrapped_axes
+
+        self.periods = wrapped_axes(bc, periods=periods, dimension=len(field_shape))
         self.order = order
         self.time = time
         self.mass_conservative = mass_conservative
