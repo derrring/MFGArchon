@@ -79,13 +79,12 @@ def needs_segment_aware_bc(boundary_conditions: BoundaryConditions | None, geome
     - one condition covers the boundary (`BoundaryConditions.uniform_segment`) and it absorbs
     - the conditions differ and a segment is placed by more than a face label (`BoundaryConditions.placed_segments`),
       even where every condition reflects
-    - the conditions differ and one of them does not reflect: an exit, or a periodic condition, including PERIODIC
-      declared face by face with no ``default_bc``
+    - the conditions differ and one of them does not reflect: an exit
     - no global segment covers the boundary and ``default_bc`` is set to a condition that does not reflect, even where
       the face segments leave it no wall: two REFLECTING faces beside a DIRICHLET default route per point
     - the conditions differ and ``default_bc`` is ROBIN, which carries no coefficients (#2042)
 
-    Returns False where `uniform_segment` names one reflecting or periodic condition (a global segment, or
+    Returns False where `uniform_segment` names one reflecting condition (a global segment, or
     ``default_bc`` with no segment differing from it), or where no segment is placed and every condition in play
     reflects: a REFLECTING segment beside a NO_FLUX default reflects on both.
 

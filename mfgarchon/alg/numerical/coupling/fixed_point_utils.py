@@ -819,10 +819,10 @@ def _why_an_own_control_is_not_a_velocity_here(
     positively, from what the router itself holds: a solver whose class takes a velocity, a tensor grid, and a
     density trajectory of shape ``(Nt + 1, *grid shape)``. Whether the solve then reads the velocity is the solve's
     own decision: FP-FDM's #1632 guard refuses one its step would drop, at the first FP solve (#2915). Three more
-    conditions are enforced before this runs. FP-FDM accepts walls of four kinds only, NO_FLUX, PERIODIC, DIRICHLET and FLUX, a problem's zero NEUMANN
-    reaching it as NO_FLUX (#1456, #2512 row B3), and on each of them the censuses in
+    conditions are enforced before this runs. FP-FDM accepts walls of three kinds only, NO_FLUX, DIRICHLET and FLUX, a problem's zero NEUMANN
+    reaching it as NO_FLUX (#1456, #2512 row B3), and a grid periodic on every axis (#3125), and on each of them the censuses in
     ``test_fp_velocity_at_the_stencils_faces_2904.py`` and ``test_fp_drift_from_optimal_control_2900.py`` measure the
-    velocity route equal to the value-function route. FP-FDM refuses a boundary condition periodic on some faces
+    velocity route equal to the value-function route. FP-FDM refuses a grid periodic on some axes
     only when it is built (#2495). ``MultiPopulationIterator`` refuses a grid that is not 1-D, so several
     populations reach here in 1-D only (#2330, #2335)."""
     from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
@@ -888,8 +888,8 @@ def resolve_fp_drift_kwargs(
         - Smooth separable $H$ for which ``drift_is_the_control_costs`` does not hold (#2900), handed
           to a solver whose class sets ``_forms_its_drift_from_u`` (FP-FDM, FP-SL) → the velocity
           path below, which reads its ``optimal_control``, only where
-          ``_why_an_own_control_is_not_a_velocity_here`` finds no reason against it: a tensor grid whose
-          every face is ``NO_FLUX``, ``PERIODIC``, ``DIRICHLET`` or ``FLUX`` (#2908, #2915), a density
+          ``_why_an_own_control_is_not_a_velocity_here`` finds no reason against it: a tensor grid periodic
+          on every axis or on none, whose every face is ``NO_FLUX``, ``DIRICHLET`` or ``FLUX`` (#2908, #2915, #3125), a density
           trajectory, and one population above 1-D (in 1-D any number, #2335). Anywhere else this refuses,
           stating what it read and why, and names no other scheme. Where FP-FDM's step then reads no velocity,
           its #1632 guard refuses at the first FP solve (#2915). Every other solver (FVM,
@@ -985,8 +985,8 @@ def resolve_fp_drift_kwargs(
                     f"{name}.solve_fp_system(potential_field=U)",
                     _what_the_router_read(problem, fp_solver, M, cross_density),
                     (
-                        f"{name} takes its optimal_control as a velocity only on a tensor grid whose every face is "
-                        "NO_FLUX, PERIODIC, DIRICHLET or FLUX, handed the density trajectory, one population above "
+                        f"{name} takes its optimal_control as a velocity only on a tensor grid periodic on every "
+                        "axis or on none, whose every face is NO_FLUX, DIRICHLET or FLUX, handed the density trajectory, one population above "
                         "1-D (#2900, #2908). "
                         f"Here {'; '.join(reasons)}."
                         if takes_a_velocity

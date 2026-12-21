@@ -1420,8 +1420,8 @@ class HJBFDMSolver(BaseHJBSolver):
             - compute_hjb_jacobian() in base_hjb.py (1D Newton solver version)
         """
         # Issue #1564 / RFC #1574 Phase 0: the linearized operator hardcodes no-flux at every
-        # boundary (both 1D and nD skip boundary rows as no-flux). HJBFDMSolver declares DIRICHLET/
-        # PERIODIC supported for the NORMAL FDM solve (which honors them via its own assembly), but
+        # boundary (both 1D and nD skip boundary rows as no-flux). HJBFDMSolver declares DIRICHLET
+        # supported for the NORMAL FDM solve (which honors it via its own assembly), but
         # THIS operator -- consumed only by the strict-adjoint BlockIterator (jacobian_transpose,
         # #707) as A_FP = A_HJB^T -- does not. A declared Dirichlet outflow would be silently treated
         # as mass-conserving no-flux. Fail loud on any BC this operator does not honor rather than

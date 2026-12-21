@@ -98,8 +98,8 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
 
     #: Measured over the (applicator x BCType) product, not read off the branches: DIRICHLET and
     #: ROBIN apply; NO_FLUX has a branch that is a literal `pass`, so it is SILENT -- declared here
-    #: because the branch exists, and closing that silence is the next step; NEUMANN and PERIODIC
-    #: already raise `NotImplementedError` with a reason, and REFLECTING and the two extrapolations
+    #: because the branch exists, and closing that silence is the next step; NEUMANN
+    #: already raises `NotImplementedError` with a reason, and REFLECTING and the two extrapolations
     #: raise `ValueError`. Those raises are the CORRECT behaviour and are what this gate generalises
     #: -- they are why "four different behaviours for an unhandled type" understates the problem:
     #: one of the four was already right. #1948

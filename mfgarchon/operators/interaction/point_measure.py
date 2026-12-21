@@ -51,7 +51,7 @@ class PointMeasure(Protocol):
     The points are read as points of Euclidean space: `InteractionCost`'s direct quadrature takes their differences
     ``x - y``, so on a domain with a periodic axis the interaction is the implementer's responsibility, since a measure
     carries no topology. On the grid's measure `InteractionCost` takes the grid path, which refuses a periodic axis by
-    name (#2725); HJB-FEM refuses a PERIODIC condition at construction (#1456).
+    name (#2725); HJB-FEM takes a mesh, which declares no periodic axis (#3125).
     """
 
     @property

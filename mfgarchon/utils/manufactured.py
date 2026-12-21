@@ -468,7 +468,7 @@ def check_pair(pair: ManufacturedPair, t: float, x: NDArray, *, tolerance: float
 class GeneratedPair:
     """A pair together with the boundary conditions it satisfies exactly.
 
-    ``bc_u`` and ``bc_m`` are separate because they are separate. Under NO_FLUX and PERIODIC they
+    ``bc_u`` and ``bc_m`` are separate because they are separate. Under NO_FLUX and on a periodic domain they
     coincide and one object would do; under DIRICHLET they do not -- ``u`` vanishes on every wall
     while ``m`` sits at ``m_floor`` there, because a density that touches zero at the wall is
     refused by the solvers (see ``pair_for``). Returning one BC would work today and would have to

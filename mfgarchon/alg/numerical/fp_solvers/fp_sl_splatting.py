@@ -76,7 +76,7 @@ WHAT THE REWEIGHTING COSTS, because it is not free and the price has a location.
     without the other, and do not read the kernels' `sum(m)` property as the solver's conservation
     property -- it is not, and has not been the one that matters since #2145.
 
-WHERE THE REWEIGHTING PAYS MOST: the PERIODIC seam, which has no wall at all.
+WHERE THE REWEIGHTING PAYS MOST: the periodic seam, which has no wall at all.
     `enforce_periodic_value_nd` folds the two coincident endpoints by their mean. Unweighted, the
     splat deposits into both as if each owned a full cell, and the fold then HALVES the seam
     density. Against a travelling decaying cosine on a periodic domain -- an external oracle with

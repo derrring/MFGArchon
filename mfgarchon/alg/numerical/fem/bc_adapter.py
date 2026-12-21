@@ -271,7 +271,7 @@ def refuse_what_fem_cannot_impose(basis: skfem.Basis, bc: BoundaryConditions | N
       - a segment that governs no facet, and a DIRICHLET segment the corner rule leaves no node, unless effect-neutral;
       - ``default_bc`` unset or ROBIN where a facet falls through to it;
       - a node shared by differently governed facets under a blending ``corner_strategy``.
-    - **A facet governed by a condition this path has no imposition for** (PERIODIC, EXTRAPOLATION_*).
+    - **A facet governed by a condition this path has no imposition for** (EXTRAPOLATION_*).
     """
     from mfgarchon.geometry.boundary.types import BCType, segment_value
 

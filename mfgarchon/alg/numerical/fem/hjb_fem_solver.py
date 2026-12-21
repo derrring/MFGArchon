@@ -50,8 +50,8 @@ class HJBFEMSolver(WeakFormHJBSolver):
     _scheme_family = SchemeFamily.FEM
 
     #: What `fem/bc_adapter.py:apply_bc_to_fem_system` actually branches on: DIRICHLET condenses,
-    #: NEUMANN/NO_FLUX/REFLECTING are the natural BC, ROBIN augments the operator. PERIODIC and the
-    #: EXTRAPOLATION_* pair fall to explicit `NotImplementedError`s there. Declaring the set moves
+    #: NEUMANN/NO_FLUX/REFLECTING are the natural BC, ROBIN augments the operator. The
+    #: EXTRAPOLATION_* pair falls to explicit `NotImplementedError`s there. Declaring the set moves
     #: that refusal from assembly time to construction, which is what the #1456 gate is for (#1977).
     _SUPPORTED_BC_TYPES: frozenset = frozenset(
         {BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.REFLECTING, BCType.ROBIN}
@@ -108,9 +108,8 @@ class HJBFEMSolver(WeakFormHJBSolver):
         ``Model.terminal_coupling`` bind on it.
 
         The element volumes are the mesh's own (``MeshData.compute_element_volumes``): a mesh without them, such as a
-        quad or hexahedron mesh, refuses the cost by name. A PERIODIC condition is refused at construction, by the BC
-        gate (``_SUPPORTED_BC_TYPES``, #1456) before the adapter's own refusal (#1237), so the domain this measure
-        integrates over has no periodic axis, which the direct quadrature of an interaction cost, Euclidean
+        quad or hexahedron mesh, refuses the cost by name. A mesh declares no periodic axis (``periodic_axes``, #3125), so
+        the domain this measure integrates over has none, which the direct quadrature of an interaction cost, Euclidean
         differences of the points, would not see. Higher orders are out of this stage.
         """
         element = self._mesh_data.element_type

@@ -2640,10 +2640,9 @@ class HJBGFDMSolver(BaseHJBSolver):
 
         BC type dispatch is now an exhaustive ``match`` over ``BCType`` with
         ``case _: raise``, so any unhandled enum value surfaces immediately
-        rather than silently leaving a cleared zero row. PERIODIC raises
-        ``NotImplementedError``, since this solver does not support it via row
-        replacement, and so does a ROBIN segment other than ROBIN(alpha=0, beta=1),
-        which is built as the Neumann row n.grad u = g (see error messages for
+        rather than silently leaving a cleared zero row. A ROBIN segment other
+        than ROBIN(alpha=0, beta=1) raises ``NotImplementedError``; that one is
+        built as the Neumann row n.grad u = g (see error messages for
         alternatives).
 
         Row construction is **atomic**: we build the full replacement row in a
@@ -3611,8 +3610,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 if seg_type not in allowed_bc:
                     raise NotImplementedError(
                         f"inner_solver='howard' supports no-flux/Neumann/Dirichlet/Robin BC; "
-                        f"segment {getattr(seg, 'name', '?')!r} is {seg_type!r}. PERIODIC parity "
-                        f"is deferred (Issue #1118 PR2b)."
+                        f"segment {getattr(seg, 'name', '?')!r} is {seg_type!r}."
                     )
         else:
             try:
@@ -3621,8 +3619,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 uniform_type = None
             if uniform_type is not None and uniform_type not in allowed_bc:
                 raise NotImplementedError(
-                    f"inner_solver='howard' supports no-flux/Neumann/Dirichlet/Robin BC, got "
-                    f"{uniform_type!r}. PERIODIC parity is deferred (Issue #1118 PR2b)."
+                    f"inner_solver='howard' supports no-flux/Neumann/Dirichlet/Robin BC, got {uniform_type!r}."
                 )
 
         dt = float(self.problem.T) / int(self.problem.Nt)

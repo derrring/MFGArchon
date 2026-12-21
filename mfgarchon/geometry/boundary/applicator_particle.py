@@ -13,7 +13,7 @@ again and had drifted from it on four of BCType's eight members (#1956):
 - DIRICHLET: Absorb particle (remove from simulation) - exits/sinks
 - NEUMANN: Reflect particle (elastic bounce)
 - REFLECTING / NO_FLUX: Reflect particle (elastic bounce)
-- PERIODIC: Wrap particle to opposite boundary
+- a face of an axis the geometry declares periodic: wrap the particle to the opposite face (#3125)
 - ROBIN: by coefficient -- `beta = 0` is Dirichlet, so absorb; otherwise reflect
 - EXTRAPOLATION_LINEAR / _QUADRATIC: refused, they are field-truncation rules
 
@@ -58,8 +58,8 @@ def particle_action_for_bc_type(
     """Map a ``BCType`` to what a particle does when it reaches the boundary.
 
     One owner for a mapping that used to be written twice -- here and in
-    ``MeshfreeApplicator.apply_particles`` -- and had drifted on **four of BCType's
-    eight members**, measured on the same five particles and the same domain:
+    ``MeshfreeApplicator.apply_particles`` -- and had drifted on **four of the eight
+    members BCType then had**, measured on the same five particles and the same domain:
 
     ===========================  ===================  ==================
     BCType                       MeshfreeApplicator   ParticleApplicator
@@ -308,7 +308,7 @@ class ParticleApplicator:
     - DIRICHLET: Absorb particle (remove from simulation)
     - NEUMANN: Reflect particle (elastic bounce)
     - REFLECTING / NO_FLUX: Reflect particle (elastic bounce)
-    - PERIODIC: Wrap particle to opposite boundary
+    - a face of an axis the geometry declares periodic: wrap the particle to the opposite face (#3125)
 
     Unlike MeshfreeApplicator which uses geometry-based BC, this class uses
     the BoundaryConditions segment matching to support mixed BC (e.g., exits

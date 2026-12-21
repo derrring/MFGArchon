@@ -61,8 +61,8 @@ class FPFEMSolver(WeakFormFPSolver):
 
     #: What `fem/bc_adapter.py:apply_bc_to_fem_system` actually branches on: DIRICHLET condenses,
     #: NEUMANN/NO_FLUX/REFLECTING are the natural BC, ROBIN augments the operator, FLUX is a load
-    #: (`assemble_flux_load`, #2581). PERIODIC and the
-    #: EXTRAPOLATION_* pair fall to explicit `NotImplementedError`s there. Declaring the set moves
+    #: (`assemble_flux_load`, #2581). The
+    #: EXTRAPOLATION_* pair falls to explicit `NotImplementedError`s there. Declaring the set moves
     #: that refusal from assembly time to construction, which is what the #1456 gate is for (#1977).
     _SUPPORTED_BC_TYPES: frozenset = frozenset(
         {BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.REFLECTING, BCType.ROBIN, BCType.FLUX}

@@ -11,7 +11,7 @@ at a Neumann wall: measured on `build_diffusion_matrix_1d` at N=7, ``|A - A^T| =
 ``|WA - (WA)^T| = 0``. That is the same substitution #2145 found behind ``1^T L = 0`` -- this grid
 is endpoint-inclusive, the wall lies ON the end node, and uniform weights are not the measure it
 carries. Before #2243 the wall row was ``half_wall`` and the two statements were the other way
-round, which is why this docstring used to say "symmetric". PERIODIC is the exception and is stated
+round, which is why this docstring used to say "symmetric". A periodic axis is the exception and is stated
 as bare symmetry throughout, correctly: it has no wall row, and measured it gives
 ``max|A - A^T| = 0.000e+00`` against ``max|WA - (WA)^T| = 1.200e-03``.
 

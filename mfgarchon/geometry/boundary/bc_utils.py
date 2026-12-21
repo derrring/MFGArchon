@@ -320,7 +320,7 @@ def fp_view_of_shared_bc(boundary_conditions: Any, *, consumer: str) -> Any:
       the total flux, J.n = (D/beta)(alpha*m - g), which is not alpha*m + beta*dm/dn = g where the drift
       crosses the wall, so the HJB's coefficients do not say what the FP's are.
 
-    Everything else is returned unchanged: NO_FLUX, REFLECTING and PERIODIC mean the same to both
+    Everything else is returned unchanged: NO_FLUX and REFLECTING mean the same to both
     equations, and the EXTRAPOLATION types reach the FP solver's own support check, which refuses them.
 
     ``consumer`` names the solver in the refusal, which advises giving that solver its own
