@@ -207,7 +207,7 @@ def test_a_uniform_periodic_boundary_is_periodic_whatever_its_default():
 
     `geometric_operations` counts the default all the same, so a no-flux default made this look like a mix
     of periodic and non-periodic faces and its segment, having no ``boundary``, was refused (#2471). The
-    shape comes from ``mixed_bc`` with one periodic segment and from ``resolution.to_boundary_conditions``.
+    shape comes from ``mixed_bc`` with one periodic segment.
     Both axes must keep the wrap: the central stencil on a sinusoid is exact up to its own factor
     sin(2 pi h) / h at every node, seams included.
     """

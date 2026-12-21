@@ -4,9 +4,10 @@ Boundary condition management for MFG problems.
 Provides boundary condition specifications for 1D, 2D, and nD domains,
 supporting Dirichlet, Neumann, Robin, periodic, and no-flux conditions.
 
-Architecture (4-layer model, see BC_ENFORCEMENT_ARCHITECTURE.md):
+Architecture (4-layer model):
 - **Layer 1 — Specification**: types.py, conditions.py
-- **Layer 2 — Resolution**: resolution.py (BCResolver, MathBCType, ResolvedBC)
+- **Layer 2 — Resolution**: not built. A resolution step that gives each equation its condition from one
+  physical declaration is #3123.
 - **Layer 3 — Enforcement**: calculators.py, enforcement.py, ghost_cells.py
 - **Layer 4 — Application**: applicator_*.py, dispatch.py
 
@@ -64,16 +65,6 @@ from .dispatch import (
     get_applicator_for_geometry,
     validate_bc_compatibility,
 )
-
-# Layer 2: Resolution (Issue #848 Phase 3)
-from .resolution import (
-    BCResolver,
-    FPResolver,
-    HJBResolver,
-    MathBCType,
-    ResolvedBC,
-    resolve_bc,
-)
 from .types import (
     BCSegment,
     BCType,
@@ -116,13 +107,6 @@ __all__ = [
     "robin_bc",
     "mixed_bc",
     "mixed_bc_from_regions",
-    # Layer 2: Resolution
-    "MathBCType",
-    "ResolvedBC",
-    "BCResolver",
-    "HJBResolver",
-    "FPResolver",
-    "resolve_bc",
     # Constraints
     "ConstraintProtocol",
     "ObstacleConstraint",

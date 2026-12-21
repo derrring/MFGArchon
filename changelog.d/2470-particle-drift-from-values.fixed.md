@@ -23,4 +23,4 @@ For the region-only exit, the two face resolvers disagree about which faces the 
 **Also narrowed.** The #2467 refusal itself is narrowed to segments with no `boundary` in a BC that is not uniform. It had also refused two shapes that both resolvers read the same way:
 
 - face-named segments carrying a region;
-- one periodic segment beside a non-periodic default, the shape `mixed_bc` and `resolution.to_boundary_conditions` produce.
+- one periodic segment beside a non-periodic default, the shape `mixed_bc` produces.

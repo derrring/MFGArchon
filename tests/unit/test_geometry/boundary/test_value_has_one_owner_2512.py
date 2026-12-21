@@ -189,9 +189,6 @@ def test_an_enum_value_is_not_a_boundary_value(package_copy):
 COEFFICIENT_READS_ALLOWED = {
     # Classifiers of a segment, which read no number: validation.
     ("mfgarchon/geometry/boundary/conditions.py", "validate_values"): "a None check",
-    # A `ResolvedBC`, which the owner already read (`resolution._resolve_passthrough`).
-    ("mfgarchon/geometry/boundary/resolution.py", "resolved_bc_to_calculator"): "ResolvedBC",
-    ("mfgarchon/geometry/boundary/resolution.py", "to_boundary_conditions"): "ResolvedBC",
     # Attributes named alpha or beta that are not Robin coefficients.
     ("mfgarchon/alg/numerical/adjoint/operators.py", "build_diffusion_matrix_1d"): "a stencil's alpha",
     ("mfgarchon/alg/numerical/coupling/anderson_acceleration.py", "_compute_aa_step_qr"): "Anderson's damping",

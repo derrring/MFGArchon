@@ -735,8 +735,8 @@ Where a value is judged:
     `GraphApplicator.apply` and `apply_direct`, `PreallocatedGhostBuffer.update_ghosts`, `bc_to_topology_calculator`,
     `ImplicitApplicator.apply`, `MeshfreeApplicator.apply`, `apply_field_bc` and `apply_particles`, the FEM's
     `assemble_robin_terms`, and, reading a segment's Robin coefficients, HJB-FDM's `compute_hjb_residual`,
-    `compute_hjb_jacobian` and `solve_hjb_timestep_newton`, `HJBGFDMSolver.solve_hjb_system` and
-    `HJBHowardSolver.solve_hjb_system` (GFDM's Robin rows), and `FPResolver.resolve` and `HJBResolver.resolve`.
+    `compute_hjb_jacobian` and `solve_hjb_timestep_newton`, and `HJBGFDMSolver.solve_hjb_system` and
+    `HJBHowardSolver.solve_hjb_system` (GFDM's Robin rows).
     A value of a type the reader cannot read keeps its `NotImplementedError`;
   - a `volatility=` override array. It decides the diffusion branch before any step runs (scalar, field or tensor;
     diagonal or not; equal to the volatility the solver was built with or not), and that decision consumes every
@@ -1992,8 +1992,8 @@ wall node: the cap then holds on the capped face less that corner's half cell, a
 ### What is not settled here
 
 The remaining boundary-condition convention — ghost-cell placement on vertex- versus cell-centred grids —
-is being reworked. Until that lands, the open boundary-condition issues (#1456,
-#2005) are the record, not this file.
+is being reworked. Until that lands, the open boundary-condition issue,
+#1456, is the record, not this file.
 
 ---
 

@@ -403,15 +403,24 @@ def test_a_positional_only_function_is_refused_and_its_advised_wrap_reads():
 
 
 def test_a_reader_with_neither_time_nor_point_advises_a_constant_and_reads_one():
-    """Review 2 of #2598 (M1): the resolver's passthrough has neither t nor x, so advising g(x) for a g(t), or g(t) for
-    a g(x), led into a second refusal. Its advice is a constant, and a constant reads there."""
-    from mfgarchon.geometry.boundary.resolution import _resolve_passthrough
+    """Review 2 of #2598 (M1): the FDM calculator route (`bc_to_topology_calculator`) has neither t nor x, so advising
+    g(x) for a g(t), or g(t) for a g(x), led into a second refusal. Its advice is a constant, and a constant reads
+    there."""
+    from mfgarchon.geometry.boundary.applicator_fdm import bc_to_topology_calculator
 
-    with pytest.raises(NotImplementedError, match=r"declares t, but the BC resolver's .* write it as a constant"):
-        _resolve_passthrough(_segment(lambda t: t))
-    with pytest.raises(NotImplementedError, match=r"declares x, but the BC resolver's .* write it as a constant"):
-        _resolve_passthrough(_segment(lambda x: x[0]))
-    assert _resolve_passthrough(_segment(0.75)).value == pytest.approx(0.75, abs=1e-15)
+    def calculator(value):
+        bc = BoundaryConditions(dimension=1, segments=[BCSegment(name="d", bc_type=BCType.DIRICHLET, value=value)])
+        return bc_to_topology_calculator(bc, (5,))[1]
+
+    with pytest.raises(
+        NotImplementedError, match=r"declares t, but the FDM calculator route .* write it as a constant"
+    ):
+        calculator(lambda t: t)
+    with pytest.raises(
+        NotImplementedError, match=r"declares x, but the FDM calculator route .* write it as a constant"
+    ):
+        calculator(lambda x: x[0])
+    assert calculator(0.75).boundary_value == pytest.approx(0.75, abs=1e-15)
 
 
 def test_fdm_advises_g_of_t_and_reads_it():
@@ -631,18 +640,15 @@ def test_the_fem_robin_load_refuses_a_callable_naming_1237():
     ids=["dirichlet-alpha-None", "neumann-alpha-callable", "no-flux-alpha-True"],
 )
 def test_a_segment_that_is_not_robin_has_its_coefficients_left_unread(segment):
-    """Review 1 of #2601 (M3): the uniform FDM ghosts, the resolver's passthrough and the 1-D HJB read use alpha and
-    beta in their Robin arm alone, so a non-Robin segment's fields are not read, and what 07dfd27b solved still solves:
+    """Review 1 of #2601 (M3): the uniform FDM ghosts and the 1-D HJB read use alpha and beta in their Robin arm
+    alone, so a non-Robin segment's fields are not read, and what 07dfd27b solved still solves:
     the Dirichlet wall at 0.7, the Neumann and no-flux walls at the interior value 1."""
     from mfgarchon.alg.numerical.hjb_solvers.base_hjb import _get_bc_info_1d
-    from mfgarchon.geometry.boundary.resolution import _resolve_passthrough
 
     bc = BoundaryConditions(dimension=1, segments=[segment], default_bc=BCType.NO_FLUX)
     expected = 0.7 if segment.bc_type == BCType.DIRICHLET else 1.0
     assert _fdm_ghost_wall(bc) == pytest.approx(expected, abs=1e-12)
     assert _get_bc_info_1d(bc, "right", time=0.5)[0] == segment.bc_type
-    if segment.bc_type != BCType.NO_FLUX:  # NO_FLUX resolves per equation, not by the passthrough
-        assert _resolve_passthrough(segment).value == pytest.approx(0.7 if segment.bc_type == BCType.DIRICHLET else 0.0)
 
 
 def test_the_fdm_uniform_ghosts_leave_a_non_robin_segments_coefficients_unread():

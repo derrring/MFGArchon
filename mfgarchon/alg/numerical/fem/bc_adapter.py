@@ -398,7 +398,7 @@ def assemble_robin_terms(
     it means exactly that, ``J.n = -D*g``: a condition on the flux, not a second spelling of ``dm/dn = g``
     (#2512, user ruling 2026-10-10).
     ``NO_FLUX`` and ``REFLECTING`` are excluded throughout: both are homogeneous here, and
-    ``NO_FLUX`` on the FP side is ``J.n = 0``, owned by ``FPResolver``.
+    ``NO_FLUX`` on the FP side is ``J.n = 0``.
 
     Returns ``(None, None)`` when nothing contributes — no Robin segments and no Neumann segment
     with ``g != 0`` — so the natural/Dirichlet paths stay byte-unchanged. A callable
