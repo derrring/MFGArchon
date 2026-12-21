@@ -48,14 +48,7 @@ The package has seven layers, low to high: base, numerics, geometry, operators, 
 - **A package `__init__` re-exports names of its own layer or below.**
 - Imports of third-party packages, torch and jax among them, are outside the rule: only `mfgarchon`'s modules have layers.
 
-**One owner, run twice.** `scripts/check_layering.py --root .` runs in `scripts/local_ci.sh` and in CI's quick-checks job (user rulings, 2026-11-11 and 2026-11-12). Its docstring states what it counts, what it reads and what it cannot follow (#2945).
-
-**Its exception lists are the ratchet.**
-- `EDGE_EXCEPTIONS`, keyed by importer, upper target and position. Each line names the stage of #2938 that removes it.
-- `UNRESOLVED_EXCEPTIONS`, keyed by importer, source, name and position.
-- `DYNAMIC_SITES`, keyed by module and mechanism.
-
-A key not in its list fails the check, and so does a listed key the scan no longer finds. A further site of a listed key passes. A PR that removes an edge deletes its line in the same diff. A new upward edge fails the gate: move the owner, or ask for the capability as above.
+`scripts/check_layering.py` is the rule's one owner; its docstring states where it runs, its exception lists, what it counts and what it cannot follow. A new upward edge fails the gate: move the owner, or ask for the capability as above.
 
 **The path of `from P import ...` is an edge,** even when every name it binds is a submodule of `P`. Whether such a path counts is #2938's deferred path-target ruling ([the record](https://github.com/derrring/MFGArchon/issues/2938#issuecomment-6809169856)). It reopens when a layering stage's upward edge is a path edge that the ruling would remove.
 
@@ -105,8 +98,7 @@ A value the computation produced, or the caller supplied, is not moved to where 
   not admitted until ruled, and the open case is on #2485.
 - **What is not data**: an array index, an optimiser's start, library-generated points, a diagnostic's denominator.
 
-#2485 classifies the `np.clip` calls against this and lists the other shapes it keeps; the
-`np.maximum(·, 0)` clamps are not yet classified.
+#2485 classifies the `np.clip` calls against this and lists the other shapes it keeps.
 
 ### Package management
 **Dependencies.** `[project].dependencies` in `pyproject.toml` is the one list of what an install guarantees: there is one base install, and an extra only adds to it. A package on the list is imported plainly: no code, test or document decides what happens without it, and a missing one is Python's own `ModuleNotFoundError`. A package outside the list may be guarded, whether an extra adds it or the project does not declare it. Support dev (`pip install -e .`) and user installs.
@@ -170,9 +162,7 @@ arrangement.
    pin that item 4 of § *Local patches are the anti-pattern* commits is in this class too, through its
    own red run. **A confirmed kill is evidence FOR keeping a test; the matrix's complement is not a delete-list.** The
    kill-matrix sweep validates this ground and only this one, while a test earns its place on any of the four
-   here, so the zero-killer set is full of classes 2–4 that are invisible to it. `test_discrimination_ratchet.py`
-   must be subtracted from any such count: `--ignore={SELF_TESTS}` removes it from every run, because it
-   fails under *every* mutation and would add +1 to every kill count. Deleting on a zero count is the
+   here, so the zero-killer set is full of classes 2–4 that are invisible to it. Deleting on a zero count is the
    error #1715 and #1901 already record.
 
    **A kill counts only when the test's own assertion turns red.** The matrix records every `FAILED` or `ERROR`
@@ -526,7 +516,7 @@ The author sends a structural finding to the plan's approver in one line and kee
   - **A defect that predates the PR stays out of its fix rounds** (user ruling, 2026-10-20). A defect present at the base sha, found once review 1 has begun, goes through § *GitHub issue/PR management*'s *Before filing an issue*, unless its fix is a class fix with its own class line (§ *Local patches are the anti-pattern*) that the approver admits under § *A PR stays at its plan*. A defect the diff newly exposes is a behaviour defect in the diff.
   - **The PR body carries claims, not tallies** (user ruling, 2026-10-13). It states what changed, the class line where the PR fixes a defect, and the evidence for each claim that gates the merge. A class line there is its fact with its tracking issue, its owner, the check that holds it, and class or partial fix with the admission and the open issue that lists the remaining members; the census's runs stay in the plan and the evidence comment. Every number in it sits beside the command that printed it and the sha it ran at; a number with no command is not written, except the one-line record of each review (its number, verdict and tokens), which stays in the body. Measurements no gating claim rests on go in a comment on an issue the PR addresses, which the body links. A review rebuilds the claims that gate the merge. A number no gating claim rests on is not rebuilt: it moves to the issue comment or is deleted, as a must-fix.
   - **An evidence comment carries what a claim reads, once** (user ruling, 2026-11-27; #3002). A comment on an issue the PR or its plan addresses, or on the PR where it addresses none, holds the command, the sha or shas, and the output rows a claim in it reads; a reader who wants the rest runs the cited command at the cited sha. A script's source goes up once per version and is cited after that by its comment id, the number in the comment's URL. Such a comment restates no ruling, plan or earlier comment, and links them instead, because a copy costs each reader who opens it and does not follow its source. In such a comment a count, and in such a comment or the body a universal claim (one over every member of a set, such as "all", "each", "every", "any", "always", "none", "never" or "no") or a claim that something was checked or confirmed, is written after its command has run and sits beside that command and its sha or shas; the review record's line in the body keeps the exemption the bullet above gives it.
-  - **A review's checkouts are worktrees, not copies, and they leave with the review** (user ruling, 2026-11-11). Whoever puts a review's base or head on disk, the reviewer or the session that dispatches it, takes `git worktree add --detach <scratch>/<name> <sha>`, or `mkdir -p <dir> && git archive <sha> | tar -x -C <dir>` where it needs no git, and the session that opened it removes it once the review has returned: `git worktree remove <scratch>/<name>`, or `rm -rf <dir>` for an archive. `git worktree remove` deletes ignored caches without `--force` and refuses only on a tracked change or an untracked file, which a read-only review should not have made, so read `git -C <scratch>/<name> status` before adding `--force`. A script run there imports the main checkout unless `PYTHONPATH` names the worktree (#1868). A recursive copy of a working tree carries its ignored directories along (`.venv`, `.mypy_cache`, `__pycache__`), and macOS's daily `/usr/libexec/tmp_cleaner` deletes a file under `/tmp` only once its access, modification and change times are all more than three days old, so a long session's copies outlive their reviews.
+  - **A review's checkouts are worktrees, not copies, and they leave with the review** (user ruling, 2026-11-11). Whoever puts a review's base or head on disk, the reviewer or the session that dispatches it, takes `git worktree add --detach <scratch>/<name> <sha>`, or `mkdir -p <dir> && git archive <sha> | tar -x -C <dir>` where it needs no git, and the session that opened it removes it once the review has returned: `git worktree remove <scratch>/<name>`, or `rm -rf <dir>` for an archive. `git worktree remove` deletes ignored caches without `--force` and refuses only on a tracked change or an untracked file, which a read-only review should not have made, so read `git -C <scratch>/<name> status` before adding `--force`. A script run there imports the main checkout unless `PYTHONPATH` names the worktree (#1868).
 
 ### GitHub issue/PR management
 
