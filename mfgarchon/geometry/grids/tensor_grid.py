@@ -326,22 +326,7 @@ class TensorProductGrid(
         self._regions: dict[str, NDArray[np.bool_]] = {}
 
         # The bind reads a placed segment's faces through this grid, which needs the two above (#2910).
-        self._boundary_conditions = self._bound(boundary_conditions)
-
-    def _bound(self, bc: BoundaryConditions) -> BoundaryConditions:
-        """``bc`` bound to this grid: its dimension set or validated, a segment naming a face of a periodic axis refused
-        (#3125), and the face owner's queries decided on this grid (#2512 B1)."""
-        from mfgarchon.geometry.boundary.types import parse_boundary_face
-
-        bc = bc.bind_dimension(self._dimension)
-        for segment in bc.segments:
-            face = parse_boundary_face(segment.boundary)
-            if face is not None and face.axis in self._periodic_dims:
-                raise ValueError(
-                    f"Segment {segment.name!r} names the {face.to_string()} face, but axis {face.axis} is periodic "
-                    f"(periodic_dims={self._periodic_dims}), so that face does not exist (#3125)."
-                )
-        return bc.bind_geometry(self)
+        self._boundary_conditions = boundary_conditions.bind_geometry(self)  # owner queries decide on it (#2512 B1)
 
     # Geometry ABC implementation - properties
     @property
@@ -735,7 +720,7 @@ class TensorProductGrid(
             bc: BoundaryConditions object (or None to clear)
         """
         if bc is not None:
-            bc = self._bound(bc)
+            bc = bc.bind_geometry(self)
         self._boundary_conditions = bc
 
     @property

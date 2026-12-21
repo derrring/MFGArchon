@@ -226,8 +226,17 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
     def bind_geometry(self, geometry: Any) -> BoundaryConditions:
         """This BC bound to ``geometry``: its dimension, and the geometry the owner decides a placement on when a reader
         asks without one (#2512 row B1). Returns ``self`` when it is already bound to this geometry, and otherwise a
-        copy, so binding a BC that two solves share never redirects the other one's queries."""
+        copy, so binding a BC that two solves share never redirects the other one's queries. A segment naming a face of
+        an axis ``geometry`` declares periodic is refused: that face does not exist (#3125)."""
         bound = self.bind_dimension(geometry.dimension)
+        periodic = periodic_axes(geometry)
+        for segment in bound.segments:
+            face = parse_boundary_face(segment.boundary)
+            if face is not None and face.axis in periodic:
+                raise ValueError(
+                    f"Segment {segment.name!r} names the {face.to_string()} face, but {type(geometry).__name__} "
+                    f"declares axis {face.axis} periodic, so that face does not exist (#3125)."
+                )
         if bound._geometry_ref is not None and bound._geometry_ref() is geometry:
             return bound
         return replace(bound, segments=list(bound.segments), _geometry_ref=weakref.ref(geometry))
