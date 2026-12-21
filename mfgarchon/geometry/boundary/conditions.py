@@ -227,9 +227,20 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         """This BC bound to ``geometry``: its dimension, and the geometry the owner decides a placement on when a reader
         asks without one (#2512 row B1). Returns ``self`` when it is already bound to this geometry, and otherwise a
         copy, so binding a BC that two solves share never redirects the other one's queries. A segment naming a face of
-        an axis ``geometry`` declares periodic is refused: that face does not exist (#3125)."""
+        an axis ``geometry`` declares periodic is refused: that face does not exist. On a geometry that declares every
+        axis periodic, a BC carrying any segment or a ``default_bc`` is refused: the domain has no face for it to
+        govern, so it would be dropped. ``BoundaryConditions(dimension=d)`` passes (#3125)."""
         bound = self.bind_dimension(geometry.dimension)
         periodic = periodic_axes(geometry)
+        if len(periodic) == geometry.dimension and (bound.segments or bound.default_bc is not None):
+            carried = [f"segments {[segment.name for segment in bound.segments]}"] if bound.segments else []
+            if bound.default_bc is not None:
+                carried.append(f"default_bc={bound.default_bc.value!r}")
+            raise ValueError(
+                f"{type(geometry).__name__} declares every axis periodic, so the domain has no face for a boundary "
+                f"condition to govern, and this BC, which carries {' and '.join(carried)}, would be dropped. Pass no "
+                f"boundary condition, or BoundaryConditions(dimension={geometry.dimension}) (#3125)."
+            )
         for segment in bound.segments:
             face = parse_boundary_face(segment.boundary)
             if face is not None and face.axis in periodic:

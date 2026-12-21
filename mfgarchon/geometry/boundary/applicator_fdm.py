@@ -1083,7 +1083,8 @@ class PreallocatedGhostBuffer:
 
         Raises:
             ValueError: If order < 1, if a periodic axis is out of range, if ``periods`` is given without
-                ``spacing``, or if a periodic axis's L, node count and spacing fit neither layout
+                ``spacing``, if a periodic axis's L, node count and spacing fit neither layout, or if
+                ``boundary_conditions`` is None and an axis has no period
         """
         # Validate order parameter
         if order < 1:
@@ -1093,13 +1094,21 @@ class PreallocatedGhostBuffer:
         self._dimension = len(interior_shape)
         self._ghost_depth = ghost_depth
         self._order = order
-        # None governs no face: an axis ``periods`` does not wrap is then refused where its ghosts are filled (#3125).
-        self._boundary_conditions = (
-            BoundaryConditions(dimension=self._dimension) if boundary_conditions is None else boundary_conditions
-        )
         self._domain_bounds = domain_bounds
         self._geometry = geometry  # For region_name resolution (Issue #577 Phase 3)
         periods = resolved_periods(geometry, periods)
+        # None governs no face, so every axis must wrap (#3125).
+        unwrapped = [axis for axis in range(self._dimension) if axis not in (periods or {})]
+        if boundary_conditions is None and unwrapped:
+            axis = unwrapped[0]
+            raise ValueError(
+                f"bc is None and axis {axis} has no period, so no boundary condition governs its faces: pass a "
+                "BoundaryConditions for them, or, if the axis is periodic, declare it periodic on the grid "
+                f"(periodic_dims=), or pass periods={{{axis}: L}} where the call takes no grid (#3125)."
+            )
+        self._boundary_conditions = (
+            BoundaryConditions(dimension=self._dimension) if boundary_conditions is None else boundary_conditions
+        )
         if periods and spacing is None and geometry is not None:
             get_spacing = getattr(geometry, "get_grid_spacing", None)
             spacing = get_spacing() if get_spacing is not None else None
