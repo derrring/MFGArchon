@@ -399,7 +399,6 @@ CELLS["no_flux_faced_2d"] = Cell(
     slopes=dict.fromkeys(_ALL_FACES, 0.0),
 )
 CELLS["periodic_uniform_2d"] = Cell(lambda: None, _PERIODIC_2D, S2, (11, 21), (2, 2), seam=True)
-CELLS["periodic_faced_2d"] = Cell(lambda: None, _PERIODIC_2D, S2, (11, 21), (2, 2), seam=True)
 
 
 # ------------------------------------------------------------------------------------------------- harness
@@ -521,7 +520,6 @@ MEASURED = {
     "no_flux_uniform_2d": (3.3089e-01, 1.8712e-01),
     "no_flux_faced_2d": (3.3089e-01, 1.8712e-01),
     "periodic_uniform_2d": (3.6383e-01, 2.1056e-01),
-    "periodic_faced_2d": (3.6383e-01, 2.1056e-01),
 }
 SLOPE_MEASURED = {
     "neumann_1d": 9.03e-04,

@@ -5050,13 +5050,6 @@
       "periodic_wrap_endpoint_inverted",
       "hjb_marches_forward_in_time"
     ],
-    "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_faced_2d]": [
-      "diffusion_scalar_2x",
-      "optimal_control_sign",
-      "grid_spacing_uses_point_count",
-      "periodic_endpoint_convention_inverted",
-      "periodic_wrap_endpoint_inverted"
-    ],
     "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]": [
       "diffusion_scalar_2x",
       "optimal_control_sign",
@@ -14788,7 +14781,7 @@
       "verify": "float(diffusion_from_volatility(np.array([2.0]), kind='field')[0]) == 4.0"
     },
     "diffusion_scalar_2x": {
-      "kill_count": 343,
+      "kill_count": 342,
       "killed": [
         "tests/integration/test_diffusion_magnitude_gate.py::test_adi_diffusion_magnitude[1]",
         "tests/integration/test_diffusion_magnitude_gate.py::test_adi_diffusion_magnitude[2]",
@@ -14945,7 +14938,6 @@
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]",
-        "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_faced_2d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]",
         "tests/unit/test_alg/test_hjb_fdm_dirichlet_oracle_2515.py::test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order[per_point]",
         "tests/unit/test_alg/test_hjb_fdm_dirichlet_oracle_2515.py::test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order[vectorised]",
@@ -16088,7 +16080,7 @@
       "verify": "TensorProductGrid(bounds=[(0.0, 1.0)], Nx=[10], boundary_conditions=no_flux_bc(dimension=1)).Nx_points == [10]"
     },
     "grid_spacing_uses_point_count": {
-      "kill_count": 192,
+      "kill_count": 191,
       "killed": [
         "tests/integration/test_three_mode_api.py::TestSafeMode::test_safe_mode_sl_linear",
         "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline",
@@ -16159,7 +16151,6 @@
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_1d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_faced_2d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_uniform_2d]",
-        "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_faced_2d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]",
         "tests/unit/test_alg/test_hjb_fdm_laplacian_time_2543.py::test_a_time_dependent_neumann_wall_holds_the_steps_datum",
         "tests/unit/test_alg/test_hjb_fdm_nd_wall_rows_2537.py::test_a_neumann_wall_holds_its_slope_to_second_order",
@@ -16686,7 +16677,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3646,
+      "kill_count": 3645,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -17956,7 +17947,6 @@
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]",
-        "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_faced_2d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]",
         "tests/unit/test_alg/test_hjb_fdm_dirichlet_oracle_2515.py::test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order[per_point]",
         "tests/unit/test_alg/test_hjb_fdm_dirichlet_oracle_2515.py::test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order[vectorised]",
@@ -20377,7 +20367,7 @@
       "verify": "abs(_measure_probe() - 21.0) < 1e-9"
     },
     "periodic_endpoint_convention_inverted": {
-      "kill_count": 77,
+      "kill_count": 76,
       "killed": [
         "tests/integration/test_fdm_solvers_mfg_complete.py::TestFDMSolversMFGIntegration::test_fdm_periodic_bc_solution",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_callable_tensor_is_named_as_non_finite_where_it_enters_and_not_where_it_is_discarded",
@@ -20420,7 +20410,6 @@
         "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_the_velocity_route_carries_the_value_route_drift[1-periodic-21-False]",
         "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_the_velocity_route_carries_the_value_route_drift[1-periodic-21-True]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]",
-        "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_faced_2d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]",
         "tests/unit/test_alg/test_implicit_heat.py::TestImplicitHeatSolver1D::test_periodic_bc",
         "tests/unit/test_alg/test_periodic_capability_invariant_1822.py::test_a_periodic_solve_returns_a_periodic_field[FPFDMSolver]",
@@ -20463,7 +20452,7 @@
       "verify": "TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1)).periodic_convention is PeriodicGridConvention.ENDPOINT_EXCLUSIVE"
     },
     "periodic_wrap_endpoint_inverted": {
-      "kill_count": 97,
+      "kill_count": 96,
       "killed": [
         "tests/integration/test_fdm_solvers_mfg_complete.py::TestFDMSolversMFGIntegration::test_fdm_periodic_bc_solution",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_callable_tensor_is_named_as_non_finite_where_it_enters_and_not_where_it_is_discarded",
@@ -20507,7 +20496,6 @@
         "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_the_velocity_route_carries_the_value_route_drift[1-periodic-21-False]",
         "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_the_velocity_route_carries_the_value_route_drift[1-periodic-21-True]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]",
-        "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_faced_2d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestBoundaryGradientBCAware1384::test_periodic_gradient_matches_the_analytic_derivative_at_the_seam",
         "tests/unit/test_alg/test_implicit_heat.py::TestImplicitHeatSolver1D::test_periodic_bc",
