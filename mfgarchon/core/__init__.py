@@ -2,7 +2,7 @@
 Minimal core infrastructure for MFG problems.
 
 This module provides only the essential base classes and protocols.
-Framework extensions (network, variational, multi-population) are in mfgarchon.extensions.
+Framework extensions (network) are in mfgarchon.extensions.
 """
 
 from mfgarchon.geometry import BoundaryConditions
