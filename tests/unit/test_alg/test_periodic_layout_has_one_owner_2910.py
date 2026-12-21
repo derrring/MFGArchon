@@ -314,3 +314,15 @@ def test_the_builder_checks_u_against_the_grid_before_reading_the_layout():
     U = np.ones((2, 20))
     with pytest.raises(ValueError, match=r"U has spatial shape \(20,\).* no tensor grid of that shape .*\(#2756\)"):
         compute_fp_velocity_field(_Problem(grid, grid.get_boundary_conditions()), U, U, _QUADRATIC)
+
+
+def test_an_array_whose_spacing_fits_neither_layout_is_refused():
+    """12 nodes at h = 0.1 on a period of 1.0 give L/h = 10, neither 11 (the last node the first's twin) nor 12: an array
+    that still holds its ghost nodes, say. The layout owner refuses it (`periodic_layout`), asked through
+    `periodic_spans` when the matrix is assembled; a reader that wrapped it as either layout would return a wrong
+    result (#3125)."""
+    from mfgarchon.operators import LaplacianOperator
+
+    laplacian = LaplacianOperator(spacings=(0.1,), field_shape=(12,), periods={0: 1.0})
+    with pytest.raises(ValueError, match="neither"):
+        laplacian.as_scipy_sparse()

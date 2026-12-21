@@ -434,13 +434,15 @@ def value_gradient(geometry: Any, values: np.ndarray, time: float) -> tuple[np.n
     every other axis has its wall nodes replaced by the one-sided difference of ``values``
     (`wall_gradient_from_values`). No boundary condition is read: periodicity is the geometry's, and on a closed axis
     the wall values the ghosts produced are discarded, so the operator gets a no-flux ghost there and ``time`` reaches
-    nothing; it is passed for the operator's reads, whose clock #2453 pins.
+    nothing; it is passed for the operator's reads, whose clock #2453 pins. A geometry periodic on every axis has no
+    wall, and the operator is handed no BC.
     """
     from mfgarchon.geometry.boundary import no_flux_bc
     from mfgarchon.geometry.protocols.topology import periodic_axes
 
     periods = periodic_axes(geometry)
     closed_axes = [axis for axis in range(values.ndim) if axis not in periods]
-    ops = geometry.get_gradient_operator(scheme="central", time=time, bc=no_flux_bc(dimension=values.ndim))
+    walls = no_flux_bc(dimension=values.ndim) if closed_axes else None
+    ops = geometry.get_gradient_operator(scheme="central", time=time, bc=walls)
     components = tuple(op(values) for op in ops)
     return wall_gradient_from_values(values, components, geometry.get_grid_spacing(), closed_axes)

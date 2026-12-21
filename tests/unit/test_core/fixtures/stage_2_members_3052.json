@@ -141,7 +141,7 @@
 {"path": "core/measure_field.py", "qualname": "GridMeasureField.add_snapshot", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "core/measure_field.py", "qualname": "GridMeasureField.evaluate", "type": "RuntimeError", "members": 1, "raises": 1},
 {"path": "core/measure_field.py", "qualname": "GridMeasureField.restrict_to_density", "type": "RuntimeError", "members": 1, "raises": 1},
-{"path": "core/mfg_components.py", "qualname": "ConditionsMixin.get_boundary_conditions", "type": "ValueError", "members": 2, "raises": 3},
+{"path": "core/mfg_components.py", "qualname": "ConditionsMixin.get_boundary_conditions", "type": "ValueError", "members": 2, "raises": 4},
 {"path": "core/mfg_problem.py", "qualname": "MFGProblem._initialize_functions", "type": "ValueError", "members": 2, "raises": 7},
 {"path": "core/mfg_problem.py", "qualname": "MFGProblem._measure_initial_density", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "core/mfg_problem.py", "qualname": "MFGProblem._measure_initial_density", "type": "re-raise", "members": 1, "raises": 1},

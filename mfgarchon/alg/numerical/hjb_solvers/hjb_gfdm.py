@@ -697,6 +697,8 @@ class HJBGFDMSolver(BaseHJBSolver):
                     f"Unsupported boundary_conditions type: {type(boundary_conditions).__name__}. Expected "
                     "BoundaryConditions from mfgarchon.geometry.boundary, or None to use the problem's (#2597)."
                 )
+            # Refused where part of it would be dropped: the problem's geometry decides which axes wrap (#3125).
+            boundary_conditions.refuse_faces_absent_from(problem.geometry)
             self.boundary_conditions = boundary_conditions
             # Explicit param is the caller's authoritative static choice; never
             # re-read at solve time (Issue #1118 BC refresh).

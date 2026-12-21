@@ -7,6 +7,12 @@
     passes, and so does passing none.
   - A segment naming a face of a periodic axis is refused when the BC is bound, naming the axis: that face does not
     exist.
+  - The same two refusals hold for a BC that is used without being bound: one given in `components.boundary_conditions`
+    on a geometry that declares none, one handed to `HJBGFDMSolver`, and one passed as `bc=` to a `TensorProductGrid`'s
+    `get_laplacian_operator` or `get_gradient_operator`, through which `ImplicitHeatSolver` passes its own. Before, on a
+    torus `HJBGFDMSolver` solved as if the first two were not given, and the third decided which axes the operator
+    wrapped. A `components.boundary_conditions` bound to another grid whose periodic axes differ from the problem's
+    geometry is refused too.
   - `bc=None` governs no face. `PreallocatedGhostBuffer`, `pad_array_with_ghosts` and the operators that take `bc=`
     wrap the axes the geometry declares, or those in `periods=` where no geometry is passed, and refuse `bc=None`
     beside an axis that has no period. Before, `bc=None` wrapped every axis, as if the grid were periodic.

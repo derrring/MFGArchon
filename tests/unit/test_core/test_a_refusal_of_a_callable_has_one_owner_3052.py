@@ -161,7 +161,9 @@ _STAGE_1_LEFT = {
 #: deleted with `load_config_file` (#3025). Five left with the periodic boundary condition (#3125): `wrapping_axes`'s,
 #: `bind_periodic_convention`'s two, `get_topology_per_dimension`'s ``TypeError`` (it reads the geometry) and one of
 #: `MeshfreeApplicator.apply`'s; its new raises beside members in five functions are none of them members, and the raise
-#: it removed from `HJBGFDMSolver._bc_row_for_point`, of a PERIODIC type, was not one.
+#: it removed from `HJBGFDMSolver._bc_row_for_point`, of a PERIODIC type, was not one. The ``ValueError`` it adds to
+#: `ConditionsMixin.get_boundary_conditions`, the refusal of a components BC bound to a grid whose periodic axes differ
+#: from the problem's geometry, refuses a BC and not a callable, so it is no member.
 _STAGE_2 = json.loads((Path(__file__).resolve().parent / "fixtures" / "stage_2_members_3052.json").read_text())
 
 #: Stage 3 (#3052): the clauses taking ``Exception`` that plan v3's census 2 finds between a member's raise and the caller

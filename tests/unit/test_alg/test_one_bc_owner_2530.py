@@ -533,7 +533,8 @@ def _cells():
 def test_the_owner_answers_every_geometry_type_in_every_channel_state(build, state):
     """Each cell is one of the rulings: the declared BC; D1 (two declarations that differ are refused, the same one
     is the geometry's); D4 (none on any channel is refused by name, a torus answers periodic_bc, a graph its own
-    node config, None included). A geometry that holds no BC has no "geometry" states. Never an unnamed exception.
+    node config, None included). A components BC that governs a face, given on a torus, is refused: the torus has no
+    face for it (#3125). A geometry that holds no BC has no "geometry" states. Never an unnamed exception.
     One cell answers a default the library declares for the user -- a grid after ``set_boundary_conditions(None)``
     falls back to its parent class's no-flux -- and is kept by the audit session's ruling; that family is #2639."""
     from mfgarchon.geometry.base import GraphGeometry
@@ -572,6 +573,9 @@ def test_the_owner_answers_every_geometry_type_in_every_channel_state(build, sta
             problem.get_boundary_conditions()
     elif state in (_STATES[2], _STATES[3]):
         assert problem.get_boundary_conditions() is stored
+    elif state == _STATES[1] and len(getattr(geometry, "periodic_dimensions", ())) == dimension:
+        with pytest.raises(ValueError, match="declares every axis periodic"):
+            problem.get_boundary_conditions()
     elif state == _STATES[1]:
         assert problem.get_boundary_conditions() is declared
     elif stored is not None:  # the geometry answers a default of its own, a new object per call (#2639)
@@ -623,3 +627,36 @@ def test_a_solver_on_an_implicit_domain_solves_the_components_bc():
             collocation_points=points,
             boundary_indices=np.array([0, 10]),
         )
+
+
+def _components_route():
+    from mfgarchon.geometry.implicit import Hyperrectangle
+
+    torus = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]), periodic_dims=(0, 1))
+    MFGProblem(geometry=torus, components=_components(no_flux_bc(dimension=2)), T=T, Nt=NT).get_boundary_conditions()
+
+
+def _gfdm_own_route():
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[N], periodic_dims=(0,))
+    problem = MFGProblem(geometry=grid, components=_components(), T=T, Nt=NT, volatility=SIGMA)
+    points = np.asarray(grid.get_spatial_grid(), dtype=float).reshape(-1, 1)
+    HJBGFDMSolver(
+        problem, collocation_points=points, delta=0.12, boundary_conditions=dirichlet_bc(dimension=1, value=5.0)
+    )
+
+
+def _grid_operator_route():
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[N], periodic_dims=(0,))
+    grid.get_laplacian_operator(bc=dirichlet_bc(dimension=1, value=5.0))
+
+
+@pytest.mark.parametrize(
+    "route",
+    [_components_route, _gfdm_own_route, _grid_operator_route],
+    ids=["components.boundary_conditions", "HJBGFDMSolver's own BC", "a grid operator's bc="],
+)
+def test_a_bc_used_without_binding_is_refused_on_a_torus(route):
+    """Each route that uses a BC without binding it refuses one that a torus has no face for, as binding would
+    (`BoundaryConditions.refuse_faces_absent_from`): it was dropped there, and the solve was the torus's (#3125)."""
+    with pytest.raises(ValueError, match="declares every axis periodic"):
+        route()

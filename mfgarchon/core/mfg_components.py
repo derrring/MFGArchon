@@ -686,10 +686,13 @@ class ConditionsMixin:
           ``spatial_bounds=`` route the grid is built with the components BC (`MFGProblem._init_grid`), so there
           the two are one.
         - The components BC, on a geometry that declares none: an implicit domain, a point cloud, a mesh with no
-          BC attached.
-        - The geometry's own default, where it has one.
+          BC attached. It is refused where part of it would be dropped on this geometry
+          (`BoundaryConditions.refuse_faces_absent_from`), and so is one bound to another grid whose periodic axes
+          differ from this geometry's; it keeps its own binding (#3125).
         - A geometry periodic on every axis, a torus, answers ``BoundaryConditions(dimension=d)``, bound to it: it has
-          no face to condition (#3125).
+          no face to condition (#3125). This comes before the geometry's own default, which on a torus is one it has
+          no face for.
+        - The geometry's own default, where it has one.
         - Otherwise no channel declares a BC, and it is refused by name (#2589).
 
         A FLUX in the BC it returns is refused (`refuse_shared_flux`): it is the FP's alone, given to the FP solver as
@@ -698,7 +701,7 @@ class ConditionsMixin:
         from mfgarchon.geometry.base import Geometry, GraphGeometry
         from mfgarchon.geometry.boundary.bc_utils import refuse_shared_flux
         from mfgarchon.geometry.boundary.conditions import BoundaryConditions
-        from mfgarchon.geometry.protocols import SupportsPeriodic
+        from mfgarchon.geometry.protocols.topology import periodic_axes
 
         geometry = self.geometry
         declared = self.components.boundary_conditions if self.components is not None else None
@@ -725,19 +728,29 @@ class ConditionsMixin:
                     "geometry, or give components the same BC (#2530)."
                 )
         elif declared is not None:
+            if geometry is not None:
+                declared.refuse_faces_absent_from(geometry)
+                bound_to = declared._query_geometry(None)
+                if bound_to is not None and periodic_axes(bound_to) != periodic_axes(geometry):
+                    raise ValueError(
+                        "MFGProblem.get_boundary_conditions: components.boundary_conditions is bound to a "
+                        f"{type(bound_to).__name__} whose periodic axes {periodic_axes(bound_to)} differ from the "
+                        f"{periodic_axes(geometry)} the problem's {type(geometry).__name__} declares. Its placements "
+                        "are decided on the grid it is bound to, so the two would disagree on which axes wrap. Give a "
+                        "BC bound to a grid with the problem's periodic axes, or an unbound one (#3125)."
+                    )
             bc = declared
+        elif geometry is not None and len(periodic_axes(geometry)) == geometry.dimension:
+            bc = BoundaryConditions(dimension=geometry.dimension).bind_geometry(geometry)
         elif geometry is not None and (own := geometry.get_boundary_conditions()) is not None:
             bc = own
         else:
-            dimension = geometry.dimension if geometry is not None else None
-            if not (isinstance(geometry, SupportsPeriodic) and len(geometry.periodic_dimensions) == dimension):
-                raise ValueError(
-                    "MFGProblem.get_boundary_conditions: no channel declares boundary conditions. The geometry "
-                    f"({type(geometry).__name__}) has none, and components.boundary_conditions is unset. A geometry "
-                    "a built problem holds takes none later: declare them on a new geometry before its problem is "
-                    "built -- TensorProductGrid(..., boundary_conditions=bc), or mesh.boundary_conditions = bc on a "
-                    "new mesh -- and build a new problem from it; or, on a geometry that holds none (an implicit "
-                    "domain, a point cloud), in components.boundary_conditions (#2589)."
-                )
-            bc = BoundaryConditions(dimension=dimension).bind_geometry(geometry)
+            raise ValueError(
+                "MFGProblem.get_boundary_conditions: no channel declares boundary conditions. The geometry "
+                f"({type(geometry).__name__}) has none, and components.boundary_conditions is unset. A geometry "
+                "a built problem holds takes none later: declare them on a new geometry before its problem is "
+                "built -- TensorProductGrid(..., boundary_conditions=bc), or mesh.boundary_conditions = bc on a "
+                "new mesh -- and build a new problem from it; or, on a geometry that holds none (an implicit "
+                "domain, a point cloud), in components.boundary_conditions (#2589)."
+            )
         return refuse_shared_flux(bc, consumer="MFGProblem.get_boundary_conditions")

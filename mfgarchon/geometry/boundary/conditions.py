@@ -226,31 +226,39 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
     def bind_geometry(self, geometry: Any) -> BoundaryConditions:
         """This BC bound to ``geometry``: its dimension, and the geometry the owner decides a placement on when a reader
         asks without one (#2512 row B1). Returns ``self`` when it is already bound to this geometry, and otherwise a
-        copy, so binding a BC that two solves share never redirects the other one's queries. A segment naming a face of
-        an axis ``geometry`` declares periodic is refused: that face does not exist. On a geometry that declares every
-        axis periodic, a BC carrying any segment or a ``default_bc`` is refused: the domain has no face for it to
-        govern, so it would be dropped. ``BoundaryConditions(dimension=d)`` passes (#3125)."""
+        copy, so binding a BC that two solves share never redirects the other one's queries. What
+        `refuse_faces_absent_from` refuses is refused here (#3125)."""
         bound = self.bind_dimension(geometry.dimension)
+        bound.refuse_faces_absent_from(geometry)
+        if bound._geometry_ref is not None and bound._geometry_ref() is geometry:
+            return bound
+        return replace(bound, segments=list(bound.segments), _geometry_ref=weakref.ref(geometry))
+
+    def refuse_faces_absent_from(self, geometry: Any) -> None:
+        """Refuse this BC on ``geometry`` where part of it would be dropped, without binding it (#3125).
+
+        A segment naming a face of an axis ``geometry`` declares periodic is refused: that face does not exist. On a
+        geometry that declares every axis periodic, a BC carrying any segment or a ``default_bc`` is refused: the
+        domain has no face for it to govern. ``BoundaryConditions(dimension=d)`` passes. `bind_geometry` runs this,
+        and so does a reader that uses a BC on a geometry while the BC keeps its own binding: the problem's components
+        BC, `HJBGFDMSolver`'s own BC, and a BC handed to a `TensorProductGrid`'s operators."""
         periodic = periodic_axes(geometry)
-        if len(periodic) == geometry.dimension and (bound.segments or bound.default_bc is not None):
-            carried = [f"segments {[segment.name for segment in bound.segments]}"] if bound.segments else []
-            if bound.default_bc is not None:
-                carried.append(f"default_bc={bound.default_bc.value!r}")
+        if len(periodic) == geometry.dimension and (self.segments or self.default_bc is not None):
+            carried = [f"segments {[segment.name for segment in self.segments]}"] if self.segments else []
+            if self.default_bc is not None:
+                carried.append(f"default_bc={self.default_bc.value!r}")
             raise ValueError(
                 f"{type(geometry).__name__} declares every axis periodic, so the domain has no face for a boundary "
                 f"condition to govern, and this BC, which carries {' and '.join(carried)}, would be dropped. Pass no "
                 f"boundary condition, or BoundaryConditions(dimension={geometry.dimension}) (#3125)."
             )
-        for segment in bound.segments:
+        for segment in self.segments:
             face = parse_boundary_face(segment.boundary)
             if face is not None and face.axis in periodic:
                 raise ValueError(
                     f"Segment {segment.name!r} names the {face.to_string()} face, but {type(geometry).__name__} "
                     f"declares axis {face.axis} periodic, so that face does not exist (#3125)."
                 )
-        if bound._geometry_ref is not None and bound._geometry_ref() is geometry:
-            return bound
-        return replace(bound, segments=list(bound.segments), _geometry_ref=weakref.ref(geometry))
 
     def _query_geometry(self, geometry: Any) -> Any:
         """The geometry a query is decided on: the one passed, else the one this BC is bound to, if it is alive."""
@@ -2116,12 +2124,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
             return False
         if not _equal_as_stored(self.corner_mollification_radius, other.corner_mollification_radius):
             return False
-        return all(
-            getattr(self, name) is None
-            or getattr(other, name) is None
-            or _equal_as_stored(getattr(self, name), getattr(other, name))
-            for name in ("dimension",)
-        )
+        return self.dimension is None or other.dimension is None or _equal_as_stored(self.dimension, other.dimension)
 
 
 # =============================================================================
