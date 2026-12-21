@@ -12,7 +12,8 @@
     `DiffusionOperator`, a `TensorProductGrid`'s `get_laplacian_operator` and `get_gradient_operator` (through which
     `ImplicitHeatSolver` passes its own), `tensor_calculus.diffusion`, `FDMApplicator.enforce_values`,
     `InterpolationApplicator.enforce_values`, `MeshfreeApplicator.apply` and `apply_particles`,
-    `ParticleApplicator.apply`, `per_axis_operations`, `HJBGFDMSolver`, and a `components.boundary_conditions` given on
+    `ImplicitApplicator.apply`, `ParticleApplicator.apply`, `bc_to_topology_calculator` and
+    `create_ghost_buffer_from_bc`, `per_axis_operations`, `HJBGFDMSolver`, and a `components.boundary_conditions` given on
     a geometry that declares none. Before, the BC handed in decided which axes `pad_array_with_ghosts` and a grid's
     operator getters wrapped, so a Dirichlet BC handed beside a periodic grid gave Dirichlet ghosts there, and on a torus
     `HJBGFDMSolver` solved as if a `components.boundary_conditions` or its own BC were not given. A
@@ -23,13 +24,16 @@
     (`NotImplementedError`): walls beside a periodic axis are not handled there. On a geometry periodic on every axis,
     `apply_particles` wraps every particle. `apply_particle_bc` and `apply_field_bc`, which take a wall action as a
     string, refuse a geometry with a periodic axis: `NotImplementedError` on some axes only, and `ValueError` on every
-    axis, where there is no wall.
+    axis, where there is no wall. So does `SparseMatrixBuilder.build_laplacian`, whose `boundary_conditions` is a
+    wall's, named as a string. `ImplicitApplicator.apply` refuses what `MeshfreeApplicator.apply` refuses.
+    `bc_to_topology_calculator` and `create_ghost_buffer_from_bc`, which have no periodic topology, refuse a BC bound
+    to a grid that declares a periodic axis (`NotImplementedError`).
   - `TensorProductGrid.set_boundary_conditions(None)` on a grid periodic on every axis leaves
     `BoundaryConditions(dimension=d)`, as construction does, and `solve_fp_nd_full_system` and
     `solve_timestep_explicit_with_drift` default to it there instead of a no-flux BC.
   - `bc=None` governs no face. `PreallocatedGhostBuffer`, `pad_array_with_ghosts` and the operators that take `bc=`
     wrap the axes the geometry declares, or those in `periods=` where no geometry is passed, and refuse `bc=None`
-    beside an axis that has no period. Before, `bc=None` wrapped every axis, as if the grid were periodic.
+    beside an axis that has no period. A BC bound to a grid, handed with neither, wraps the axes that grid declares. Before, `bc=None` wrapped every axis, as if the grid were periodic.
   - At a box corner one of whose faces is periodic, the particle solver's corner order runs over the other faces only:
     a face of a periodic axis wraps by the geometry's declaration and carries no priority, so it no longer decides
     whether a particle at the corner is absorbed.

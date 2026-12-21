@@ -739,8 +739,8 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
             read("state_penalty", lambda: wall_values(wall, x), "at the interior probe nodes")
     stop_if_refused()
 
-    # A boundary segment's callable value, at each probe node on the box's boundary, read with the segment that governs
-    # that node, as the solvers read it: the BC is the problem's one (`get_boundary_conditions`, #2530), and the
+    # A boundary segment's callable value, at each probe node on a face of the box, read with the segment that governs
+    # that node, as the solvers read it; the ends of an axis the geometry declares periodic are no face (#3125): the BC is the problem's one (`get_boundary_conditions`, #2530), and the
     # segment the one `segment_for_point` names. A BC or a placement that its owner refuses is left to its readers.
     try:
         conditions = problem.get_boundary_conditions()
@@ -751,9 +751,12 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
     # A segment whose type imposes no value (NO_FLUX, REFLECTING: `FIELDS_READ`) is not read, as its constant is not: a
     # scheme that solves the problem need not call it, and the semi-Lagrangian ones do not.
     imposing_a_value = {bc_type for bc_type, fields in FIELDS_READ.items() if "value" in fields}
-    lower, upper = grid.min(axis=0), grid.max(axis=0)
+    from mfgarchon.geometry.protocols.topology import periodic_axes
+
+    walled = [axis for axis in range(grid.shape[1]) if axis not in periodic_axes(problem.geometry)]
+    lower, upper = grid.min(axis=0)[walled], grid.max(axis=0)[walled]
     for q in _probe_nodes(grid):
-        if not bool(np.any((q == lower) | (q == upper))):
+        if not bool(np.any((q[walled] == lower) | (q[walled] == upper))):
             continue
         try:
             segment = conditions.segment_for_point(q, geometry=problem.geometry)

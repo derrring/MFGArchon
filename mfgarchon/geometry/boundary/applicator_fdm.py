@@ -389,7 +389,11 @@ def bc_to_topology_calculator(
         diffusion_coeff: For ZeroFluxCalculator, the diffusion coefficient D = σ²/2
 
     Returns:
-        Tuple of (Topology, Calculator). A periodic axis is the geometry's, not a BC's: this route has none (#3125).
+        Tuple of (Topology, Calculator). A periodic axis is the geometry's, not a BC's, and this route has no periodic
+        topology: a ``bc`` bound to a grid that declares a periodic axis is refused (`wrapped_axes`, #3125).
+
+    Raises:
+        NotImplementedError: ``bc`` is bound to a grid that declares a periodic axis.
 
     Examples:
         >>> from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
@@ -421,6 +425,12 @@ def bc_to_topology_calculator(
     # Handle unified BoundaryConditions
     if not isinstance(bc, BoundaryConditions):
         raise TypeError(f"Unsupported BC type: {type(bc)}")
+    wrapped = wrapped_axes(bc, dimension=dimension)
+    if wrapped:
+        raise NotImplementedError(
+            f"bc_to_topology_calculator: the grid this BC is bound to declares axes {sorted(wrapped)} periodic, and "
+            "this route has no periodic topology (#3125)."
+        )
 
     # Only uniform BCs supported for now (mixed BC requires per-point dispatch)
     seg = bc.uniform_segment
@@ -487,6 +497,9 @@ def create_ghost_buffer_from_bc(
 
     Returns:
         GhostBuffer configured with appropriate Topology and Calculator
+
+    Raises:
+        NotImplementedError: ``bc`` is bound to a grid that declares a periodic axis (`bc_to_topology_calculator`).
 
     Examples:
         >>> from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc

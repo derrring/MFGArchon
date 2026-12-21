@@ -735,6 +735,15 @@ def _meshfree_route():
     MeshfreeApplicator(geometry=grid).apply(u.ravel(), _seam(), points)
 
 
+def _implicit_route():
+    from mfgarchon.geometry.boundary.applicator_implicit import ImplicitApplicator
+    from mfgarchon.geometry.implicit import Hyperrectangle
+
+    torus = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]), periodic_dims=(0, 1))
+    points = np.array([[0.0, 0.5], [1.0, 0.5], [0.5, 0.5]])
+    ImplicitApplicator(torus).apply(np.ones(3), dirichlet_bc(dimension=2, value=5.0), points)
+
+
 def _particle_route():
     from mfgarchon.geometry.boundary import ParticleApplicator
 
@@ -757,6 +766,7 @@ def _particle_route():
         (_fdm_enforce_values_route, "'exit'"),
         (_interpolation_enforce_values_route, "'exit'"),
         (_meshfree_route, "'exit'"),
+        (_implicit_route, "'uniform'"),
         (_particle_route, "'exit'"),
     ],
     ids=[
@@ -772,14 +782,15 @@ def _particle_route():
         "FDMApplicator.enforce_values",
         "InterpolationApplicator.enforce_values",
         "MeshfreeApplicator.apply",
+        "ImplicitApplicator.apply",
         "ParticleApplicator.apply",
     ],
 )
 def test_a_bc_used_without_binding_is_refused_on_a_periodic_axis(route, token):
     """Each public entry that takes a BC and reads it beside a geometry or ``periods=``, without binding it, refuses
     what binding refuses (`wrapped_axes`, #3125): a segment on the face of an axis the domain declares periodic, which
-    the cylinder rows put on its seam, and any condition on a domain periodic on every axis, which the GFDM row hands a
-    torus. Without the refusal the condition on a face that does not exist would be dropped, with no error. An entry
+    the cylinder rows put on its seam, and any condition on a domain periodic on every axis, which the GFDM and
+    `ImplicitApplicator` rows hand a torus. Without the refusal the condition on a face that does not exist would be dropped, with no error. An entry
     that goes through one of these shares its row: `PreallocatedGhostBuffer`, which ``pad_array_with_ghosts`` builds,
     and every function that pads through it; `GradientOperator`, which builds ``PartialDerivOperator``s."""
     with pytest.raises(ValueError, match=token):
@@ -859,15 +870,54 @@ def _apply_field_bc_route():
     )
 
 
+def _sparse_laplacian_route():
+    from mfgarchon.utils.sparse_operations import SparseMatrixBuilder
+
+    SparseMatrixBuilder(_torus()).build_laplacian(boundary_conditions="dirichlet")
+
+
 @pytest.mark.parametrize(
     ("route", "token"),
-    [(_apply_particle_bc_route, "'absorbing'"), (_apply_field_bc_route, "'dirichlet'")],
-    ids=["MeshfreeApplicator.apply_particle_bc", "MeshfreeApplicator.apply_field_bc"],
+    [
+        (_apply_particle_bc_route, "'absorbing'"),
+        (_apply_field_bc_route, "'dirichlet'"),
+        (_sparse_laplacian_route, "'dirichlet'"),
+    ],
+    ids=[
+        "MeshfreeApplicator.apply_particle_bc",
+        "MeshfreeApplicator.apply_field_bc",
+        "SparseMatrixBuilder.build_laplacian",
+    ],
 )
 def test_a_wall_action_named_by_a_string_is_refused_on_a_torus(route, token):
-    """`MeshfreeApplicator`'s two entries that take the condition as a string apply a wall action, and a domain
-    periodic on every axis has no wall, so they refuse it, naming the action (#3125). Without the refusal the
-    particle entry would wrap whatever action it was asked for, and the field entry would write its value on the
-    nodes of the seam."""
+    """`MeshfreeApplicator`'s two entries and `SparseMatrixBuilder.build_laplacian`, which take the condition as a
+    string, apply a wall action, and a domain periodic on every axis has no wall, so they refuse it, naming the action
+    (#3125). Without the refusal the particle entry would absorb a particle that crossed the seam, the field entry
+    would write its value on the nodes of the seam, and the Laplacian would hold a Dirichlet row there."""
     with pytest.raises(ValueError, match=token):
         route()
+
+
+def test_a_bc_bound_to_a_periodic_grid_wraps_its_axes_where_neither_geometry_nor_periods_is_passed():
+    """A BC bound to a cylinder, handed to `pad_array_with_ghosts` with neither ``geometry=`` nor ``periods=``, is read
+    on the grid it is bound to (`wrapped_axes`, #3125), so the x ghosts are the periodic images. On this endpoint-
+    inclusive grid the last node is the first's twin (`docs/user/CONVENTIONS.md`, *Periodic axes: which wrap, and how
+    many nodes each spans*), so the ghost at x = -h is the node at 1 - h and the one at 1 + h the node at h. Read as a
+    wall instead, the ghosts would be the no-flux mirror images, with no error."""
+    from mfgarchon.geometry.boundary import pad_array_with_ghosts
+
+    grid, u = _cylinder_and_field()
+    padded = pad_array_with_ghosts(u, grid.get_boundary_conditions(), spacing=_H)
+    np.testing.assert_allclose(padded[0, 1:-1], u[-2, :], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(padded[-1, 1:-1], u[1, :], rtol=0, atol=1e-12)
+
+
+def test_a_route_with_no_periodic_topology_refuses_a_bc_bound_to_a_periodic_grid():
+    """`create_ghost_buffer_from_bc`, through `bc_to_topology_calculator`, has no periodic topology, so a BC bound to a
+    grid that declares a periodic axis is refused, naming the axes (#3125). Without the refusal its ghosts on the
+    seam would be the wall's, with no error."""
+    from mfgarchon.geometry.boundary.applicator_fdm import create_ghost_buffer_from_bc
+
+    grid, _ = _cylinder_and_field()
+    with pytest.raises(NotImplementedError, match=r"axes \[0\]"):
+        create_ghost_buffer_from_bc(grid.get_boundary_conditions(), (N, N), tuple(_H))

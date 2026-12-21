@@ -2117,20 +2117,24 @@ def wrapped_axes(
     """Which axes a computation that holds ``bc`` wraps, each with its period L: the one answer for a reader that holds
     a boundary condition (#3125). A reader that holds none asks `periodic_axes`.
 
-    The axes are ``geometry``'s (`periodic_axes`) when it is given, and ``periods`` that differ from them are refused;
-    with no geometry they are ``periods``, as `periodic_axes` gave them for the grid the caller's array lives on; with
-    neither, no axis wraps.
+    The axes are those of ``geometry`` (`periodic_axes`) when it is given, else of the geometry ``bc`` is bound to, as
+    every other query of the owner reads it (`BoundaryConditions._query_geometry`), and ``periods`` that differ from
+    them are refused. With neither, they are ``periods``, as `periodic_axes` gave them for the grid the caller's array
+    lives on; with none of these, no axis wraps. The binding is a weak reference: a BC whose grid has been collected,
+    handed on with neither ``geometry`` nor ``periods``, carries nothing that says an axis wraps.
 
     ``bc`` is refused where part of it would be dropped: a segment naming a face of a wrapped axis, since that face does
     not exist; and, where every axis of the domain wraps, a BC carrying any segment or a ``default_bc``, since the
     domain then has no face for it to govern. ``None`` and ``BoundaryConditions(dimension=d)`` pass. The domain's
     dimension is ``geometry``'s, else ``dimension``, the caller's array's, which a call with ``periods`` and a BC
-    passes. With ``periods`` and no geometry, ``bc`` also meets the owner's whole-BC check
+    passes. With ``periods`` and no geometry, bound or passed, ``bc`` also meets the owner's whole-BC check
     (`BoundaryConditions._check_shadowed`) on the faces of the axes that do not wrap, so a segment placed only on a
     face of a wrapped axis, by ``region``, ``sdf_region``, ``region_name`` or ``normal_direction``, is refused as on a
     walled domain. `BoundaryConditions.bind_geometry` runs this, and so does each reader that holds a BC and asks which
     axes wrap. The checks are kept in ``bc``'s per-geometry memo, so a reader that asks at every point runs them once.
     """
+    if geometry is None and isinstance(bc, BoundaryConditions):
+        geometry = bc._query_geometry(None)
     if geometry is not None:
         axes = periodic_axes(geometry)
         if periods and dict(periods) != axes:
@@ -2147,9 +2151,10 @@ def wrapped_axes(
             raise TypeError("wrapped_axes: a BC checked against periods needs the dimension of the caller's array.")
         _refuse_conditions_on_wrapped_axes(bc, axes, dimension, f"periods={axes} make")
         if isinstance(bc, BoundaryConditions):
-            on = bc._query_geometry(None)
             bc._owner_memo(
-                ("shadow", dimension, tuple(sorted(axes))), on, lambda: bc._check_shadowed(dimension, on, None, axes)
+                ("shadow", dimension, tuple(sorted(axes))),
+                None,
+                lambda: bc._check_shadowed(dimension, None, None, axes),
             )
     elif isinstance(bc, BoundaryConditions):
 

@@ -134,7 +134,12 @@ class ImplicitApplicator(MeshfreeApplicator):
 
         Returns:
             Field with boundary conditions applied (same shape as input)
+
+        As `MeshfreeApplicator.apply`: a geometry periodic on some axes only is refused (`NotImplementedError`), and a
+        BC that names a face of a periodic axis, or carries any condition when every axis is periodic, is refused
+        (`ValueError`, `wrapped_axes`, #3125).
         """
+        self._wraps_every_axis("apply", boundary_conditions)
         self._validate_bc(boundary_conditions)
         self._validate_bc_support(boundary_conditions)  # #1948
         segment = the_one_condition(boundary_conditions, "ImplicitBoundaryApplicator.apply")
