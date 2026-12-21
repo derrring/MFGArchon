@@ -176,7 +176,7 @@ def _godunov_gradient_magnitude(
 
     bc = geometry.get_boundary_conditions()
     padded = (
-        pad_array_with_ghosts(phi, bc, ghost_depth=1, time=0.0, spacing=geometry.get_grid_spacing())
+        pad_array_with_ghosts(phi, bc, ghost_depth=1, time=0.0, spacing=geometry.get_grid_spacing(), geometry=geometry)
         if bc is not None
         else phi
     )

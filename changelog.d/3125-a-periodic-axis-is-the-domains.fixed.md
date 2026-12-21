@@ -9,3 +9,6 @@
   buffer of a boundary condition periodic on some faces filled every wall ghost at second order whatever order was
   requested, where a grid with walls on every face honoured it. On a 2-D grid periodic in $x$ with no-flux walls in
   $y$, the value function now differs from before by at most $7.3 \times 10^{-5}$, against $\max|U| = 0.8$.
+- **`FPParticleSolver` wraps an axis a `Hyperrectangle` declares periodic.** With the problem's boundary conditions
+  given in `components.boundary_conditions`, it treated that axis as a wall: its density was the one it computed on
+  the same domain with no periodic axis. It now wraps the axis.

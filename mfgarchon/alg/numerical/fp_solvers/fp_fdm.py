@@ -303,8 +303,8 @@ class FPFDMSolver(BaseFPSolver):
         # nothing else decides it (#2977). It refuses a Hamiltonian whose drift is not -c grad(U) (#1542, #2900).
         coupling_coefficient = fp_drift_coefficient(self.problem, context="FPFDMSolver.build_advection_operator")
         # `self.boundary_conditions` and not `geometry.get_boundary_conditions()`: the constructor resolves the BC
-        # through components, geometry and the periodic convention (#527), and every real assembly call passes the
-        # resolved one. Reading the geometry here gave a second owner -- measured with a periodic BC passed to the
+        # once: the FP's own BC when it was handed one, else the problem's shared BC from its one owner (#527, #2530),
+        # and every real assembly call passes the resolved one. Reading the geometry here gave a second owner -- measured with a periodic BC passed to the
         # constructor over a no-flux geometry, the two disagree (review of #2344).
         boundary_conditions = self.boundary_conditions
         _refuse_partial_periodic(geometry, ndim)

@@ -241,7 +241,8 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         geometry that declares every axis periodic, a BC carrying any segment or a ``default_bc`` is refused: the
         domain has no face for it to govern. ``BoundaryConditions(dimension=d)`` passes. `bind_geometry` runs this,
         and so does a reader that uses a BC on a geometry while the BC keeps its own binding: the problem's components
-        BC, `HJBGFDMSolver`'s own BC, and a BC handed to a `TensorProductGrid`'s operators."""
+        BC, `HJBGFDMSolver`'s own BC, a BC handed to a `TensorProductGrid`'s operators, and one handed to
+        `apply_bc`."""
         periodic = periodic_axes(geometry)
         if len(periodic) == geometry.dimension and (self.segments or self.default_bc is not None):
             carried = [f"segments {[segment.name for segment in self.segments]}"] if self.segments else []

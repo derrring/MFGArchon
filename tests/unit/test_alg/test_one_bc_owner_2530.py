@@ -632,8 +632,13 @@ def test_a_solver_on_an_implicit_domain_solves_the_components_bc():
 def _components_route():
     from mfgarchon.geometry.implicit import Hyperrectangle
 
-    torus = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]), periodic_dims=(0, 1))
-    MFGProblem(geometry=torus, components=_components(no_flux_bc(dimension=2)), T=T, Nt=NT).get_boundary_conditions()
+    cylinder = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]), periodic_dims=(0,))
+    exit_on_the_seam = BoundaryConditions(
+        segments=[BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=0.0, boundary="x_max")],
+        default_bc=BCType.NO_FLUX,
+        dimension=2,
+    )
+    MFGProblem(geometry=cylinder, components=_components(exit_on_the_seam), T=T, Nt=NT).get_boundary_conditions()
 
 
 def _gfdm_own_route():
@@ -650,13 +655,27 @@ def _grid_operator_route():
     grid.get_laplacian_operator(bc=dirichlet_bc(dimension=1, value=5.0))
 
 
+def _apply_bc_route():
+    from mfgarchon.geometry.boundary.dispatch import apply_bc
+
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[N], periodic_dims=(0,))
+    apply_bc(grid, np.ones(N), dirichlet_bc(dimension=1, value=5.0))
+
+
 @pytest.mark.parametrize(
-    "route",
-    [_components_route, _gfdm_own_route, _grid_operator_route],
-    ids=["components.boundary_conditions", "HJBGFDMSolver's own BC", "a grid operator's bc="],
+    ("route", "token"),
+    [
+        (_components_route, "x_max"),
+        (_gfdm_own_route, "declares every axis periodic"),
+        (_grid_operator_route, "declares every axis periodic"),
+        (_apply_bc_route, "declares every axis periodic"),
+    ],
+    ids=["components.boundary_conditions", "HJBGFDMSolver's own BC", "a grid operator's bc=", "apply_bc"],
 )
-def test_a_bc_used_without_binding_is_refused_on_a_torus(route):
-    """Each route that uses a BC without binding it refuses one that a torus has no face for, as binding would
-    (`BoundaryConditions.refuse_faces_absent_from`): it was dropped there, and the solve was the torus's (#3125)."""
-    with pytest.raises(ValueError, match="declares every axis periodic"):
+def test_a_bc_used_without_binding_is_refused_on_a_periodic_axis(route, token):
+    """Each route that uses a BC without binding it refuses what binding refuses
+    (`BoundaryConditions.refuse_faces_absent_from`, #3125): a segment on the face of an axis the geometry declares
+    periodic, which the components row puts on a cylinder's seam, and any condition on a geometry periodic on every
+    axis, which the other rows hand a torus. The condition was dropped there, with no error."""
+    with pytest.raises(ValueError, match=token):
         route()

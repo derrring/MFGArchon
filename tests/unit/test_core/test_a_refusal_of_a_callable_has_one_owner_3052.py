@@ -163,7 +163,8 @@ _STAGE_1_LEFT = {
 #: `MeshfreeApplicator.apply`'s; its new raises beside members in five functions are none of them members, and the raise
 #: it removed from `HJBGFDMSolver._bc_row_for_point`, of a PERIODIC type, was not one. The ``ValueError`` it adds to
 #: `ConditionsMixin.get_boundary_conditions`, the refusal of a components BC bound to a grid whose periodic axes differ
-#: from the problem's geometry, refuses a BC and not a callable, so it is no member.
+#: from the problem's geometry, refuses a BC and not a callable, so it is no member; nor is the
+#: ``NotImplementedError`` it adds to `HJBFDMSolver.build_linearized_operator`, which refuses a periodic geometry.
 _STAGE_2 = json.loads((Path(__file__).resolve().parent / "fixtures" / "stage_2_members_3052.json").read_text())
 
 #: Stage 3 (#3052): the clauses taking ``Exception`` that plan v3's census 2 finds between a member's raise and the caller

@@ -348,3 +348,16 @@ def test_the_operator_follows_the_solvers_resolved_boundary_conditions():
         ramp = as_configured.build_advection_operator(x.copy()).toarray()
     wrapped = list(np.flatnonzero(ramp[0]))
     assert 9 in wrapped, f"wall row 0 touches columns {wrapped} on a ramp; a periodic wall must cross the seam"
+
+
+def test_the_strict_adjoint_operator_refuses_a_periodic_geometry():
+    """`build_linearized_operator` assembles every boundary row as a no-flux wall's (#1564), so on an axis the
+    geometry declares periodic its transpose would move the density as if the seam were a wall, with no error. The
+    BC of a torus has no segment for the operator's BC gate to refuse, so it is refused from the geometry (#3125).
+    """
+    problem = _problem(shape=(21, 11), periodic=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        solver = HJBFDMSolver(problem)
+    with pytest.raises(NotImplementedError, match="periodic"):
+        solver.build_linearized_operator(np.zeros((21, 11)), np.ones((21, 11)))

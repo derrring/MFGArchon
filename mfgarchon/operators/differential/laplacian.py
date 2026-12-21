@@ -314,9 +314,9 @@ class LaplacianOperator(LinearOperator):
             try:
                 bc_type = self.bc.bc_type.value if hasattr(self.bc.bc_type, "value") else str(self.bc.bc_type)
             except (AttributeError, ValueError) as e:
-                # Issue #1071 / fail-fast: a PROVIDED bc whose bc_type cannot be determined must
-                # NOT silently degrade to the bc=None periodic default (that would solve a
-                # different boundary than the caller specified). Surface it.
+                # Issue #1071 / fail-fast: a PROVIDED bc whose bc_type cannot be determined is refused
+                # rather than read as some other wall (that would solve a different boundary than the
+                # caller specified). Surface it.
                 raise ValueError(
                     f"LaplacianOperator: could not determine bc_type from the provided bc "
                     f"({type(self.bc).__name__}): {e}. A BoundaryConditions exposing a single bc_type "

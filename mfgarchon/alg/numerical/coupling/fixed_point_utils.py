@@ -630,10 +630,12 @@ def compute_fp_velocity_field(
             averaged by ``_density_at_faces``, for the density terms that declare it (#2335). ``None`` =>
             single-population. In nD only a stack with one value per node (K = 1) is accepted, and it is read as
             ``m`` (#2330).
-        boundary_conditions: The BC of the FP solver the velocity is for. ``None`` => the problem's shared BC as an
-            FP solver reads it (`fp_view_of_shared_bc`), which refuses a Neumann value that is not zero and a Robin
-            condition. Which axes wrap is the grid's, each over the nodes its layout makes distinct, from their one
-            owner `periodic_axis_spans` (#2910, #3125). A grid periodic on some axes only is refused
+        boundary_conditions: The BC of the FP solver the velocity is for, when it has its own. Its value is not
+            read: it says only that the problem's shared BC is not the FP solver's, so that BC is not checked.
+            ``None`` => the shared BC is read as an FP solver reads it (`fp_view_of_shared_bc`), which refuses a
+            Neumann value that is not zero and a Robin condition. The velocity does not depend on either BC: which
+            axes wrap is the grid's, each over the nodes its layout makes distinct, from their one owner
+            `periodic_axis_spans` (#2910, #3125). A grid periodic on some axes only is refused
             (`_refuse_partial_periodic`).
 
     Returns:

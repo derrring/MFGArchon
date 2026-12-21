@@ -1425,7 +1425,17 @@ class HJBFDMSolver(BaseHJBSolver):
         # THIS operator -- consumed only by the strict-adjoint BlockIterator (jacobian_transpose,
         # #707) as A_FP = A_HJB^T -- does not. A declared Dirichlet outflow would be silently treated
         # as mass-conserving no-flux. Fail loud on any BC this operator does not honor rather than
-        # advect with the wrong wall physics (mirrors the HJBGFDMSolver Howard gate).
+        # advect with the wrong wall physics (mirrors the HJBGFDMSolver Howard gate). A periodic axis is the
+        # geometry's declaration (#3125) and has no BC segment, so it is refused from the geometry: the operator
+        # zeroes its boundary rows as a wall's.
+        periodic = periodic_axes(self.problem.geometry)
+        if periodic:
+            raise NotImplementedError(
+                f"build_linearized_operator (strict-adjoint FP operator, Issue #707) hardcodes no-flux at every "
+                f"boundary, and {type(self.problem.geometry).__name__} declares axes {sorted(periodic)} periodic, "
+                f"which it would treat as walls. Use the standard coupling path (FixedPointIterator) on a periodic "
+                f"geometry (#3125)."
+            )
         bc = self.get_boundary_conditions()
         if bc is not None:
             honored = {BCType.NEUMANN, BCType.NO_FLUX}
