@@ -55,7 +55,7 @@ import numpy as np
 from mfgarchon.alg.numerical.pde_solvers import ImplicitHeatSolver
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import dirichlet_bc
-from mfgarchon.geometry.level_set import TimeDependentDomain
+from mfgarchon.operators.level_set import TimeDependentDomain
 
 # Note: InterfaceJumpOperator not yet used in 2D (requires nD implementation)
 # from mfgarchon.operators import InterfaceJumpOperator

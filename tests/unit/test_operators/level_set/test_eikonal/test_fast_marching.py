@@ -10,7 +10,7 @@ import numpy as np
 
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.grids.tensor_grid import TensorProductGrid
-from mfgarchon.geometry.level_set.eikonal import FastMarchingMethod
+from mfgarchon.operators.level_set.eikonal import FastMarchingMethod
 
 
 class TestFMMPointSource:

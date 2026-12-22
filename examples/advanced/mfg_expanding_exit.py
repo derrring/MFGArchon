@@ -38,7 +38,7 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
-from mfgarchon.geometry.level_set import LevelSetEvolver, TimeDependentDomain
+from mfgarchon.operators.level_set import LevelSetEvolver, TimeDependentDomain
 from mfgarchon.utils.mfg_logging import configure_research_logging, get_logger
 
 # Configure logging

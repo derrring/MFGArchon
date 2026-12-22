@@ -135,7 +135,7 @@ def _reinitialize_fmm(
     subcell_accuracy: bool = True,
 ) -> NDArray[np.float64]:
     """Reinitialize using Fast Marching Method."""
-    from mfgarchon.geometry.level_set.eikonal import FastMarchingMethod
+    from mfgarchon.operators.level_set.eikonal import FastMarchingMethod
 
     fmm = FastMarchingMethod(geometry)
     return fmm.compute_signed_distance(phi_initial, subcell_accuracy=subcell_accuracy)
@@ -149,7 +149,7 @@ def _reinitialize_fsm(
     subcell_accuracy: bool = True,
 ) -> NDArray[np.float64]:
     """Reinitialize using Fast Sweeping Method."""
-    from mfgarchon.geometry.level_set.eikonal import FastSweepingMethod
+    from mfgarchon.operators.level_set.eikonal import FastSweepingMethod
 
     fsm = FastSweepingMethod(geometry, max_iterations=max_iterations, tolerance=tolerance)
     return fsm.compute_signed_distance(phi_initial, subcell_accuracy=subcell_accuracy)

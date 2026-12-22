@@ -26,7 +26,7 @@
     "mfgarchon/factory/scheme_factory.py\tUserWarning\tcfl_target=N.N is above N: a sub-step's ",
     "mfgarchon/geometry/graph/network_geometry.py\tFutureWarning\tInput has data type intN, but the output",
     "mfgarchon/geometry/grids/tensor_grid.py:124\tUserWarning\tTensorProductGrid with dimension=N requi",
-    "mfgarchon/operators/differential/function_gradient.py\tRuntimeWarning\tinvalid value encountered in subtract",
+    "mfgarchon/utils/numerical/function_gradient.py\tRuntimeWarning\tinvalid value encountered in subtract",
     "mfgarchon/utils/convergence/convergence_monitors.py\tUserWarning\tWasserstein computation failed: operands",
     "mfgarchon/utils/numerical/particle/sampling.py\tUserWarning\tThe balance properties of Sobol' points ",
     "scripts/capability_matrix.py\tUserWarning\tinitial density mass N.N on the grid mea",

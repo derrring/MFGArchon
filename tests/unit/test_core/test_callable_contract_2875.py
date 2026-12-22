@@ -35,8 +35,8 @@ from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.boundary.nitsche_1d import Nitsche1DPoissonSolver
 from mfgarchon.geometry.implicit import ImplicitDomain
-from mfgarchon.geometry.level_set.core import LevelSetEvolver
 from mfgarchon.operators.interaction import PotentialEnergy
+from mfgarchon.operators.level_set.core import LevelSetEvolver
 from mfgarchon.types import callable_protocols as cp
 from mfgarchon.types.callable_protocols import NoEntryPerPointError, ReadsDisagreeError
 from mfgarchon.utils.pde_coefficients import CoefficientField, resolve_diffusion_source
@@ -1253,7 +1253,7 @@ def _one_point_doors():
     from mfgarchon.geometry.boundary.ghost import compute_normal_from_sdf
     from mfgarchon.geometry.boundary.types import sdf_region_holds
     from mfgarchon.geometry.implicit.sdf_utils import sdf_gradient
-    from mfgarchon.operators.differential.function_gradient import outward_normal_from_sdf
+    from mfgarchon.geometry.sdf_gradient import outward_normal_from_sdf
 
     point = np.array([0.5])
     conditions = BoundaryConditions(

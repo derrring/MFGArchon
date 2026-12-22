@@ -14,15 +14,12 @@ import pytest
 import numpy as np
 
 from mfgarchon.geometry.boundary import BCType, no_flux_bc, uniform_bc
+from mfgarchon.geometry.sdf_gradient import outward_normal_from_sdf, sdf_gradient_with_analytical_fallback
 from mfgarchon.operators.differential.directional import (
     DirectDerivOperator,
     NormalDerivOperator,
 )
-from mfgarchon.operators.differential.function_gradient import (
-    function_gradient,
-    outward_normal_from_sdf,
-    sdf_gradient_with_analytical_fallback,
-)
+from mfgarchon.utils.numerical.function_gradient import function_gradient
 
 # =============================================================================
 # Helpers

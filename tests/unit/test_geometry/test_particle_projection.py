@@ -11,7 +11,8 @@ Created: 2025-11-12
 
 import numpy as np
 
-from mfgarchon.geometry import GeometryProjector, PointCloudGeometry
+from mfgarchon.geometry import PointCloudGeometry
+from mfgarchon.operators import GeometryProjector
 
 
 class TestPointCloudGeometry:

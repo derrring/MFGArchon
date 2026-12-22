@@ -67,9 +67,9 @@ ALLOWED = {
         1,
         "takes no BC from any caller, and no solver reaches it",
     ),
-    ("mfgarchon/geometry/level_set/core.py", "get_normal"): (1, _PHI),
-    ("mfgarchon/geometry/level_set/curvature.py", "compute_curvature"): (1, _PHI),
-    ("mfgarchon/geometry/level_set/reinitialization.py", "_godunov_gradient_magnitude"): (1, _PHI),
+    ("mfgarchon/operators/level_set/core.py", "get_normal"): (1, _PHI),
+    ("mfgarchon/operators/level_set/curvature.py", "compute_curvature"): (1, _PHI),
+    ("mfgarchon/operators/level_set/reinitialization.py", "_godunov_gradient_magnitude"): (1, _PHI),
 }
 
 

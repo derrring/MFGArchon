@@ -176,20 +176,12 @@ LAYER_NAMES = {0: "base", 1: "numerics", 2: "geometry", 3: "operators", 4: "mode
 # (importing module, upper target module, position, the stage that removes it, reason). Stages are #2938's.
 EDGE_EXCEPTIONS: tuple[tuple[str, str, str, str, str], ...] = (
     # geometry -> operators
-    ("mfgarchon.geometry", "mfgarchon.operators", "module", "#2938 stage 3", "geometry/__init__ re-exports GeometryProjector and ProjectionRegistry"),
-    ("mfgarchon.geometry", "mfgarchon.operators.interpolation.projection", "module", "#2938 stage 3", "geometry/__init__ re-exports GeometryProjector and ProjectionRegistry"),
-    ("mfgarchon.geometry.boundary.types", "mfgarchon.operators.differential.function_gradient", "function", "#2938 stage 3", "the module-level _compute_sdf_gradient differentiates a function with an operator"),
-    ("mfgarchon.geometry.collocation", "mfgarchon.operators.differential.function_gradient", "function", "#2938 stage 3", "collocation differentiates a function with an operator"),
     ("mfgarchon.geometry.grids.tensor_grid", "mfgarchon.operators", "function", "#2938 stage 3", "the grid builds its own operators"),
     ("mfgarchon.geometry.grids.tensor_grid", "mfgarchon.operators.differential.advection", "function", "#2938 stage 3", "the grid builds its own operators"),
     ("mfgarchon.geometry.grids.tensor_grid", "mfgarchon.operators.differential.divergence", "function", "#2938 stage 3", "the grid builds its own operators"),
     ("mfgarchon.geometry.grids.tensor_grid", "mfgarchon.operators.differential.gradient", "function", "#2938 stage 3", "the grid builds its own operators"),
     ("mfgarchon.geometry.grids.tensor_grid", "mfgarchon.operators.differential.laplacian", "function", "#2938 stage 3", "the grid builds its own operators"),
     ("mfgarchon.geometry.grids.tensor_grid", "mfgarchon.operators.interpolation.interpolation", "function", "#2938 stage 3", "the grid builds its own operators"),
-    ("mfgarchon.geometry.implicit.implicit_domain", "mfgarchon.operators.differential.function_gradient", "function", "#2938 stage 3", "an implicit domain differentiates its level-set function with an operator"),
-    ("mfgarchon.geometry.level_set.core", "mfgarchon.operators.reconstruction.weno", "function", "#2938 stage 3", "level-set evolution uses an operator-layer WENO5 reconstruction"),
-    ("mfgarchon.geometry.level_set.core", "mfgarchon.operators.stencils.finite_difference", "function", "#2938 stage 3", "level-set evolution uses an operator-layer stencil"),
-    ("mfgarchon.geometry.level_set.reinitialization", "mfgarchon.operators.stencils.finite_difference", "function", "#2938 stage 3", "reinitialisation uses an operator-layer stencil"),
     # geometry -> solve
     ("mfgarchon.geometry.base", "mfgarchon.alg.numerical.fem.assembly", "function", "#2938 stage 3", "the unstructured mesh builds its own FEM operators: who builds a discretisation's operators"),
     ("mfgarchon.geometry.base", "mfgarchon.alg.numerical.fem.mesh_adapter", "function", "#2938 stage 3", "the unstructured mesh builds its own FEM operators: who builds a discretisation's operators"),

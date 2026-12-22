@@ -39,8 +39,8 @@ from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.boundary.applicator_meshfree import SDFParticleBCHandler
 from mfgarchon.geometry.cloud_geodesic import compute_geodesic_distance
 from mfgarchon.geometry.implicit.sdf_utils import sdf_gradient
+from mfgarchon.geometry.sdf_gradient import outward_normal_from_sdf
 from mfgarchon.geometry.visibility import segments_clear
-from mfgarchon.operators.differential.function_gradient import outward_normal_from_sdf
 from mfgarchon.types import callable_protocols as cp
 from mfgarchon.types.callable_protocols import ReadsDisagreeError
 from mfgarchon.utils.numerical.particle.sampling import sample_from_density

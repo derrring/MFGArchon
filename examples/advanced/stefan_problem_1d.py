@@ -55,8 +55,8 @@ from scipy.special import erf
 from mfgarchon.alg.numerical.pde_solvers import ImplicitHeatSolver
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import dirichlet_bc
-from mfgarchon.geometry.level_set import LevelSetFunction, TimeDependentDomain
 from mfgarchon.operators import InterfaceJumpOperator
+from mfgarchon.operators.level_set import LevelSetFunction, TimeDependentDomain
 
 # ========================================
 # Problem Parameters

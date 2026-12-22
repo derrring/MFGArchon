@@ -35,19 +35,19 @@ References:
 Created: 2026-02-06 (Issue #664 - Eikonal Solver Implementation)
 """
 
-from mfgarchon.geometry.level_set.eikonal.corner_update import (
+from mfgarchon.operators.level_set.eikonal.corner_update import (
     eikonal_corner_update,
     identify_boundary_points,
     identify_corner_points,
 )
-from mfgarchon.geometry.level_set.eikonal.fast_marching import FastMarchingMethod
-from mfgarchon.geometry.level_set.eikonal.fast_sweeping import FastSweepingMethod
-from mfgarchon.geometry.level_set.eikonal.godunov_update import (
+from mfgarchon.operators.level_set.eikonal.fast_marching import FastMarchingMethod
+from mfgarchon.operators.level_set.eikonal.fast_sweeping import FastSweepingMethod
+from mfgarchon.operators.level_set.eikonal.godunov_update import (
     godunov_update_1d,
     godunov_update_2d,
     godunov_update_nd,
 )
-from mfgarchon.geometry.level_set.eikonal.protocol import EikonalSolver
+from mfgarchon.operators.level_set.eikonal.protocol import EikonalSolver
 
 __all__ = [
     "EikonalSolver",

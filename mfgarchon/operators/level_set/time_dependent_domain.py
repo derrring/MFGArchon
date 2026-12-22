@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from mfgarchon.geometry.level_set.core import LevelSetEvolver, LevelSetFunction
+from mfgarchon.operators.level_set.core import LevelSetEvolver, LevelSetFunction
 from mfgarchon.utils.mfg_logging import get_logger
 
 if TYPE_CHECKING:
@@ -209,7 +209,7 @@ class TimeDependentDomain:
 
         # Optionally reinitialize to maintain SDF property
         if reinitialize:
-            from mfgarchon.geometry.level_set.reinitialization import reinitialize
+            from mfgarchon.operators.level_set.reinitialization import reinitialize
 
             logger.debug(f"Reinitializing level set at t={self.current_time + dt:.4f}")
             phi_new = reinitialize(phi_new, self.geometry, max_iterations=10)

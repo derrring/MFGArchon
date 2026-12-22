@@ -49,7 +49,7 @@ class PointCloudGeometry(_RefusesWritesOnceBuilt):
         >>> fp_geometry = PointCloudGeometry(particles)
         >>>
         >>> # Use with GeometryProjector
-        >>> from mfgarchon.geometry import GeometryProjector
+        >>> from mfgarchon.operators import GeometryProjector
         >>> projector = GeometryProjector(hjb_geometry, fp_geometry)
         >>> U_on_particles = projector.project_hjb_to_fp(U_on_collocation)
     """

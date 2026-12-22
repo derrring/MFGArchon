@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from mfgarchon.geometry.level_set.eikonal.godunov_update import godunov_update_nd
+from mfgarchon.operators.level_set.eikonal.godunov_update import godunov_update_nd
 from mfgarchon.utils.mfg_logging import get_logger
 
 if TYPE_CHECKING:

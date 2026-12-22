@@ -3,7 +3,7 @@
 **Status**: ⚠️ **The `GeometryProjector` half is current. The `MFGProblem(hjb_geometry=...,
 fp_geometry=...)` half now raises.**
 **SUPERSEDED-BY**: `GeometryProjector` (`mfgarchon/operators/interpolation/projection.py`,
-re-exported as `mfgarchon.geometry.GeometryProjector`); Issue #1765
+exported as `mfgarchon.operators.GeometryProjector`); Issue #1765
 **Created**: 2025-11-10 · **Partially superseded**: 2026-07-30
 
 > **What changed.** Every `MFGProblem(hjb_geometry=grid, fp_geometry=mesh, ...)` call on this page
@@ -13,7 +13,7 @@ re-exported as `mfgarchon.geometry.GeometryProjector`); Issue #1765
 > problem-level wiring that was never implemented. Drive the projector directly:
 >
 > ```python
-> from mfgarchon.geometry import GeometryProjector
+> from mfgarchon.operators import GeometryProjector
 > projector = GeometryProjector(hjb_geometry=grid, fp_geometry=mesh)
 > ```
 
@@ -72,7 +72,8 @@ For higher accuracy, register specialized Delaunay interpolation:
 ```python
 from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import KDTree
-from mfgarchon.geometry import ProjectionRegistry, Mesh2D, TensorProductGrid
+from mfgarchon.geometry import Mesh2D, TensorProductGrid
+from mfgarchon.operators import ProjectionRegistry
 import numpy as np
 
 # Register once (e.g., in your project setup script)

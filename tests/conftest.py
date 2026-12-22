@@ -715,7 +715,7 @@ class MFGLogCapture:
           `__name__ + ".PluginManager"`, ...) -- the one that is comes from a demo function -- so
           they fell through to the registry arm and the verdict moved with test order again. And `importlib.util.find_spec`
           imports every parent package to answer: one refused name under
-          `mfgarchon.geometry.level_set.*` left **+10** loggers and **+8** registry entries
+          `mfgarchon.operators.level_set.*` left **+10** loggers and **+8** registry entries
           behind, first-call-only.
         """
         if not isinstance(logger, str) or not logger:

@@ -247,7 +247,7 @@ class InterfaceJumpOperator:
 
     def _get_interface_normal(self) -> NDArray[np.float64]:
         """Compute unit normal field n = nabla(phi) / |nabla(phi)| on the grid."""
-        from mfgarchon.geometry.level_set.core import LevelSetFunction
+        from mfgarchon.operators.level_set.core import LevelSetFunction
 
         ls = LevelSetFunction(self.interface_phi, self.grid)
         return ls.get_normal()
