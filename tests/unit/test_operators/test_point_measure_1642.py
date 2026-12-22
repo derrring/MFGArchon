@@ -18,7 +18,7 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.core.coupling_costs import GridPointMeasure, InteractionCost, PotentialCost
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.operators.interaction import bind_on_measure
 from mfgarchon.operators.interaction.kernels import GaussianKernel
 
@@ -129,7 +129,7 @@ def test_a_measure_that_is_not_a_quadrature_on_its_domain_is_refused():
         Nx_points=[20],
         spacing_type="custom",
         custom_coordinates=[np.linspace(0.0, 1.0, 20, endpoint=False)],
-        boundary_conditions=periodic_bc(dimension=1),
+        periodic_dims=(0,),
     )
     with pytest.raises(ValueError, match=r"axis \[0\]"):
         _problem(ring, InteractionCost(GaussianKernel(amplitude=1.0, length_scale=0.2)), m0=1 / 0.95)

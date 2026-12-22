@@ -11,7 +11,7 @@ at a Neumann wall: measured on `build_diffusion_matrix_1d` at N=7, ``|A - A^T| =
 ``|WA - (WA)^T| = 0``. That is the same substitution #2145 found behind ``1^T L = 0`` -- this grid
 is endpoint-inclusive, the wall lies ON the end node, and uniform weights are not the measure it
 carries. Before #2243 the wall row was ``half_wall`` and the two statements were the other way
-round, which is why this docstring used to say "symmetric". PERIODIC is the exception and is stated
+round, which is why this docstring used to say "symmetric". A periodic axis is the exception and is stated
 as bare symmetry throughout, correctly: it has no wall row, and measured it gives
 ``max|A - A^T| = 0.000e+00`` against ``max|WA - (WA)^T| = 1.200e-03``.
 
@@ -51,6 +51,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 import numpy as np
 from scipy import sparse
 
+from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.utils.numerical.implicit_diffusion import cn_alpha, neumann_cn_stencil, wall_factor
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 
@@ -106,7 +107,7 @@ class OperatorConfig:
     """Time step size."""
 
     bc_type: str = "neumann"
-    """Boundary condition type: 'neumann', 'dirichlet', 'periodic'."""
+    """Boundary condition type: 'neumann' or 'dirichlet'."""
 
 
 def build_diffusion_matrix(
@@ -132,13 +133,14 @@ def build_diffusion_matrix(
         volatility: SDE volatility σ (the diffusion is D = σ²/2)
         dt: Time step
         theta: Crank-Nicolson parameter (0.5=CN, 1.0=implicit Euler)
-        bc_type: Boundary condition type ('neumann', 'dirichlet', 'periodic')
+        bc_type: Boundary condition type ('neumann' or 'dirichlet'). A periodic axis has none here:
+            `LaplacianOperator` takes it with ``periods=`` (#3125).
 
     Returns:
         Sparse CSR matrix of shape (prod(grid_shape), prod(grid_shape))
 
     Note:
-        For periodic BC the matrix is symmetric. For Neumann it is self-adjoint **in the grid
+        For Neumann it is self-adjoint **in the grid
         measure** since #2243 -- ``W A = (W A)^T``, and ``A != A^T``; this dispatcher routes
         ndim == 1 to `build_diffusion_matrix_1d` and ndim >= 2 through `_build_1d_laplacian`, and
         both carry the same wall, so the statement does not change with the dimension. Adjoint
@@ -186,7 +188,7 @@ def build_diffusion_matrix(
     return A.tocsr()
 
 
-BC_TYPES: tuple[str, ...] = ("neumann", "dirichlet", "periodic")
+BC_TYPES: tuple[str, ...] = ("neumann", "dirichlet")
 """The boundary conditions this module's operator builders discretise."""
 
 
@@ -207,12 +209,23 @@ def _checked_bc_type(bc_type: str, builder: str) -> str:
     return bc_type
 
 
+def _refuse_periodic_from_geometry(geometry: object, builder: str) -> None:
+    """A builder that holds a geometry takes its periodic axes from it (#3125), and this module has no periodic
+    closure (`LaplacianOperator` takes one with ``periods=``). So a geometry with a periodic axis is refused."""
+    periodic = periodic_axes(geometry)
+    if periodic:
+        raise NotImplementedError(
+            f"{builder}: {type(geometry).__name__} declares axes {sorted(periodic)} periodic, and this builder has no "
+            "periodic closure; LaplacianOperator takes one with periods= (#3125)."
+        )
+
+
 def _build_1d_laplacian(N: int, bc_type: str) -> sparse.csr_matrix:
     """
     Build 1D discrete Laplacian operator (negative Laplacian).
 
     Returns matrix L such that L[i,i] = 2, L[i,i±1] = -1 for interior,
-    with boundary modifications for Neumann/Dirichlet/periodic.
+    with boundary modifications for Neumann/Dirichlet.
 
     The negative Laplacian -Δ has positive diagonal, ensuring the
     diffusion matrix (I + θα(-Δ)) is positive definite.
@@ -255,10 +268,6 @@ def _build_1d_laplacian(N: int, bc_type: str) -> sparse.csr_matrix:
         L[0, 0] = 1.0
         L[N - 1, :] = 0
         L[N - 1, N - 1] = 1.0
-    elif bc_type == "periodic":
-        # Periodic: wrap around
-        L[0, N - 1] = -1.0
-        L[N - 1, 0] = -1.0
 
     return L.tocsr()
 
@@ -323,7 +332,7 @@ def build_diffusion_matrix_1d(
         volatility: SDE volatility σ (the diffusion is D = σ²/2)
         dt: Time step
         theta: Crank-Nicolson parameter (0.5 for CN, 1.0 for implicit Euler)
-        bc_type: Boundary condition ('neumann', 'dirichlet', 'periodic')
+        bc_type: Boundary condition ('neumann' or 'dirichlet')
 
     Returns:
         Sparse CSR matrix of shape (Nx, Nx)
@@ -334,7 +343,6 @@ def build_diffusion_matrix_1d(
         (#2145), and ``A != A^T`` by 1.44e-02 at N=7. Before #2243 the wall row was the half wall
         and the two statements were the other way round. The uniform inner product is not the one
         this grid has, so bare symmetry was never the property to want; ``W``-symmetry is.
-        For periodic BC the matrix IS symmetric (circulant, 0.000e+00) -- there is no wall row.
         For Dirichlet it is **not**, and never was: the boundary row is the identity while its
         column keeps the interior's ``-theta*alpha``, so ``max|A - A^T| = 1.44e-02`` at N=7. The
         line that used to claim otherwise was wrong before #2243 as well; it is corrected here
@@ -361,7 +369,6 @@ def build_diffusion_matrix_1d(
     # scheme measured against an inner product this grid does not carry. `W` is the one it does, so
     # `mirror` is the self-adjoint operator here and the docstring's Note says so.
     st = neumann_cn_stencil(cn_alpha(dt, volatility, dx), treatment="mirror", theta=theta)
-    alpha = st.alpha
 
     main = np.ones(Nx) * st.implicit_main
     off = np.ones(Nx - 1) * st.implicit_off
@@ -385,10 +392,6 @@ def build_diffusion_matrix_1d(
         A[0, 0] = 1.0
         A[Nx - 1, :] = 0
         A[Nx - 1, Nx - 1] = 1.0
-    elif bc_type == "periodic":
-        # Periodic: wrap around
-        A[0, Nx - 1] = -theta * alpha
-        A[Nx - 1, 0] = -theta * alpha
 
     return A.tocsr()
 
@@ -490,17 +493,6 @@ def build_diffusion_matrix_2d(
             if j < Ny - 1:
                 A[k, idx(i, j + 1)] = off_y
 
-            # Periodic BC
-            if bc_type == "periodic":
-                if i == 0:
-                    A[k, idx(Nx - 1, j)] = st_x.implicit_off
-                if i == Nx - 1:
-                    A[k, idx(0, j)] = st_x.implicit_off
-                if j == 0:
-                    A[k, idx(i, Ny - 1)] = st_y.implicit_off
-                if j == Ny - 1:
-                    A[k, idx(i, 0)] = st_y.implicit_off
-
     return A.tocsr()
 
 
@@ -551,13 +543,8 @@ def build_advection_matrix_1d(
                     A[i, i] = 1.0 - v * CFL
                     A[i, i - 1] = v * CFL
                 else:
-                    # Left boundary
-                    if bc_type == "periodic":
-                        A[i, i] = 1.0 - v * CFL
-                        A[i, Nx - 1] = v * CFL
-                    else:
-                        # Neumann or Dirichlet: extrapolate or use boundary value
-                        A[i, i] = 1.0
+                    # Left boundary. Neumann or Dirichlet: extrapolate or use boundary value
+                    A[i, i] = 1.0
             else:
                 # Upwind from right
                 if i < Nx - 1:
@@ -565,11 +552,7 @@ def build_advection_matrix_1d(
                     A[i, i + 1] = -v * CFL
                 else:
                     # Right boundary
-                    if bc_type == "periodic":
-                        A[i, i] = 1.0 + v * CFL
-                        A[i, 0] = -v * CFL
-                    else:
-                        A[i, i] = 1.0
+                    A[i, i] = 1.0
         else:
             # Centered scheme (not upwind)
             if i > 0 and i < Nx - 1:
@@ -658,7 +641,7 @@ def build_diffusion_matrix_from_geometry(
         volatility: SDE volatility σ (the diffusion is D = σ²/2)
         dt: Time step
         theta: Crank-Nicolson parameter (0.5 for CN, 1.0 for implicit Euler)
-        bc_type: Boundary condition type ('neumann', 'dirichlet', 'periodic')
+        bc_type: Boundary condition type ('neumann' or 'dirichlet'); a geometry with a periodic axis is refused (#3125)
 
     Returns:
         Sparse CSR matrix for implicit diffusion solve
@@ -669,6 +652,7 @@ def build_diffusion_matrix_from_geometry(
         >>> A_diff = build_diffusion_matrix_from_geometry(grid, volatility=0.2, dt=0.01)
         >>> # A_diff is 2500x2500 sparse matrix for 2D problem
     """
+    _refuse_periodic_from_geometry(geometry, "build_diffusion_matrix_from_geometry")
     grid_shape = geometry.get_grid_shape()
     spacing = geometry.get_grid_spacing()
 
@@ -697,7 +681,7 @@ def build_advection_matrix_from_geometry(
         geometry: Any geometry implementing OperatorGeometry protocol
         velocity: Velocity field matching geometry shape
         dt: Time step
-        bc_type: Boundary condition type
+        bc_type: Boundary condition type ('neumann' or 'dirichlet'); a geometry with a periodic axis is refused (#3125)
         upwind: Whether to use upwind scheme
 
     Returns:
@@ -713,6 +697,7 @@ def build_advection_matrix_from_geometry(
             "Use Semi-Lagrangian interpolation/splatting for nD advection."
         )
 
+    _refuse_periodic_from_geometry(geometry, "build_advection_matrix_from_geometry")
     grid_shape = geometry.get_grid_shape()
     spacing = geometry.get_grid_spacing()
 

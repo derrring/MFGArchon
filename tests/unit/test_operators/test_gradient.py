@@ -53,11 +53,10 @@ class TestPartialDerivOperator:
         x, dx = _1d_grid(100)
         u = 3.0 * x + 1.0
 
-        d_dx = PartialDerivOperator(direction=0, spacings=[dx], field_shape=(100,))
+        d_dx = PartialDerivOperator(direction=0, spacings=[dx], field_shape=(100,), bc=no_flux_bc(dimension=1))
         du_dx = d_dx(u)
 
-        # Central difference is exact for linear functions (interior)
-        # Boundary wraps around due to no BC, so check interior only
+        # Central difference is exact for linear functions; the wall rows are the BC's, so check interior only
         assert np.max(np.abs(du_dx[2:-2] - 3.0)) < 1e-10
 
     @pytest.mark.unit
@@ -66,7 +65,7 @@ class TestPartialDerivOperator:
         x, dx = _1d_grid(200)
         u = np.sin(x)
 
-        d_dx = PartialDerivOperator(direction=0, spacings=[dx], field_shape=(200,))
+        d_dx = PartialDerivOperator(direction=0, spacings=[dx], field_shape=(200,), bc=no_flux_bc(dimension=1))
         du_dx = d_dx(u)
 
         expected = np.cos(x)
@@ -80,7 +79,7 @@ class TestPartialDerivOperator:
         X, Y, dx, dy = _2d_grid(50, 50)
         u = X**2 + Y
 
-        d_dx = PartialDerivOperator(direction=0, spacings=[dx, dy], field_shape=(50, 50))
+        d_dx = PartialDerivOperator(direction=0, spacings=[dx, dy], field_shape=(50, 50), bc=no_flux_bc(dimension=2))
         du_dx = d_dx(u)
 
         expected = 2.0 * X
@@ -94,7 +93,7 @@ class TestPartialDerivOperator:
         X, Y, dx, dy = _2d_grid(50, 50)
         u = X + Y**2
 
-        d_dy = PartialDerivOperator(direction=1, spacings=[dx, dy], field_shape=(50, 50))
+        d_dy = PartialDerivOperator(direction=1, spacings=[dx, dy], field_shape=(50, 50), bc=no_flux_bc(dimension=2))
         du_dy = d_dy(u)
 
         expected = 2.0 * Y
@@ -110,7 +109,7 @@ class TestPartialDerivOperator:
         # one that can catch a field_shape[::-1] reshape.
         u = X**2 + Y
 
-        d_dx = PartialDerivOperator(direction=0, spacings=[dx, dy], field_shape=(40, 30))
+        d_dx = PartialDerivOperator(direction=0, spacings=[dx, dy], field_shape=(40, 30), bc=no_flux_bc(dimension=2))
         du_dx = d_dx(u)
 
         # Central differences are exact for a quadratic (the oracle test_2d_quadratic_exact_x
@@ -138,7 +137,9 @@ class TestPartialDerivOperator:
         x, dx = _1d_grid(200)
         u = x**2  # Monotone increasing on [0, 2pi]
 
-        d_dx = PartialDerivOperator(direction=0, spacings=[dx], field_shape=(200,), scheme="upwind")
+        d_dx = PartialDerivOperator(
+            direction=0, spacings=[dx], field_shape=(200,), scheme="upwind", bc=no_flux_bc(dimension=1)
+        )
         du_dx = d_dx(u)
 
         expected = 2.0 * x
@@ -152,7 +153,9 @@ class TestPartialDerivOperator:
         x, dx = _1d_grid(100)
         u = x**2
 
-        d_dx = PartialDerivOperator(direction=0, spacings=[dx], field_shape=(100,), scheme="one_sided")
+        d_dx = PartialDerivOperator(
+            direction=0, spacings=[dx], field_shape=(100,), scheme="one_sided", bc=no_flux_bc(dimension=1)
+        )
         du_dx = d_dx(u)
 
         # Interior should be central-difference accurate
@@ -187,7 +190,7 @@ class TestGradientOperator:
         x, dx = _1d_grid(80)
         u = np.sin(x)
 
-        grad = GradientOperator(spacings=[dx], field_shape=(80,))
+        grad = GradientOperator(spacings=[dx], field_shape=(80,), bc=no_flux_bc(dimension=1))
         grad_u = grad(u)
 
         assert grad_u.shape == (80, 1)
@@ -208,7 +211,7 @@ class TestGradientOperator:
         # gradient fixture, i.e. the only one that can catch a transposed reshape at all.
         u = 3.0 * X + 2.0 * Y
 
-        grad = GradientOperator(spacings=[dx, dy], field_shape=(40, 30))
+        grad = GradientOperator(spacings=[dx, dy], field_shape=(40, 30), bc=no_flux_bc(dimension=2))
         grad_u = grad(u)
 
         assert grad_u.shape == (40, 30, 2)
@@ -224,7 +227,7 @@ class TestGradientOperator:
         X, Y, dx, dy = _2d_grid(50, 50)
         u = 3.0 * X + 2.0 * Y
 
-        grad = GradientOperator(spacings=[dx, dy], field_shape=(50, 50))
+        grad = GradientOperator(spacings=[dx, dy], field_shape=(50, 50), bc=no_flux_bc(dimension=2))
         grad_u = grad(u)
 
         # Linear function: central difference is exact
@@ -239,7 +242,7 @@ class TestGradientOperator:
         X, Y, dx, dy = _2d_grid(50, 50)
         u = X**2 + Y**3
 
-        grad = GradientOperator(spacings=[dx, dy], field_shape=(50, 50))
+        grad = GradientOperator(spacings=[dx, dy], field_shape=(50, 50), bc=no_flux_bc(dimension=2))
         grad_u = grad(u)
 
         # x^2 component: exact for central diff
@@ -257,7 +260,7 @@ class TestGradientOperator:
         X, _Y, dx, dy = _2d_grid(50, 50)
         u = X  # grad = (1, 0), |grad| = 1
 
-        grad = GradientOperator(spacings=[dx, dy], field_shape=(50, 50))
+        grad = GradientOperator(spacings=[dx, dy], field_shape=(50, 50), bc=no_flux_bc(dimension=2))
         mag = grad.magnitude(u)
 
         assert mag.shape == (50, 50)
@@ -277,7 +280,7 @@ class TestGradientOperator:
 
         u = X + 2.0 * Y + 3.0 * Z
 
-        grad = GradientOperator(spacings=[dx, dy, dz], field_shape=(Nx, Ny, Nz))
+        grad = GradientOperator(spacings=[dx, dy, dz], field_shape=(Nx, Ny, Nz), bc=no_flux_bc(dimension=3))
         grad_u = grad(u)
 
         assert grad_u.shape == (Nx, Ny, Nz, 3)
@@ -296,7 +299,7 @@ class TestGradientOperator:
         X, Y, dx, dy = _2d_grid(30, 40)
         u = 3.0 * X + 2.0 * Y
 
-        grad = GradientOperator(spacings=[dx, dy], field_shape=(30, 40))
+        grad = GradientOperator(spacings=[dx, dy], field_shape=(30, 40), bc=no_flux_bc(dimension=2))
         grad_u = grad(u.ravel())
 
         assert grad_u.shape == (30, 40, 2)

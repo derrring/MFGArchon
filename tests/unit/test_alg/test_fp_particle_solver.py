@@ -15,7 +15,7 @@ from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonia
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.utils.non_finite_read import NonFiniteReadError
 
 
@@ -394,17 +394,25 @@ class TestFPParticleSolverIntegration:
         # reflecting wall). The thresholds sit between those two populations, not near either.
         expected_left_edge = {"periodic": (0.3, 1.0), "no_flux": (-1e-12, 1e-3)}
 
-        for bc in [periodic_bc(dimension=1), no_flux_bc(dimension=1)]:
-            solver = FPParticleSolver(problem, num_particles=500, boundary_conditions=bc)
-
+        # A periodic x is the grid's declaration (#3125), so the wrapping run is on a grid that declares it.
+        periodic_problem = MFGProblem(
+            geometry=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[31], periodic_dims=(0,)),
+            T=0.3,
+            Nt=15,
+            components=_default_components(),
+        )
+        for kind, solver in (
+            ("periodic", FPParticleSolver(periodic_problem, num_particles=500)),
+            ("no_flux", FPParticleSolver(problem, num_particles=500, boundary_conditions=no_flux_bc(dimension=1))),
+        ):
             M_solution = solver.solve_fp_system(M_initial=m_initial, drift_field=rightward_drift, show_progress=False)
 
             assert np.all(np.isfinite(M_solution))
 
             M_final = M_solution[-1] / np.sum(M_solution[-1])
             left_edge = np.sum(M_final[:5])
-            low, high = expected_left_edge[bc.type]
-            assert low < left_edge < high, f"{bc.type}: left-edge mass {left_edge:.4f} outside ({low}, {high})"
+            low, high = expected_left_edge[kind]
+            assert low < left_edge < high, f"{kind}: left-edge mass {left_edge:.4f} outside ({low}, {high})"
 
 
 class TestFPParticleSolverHelperMethods:

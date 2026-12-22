@@ -14,7 +14,7 @@ import pytest
 import numpy as np
 
 from mfgarchon.alg.numerical.fp_solvers.fp_fdm_advection import compute_advection_term_nd
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d
 
 
@@ -60,12 +60,12 @@ class TestCoupledAdvectionConservation:
         )
 
     def test_conservative_branch_accepts_explicit_periodic_bc(self):
-        """Issue #1428: an explicit periodic BoundaryConditions object (not bc=None) must be
-        accepted by the conservative-FV mode (wrap-face telescoping) and integrate to ~0 — it
-        previously raised NotImplementedError because only bc=None counted as periodic."""
+        """Issue #1428: on a torus the conservative-FV mode telescopes across the wrap face and integrates to ~0. It
+        once raised NotImplementedError there. The axes wrap with period n * h, the endpoint-exclusive layout, so every
+        node is its own point and the bare sum is the integral (#3125)."""
         M, U, spacing = _setup_2d()
-        bc = periodic_bc(dimension=2)
-        adv = compute_advection_term_nd(M, U, 1.0, spacing, 2, bc, mass_conservative=True)
+        torus = {axis: M.shape[axis] * spacing[axis] for axis in (0, 1)}
+        adv = compute_advection_term_nd(M, U, 1.0, spacing, 2, None, mass_conservative=True, periods=torus)
         total = float(np.sum(adv))
         assert abs(total) < 1e-10, f"conservative FV advection must integrate to ~0 under periodic, got {total:.3e}"
 

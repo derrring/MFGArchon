@@ -16,7 +16,7 @@ from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonia
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 
 
 def _default_hamiltonian():
@@ -64,8 +64,8 @@ class TestParticleGPUPipeline:
         Its discrimination is NOT established, and the tolerances below are not defended --
         see #2210. Do not read a green here as evidence that the torch path is correct.
         """
-        # Create simple problem
-        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[51], boundary_conditions=no_flux_bc(dimension=1))
+        # Create simple problem, on a grid that declares x periodic (#3125)
+        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[51], periodic_dims=(0,))
         problem = MFGProblem(
             geometry=geometry,
             Nt=20,
@@ -92,7 +92,6 @@ class TestParticleGPUPipeline:
             problem,
             num_particles=1000,
             kde_bandwidth=0.1,
-            boundary_conditions=periodic_bc(dimension=1),
         )
         solver_cpu.backend = None  # Force CPU
 
@@ -104,7 +103,6 @@ class TestParticleGPUPipeline:
             problem,
             num_particles=1000,
             kde_bandwidth=0.1,
-            boundary_conditions=periodic_bc(dimension=1),
         )
         solver_gpu.backend = backend_gpu
 
@@ -206,15 +204,18 @@ class TestParticleGPUPipeline:
         # is what lets the comparisons below be exact rather than statistical.
         densities = {}
         absorbed = {}
-        for name, bc in [
-            ("periodic", periodic_bc(dimension=1)),
-            ("no_flux", no_flux_bc(dimension=1)),
-        ]:
+        for name in ("periodic", "no_flux"):
+            # The periodic run is on a grid that declares x periodic, with no BC of its own (#3125).
+            grid = TensorProductGrid(
+                bounds=[(0.0, 1.0)],
+                Nx_points=[41],
+                boundary_conditions=None if name == "periodic" else no_flux_bc(dimension=1),
+                periodic_dims=(0,) if name == "periodic" else None,
+            )
             solver = FPParticleSolver(
-                problem,
+                MFGProblem(geometry=grid, Nt=15, T=0.5, volatility=0.15, components=_default_components()),
                 num_particles=2000,
                 kde_bandwidth=0.1,
-                boundary_conditions=bc,
                 seed=1234,
             )
             solver.backend = backend

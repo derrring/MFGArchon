@@ -67,14 +67,25 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.boundary.types import BCSegment
 
 
-def refuse_what_nitsche_cannot_place(bc: BoundaryConditions | None, d: int) -> None:
+def refuse_what_nitsche_cannot_place(bc: BoundaryConditions | None, d: int, geometry: object) -> None:
     """Refuse, at construction, a BC whose placement the face owner refuses -- the terms are assembled at the
     first solve, and this asks at construction what they would ask (`_dirichlet_faces`).
+
+    A geometry with a periodic axis is refused first, by name: the meshless pair has no periodic closure, and its
+    Nitsche terms sit on the faces of the cloud's box, which a periodic axis does not have (#3125).
 
     The owner (`BoundaryConditions.segment_for_face`, #2512 row B1) refuses a segment that covers part of a face
     ahead of the one governing the rest with another condition, one that governs no face, a placement it cannot
     decide without a grid, and a face nothing governs when ``default_bc`` cannot (unset, or ROBIN).
     """
+    from mfgarchon.geometry.protocols.topology import periodic_axes
+
+    periodic = sorted(periodic_axes(geometry))
+    if periodic:
+        raise NotImplementedError(
+            f"MeshlessGalerkin: {type(geometry).__name__} declares axes {periodic} periodic, and the meshless pair "
+            "has no periodic closure (#3125)."
+        )
     if bc is None:
         return
     _dirichlet_faces(bc, d)

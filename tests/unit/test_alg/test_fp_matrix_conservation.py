@@ -27,7 +27,7 @@ from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import neumann_bc, no_flux_bc, periodic_bc, robin_bc
+from mfgarchon.geometry.boundary import neumann_bc, no_flux_bc, robin_bc
 from mfgarchon.geometry.boundary.invariants import mass_drift
 from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d
 
@@ -51,9 +51,11 @@ def _zero_drift_density_evolution(bc, n=41, nt=40, T=0.2, sigma=0.5, m_init=_cos
 
     Default state is m = 1 + 0.4 cos(2 pi x). Zero drift isolates pure diffusion, where
     every conservative scheme must preserve total mass exactly (no advective boundary
-    subtlety). Returns the full M history.
+    subtlety). Returns the full M history. ``bc`` None: the grid declares x periodic (#3125).
     """
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=bc)
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=bc, periodic_dims=(0,) if bc is None else None
+    )
     H = SeparableHamiltonian(
         control_cost=QuadraticControlCost(control_cost=1.0),
         coupling=lambda m: 0.0 * np.asarray(m),
@@ -86,7 +88,7 @@ class TestFPProductionConservation:
         (verified: the gap equals `m[0]*dx` to ten digits). Under the owner's quadrature the same
         solve conserves mass to 1.2e-14.
         """
-        M, _dx = _zero_drift_density_evolution(periodic_bc(dimension=1))
+        M, _dx = _zero_drift_density_evolution(None)
         x = np.linspace(0.0, 1.0, M.shape[1])
         relerr = mass_drift(M, x)
         assert relerr < 1e-12, f"periodic zero-drift mass not conserved: relerr {relerr:.2e}"
@@ -130,7 +132,7 @@ class TestFPProductionConservation:
 
     def test_density_stays_positive(self):
         # an M-matrix implicit step keeps a positive initial density positive
-        M, _ = _zero_drift_density_evolution(periodic_bc(dimension=1))
+        M, _ = _zero_drift_density_evolution(None)
         assert np.all(M[-1] > -1e-12), "production FP step produced a negative density"
 
         # The line above cannot fail on this fixture: m0 = 1 + 0.4 cos(2 pi x) has min 0.6 and
@@ -141,7 +143,7 @@ class TestFPProductionConservation:
         # a sign error in an off-diagonal (i.e. a loss of the M-matrix property this test is
         # named for) produces a negative entry rather than a merely inaccurate one.
         M_peaked, _ = _zero_drift_density_evolution(
-            periodic_bc(dimension=1), m_init=lambda x: np.exp(-500.0 * (np.asarray(x[0]) - 0.5) ** 2)
+            None, m_init=lambda x: np.exp(-500.0 * (np.asarray(x[0]) - 0.5) ** 2)
         )
         assert M_peaked.min() > -1e-12, "production FP step produced a negative density from a peaked state"
 
@@ -219,7 +221,7 @@ class TestConservativeAdvection:
     """
 
     @staticmethod
-    def _adv_matrix(drift_val, n, conservative, bc):
+    def _adv_matrix(drift_val, n, conservative, bc, periods=None):
         from mfgarchon.alg.numerical.fp_solvers.fp_fdm_advection import compute_advection_from_drift_nd
 
         dx = 1.0 / (n - 1)
@@ -228,7 +230,11 @@ class TestConservativeAdvection:
         for j in range(n):
             e = np.zeros(n)
             e[j] = 1.0
-            cols.append(compute_advection_from_drift_nd(e, drift, (dx,), 1, bc=bc, mass_conservative=conservative))
+            cols.append(
+                compute_advection_from_drift_nd(
+                    e, drift, (dx,), 1, bc=bc, mass_conservative=conservative, periods=periods
+                )
+            )
         return np.array(cols).T, dx
 
     def test_conservative_operator_column_sum_zero_no_flux(self):
@@ -241,8 +247,8 @@ class TestConservativeAdvection:
             )
 
     def test_conservative_operator_column_sum_zero_periodic(self):
-        """1^T A = 0 for the conservative operator under periodic wrap."""
-        A, dx = self._adv_matrix(0.5, 41, conservative=True, bc=None)
+        """1^T A = 0 for the conservative operator under periodic wrap, period n * dx: every node is its own cell."""
+        A, dx = self._adv_matrix(0.5, 41, conservative=True, bc=None, periods={0: 41 / 40})
         assert np.max(np.abs(A.sum(axis=0))) * dx < 1e-12
 
     def test_default_leaks_but_conservative_holds_at_wall(self):

@@ -141,7 +141,8 @@ class HJBWENOSolver(BaseHJBSolver):
     # 5th order) and IC/BC-inconsistent data blows the degree-5 Vandermonde ghost to NaN. Robin,
     # Reflecting and Extrapolation are likewise unsupported. All fail loud rather than silently
     # mis-enforcing. (Strong boundary-node enforcement is a follow-up before re-declaring Dirichlet.)
-    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NEUMANN, BCType.NO_FLUX, BCType.PERIODIC})
+    # A periodic axis is the geometry's, not a BC type (#3125).
+    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NEUMANN, BCType.NO_FLUX})
 
     def __init__(
         self,
@@ -353,10 +354,9 @@ class HJBWENOSolver(BaseHJBSolver):
             domain_bounds=domain_bounds,
             ghost_depth=self.ghost_depth,
             order=self.ghost_order,  # High-order ghost cells for WENO5
-            geometry=self.problem.geometry,  # the owner decides a placement on the grid this solve holds (#2512 B1)
-            # No periodic_convention= here on purpose (Issue #1822): the BC carries it, and a
-            # second declaration beside the one that already arrives is exactly the duplicated
-            # convention this change removed from the applicator.
+            # The owner decides a placement on the grid this solve holds (#2512 B1), and the grid's periodic axes wrap
+            # (#3125).
+            geometry=self.problem.geometry,
         )
 
     def _get_boundary_conditions(self):

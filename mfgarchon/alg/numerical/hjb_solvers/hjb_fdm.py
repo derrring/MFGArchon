@@ -19,7 +19,9 @@ import numpy as np
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_dH_dp_batch, eval_H_batch
 from mfgarchon.geometry.base import CartesianGrid  # nD FDM needs structured grid ABC
 from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
+from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
+from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.operators.stencils.finite_difference import (
     DEFAULT_NUMERICAL_HAMILTONIAN,
     NumericalHamiltonian,
@@ -212,9 +214,9 @@ class HJBFDMSolver(BaseHJBSolver):
     # fails loud for K>1 on backends that lack it rather than silently decoupling the HJB.
     _honors_multipop_cross_density = True
 
-    # BoundaryCapable protocol (Issue #1456): FDM assembles Dirichlet / Neumann / no-flux / periodic
-    # boundary rows; Robin / Reflecting / Extrapolation are not handled and fail loud.
-    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.PERIODIC})
+    # BoundaryCapable protocol (Issue #1456): FDM assembles Dirichlet / Neumann / no-flux
+    # boundary rows; Robin / Reflecting / Extrapolation are not handled and fail loud. A periodic axis is the geometry's, not a BC type (#3125).
+    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX})
     # The nD Newton can retry a step with value iteration, so it also takes "fallback" (#2644).
     _inner_failure_policies = ("raise", "record", "fallback")
 
@@ -1124,6 +1126,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 axis_weights=diffusion_from_volatility(sigma_diag, kind="field"),
                 bc=bc,
                 time=time,
+                periods=wrapped_axes(bc, self.problem.geometry),
             ).ravel()
 
             H_values_flat = H_convective - aniso_lap
@@ -1236,7 +1239,13 @@ class HJBFDMSolver(BaseHJBSolver):
         # Compute gradient ∂U/∂x using BC-aware computation
         bc = self.get_boundary_conditions()
         grad_U = base_hjb._compute_gradient_array_1d(
-            U, dx, bc=bc, upwind=True, time=time, numerical_hamiltonian=self.numerical_hamiltonian
+            U,
+            dx,
+            bc=bc,
+            upwind=True,
+            time=time,
+            numerical_hamiltonian=self.numerical_hamiltonian,
+            periods=wrapped_axes(bc, self.problem.geometry),
         )
 
         # Compute velocity: v = -coupling * ∂U/∂x
@@ -1412,12 +1421,22 @@ class HJBFDMSolver(BaseHJBSolver):
             - compute_hjb_jacobian() in base_hjb.py (1D Newton solver version)
         """
         # Issue #1564 / RFC #1574 Phase 0: the linearized operator hardcodes no-flux at every
-        # boundary (both 1D and nD skip boundary rows as no-flux). HJBFDMSolver declares DIRICHLET/
-        # PERIODIC supported for the NORMAL FDM solve (which honors them via its own assembly), but
+        # boundary (both 1D and nD skip boundary rows as no-flux). HJBFDMSolver declares DIRICHLET
+        # supported for the NORMAL FDM solve (which honors it via its own assembly), but
         # THIS operator -- consumed only by the strict-adjoint BlockIterator (jacobian_transpose,
         # #707) as A_FP = A_HJB^T -- does not. A declared Dirichlet outflow would be silently treated
         # as mass-conserving no-flux. Fail loud on any BC this operator does not honor rather than
-        # advect with the wrong wall physics (mirrors the HJBGFDMSolver Howard gate).
+        # advect with the wrong wall physics (mirrors the HJBGFDMSolver Howard gate). A periodic axis is the
+        # geometry's declaration (#3125) and has no BC segment, so it is refused from the geometry: the operator
+        # zeroes its boundary rows as a wall's.
+        periodic = periodic_axes(self.problem.geometry)
+        if periodic:
+            raise NotImplementedError(
+                f"build_linearized_operator (strict-adjoint FP operator, Issue #707) hardcodes no-flux at every "
+                f"boundary, and {type(self.problem.geometry).__name__} declares axes {sorted(periodic)} periodic, "
+                f"which it would treat as walls. Use the standard coupling path (FixedPointIterator) on a periodic "
+                f"geometry (#3125)."
+            )
         bc = self.get_boundary_conditions()
         if bc is not None:
             honored = {BCType.NEUMANN, BCType.NO_FLUX}

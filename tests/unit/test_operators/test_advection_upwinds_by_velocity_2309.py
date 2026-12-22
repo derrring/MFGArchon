@@ -30,7 +30,7 @@ import pytest
 
 import numpy as np
 
-from mfgarchon.geometry import TensorProductGrid, dirichlet_bc, periodic_bc
+from mfgarchon.geometry import TensorProductGrid, dirichlet_bc
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
 from mfgarchon.operators.differential.advection import AdvectionOperator
 from mfgarchon.utils.numerical.tensor_calculus import advection
@@ -48,12 +48,17 @@ _VELOCITIES = {
 }
 
 
+def _torus(v: np.ndarray, h: float, bc) -> dict[int, float] | None:
+    """Without a BC the field lives on a torus of ``v.size`` nodes, period ``v.size * h`` (#3125)."""
+    return {0: v.size * h} if bc is None else None
+
+
 def _apply_operator(v: np.ndarray, h: float, form: str, m: np.ndarray, bc=None) -> np.ndarray:
-    return AdvectionOperator(v[None, :], [h], (v.size,), scheme="upwind", form=form, bc=bc)(m)
+    return AdvectionOperator(v[None, :], [h], (v.size,), scheme="upwind", form=form, bc=bc, periods=_torus(v, h, bc))(m)
 
 
 def _apply_tensor_calculus(v: np.ndarray, h: float, form: str, m: np.ndarray, bc=None) -> np.ndarray:
-    return advection(m, [v], [h], form=form, method="upwind", bc=bc)
+    return advection(m, [v], [h], form=form, method="upwind", bc=bc, periods=_torus(v, h, bc))
 
 
 _CONSUMERS = pytest.mark.parametrize(
@@ -65,7 +70,7 @@ def _matrix(apply, v: np.ndarray, form: str, bc=None) -> np.ndarray:
     """The operator's own ``as_scipy_sparse``, which refused upwind while the operator was nonlinear (#1981)."""
     if apply is _apply_operator:
         return (
-            AdvectionOperator(v[None, :], [_H], (v.size,), scheme="upwind", form=form, bc=bc)
+            AdvectionOperator(v[None, :], [_H], (v.size,), scheme="upwind", form=form, bc=bc, periods=_torus(v, _H, bc))
             .as_scipy_sparse()
             .toarray()
         )
@@ -108,12 +113,11 @@ def test_the_truncation_error_falls_at_first_order_across_a_sign_change(apply, f
 
 
 @_CONSUMERS
-@pytest.mark.parametrize("bc", [None, periodic_bc(dimension=1)], ids=["bc_none", "periodic_bc"])
-def test_the_divergence_form_conserves_mass_on_a_torus(apply, bc):
-    """``sum(div(v m)) = 0`` on a torus, for an explicit periodic condition as for none."""
-    columns = _matrix(apply, _VELOCITIES["sign_changing_between_nodes"], "divergence", bc).sum(axis=0)
+def test_the_divergence_form_conserves_mass_on_a_torus(apply):
+    """``sum(div(v m)) = 0`` on a torus."""
+    columns = _matrix(apply, _VELOCITIES["sign_changing_between_nodes"], "divergence").sum(axis=0)
     assert float(np.abs(columns).max()) < 1e-12, (
-        f"{apply.__name__}, bc={bc!r}: a column of the divergence sums to {float(np.abs(columns).max()):.3e} -- "
+        f"{apply.__name__}: a column of the divergence sums to {float(np.abs(columns).max()):.3e} -- "
         f"mass is created on a torus"
     )
 
@@ -221,9 +225,10 @@ def _axis_asymmetric_2d(n: int):
 
 
 def _apply_2d(consumer: str, v: np.ndarray, h: float, form: str, m: np.ndarray) -> np.ndarray:
+    torus = {0: 1.0, 1: 1.0}  # the unit torus (#3125)
     if consumer == "operator":
-        return AdvectionOperator(v, [h, h], m.shape, scheme="upwind", form=form)(m)
-    return advection(m, [v[0], v[1]], [h, h], form=form, method="upwind")
+        return AdvectionOperator(v, [h, h], m.shape, scheme="upwind", form=form, periods=torus)(m)
+    return advection(m, [v[0], v[1]], [h, h], form=form, method="upwind", periods=torus)
 
 
 @pytest.mark.parametrize("consumer", ["operator", "tensor_calculus"])

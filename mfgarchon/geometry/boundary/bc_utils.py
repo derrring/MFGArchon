@@ -35,7 +35,7 @@ def get_bc_type_string(boundary_conditions: Any) -> str | None:
         boundary_conditions: Any BC object
 
     Returns:
-        BC type string (e.g., "periodic", "dirichlet", "no_flux") or None
+        BC type string (e.g., "dirichlet", "no_flux") or None
 
     Raises:
         ValueError: for a BoundaryConditions that is not uniform.
@@ -61,7 +61,6 @@ def get_bc_type_string(boundary_conditions: Any) -> str | None:
 #: not here is refused by name rather than read as a stop at the wall, which it used to be (#2292).
 _GEOMETRIC_OPERATION = MappingProxyType(
     {
-        "periodic": "periodic",  # wrap around the domain
         "neumann": "reflect",  # mirror at the boundary
         "no_flux": "reflect",
         "robin": "reflect",
@@ -98,10 +97,10 @@ def bc_type_to_geometric_operation(bc_type: str | BCType | None) -> str:
         bc_type: BC type string from get_bc_type_string(), or a BCType member, which is read by its value
 
     Returns:
-        Geometric operation: 'reflect', 'clamp', or 'periodic'
+        Geometric operation: 'reflect' or 'clamp'. A periodic axis has no BC type: `per_axis_operations` reads it
+        from the geometry (#3125).
 
     Mapping:
-        - 'periodic' → 'periodic' (wrap around domain)
         - 'neumann', 'no_flux', 'robin', 'reflecting' → 'reflect' (mirror at boundary)
         - 'dirichlet', 'absorbing', None → 'clamp' (stay at boundary)
 
@@ -114,8 +113,6 @@ def bc_type_to_geometric_operation(bc_type: str | BCType | None) -> str:
     Example:
         >>> bc_type_to_geometric_operation('no_flux')
         'reflect'
-        >>> bc_type_to_geometric_operation('periodic')
-        'periodic'
         >>> bc_type_to_geometric_operation('dirichlet')
         'clamp'
     """
@@ -201,21 +198,6 @@ def geometric_operations(boundary_conditions: Any) -> set[str]:
     return ops
 
 
-def declares_periodic(boundary_conditions: Any) -> bool:
-    """Whether a face of ``boundary_conditions`` can be periodic: a periodic segment, or a periodic ``default_bc``.
-
-    The one predicate both periodic-convention binders read (#1822): ``TensorProductGrid`` when a BC is
-    attached to it, and ``BaseNumericalSolver`` for a BC the caller hands the solver. Both read segments
-    only until #1560, so a seam left to the default reached the solvers with no convention.
-    """
-    from .types import BCType
-
-    segments = getattr(boundary_conditions, "segments", None) or ()
-    if any(getattr(seg, "bc_type", None) is BCType.PERIODIC for seg in segments):
-        return True
-    return getattr(boundary_conditions, "default_bc", None) is BCType.PERIODIC
-
-
 def per_axis_operations(
     boundary_conditions: Any, dimension: int, *, consumer: str, geometry: Any = None
 ) -> tuple[str, ...]:
@@ -223,27 +205,35 @@ def per_axis_operations(
 
     The per-axis owner for the semi-Lagrangian pair: axis ``d``'s operation is
     :func:`bc_type_to_geometric_operation` of the segment :meth:`BoundaryConditions.segment_for_face`
-    gives each of its two faces. No-flux on one axis and periodic on another is then two operations, one
+    gives each of its two faces. No-flux on one axis and Dirichlet on another is then two operations, one
     per axis, instead of the first segment's applied to both. Where a segment covers part of a face, the
     owner accepts it only if it asks for the same operation as the segment governing the rest of the face:
     this consumer applies one operation per face, so a sub-face segment changes nothing only then.
 
     ``geometry`` is the grid the consumer solves on, which tells the owner how far a ``region`` or
-    ``sdf_region`` placement covers each face.
+    ``sdf_region`` placement covers each face. An axis it declares periodic wraps, ``"periodic"``, and has no face to
+    read; a BC that names a face of one, or carries any condition when every axis is periodic, is refused
+    (`wrapped_axes`, #3125).
 
     ``None`` and a legacy BC without ``segments`` carry no per-face information: their one operation, from
-    :func:`get_bc_type_string`, applies to every axis.
+    :func:`get_bc_type_string`, applies to every axis that does not wrap.
 
     Raises:
         NotImplementedError: when an axis's two faces ask for different operations. A fold has one rule per
-            axis, so periodic on one face only, or reflect on one and clamp on the other, is refused rather
-            than resolved by whichever face is read first.
-        ValueError: from the owner, for a placement it cannot represent on a face (#2512 row B1).
+            axis, so reflect on one face and clamp on the other is refused rather than resolved by whichever
+            face is read first.
+        ValueError: from the owner, for a placement it cannot represent on a face (#2512 row B1); from
+            `wrapped_axes`, for a BC on a face ``geometry`` does not have (#3125).
     """
+    from .conditions import wrapped_axes
     from .types import BoundaryFace
 
+    periodic = wrapped_axes(boundary_conditions, geometry) if geometry is not None else {}
+    if len(periodic) == dimension:
+        return ("periodic",) * dimension
     if boundary_conditions is None or getattr(boundary_conditions, "segments", None) is None:
-        return (bc_type_to_geometric_operation(get_bc_type_string(boundary_conditions)),) * dimension
+        wall = bc_type_to_geometric_operation(get_bc_type_string(boundary_conditions))
+        return tuple("periodic" if axis in periodic else wall for axis in range(dimension))
     # Refuses the #1691 rename signature -- `segments` with `default_bc` renamed away -- by name, before
     # the per-face read would fail on it for a different reason (#2284).
     geometric_operations(boundary_conditions)
@@ -256,6 +246,9 @@ def per_axis_operations(
 
     operations = []
     for axis in range(dimension):
+        if axis in periodic:
+            operations.append("periodic")
+            continue
         ops = [
             operation(
                 boundary_conditions.segment_for_face(BoundaryFace(axis, side), geometry, equivalent=same_operation)
@@ -307,34 +300,6 @@ def _describe_bc_value(value: Any) -> object | None:
         return f"<unrecognised {type(value).__name__}>"
 
 
-def with_geometry_periodic_convention(boundary_conditions: Any, geometry: Any) -> Any:
-    """Complete a periodic BC with the node layout of the geometry it is solved on (#1822).
-
-    A grid binds this when a BC is attached to it, but a BC handed straight to a solver never met the grid, so its
-    convention is unstated and would wrap the historical way (all N nodes distinct) on a grid where the two endpoints
-    are one point. Measured on that path: the periodic gradient at the seam came out -1.5 where the grid's own layout
-    gives -1.0. On a ``TensorProductGrid`` the completion is the grid's own, `bind_periodic_convention`, which reads
-    the layout of the axes the BC wraps (#2910); another geometry gives its stated ``periodic_convention``.
-
-    Only fills a gap; a stated convention is left alone, and the grid refuses one that contradicts it at attachment
-    time. The one owner of that completion: ``BaseMFGSolver._with_geometry_periodic_convention`` delegates here.
-    """
-    from dataclasses import replace
-
-    if getattr(boundary_conditions, "periodic_convention", None) is not None:
-        return boundary_conditions
-    if not declares_periodic(boundary_conditions):
-        return boundary_conditions
-    from mfgarchon.geometry.grids.tensor_grid import TensorProductGrid, bind_periodic_convention
-
-    if isinstance(geometry, TensorProductGrid):
-        return bind_periodic_convention(geometry, boundary_conditions)
-    measured = getattr(geometry, "periodic_convention", None)
-    if measured is None:
-        return boundary_conditions
-    return replace(boundary_conditions, periodic_convention=measured)
-
-
 def fp_view_of_shared_bc(boundary_conditions: Any, *, consumer: str) -> Any:
     """The Fokker-Planck reading of a shared problem/geometry BC (#2512, row B3).
 
@@ -356,7 +321,7 @@ def fp_view_of_shared_bc(boundary_conditions: Any, *, consumer: str) -> Any:
       the total flux, J.n = (D/beta)(alpha*m - g), which is not alpha*m + beta*dm/dn = g where the drift
       crosses the wall, so the HJB's coefficients do not say what the FP's are.
 
-    Everything else is returned unchanged: NO_FLUX, REFLECTING and PERIODIC mean the same to both
+    Everything else is returned unchanged: NO_FLUX and REFLECTING mean the same to both
     equations, and the EXTRAPOLATION types reach the FP solver's own support check, which refuses them.
 
     ``consumer`` names the solver in the refusal, which advises giving that solver its own

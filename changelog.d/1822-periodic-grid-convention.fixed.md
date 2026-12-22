@@ -47,4 +47,4 @@
   analytic derivative, which cannot go stale when a stencil is replaced. The same one-node error set
   the expected `-1.5` in `test_gradient_uses_periodic_override_not_noflux_geometry`; the correct
   value on its `linspace(0, 4, 5)` grid is `-1.0`, and the periodic-vs-no-flux discrimination the
-  test exists for is untouched.
+  test exists for is untouched. That test left with `periodic_bc` (#3125).

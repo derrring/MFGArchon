@@ -23,7 +23,7 @@ from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonia
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 
 
 def _default_hamiltonian():
@@ -766,7 +766,7 @@ def test_weno_bc_resolved_via_inherited_single_source():
     non-default BC, instead of a private 4-accessor copy that terminated in a silent Neumann
     default. Pins that _get_boundary_conditions returns exactly the inherited resolution (a
     silent-Neumann regression would return a fresh object, not the configured periodic BC)."""
-    domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[33], boundary_conditions=periodic_bc(dimension=1))
+    domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[33], periodic_dims=(0,))
     problem = MFGProblem(geometry=domain, T=0.1, Nt=10, volatility=0.1, components=_default_components())
     solver = HJBWENOSolver(problem)
 

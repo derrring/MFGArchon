@@ -47,11 +47,6 @@ stochastic step has no ADI sweep, and its reference shares the fold's bounds wit
 Where the bounds row passes with the seam in x, the borrowed interval [0, 2] shares the wall axis's
 lower end, and no foot crosses its upper wall.
 
-The ADI and FP cases also run with the seam in y left to ``default_bc`` instead of named. That reaches
-the grid by another route: its periodic convention is bound from the BC, and the binder once looked at
-``segments`` alone. With that binder restored, those two cases fail at 1.2e-02 (ADI) and 4.7e-02 (FP);
-the shipped code passes them at 2.5e-15 and 8.1e-16.
-
 Sub-stepping is off. Its count is set by the largest velocity on the grid, so the channel and its
 one-axis solves would cut their steps differently, and the law would hold only to O(dt): at Nt=10
 the ADI residual is 5.6e-03 with sub-stepping on and 7.2e-16 with it off. At Nt=40 the CFL number,
@@ -80,7 +75,7 @@ from mfgarchon.alg.numerical.fp_solvers.fp_semi_lagrangian_adjoint import FPSLSo
 from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
 
 # (interval, nodes) of the no-flux axis and of the periodic one. Unequal intervals, so an axis folded with
 # the other axis's bounds is visible.
@@ -89,13 +84,8 @@ SEAM = ((0.0, 2.0), 17)
 NT, T, SIGMA = 40, 0.5, 0.3
 SEAM_LENGTH = SEAM[0][1] - SEAM[0][0]
 
-# Which axis is periodic -- both, so that a defect tied to an axis's position rather than its BC shows --
-# and whether the seam is named or left to `default_bc`, which reaches the grid by another route (#1822).
-ORIENTATION = pytest.mark.parametrize(
-    ("seam_axis", "seam_by_default"),
-    [(1, False), (0, False), (1, True)],
-    ids=["seam-in-y", "seam-in-x", "seam-in-y-by-default"],
-)
+# Which axis is periodic -- both, so that a defect tied to an axis's position rather than its BC shows.
+ORIENTATION = pytest.mark.parametrize("seam_axis", [1, 0], ids=["seam-in-y", "seam-in-x"])
 
 
 def f(w):
@@ -114,13 +104,11 @@ def b(s):
     return 1.0 + 0.4 * np.sin(2 * np.pi * s / SEAM_LENGTH)
 
 
-def _channel(seam_axis, seam_by_default=False) -> BoundaryConditions:
-    wall, seam = "xy"[1 - seam_axis], "xy"[seam_axis]
+def _channel(seam_axis) -> BoundaryConditions:
+    """The channel's no-flux walls. Its seam is periodic because the grid declares that axis (`_problem`)."""
+    wall = "xy"[1 - seam_axis]
     walls = [BCSegment(name=f"{wall}_{s}", bc_type=BCType.NO_FLUX, boundary=f"{wall}_{s}") for s in ("min", "max")]
-    if seam_by_default:
-        return BoundaryConditions(dimension=2, segments=walls, default_bc=BCType.PERIODIC)
-    seams = [BCSegment(name=f"{seam}_{s}", bc_type=BCType.PERIODIC, boundary=f"{seam}_{s}") for s in ("min", "max")]
-    return BoundaryConditions(dimension=2, segments=walls + seams)
+    return BoundaryConditions(dimension=2, segments=walls)
 
 
 def _plane(seam_axis):
@@ -144,10 +132,10 @@ def _outer(wall_part, seam_part, seam_axis, op):
     return op(seam_part[:, :, None], wall_part[:, None, :])
 
 
-def _problem(domain, bc):
+def _problem(domain, bc, periodic):
     bounds, npts = domain
     volume = float(np.prod([hi - lo for lo, hi in bounds]))
-    grid = TensorProductGrid(bounds=bounds, Nx_points=npts, boundary_conditions=bc)
+    grid = TensorProductGrid(bounds=bounds, Nx_points=npts, boundary_conditions=bc, periodic_dims=periodic)
     problem = MFGProblem(
         model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0)), volatility=SIGMA),
         domain=grid,
@@ -157,27 +145,27 @@ def _problem(domain, bc):
     return problem, tuple(npts), np.meshgrid(*grid.coordinates, indexing="ij")
 
 
-def _hjb(domain, bc, terminal, diffusion_method):
-    problem, npts, coords = _problem(domain, bc)
+def _hjb(domain, bc, terminal, diffusion_method, periodic=()):
+    problem, npts, coords = _problem(domain, bc, periodic)
     solver = HJBSemiLagrangianSolver(problem, diffusion_method=diffusion_method, enable_adaptive_substepping=False)
     shape = (NT + 1, *npts)
     return solver.solve_hjb_system(np.ones(shape), terminal(*coords), np.zeros(shape))
 
 
-def _fp(domain, bc, initial, potential):
-    problem, npts, coords = _problem(domain, bc)
+def _fp(domain, bc, initial, potential, periodic=()):
+    problem, npts, coords = _problem(domain, bc, periodic)
     U = np.broadcast_to(potential(*coords), (NT + 1, *npts)).copy()
     solver = FPSLSolver(problem, enable_adaptive_substepping=False)
     return solver.solve_fp_system(M_initial=initial(*coords), potential_field=U, show_progress=False)
 
 
 @ORIENTATION
-def test_hjb_sl_channel_is_the_sum_of_its_axes_1d_solves(seam_axis, seam_by_default):
+def test_hjb_sl_channel_is_the_sum_of_its_axes_1d_solves(seam_axis):
     """ADI: the reference is the 1-D solver on each axis's own interval, another code path."""
-    bc = _channel(seam_axis, seam_by_default)
-    channel = _hjb(_plane(seam_axis), bc, _on_plane(seam_axis, lambda w, s: f(w) + g(s)), "adi")
+    bc = _channel(seam_axis)
+    channel = _hjb(_plane(seam_axis), bc, _on_plane(seam_axis, lambda w, s: f(w) + g(s)), "adi", (seam_axis,))
     along_wall = _hjb(_line(WALL), no_flux_bc(dimension=1), f, "adi")
-    along_seam = _hjb(_line(SEAM), periodic_bc(dimension=1), g, "adi")
+    along_seam = _hjb(_line(SEAM), None, g, "adi", (0,))
     residual = float(np.abs(channel - _outer(along_wall, along_seam, seam_axis, np.add)).max())
     assert residual < 1e-12, (
         f"max|U_channel - (U_1D,no-flux + U_1D,periodic)| = {residual:.3e}: an axis of the channel is not "
@@ -191,9 +179,9 @@ def test_hjb_sl_stochastic_channel_is_the_sum_of_its_axes():
     """The stochastic step's quadrature takes 2d departures per node, so its 1-D step is a different scheme:
     the reference here is the same 2-D solver on uniform BCs, with data constant along the other axis."""
     plane = _plane(1)
-    channel = _hjb(plane, _channel(1), _on_plane(1, lambda w, s: f(w) + g(s)), "stochastic")
+    channel = _hjb(plane, _channel(1), _on_plane(1, lambda w, s: f(w) + g(s)), "stochastic", (1,))
     axes = _hjb(plane, no_flux_bc(dimension=2), _on_plane(1, lambda w, s: f(w) + 0 * s), "stochastic") + _hjb(
-        plane, periodic_bc(dimension=2), _on_plane(1, lambda w, s: g(s) + 0 * w), "stochastic"
+        plane, None, _on_plane(1, lambda w, s: g(s) + 0 * w), "stochastic", (0, 1)
     )
     residual = float(np.abs(channel - axes).max())
     assert residual < 1e-12, (
@@ -204,15 +192,16 @@ def test_hjb_sl_stochastic_channel_is_the_sum_of_its_axes():
 
 
 @ORIENTATION
-def test_fp_sl_channel_is_the_product_of_its_axes_1d_solves(seam_axis, seam_by_default):
+def test_fp_sl_channel_is_the_product_of_its_axes_1d_solves(seam_axis):
     channel = _fp(
         _plane(seam_axis),
-        _channel(seam_axis, seam_by_default),
+        _channel(seam_axis),
         _on_plane(seam_axis, lambda w, s: a(w) * b(s)),
         _on_plane(seam_axis, lambda w, s: f(w) + g(s)),
+        (seam_axis,),
     )
     along_wall = _fp(_line(WALL), no_flux_bc(dimension=1), a, f)
-    along_seam = _fp(_line(SEAM), periodic_bc(dimension=1), b, g)
+    along_seam = _fp(_line(SEAM), None, b, g, (0,))
     axes = _outer(along_wall, along_seam, seam_axis, np.multiply)
     residual = float(np.abs(channel - axes).max() / np.abs(axes).max())
     assert residual < 1e-12, (

@@ -8,7 +8,7 @@ This module provides the canonical BoundaryConditions class supporting:
 - **General/Lipschitz domains**: SDF-defined boundaries via `domain_sdf`
 
 Use factory functions for convenient creation:
-- `uniform_bc()`, `periodic_bc()`, `dirichlet_bc()`, etc. for uniform BCs
+- `uniform_bc()`, `dirichlet_bc()`, etc. for uniform BCs
 - `mixed_bc()` for mixed BCs with multiple segments
 
 Examples:
@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 import numpy as np
 
 from mfgarchon.geometry.protocols import SupportsRegionMarking
+from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.types.callable_protocols import read_region
 from mfgarchon.types.held import _RefusesWritesOnceBuilt, fill_cache
 
@@ -44,7 +45,6 @@ from .types import (
     BCSegment,
     BCType,
     BoundaryFace,
-    PeriodicGridConvention,
     _compute_sdf_gradient,
     _normal_selects_face,
     normal_holds,
@@ -52,7 +52,6 @@ from .types import (
     refuse_a_non_continuum_bc_type,
     region_axis,
     region_holds,
-    repeated_endpoint_count,
     sdf_region_holds,
     segment_value,
 )
@@ -92,7 +91,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
     - **General/Lipschitz domains**: SDF-defined boundaries via `domain_sdf`
 
     Use factory functions for convenient creation:
-    - `uniform_bc()`, `periodic_bc()`, `dirichlet_bc()`, etc. for uniform BCs
+    - `uniform_bc()`, `dirichlet_bc()`, etc. for uniform BCs
     - `mixed_bc()` for mixed BCs with multiple segments
 
     Attributes:
@@ -102,7 +101,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         default_bc: Fallback BC type for points/segments that match no explicit
             segment. ``None`` (the default) means *unspecified*: resolving a
             fall-through point then raises instead of silently applying a default
-            (Issue #1100 — PERIODIC is never applied unless explicitly requested).
+            (Issue #1100).
             Set explicitly (e.g. ``BCType.NO_FLUX``) when segments may not cover
             every boundary point.
         default_value: Default BC value when no segment matches
@@ -133,7 +132,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
     dimension: int | None = None
     segments: list[BCSegment] = field(default_factory=list)
-    # Issue #1100: None = "unspecified" (no silent PERIODIC fallback). Resolving a
+    # Issue #1100: None = "unspecified" (no silent fallback). Resolving a
     # fall-through point with default_bc is None fails loud via _resolve_default_bc.
     default_bc: BCType | None = None
     default_value: float = 0.0
@@ -147,24 +146,11 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
     # Corner handling (important for Lipschitz domains with re-entrant corners)
     corner_strategy: Literal["priority", "average", "mollify"] = "priority"
     corner_mollification_radius: float = 0.1
-    # Issue #1822. Rides on the BC because a periodic wrap happens ONLY because this object says
-    # PERIODIC, so this is the one carrier that reaches every wrapping site without threading a
-    # new argument through the 31 that pad or construct.
-    #
-    # ``None`` means UNSTATED, and unstated wraps the way this package always wrapped -- N
-    # distinct nodes -- so attaching this field changes no existing caller's numbers. Defaulting
-    # it to the other convention instead was measured and reverted: it silently reinterprets every
-    # BC that already meant exclusive, and took the operator layer's own Laplacian from 1.3e-02 to
-    # 6.3e+02 with nothing red. A grid does not leave it unstated for long -- ``TensorProductGrid``
-    # BINDS the convention it measures from its own coordinates when a periodic BC is attached, the
-    # same way it binds ``dimension``, and refuses one that contradicts them.
-    periodic_convention: PeriodicGridConvention | None = None
-    # #2512 row B1: the geometry this BC is bound to, held weakly. It rides on the BC as `periodic_convention` does,
-    # which #1822 put there so that "nothing had to be threaded through the 31 call sites that pad or construct": an
-    # owner query made deep in an operator -- a ghost pad inside a Laplacian -- has no geometry argument. Written only
-    # by `bind_geometry`, which a grid calls on the BC it stores. The owner reads it only when a query passes no
-    # geometry; a reader that holds the geometry passes it. A query that passes none, on a BC bound to no geometry,
-    # for a placement only a grid decides, is refused by name. Not compared and not shown.
+    # #2512 row B1: the geometry this BC is bound to, held weakly, so that nothing has to be threaded through the call
+    # sites that pad or construct: an owner query made deep in an operator -- a ghost pad inside a Laplacian -- has no
+    # geometry argument. Written only by `bind_geometry`, which a grid calls on the BC it stores. The owner reads it
+    # only when a query passes no geometry; a reader that holds the geometry passes it. A query that passes none, on a
+    # BC bound to no geometry, for a placement only a grid decides, is refused by name. Not compared and not shown.
     # Where this lives (on the BC, or held by the applicators and threaded) is revisited after #2512's B1e (user
     # direction, 2026-10-13).
     _geometry_ref: Any = field(default=None, repr=False, compare=False)
@@ -240,8 +226,10 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
     def bind_geometry(self, geometry: Any) -> BoundaryConditions:
         """This BC bound to ``geometry``: its dimension, and the geometry the owner decides a placement on when a reader
         asks without one (#2512 row B1). Returns ``self`` when it is already bound to this geometry, and otherwise a
-        copy, so binding a BC that two solves share never redirects the other one's queries."""
+        copy, so binding a BC that two solves share never redirects the other one's queries. What `wrapped_axes`
+        refuses is refused here (#3125)."""
         bound = self.bind_dimension(geometry.dimension)
+        wrapped_axes(bound, geometry)
         if bound._geometry_ref is not None and bound._geometry_ref() is geometry:
             return bound
         return replace(bound, segments=list(bound.segments), _geometry_ref=weakref.ref(geometry))
@@ -351,7 +339,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         """
         Get the BC type string (for uniform BCs).
 
-        For uniform BCs, returns the type string (e.g., "periodic", "dirichlet").
+        For uniform BCs, returns the type string (e.g., "no_flux", "dirichlet").
         For mixed BCs, raises ValueError - use segments directly.
 
         This property provides compatibility with code expecting the old
@@ -386,9 +374,8 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
         Issue #1100: ``default_bc`` is ``None`` when the user never specified a
         fallback. A point/segment that matches no explicit BC segment falls
-        through to ``default_bc``; silently substituting a default (historically
-        ``PERIODIC``) is wrong physics, so resolution raises here instead of
-        guessing. PERIODIC is applied only when the user sets it explicitly.
+        through to ``default_bc``; silently substituting a default is wrong
+        physics, so resolution raises here instead of guessing.
 
         Args:
             context: Caller name, surfaced in the error for debuggability.
@@ -403,7 +390,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
             raise ValueError(
                 f"{context}: point/segment matched no BC and default_bc was not "
                 "specified on BoundaryConditions; set default_bc=BCType.NO_FLUX / "
-                "PERIODIC / DIRICHLET explicitly (Issue #1100)."
+                "DIRICHLET explicitly (Issue #1100)."
             )
         return self.default_bc
 
@@ -456,6 +443,12 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         if target is None:
             return self._segment_for_tag(face)
         geometry = self._query_geometry(geometry)
+        if target.axis in wrapped_axes(self, geometry):
+            raise ValueError(
+                f"BoundaryConditions.segment_for_face: the {target.to_string()} face is a face of axis {target.axis}, "
+                f"which {type(geometry).__name__} declares periodic, so it does not exist and no segment governs it. A "
+                "reader that writes conditions face by face takes its faces from box_faces (#3125)."
+            )
         governing, part = self._face_resolution(target, geometry, equivalent, "segment_for_face")
         if part is None:
             return governing
@@ -601,17 +594,26 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         reader's own ``equivalent``). The reader writes its faces, then writes each node's segment, along that face,
         at the node, so the node takes the owner's choice whatever order the faces were written in (#2512 row B1).
         Under ``corner_strategy="average"`` or ``"mollify"`` a node whose faces' segments impose different conditions
-        is refused here."""
+        is refused here. An axis the query's geometry declares periodic has no face, so its end nodes are on the faces
+        of the other axes only (#3125)."""
         geometry = self._query_geometry(geometry)
+        periodic = frozenset(wrapped_axes(self, geometry))
         key = ("corner nodes", tuple(shape), equivalent)
         return self._owner_memo(
             key,
             geometry,
             lambda: {
                 node: self._corner_resolution(faces, geometry, equivalent)
-                for node, faces in _multi_face_nodes(tuple(shape))
+                for node, faces in _multi_face_nodes(tuple(shape), periodic)
             },
         )
+
+    def box_faces(self, ndim: int, geometry: Any = None) -> list[BoundaryFace]:
+        """The faces of an ``ndim`` box, for a reader that writes conditions face by face: both faces of each axis but
+        those of an axis the query's geometry declares periodic, which has none (#3125). The query's geometry is
+        ``geometry``, else the one this BC is bound to."""
+        periodic = wrapped_axes(self, self._query_geometry(geometry))
+        return [BoundaryFace(axis, side) for axis in range(ndim) if axis not in periodic for side in ("min", "max")]
 
     def _corner_resolution(
         self, faces: tuple[BoundaryFace, ...], geometry: Any, equivalent: Any
@@ -709,11 +711,19 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
     ) -> tuple[list[str | None], np.ndarray | None, list[BoundaryFace]]:
         """The faces :meth:`segment_for_point` reads ``point`` on, the box they come from, and the corner's faces when
         the point lies on several and no ``face`` was passed (else empty): ``face`` itself; else every face the point lies
-        on (:meth:`_point_faces`), or ``[None]`` where it lies on none."""
+        on (:meth:`_point_faces`), or ``[None]`` where it lies on none. A ``face`` of an axis ``geometry`` declares
+        periodic is refused, as :meth:`segment_for_face` refuses it (#3125)."""
         if face is None:
             on, bounds = self._point_faces(point, geometry, tolerance, reader)
             return [f.to_string() for f in on] or [None], bounds, on if len(on) > 1 else []
-        return [face.to_string() if isinstance(face, BoundaryFace) else face], self._query_bounds(geometry), []
+        named = face.to_string() if isinstance(face, BoundaryFace) else face
+        target = parse_boundary_face(named)
+        if target is not None and target.axis in wrapped_axes(self, geometry):
+            raise ValueError(
+                f"BoundaryConditions.{reader}: the {named} face is a face of axis {target.axis}, which "
+                f"{type(geometry).__name__} declares periodic, so it does not exist and no segment governs it (#3125)."
+            )
+        return [named], self._query_bounds(geometry), []
 
     def _segments_holding(
         self,
@@ -903,8 +913,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         An ``sdf_region``, and a ``normal_direction`` read from ``domain_sdf``, have no such cuts. Where one is present,
         each face is also cut into a lattice of at most `FACE_LATTICE_CELLS` cells, ``n`` equal parts along each of its
         axes (``n`` is 1, no lattice, from a 12-dimensional box on), and the reading can then miss a set such a segment
-        holds only where that set contains no box of side ``1/n`` of the face's extent. Returns each cell as (axis,
-        side, its bounds along the face's own axes, shape (d - 1, 2), its centre), and ``n``, or None where no lattice was
+        holds only where that set contains no box of side ``1/n`` of the face's extent. The faces are :meth:`box_faces`',
+        so a face of an axis ``geometry`` declares periodic has no cell (#3125). Returns each cell as (axis, side, its
+        bounds along the face's own axes, shape (d - 1, 2), its centre), and ``n``, or None where no lattice was
         needed."""
         box = np.asarray(box, dtype=float)
         geometry = self._query_geometry(geometry)
@@ -925,51 +936,43 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         # nodes. Any other geometry's region is refused where it is read at a point (`_region_node`) (#2490).
         nodes = geometry.coordinates if isinstance(geometry, CartesianGrid) else None
         centres = []
-        for axis in range(dimension):
-            for side in (0, 1):
-                face = BoundaryFace(axis, "min" if side == 0 else "max")
-                # Only a segment that can hold this face cuts it; a BC read in another box than the face's keeps all.
-                cutting = [
-                    seg
-                    for seg in self.segments
-                    if (own is not None and not np.array_equal(own, box))
-                    or self._width_on_face(seg, face, box, tolerance) is not None
-                ]
-                along = []
-                for t in (t for t in range(dimension) if t != axis):
-                    low, high = box[t]
-                    at = [low, high] + ([] if own is None else list(own[t]))
-                    for seg in cutting:
-                        if seg.region is not None:
-                            at += [
-                                c
-                                for key, ends in seg.region.items()
-                                if region_axis(seg, key, dimension) == t
-                                for c in ends
-                            ]
-                        if (
-                            seg.region_name is not None
-                            and _marks_region(geometry, seg.region_name)
-                            and nodes is not None
-                        ):
-                            grid = np.asarray(nodes[t], dtype=float)
-                            at += list((grid[1:] + grid[:-1]) / 2.0)
-                    if n is not None:
-                        at += list(np.linspace(low, high, n + 1))
-                    kept: list[float] = []
-                    for c in sorted(float(c) for c in at if low <= c <= high):
-                        if not kept or c - kept[-1] > 4.0 * tolerance:
-                            kept.append(c)
-                    if len(kept) > 1:
-                        kept[-1] = high
-                    cuts = np.asarray(kept)
-                    along.append(list(itertools.pairwise(cuts)))
-                for spans in itertools.product(*along):
-                    bounds = np.asarray(spans, dtype=float).reshape(dimension - 1, 2)
-                    point = np.empty(dimension)
-                    point[axis] = box[axis, side]
-                    point[[t for t in range(dimension) if t != axis]] = bounds.mean(axis=1)
-                    centres.append((axis, side, bounds, point))
+        for face in self.box_faces(dimension, geometry):
+            axis, side = face.axis, 0 if face.side == "min" else 1
+            # Only a segment that can hold this face cuts it; a BC read in another box than the face's keeps all.
+            cutting = [
+                seg
+                for seg in self.segments
+                if (own is not None and not np.array_equal(own, box))
+                or self._width_on_face(seg, face, box, tolerance) is not None
+            ]
+            along = []
+            for t in (t for t in range(dimension) if t != axis):
+                low, high = box[t]
+                at = [low, high] + ([] if own is None else list(own[t]))
+                for seg in cutting:
+                    if seg.region is not None:
+                        at += [
+                            c for key, ends in seg.region.items() if region_axis(seg, key, dimension) == t for c in ends
+                        ]
+                    if seg.region_name is not None and _marks_region(geometry, seg.region_name) and nodes is not None:
+                        grid = np.asarray(nodes[t], dtype=float)
+                        at += list((grid[1:] + grid[:-1]) / 2.0)
+                if n is not None:
+                    at += list(np.linspace(low, high, n + 1))
+                kept: list[float] = []
+                for c in sorted(float(c) for c in at if low <= c <= high):
+                    if not kept or c - kept[-1] > 4.0 * tolerance:
+                        kept.append(c)
+                if len(kept) > 1:
+                    kept[-1] = high
+                cuts = np.asarray(kept)
+                along.append(list(itertools.pairwise(cuts)))
+            for spans in itertools.product(*along):
+                bounds = np.asarray(spans, dtype=float).reshape(dimension - 1, 2)
+                point = np.empty(dimension)
+                point[axis] = box[axis, side]
+                point[[t for t in range(dimension) if t != axis]] = bounds.mean(axis=1)
+                centres.append((axis, side, bounds, point))
         return centres, n
 
     def _width_on_face(self, segment: BCSegment, face: BoundaryFace, box: np.ndarray, tolerance: float) -> float | None:
@@ -999,16 +1002,19 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
                 width = min(width, extent)
         return float(width)
 
-    def why_no_face_cell(self, segment: BCSegment, box: np.ndarray, tolerance: float = SDF_BOUNDARY_TOL) -> str | None:
+    def why_no_face_cell(
+        self, segment: BCSegment, box: np.ndarray, geometry: Any = None, tolerance: float = SDF_BOUNDARY_TOL
+    ) -> str | None:
         """Why ``segment`` holds none of :meth:`face_cell_centres`' points on ``box``, where the reading can say (#2490
         B1e-2): a ``normal_direction`` no face's outward normal lies within; a ``region`` that meets every face it
         reaches in a set of no width; ``domain_bounds`` reaching past ``box`` where the ``region`` lies -- across the face
         its ``boundary`` names, where it names one; a ``boundary`` naming no face is not this reason. None where none of
         these is the reason. Each is a set a reader of where particles cross the faces never meets; where `apply`
         catches particles in one today, it is only because a particle is read where its step ends, not where it
-        crossed (#2733)."""
+        crossed (#2733). The faces are :meth:`box_faces`' on ``geometry``, else the one this BC is bound to, so a face of
+        an axis it declares periodic is none the segment reaches (#3125)."""
         box = np.asarray(box, dtype=float)
-        faces = [BoundaryFace(axis, side) for axis in range(box.shape[0]) for side in ("min", "max")]
+        faces = self.box_faces(box.shape[0], geometry)
         reasons = []
         if segment.normal_direction is not None and not any(_normal_selects_face(segment, face) for face in faces):
             reasons.append(
@@ -1112,13 +1118,15 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         self, point: np.ndarray, geometry: Any, tolerance: float, reader: str
     ) -> tuple[list[BoundaryFace], np.ndarray | None]:
         """The faces ``point`` lies on, for both point readers (#2512 row B1), and the box they were read from: every
-        face of the box (:meth:`_query_bounds`) within ``tolerance``; else, for a BC with ``domain_sdf``, the one face
-        its SDF gives the point (:meth:`identify_boundary_face`, the gradient's dominant axis), or none where the SDF
-        puts the point off its boundary; else refused. Under an SDF a point has one face, so no corner rule applies
-        there (#2675)."""
+        face of the box (:meth:`_query_bounds`) within ``tolerance`` but those of an axis the query's geometry declares
+        periodic, which has no face (#3125); else, for a BC with ``domain_sdf``, the one face its SDF gives the point
+        (:meth:`identify_boundary_face`, the gradient's dominant axis), or none where the SDF puts the point off its
+        boundary; else refused. Under an SDF a point has one face, so no corner rule applies there (#2675)."""
         bounds = self._query_bounds(geometry)
         if bounds is not None:
-            return self._faces_at_point(point, tolerance, bounds), bounds
+            periodic = wrapped_axes(self, self._query_geometry(geometry))
+            faces = [face for face in self._faces_at_point(point, tolerance, bounds) if face.axis not in periodic]
+            return faces, bounds
         if self.domain_sdf is not None:
             face = self.identify_boundary_face(point, tolerance)
             return ([] if face is None else [face]), None
@@ -1372,7 +1380,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         else:
             self._check_shadowed(dimension, geometry, equivalent)
 
-    def _check_shadowed(self, dimension: int, geometry: Any, equivalent: Any) -> bool:
+    def _check_shadowed(
+        self, dimension: int, geometry: Any, equivalent: Any, wrapped: dict[int, float] | None = None
+    ) -> bool:
         """The shadow check itself, for :meth:`_refuse_shadowed_segments`: raises, or returns True.
 
         A segment governs a face, or it is shadowed where it reaches, or it covers part of a face ahead of that face's
@@ -1381,10 +1391,13 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         equivalent to every face's segment changes nothing there and passes, and any other is refused (#2634,
         review 2: a REFLECTING strip between two grid nodes changes no axis's periodicity, so the particle topology
         query accepts it). A node several faces share takes the corner choice among those faces' segments
-        (:meth:`segment_for_corner`), so a placement holding only such nodes reaches no face either.
+        (:meth:`segment_for_corner`), so a placement holding only such nodes reaches no face either. The faces are
+        :meth:`box_faces`', so a face of an axis ``geometry`` declares periodic is none, and so is one of an axis in
+        ``wrapped``, the ``periods`` a caller with no geometry wraps (`wrapped_axes`); a segment placed only there is
+        refused as on a walled domain (#3125).
         """
         same = _same_condition if equivalent is None else equivalent
-        faces = [BoundaryFace(axis, side) for axis in range(dimension) for side in ("min", "max")]
+        faces = [face for face in self.box_faces(dimension, geometry) if not wrapped or face.axis not in wrapped]
         order = self._face_order()
         touched: dict[int, list[tuple[str, BCSegment]]] = {id(seg): [] for seg in order}
         governs: set[int] = set()
@@ -2071,9 +2084,8 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
         A problem's components BC and its geometry's are two declarations of one shared BC, and they agree when
         every declared field is equal as stored: the segments field by field, ``default_bc``, ``default_value``,
-        ``domain_bounds``, ``domain_sdf``, ``corner_strategy`` and ``corner_mollification_radius``. ``dimension``
-        and ``periodic_convention``, which binding fills in, agree when they are equal or one side leaves them
-        unset. The grid reference is not compared, and identity is not the test: a grid stores a bound copy of the
+        ``domain_bounds``, ``domain_sdf``, ``corner_strategy`` and ``corner_mollification_radius``. ``dimension``,
+        which binding fills in, agrees when the two are equal or one side leaves it unset. The grid reference is not compared, and identity is not the test: a grid stores a bound copy of the
         BC it is given.
         """
         if len(self.segments) != len(other.segments):
@@ -2087,17 +2099,112 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
             return False
         if not _equal_as_stored(self.corner_mollification_radius, other.corner_mollification_radius):
             return False
-        return all(
-            getattr(self, name) is None
-            or getattr(other, name) is None
-            or _equal_as_stored(getattr(self, name), getattr(other, name))
-            for name in ("dimension", "periodic_convention")
-        )
+        return self.dimension is None or other.dimension is None or _equal_as_stored(self.dimension, other.dimension)
 
 
 # =============================================================================
 # Factory Functions for Boundary Conditions
 # =============================================================================
+
+
+def bound_to(bc: Any, geometry: Any) -> Any:
+    """``bc`` bound to ``geometry``, for a function that holds both and hands `periods` on, so that the two come from one
+    grid (`wrapped_axes`, #3125).
+
+    A BC bound to that grid already comes back uncopied. ``bc`` comes back as given where there is nothing to bind: no
+    geometry, or a ``bc`` that is not a `BoundaryConditions` (None, or an object its reader refuses by name).
+    """
+    if geometry is None or not isinstance(bc, BoundaryConditions):
+        return bc
+    return bc.bind_geometry(geometry)
+
+
+def wrapped_axes(
+    bc: BoundaryConditions | None,
+    geometry: Any = None,
+    periods: dict[int, float] | None = None,
+    *,
+    dimension: int | None = None,
+) -> dict[int, float]:
+    """Which axes a computation that holds ``bc`` wraps, each with its period L: the one answer for a reader that holds
+    a boundary condition (#3125). A reader that holds none asks `periodic_axes`.
+
+    Three things can say which axes wrap. ``geometry`` decides (`periodic_axes`) when it is given, else the geometry
+    ``bc`` is bound to, as every other query of the owner reads it (`BoundaryConditions._query_geometry`), else
+    ``periods``, as `periodic_axes` gave them for the grid the caller's array lives on. ``periods=None`` says nothing;
+    a dict is a statement, and ``{}`` states that no axis wraps. A statement that differs from the geometry that decides
+    is refused. Where nothing says, no axis wraps. The binding is a weak reference: a BC whose grid has been collected,
+    handed on with neither ``geometry`` nor ``periods``, carries nothing that says an axis wraps.
+
+    ``bc`` is refused where part of it would be dropped: a segment naming a face of a wrapped axis, since that face does
+    not exist; and, where every axis of the domain wraps, a BC carrying any segment or a ``default_bc``, since the
+    domain then has no face for it to govern. ``None`` and ``BoundaryConditions(dimension=d)`` pass. The domain's
+    dimension is ``geometry``'s, else ``dimension``, the caller's array's, which a call with ``periods`` and a BC
+    passes. With ``periods`` and no geometry, bound or passed, ``bc`` also meets the owner's whole-BC check
+    (`BoundaryConditions._check_shadowed`) on the faces of the axes that do not wrap, so a segment placed only on a
+    face of a wrapped axis, by ``region``, ``sdf_region``, ``region_name`` or ``normal_direction``, is refused as on a
+    walled domain. `BoundaryConditions.bind_geometry` runs this, and so does each reader that holds a BC and asks which
+    axes wrap. The checks are kept in ``bc``'s per-geometry memo, so a reader that asks at every point runs them once.
+    """
+    decider = "the geometry passed"
+    if geometry is None and isinstance(bc, BoundaryConditions):
+        geometry, decider = bc._query_geometry(None), "the geometry this BC is bound to"
+    if geometry is not None:
+        axes = periodic_axes(geometry)
+        if periods is not None and dict(periods) != axes:
+            raise ValueError(
+                f"periods {dict(periods)} contradict the periodic axes {axes} of {decider}, which decides them (#3125)."
+            )
+    else:
+        axes = dict(periods) if periods else {}
+    if bc is None or not axes:
+        return axes
+    if geometry is None:
+        if dimension is None:
+            raise TypeError("wrapped_axes: a BC checked against periods needs the dimension of the caller's array.")
+        _refuse_conditions_on_wrapped_axes(bc, axes, dimension, f"periods={axes} make")
+        if isinstance(bc, BoundaryConditions):
+            bc._owner_memo(
+                ("shadow", dimension, tuple(sorted(axes))),
+                None,
+                lambda: bc._check_shadowed(dimension, None, None, axes),
+            )
+    elif isinstance(bc, BoundaryConditions):
+
+        def checked() -> bool:  # the memo keeps only that the check passed; the axes are built afresh each call
+            _refuse_conditions_on_wrapped_axes(bc, axes, geometry.dimension, f"{type(geometry).__name__} declares")
+            return True
+
+        bc._owner_memo(("wrapped axes",), geometry, checked)
+    else:
+        _refuse_conditions_on_wrapped_axes(bc, axes, geometry.dimension, f"{type(geometry).__name__} declares")
+    return axes
+
+
+def _refuse_conditions_on_wrapped_axes(bc: Any, axes: dict[int, float], dimension: int, declares: str) -> None:
+    """`wrapped_axes`'s refusal of ``bc`` on a ``dimension``-D domain whose wrapped axes are ``axes``. ``declares`` says
+    who makes them wrap: "TensorProductGrid declares", or "periods={0: 1.0} make"."""
+    segments = bc.segments if isinstance(bc, BoundaryConditions) else []
+    if len(axes) == dimension:
+        if isinstance(bc, BoundaryConditions):
+            carried = [f"segments {[segment.name for segment in segments]}"] if segments else []
+            if bc.default_bc is not None:
+                carried.append(f"default_bc={bc.default_bc.value!r}")
+        else:
+            carried = [f"the condition of a {type(bc).__name__}"]
+        if carried:
+            raise ValueError(
+                f"{declares} every axis periodic, so the domain has no face for a boundary condition to govern, and "
+                f"this BC, which carries {' and '.join(carried)}, would be dropped. Pass no boundary condition, or "
+                f"BoundaryConditions(dimension={dimension}) (#3125)."
+            )
+    for segment in segments:
+        face = parse_boundary_face(segment.boundary)
+        if face is not None and face.axis in axes:
+            raise ValueError(
+                f"Segment {segment.name!r} names the {face.to_string()} face, but {declares} axis {face.axis} "
+                "periodic, so that face does not exist (#3125)."
+            )
 
 
 def uniform_bc(
@@ -2112,7 +2219,7 @@ def uniform_bc(
     Create uniform boundary conditions (same type on all boundaries).
 
     Args:
-        bc_type: BC type ("periodic", "dirichlet", "neumann", "robin", "no_flux")
+        bc_type: BC type ("dirichlet", "neumann", "robin", "no_flux")
         value: BC value (constant, or a callable g(t, x) named by its parameters: (t, x), (x) or (t))
         dimension: Spatial dimension. If None, dimension will be inferred when
             BC is attached to a Geometry (lazy binding).
@@ -2141,158 +2248,6 @@ def uniform_bc(
         default_bc=bc_type,
         default_value=value if not callable(value) else 0.0,
     )
-
-
-def periodic_bc(
-    dimension: int | None = None,
-    domain_bounds: np.ndarray | None = None,
-    convention: PeriodicGridConvention | None = None,
-) -> BoundaryConditions:
-    """
-    Create periodic boundary conditions.
-
-    Args:
-        dimension: Spatial dimension. If None, dimension will be inferred when
-            BC is attached to a Geometry (lazy binding).
-        domain_bounds: Optional domain bounds
-        convention: Where the last node sits (Issue #1822). ``None`` leaves it unstated, which
-            wraps as this package always has -- ``np.linspace(lo, hi, N, endpoint=False)``, all N
-            nodes distinct. Attaching this BC to a ``TensorProductGrid`` binds the convention that
-            grid measures from its own coordinates (``ENDPOINT_INCLUSIVE``: ``x[0]`` and ``x[-1]``
-            are one physical point), so solver paths need not state it. State it here for a grid
-            the BC never meets -- the operator layer holds no grid object. The two differ by
-            exactly one node, and a wrap under the wrong one returns a finite, plausible field
-            with every stencil shifted a cell; a stated convention that contradicts the grid it is
-            attached to is refused rather than silently overridden.
-
-    Returns:
-        Uniform periodic BC
-    """
-    bc = uniform_bc(BCType.PERIODIC, value=0.0, dimension=dimension, domain_bounds=domain_bounds)
-    bc.periodic_convention = convention
-    return bc
-
-
-def periodic_faces(bc: Any, dimension: int, geometry: Any = None) -> list[bool]:
-    """Whether each face of ``bc`` is PERIODIC, axis by axis and min before max. Issue #2495.
-
-    Read through the face owner, :meth:`BoundaryConditions.segment_for_face`, asked by `BoundaryFace` and with
-    periodicity as the equivalence: a segment covering part of a face is accepted when it agrees with the rest
-    of the face on that, and refused otherwise (#2512 row B1). ``geometry`` is the grid, on which the owner
-    reads a ``region``, ``sdf_region`` or ``region_name`` placement. The one face loop the topology owner
-    :func:`wrapping_axes` reads, and through it the layout binder `bind_periodic_convention`; FP-FDM's channel
-    refusal and other readers call it directly (``git grep -n "periodic_faces("``).
-    """
-
-    def same_periodicity(first: BCSegment, second: BCSegment) -> bool:
-        return (first.bc_type is BCType.PERIODIC) == (second.bc_type is BCType.PERIODIC)
-
-    return [
-        bc.segment_for_face(BoundaryFace(axis, side), geometry, equivalent=same_periodicity).bc_type is BCType.PERIODIC
-        for axis in range(dimension)
-        for side in ("min", "max")
-    ]
-
-
-def wrapping_axes(bc: Any, dimension: int, geometry: Any = None) -> tuple[int, ...]:
-    """The axes ``bc`` identifies with their opposites, on a domain of ``dimension`` axes: the one owner of which axes
-    wrap (#2911).
-
-    An axis wraps if and only if both of its faces are PERIODIC, however the periodicity is spelt: a uniform periodic
-    BC, one PERIODIC segment per face, or an empty segment list over a periodic ``default_bc``. A BC periodic on one
-    face of an axis and not the other describes no topology, so the owner refuses it, naming the axis; a reader that
-    asks the owner refuses it with that message. The faces are read through :func:`periodic_faces`, the face owner, on
-    ``geometry`` when given (#2512 row B1).
-    """
-    if bc is None:
-        return ()
-    if bc.is_uniform:
-        return tuple(range(dimension)) if bc.type == "periodic" else ()
-    from .bc_utils import declares_periodic
-
-    if not declares_periodic(bc):
-        return ()
-    faces = periodic_faces(bc, dimension, geometry)
-    axes = []
-    for axis in range(dimension):
-        low, high = faces[2 * axis], faces[2 * axis + 1]
-        if low and high:
-            axes.append(axis)
-        elif low or high:
-            side, other = ("min", "max") if low else ("max", "min")
-            raise ValueError(
-                f"This boundary condition is periodic on the {side} face of axis {axis} and not on its {other} face. "
-                "A periodic axis identifies its two faces, so one periodic face describes no topology. Make both "
-                f"faces of axis {axis} periodic, or neither (#2911)."
-            )
-    return tuple(axes)
-
-
-def periodic_axes(bc: Any, dimension: int, geometry: Any) -> dict[int, float]:
-    """For each axis ``bc`` wraps (:func:`wrapping_axes`), its period L: the span of ``geometry``'s bounds (#2911)."""
-    axes = wrapping_axes(bc, dimension, geometry)
-    if not axes:
-        return {}
-    low, high = (np.asarray(b, dtype=float) for b in geometry.get_bounds())
-    return {axis: float(high[axis] - low[axis]) for axis in axes}
-
-
-def periodic_on_every_face(bc: Any, dimension: int | None = None, geometry: Any = None) -> bool:
-    """Whether every axis of ``bc`` wraps, read from :func:`wrapping_axes` (#2495, #2911).
-
-    A uniform periodic BC, one PERIODIC segment per face, and an empty segment list over a periodic ``default_bc`` all
-    say the same thing, and a BC periodic on one face of an axis is refused by the owner. ``dimension`` is the
-    domain's, for a BC not yet bound to one; without either, a BC that is not uniform has no faces to read and the
-    answer is ``False``.
-    """
-    if bc.is_uniform:
-        return bc.type == "periodic"
-    dimension = dimension or getattr(bc, "dimension", None)
-    if not dimension:
-        return False
-    return len(wrapping_axes(bc, dimension, geometry)) == dimension
-
-
-def periodic_axis_span(bc: Any, n: int, dimension: int | None = None, geometry: Any = None) -> int | None:
-    """How many DISTINCT cells an axis of ``n`` nodes has, or ``None`` if it does not wrap.
-
-    Issue #1822. A wrap needs two facts, and reading only the first is what every periodic
-    stencil in this package got wrong: ``bc`` says the axis wraps, and ``bc.periodic_convention``
-    says whether the last node is a *new* cell or the first one under another index. Under
-    ``ENDPOINT_INCLUSIVE`` -- what ``TensorProductGrid`` builds -- it is the latter, so ``i-1``
-    from node 0 is node ``n-2`` and the modular arithmetic must divide by ``n-1``.
-
-    Dividing by ``n`` there solves the problem on a torus one cell too long. Measured on the
-    FP-FDM family at ``Nx=21``: 8.7e-02 of relative error against the analytic heat kernel, where
-    the same scheme on the equivalent ``n-1``-cell torus gives 9.3e-03. Nothing raises either way.
-
-    Returns ``None`` -- not ``n`` -- for a non-periodic axis, so a caller cannot use the number
-    without having decided what to do about the wrap.
-    """
-    if not isinstance(bc, BoundaryConditions):
-        return None  # not a BoundaryConditions: FP-FDM's dispatch refuses it (#1559)
-    if not periodic_on_every_face(bc, dimension, geometry):
-        return None
-    return n - repeated_endpoint_count(getattr(bc, "periodic_convention", None))
-
-
-def repeated_endpoint_mirror(
-    bc: Any, multi_idx: tuple[int, ...], shape: tuple[int, ...], geometry: Any = None
-) -> tuple[int, ...] | None:
-    """The node ``multi_idx`` duplicates under an inclusive wrap, or ``None`` if it duplicates none.
-
-    Issue #1822. On an inclusive periodic axis the last node is not an unknown: it is node 0 under
-    another index. An assembly that gives it a stencil row of its own is solving for one cell too
-    many, and the duplicated pair then drifts apart because their neighbourhoods differ.
-    """
-    mirrored = list(multi_idx)
-    duplicated = False
-    for d in range(len(shape)):
-        span = periodic_axis_span(bc, shape[d], len(shape), geometry)
-        if span is not None and span < shape[d] and multi_idx[d] >= span:
-            mirrored[d] = multi_idx[d] - span
-            duplicated = True
-    return tuple(mirrored) if duplicated else None
 
 
 def dirichlet_bc(
@@ -2668,16 +2623,22 @@ def _group_nodes(
     return [(face, segment, tuple(np.array(nodes, dtype=np.intp).T)) for face, segment, nodes in groups.values()]
 
 
-def _multi_face_nodes(shape: tuple[int, ...]):
+def _multi_face_nodes(shape: tuple[int, ...], periodic: frozenset[int] = frozenset()):
     """Every node of a ``shape`` grid that lies on two or more faces, with those faces: the corners, and in 3-D the
-    edges. Each node once, from the set of axes it sits at an end of."""
+    edges. Each node once, from the set of axes it sits at an end of. An axis in ``periodic`` has no face (#3125): its
+    end nodes are interior along it."""
     ndim = len(shape)
-    for count in range(2, ndim + 1):
-        for axes in itertools.combinations(range(ndim), count):
+    walled = [d for d in range(ndim) if d not in periodic]
+    for count in range(2, len(walled) + 1):
+        for axes in itertools.combinations(walled, count):
             for sides in itertools.product(("min", "max"), repeat=count):
                 fixed = dict(zip(axes, sides, strict=True))
                 ranges = [
-                    [0 if fixed[d] == "min" else shape[d] - 1] if d in fixed else range(1, shape[d] - 1)
+                    [0 if fixed[d] == "min" else shape[d] - 1]
+                    if d in fixed
+                    else range(shape[d])
+                    if d in periodic
+                    else range(1, shape[d] - 1)
                     for d in range(ndim)
                 ]
                 faces = tuple(BoundaryFace(d, fixed[d]) for d in axes)
@@ -2956,7 +2917,7 @@ def mixed_bc_from_regions(
         >>> bc_config = {
         ...     "inlet": BCSegment(name="inlet_bc", bc_type=BCType.DIRICHLET, value=1.0),
         ...     "outlet": BCSegment(name="outlet_bc", bc_type=BCType.NEUMANN, value=0.0),
-        ...     "default": BCSegment(name="default_bc", bc_type=BCType.PERIODIC)
+        ...     "default": BCSegment(name="default_bc", bc_type=BCType.NO_FLUX)
         ... }
         >>>
         >>> # Create boundary conditions
@@ -2964,7 +2925,7 @@ def mixed_bc_from_regions(
         >>> assert len(bc.segments) == 2  # inlet + outlet
         >>> assert bc.segments[0].region_name == "inlet"  # all of x_min, but part of y_min and y_max
         >>> assert bc.segments[1].boundary == "x_max"  # a whole face, resolved to it
-        >>> assert bc.default_bc == BCType.PERIODIC
+        >>> assert bc.default_bc == BCType.NO_FLUX
     """
     # Validate geometry supports region marking
     if not isinstance(geometry, SupportsRegionMarking):
@@ -3032,9 +2993,7 @@ def mixed_bc_from_regions(
 
     # Create BoundaryConditions object.
     # Issue #1100: when no explicit "default" segment is supplied, fall back to
-    # NO_FLUX (safe, mass-conserving, non-surprising) rather than the historical
-    # PERIODIC. PERIODIC is applied only when the caller passes a default segment
-    # whose bc_type is PERIODIC (the explicit path below).
+    # NO_FLUX (safe, mass-conserving, non-surprising).
     return BoundaryConditions(
         dimension=dimension,
         segments=segments,

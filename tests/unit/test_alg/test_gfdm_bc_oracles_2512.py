@@ -88,7 +88,7 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, neumann_bc, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, neumann_bc, no_flux_bc
 
 LEVEL_FACTOR = 1.25
 ORDER = (1.7, 2.3)
@@ -301,7 +301,7 @@ def _periodic_phi(x):
 def _periodic_errors(d: int, n: int):
     """The L2 error over every node, and the max error on the seam nodes (a coordinate at 0 or 1)."""
     hamiltonian, m_star = _hamiltonian(_periodic_phi)
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n] * d, boundary_conditions=periodic_bc(dimension=d))
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n] * d, periodic_dims=tuple(range(d)))
     problem = MFGProblem(
         model=Model(hamiltonian=hamiltonian, volatility=SIGMA),
         domain=grid,

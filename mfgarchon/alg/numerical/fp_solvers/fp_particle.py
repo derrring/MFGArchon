@@ -21,10 +21,9 @@ except ImportError:  # pragma: no cover - graceful fallback when SciPy missing
     SCIPY_AVAILABLE = False
 
 from mfgarchon.geometry.boundary.applicator_particle import CONTACT_EPS, ParticleApplicator
-from mfgarchon.geometry.boundary.bc_utils import declares_periodic
-from mfgarchon.geometry.boundary.conditions import periodic_faces
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
+from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.types.callable_protocols import (
     COEFFICIENT_SLOTS,
     VOLATILITY_SLOTS,
@@ -180,7 +179,7 @@ class FPParticleSolver(BaseFPSolver):
     Boundary Conditions:
         A BC passed as ``boundary_conditions`` is this solver's own. Otherwise the problem's shared BC, from its
         one owner (`MFGProblem.get_boundary_conditions`, #2530): the geometry's, a components BC on a geometry that
-        declares none, ``periodic_bc`` on a torus, or a default the geometry answers of its own (a grid after
+        declares none, an empty one on a torus, or a default the geometry answers of its own (a grid after
         ``set_boundary_conditions(None)``, #2639). A problem with none on any channel is otherwise refused by name.
 
     Composition Pattern (Issue #545):
@@ -207,12 +206,10 @@ class FPParticleSolver(BaseFPSolver):
     _drift_convention = DriftConvention.VALUE_FUNCTION
 
     # BoundaryCapable protocol (Issue #1456): particle walls are reflect (no-flux / Neumann /
-    # reflecting, see reflective_types), wrap (periodic), or ABSORB (Dirichlet — particles crossing
+    # reflecting, see reflective_types) or ABSORB (Dirichlet — particles crossing
     # the boundary are removed / marked NaN, the preserve_indices path). Robin is not represented
-    # and fails loud rather than being silently ignored.
-    _SUPPORTED_BC_TYPES: frozenset = frozenset(
-        {BCType.NO_FLUX, BCType.NEUMANN, BCType.REFLECTING, BCType.PERIODIC, BCType.DIRICHLET}
-    )
+    # and fails loud rather than being silently ignored. A periodic axis is the geometry's, not a BC type (#3125).
+    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN, BCType.REFLECTING, BCType.DIRICHLET})
 
     #: Issue #1686: no FP solver applies a Neumann value, so this stays False. It is no longer reached
     #: with one: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared NEUMANN(g != 0) and an
@@ -338,7 +335,7 @@ class FPParticleSolver(BaseFPSolver):
 
         # A BC passed here is this solver's own, so DIRICHLET(g) is a prescribed density and an absorbing
         # wall refuses g != 0. Otherwise the problem's shared BC, from its one owner (#2530, row B9) -- on a
-        # torus that is periodic_bc -- translated: there DIRICHLET(g) is an exit, u = g for the HJB and m = 0 for
+        # torus that is BoundaryConditions(dimension=d), which conditions no face -- translated: there DIRICHLET(g) is an exit, u = g for the HJB and m = 0 for
         # this solver (#2512, convention row 5).
         if boundary_conditions is not None:
             self.boundary_conditions = self._fp_own_bc(boundary_conditions)
@@ -363,6 +360,7 @@ class FPParticleSolver(BaseFPSolver):
                 self._get_grid_params()["bounds"],
                 reader=type(self).__name__,
                 domain=self._implicit_domain,
+                geometry=self._owner_query_geometry(),
             )
 
     def _refuse_absorbing_off_the_box(self) -> None:
@@ -624,14 +622,11 @@ class FPParticleSolver(BaseFPSolver):
 
         geom = self.problem.geometry
         if isinstance(geom, TensorProductGrid):
-            # BC-aware path: thread the solver's resolved boundary_conditions so an
-            # override that differs from geometry's default BCs is respected.
-            # Issue #1255 (A), 2026-06-10 audit.
-            from mfgarchon.geometry.boundary.conditions import BoundaryConditions
+            # The grid's periodic axes wrap and every other axis takes one-sided differences at its walls, whatever
+            # BC governs them (#1255 (A), #2470, #3125).
             from mfgarchon.operators.differential.gradient import value_gradient
 
-            bc_override = self.boundary_conditions if isinstance(self.boundary_conditions, BoundaryConditions) else None
-            grads = list(value_gradient(geom, u_host, time=0.0, bc=bc_override))
+            grads = list(value_gradient(geom, u_host, time=0.0))
         else:
             # Implicit / meshfree geometry: get_gradient_operator may not accept
             # scheme= and its placeholder raises NotImplementedError anyway.  Fall back
@@ -1153,14 +1148,21 @@ class FPParticleSolver(BaseFPSolver):
         """Whether this solver's BC takes the per-point path: `needs_segment_aware_bc` -- True unless one reflecting
         or periodic condition covers the boundary (`uniform_segment`), or no segment is placed by more than a face
         label and every condition in play, default_bc whenever it is set, reflects a particle (#2490)."""
-        return _needs_segment_bc(self.boundary_conditions)
+        return _needs_segment_bc(self.boundary_conditions, self.problem.geometry)
+
+    def _owner_query_geometry(self) -> Any:
+        """The geometry the per-point owner decides on: none where this solver's BC is bound, so its binding reads its
+        region names, box and periodic axes, as for every reader of a bound BC (#2490); the problem's where it is bound
+        to none -- a shared BC translated for the FP, or one handed unbound -- so the problem's periodic axes wrap
+        (#3125)."""
+        return self.problem.geometry if self.boundary_conditions._query_geometry(None) is None else None
 
     def _get_topology_per_dimension(
         self,
         dimension: int,
     ) -> list[str]:
         """
-        Get grid topology for each dimension from boundary conditions.
+        Get grid topology for each dimension from the problem's geometry (#3125).
 
         Delegates to unified get_topology_per_dimension() from fp_particle_bc module.
 
@@ -1178,7 +1180,7 @@ class FPParticleSolver(BaseFPSolver):
         topologies : list[str]
             Topology per dimension: ["periodic", "bounded", ...]
         """
-        return _get_topology(self.boundary_conditions, dimension, self.problem.geometry)
+        return _get_topology(self.problem.geometry, dimension)
 
     def _finish_step(
         self,
@@ -1223,6 +1225,7 @@ class FPParticleSolver(BaseFPSolver):
             box,
             self.boundary_conditions,
             reader=type(self).__name__,
+            geometry=self._owner_query_geometry(),
         )
         self.obstacle_placement_history.append(stepped.counts)
         absorbed = stepped.absorbed
@@ -1321,22 +1324,22 @@ class FPParticleSolver(BaseFPSolver):
         # A wrapped step goes on from its image on the opposite face (#2704). Where the domain's trace on a face of an
         # axis that wraps, read just inside it, is not the whole face, an obstacle meets the face and the image of a
         # wrap through the face, or through its partner, can lie inside it.
-        if declares_periodic(self.boundary_conditions):
+        periodic_axes_declared = periodic_axes(self.problem.geometry)
+        if periodic_axes_declared:
             # In d >= 3 `face_trace` returns the longest piece over midpoint lines, and a line clear of the obstacle
             # reads the whole face: a ball touching x_max of the unit cube reads 1.0 (#2807).
             if dimension >= 3:
                 raise NotImplementedError(
                     "FPParticleSolver: a domain for the particles -- an ImplicitDomain geometry or implicit_domain= "
-                    f"-- in {dimension}-D with a periodic condition on the outer boundary (a periodic segment or "
-                    "default_bc) is not supported. A step that wraps through a periodic face goes on from its image on "
-                    "the opposite face, so an obstacle touching a face of a periodic axis is refused, and in d >= 3 "
-                    "that touch cannot yet be told from the domain's face trace (#2807)."
+                    f"-- in {dimension}-D on a grid with a periodic axis is not supported. A step that wraps through "
+                    "a periodic face goes on from its image on the opposite face, so an obstacle touching a face of a "
+                    "periodic axis is refused, and in d >= 3 that touch cannot yet be told from the domain's face "
+                    "trace (#2807)."
                 )
             box = np.asarray(bounds, dtype=float).reshape(dimension, 2)
             inside = CONTACT_EPS * float(np.linalg.norm(box[:, 1] - box[:, 0]))
-            periodic = periodic_faces(self.boundary_conditions, dimension, self.problem.geometry)
             for axis in range(dimension):
-                if not (periodic[2 * axis] or periodic[2 * axis + 1]):
+                if axis not in periodic_axes_declared:
                     continue
                 along = [t for t in range(dimension) if t != axis]
                 whole = float("inf") if not along else float(box[along[-1], 1] - box[along[-1], 0])

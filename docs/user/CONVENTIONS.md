@@ -593,7 +593,7 @@ A scalar held by an object that exists before any problem is refused where that 
   constant kernel it tends to, and an infinite softening the zero one, and each solves as that limit;
 - a boundary segment's constant in a field its type reads (`FIELDS_READ`), NaN or infinite or a number no float holds:
   the value of a Dirichlet, Neumann, Robin or flux segment, and a Robin segment's `alpha` and `beta`. A NO_FLUX or
-  REFLECTING segment imposes a zero flux whatever value it carries, and PERIODIC and the extrapolations carry none; a
+  REFLECTING segment imposes a zero flux whatever value it carries, and the extrapolations carry none; a
   `NodeBC`'s constant value.
 
 Each of these checks reads its value as numpy reads it as a float, so a one-element array or a `Fraction` is judged as
@@ -788,11 +788,9 @@ Two channels, and each FP solver declares which one it reads (`_drift_convention
   convention is `VELOCITY` (FDM, FVM; FP-GFDM was the third, withdrawn in #2583).
   `compute_fp_velocity_field` builds it at the faces FP-FDM's divergence-upwind stencil reads
   (#2904): along each axis, the face $(i + 1/2)$ between node $i$ and the node across it, the face
-  across a periodic wrap included, on the walls the FP solver solves with. Those walls are read
-  with the grid's layout, from its owner `periodic_axis_spans` (§ 8). FP-FDM's own stencils still read
-  the BC's convention field, which is #2910's stage 2; in 2-D and 3-D FP-FDM asks the owner when it is
-  built, so there a contradicting stated convention is refused. There
-  the normal component of $p$ is the stencil's forward difference across the face, each other
+  across a periodic wrap included, on the walls the FP solver solves with. Which axes wrap, and over
+  how many distinct nodes, it reads from the grid's owner `periodic_axis_spans` (§ 8), as FP-FDM's
+  stencils do. At a face the normal component of $p$ is the stencil's forward difference across the face, each other
   component the mean of the two nodes' centred differences, and $m$ the mean of the two nodes; a
   node a wrapping axis repeats carries its twin's face. Whatever the face values, the flux form
   conserves mass on no-flux and periodic walls, and FP-FDM's velocity step, implicit upwind, kept
@@ -800,15 +798,15 @@ Two channels, and each FP solver declares which one it reads (`_drift_convention
   no-flux and periodic walls, quadratic, L1 and congestion controls). What the face values decide is
   consistency: on an axis that does not wrap, the transverse components of $p$ are second-order
   accurate at the face where the axis has three nodes or more, and first order where it has two. The
-  builder refuses a convention that contradicts the grid, with the grid's message, and a wrapping
-  grid that states no layout. On a 1-D grid it also refuses a wrapping axis of $n$ nodes whose last
+  builder refuses a periodic axis whose period and spacing fit neither layout (`periodic_layout`), and
+  a grid periodic on some axes only. On a 1-D grid it also refuses a wrapping axis of $n$ nodes whose last
   node is distinct from node 0: its wrap has $n$ faces, one more than the $n - 1$ it builds, until
   stage 2 of #2910.
 - **A separable $H$ not as the library ships it** (#2900, #2914; `drift_is_the_control_costs` is
   false) is not driven by $-c\,\nabla u$. A solver that reads `optimal_control` gets it as $u$, as
   any separable $H$. A solver that forms $-c\,\nabla u$ gets it as a velocity only on a closed
-  set: a tensor grid whose every face is `NO_FLUX`, `PERIODIC`, `DIRICHLET` or `FLUX`, periodic on
-  every face or none, handed the density trajectory of shape `(Nt + 1, *grid shape)`, one
+  set: a tensor grid periodic on every axis or on none, whose every face is `NO_FLUX`, `DIRICHLET` or
+  `FLUX`, handed the density trajectory of shape `(Nt + 1, *grid shape)`, one
   population above 1-D. Where FP-FDM's step reads no velocity (the tensor-diffusion path of a
   tensor volatility, or a scheme other than `divergence_upwind`), its #1632 guard refuses the
   velocity at the first FP solve, after one HJB solve, naming why. In 1-D a multi-population solve
@@ -1561,9 +1559,10 @@ time axis is that solve's `Nt + 1`, not `problem.Nt_points`.
 `np.diff(grid.coordinates[axis])`. There `grid.spacing[axis]` is `None` and `get_grid_spacing()`
 raises. A caller may not assume a number.
 
-**A periodic grid is endpoint-inclusive.** With a periodic boundary and `Nx_points=[11]`, `x[0]` and
-`x[-1]` are one physical point, and the spacing is $L/N_x$. The convention is carried on the periodic
-boundary condition as `PeriodicGridConvention.ENDPOINT_INCLUSIVE`.
+**A periodic axis of a `TensorProductGrid` is endpoint-inclusive.** On an axis declared periodic
+(`periodic_dims=`) with `Nx_points=[11]`, `x[0]` and `x[-1]` are one physical point, and the spacing is
+$L/N_x$. `periodic_layout` reads this layout, `PeriodicGridConvention.ENDPOINT_INCLUSIVE`, off the
+period, the node count and the spacing (§ *Periodic axes* below).
 
 A parameter named for one count and holding the other is a defect, not a style choice, and an array
 shape is written with the point count. *Not yet met: several internals bind `Nx` to a point
@@ -1571,32 +1570,30 @@ count (#2429), and many docstrings write a shape with `Nx` or `Nx+1` where `Nx_p
 
 ### Periodic axes: which wrap, and how many nodes each spans
 
-**Which axes wrap, and with what period, has one owner** (`wrapping_axes` and `periodic_axes` in
-`geometry/boundary/conditions.py`, #2911). An axis wraps if and only if both of its faces are periodic,
-however the boundary condition spells it: a uniform periodic BC, a periodic segment on each face, or a
-periodic `default_bc`. Its period is the span of the bounds. A BC periodic on one face of an axis describes
-no topology, and the owner refuses it with the axis named.
+**Which axes wrap, and with what period, has one owner** (`periodic_axes` in
+`geometry/protocols/topology.py`, #3125): the axes the domain declares when it is built (`periodic_dims=` on a
+`TensorProductGrid` or a `Hyperrectangle`), each with the span of its bounds as its period. A boundary condition
+does not decide it. On a domain with a periodic axis a BC governs the faces of the other axes. Wherever a BC meets
+the periodic axes, when it is bound (`BoundaryConditions.bind_geometry`) and wherever a computation reads it beside
+a domain or `periods=`, one function decides what is refused (`wrapped_axes` in `geometry/boundary/conditions.py`):
+a segment naming a face of a periodic axis; and on a domain periodic on every axis, which has no face, a BC carrying
+any segment or a `default_bc`. `BoundaryConditions(dimension=d)` passes, and so does `bc=None`. A face of a periodic
+axis is not a face of the domain (`BoundaryConditions.box_faces`), so a segment placed by `region`, `sdf_region` or
+`region_name` only on such a face governs none, and is refused where a segment that governs no face of a walled
+domain is: by the owner's check before it resolves a face, and by the particle solver's check of the faces its
+particles cross. A computation handed
+an array and no geometry takes `periods=` as `periodic_axes` gave them for the grid the array lives on; one handed
+both may pass periods that agree with the geometry's, and different ones are refused. A ghost buffer handed
+`bc=None` wraps every axis, and refuses an axis that has no period.
 
-**How many distinct nodes a wrapping axis spans has one owner** (`periodic_axis_spans` in
-`geometry/grids/tensor_grid.py`, #2910): $n - 1$ where the last node repeats node 0 (endpoint-inclusive), and
-$n$ where it is distinct (endpoint-exclusive). It reads each wrapping axis on its own:
-- a `TensorProductGrid` measures each axis's layout from its coordinates, and a convention stated on the BC that
-  contradicts it is refused;
-- any other Cartesian grid states its layout as `periodic_convention`; one that states none takes the
-  convention stated on the BC; where both state one they must agree, and where neither does, the owner refuses
-  rather than choose.
-
-**A periodic boundary condition carries one convention.** A `TensorProductGrid` binds into it the layout of
-the axes it wraps. A grid whose axes differ in layout has no single `periodic_convention`, and asking for one
-is refused. On such a grid the binding reads which axes wrap from the topology owner:
-- a BC that wraps axes of one layout binds that layout;
-- one that wraps none binds nothing;
-- one that wraps axes of two layouts is refused when it is bound;
-- one periodic on one face of an axis is refused there by the topology owner.
+**How many distinct nodes a wrapping axis spans has one owner** (`periodic_layout` in
+`geometry/boundary/periodic.py`, #2910, #3125), decided per axis from its period $L$, its node count $n$ and its
+spacing $h$: $n - 1$ where $L/h = n - 1$, the last node the first's twin (`ENDPOINT_INCLUSIVE`), and $n$ where
+$L/h = n$, the last node one cell short of the period (`ENDPOINT_EXCLUSIVE`). Anything else is refused: it is
+another grid, or an array that already holds ghost nodes. `periodic_spans`, and a grid's `periodic_axis_spans`, read
+it, so a grid whose axes differ in layout spans each axis by its own.
 
 *Not yet met:*
-- *the stencils, ghost fills and operators that still read the BC's one convention field, or decide which
-  axes wrap their own way, move to these owners in stage 2 of #2910 and #2911;*
 - *the endpoint-exclusive layout in the FP velocity builder's 1-D route: the builder builds $n - 1$ faces,
   and that wrap has $n$, so it refuses the layout. Stage 2 of #2910 lifts the refusal. On the torus of
   `test_one_torus_in_two_layouts_gives_one_density`, FP-FDM's density on an exclusive grid agrees with an
@@ -1866,12 +1863,13 @@ opposite face (#2704). It reads the boundary condition only at a contact on the 
 rule's owner; on the box its reflections agree with `reflect_positions`'s fold to rounding, short of its cap on
 reflections per step (`test_contact_loop_2733.py`).
 
-**At a corner one of whose faces is periodic** (`applicator_particle.periodic_corner_actions`, ruled 2026-10-26), the
-owner's corner order (priority, then DIRICHLET before a natural condition, then a placed segment before a global one,
-then declaration order: `BoundaryConditions._corner_key`) decides only whether the particle is absorbed, the one bit a
-corner cannot split per axis. If it is not absorbed, each face at the corner that the step crosses there, reaching its
-plane within the tie band along the path, acts on its own axis by its own segment: a periodic face wraps its axis, and
-any other face reflects the particle along it. A face the step moves along or away from, or toward without reaching
+**At a corner one of whose faces is periodic** (`applicator_particle.periodic_corner_actions`, ruled 2026-10-26), a
+face of an axis the geometry declares periodic wraps its axis, and the owner's corner order (priority, then DIRICHLET
+before a natural condition, then a placed segment before a global one, then declaration order:
+`BoundaryConditions._corner_key`) runs over the corner's other faces only and decides only whether the particle is
+absorbed, the one bit a corner cannot split per axis. If it is not absorbed, each face at the corner that the step
+crosses there, reaching its plane within the tie band along the path, acts on its own axis: a face of a periodic axis
+wraps it, and any other face reflects the particle along it by its own segment. A face the step moves along or away from, or toward without reaching
 it within the band, is not crossed there and takes no action; the path meets it later or not at all. Where the rule
 bites differs by reader. For a
 path it decides a tie, a step through a corner within the contact tolerance, which has probability zero outside that
@@ -1882,8 +1880,8 @@ weight there (#2550).
 **A reader that has only a step's end** (`ParticleApplicator.apply`, public and no longer on the solver's path) reads
 the end at its nearest point of the box. An end at or past a face, within the reader's reach band, is at that face. The
 segment its nearest point takes, on one face that face's and at a corner the owner's corner order, decides whether the
-particle is absorbed. If it is not, each face the end is at or past acts on its own axis by its own segment: a periodic
-face wraps the axis and any other folds it (`reflect_positions`). A face the nearest point is read on but the end has
+particle is absorbed. If it is not, each face the end is at or past acts on its own axis: a face of
+an axis the geometry declares periodic wraps it, and any other folds it by its own segment (`reflect_positions`). A face the nearest point is read on but the end has
 not reached takes no action on its axis; at a corner its segment still takes part in the corner order, so it can decide
 the absorption. This is the tie rule above, with "the step crosses it there" read as "the end is at or past it"
 (#2550, #2803's shape).

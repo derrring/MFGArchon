@@ -5,10 +5,10 @@ This guide explains how to specify and apply boundary conditions in MFGArchon.
 ## Quick Start
 
 ```python
+from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import (
     dirichlet_bc,
     neumann_bc,
-    periodic_bc,
     no_flux_bc,
     mixed_bc,
     BCSegment,
@@ -21,8 +21,8 @@ bc = neumann_bc(dimension=2)  # Zero-flux everywhere
 # Dirichlet with specific value
 bc = dirichlet_bc(dimension=2, value=0.0)
 
-# Periodic BC
-bc = periodic_bc(dimension=2)
+# A periodic domain is declared by the grid, not by a BC: no BC governs a periodic axis
+grid = TensorProductGrid(bounds=[(0.0, 1.0), (0.0, 1.0)], Nx_points=[33, 33], periodic_dims=(0, 1))
 
 # Time-dependent BC
 bc = dirichlet_bc(dimension=2, value=lambda t: np.sin(t))
@@ -41,8 +41,13 @@ is a Neumann condition for the value function.
 | `NEUMANN` | `du/dn = g` | see note below | Prescribed boundary data |
 | `NO_FLUX` | `du/dn = 0` | **`J.n = 0`**, where `J = v*m - grad(D*m)` (`v*m - D*grad(m)` for a constant D) | Reflecting / insulating wall; the mass-conserving choice |
 | `ROBIN` | `alpha*u + beta*du/dn = g` | shared BC: refused; a BC passed to the FP solver itself: **`J.n = (D/beta)(alpha*m - g)`** (FP-FEM only) | Mixed condition; a finite-rate exit |
-| `PERIODIC` | `u(x_min) = u(x_max)` | `m(x_min) = m(x_max)` | Wrap-around domain |
 | `FLUX` | none: refused on a shared BC | a BC passed to the FP solver itself: **`J.n = q`**, outward positive (FP-FDM's implicit step, FP-FEM) | A prescribed inflow or outflow |
+
+**A periodic axis is not a BC type.** The domain declares it when it is built (`periodic_dims=` on a
+`TensorProductGrid` or a `Hyperrectangle`), and both equations wrap it: `u` and `m` are periodic in that
+coordinate. A BC governs only the faces of the other axes. A segment naming a face of a periodic axis is
+refused, and on a domain periodic on every axis a BC carrying any segment or a `default_bc` is refused: pass
+none, or `BoundaryConditions(dimension=d)`. CONVENTIONS.md § *Periodic axes* states the rule.
 
 **`DIRICHLET` on a shared BC is an exit** (#2512, convention row 5). One `DIRICHLET(g)` on the
 problem or geometry cannot mean `u = g` and `m = g` at once: the HJB reads the exit cost `u = g`,
@@ -214,12 +219,12 @@ point, where the higher priority wins at a point both hold, by these solvers and
 
 | a region on part of a face, placed by | `HJBGFDMSolver` | `FPParticleSolver`, array drift (as in a coupled solve) | `FPParticleSolver`, callable drift |
 |---|---|---|---|
-| `region=` or `sdf_region` | when no condition of the BC is PERIODIC, REFLECTING, or a ROBIN with nonzero `alpha` or with `beta` other than 1 | when no condition of the BC is ROBIN or a nonzero NEUMANN, and the region and the rest of its face are both PERIODIC or both not | when no condition of the BC is ROBIN or a nonzero NEUMANN |
+| `region=` or `sdf_region` | when no condition of the BC is REFLECTING, or a ROBIN with nonzero `alpha` or with `beta` other than 1 | when no condition of the BC is ROBIN or a nonzero NEUMANN | when no condition of the BC is ROBIN or a nonzero NEUMANN |
 | `mark_region` | as for `region=`; a marked node at a box corner also holds the adjacent face's corner | as for `region=`; it reads the marked nodes' cells, which reach half a grid spacing past them, onto the adjacent face at a marked corner node | as for `region=`, with the same reach |
 
 A coupled `HJBGFDMSolver` + `FPParticleSolver` solve reads such a region when both of its columns
 do. The conditions measured, each as the region's and as the rest's, are DIRICHLET 0, NO_FLUX,
-NEUMANN 0 and 0.5, REFLECTING, ROBIN with `alpha` 1 and 0 (and `beta` 1 and 2), and PERIODIC.
+NEUMANN 0 and 0.5, REFLECTING, and ROBIN with `alpha` 1 and 0 (and `beta` 1 and 2).
 
 The table is measured, and holds, for the problem's own BC (not one passed to `FPParticleSolver` as
 `boundary_conditions=`, which refuses any NEUMANN and a nonzero DIRICHLET), on the grid's box (no
@@ -408,9 +413,9 @@ Particles are reflected at boundaries:
 - Normal reflection for no-flux
 - Absorption for Dirichlet (particle removed or reset)
 
-## Periodic BC: Model Compatibility
+## Periodic domains: model compatibility
 
-When using periodic boundary conditions, all physical quantities (potential, running cost, terminal cost) **must** be periodic functions with continuous derivatives. Violating this causes gradient discontinuities at the boundary.
+On a domain with a periodic axis, all physical quantities (potential, running cost, terminal cost) **must** be periodic functions with continuous derivatives. Violating this causes gradient discontinuities at the boundary.
 
 ### The Problem: Quadratic Potential on Periodic Domain
 
@@ -419,7 +424,7 @@ A standard quadratic potential $V(x) = C(x - L/2)^2$ has opposite gradients at o
 - At $x = 0$: $\partial V / \partial x = -CL$
 - At $x = L$: $\partial V / \partial x = +CL$
 
-Since periodic BC identifies $x = 0$ with $x = L$, this creates a gradient jump of $2CL$, causing numerical instability in HJB time-stepping and spurious oscillations in FP density.
+Since a periodic axis identifies $x = 0$ with $x = L$, this creates a gradient jump of $2CL$, causing numerical instability in HJB time-stepping and spurious oscillations in FP density.
 
 ### The Solution: Use Periodic-Compatible Functions
 
@@ -442,8 +447,8 @@ V_periodic = lambda x: C/2 * (1 + np.cos(2 * np.pi * x[0] / L))
 | Physical Setup | Recommended BC | Potential Form |
 |----------------|----------------|----------------|
 | Bounded domain with walls | No-flux (Neumann) | Quadratic $V \propto r^2$ |
-| Infinite periodic lattice | Periodic | Cosine $V \propto \cos(kx)$ |
-| Torus topology | Periodic | Cosine $V \propto \cos(kx)$ |
+| Infinite periodic lattice | Periodic axes (`periodic_dims=`) | Cosine $V \propto \cos(kx)$ |
+| Torus topology | Periodic axes (`periodic_dims=`) | Cosine $V \propto \cos(kx)$ |
 
 **Rule of thumb**: If any function in your MFG model is not periodic on the domain, use Neumann/no-flux BC instead.
 

@@ -49,8 +49,8 @@ from mfgarchon.geometry.boundary import (
     dirichlet_bc,
     neumann_bc,
     no_flux_bc,
-    periodic_bc,
 )
+from mfgarchon.geometry.boundary.periodic import periodic_layout
 from mfgarchon.geometry.boundary.types import PeriodicGridConvention
 
 if TYPE_CHECKING:
@@ -133,7 +133,7 @@ class Exact:
 
 @dataclass
 class Cell:
-    bc: Callable[[], BoundaryConditions]
+    bc: Callable[[], BoundaryConditions | None]  # None: every axis periodic, which the grid declares (#3125)
     exact: Exact
     sigma: float
     levels: tuple[int, ...]
@@ -231,7 +231,7 @@ CELLS: dict[str, Cell] = {
         # At the seam u != 0 (1/2 at t = T, decaying) and u_x != 0, so neither an odd reflection nor a mirror
         # reproduces it. Time and
         # space errors have opposite signs here, so dt ~ h.
-        lambda: periodic_bc(dimension=1),
+        lambda: None,
         Exact(T1, D1, [(1.0, ("exp", 4 * D1 * P**2), [_sin(2 * P)]), (0.5, ("exp", 16 * D1 * P**2), [_cos(4 * P)])]),
         S1,
         (81, 161, 321),
@@ -398,10 +398,7 @@ CELLS["no_flux_faced_2d"] = Cell(
     (2, 2),
     slopes=dict.fromkeys(_ALL_FACES, 0.0),
 )
-CELLS["periodic_uniform_2d"] = Cell(lambda: periodic_bc(dimension=2), _PERIODIC_2D, S2, (11, 21), (2, 2), seam=True)
-CELLS["periodic_faced_2d"] = Cell(
-    lambda: _faces(2, dict.fromkeys(_ALL_FACES, (BCType.PERIODIC, 0.0))), _PERIODIC_2D, S2, (11, 21), (2, 2), seam=True
-)
+CELLS["periodic_uniform_2d"] = Cell(lambda: None, _PERIODIC_2D, S2, (11, 21), (2, 2), seam=True)
 
 
 # ------------------------------------------------------------------------------------------------- harness
@@ -432,10 +429,12 @@ def _outward_slope(u: np.ndarray, face: str, h: float) -> np.ndarray:
     return (3 * v[-1] - 4 * v[-2] + v[-3]) / (2 * h)
 
 
-def _grid(dim: int, n: int, bc: BoundaryConditions) -> TensorProductGrid:
+def _grid(dim: int, n: int, bc: BoundaryConditions | None) -> TensorProductGrid:
+    """``bc`` None: every axis periodic, declared by the grid (#3125)."""
+    walls = {"periodic_dims": tuple(range(dim))} if bc is None else {"boundary_conditions": bc}
     if dim == 1:
-        return TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=bc)
-    return TensorProductGrid(bounds=[(0.0, 1.0), (0.0, LY)], Nx_points=[n, n], boundary_conditions=bc)
+        return TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], **walls)
+    return TensorProductGrid(bounds=[(0.0, 1.0), (0.0, LY)], Nx_points=[n, n], **walls)
 
 
 def solve(
@@ -483,7 +482,11 @@ def solve_level(cell: Cell, n: int, nt: int, solver_cls: type = HJBFDMSolver) ->
     seam = 0.0
     if cell.seam:
         # The duplicated endpoint is one point only on an endpoint-inclusive grid (#1822).
-        assert grid.periodic_convention is PeriodicGridConvention.ENDPOINT_INCLUSIVE, grid.periodic_convention
+        layouts = {
+            periodic_layout(a, hi - lo, n_a, h[a])
+            for a, ((lo, hi), n_a) in enumerate(zip(grid.bounds, u0.shape, strict=True))
+        }
+        assert layouts == {PeriodicGridConvention.ENDPOINT_INCLUSIVE}, layouts
         seam = max(float(np.abs(u0.take(0, axis=a) - u0.take(-1, axis=a)).max()) for a in range(cell.dim))
     return Level(
         error=float(np.abs(u0 - cell.exact.u(0.0, X)).max()),
@@ -517,7 +520,6 @@ MEASURED = {
     "no_flux_uniform_2d": (3.3089e-01, 1.8712e-01),
     "no_flux_faced_2d": (3.3089e-01, 1.8712e-01),
     "periodic_uniform_2d": (3.6383e-01, 2.1056e-01),
-    "periodic_faced_2d": (3.6383e-01, 2.1056e-01),
 }
 SLOPE_MEASURED = {
     "neumann_1d": 9.03e-04,

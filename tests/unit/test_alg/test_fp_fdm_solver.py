@@ -23,7 +23,6 @@ from mfgarchon.geometry.boundary import (
     BoundaryConditions,
     dirichlet_bc,
     no_flux_bc,
-    periodic_bc,
 )
 from mfgarchon.utils.non_finite_read import NonFiniteReadError
 from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d
@@ -75,6 +74,13 @@ def standard_problem():
     return MFGProblem(geometry=domain, T=1.0, Nt=51, volatility=1.0, components=_default_components())
 
 
+@pytest.fixture
+def periodic_problem():
+    """`standard_problem`'s grid with x declared periodic, and no BC (#3125)."""
+    domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[51], periodic_dims=(0,))
+    return MFGProblem(geometry=domain, T=1.0, Nt=51, volatility=1.0, components=_default_components())
+
+
 class TestFPFDMSolverInitialization:
     """Test FPFDMSolver initialization and setup."""
 
@@ -86,14 +92,6 @@ class TestFPFDMSolverInitialization:
         # Default BC is no_flux when geometry doesn't specify BC
         assert solver.boundary_conditions.type == "no_flux"
         assert solver.problem is standard_problem
-
-    def test_initialization_with_periodic_bc(self, standard_problem):
-        """Test initialization with periodic boundary conditions."""
-        bc = periodic_bc(dimension=1)
-        solver = FPFDMSolver(standard_problem, boundary_conditions=bc)
-
-        assert solver.fp_method_name == "FDM"
-        assert solver.boundary_conditions.type == "periodic"
 
     def test_initialization_with_dirichlet_bc(self, standard_problem):
         """Test initialization with Dirichlet boundary conditions."""
@@ -190,13 +188,12 @@ class TestFPFDMSolverBasicSolution:
 class TestFPFDMSolverBoundaryConditions:
     """Test different boundary condition types."""
 
-    def test_periodic_boundary_conditions(self, standard_problem):
+    def test_periodic_boundary_conditions(self, periodic_problem):
         """Test periodic boundary conditions."""
-        bc = periodic_bc(dimension=1)
-        solver = FPFDMSolver(standard_problem, boundary_conditions=bc)
+        solver = FPFDMSolver(periodic_problem)
 
-        (Nx_points,) = standard_problem.geometry.get_grid_shape()
-        Nt_points = standard_problem.Nt + 1
+        (Nx_points,) = periodic_problem.geometry.get_grid_shape()
+        Nt_points = periodic_problem.Nt + 1
 
         # A single lump one cell in from the seam. It was previously 0.5 at index 0 and 0.5 at
         # index -1, which under the wrap are the SAME physical point (x=0 == x=1): measured, the
@@ -309,19 +306,17 @@ class TestFPFDMSolverWithDrift:
         # Should remain non-negative
         assert np.all(m_result >= -1e-10)
 
-    def test_solve_with_quadratic_value_function(self, standard_problem):
+    def test_solve_with_quadratic_value_function(self, periodic_problem):
         """Test solution with quadratic value function and periodic BC.
 
         Uses periodic BC to allow density to evolve under drift from quadratic
         value function U(t,x) = x^2, which creates linear drift = -2x.
         """
-        # Explicit periodic BC to ensure density evolution under drift
-        bc = periodic_bc(dimension=1)
-        solver = FPFDMSolver(standard_problem, boundary_conditions=bc)
+        solver = FPFDMSolver(periodic_problem)
 
-        (Nx_points,) = standard_problem.geometry.get_grid_shape()
-        Nt_points = standard_problem.Nt + 1
-        bounds = standard_problem.geometry.get_bounds()
+        (Nx_points,) = periodic_problem.geometry.get_grid_shape()
+        Nt_points = periodic_problem.Nt + 1
+        bounds = periodic_problem.geometry.get_bounds()
 
         x_coords = np.linspace(bounds[0][0], bounds[1][0], Nx_points)
         m_initial = np.ones(Nx_points) / Nx_points
@@ -393,13 +388,12 @@ class TestFPFDMSolverMassConservation:
             current_mass = np.sum(m_result[t, :])
             assert np.isclose(current_mass, initial_mass, rtol=0.1)
 
-    def test_mass_evolution_periodic(self, standard_problem):
+    def test_mass_evolution_periodic(self, periodic_problem):
         """Test mass evolution with periodic boundary conditions."""
-        bc = periodic_bc(dimension=1)
-        solver = FPFDMSolver(standard_problem, boundary_conditions=bc)
+        solver = FPFDMSolver(periodic_problem)
 
-        (Nx_points,) = standard_problem.geometry.get_grid_shape()
-        Nt_points = standard_problem.Nt + 1
+        (Nx_points,) = periodic_problem.geometry.get_grid_shape()
+        Nt_points = periodic_problem.Nt + 1
 
         m_initial = np.ones(Nx_points) / Nx_points
         U_solution = np.zeros((Nt_points, Nx_points))
@@ -421,15 +415,13 @@ class TestFPFDMSolverArrayDiffusion:
     (shape, non-negativity) rather than strict mass conservation.
     """
 
-    def test_spatially_varying_diffusion_1d(self, standard_problem):
+    def test_spatially_varying_diffusion_1d(self, periodic_problem):
         """Test spatially varying diffusion: sigma(x) with periodic BC."""
-        # Use periodic BC for better mass conservation with array diffusion
-        bc = periodic_bc(dimension=1)
-        solver = FPFDMSolver(standard_problem, boundary_conditions=bc)
+        solver = FPFDMSolver(periodic_problem)
 
-        (Nx_points,) = standard_problem.geometry.get_grid_shape()
-        Nt_points = standard_problem.Nt + 1
-        bounds = standard_problem.geometry.get_bounds()
+        (Nx_points,) = periodic_problem.geometry.get_grid_shape()
+        Nt_points = periodic_problem.Nt + 1
+        bounds = periodic_problem.geometry.get_bounds()
 
         # Create spatially varying diffusion (moderate variation)
         x_grid = np.linspace(bounds[0][0], bounds[1][0], Nx_points)
@@ -847,14 +839,10 @@ class TestFPFDMSolverTensorDiffusion:
 
     def test_full_tensor_with_cross_diffusion(self):
         """Test full anisotropic tensor with off-diagonal terms."""
-        domain = TensorProductGrid(
-            bounds=[(0.0, 1.0), (0.0, 1.0)], Nx_points=[26, 26], boundary_conditions=no_flux_bc(dimension=2)
-        )
+        # Both axes periodic, declared by the grid (#3125).
+        domain = TensorProductGrid(bounds=[(0.0, 1.0), (0.0, 1.0)], Nx_points=[26, 26], periodic_dims=(0, 1))
         problem = MFGProblem(geometry=domain, T=0.05, Nt=10, volatility=0.1, components=_default_components_2d())
-
-        # Built in 2-D (#2490): a 1-D BC on this 2-D grid is refused now. The solve is bit-identical to the 1-D BC's.
-        boundary_conditions = periodic_bc(dimension=2)
-        solver = FPFDMSolver(problem, boundary_conditions=boundary_conditions)
+        solver = FPFDMSolver(problem)
 
         Nx, Ny = domain.Nx_points[0], domain.Nx_points[1]
         Nt = problem.Nt + 1

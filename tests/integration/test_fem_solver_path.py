@@ -126,25 +126,6 @@ class TestFEMBoundaryConditionResolution:
         assert isinstance(fp._bc, BoundaryConditions)
         assert fp._is_pure_neumann()  # no-flux is natural/Neumann
 
-    def test_periodic_fem_bc_fails_loud(self):
-        """Periodic FEM BC must raise, not silently degrade to Neumann (Issue #1237, still
-        deferred): it needs DOF identification across paired boundaries, which the condensation
-        adapter cannot do. (Robin is now implemented as an operator augmentation — see below.)"""
-        from mfgarchon.alg.numerical.fem.assembly import assemble_stiffness, create_basis
-        from mfgarchon.alg.numerical.fem.bc_adapter import apply_bc_to_fem_system
-        from mfgarchon.geometry.boundary.conditions import BoundaryConditions
-        from mfgarchon.geometry.boundary.types import BCSegment, BCType
-
-        mesh = skfem.MeshTri.init_sqsymmetric().refined(1)
-        basis = create_basis(mesh, order=1)
-        A = assemble_stiffness(basis)
-        rhs = np.zeros(basis.N)
-        bc = BoundaryConditions(
-            dimension=2, segments=[BCSegment(name="wall", bc_type=BCType.PERIODIC, alpha=1.0, beta=1.0)]
-        )
-        with pytest.raises(NotImplementedError, match="Periodic"):
-            apply_bc_to_fem_system(A, rhs, basis, bc)
-
     def test_robin_fem_bc_no_longer_raises_in_condensation_adapter(self):
         """Robin is now an OPERATOR AUGMENTATION (D-scaled FacetBasis boundary mass + load folded
         into ``M/dt + D*K`` via the solver's ``_robin_operator_terms`` hook), not a condensation

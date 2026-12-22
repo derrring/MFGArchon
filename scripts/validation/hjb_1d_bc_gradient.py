@@ -19,7 +19,7 @@ import numpy as np
 from mfgarchon.alg.numerical.hjb_solvers import (
     base_hjb as B,  # noqa: N812 — brevity alias in a standalone validation script
 )
-from mfgarchon.geometry.boundary import dirichlet_bc, neumann_bc, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import BoundaryConditions, dirichlet_bc, neumann_bc, no_flux_bc
 
 # Known function U = x^2 on [0,1], analytic grad = 2x
 Nx = 21
@@ -49,11 +49,12 @@ leg_c = legacy_central(U, Dx, Nx)
 leg_u = legacy_upwind(U, Dx, Nx)
 
 variants = {
-    "bc=None central": B._compute_gradient_array_1d(U, Dx, bc=None, upwind=False, time=0.0),
     "neumann central": B._compute_gradient_array_1d(U, Dx, bc=neumann_bc(dimension=1), upwind=False, time=0.0),
     "no_flux central": B._compute_gradient_array_1d(U, Dx, bc=no_flux_bc(dimension=1), upwind=False, time=0.0),
     "dirichlet central": B._compute_gradient_array_1d(U, Dx, bc=dirichlet_bc(0.0, dimension=1), upwind=False, time=0.0),
-    "periodic central": B._compute_gradient_array_1d(U, Dx, bc=periodic_bc(dimension=1), upwind=False, time=0.0),
+    "periodic central": B._compute_gradient_array_1d(
+        U, Dx, bc=BoundaryConditions(dimension=1), upwind=False, time=0.0, periods={0: 1.0}
+    ),
 }
 
 np.set_printoptions(precision=4, suppress=True, linewidth=160)

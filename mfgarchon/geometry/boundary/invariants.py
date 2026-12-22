@@ -38,7 +38,6 @@ __all__ = ["RESIDUAL_IS_EXACT", "bc_residual", "mass_drift", "seam"]
 #: valid) or only in the limit (only a convergence trend may be asserted). A type absent here
 #: has no residual defined yet -- ``bc_residual`` raises rather than inventing one.
 RESIDUAL_IS_EXACT: dict[BCType, bool] = {
-    BCType.PERIODIC: True,
     BCType.DIRICHLET: True,
     BCType.NEUMANN: False,
     BCType.NO_FLUX: False,
@@ -61,7 +60,7 @@ def seam(field: NDArray[np.floating]) -> float:
 def mass_drift(field: NDArray[np.floating], x: NDArray[np.floating] | Any) -> float:
     """Relative change in total mass between the first and last time row.
 
-    ``np.trapezoid`` is the right quadrature on an endpoint-inclusive PERIODIC grid: it equals the
+    ``np.trapezoid`` is the right quadrature on an endpoint-inclusive periodic grid: it equals the
     rectangle rule over the N-1 distinct nodes exactly WHEN THE SEAM IS CLOSED, because two
     half-weights sum to one full weight only when they weight one value. ``seam()`` in this module
     is the check. On a WALLED endpoint-inclusive grid the two end nodes carry half a cell each and
@@ -162,8 +161,6 @@ def bc_residual(
     arr = np.asarray(field)
     arr = arr[None, :] if arr.ndim == 1 else arr
 
-    if bc_type is BCType.PERIODIC:
-        return seam(arr)
     if bc_type is BCType.DIRICHLET:
         # Homogeneous case: the wall is pinned to zero. HJB reports u at t=0, FP the final density.
         row = arr[0] if kind == "HJB" else arr[-1]

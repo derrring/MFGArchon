@@ -2,7 +2,8 @@
 Boundary condition management for MFG problems.
 
 Provides boundary condition specifications for 1D, 2D, and nD domains,
-supporting Dirichlet, Neumann, Robin, periodic, and no-flux conditions.
+supporting Dirichlet, Neumann, Robin, and no-flux conditions. A periodic axis is the domain's, not a boundary
+condition: the geometry declares it (`periodic_dims=`, `periodic_axes`; #3125).
 
 Architecture (4-layer model):
 - **Layer 1 — Specification**: types.py, conditions.py
@@ -15,7 +16,7 @@ Primary API (covers 95% of usage)::
 
     from mfgarchon.geometry.boundary import (
         BCType, BCSegment, BoundaryConditions,
-        neumann_bc, dirichlet_bc, periodic_bc, no_flux_bc, mixed_bc, robin_bc,
+        neumann_bc, dirichlet_bc, no_flux_bc, mixed_bc, robin_bc,
         pad_array_with_ghosts,
     )
 
@@ -50,7 +51,6 @@ from .conditions import (
     mixed_bc_from_regions,
     neumann_bc,
     no_flux_bc,
-    periodic_bc,
     robin_bc,
     uniform_bc,
 )
@@ -99,7 +99,6 @@ __all__ = [
     "create_standard_boundary_names",
     # Factory functions
     "uniform_bc",
-    "periodic_bc",
     "dirichlet_bc",
     "neumann_bc",
     "no_flux_bc",
@@ -179,7 +178,6 @@ def __getattr__(name: str):
         "ZeroFluxCalculator": ("calculators", "ZeroFluxCalculator"),
         "LinearExtrapolationCalculator": ("calculators", "LinearExtrapolationCalculator"),
         "QuadraticExtrapolationCalculator": ("calculators", "QuadraticExtrapolationCalculator"),
-        "PeriodicTopology": ("calculators", "PeriodicTopology"),
         "BoundedTopology": ("calculators", "BoundedTopology"),
         # Ghost cell formulas
         "ghost_cell_dirichlet": ("ghost_cells", "ghost_cell_dirichlet"),

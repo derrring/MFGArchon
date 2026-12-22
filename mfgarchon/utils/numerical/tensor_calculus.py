@@ -103,6 +103,7 @@ def gradient(
     bc: BoundaryConditions | None = None,
     backend: ArrayBackend | None = None,
     time: float | None = None,
+    periods: dict[int, float] | None = None,
 ) -> list[NDArray]:
     """
     Compute spatial gradient ∇u on regular grid.
@@ -119,11 +120,14 @@ def gradient(
         - "upwind": Godunov upwind (monotone, first-order)
         - "one_sided": 2nd-order one-sided at edges (forward at left, backward at right)
     bc : BoundaryConditions, optional
-        Boundary conditions. If None, uses periodic (np.roll).
+        Boundary conditions of the faces of the axes that do not wrap. None governs no face.
     backend : ArrayBackend, optional
         GPU backend. Uses numpy if None.
     time : float
         Current time for time-dependent BCs.
+    periods : dict[int, float], optional
+        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
+        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
 
     Returns
     -------
@@ -132,8 +136,8 @@ def gradient(
 
     Examples
     --------
-    >>> u = np.sin(np.linspace(0, 2*np.pi, 100))
-    >>> du_dx = gradient(u, spacings=[0.1])[0]
+    >>> u = np.sin(np.linspace(0, 2*np.pi, 100, endpoint=False))
+    >>> du_dx = gradient(u, spacings=[2*np.pi/100], periods={0: 2*np.pi})[0]
 
     >>> # 2D with BC
     >>> from mfgarchon.geometry.boundary import neumann_bc
@@ -143,11 +147,7 @@ def gradient(
     xp = backend.array_module if backend is not None else np
     dimension = u.ndim
 
-    # Apply ghost cells if BC provided
-    if bc is not None:
-        u_work = _apply_ghost_cells_nd(u, bc, time, spacings)
-    else:
-        u_work = u
+    u_work = _apply_ghost_cells_nd(u, bc, time, spacings, periods=periods)
 
     gradients = []
     for d in range(dimension):
@@ -167,11 +167,7 @@ def gradient(
         else:
             raise ValueError(f"Unknown gradient scheme: {scheme}")
 
-        # Extract interior if ghost cells were added
-        if bc is not None:
-            grad_d = _extract_interior(grad_d, dimension)
-
-        gradients.append(grad_d)
+        gradients.append(_extract_interior(grad_d, dimension))
 
     return gradients
 
@@ -231,6 +227,7 @@ def divergence(
     bc: BoundaryConditions | None = None,
     backend: ArrayBackend | None = None,
     time: float | None = None,
+    periods: dict[int, float] | None = None,
 ) -> NDArray:
     """
     Compute divergence ∇·F of a vector field.
@@ -247,6 +244,9 @@ def divergence(
         GPU backend.
     time : float
         Current time for time-dependent BCs.
+    periods : dict[int, float], optional
+        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
+        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
 
     Returns
     -------
@@ -257,7 +257,7 @@ def divergence(
     --------
     >>> Fx = np.ones((32, 32))  # Constant x-velocity
     >>> Fy = np.zeros((32, 32))  # Zero y-velocity
-    >>> div_F = divergence([Fx, Fy], spacings=[0.1, 0.1])
+    >>> div_F = divergence([Fx, Fy], spacings=[0.1, 0.1], periods={0: 3.2, 1: 3.2})
     """
     xp = backend.array_module if backend is not None else np
     dimension = len(F)
@@ -269,22 +269,12 @@ def divergence(
         if h < 1e-14:
             continue
 
-        F_d = F[d]
-
-        # Apply ghost cells if BC provided
-        if bc is not None:
-            F_d_work = _apply_ghost_cells_nd(F_d, bc, time, spacings)
-        else:
-            F_d_work = F_d
+        F_d_work = _apply_ghost_cells_nd(F[d], bc, time, spacings, periods=periods)
 
         # Central difference for divergence: ∂F_d/∂x_d
         dF_d = (_roll(xp, F_d_work, -1, d) - _roll(xp, F_d_work, 1, d)) / (2 * h)
 
-        # Extract interior if ghost cells were added
-        if bc is not None:
-            dF_d = _extract_interior(dF_d, dimension)
-
-        div += dF_d
+        div += _extract_interior(dF_d, dimension)
 
     return div
 
@@ -301,6 +291,7 @@ def laplacian(
     backend: ArrayBackend | None = None,
     time: float | None = None,
     geometry: Any = None,
+    periods: dict[int, float] | None = None,
 ) -> NDArray:
     """
     Compute Laplacian Δu = ∇·∇u on regular grid.
@@ -322,7 +313,10 @@ def laplacian(
         Current time for time-dependent BCs.
     geometry : grid, optional
         The grid ``u`` lives on, on which the face owner decides a ``region`` or ``sdf_region``
-        placement (#2512 row B1); without it, the grid ``bc`` is bound to, if any.
+        placement (#2512 row B1); without it, the grid ``bc`` is bound to, if any. Its periodic axes wrap.
+    periods : dict[int, float], optional
+        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
+        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
 
     Returns
     -------
@@ -333,15 +327,11 @@ def laplacian(
     --------
     >>> # u = x² + y², Δu = 4
     >>> u = X**2 + Y**2
-    >>> lap = laplacian(u, spacings=[dx, dy])
+    >>> lap = laplacian(u, spacings=[dx, dy], bc=dirichlet_bc(dimension=2, value=0.0))
     """
     xp = backend.array_module if backend is not None else np
 
-    # Apply ghost cells if BC provided
-    if bc is not None:
-        u_work = _apply_ghost_cells_nd(u, bc, time, spacings, geometry)
-    else:
-        u_work = u
+    u_work = _apply_ghost_cells_nd(u, bc, time, spacings, geometry, periods)
 
     lap = xp.zeros_like(u_work)
 
@@ -350,11 +340,7 @@ def laplacian(
         if h > 1e-14:
             lap += (_roll(xp, u_work, -1, d) - 2 * u_work + _roll(xp, u_work, 1, d)) / (h * h)
 
-    # Extract interior if ghost cells were added
-    if bc is not None:
-        lap = _extract_interior(lap, u.ndim)
-
-    return lap
+    return _extract_interior(lap, u.ndim)
 
 
 # =============================================================================
@@ -368,6 +354,7 @@ def hessian(
     bc: BoundaryConditions | None = None,
     backend: ArrayBackend | None = None,
     time: float | None = None,
+    periods: dict[int, float] | None = None,
 ) -> NDArray:
     """
     Compute Hessian tensor ∇²u = [∂²u/∂xᵢ∂xⱼ].
@@ -384,6 +371,9 @@ def hessian(
         GPU backend.
     time : float
         Current time for time-dependent BCs.
+    periods : dict[int, float], optional
+        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
+        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
 
     Returns
     -------
@@ -393,7 +383,7 @@ def hessian(
     Examples
     --------
     >>> u = X**2 + Y**2  # Shape (Nx, Ny)
-    >>> H = hessian(u, [dx, dy])  # Shape (Nx, Ny, 2, 2)
+    >>> H = hessian(u, [dx, dy], bc=dirichlet_bc(dimension=2, value=0.0))  # Shape (Nx, Ny, 2, 2)
     >>> # H[..., 0, 0] = ∂²u/∂x² = 2
     >>> # H[..., 1, 1] = ∂²u/∂y² = 2
     >>> # H[..., 0, 1] = ∂²u/∂x∂y = 0
@@ -401,11 +391,7 @@ def hessian(
     xp = backend.array_module if backend is not None else np
     d = u.ndim
 
-    # Apply ghost cells if BC provided
-    if bc is not None:
-        u_work = _apply_ghost_cells_nd(u, bc, time, spacings)
-    else:
-        u_work = u
+    u_work = _apply_ghost_cells_nd(u, bc, time, spacings, periods=periods)
 
     # Initialize Hessian tensor
     hess_shape = (*u.shape, d, d)
@@ -434,11 +420,7 @@ def hessian(
                     + _roll(xp, _roll(xp, u_work, 1, i), 1, j)
                 ) / (4 * hi * hj)
 
-            # Extract interior if ghost cells were added
-            if bc is not None:
-                d2u = _extract_interior(d2u, d)
-
-            H[..., i, j] = d2u
+            H[..., i, j] = _extract_interior(d2u, d)
 
     return H
 
@@ -457,6 +439,7 @@ def diffusion(
     domain_bounds: NDArray | None = None,
     time: float | None = None,
     geometry: Any = None,
+    periods: dict[int, float] | None = None,
 ) -> NDArray:
     """
     Compute diffusion ∇·(Σ∇u) with automatic dispatch based on coefficient type.
@@ -489,7 +472,11 @@ def diffusion(
         Current time for time-dependent BCs.
     geometry : grid, optional
         The grid ``u`` lives on, on which the face owner decides a ``region`` or ``sdf_region``
-        placement (#2512 row B1); without it, the grid ``bc`` is bound to, if any.
+        placement (#2512 row B1); without it, the grid ``bc`` is bound to, if any. Its periodic axes wrap.
+    periods : dict[int, float], optional
+        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
+        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
+        A ``bc`` that names a face of an axis that wraps, or carries any condition when every axis wraps, is refused.
 
     Returns
     -------
@@ -509,7 +496,7 @@ def diffusion(
     Examples
     --------
     >>> # Isotropic diffusion: σ = 0.1
-    >>> diff = diffusion(u, 0.1, [dx, dy])
+    >>> diff = diffusion(u, 0.1, [dx, dy], bc=bc)
     >>>
     >>> # Anisotropic: stronger in x than y
     >>> Sigma = np.array([[0.2, 0.0], [0.0, 0.05]])
@@ -519,9 +506,13 @@ def diffusion(
     >>> Sigma_field = np.zeros((*u.shape, 2, 2))
     >>> Sigma_field[..., 0, 0] = sigma_x  # σ_xx(x,y)
     >>> Sigma_field[..., 1, 1] = sigma_y  # σ_yy(x,y)
-    >>> diff = diffusion(u, Sigma_field, [dx, dy])
+    >>> diff = diffusion(u, Sigma_field, [dx, dy], bc=bc)
     """
+    from mfgarchon.geometry.boundary.conditions import bound_to, wrapped_axes
+
     d = u.ndim
+    bc = bound_to(bc, geometry)
+    periods = wrapped_axes(bc, geometry, periods, dimension=d)
 
     # Dispatch based on coefficient type. RFC #1596 (Path A): coeff is the PDE diffusion tensor D,
     # applied directly with NO internal squaring on any branch; conversion sigma->D lives in the one
@@ -529,29 +520,29 @@ def diffusion(
     # vector/tensor branches used the input directly -- the #1549 shape-flip.)
     if np.isscalar(coeff):
         # Isotropic: D·Δu (fast path)
-        lap = laplacian(u, spacings, bc=bc, backend=backend, time=time, geometry=geometry)
+        lap = laplacian(u, spacings, bc=bc, backend=backend, time=time, geometry=geometry, periods=periods)
         return float(coeff) * lap
 
     coeff = np.asarray(coeff)
 
     if coeff.ndim == 0:
         # 0-d array (scalar D wrapped in array)
-        lap = laplacian(u, spacings, bc=bc, backend=backend, time=time, geometry=geometry)
+        lap = laplacian(u, spacings, bc=bc, backend=backend, time=time, geometry=geometry, periods=periods)
         return float(coeff) * lap
 
     if coeff.ndim == 1 and len(coeff) == d:
         # Diagonal diffusion tensor: [D_0, D_1, ...] → diag(D) (values are D_i, used directly).
         # Convert to full tensor for uniform handling.
         Sigma = np.diag(coeff)
-        return _diffusion_tensor(u, Sigma, spacings, bc, domain_bounds, time, geometry)
+        return _diffusion_tensor(u, Sigma, spacings, bc, domain_bounds, time, geometry, periods)
 
     if coeff.ndim == 2 and coeff.shape == (d, d):
         # Constant tensor Σ
-        return _diffusion_tensor(u, coeff, spacings, bc, domain_bounds, time, geometry)
+        return _diffusion_tensor(u, coeff, spacings, bc, domain_bounds, time, geometry, periods)
 
     if coeff.shape == (*u.shape, d, d):
         # Spatially varying tensor Σ(x)
-        return _diffusion_tensor(u, coeff, spacings, bc, domain_bounds, time, geometry)
+        return _diffusion_tensor(u, coeff, spacings, bc, domain_bounds, time, geometry, periods)
 
     raise ValueError(
         f"Invalid coefficient shape {coeff.shape} for {d}D field. "
@@ -567,16 +558,18 @@ def _diffusion_tensor(
     domain_bounds: NDArray | None,
     time: float,
     geometry: Any = None,
+    periods: dict[int, float] | None = None,
 ) -> NDArray:
-    """Internal: dispatch tensor diffusion by dimension."""
+    """Internal: dispatch tensor diffusion by dimension. ``periods`` are the resolved periodic axes."""
     d = u.ndim
+    periods = periods or {}
 
     if d == 1:
-        return _tensor_diffusion_1d(u, Sigma, spacings[0], bc)
+        return _tensor_diffusion_1d(u, Sigma, spacings[0], bc, periods)
     elif d == 2:
-        return _tensor_diffusion_2d(u, Sigma, spacings[0], spacings[1], bc, domain_bounds, time, geometry)
+        return _tensor_diffusion_2d(u, Sigma, spacings[0], spacings[1], bc, domain_bounds, time, geometry, periods)
     else:
-        return _tensor_diffusion_nd(u, Sigma, tuple(spacings), bc, geometry)
+        return _tensor_diffusion_nd(u, Sigma, tuple(spacings), bc, geometry, periods)
 
 
 # =============================================================================
@@ -593,6 +586,7 @@ def advection(
     bc: BoundaryConditions | None = None,
     backend: ArrayBackend | None = None,
     time: float | None = None,
+    periods: dict[int, float] | None = None,
 ) -> NDArray:
     """
     Compute advection term for transport equation.
@@ -619,6 +613,9 @@ def advection(
         GPU backend.
     time : float
         Current time for time-dependent BCs.
+    periods : dict[int, float], optional
+        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
+        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
 
     Returns
     -------
@@ -633,7 +630,7 @@ def advection(
     Examples
     --------
     >>> # FP advection: dm/dt + ∇·(vm) = ...
-    >>> adv = advection(m, [vx, vy], [dx, dy], form="divergence")
+    >>> adv = advection(m, [vx, vy], [dx, dy], form="divergence", bc=bc)
     """
     xp = backend.array_module if backend is not None else np
     dimension = len(v)
@@ -643,20 +640,16 @@ def advection(
         if method == "upwind":
             # By the sign of the velocity (#2309): `gradient(scheme="upwind")` is the HJB momentum rule,
             # which selects on the sign of the field and is non-monotone for transport.
-            m_work = _apply_ghost_cells_nd(m, bc, time, spacings) if bc is not None else m
+            m_work = _apply_ghost_cells_nd(m, bc, time, spacings, periods=periods)
             result = xp.zeros_like(m_work)
             for d in range(dimension):
                 if spacings[d] < 1e-14:
                     continue
-                v_d = (
-                    _apply_ghost_cells_nd(v[d], velocity_boundary_conditions(bc), time, spacings)
-                    if bc is not None
-                    else v[d]
-                )
+                v_d = _apply_ghost_cells_nd(v[d], velocity_boundary_conditions(bc), time, spacings, periods=periods)
                 result += v_d * gradient_upwind_by_velocity(m_work, v_d, d, spacings[d], xp)
-            return _extract_interior(result, dimension) if bc is not None else result
+            return _extract_interior(result, dimension)
 
-        grad_m = gradient(m, spacings, scheme="central", bc=bc, backend=backend, time=time)
+        grad_m = gradient(m, spacings, scheme="central", bc=bc, backend=backend, time=time, periods=periods)
         result = xp.zeros_like(m)
         for d in range(dimension):
             result += v[d] * grad_m[d]
@@ -665,8 +658,10 @@ def advection(
     elif form == "divergence":
         # ∇·(vm)
         if method == "upwind":
-            return _divergence_upwind(m, v, spacings, bc, backend, time)
-        return divergence([v[d] * m for d in range(dimension)], spacings, bc=bc, backend=backend, time=time)
+            return _divergence_upwind(m, v, spacings, bc, backend, time, periods)
+        return divergence(
+            [v[d] * m for d in range(dimension)], spacings, bc=bc, backend=backend, time=time, periods=periods
+        )
 
     else:
         raise ValueError(f"Unknown advection form: {form}")
@@ -678,12 +673,18 @@ def advection(
 
 
 def _apply_ghost_cells_nd(
-    u: NDArray, bc: BoundaryConditions, time: float, spacings: list[float] | tuple[float, ...], geometry: Any = None
+    u: NDArray,
+    bc: BoundaryConditions | None,
+    time: float | None,
+    spacings: list[float] | tuple[float, ...],
+    geometry: Any = None,
+    periods: dict[int, float] | None = None,
 ) -> NDArray:
-    """Apply ghost cells using boundary conditions, at the grid's spacing (#2140), on ``geometry`` when given."""
+    """One ghost layer at the grid's spacing (#2140): the periodic axes wrapped (#3125), the others from ``bc``, on
+    ``geometry`` when given."""
     from mfgarchon.geometry.boundary import pad_array_with_ghosts
 
-    return pad_array_with_ghosts(u, bc, ghost_depth=1, time=time, geometry=geometry, spacing=spacings)
+    return pad_array_with_ghosts(u, bc, ghost_depth=1, time=time, geometry=geometry, spacing=spacings, periods=periods)
 
 
 def _extract_interior(u_padded: NDArray, dimension: int) -> NDArray:
@@ -698,30 +699,24 @@ def _divergence_upwind(
     spacings: list[float] | tuple[float, ...],
     bc: BoundaryConditions | None,
     backend: ArrayBackend | None,
-    time: float,
+    time: float | None,
+    periods: dict[int, float] | None = None,
 ) -> NDArray:
-    """Upwind divergence ``div(v m)``, padding the density with ``bc`` and the velocity with its edge value."""
+    """Upwind divergence ``div(v m)``, padding the density with ``bc`` and the velocity with its edge value; a
+    periodic axis wraps both."""
     xp = backend.array_module if backend is not None else np
     dimension = len(v)
 
     div = xp.zeros_like(m)
-    m_work = _apply_ghost_cells_nd(m, bc, time, spacings) if bc is not None else m
+    m_work = _apply_ghost_cells_nd(m, bc, time, spacings, periods=periods)
 
     for d in range(dimension):
         h = spacings[d]
         if h < 1e-14:
             continue
 
-        v_d_work = (
-            _apply_ghost_cells_nd(v[d], velocity_boundary_conditions(bc), time, spacings) if bc is not None else v[d]
-        )
-        dF_d = divergence_upwind_by_velocity(m_work, v_d_work, d, h, xp)
-
-        # Extract interior if ghost cells were added
-        if bc is not None:
-            dF_d = _extract_interior(dF_d, dimension)
-
-        div += dF_d
+        v_d_work = _apply_ghost_cells_nd(v[d], velocity_boundary_conditions(bc), time, spacings, periods=periods)
+        div += _extract_interior(divergence_upwind_by_velocity(m_work, v_d_work, d, h, xp), dimension)
 
     return div
 
@@ -882,6 +877,7 @@ def _tensor_diffusion_1d(
     Sigma: NDArray | float,
     dx: float,
     bc: BoundaryConditions | None,
+    periods: dict[int, float],
 ) -> NDArray:
     """1D tensor diffusion (reduces to scalar)."""
     if isinstance(Sigma, np.ndarray):
@@ -897,19 +893,17 @@ def _tensor_diffusion_1d(
     # Apply BC using flux-conservative ghost cells
     # For tensor diffusion with no-flux BC, use mode='edge' for flux conservation.
     # Rationale: Same as 2D case - divergence-form diffusion needs FLUX-based ghost cells.
-    if bc is not None:
-        # Check if this is a uniform no-flux/Neumann BC. `.type` is a uniform BC's one segment, read through the
-        # owner (`BoundaryConditions.uniform_segment`), and raises for any other BC (#2512 row B1).
-        is_noflux = bc.type.lower() in ["no_flux", "neumann"]
-
-        if is_noflux:
-            # Use mode='edge' for flux conservation (zero flux at boundary)
-            u_padded = np.pad(u, 1, mode="edge")
-        else:
-            # Use unified interface for other BC types
-            u_padded = _apply_ghost_cells_nd(u, bc, 0.0, (dx,))
+    if periods or bc is None:
+        # The axis wraps, at the layout its period decides (#3125); with no period and no bc, the ghost layer refuses.
+        u_padded = _apply_ghost_cells_nd(u, bc, 0.0, (dx,), periods=periods)
+    # Check if this is a uniform no-flux/Neumann BC. `.type` is a uniform BC's one segment, read through the owner
+    # (`BoundaryConditions.uniform_segment`), and raises for any other BC (#2512 row B1).
+    elif bc.type.lower() in ["no_flux", "neumann"]:
+        # Use mode='edge' for flux conservation (zero flux at boundary)
+        u_padded = np.pad(u, 1, mode="edge")
     else:
-        u_padded = np.pad(u, 1, mode="wrap")
+        # Use unified interface for other BC types
+        u_padded = _apply_ghost_cells_nd(u, bc, 0.0, (dx,))
 
     Nx = len(u)
 
@@ -926,8 +920,17 @@ def _tensor_diffusion_1d(
         return (flux[1:] - flux[:-1]) / dx
 
 
-def _is_no_flux(bc: BoundaryConditions | None, dimension: int, tensor: NDArray, geometry: Any = None) -> bool:
-    """Does every wall face resolve to a zero-flux wall, the case whose boundary face flux must vanish (#2232)?
+def _is_no_flux(
+    bc: BoundaryConditions | None,
+    dimension: int,
+    tensor: NDArray,
+    geometry: Any = None,
+    periods: dict[int, float] | None = None,
+) -> bool:
+    """Does every boundary face resolve to a zero-flux wall, the case whose boundary face flux must vanish (#2232)?
+
+    A periodic axis (``periods``, #3125) has no wall: its faces are not zero-flux, so a grid with one reads False here,
+    or is refused when ``tensor`` has an off-diagonal entry, as a BC zero-flux on some faces only is.
 
     Read face by face from the face owner (#2512 row B1), so a uniform ``no_flux_bc`` and the same no-flux
     spelt one segment per face give one answer (#2626: the per-face spelling read False here and leaked mass
@@ -945,11 +948,16 @@ def _is_no_flux(bc: BoundaryConditions | None, dimension: int, tensor: NDArray, 
     if not isinstance(bc, BoundaryConditions):
         return False
 
+    periods = periods or {}
     uniform = bc.uniform_segment  # one condition on every face, read with no placement and so no geometry
-    if uniform is not None:
+    if uniform is not None and not periods:
         return uniform.bc_type == BCType.NO_FLUX
     faces = [BoundaryFace(axis, side) for axis in range(dimension) for side in ("min", "max")]
-    no_flux = [bc.segment_for_face(face, geometry).bc_type == BCType.NO_FLUX for face in faces]
+    no_flux = [
+        axis_side.axis not in periods
+        and (uniform or bc.segment_for_face(axis_side, geometry)).bc_type == BCType.NO_FLUX
+        for axis_side in faces
+    ]
     if all(no_flux):
         return True
     if any(no_flux):
@@ -958,8 +966,8 @@ def _is_no_flux(bc: BoundaryConditions | None, dimension: int, tensor: NDArray, 
         if np.any(off_diagonal != 0.0):
             walls = ", ".join(f.to_string() for f, nf in zip(faces, no_flux, strict=True) if nf)
             raise NotImplementedError(
-                f"Tensor diffusion: the walls {walls} are no-flux and the others are not, and the diffusion "
-                "tensor has off-diagonal entries. This kernel zeroes the cross flux on every wall or on none, so "
+                f"Tensor diffusion: the walls {walls} are no-flux and the other faces are not (or wrap), and the "
+                "diffusion tensor has off-diagonal entries. This kernel zeroes the cross flux on every wall or on none, so "
                 "it cannot honour no-flux on some walls only: either reading would leak mass or block a flux "
                 "the BC allows. Use a BC that is no-flux on every wall, or a diagonal tensor (#2632)."
             )
@@ -975,6 +983,7 @@ def _tensor_diffusion_2d(
     domain_bounds: NDArray | None,
     time: float,
     geometry: Any = None,
+    periods: dict[int, float] | None = None,
 ) -> NDArray:
     """2D tensor diffusion with optional Numba JIT."""
     from mfgarchon.geometry.boundary import pad_array_with_ghosts
@@ -996,29 +1005,24 @@ def _tensor_diffusion_2d(
     # operations (HJB, semi-Lagrangian). But divergence-form diffusion needs FLUX-based
     # ghost cells: zero flux at boundary requires ghost=boundary (mode='edge'), not
     # ghost=next_interior (reflection). See Issue #542 vs flux conservation.
-    if bc is not None:
-        from mfgarchon.geometry.boundary.conditions import BoundaryConditions
+    from mfgarchon.geometry.boundary.conditions import BoundaryConditions
 
-        # Check if this is a uniform no-flux/Neumann BC
-        is_noflux = False
-        if isinstance(bc, BoundaryConditions):
-            # Mixed BC - use unified interface (may not be uniform no-flux)
-            u_padded = pad_array_with_ghosts(u, bc, ghost_depth=1, time=time, geometry=geometry, spacing=(dx, dy))
-        else:
-            # Not a BoundaryConditions: read by its .type
-            is_noflux = bc.type.lower() in ["no_flux", "neumann"]
-
-            if is_noflux:
-                # Use mode='edge' for flux conservation (zero flux at boundary)
-                u_padded = np.pad(u, 1, mode="edge")
-            else:
-                # Use unified interface for other BC types
-                u_padded = pad_array_with_ghosts(u, bc, ghost_depth=1, time=time, geometry=geometry, spacing=(dx, dy))
+    if bc is None or isinstance(bc, BoundaryConditions):
+        # The periodic axes wrap (#3125) and the BC gives the walls; with no bc, every axis must wrap.
+        u_padded = pad_array_with_ghosts(
+            u, bc, ghost_depth=1, time=time, geometry=geometry, spacing=(dx, dy), periods=periods
+        )
+    # Not a BoundaryConditions: read by its .type
+    elif bc.type.lower() in ["no_flux", "neumann"]:
+        # Use mode='edge' for flux conservation (zero flux at boundary)
+        u_padded = np.pad(u, 1, mode="edge")
     else:
-        # Default to periodic if no BC specified
-        u_padded = np.pad(u, 1, mode="wrap")
+        # Use unified interface for other BC types
+        u_padded = pad_array_with_ghosts(
+            u, bc, ghost_depth=1, time=time, geometry=geometry, spacing=(dx, dy), periods=periods
+        )
 
-    zero_wall_flux = _is_no_flux(bc, 2, Sigma_full, geometry)
+    zero_wall_flux = _is_no_flux(bc, 2, Sigma_full, geometry, periods)
 
     # Use JIT kernel if available
     if USE_NUMBA and NUMBA_AVAILABLE:
@@ -1068,6 +1072,7 @@ def _tensor_diffusion_nd(
     spacings: tuple[float, ...],
     bc: BoundaryConditions | None,
     geometry: Any = None,
+    periods: dict[int, float] | None = None,
 ) -> NDArray:
     """General nD tensor diffusion."""
     d = u.ndim
@@ -1080,11 +1085,18 @@ def _tensor_diffusion_nd(
         Sigma_full = Sigma
 
     # Apply BC
-    if bc is not None:
+    periods = periods or {}
+    if periods and len(periods) < d:
+        raise NotImplementedError(
+            f"nD tensor diffusion pads every axis one way, so it cannot wrap the periodic axes {sorted(periods)} and "
+            f"give the other {d - len(periods)} axes a wall (#3125)."
+        )
+    if periods or bc is None:
+        # Every axis wraps, at the layout its period decides (#3125); with no period and no bc, the ghost layer refuses.
+        u_padded = _apply_ghost_cells_nd(u, bc, None, spacings, periods=periods)
+    else:
         bc_type = bc.type.lower()
-        if bc_type == "periodic":
-            u_padded = np.pad(u, 1, mode="wrap")
-        elif bc_type in ["no_flux", "neumann"]:
+        if bc_type in ["no_flux", "neumann"]:
             u_padded = np.pad(u, 1, mode="edge")
         elif bc_type == "flux":
             from mfgarchon.geometry.boundary.applicator_fdm import _refuse_a_type_with_no_ghost
@@ -1094,10 +1106,8 @@ def _tensor_diffusion_nd(
             _refuse_a_type_with_no_ghost(BCType.FLUX, reader="The nD tensor diffusion's ghost padding")
         else:
             u_padded = np.pad(u, 1, mode="constant", constant_values=0.0)
-    else:
-        u_padded = np.pad(u, 1, mode="wrap")
 
-    zero_wall_flux = _is_no_flux(bc, d, Sigma_full, geometry)
+    zero_wall_flux = _is_no_flux(bc, d, Sigma_full, geometry, periods)
     result = np.zeros(shape, dtype=u.dtype)
 
     for i in range(d):

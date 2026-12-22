@@ -75,15 +75,9 @@ def _answers(bc: BoundaryConditions, grid: TensorProductGrid, face: tuple[int, s
     other_corner, middle = corner.copy(), corner.copy()
     other_corner[1 - axis], middle[1 - axis] = 1.0, 0.5
 
-    def same_periodicity(part: BCSegment, governing: BCSegment) -> bool:  # `value_gradient`'s equivalent
-        return (part.bc_type == BCType.PERIODIC) == (governing.bc_type == BCType.PERIODIC)
-
     entries = {
         "segment_for_face, the window's face": lambda: bc.segment_for_face(name, grid).name,
         "segment_for_face, the opposite face": lambda: bc.segment_for_face(opposite, grid).name,
-        "segment_for_face, value_gradient's equivalent": lambda: (
-            bc.segment_for_face(name, grid, equivalent=same_periodicity).name
-        ),
         "segment_for_point, a corner": lambda: bc.segment_for_point(corner, geometry=grid).name,
         "segment_for_point, mid-face": lambda: bc.segment_for_point(middle, geometry=grid).name,
         "face_segments_at_point, the other corner": lambda: ",".join(

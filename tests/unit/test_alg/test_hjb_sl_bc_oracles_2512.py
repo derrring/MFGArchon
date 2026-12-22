@@ -48,7 +48,7 @@ from test_hjb_fdm_bc_oracles_2512 import (
 import numpy as np
 
 from mfgarchon.alg.numerical.hjb_solvers.hjb_semi_lagrangian import HJBSemiLagrangianSolver
-from mfgarchon.geometry.boundary import BCType, neumann_bc, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import BCType, neumann_bc, no_flux_bc
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -65,7 +65,6 @@ CELLS = {
     "no_flux_uniform_2d": replace(FDM_CELLS["no_flux_uniform_2d"], **_2D),
     "no_flux_faced_2d": replace(FDM_CELLS["no_flux_faced_2d"], **_2D),
     "periodic_uniform_2d": replace(FDM_CELLS["periodic_uniform_2d"], **_2D),
-    "periodic_faced_2d": replace(FDM_CELLS["periodic_faced_2d"], **_2D),
 }
 
 # Errors at t = 0 per level, and each no-flux cell's largest second-order slope miss at the finest level, measured at
@@ -76,7 +75,6 @@ MEASURED = {
     "no_flux_uniform_2d": (1.9471e-01, 8.3997e-02),
     "no_flux_faced_2d": (1.9471e-01, 8.3997e-02),
     "periodic_uniform_2d": (2.3239e-01, 1.0399e-01),
-    "periodic_faced_2d": (2.3239e-01, 1.0399e-01),
 }
 SLOPE_MEASURED = {"no_flux_1d": 4.03e-06, "no_flux_uniform_2d": 1.79e-03, "no_flux_faced_2d": 1.79e-03}
 
@@ -85,14 +83,13 @@ SLOPE_MEASURED = {"no_flux_1d": 4.03e-06, "no_flux_uniform_2d": 1.79e-03, "no_fl
 #   semi-Lagrangian step of CFL number 95.98 needs 107 sub-steps at cfl_target=0.9, more than max_substeps=100".
 # - periodic_1d under no-flux: errors 8.2907e-01, 8.2391e-01, 8.1894e-01; the seam opens by 0.62, 0.72, 0.78.
 # - no_flux_{uniform,faced}_2d under periodic: errors 1.2401e+00, 1.2971e+00.
-# - periodic_{uniform,faced}_2d under no-flux: errors 1.4273e+00, 1.4112e+00; the seam opens by 1.4.
-RIVALS: dict[str, tuple[str, Callable[[], BoundaryConditions]]] = {
-    "no_flux_1d": ("periodic", lambda: periodic_bc(dimension=1)),
+# - periodic_uniform_2d under no-flux: errors 1.4273e+00, 1.4112e+00; the seam opens by 1.4.
+RIVALS: dict[str, tuple[str, Callable[[], BoundaryConditions | None]]] = {
+    "no_flux_1d": ("periodic", lambda: None),
     "periodic_1d": ("no-flux", lambda: no_flux_bc(dimension=1)),
-    "no_flux_uniform_2d": ("periodic", lambda: periodic_bc(dimension=2)),
-    "no_flux_faced_2d": ("periodic", lambda: periodic_bc(dimension=2)),
+    "no_flux_uniform_2d": ("periodic", lambda: None),
+    "no_flux_faced_2d": ("periodic", lambda: None),
     "periodic_uniform_2d": ("no-flux", lambda: no_flux_bc(dimension=2)),
-    "periodic_faced_2d": ("no-flux", lambda: no_flux_bc(dimension=2)),
 }
 
 # A Neumann of 0 and a nonzero Neumann, each against the no-flux cell it is read as, in each construction.
@@ -126,7 +123,9 @@ def _type_of(name: str) -> str:
 def test_every_declared_bc_type_is_covered_in_both_dimensions():
     """No-flux and periodic by an oracle cell, Neumann by the no-flux cell plus the zero-value routing pin and the
     refusal pin, in 1-D and 2-D. A type added to the declaration without one fails here."""
-    declared = {t.value for t in SL._SUPPORTED_BC_TYPES}
+    declared = {t.value for t in SL._SUPPORTED_BC_TYPES} | {
+        "periodic"
+    }  # and a domain periodic on every axis, which the family accepts and the geometry declares (#3125)
     for dim in (1, 2):
         covered = {_type_of(name) for name in CELLS if name.endswith(f"_{dim}d")}
         if any(k.startswith(f"{dim}d") for k in NEUMANN_ZERO) and any(k.startswith(f"{dim}d") for k in NEUMANN_VALUE):

@@ -283,7 +283,6 @@ def validate_boundary_conditions(
 
     Checks:
     - BC dimension matches geometry dimension (error if mismatch)
-    - Periodic BC is only used on Cartesian grids (warning otherwise)
 
     Args:
         boundary_conditions: BoundaryConditions object (or None to skip).
@@ -294,9 +293,6 @@ def validate_boundary_conditions(
 
     Issue #679: BC-geometry compatibility validation.
     """
-    from mfgarchon.geometry.boundary.types import BCType
-    from mfgarchon.geometry.protocol import GeometryType
-
     result = ValidationResult()
 
     if boundary_conditions is None:
@@ -312,24 +308,6 @@ def validate_boundary_conditions(
             f"Boundary condition dimension ({bc_dim}) does not match geometry dimension ({geo_dim})",
             location="boundary_conditions",
             suggestion=f"Create boundary conditions with dimension={geo_dim}",
-        )
-
-    # --- Check 2: Periodic BC on non-Cartesian geometry ---
-    segments = getattr(boundary_conditions, "segments", [])
-    default_bc = getattr(boundary_conditions, "default_bc", None)
-    geo_type = geometry.geometry_type
-
-    has_periodic = default_bc == BCType.PERIODIC
-    if not has_periodic:
-        has_periodic = any(getattr(seg, "bc_type", None) == BCType.PERIODIC for seg in segments)
-
-    if has_periodic and geo_type != GeometryType.CARTESIAN_GRID:
-        geo_name = type(geometry).__name__
-        result.add_warning(
-            f"Periodic boundary conditions are intended for Cartesian grids, "
-            f"but geometry is {geo_name} (type: {geo_type.value})",
-            location="boundary_conditions",
-            suggestion="Use Dirichlet, Neumann, or Robin BC for non-Cartesian geometries",
         )
 
     return result

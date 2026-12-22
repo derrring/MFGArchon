@@ -1,4 +1,4 @@
-"""Every solver that declares PERIODIC must return a periodic field. Issue #1822.
+"""Every solver that accepts a periodic domain must return a periodic field. Issue #1822.
 
 `TensorProductGrid(bounds=[(0, 1)], Nx_points=[21])` is endpoint-inclusive, so under a periodic
 boundary condition `x[0]` and `x[-1]` are the same physical point and any field a solver returns
@@ -18,8 +18,8 @@ Each failure is marked `xfail(strict=True)` with the issue that owns it, so:
 
 - fixing a solver turns its XFAIL into an XPASS, which `strict=True` reports as a failure, forcing
   the marker to be removed in the same change -- the count can only go down;
-- a solver that starts declaring PERIODIC without honouring it is caught by the coverage test
-  below rather than by nobody.
+- a solver in the searched modules that starts accepting a periodic domain without honouring it is
+  in the matrix, because the matrix is every searched solver that does not refuse one (#3125).
 
 The order matters and is stated in #1822: this test comes first precisely so per-solver repair has
 a number to move. Patching the eight in eight PRs without it is how the class stayed invisible
@@ -28,6 +28,7 @@ through #1257 and #1739, each of which fixed one stage of one solver.
 
 from __future__ import annotations
 
+import functools
 import importlib
 import inspect
 
@@ -42,14 +43,26 @@ from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonia
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import dirichlet_bc, neumann_bc, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import dirichlet_bc, neumann_bc, no_flux_bc
 from mfgarchon.geometry.boundary.invariants import bc_residual, mass_drift, seam
 from mfgarchon.geometry.boundary.types import BCType
+
+
+class _PeriodicDomain:
+    """The periodic column of the surface matrix: a domain periodic on its one axis, which is the geometry's to
+    declare and not a BC type (#3125). Named as the column was, so its rows keep their IDs. Its residual is the seam."""
+
+    name = "PERIODIC"
+
+
+PERIODIC = _PeriodicDomain()
 
 
 def _residual_of(solved, bc_type) -> float:
     """Adapter: `_solve_with_bc` returns (field, kind, x); the owner takes them separately."""
     field, kind, x = solved
+    if bc_type is PERIODIC:
+        return seam(np.asarray(field))
     return bc_residual(field, bc_type, x, kind)
 
 
@@ -82,9 +95,8 @@ def _M(x):
     return 1.0 + 0.5 * np.cos(2 * np.pi * x + 1.1)
 
 
-# The modules searched for PERIODIC-declaring solvers. Listed rather than walked, because a walk
-# imports optional-backend modules as a side effect; `test_the_matrix_covers_every_declaring_solver`
-# is what stops this list going stale.
+# The modules searched for solvers. Listed rather than walked, because a walk imports optional-backend
+# modules as a side effect.
 _SEARCHED = (
     "mfgarchon.alg.numerical.hjb_solvers.hjb_semi_lagrangian",
     "mfgarchon.alg.numerical.hjb_solvers.hjb_weno",
@@ -237,19 +249,31 @@ def _solvers_declaring_any_bc() -> dict[str, type]:
     return found
 
 
-def _declaring_solvers() -> dict[str, type]:
-    """Every searched class whose declaration contains PERIODIC.
+@functools.cache
+def _accepting_solvers() -> dict[str, type]:
+    """Every searched class that builds on the periodic fixture rather than refusing it.
 
-    Narrower than `_solvers_declaring_any_bc` on purpose: the seam and mass invariants are
-    statements ABOUT periodicity, so a solver that does not claim it has nothing to answer for
-    there. The surface matrix below is the one that must not be scoped this way.
+    A periodic axis is the domain's to declare (#3125), so no class declares PERIODIC: building on a periodic domain
+    is the claim. Narrower than `_solvers_declaring_any_bc` on purpose: the seam and mass invariants are statements
+    ABOUT periodicity, so a solver that refuses a periodic domain has nothing to answer for there. A refusal that
+    does not name the periodic axis is not that refusal, and is raised rather than read as one.
     """
-    return {n: c for n, c in _solvers_declaring_any_bc().items() if BCType.PERIODIC in _declared_bc_types(c)}
+    x = np.linspace(0.0, 1.0, NX)
+    accepting: dict[str, type] = {}
+    for name, cls in _solvers_declaring_any_bc().items():
+        try:
+            cls(_periodic_problem(), **_solver_kwargs(cls, x, NX))
+        except (ValueError, NotImplementedError) as refusal:
+            if "periodic" not in str(refusal):
+                raise
+            continue
+        accepting[name] = cls
+    return accepting
 
 
 def _periodic_problem(nx: int = NX, nt: int = NT) -> MFGProblem:
     return MFGProblem(
-        geometry=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], boundary_conditions=periodic_bc(dimension=1)),
+        geometry=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], periodic_dims=(0,)),
         T=0.5,
         Nt=nt,
         volatility=0.3,
@@ -333,7 +357,7 @@ def _solve_periodic(cls: type, nx: int = NX, nt: int = NT) -> np.ndarray:
 
 
 def _parametrised():
-    for name, cls in sorted(_declaring_solvers().items()):
+    for name, cls in sorted(_accepting_solvers().items()):
         marks = []
         if name in KNOWN_NOT_HONOURED:
             issue, exc = KNOWN_NOT_HONOURED[name]
@@ -341,7 +365,7 @@ def _parametrised():
                 pytest.mark.xfail(
                     strict=True,
                     raises=exc,
-                    reason=f"{name} declares PERIODIC and does not honour it ({issue})",
+                    reason=f"{name} accepts a periodic domain and does not honour it ({issue})",
                 )
             )
         yield pytest.param(name, cls, marks=marks, id=name)
@@ -354,14 +378,14 @@ def test_a_periodic_solve_returns_a_periodic_field(name, cls):
     assert np.isfinite(np.asarray(field)).all(), f"{name} produced non-finite values"
     measured = seam(field)
     assert measured < SEAM_TOL, (
-        f"{name} declares BCType.PERIODIC but returned a field with a seam of {measured:.4e} between "
+        f"{name} accepts a periodic domain but returned a field with a seam of {measured:.4e} between "
         f"x_min and x_max, which are the same physical point on a periodic domain"
     )
 
 
 def _fp_parametrised():
     """The FP half, which is where mass conservation is a question at all."""
-    for name, cls in sorted(_declaring_solvers().items()):
+    for name, cls in sorted(_accepting_solvers().items()):
         if not hasattr(cls, "solve_fp_system"):
             continue
         marks = []
@@ -402,71 +426,15 @@ def test_a_periodic_fp_solve_conserves_mass_in_the_limit(name, cls):
     )
 
 
-def _declaring_solvers_from_source() -> set[str]:
-    """The same question answered from the package's SOURCE TEXT, not from imports.
-
-    Deliberately a second mechanism. The obvious coverage test -- compare `_parametrised()` against
-    `_declaring_solvers()` -- is tautological, because both derive from `_SEARCHED`: dropping a
-    module from that tuple removes it from each side and the comparison still passes. Measured:
-    deleting `fp_fvm` from `_SEARCHED` left that version of this test green while the matrix
-    silently stopped covering a solver. An AST walk over the files cannot be narrowed by editing
-    `_SEARCHED`, which is the whole point.
-    """
-    import ast
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[3] / "mfgarchon" / "alg" / "numerical"
-    names: set[str] = set()
-    for path in sorted(root.rglob("*.py")):
-        source = path.read_text()
-        if "_SUPPORTED_BC_TYPES" not in source and "supported_bc_types" not in source:
-            continue
-        for node in ast.walk(ast.parse(source)):
-            if not isinstance(node, ast.ClassDef):
-                continue
-            for stmt in node.body:
-                targets = [stmt.target] if isinstance(stmt, ast.AnnAssign) else getattr(stmt, "targets", [])
-                # BOTH names. `_validate_bc_support` (base_solver.py) reads the PUBLIC
-                # `supported_bc_types`, so a class declaring only that one advertises PERIODIC
-                # through the real gate while being invisible to a private-name-only scan.
-                if not any(
-                    isinstance(t, ast.Name) and t.id in ("_SUPPORTED_BC_TYPES", "supported_bc_types") for t in targets
-                ):
-                    continue
-                if stmt.value is not None and "PERIODIC" in ast.get_source_segment(source, stmt.value):
-                    names.add(node.name)
-    return names
-
-
-def test_the_matrix_covers_every_declaring_solver():
-    """A new solver cannot declare PERIODIC and quietly sit outside this ratchet.
-
-    Without this, the file measures whatever it happens to list, and a solver added later is
-    absent rather than failing -- which reads identically to passing.
-    """
-    from_source = _declaring_solvers_from_source()
-    parametrised = {p.id for p in _parametrised()}
-    uncovered = from_source - parametrised
-    assert not uncovered, (
-        f"these classes declare PERIODIC in their source and are not in this matrix: "
-        f"{sorted(uncovered)}. Add them, or the ratchet measures whatever it happens to list."
-    )
-    # The reverse direction is deliberately NOT asserted. A subclass inherits the declaration
-    # without restating it, so it reaches a user as a PERIODIC-declaring solver while defining no
-    # `_SUPPORTED_BC_TYPES` of its own -- it belongs in the matrix and will never appear in an AST
-    # walk of declaration sites. The worked example was `FPSLAdjointSolver <- FPSLSolver` (#710),
-    # removed by #2343; the asymmetry is a property of the AST walk, not of that one class.
-
-
 def test_the_known_broken_list_names_only_solvers_that_exist():
     """A stale entry here would silently xfail nothing and hide a regression elsewhere."""
-    declaring = set(_declaring_solvers())
-    stale = set(KNOWN_NOT_HONOURED) - declaring
-    assert not stale, f"KNOWN_NOT_HONOURED names solvers that no longer declare PERIODIC: {sorted(stale)}"
+    accepting = set(_accepting_solvers())
+    stale = set(KNOWN_NOT_HONOURED) - accepting
+    assert not stale, f"KNOWN_NOT_HONOURED names solvers that no longer accept a periodic domain: {sorted(stale)}"
 
 
 # ---------------------------------------------------------------------------
-# The rest of the declared surface (#1574). PERIODIC above is one column of it.
+# The rest of the declared surface (#1574), with a periodic-domain column for each solver that accepts one.
 # ---------------------------------------------------------------------------
 
 # Every BC type each solver declares, driven through one solve, against the invariant that type
@@ -498,7 +466,6 @@ BC_FACTORIES = {
     BCType.NO_FLUX: lambda: no_flux_bc(dimension=1),
     BCType.NEUMANN: lambda: neumann_bc(dimension=1),
     BCType.DIRICHLET: lambda: dirichlet_bc(dimension=1, value=0.0),
-    BCType.PERIODIC: lambda: periodic_bc(dimension=1),
 }
 
 # (solver, BC) pairs that do not honour what they declare, measured on this fixture.
@@ -569,7 +536,7 @@ SURFACE_NOT_HONOURED = {
 
 def _solve_with_bc(cls, bc_type, nx, nt, seed=SEED):
     x = np.linspace(0.0, 1.0, nx)
-    problem = _problem_with_bc(BC_FACTORIES[bc_type](), nx, nt)
+    problem = _periodic_problem(nx, nt) if bc_type is PERIODIC else _problem_with_bc(BC_FACTORIES[bc_type](), nx, nt)
     kwargs = _solver_kwargs(cls, x, nx, seed)
     solver = cls(problem, **kwargs)
     if hasattr(solver, "solve_hjb_system"):
@@ -592,6 +559,12 @@ def _surface_params():
                     pytest.mark.xfail(strict=True, raises=exc, reason=f"{name} declares {bc_type.name}: {issue}")
                 )
             yield pytest.param(name, cls, bc_type, marks=marks, id=f"{name}-{bc_type.name}")
+        if name in _accepting_solvers():
+            marks = []
+            if (name, PERIODIC.name) in SURFACE_NOT_HONOURED:
+                issue, exc = SURFACE_NOT_HONOURED[(name, PERIODIC.name)]
+                marks.append(pytest.mark.xfail(strict=True, raises=exc, reason=f"{name} on a periodic domain: {issue}"))
+            yield pytest.param(name, cls, PERIODIC, marks=marks, id=f"{name}-{PERIODIC.name}")
 
 
 # A seeded stochastic row whose single-seed verdict is a draw: its residual at each grid is the mean over these seeds,
@@ -666,10 +639,10 @@ def test_the_three_point_check_can_fail(residuals, refusal):
     must pass: a converging sequence, and HJBGFDMSolver's (#1841), which reaches round-off and stops.
     """
     if refusal is None:
-        _assert_refinement_converges("Planted", BCType.PERIODIC, residuals)
+        _assert_refinement_converges("Planted", PERIODIC, residuals)
     else:
         with pytest.raises(AssertionError, match=refusal):
-            _assert_refinement_converges("Planted", BCType.PERIODIC, residuals)
+            _assert_refinement_converges("Planted", PERIODIC, residuals)
 
 
 def test_every_declared_pair_is_either_measured_or_named_uncovered():
@@ -755,11 +728,11 @@ def test_the_gfdm_periodic_solve_is_a_solution_and_not_a_periodic_looking_artefa
 
 
 @pytest.mark.parametrize(
-    ("bc_factory", "geometry_periodic_dims", "declares"),
-    [(periodic_bc, (), "()"), (no_flux_bc, (0,), "(0,)")],
+    ("periodic_problem", "geometry_periodic_dims", "declares"),
+    [(True, (), "()"), (False, (0,), "(0,)")],
     ids=["periodic-problem-nonperiodic-cloud", "walled-problem-periodic-cloud"],
 )
-def test_a_collocation_geometry_that_contradicts_the_bc_is_refused(bc_factory, geometry_periodic_dims, declares):
+def test_a_collocation_geometry_that_contradicts_the_bc_is_refused(periodic_problem, geometry_periodic_dims, declares):
     """Topology and boundary conditions must agree, and both directions used to fail silently.
 
     The geometry decides topology -- a torus has no boundary -- while the BC decides what happens at
@@ -776,7 +749,7 @@ def test_a_collocation_geometry_that_contradicts_the_bc_is_refused(bc_factory, g
     geometry = Hyperrectangle(bounds=np.array([[0.0, 1.0]]), periodic_dims=geometry_periodic_dims)
     with pytest.raises(ValueError, match="declares periodic axes"):
         HJBGFDMSolver(
-            _problem_with_bc(bc_factory(dimension=1), NX, NT),
+            _periodic_problem(NX, NT) if periodic_problem else _problem_with_bc(no_flux_bc(dimension=1), NX, NT),
             collocation_points=np.linspace(0.0, 1.0, NX).reshape(-1, 1),
             collocation_geometry=geometry,
         )
@@ -791,9 +764,9 @@ def test_a_collocation_geometry_that_agrees_with_the_bc_is_accepted():
     from mfgarchon.geometry.implicit.hyperrectangle import Hyperrectangle
 
     x = np.linspace(0.0, 1.0, NX).reshape(-1, 1)
-    for bc_factory, dims in ((periodic_bc, (0,)), (no_flux_bc, ())):
+    for problem, dims in ((_periodic_problem(NX, NT), (0,)), (_problem_with_bc(no_flux_bc(dimension=1), NX, NT), ())):
         HJBGFDMSolver(
-            _problem_with_bc(bc_factory(dimension=1), NX, NT),
+            problem,
             collocation_points=x,
             collocation_geometry=Hyperrectangle(bounds=np.array([[0.0, 1.0]]), periodic_dims=dims),
         )  # must not raise

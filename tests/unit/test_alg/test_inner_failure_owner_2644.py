@@ -249,24 +249,25 @@ def test_the_1d_newton_refuses_an_exhausted_budget_by_default():
     # 2, F1); and it reads its budget through the one check.
     from mfgarchon.alg.numerical.hjb_solvers import base_hjb
 
+    bc = no_flux_bc(dimension=1)  # the problem's; without one no face is governed (#3125)
     with pytest.raises(ConvergenceError, match="did not converge at t_idx=39"):
         base_hjb.solve_hjb_system_backward(
-            np.ones((41, 41)), 2.0 * (x - 0.7) ** 2, np.zeros((41, 41)), _problem(), max_newton_iterations=1
+            np.ones((41, 41)), 2.0 * (x - 0.7) ** 2, np.zeros((41, 41)), _problem(), max_newton_iterations=1, bc=bc
         )
     with pytest.raises(TypeError, match="an integer is required"):
         base_hjb.solve_hjb_system_backward(
-            np.ones((41, 41)), 2.0 * (x - 0.7) ** 2, np.zeros((41, 41)), _problem(), max_newton_iterations=20.0
+            np.ones((41, 41)), 2.0 * (x - 0.7) ** 2, np.zeros((41, 41)), _problem(), max_newton_iterations=20.0, bc=bc
         )
     # The step entry raises at its defaults too (#2644 review 3, B-2), and both entries refuse at entry, by name, a
     # policy they cannot follow: "record" with no list to record into, or an unknown one (M-5).
     u = 2.0 * (x - 0.7) ** 2
     with pytest.raises(ConvergenceError, match="did not converge at t_idx=39"):
-        base_hjb.solve_hjb_timestep_newton(u, u, np.ones(41), _problem(), t_idx_n=39, max_newton_iterations=1)
+        base_hjb.solve_hjb_timestep_newton(u, u, np.ones(41), _problem(), t_idx_n=39, max_newton_iterations=1, bc=bc)
     for kwargs, match in (({"on_failure": "record"}, "needs a failures list"), ({"on_failure": "warn"}, "it takes")):
         with pytest.raises(ValueError, match=match):
-            base_hjb.solve_hjb_timestep_newton(u, u, np.ones(41), _problem(), t_idx_n=39, **kwargs)
+            base_hjb.solve_hjb_timestep_newton(u, u, np.ones(41), _problem(), t_idx_n=39, bc=bc, **kwargs)
         with pytest.raises(ValueError, match=match):
-            base_hjb.solve_hjb_system_backward(np.ones((41, 41)), u, np.zeros((41, 41)), _problem(), **kwargs)
+            base_hjb.solve_hjb_system_backward(np.ones((41, 41)), u, np.zeros((41, 41)), _problem(), bc=bc, **kwargs)
 
 
 def test_an_owner_raise_inside_the_nd_newton_reaches_the_caller_as_itself(monkeypatch):

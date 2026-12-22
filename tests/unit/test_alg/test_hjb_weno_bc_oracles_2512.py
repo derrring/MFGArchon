@@ -75,7 +75,7 @@ import numpy as np
 from scipy.optimize import brentq
 
 from mfgarchon.alg.numerical.hjb_solvers.hjb_weno import HJBWENOSolver
-from mfgarchon.geometry.boundary import BCType, neumann_bc, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import BCType, neumann_bc, no_flux_bc
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -266,10 +266,7 @@ CELLS: dict[str, Cell] = {
         **LADDER_2D,
         slopes=dict.fromkeys(_ALL_FACES, 0.0),
     ),
-    "periodic_uniform_2d": Cell(lambda: periodic_bc(dimension=2), CH_PERIODIC, S2, **LADDER_2D, seam=True),
-    "periodic_faced_2d": Cell(
-        lambda: _faces(2, dict.fromkeys(_ALL_FACES, (BCType.PERIODIC, 0.0))), CH_PERIODIC, S2, **LADDER_2D, seam=True
-    ),
+    "periodic_uniform_2d": Cell(lambda: None, CH_PERIODIC, S2, **LADDER_2D, seam=True),
 }
 # The cells whose call can pass the suite's 900 s (pytest.ini, and nightly.yml's --timeout=900) on a slow runner: at
 # most 447 s on a normal night, and 870 to 900 s on 12-20's unit-shard runner, which killed two (#3117). Their 1800 s is
@@ -291,7 +288,6 @@ MEASURED = {
     "no_flux_uniform_2d": (8.5500e-05, 1.9421e-05),
     "no_flux_faced_2d": (7.3582e-05, 1.8619e-05),
     "periodic_uniform_2d": (4.9849e-04, 1.3267e-04),
-    "periodic_faced_2d": (4.9849e-04, 1.3267e-04),
 }
 SLOPE_MEASURED = {
     "neumann_1d": 4.25e-05,
@@ -309,17 +305,16 @@ SLOPE_MEASURED = {
 # - neumann_uniform_2d under Neumann 0: errors 1.4452e-01, 1.4245e-01 at n = 11, 21.
 # - neumann_faced_2d under Neumann 0: errors 2.3512e-01, 2.3129e-01 at n = 11, 21.
 # - no_flux_{uniform,faced}_2d under periodic: errors 1.2107e-01, 1.2472e-01 at n = 11, 21.
-# - periodic_{uniform,faced}_2d under no-flux: errors 7.6037e-02, 7.9955e-02 at n = 11, 21; the seam opens by 0.1.
-RIVALS: dict[str, tuple[str, Callable[[], BoundaryConditions]]] = {
+# - periodic_uniform_2d under no-flux: errors 7.6037e-02, 7.9955e-02 at n = 11, 21; the seam opens by 0.1.
+RIVALS: dict[str, tuple[str, Callable[[], BoundaryConditions | None]]] = {
     "neumann_1d": ("no-flux (Neumann 0)", lambda: no_flux_bc(dimension=1)),
-    "no_flux_1d": ("periodic", lambda: periodic_bc(dimension=1)),
+    "no_flux_1d": ("periodic", lambda: None),
     "periodic_1d": ("no-flux", lambda: no_flux_bc(dimension=1)),
     "neumann_uniform_2d": ("no-flux (Neumann 0)", lambda: no_flux_bc(dimension=2)),
     "neumann_faced_2d": ("no-flux (Neumann 0)", lambda: no_flux_bc(dimension=2)),
-    "no_flux_uniform_2d": ("periodic", lambda: periodic_bc(dimension=2)),
-    "no_flux_faced_2d": ("periodic", lambda: periodic_bc(dimension=2)),
+    "no_flux_uniform_2d": ("periodic", lambda: None),
+    "no_flux_faced_2d": ("periodic", lambda: None),
     "periodic_uniform_2d": ("no-flux", lambda: no_flux_bc(dimension=2)),
-    "periodic_faced_2d": ("no-flux", lambda: no_flux_bc(dimension=2)),
 }
 # Where the ladder's coarsest level costs 14 s or more a solve, the live rival runs one level below it: n, Nt and the
 # cell's own error there, measured at 7d3260670 (#3057).
@@ -330,7 +325,6 @@ RIVAL_BELOW = {
     "no_flux_uniform_2d": (11, 2, 2.4668e-04),
     "no_flux_faced_2d": (11, 2, 2.7057e-04),
     "periodic_uniform_2d": (11, 2, 1.4515e-03),
-    "periodic_faced_2d": (11, 2, 1.4515e-03),
 }
 _COLE_HOPF = sorted(name for name, cell in CELLS.items() if isinstance(cell.exact, ColeHopf))
 
@@ -346,7 +340,9 @@ def _cell_param(name: str):
 
 
 def test_every_declared_bc_type_has_a_cell_in_both_dimensions():
-    declared = {t.value for t in WENO._SUPPORTED_BC_TYPES}
+    declared = {t.value for t in WENO._SUPPORTED_BC_TYPES} | {
+        "periodic"
+    }  # and a domain periodic on every axis, which the family accepts and the geometry declares (#3125)
     for dim in (1, 2):
         covered = {_type_of(name) for name in CELLS if name.endswith(f"_{dim}d")}
         assert declared == covered, f"{dim}-D: declared {sorted(declared)}, oracle cells for {sorted(covered)}"

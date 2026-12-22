@@ -6,7 +6,7 @@ import numpy as np
 import scipy.sparse as sparse
 
 from mfgarchon.geometry.base import CartesianGrid
-from mfgarchon.geometry.boundary.conditions import periodic_on_every_face
+from mfgarchon.geometry.boundary.conditions import BoundaryConditions, wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
@@ -40,8 +40,6 @@ but only exactly, and only if both sides used the same ``dt``, which the HJB lin
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    from mfgarchon.geometry import BoundaryConditions
 
 
 # Advection scheme options for FDM: the divergence form div(v*m), centred or upwind. The gradient
@@ -103,12 +101,11 @@ class FPFDMSolver(BaseFPSolver):
     _scheme_family = SchemeFamily.FDM
     _forms_its_drift_from_u = True  # potential_field=U gives alpha = -c*grad(U), from fp_drift_coefficient (#2900)
 
-    # BoundaryCapable protocol (Issue #1456): FP-FDM assembles Dirichlet / Neumann / no-flux /
-    # periodic boundary rows, and a prescribed flux on its implicit step (FLUX, #2581); Robin has no
+    # BoundaryCapable protocol (Issue #1456): FP-FDM assembles Dirichlet / Neumann / no-flux
+    # boundary rows, and a prescribed flux on its implicit step (FLUX, #2581); Robin has no
     # stencil (fails loud — Issue #1250), and Reflecting/Extrapolation are not field-BC types it handles.
-    _SUPPORTED_BC_TYPES: frozenset = frozenset(
-        {BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.PERIODIC, BCType.FLUX}
-    )
+    # A periodic axis is the geometry's, not a BC type (#3125).
+    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.FLUX})
 
     #: Issue #1686: no FP solver applies a Neumann value, so this stays False. It is no longer reached
     #: with one: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared NEUMANN(g != 0) and an
@@ -178,12 +175,6 @@ class FPFDMSolver(BaseFPSolver):
         else:
             self.boundary_conditions = problem.get_boundary_conditions()
 
-        # A periodic BC picks up the node layout of the grid being solved on here (#1822). Without this line
-        # a BC handed to the constructor keeps an unstated convention and wraps the historical way, while
-        # the same solve through the geometry gets the grid's layout: measured 8.7e-02 against 9.3e-03 of
-        # heat-kernel error on one problem, from one library, depending only on which channel supplied the
-        # BC. Applied once, after both branches.
-        self.boundary_conditions = self._with_geometry_periodic_convention(self.boundary_conditions)
         # A BC this solver was not handed is the problem's shared one: a DIRICHLET(g) is an exit, the HJB's
         # u = g and an absorbing wall here, a NEUMANN(0) is zero flux here and a nonzero one is refused
         # (#2512, row B3). Read literally a Dirichlet pinned the exit at m = g and the mass rose
@@ -196,9 +187,9 @@ class FPFDMSolver(BaseFPSolver):
         # (Robin has no stencil; Reflecting/Extrapolation are not field-BC types), instead of
         # silently assembling a default (no-flux) wall.
         self._validate_bc_support(self.boundary_conditions)
-        # Issue #2495: a BC periodic on some faces only is refused here, at hand-over, as well as by
+        # Issue #2495: a grid periodic on some axes only is refused here, at hand-over, as well as by
         # every assembly entry -- this solver wraps every axis or none.
-        _refuse_partial_periodic(self.boundary_conditions, self.dimension, self.problem.geometry)
+        _refuse_partial_periodic(self.problem.geometry, self.dimension)
 
     # _detect_dimension() inherited from BaseNumericalSolver (Issue #633)
 
@@ -311,20 +302,17 @@ class FPFDMSolver(BaseFPSolver):
         # nothing else decides it (#2977). It refuses a Hamiltonian whose drift is not -c grad(U) (#1542, #2900).
         coupling_coefficient = fp_drift_coefficient(self.problem, context="FPFDMSolver.build_advection_operator")
         # `self.boundary_conditions` and not `geometry.get_boundary_conditions()`: the constructor resolves the BC
-        # through components, geometry and the periodic convention (#527), and every real assembly call passes the
-        # resolved one. Reading the geometry here gave a second owner -- measured with a periodic BC passed to the
+        # once: the FP's own BC when it was handed one, else the problem's shared BC from its one owner (#527, #2530),
+        # and every real assembly call passes the resolved one. Reading the geometry here gave a second owner -- measured with a periodic BC passed to the
         # constructor over a no-flux geometry, the two disagree (review of #2344).
         boundary_conditions = self.boundary_conditions
-        _refuse_partial_periodic(boundary_conditions, ndim, geometry)
-        try:
-            # Every face, however spelt -- `_get_bc_type` saw no periodicity in an empty segment
-            # list over a periodic default (#2495).
-            periodic = periodic_on_every_face(boundary_conditions, ndim, geometry)
-        except AttributeError:
+        _refuse_partial_periodic(geometry, ndim)
+        if not isinstance(boundary_conditions, BoundaryConditions):
             raise TypeError(  # an object FP-FDM cannot honour fails loud (#1559)
                 f"Unsupported boundary_conditions type: {type(boundary_conditions).__name__}. "
                 "Expected BoundaryConditions from mfgarchon.geometry.boundary."
-            ) from None
+            )
+        periodic = bool(wrapped_axes(boundary_conditions, geometry))
 
         rows: list[int] = []
         cols: list[int] = []
@@ -748,9 +736,12 @@ class FPFDMSolver(BaseFPSolver):
 
         spacing = list(self.problem.geometry.get_grid_spacing())
         bc = self.boundary_conditions
+        periods = wrapped_axes(bc, self.problem.geometry)
         # The system below is I/dt + A^T - D with right-hand side m/dt and no Dirichlet row: the Laplacian's
         # Dirichlet stencil puts g = 0 one cell outside the wall (first order) and drops any other g -- a
         # uniform 0.7 solved identically to 0 (#2531). Refused rather than solved as something else.
+        from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
+
         from .fp_fdm_operators import is_boundary_point, ito_diffusion, shared_at_repeated_endpoints
         from .fp_fdm_time_stepping import (
             _declares_dirichlet,
@@ -781,15 +772,17 @@ class FPFDMSolver(BaseFPSolver):
             # owner the time stepping reads. It replaced the face-averaged div(D grad m) under NO_FLUX and, on a
             # periodic grid, where LaplacianOperator read no coefficient_field, a diffusion with D = 1.
             d_field = shared_at_repeated_endpoints(
-                np.asarray(diffusion_from_volatility(sigma_arr, kind="field")), bc, shape
+                np.asarray(diffusion_from_volatility(sigma_arr, kind="field")),
+                periodic_axis_spans(self.problem.geometry),
+                shape,
             )
-            unit = LaplacianOperator(spacings=spacing, field_shape=shape, bc=bc).as_scipy_sparse()
+            unit = LaplacianOperator(spacings=spacing, field_shape=shape, bc=bc, periods=periods).as_scipy_sparse()
             diffusion_matrix = ito_diffusion({"laplacian": unit}, {"laplacian": d_field})
         else:
             # Scalar (or uniform-array) sigma: scalar D times the (existing) Laplacian.
             scalar_sigma = float(sigma_arr.reshape(-1)[0]) if sigma_arr.ndim > 0 else float(sigma_val)
             D = diffusion_from_volatility(scalar_sigma)
-            L_matrix = LaplacianOperator(spacings=spacing, field_shape=shape, bc=bc).as_scipy_sparse()
+            L_matrix = LaplacianOperator(spacings=spacing, field_shape=shape, bc=bc, periods=periods).as_scipy_sparse()
             diffusion_matrix = D * L_matrix
 
         # Build full system matrix: (I/dt + A_advection_T - diffusion). The Laplacian has a

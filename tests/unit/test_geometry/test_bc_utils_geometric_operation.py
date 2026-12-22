@@ -29,7 +29,7 @@ from mfgarchon.geometry.boundary.bc_utils import (
     bc_type_to_geometric_operation,
     get_bc_type_string,
 )
-from mfgarchon.geometry.boundary.conditions import dirichlet_bc, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary.conditions import dirichlet_bc, no_flux_bc
 
 
 class TestGeometricOperationMapping:
@@ -41,7 +41,6 @@ class TestGeometricOperationMapping:
             ("no_flux", "reflect"),
             ("neumann", "reflect"),
             ("robin", "reflect"),
-            ("periodic", "periodic"),
             ("reflecting", "reflect"),
             ("dirichlet", "clamp"),
             ("absorbing", "clamp"),
@@ -73,7 +72,6 @@ class TestGeometricOperationMapping:
 
     def test_the_mapping_is_case_insensitive(self):
         assert bc_type_to_geometric_operation("NO_FLUX") == "reflect"
-        assert bc_type_to_geometric_operation("Periodic") == "periodic"
 
     def test_only_three_operations_are_ever_returned(self):
         """The function's return alphabet. NOT a claim about what consumers dispatch on.
@@ -83,12 +81,14 @@ class TestGeometricOperationMapping:
         mutation of this mapping left that unreachable branch unreachable (#1739, fixed, with
         its own producer/consumer pin in test_sl_periodic_fold_1739.py). Keep them separate --
         widening this test to cover consumers is what would make the next such drift invisible.
+
+        Two operations since a periodic axis left the BC types: `per_axis_operations` reads it from the geometry
+        (#3125). The name is the kill matrix's node.
         """
         produced = {
-            bc_type_to_geometric_operation(t)
-            for t in ("no_flux", "neumann", "robin", "periodic", "dirichlet", "absorbing", None)
+            bc_type_to_geometric_operation(t) for t in ("no_flux", "neumann", "robin", "dirichlet", "absorbing", None)
         }
-        assert produced == {"reflect", "periodic", "clamp"}
+        assert produced == {"reflect", "clamp"}
 
 
 class TestBCTypeStringFromConditions:
@@ -98,7 +98,6 @@ class TestBCTypeStringFromConditions:
         ("factory", "expected"),
         [
             (lambda: no_flux_bc(dimension=1), "no_flux"),
-            (lambda: periodic_bc(dimension=1), "periodic"),
             (lambda: dirichlet_bc(dimension=1, value=0.0), "dirichlet"),
         ],
     )
@@ -112,7 +111,6 @@ class TestBCTypeStringFromConditions:
         ("factory", "expected"),
         [
             (lambda: no_flux_bc(dimension=1), "reflect"),
-            (lambda: periodic_bc(dimension=1), "periodic"),
             (lambda: dirichlet_bc(dimension=1, value=0.0), "clamp"),
         ],
     )

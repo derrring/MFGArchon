@@ -72,16 +72,15 @@ problem = MFGProblem(
 )
 ```
 
-### 2. Domain1D (1D with Boundary Conditions)
+### 2. A periodic 1D domain
 
 **New API**:
 ```python
-from mfgarchon.geometry import Domain1D
+from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.core import MFGProblem
 
-# Create 1D periodic domain
-domain = Domain1D(xmin=0.0, xmax=1.0, boundary_conditions="periodic")
-domain.create_grid(Nx=101)
+# The grid declares its periodic axes; no boundary condition governs them (#3125)
+domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[101], periodic_dims=(0,))
 
 problem = MFGProblem(geometry=domain, T=1.0, Nt=100, volatility=0.1)
 ```

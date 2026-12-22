@@ -66,8 +66,9 @@ class DivergenceOperator(LinearOperator):
     Attributes:
         spacings: Grid spacing per dimension [h₀, h₁, ..., hd₋₁]
         field_shape: Shape of scalar fields (Nx, Ny, ...) or (Nx,) for 1D
-        bc: Boundary conditions (None for periodic)
+        bc: Boundary conditions of the faces of the axes that do not wrap (None governs no face)
         time: Time for time-dependent BCs
+        periods: The periodic axes, each with its period L (#3125)
         dimension: Number of spatial dimensions
         shape: Operator shape (N, dimension × N)
         dtype: Data type (float64)
@@ -108,6 +109,7 @@ class DivergenceOperator(LinearOperator):
         field_shape: tuple[int, ...] | int,
         bc: BoundaryConditions | None = None,
         time: float | None = None,
+        periods: dict[int, float] | None = None,
     ):
         """
         Initialize divergence operator.
@@ -115,8 +117,12 @@ class DivergenceOperator(LinearOperator):
         Args:
             spacings: Grid spacing per dimension [h₀, h₁, ..., hd₋₁]
             field_shape: Shape of scalar field arrays (Nx, Ny, ...) or Nx for 1D
-            bc: Boundary conditions (None for periodic/wrap)
+            bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
+                must then be in ``periods``.
             time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
+            periods: The periodic axes of the grid the field lives on, each with its period L, as
+                ``periodic_axes(geometry)`` gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. A
+                ``bc`` that names a face of such an axis, or carries any condition when every axis wraps, is refused.
 
         Note:
             The vector field input has shape (dimension, Nx, Ny, ...).
@@ -132,6 +138,9 @@ class DivergenceOperator(LinearOperator):
         self.field_shape = field_shape
         self.bc = bc
         self.time = time
+        from mfgarchon.geometry.boundary.conditions import wrapped_axes
+
+        self.periods = wrapped_axes(bc, periods=periods, dimension=len(field_shape))
         self.dimension = len(field_shape)
 
         # Validate
@@ -168,20 +177,18 @@ class DivergenceOperator(LinearOperator):
         # Reshape to vector field (dimension, Nx, Ny, ...)
         F = F_flat.reshape((self.dimension, *self.field_shape))
 
-        # Apply ghost cell padding if BC provided (for non-periodic)
-        if self.bc is not None:
-            from mfgarchon.geometry.boundary import pad_array_with_ghosts
+        # The ghosts wrap a periodic axis and carry the BC on the others (#3125); each component is padded separately.
+        from mfgarchon.geometry.boundary import pad_array_with_ghosts
 
-            # Pad each component separately
-            F_work = np.stack(
-                [
-                    pad_array_with_ghosts(F[d], self.bc, ghost_depth=1, time=self.time, spacing=self.spacings)
-                    for d in range(self.dimension)
-                ],
-                axis=0,
-            )
-        else:
-            F_work = F
+        F_work = np.stack(
+            [
+                pad_array_with_ghosts(
+                    F[d], self.bc, ghost_depth=1, time=self.time, spacing=self.spacings, periods=self.periods
+                )
+                for d in range(self.dimension)
+            ],
+            axis=0,
+        )
 
         # Compute divergence: sum of ∂Fᵢ/∂xᵢ for each component
         div_F = np.zeros(F_work[0].shape, dtype=F.dtype)
@@ -189,13 +196,8 @@ class DivergenceOperator(LinearOperator):
             h = self.spacings[d]
             div_F += gradient_central(F_work[d], axis=d, h=h)
 
-        # Extract interior if ghost cells were added
-        if self.bc is not None:
-            slices = [slice(1, -1)] * len(self.field_shape)
-            div_F = div_F[tuple(slices)]
-
-        # Return flattened
-        return div_F.ravel()
+        # Extract the interior, flattened
+        return div_F[(slice(1, -1),) * len(self.field_shape)].ravel()
 
     def __call__(self, F: NDArray) -> NDArray:
         """
@@ -231,7 +233,8 @@ class DivergenceOperator(LinearOperator):
             f"  dimension={self.dimension},\n"
             f"  field_shape={self.field_shape},\n"
             f"  spacings={self.spacings},\n"
-            f"  bc={'None (periodic)' if self.bc is None else type(self.bc).__name__},\n"
+            f"  bc={'None' if self.bc is None else type(self.bc).__name__},\n"
+            f"  periods={self.periods},\n"
             f"  operator_shape={self.shape}\n"
             f")"
         )

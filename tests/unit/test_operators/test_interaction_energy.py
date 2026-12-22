@@ -32,7 +32,7 @@ from mfgarchon.core.coupling_costs import InteractionCost
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import GeometryProtocol, TensorProductGrid
 from mfgarchon.geometry.base import CartesianGrid
-from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import BCType, BoundaryConditions, no_flux_bc
 from mfgarchon.geometry.implicit import Hyperrectangle
 from mfgarchon.operators.integro_diff.graphon_coupling import GraphonCouplingOperator
 from mfgarchon.operators.integro_diff.graphon_kernels import GeometricGraphon
@@ -769,17 +769,15 @@ def test_interaction_cost_binds_on_the_grid_the_measure_and_the_topology(case):
         np.testing.assert_allclose(energy.flat_derivative(m), written_out, atol=1e-14)
         np.testing.assert_array_equal(energy.weights, w)
     elif case == "periodic grid":
-        problem = _problem(TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=periodic_bc(1)))
+        problem = _problem(TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], periodic_dims=(0,)))
         with pytest.raises(ValueError, match=r"axis \[0\]"):
             cost.bind(problem)
     elif case.startswith("periodic in"):
         axis = 0 if case.endswith("x only") else 1
-        faces = [
-            BCSegment(name=f"p{side}", bc_type=BCType.PERIODIC, boundary=f"{'xy'[axis]}_{side}")
-            for side in ("min", "max")
-        ]
-        bc = BoundaryConditions(dimension=2, segments=faces, default_bc=BCType.NO_FLUX)
-        problem = _problem(TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[11, 9], boundary_conditions=bc))
+        bc = BoundaryConditions(dimension=2, segments=[], default_bc=BCType.NO_FLUX)
+        problem = _problem(
+            TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[11, 9], boundary_conditions=bc, periodic_dims=(axis,))
+        )
         with pytest.raises(ValueError, match=rf"axis \[{axis}\]"):
             cost.bind(problem)
     elif case == "a Cartesian grid that is not a TensorProductGrid":

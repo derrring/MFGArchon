@@ -17,7 +17,7 @@ from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
-from mfgarchon.geometry import TensorProductGrid, dirichlet_bc, no_flux_bc, periodic_bc
+from mfgarchon.geometry import TensorProductGrid, dirichlet_bc, no_flux_bc
 
 
 def _default_hamiltonian():
@@ -114,9 +114,7 @@ class TestFDMSolversMFGIntegration:
         makes wrap and reflect produce the same wall values -- the data has to be able to tell the
         boundary treatments apart before any assertion about them means anything.
         """
-        geometry = TensorProductGrid(
-            bounds=[(0.0, 1.0)], Nx_points=[41], boundary_conditions=periodic_bc(dimension=1)
-        )  # Nx=40 -> 41 points
+        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[41], periodic_dims=(0,))  # Nx=40 -> 41 points
         components = MFGComponents(
             m_initial=lambda x: np.exp(-10 * (x[0] - 0.3) ** 2),
             u_terminal=lambda x: 0.0,
@@ -124,8 +122,7 @@ class TestFDMSolversMFGIntegration:
         )
         problem = MFGProblem(geometry=geometry, components=components, T=1.0, Nt=30)
 
-        bc = periodic_bc()
-        fp_solver = FPFDMSolver(problem, boundary_conditions=bc)
+        fp_solver = FPFDMSolver(problem)
         hjb_solver = HJBFDMSolver(problem)
 
         mfg_solver = FixedPointIterator(

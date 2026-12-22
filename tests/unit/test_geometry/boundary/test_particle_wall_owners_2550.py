@@ -1,21 +1,20 @@
-"""A reader that has only where a step ended acts per axis at a corner one of whose faces is periodic, and absorbs
+"""A reader that has only where a step ended acts per axis at a corner of a box with a periodic axis, and absorbs
 through the absorbing wall's owner (#2550, C6-1; #2803's shape).
 
 `ParticleApplicator.apply` gave a particle at such a corner one action for every axis:
 the corner's segment, chosen by the owner's corner order, wrapped every axis or folded every axis, so a channel corner
 wrapped across its wall or folded across its seam. They now read the end-position rule (CONVENTIONS.md § *Particles at
 a wall*): the segment the end's nearest point of the box takes decides only whether the particle is absorbed, and
-otherwise each face the end is at or past acts on its own axis by its own segment, a periodic face wrapping its axis
-and any other folding it. An absorbed particle is removed and never moved, and its exit position is its end
+otherwise each face the end is at or past acts on its own axis by its own segment, folding it, and an axis the grid
+declares periodic wraps (#3125). An absorbed particle is removed and never moved, and its exit position is its end
 (`corner.absorb_at_walls`, which `MeshfreeApplicator`'s absorbing mode reads too).
 
 **The oracle.** On a box the fold and the wrap act on each axis alone: past the max face of the unit square an axis
 folds to ``2 - x`` and wraps to ``x - 1``, and ``k`` spans past it wraps to ``x - k``. Which segment decides absorption
 is the owner's corner order: priority, then DIRICHLET before a natural condition.
 
-**Rows.** A channel corner with the periodic face winning the corner and with the wall winning; a wrap of two spans
-beside a fold; an exit outranked by a periodic face, and one that wins on DIRICHLET-first; a 3-D vertex of a wall, an
-outranked exit and a periodic face; a capacity-limited exit at a periodic corner, open and then full. The absorbing
+**Rows.** A channel corner; a wrap of two spans beside a fold; an exit beside a periodic axis; a 3-D vertex of a wall
+that outranks an exit, beside a periodic axis. The absorbing
 owner at the edges of its band, `MeshfreeApplicator`'s absorbing mode on a box and on a disc, and both readers' refusal
 of a non-finite position.
 
@@ -28,7 +27,7 @@ a particle; it clamped) and a non-finite position. The deprecated pair in `utils
 that pair, and the export `geometry.boundary.wrap_positions` is the periodic owner, with the removed corner shim's
 values on its signature.
 
-**C6-3, the owners' other consumers.** `MeshfreeApplicator`'s reflecting and periodic modes, and `Hyperrectangle`'s
+**C6-3, the owners' other consumers.** `MeshfreeApplicator` on a box and on a box periodic on both axes, and `Hyperrectangle`'s
 and `TensorProductGrid`'s ``wrap_coordinates`` (the grid's reads the periodic owner now, where it had its own
 ``np.mod``), against the closed form on a [0, 1] x [0, 2] box, one set of rows for all of them: inside, on the max
 corner and on the min corner, past one face, past a corner, and several spans past the max face on one axis and the
@@ -56,7 +55,6 @@ from mfgarchon.geometry.boundary import (
     corner,
     no_flux_bc,
     periodic,
-    periodic_bc,
 )
 from mfgarchon.geometry.boundary.applicator_particle import ParticleApplicator
 from mfgarchon.geometry.boundary.corner import (
@@ -73,11 +71,11 @@ from mfgarchon.utils.particle_utils import (
     sample_from_scattered_density,
 )
 
-P, D, NF = BCType.PERIODIC, BCType.DIRICHLET, BCType.NO_FLUX
+D, NF = BCType.DIRICHLET, BCType.NO_FLUX
 
 
 def _bc(d: int, faces: dict[str, tuple[BCType, int]]) -> BoundaryConditions:
-    """One segment per face, named by its face, with its type and priority."""
+    """One segment per face of the axes that are not periodic, named by its face, with its type and priority."""
     return BoundaryConditions(
         dimension=d,
         segments=[
@@ -89,33 +87,29 @@ def _bc(d: int, faces: dict[str, tuple[BCType, int]]) -> BoundaryConditions:
     )
 
 
-def _step(method: str, bc: BoundaryConditions, ends):
+def _grid(d: int, bc: BoundaryConditions, periodic: tuple[int, ...]) -> TensorProductGrid:
+    """The unit box in ``d`` dimensions, declaring ``periodic`` (#3125)."""
+    return TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[5] * d, boundary_conditions=bc, periodic_dims=periodic)
+
+
+def _step(method: str, bc: BoundaryConditions, ends, periodic: tuple[int, ...] = ()):
     applicator = ParticleApplicator()
     ends = np.atleast_2d(np.asarray(ends, dtype=float))
-    bounds = [(0.0, 1.0)] * ends.shape[1]
-    return applicator.apply(ends, bc, bounds)
+    d = ends.shape[1]
+    return applicator.apply(ends, bc, [(0.0, 1.0)] * d, geometry=_grid(d, bc, periodic))
 
 
-CHANNEL = {"x_min": (P, 1), "x_max": (P, 1), "y_min": (NF, 0), "y_max": (NF, 0)}
-CHANNEL_WALLS_WIN = {"x_min": (P, 0), "x_max": (P, 0), "y_min": (NF, 1), "y_max": (NF, 1)}
-EXIT_BESIDE_PERIODIC_Y = {"x_min": (NF, 0), "x_max": (D, 0), "y_min": (P, 1), "y_max": (P, 1)}
-# (name, d, faces, end, expected end or None where absorbed)
+CHANNEL = {"y_min": (NF, 0), "y_max": (NF, 0)}  # x periodic
+# (name, d, faces, periodic axes, end, expected end or None where absorbed)
 ROWS = [
-    ("channel, the periodic face wins the corner", 2, CHANNEL, (1.05, 1.03), (0.05, 0.97)),
-    ("channel, the wall wins the corner", 2, CHANNEL_WALLS_WIN, (1.05, 1.03), (0.05, 0.97)),
-    ("a wrap of two spans beside a fold", 2, CHANNEL, (2.35, -0.03), (0.35, 0.03)),
-    ("an exit outranked by the periodic face", 2, EXIT_BESIDE_PERIODIC_Y, (1.04, 1.02), (0.96, 0.02)),
+    ("channel: x wraps, the wall folds", 2, CHANNEL, (0,), (1.05, 1.03), (0.05, 0.97)),
+    ("a wrap of two spans beside a fold", 2, CHANNEL, (0,), (2.35, -0.03), (0.35, 0.03)),
+    ("an exit beside a periodic axis", 2, {"x_min": (NF, 0), "x_max": (D, 0)}, (1,), (1.04, 1.02), None),
     (
-        "an exit at the periodic face's priority: DIRICHLET first",
-        2,
-        {**EXIT_BESIDE_PERIODIC_Y, "y_min": (P, 0), "y_max": (P, 0)},
-        (1.04, 1.02),
-        None,
-    ),
-    (
-        "3-D vertex: a wall, an outranked exit, a periodic face",
+        "3-D vertex: a wall outranking an exit, a periodic axis",
         3,
-        {"x_min": (NF, 0), "x_max": (NF, 0), "y_min": (NF, 0), "y_max": (D, 0), "z_min": (P, 1), "z_max": (P, 1)},
+        {"x_min": (NF, 0), "x_max": (NF, 1), "y_min": (NF, 0), "y_max": (D, 0)},
+        (2,),
         (1.02, 1.03, 1.04),
         (0.98, 0.97, 0.04),
     ),
@@ -123,10 +117,10 @@ ROWS = [
 
 
 @pytest.mark.parametrize("method", ["apply"])
-@pytest.mark.parametrize(("name", "d", "faces", "end", "expected"), ROWS, ids=[row[0] for row in ROWS])
-def test_a_periodic_corner_acts_per_axis(method, name, d, faces, end, expected):
+@pytest.mark.parametrize(("name", "d", "faces", "periodic", "end", "expected"), ROWS, ids=[row[0] for row in ROWS])
+def test_a_periodic_corner_acts_per_axis(method, name, d, faces, periodic, end, expected):
     """Each face the end is past acts on its own axis; the corner's segment decides only absorption."""
-    remaining, absorbed, exits = _step(method, _bc(d, faces), end)
+    remaining, absorbed, exits = _step(method, _bc(d, faces), end, periodic)
     if expected is None:
         assert absorbed.tolist() == [True], f"{name}: kept at {remaining}"
         np.testing.assert_array_equal(exits, [end])
@@ -196,7 +190,9 @@ def test_both_end_readers_refuse_a_non_finite_position(value):
     rows = np.array([[0.5, 0.5], [value, 0.5], [0.4, value]])
     match = r"row 1 of the particle positions is not finite"
     with pytest.raises(ValueError, match=match):
-        ParticleApplicator().apply(rows, _bc(2, CHANNEL), [(0.0, 1.0), (0.0, 1.0)])
+        ParticleApplicator().apply(
+            rows, _bc(2, CHANNEL), [(0.0, 1.0), (0.0, 1.0)], geometry=_grid(2, _bc(2, CHANNEL), (0,))
+        )
     with pytest.raises(ValueError, match=match):
         MeshfreeApplicator(Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]))).apply_particle_bc(rows, "absorbing")
 
@@ -445,6 +441,7 @@ def test_the_numpy_helper_reads_an_integer_input_as_float():
 # closed forms are exact: past a max face by d an axis folds to hi - d and wraps to lo + d; k spans past, the fold is
 # the triangle wave of period 2L and the wrap is x - kL.
 BOX = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 2.0]]))
+TORUS = Hyperrectangle(np.array([[0.0, 1.0], [0.0, 2.0]]), periodic_dims=(0, 1))
 OFF_THE_BOX = np.array([[0.25, 0.5], [1.0, 2.0], [0.0, 0.0], [1.25, 0.5], [-0.25, 2.5], [3.25, -4.5]])
 FOLDED = [[0.25, 0.5], [1.0, 2.0], [0.0, 0.0], [0.75, 0.5], [0.25, 1.5], [0.75, 0.5]]
 WRAPPED = [[0.25, 0.5], [0.0, 0.0], [0.0, 0.0], [0.25, 0.5], [0.75, 0.5], [0.25, 1.5]]
@@ -452,9 +449,14 @@ WRAPPED = [[0.25, 0.5], [0.0, 0.0], [0.0, 0.0], [0.25, 0.5], [0.75, 0.5], [0.25,
 
 @pytest.mark.parametrize(("mode", "expected"), [("reflecting", FOLDED), ("periodic", WRAPPED)])
 def test_meshfree_reflecting_and_periodic_read_the_owners(mode, expected):
-    """`MeshfreeApplicator` folds through `corner.reflect_positions` and wraps through `periodic.wrap_positions` on a
-    box: inside, on the max and the min corner, past a face, past a corner, and several spans past both faces."""
-    np.testing.assert_array_equal(MeshfreeApplicator(BOX).apply_particle_bc(OFF_THE_BOX, mode), expected)
+    """`MeshfreeApplicator` folds through `corner.reflect_positions` on a box, and wraps through
+    `periodic.wrap_positions` on the box declared periodic on both axes, through `apply_particles` with no condition
+    (#3125): inside, on the max and the min corner, past a face, past a corner, and several spans past both faces."""
+    if mode == "reflecting":
+        moved = MeshfreeApplicator(BOX).apply_particle_bc(OFF_THE_BOX, "reflecting")
+    else:
+        moved = MeshfreeApplicator(TORUS).apply_particles(OFF_THE_BOX, BoundaryConditions(dimension=2))
+    np.testing.assert_array_equal(moved, expected)
 
 
 def test_wrap_coordinates_wraps_only_the_periodic_axes():
@@ -481,18 +483,18 @@ def test_the_grids_wrap_coordinates_is_the_periodic_owner():
       no span. The grid's own body wrapped it (3e-15 on (0, 1e-15) to 1e-15)."""
     bounds = [(0.0, 1.0), (0.0, 2.0)]
     given = OFF_THE_BOX.copy()
-    grid = TensorProductGrid(bounds=bounds, Nx=[4, 4], boundary_conditions=periodic_bc(dimension=2))
+    grid = TensorProductGrid(bounds=bounds, Nx=[4, 4], periodic_dims=(0, 1))
     np.testing.assert_array_equal(grid.wrap_coordinates(given), WRAPPED)
     np.testing.assert_array_equal(grid.wrap_coordinates(given[4]), [0.75, 0.5])
     walls = TensorProductGrid(bounds=bounds, Nx=[4, 4], boundary_conditions=no_flux_bc(dimension=2))
     np.testing.assert_array_equal(walls.wrap_coordinates(given), OFF_THE_BOX)
     np.testing.assert_array_equal(given, OFF_THE_BOX)
 
-    narrow = TensorProductGrid(bounds=[(0.0, 0.3), (0.0, 2.0)], Nx=[4, 4], boundary_conditions=periodic_bc(dimension=2))
+    narrow = TensorProductGrid(bounds=[(0.0, 0.3), (0.0, 2.0)], Nx=[4, 4], periodic_dims=(0, 1))
     wrapped = narrow.wrap_coordinates(np.array([[2.2, 0.5]], dtype=np.float32))
     assert wrapped.dtype == np.float32
     assert wrapped[0, 0] == np.float32(0.1000000476837159), wrapped
-    no_span = TensorProductGrid(bounds=[(0.0, 1e-15)], Nx=[4], boundary_conditions=periodic_bc(dimension=1))
+    no_span = TensorProductGrid(bounds=[(0.0, 1e-15)], Nx=[4], periodic_dims=(0,))
     np.testing.assert_array_equal(no_span.wrap_coordinates(np.array([3e-15])), [3e-15])
 
 

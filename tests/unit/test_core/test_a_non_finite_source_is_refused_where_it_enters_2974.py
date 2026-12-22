@@ -434,7 +434,6 @@ _READ_BY_ITS_READERS = {
     bnd.BCType.DIRICHLET: {"value"},
     bnd.BCType.NEUMANN: {"value"},
     bnd.BCType.ROBIN: {"value", "alpha", "beta"},
-    bnd.BCType.PERIODIC: set(),
     bnd.BCType.REFLECTING: set(),
     bnd.BCType.NO_FLUX: set(),
     bnd.BCType.FLUX: {"value"},

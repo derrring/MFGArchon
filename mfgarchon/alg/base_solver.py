@@ -213,18 +213,7 @@ class BaseMFGSolver(ABC):
             if self._boundary_conditions is not None
             else self.problem.get_boundary_conditions()
         )
-        if bc is None:  # a graph geometry with no node BCs (#1471): its documented answer
-            return None
-        return self._with_geometry_periodic_convention(bc)
-
-    def _with_geometry_periodic_convention(self, bc):
-        """Complete a periodic BC with the node layout of this problem's geometry (#1822), through the one owner of
-        that completion, `bc_utils.with_geometry_periodic_convention`."""
-        # Local import: this module is imported from mfgarchon.alg.__init__, and reaching
-        # geometry.boundary at module scope closes an import cycle.
-        from mfgarchon.geometry.boundary.bc_utils import with_geometry_periodic_convention
-
-        return with_geometry_periodic_convention(bc, getattr(self.problem, "geometry", None))
+        return bc  # None on a graph geometry with no node BCs (#1471): its documented answer
 
     #: Issue #1686: does this solver apply the *value* attached to a NEUMANN segment, or only
     #: its type? Every FP family currently reads the type and drops the value, so they override
@@ -561,7 +550,7 @@ class BaseRLSolver(BaseMFGSolver):
         Returns a config dict that environments can use to handle boundaries:
         - bounds: Domain bounds (low, high)
         - boundary_mode: How to handle boundary crossings
-            - "wrap": Periodic (wrap around)
+            - "wrap": a geometry periodic on every axis (`periodic_axes`)
             - "reflect": Elastic bounce (reflecting)
             - "clip": Clip to bounds (default)
             - "absorb": Episode ends at boundary
@@ -580,8 +569,22 @@ class BaseRLSolver(BaseMFGSolver):
                 "high": max_coords,
             }
 
-        # Map BC type to environment behavior
+        # A periodic axis is the geometry's (#3125): it wraps, and a BC governs only the walls; one that names a face
+        # of a periodic axis, or carries any condition when every axis is periodic, is refused.
+        from mfgarchon.geometry.boundary.conditions import wrapped_axes
+
         bc = self.get_boundary_conditions()
+        periodic = wrapped_axes(bc, self.problem.geometry)
+        if periodic:
+            if len(periodic) < self.problem.geometry.dimension:
+                raise NotImplementedError(
+                    f"get_environment_boundary_config: the geometry declares axes {sorted(periodic)} of "
+                    f"{self.problem.geometry.dimension} periodic, and boundary_mode is one mode for every axis (#3125)."
+                )
+            config["boundary_mode"] = "wrap"
+            return config
+
+        # Map BC type to environment behavior
         if bc is not None:
             from mfgarchon.geometry.boundary import BCType, BoundaryConditions
 
@@ -592,9 +595,7 @@ class BaseRLSolver(BaseMFGSolver):
             else:
                 bc_type = getattr(bc, "default_bc", None)
 
-            if bc_type == BCType.PERIODIC:
-                config["boundary_mode"] = "wrap"
-            elif bc_type in (BCType.REFLECTING, BCType.NO_FLUX, BCType.NEUMANN):
+            if bc_type in (BCType.REFLECTING, BCType.NO_FLUX, BCType.NEUMANN):
                 config["boundary_mode"] = "reflect"
             elif bc_type == BCType.DIRICHLET:
                 config["boundary_mode"] = "absorb"

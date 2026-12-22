@@ -38,7 +38,8 @@ from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonia
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import periodic_bc
+from mfgarchon.geometry.boundary.periodic import periodic_spans, repeated_endpoint_mirror
+from mfgarchon.geometry.protocols.topology import periodic_axes
 
 T_FINAL = 0.5
 NT = 200  # fine in time on purpose: what is under test is the SPACE wrap, not the time error
@@ -56,7 +57,7 @@ def _datum(z, k=1.0):
 
 def _problem(nx, sigma, k=1.0):
     return MFGProblem(
-        geometry=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], boundary_conditions=periodic_bc(dimension=1)),
+        geometry=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[nx], periodic_dims=(0,)),
         T=T_FINAL,
         Nt=NT,
         volatility=sigma,
@@ -188,41 +189,6 @@ def test_every_fdm_advection_scheme_wraps_on_the_same_torus(scheme):
     assert error < 2e-2, f"advection_scheme={scheme!r} decayed the mode at the wrong rate: {error:.3e}"
 
 
-@pytest.mark.parametrize("name", sorted(SOLVERS))
-def test_every_channel_that_supplies_a_bc_gets_the_same_torus(name):
-    """The answer must not depend on WHICH object handed the solver its boundary condition.
-
-    Both solvers resolve the BC themselves, shadowing ``BaseMFGSolver.boundary_conditions`` -- the
-    property that binds the grid's node layout onto a periodic BC. Fixing only the geometry channel
-    left a caller-supplied BC wrapping the historical way, so one problem and one library gave
-    8.7e-02 or 9.3e-03 of heat-kernel error depending on the channel. Both were wrong before this
-    issue, so the divergence did not exist until the fix; a per-channel pin is what keeps it closed.
-    """
-    oracle = AMP * np.exp(-D * (2 * np.pi) ** 2 * T_FINAL)
-    x = np.linspace(0.0, 1.0, 21)
-    errors = {}
-    for channel in ("geometry", "constructor", "components"):
-        problem = _problem(21, SIGMA)
-        kwargs = {}
-        if channel == "constructor":
-            kwargs["boundary_conditions"] = periodic_bc(dimension=1)
-        elif channel == "components":
-            # The third channel each solver's own resolution consults, ahead of the geometry.
-            problem.components.boundary_conditions = periodic_bc(dimension=1)
-        solver = SOLVERS[name](problem, **kwargs)
-        m = np.asarray(solver.solve_fp_system(_datum(x), np.zeros((NT + 1, 21))))
-        errors[channel] = abs(_mode_amplitude(m[-1], x) - oracle) / oracle
-
-    assert errors["constructor"] == pytest.approx(errors["geometry"], rel=1e-12), (
-        f"{name} gave different answers depending on which channel supplied the periodic BC: "
-        f"{errors}. A BC that never met the grid must still be completed with the grid's layout"
-    )
-    assert errors["components"] == pytest.approx(errors["geometry"], rel=1e-12), (
-        f"{name} disagreed between the components and geometry channels: {errors}"
-    )
-    assert errors["geometry"] < 3e-2, f"{name} missed the heat kernel on every channel: {errors}"
-
-
 def test_a_drift_that_disagrees_with_itself_at_the_seam_still_gives_one_density_there():
     """The repeated node must be single-valued even when the field driving it is not.
 
@@ -319,16 +285,9 @@ def test_the_fvm_wrap_face_velocity_is_the_face_between_the_last_cell_and_the_fi
     ``m[0]`` into ``m[-1]`` afterwards would show a clean seam while still having stepped the wrong
     torus -- which is the state this issue started in.
     """
-    from mfgarchon.geometry.boundary.conditions import periodic_axis_span, repeated_endpoint_mirror
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[21], periodic_dims=(0,))
+    spans = periodic_spans(periodic_axes(grid), (21,), grid.spacing)
 
-    bc = periodic_bc(dimension=1)
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[21], boundary_conditions=bc)
-    bound = grid.boundary_conditions
-
-    assert periodic_axis_span(bound, 21) == 20, "an inclusive periodic axis of 21 nodes has 20 distinct cells"
-    assert repeated_endpoint_mirror(bound, (20,), (21,)) == (0,), "node 20 must be identified with node 0"
-    assert repeated_endpoint_mirror(bound, (19,), (21,)) is None, "node 19 is its own cell"
-
-    # And an unstated convention keeps the historical exclusive layout, so no caller that never
-    # met a grid has its numbers moved by any of this.
-    assert periodic_axis_span(periodic_bc(dimension=1), 21) == 21
+    assert spans == (20,), "an inclusive periodic axis of 21 nodes has 20 distinct cells"
+    assert repeated_endpoint_mirror(spans, (20,)) == (0,), "node 20 must be identified with node 0"
+    assert repeated_endpoint_mirror(spans, (19,)) is None, "node 19 is its own cell"

@@ -19,10 +19,14 @@ import numpy as np
 from mfgarchon.geometry.boundary import (
     dirichlet_bc,
     no_flux_bc,
-    periodic_bc,
 )
 from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d
 from mfgarchon.utils.numerical.tensor_calculus import diffusion
+
+
+def _torus(shape, spacings):
+    """Every axis periodic with period n*h, the layout `np.roll` wraps (#3125)."""
+    return {axis: n * h for axis, (n, h) in enumerate(zip(shape, spacings, strict=True))}
 
 
 class TestDiagonalTensorEqualsScalar:
@@ -75,11 +79,9 @@ class TestDiagonalTensorEqualsScalar:
         sigma_y = 0.05
 
         sigma_diag = np.array([sigma_x, sigma_y])
-        bc = periodic_bc(dimension=2)
-
         # Convert diagonal to full tensor for unified API
         sigma_tensor = np.diag(sigma_diag)
-        result_diag = diffusion(m, sigma_tensor, [dx, dy], bc=bc)
+        result_diag = diffusion(m, sigma_tensor, [dx, dy], periods=_torus(m.shape, [dx, dy]))
 
         assert result_diag.shape == m.shape
         assert np.all(np.isfinite(result_diag))
@@ -115,9 +117,7 @@ class TestAnisotropic2D:
         # Anisotropic: higher diffusion in x than y, no cross-terms
         sigma_tensor = np.array([[0.2, 0.0], [0.0, 0.05]])
 
-        bc = periodic_bc(dimension=2)
-
-        result = diffusion(m, sigma_tensor, [dx, dy], bc=bc)
+        result = diffusion(m, sigma_tensor, [dx, dy], periods=_torus(m.shape, [dx, dy]))
 
         # Check basic properties
         assert result.shape == m.shape
@@ -140,9 +140,9 @@ class TestAnisotropic2D:
         hx = x[1] - x[0]
         D = np.array([[0.2, 0.0], [0.0, 0.05]])
         # Measured deviations 1.3e-14 (X) and 3.1e-15 (Y); atol 1e-10 is >7000x margin.
-        rx = diffusion(X**2, D, [hx, hx], bc=periodic_bc(dimension=2))
+        rx = diffusion(X**2, D, [hx, hx], periods=_torus(X.shape, [hx, hx]))
         np.testing.assert_allclose(rx[2:-2, 2:-2], 2 * D[0, 0], atol=1e-10)
-        ry = diffusion(Y**2, D, [hx, hx], bc=periodic_bc(dimension=2))
+        ry = diffusion(Y**2, D, [hx, hx], periods=_torus(Y.shape, [hx, hx]))
         np.testing.assert_allclose(ry[2:-2, 2:-2], 2 * D[1, 1], atol=1e-10)
 
     def test_each_spacing_divides_its_own_axis(self):
@@ -185,7 +185,7 @@ class TestAnisotropic2D:
         # div(S grad u) = 2*Sxx + Sxy + Syx + 2*Syy, a constant, for any dx and dy
         exact = 2 * S[0, 0] + S[0, 1] + S[1, 0] + 2 * S[1, 1]
 
-        r = diffusion(u, S, [dx, dy], bc=periodic_bc(dimension=2))
+        r = diffusion(u, S, [dx, dy], periods=_torus(u.shape, [dx, dy]))
         np.testing.assert_allclose(r[2:-2, 2:-2], exact, atol=1e-10)
 
     def test_spatially_varying_tensor(self):
@@ -202,9 +202,7 @@ class TestAnisotropic2D:
                 sigma_local = 0.05 + 0.1 * (i / Nx)
                 sigma_tensor[i, j] = sigma_local * np.eye(2)
 
-        bc = periodic_bc(dimension=2)
-
-        result = diffusion(m, sigma_tensor, [dx, dy], bc=bc)
+        result = diffusion(m, sigma_tensor, [dx, dy], periods=_torus(m.shape, [dx, dy]))
 
         assert result.shape == m.shape
         assert np.all(np.isfinite(result))
@@ -213,10 +211,14 @@ class TestAnisotropic2D:
         # byte-for-byte. Measured max difference exactly 0.0 under all three BC families.
         Sigma_const = np.array([[0.15, 0.03], [0.03, 0.2]])
         Sigma_field = np.broadcast_to(Sigma_const, (Nx, Ny, 2, 2)).copy()
-        for bc_variant in (periodic_bc(dimension=2), dirichlet_bc(dimension=2), no_flux_bc(dimension=2)):
+        for boundary in (
+            {"periods": _torus(m.shape, [dx, dy])},
+            {"bc": dirichlet_bc(dimension=2)},
+            {"bc": no_flux_bc(dimension=2)},
+        ):
             np.testing.assert_array_equal(
-                diffusion(m, Sigma_const, [dx, dy], bc=bc_variant),
-                diffusion(m, Sigma_field, [dx, dy], bc=bc_variant),
+                diffusion(m, Sigma_const, [dx, dy], **boundary),
+                diffusion(m, Sigma_field, [dx, dy], **boundary),
             )
 
         # (2) Closed form for a genuinely varying coefficient. For isotropic D(s) = alpha + beta*s
@@ -259,9 +261,7 @@ class TestCrossDiffusion:
         eigenvalues = np.linalg.eigvalsh(sigma_tensor)
         assert np.all(eigenvalues >= -1e-10)
 
-        bc = periodic_bc(dimension=2)
-
-        result = diffusion(m, sigma_tensor, [dx, dy], bc=bc)
+        result = diffusion(m, sigma_tensor, [dx, dy], periods=_torus(m.shape, [dx, dy]))
 
         assert result.shape == m.shape
         assert np.all(np.isfinite(result))
@@ -286,9 +286,7 @@ class TestCrossDiffusion:
         Nx, Ny = 8, 8
         m = np.random.rand(Nx, Ny)
         dx, dy = 0.1, 0.1
-        bc = periodic_bc(dimension=2)
-
-        result = diffusion(m, sigma_tensor, [dx, dy], bc=bc)
+        result = diffusion(m, sigma_tensor, [dx, dy], periods=_torus(m.shape, [dx, dy]))
 
         assert result.shape == m.shape
         assert np.all(np.isfinite(result))
@@ -339,10 +337,8 @@ class TestNDDispatcher:
         # 1D "tensor" is just a scalar
         sigma_tensor = 0.1
 
-        bc = periodic_bc(dimension=1)
-
         # This should work (fallback to 1D laplacian)
-        result = diffusion(m, sigma_tensor, dx, bc=bc)
+        result = diffusion(m, sigma_tensor, dx, periods=_torus(m.shape, dx))
 
         assert result.shape == m.shape
         assert np.all(np.isfinite(result))
@@ -360,9 +356,7 @@ class TestNDDispatcher:
         dx = [0.1, 0.1, 0.1]
         sigma_tensor = 0.1 * np.eye(3)
 
-        bc = periodic_bc(dimension=3)
-
-        result = diffusion(m, sigma_tensor, dx, bc=bc)
+        result = diffusion(m, sigma_tensor, dx, periods=_torus(m.shape, dx))
         assert result.shape == m.shape
         assert np.all(np.isfinite(result))
 
@@ -371,7 +365,7 @@ class TestNDDispatcher:
         g = np.linspace(0, 1, 7)
         h = g[1] - g[0]
         X, Y, Z = np.meshgrid(g, g, g, indexing="ij")
-        result_iso = diffusion(X**2 + Y**2 + Z**2, 0.1 * np.eye(3), [h, h, h], bc=periodic_bc(dimension=3))
+        result_iso = diffusion(X**2 + Y**2 + Z**2, 0.1 * np.eye(3), [h, h, h], periods=_torus(X.shape, [h, h, h]))
         # Measured interior deviation 5.8e-15; atol 1e-12 is ~170x margin.
         np.testing.assert_allclose(result_iso[1:-1, 1:-1, 1:-1], 0.6, atol=1e-12)
 
@@ -380,7 +374,7 @@ class TestNDDispatcher:
         # convention -- see TestAnisotropic2D.test_constant_anisotropic_tensor.)
         D = np.diag([0.3, 0.1, 0.05])
         for field, expected in ((X**2, 0.6), (Y**2, 0.2), (Z**2, 0.1)):
-            r = diffusion(field, D, [h, h, h], bc=periodic_bc(dimension=3))
+            r = diffusion(field, D, [h, h, h], periods=_torus(field.shape, [h, h, h]))
             np.testing.assert_allclose(r[1:-1, 1:-1, 1:-1], expected, atol=1e-12)
 
 
@@ -402,9 +396,7 @@ class TestMassConservation:
         dy = y[1] - y[0]
         sigma_tensor = 0.1 * np.eye(2)
 
-        bc = periodic_bc(dimension=2)
-
-        diffusion_term = diffusion(m, sigma_tensor, [dx, dy], bc=bc)
+        diffusion_term = diffusion(m, sigma_tensor, [dx, dy], periods=_torus(m.shape, [dx, dy]))
 
         # Integral of divergence should be zero (by divergence theorem)
         total_diffusion = np.sum(diffusion_term) * dx * dy

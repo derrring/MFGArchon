@@ -11,7 +11,7 @@ import pytest
 
 import numpy as np
 
-from mfgarchon.geometry.boundary import neumann_bc, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import neumann_bc, no_flux_bc
 from mfgarchon.operators.differential.laplacian import LaplacianOperator
 from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d
 
@@ -171,8 +171,8 @@ class TestLaplacianSparse:
         x, dx = _1d_grid(30)
         u = np.sin(2 * np.pi * x)  # Periodic on [0, 1]
 
-        bc = periodic_bc(dimension=1)
-        L = LaplacianOperator(spacings=[dx], field_shape=(30,), bc=bc)
+        # Period 30 * dx: the endpoint-exclusive wrap, the layout periodic_bc gave here (#3125).
+        L = LaplacianOperator(spacings=[dx], field_shape=(30,), periods={0: 30 * dx})
 
         L_sparse = L.as_scipy_sparse()
         Lu_matvec = L @ u.ravel()
@@ -184,29 +184,32 @@ class TestLaplacianSparse:
     def test_sparse_matches_matvec_on_an_endpoint_inclusive_periodic_grid(self):
         """The matrix and the matvec must describe ONE operator under either node layout.
 
-        The case above uses an `endpoint=False` grid, which is the layout `as_scipy_sparse`'s wrap
+        The case above uses the endpoint-exclusive layout, which is the one `as_scipy_sparse`'s wrap
         was hard-coded for, so it passed either way. `__call__` pads through the ghost applicator
-        and reads the convention off the BC, while the sparse assembly wrapped with a fixed
+        and reads the layout off the period (#3125), while the sparse assembly wrapped with a fixed
         `% n`; on a `TensorProductGrid` — where `x[0]` and `x[-1]` are one physical point — the two
         described different operators and disagreed by **1.9e+02** (Issue #1822).
 
         Independent review found that divergence, and then found that fixing it pinned nothing:
-        reverting the sparse wrap left 1243 tests green. This is that pin. The BC is bound by the
-        grid rather than stated here, so it also covers the binding that makes solver paths correct.
+        reverting the sparse wrap left 1243 tests green. This is that pin. The period is the grid's
+        rather than stated here, so it also covers the declaration that makes solver paths correct.
         """
         from mfgarchon.geometry import TensorProductGrid
+        from mfgarchon.geometry.protocols.topology import periodic_axes
 
         n = 31
-        grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=periodic_bc(dimension=1))
-        bc = grid.boundary_conditions
-        assert bc.periodic_convention is not None, "the grid must bind the convention, or this proves nothing"
+        grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], periodic_dims=(0,))
+        periods = periodic_axes(grid)
+        assert periods == {0: 1.0}, (
+            f"the grid must declare x periodic over its bounds, or this proves nothing: {periods}"
+        )
 
         x = np.asarray(grid.coordinates[0])
         dx = x[1] - x[0]
         u = np.sin(2 * np.pi * x)
         assert abs(u[0] - u[-1]) < 1e-15, "seam-consistent input: the only legitimate field on this grid"
 
-        L = LaplacianOperator(spacings=[dx], field_shape=(n,), bc=bc)
+        L = LaplacianOperator(spacings=[dx], field_shape=(n,), periods=periods)
         np.testing.assert_allclose(L.as_scipy_sparse() @ u.ravel(), L @ u.ravel(), atol=1e-10)
 
     @pytest.mark.unit
@@ -251,8 +254,7 @@ class TestLaplacianBC:
         dx = x[1] - x[0]
         u = np.sin(2 * np.pi * x)
 
-        bc = periodic_bc(dimension=1)
-        L = LaplacianOperator(spacings=[dx], field_shape=(n,), bc=bc)
+        L = LaplacianOperator(spacings=[dx], field_shape=(n,), periods={0: 1.0})
         Lu = L(u)
 
         expected = -((2 * np.pi) ** 2) * np.sin(2 * np.pi * x)
@@ -277,21 +279,6 @@ class TestLaplacianBC:
         # Boundary: 1st-order ghost cell introduces O(1/h) error
         # but overall result is bounded
         assert Lu.shape == (40, 40)
-
-    @pytest.mark.unit
-    def test_no_bc_periodic_wrapping(self):
-        """With bc=None, should use periodic wrapping (np.roll)."""
-        n = 50
-        x = np.linspace(0, 1, n, endpoint=False)
-        dx = x[1] - x[0]
-        u = np.sin(2 * np.pi * x)
-
-        L = LaplacianOperator(spacings=[dx], field_shape=(n,), bc=None)
-        Lu = L(u)
-
-        expected = -((2 * np.pi) ** 2) * np.sin(2 * np.pi * x)
-        error = np.max(np.abs(Lu - expected))
-        assert error < 0.5
 
 
 # =============================================================================
@@ -467,7 +454,7 @@ class TestLaplacianBCFailLoud1071:
 
     Previously an unknown bc_type silently produced a boundary-diffusion-free interior-only
     stencil, and a provided bc whose bc_type could not be parsed silently became periodic.
-    Both now raise (the bc=None periodic default is unchanged — it is documented).
+    Both now raise. bc=None governs no face, so only an axis that wraps (``periods=``) goes without one (#3125).
     """
 
     def test_unknown_bc_type_fails_loud(self):
@@ -494,13 +481,13 @@ class TestLaplacianBCFailLoud1071:
             op.as_scipy_sparse()
 
     def test_bc_none_still_periodic(self):
-        """bc=None remains the documented periodic default (NOT failed-loud)."""
-        op = LaplacianOperator(spacings=[0.1], field_shape=(10,), bc=None)
+        """bc=None on an axis that wraps (period 1.0 over 10 nodes of 0.1, endpoint-exclusive) assembles (#3125)."""
+        op = LaplacianOperator(spacings=[0.1], field_shape=(10,), bc=None, periods={0: 1.0})
         mat = op.as_scipy_sparse()  # must not raise
         assert mat.shape == (10, 10)
 
-        # "Periodic" asserted, not just claimed. TestLaplacianBC::test_no_bc_periodic_wrapping
-        # covers bc=None on the __call__/np.roll path only, so the sparse assembly could stop
+        # "Periodic" asserted, not just claimed. TestLaplacianBC::test_periodic_bc_sin
+        # covers the wrap on the __call__ path only, so the sparse assembly could stop
         # wrapping with the suite green -- the #1822 class of defect, matrix and matvec describing
         # different operators. Measured: both wrap entries are exactly 1/h^2 = 100.0 and every row
         # sums to exactly 0.0; a non-wrapping assembly puts 0 in those two corners.

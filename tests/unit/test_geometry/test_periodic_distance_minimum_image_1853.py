@@ -30,7 +30,7 @@ import pytest
 import numpy as np
 
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.boundary.periodic import wrap_displacement
 from mfgarchon.geometry.implicit.hyperrectangle import Hyperrectangle
 
@@ -54,7 +54,7 @@ def _periodic_hyperrectangle() -> Hyperrectangle:
 
 
 def _periodic_grid() -> TensorProductGrid:
-    return TensorProductGrid(bounds=[(0.0, L)], Nx_points=[11], boundary_conditions=periodic_bc(dimension=1))
+    return TensorProductGrid(bounds=[(0.0, L)], Nx_points=[11], periodic_dims=(0,))
 
 
 GEOMETRIES = [
@@ -166,7 +166,7 @@ def test_rule_is_period_sensitive(cls, period):
     if cls == "hyperrectangle":
         geom = Hyperrectangle(bounds=np.array([[0.0, period]]), periodic_dims=(0,))
     else:
-        geom = TensorProductGrid(bounds=[(0.0, period)], Nx_points=[11], boundary_conditions=periodic_bc(dimension=1))
+        geom = TensorProductGrid(bounds=[(0.0, period)], Nx_points=[11], periodic_dims=(0,))
     for factor in (0.1, 0.5, 0.9, 1.4, 2.6, 7.3, -3.2):
         delta = factor * period
         expected = abs(delta - period * np.round(delta / period))
@@ -233,7 +233,7 @@ def test_integer_input_does_not_truncate(cls):
     if cls == "hyperrectangle":
         geom = Hyperrectangle(bounds=np.array([[0.0, 2.5]]), periodic_dims=(0,))
     else:
-        geom = TensorProductGrid(bounds=[(0.0, 2.5)], Nx_points=[11], boundary_conditions=periodic_bc(dimension=1))
+        geom = TensorProductGrid(bounds=[(0.0, 2.5)], Nx_points=[11], periodic_dims=(0,))
     for delta in (2, 3):
         got = geom.compute_periodic_distance(np.array([delta]), np.array([0]))
         assert float(got) == pytest.approx(0.5, abs=1e-12), f"delta={delta} truncated to {float(got)}"
@@ -256,9 +256,7 @@ def test_multi_column_grid_uses_the_euclidean_reduction():
     Measured: replacing the grid's reduction with `sum(|diff|)` left 956 tests green, because
     no multi-column TensorProductGrid existed anywhere in the file.
     """
-    grid = TensorProductGrid(
-        bounds=[(0.0, L), (0.0, L)], Nx_points=[11, 11], boundary_conditions=periodic_bc(dimension=2)
-    )
+    grid = TensorProductGrid(bounds=[(0.0, L), (0.0, L)], Nx_points=[11, 11], periodic_dims=(0, 1))
     got = float(grid.compute_periodic_distance(np.array([0.3, 0.4]), np.array([0.0, 0.0])))
     assert got == pytest.approx(0.5, abs=1e-12), "not the Euclidean norm (L1 would give 0.7)"
 
@@ -274,7 +272,7 @@ def test_period_comes_from_the_span_not_the_upper_bound(cls):
     if cls == "hyperrectangle":
         geom = Hyperrectangle(bounds=np.array([[lo, hi]]), periodic_dims=(0,))
     else:
-        geom = TensorProductGrid(bounds=[(lo, hi)], Nx_points=[11], boundary_conditions=periodic_bc(dimension=1))
+        geom = TensorProductGrid(bounds=[(lo, hi)], Nx_points=[11], periodic_dims=(0,))
     # separation 4.0 on a period-5.5 torus -> 1.5; using period 3.5 would give 0.5
     got = float(geom.compute_periodic_distance(np.array([lo + 4.0]), np.array([lo])))
     assert got == pytest.approx(1.5, abs=1e-12), f"period looks wrong: got {got}"

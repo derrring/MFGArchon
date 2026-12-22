@@ -115,9 +115,9 @@ def test_a_region_or_sdf_region_placement_is_refused_and_a_face_label_is_the_rem
     if marked:
         grid.mark_region(name, predicate=lambda x: (x[0] > 0.99) & (x[1] > 0.3))
     with pytest.raises(NotImplementedError, match=refusal):
-        refuse_what_nitsche_cannot_place(bc, 2)
+        refuse_what_nitsche_cannot_place(bc, 2, grid)
     face = BoundaryConditions(dimension=2, segments=[_dirichlet(boundary="x_max")], default_bc=BCType.NO_FLUX)
-    refuse_what_nitsche_cannot_place(face, 2)
+    refuse_what_nitsche_cannot_place(face, 2, grid)
     block, _ = assemble_nitsche_terms(disc, face, 0.045, 20.0, 4)
     assert block is not None
     assert block.nnz > 0

@@ -357,8 +357,6 @@ def test_what_hjb_fem_p1_does_not_bind_is_refused_by_name():
     - the meshless solver on an implicit domain, which binds none of its own.
     """
     from mfgarchon.geometry import Hyperrectangle
-    from mfgarchon.geometry.boundary.conditions import BoundaryConditions
-    from mfgarchon.geometry.boundary.types import BCSegment, BCType
 
     cost = PotentialCost(lambda x: 0.0)
     for d, reason in ((1, r"stage 1b-2\)\. Solve with order=1"), (2, "zero at the vertices"), (3, "negative at the")):
@@ -384,14 +382,6 @@ def test_what_hjb_fem_p1_does_not_bind_is_refused_by_name():
     fft = InteractionCost(GaussianKernel(amplitude=1.0, length_scale=0.3), use_fft=True)
     with pytest.raises(ValueError, match=r"use_fft=True\) binds on LumpedMassPointMeasure"):
         HJBFEMSolver(_problem(cost=fft))
-    periodic = BoundaryConditions(
-        dimension=2,
-        segments=[BCSegment(name="x", bc_type=BCType.PERIODIC, boundary="x_min")],
-        default_bc=BCType.NO_FLUX,
-    )
-    with pytest.raises(NotImplementedError, match=r"does not support boundary condition type\(s\) \['PERIODIC'\]"):
-        HJBFEMSolver(_problem(cost=cost, bc=periodic))
-
     from mfgarchon.alg.numerical.fem.discretization import LumpedMassPointMeasure
 
     class Reversed(HJBFEMSolver):

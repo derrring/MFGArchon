@@ -1,16 +1,17 @@
 """
 Periodic boundary condition utilities (Issue #711).
 
-This module provides utilities for PERIODIC boundary conditions, parallel to
-enforcement.py which handles DIRICHLET/NEUMANN/ROBIN.
+This module provides utilities for periodic axes, parallel to enforcement.py, which
+handles DIRICHLET/NEUMANN/ROBIN. A periodic axis is the domain's, not a boundary
+condition: the geometry declares it (`periodic_axes`, #3125).
 
 Architecture:
     BCType.DIRICHLET/NEUMANN/ROBIN → enforcement.py (value-based)
-    BCType.PERIODIC                → periodic.py (topology-based)
+    a periodic axis                → periodic.py (topology-based)
 
-The key difference is that periodic BCs work at the TOPOLOGY level
+The key difference is that a periodic axis works at the TOPOLOGY level
 (index wrapping, ghost point augmentation) rather than computing
-ghost cell VALUES like other BC types.
+ghost cell VALUES like a boundary condition.
 
 Functions:
     wrap_positions: Wrap particle positions to fundamental domain
@@ -30,6 +31,8 @@ import itertools
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+from mfgarchon.geometry.boundary.types import PeriodicGridConvention, repeated_endpoint_count
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -157,6 +160,65 @@ def _into_half_open(values: Any, lo: float, hi: float, xp: Any) -> Any:
     # after the upper side, so that on a box that is one point in the dtype, where the value below hi is below lo, every
     # value goes to lo
     return xp.where(values < low, low, values)
+
+
+# How far L/h may sit from N - 1 or N. The two layouts differ by exactly 1 in L/h, at every N, so the tolerance is a
+# fixed fraction of that one step rather than a relative one, which would shrink the gap as 1/N.
+_LAYOUT_TOLERANCE = 1e-6
+
+
+def periodic_layout(axis: int, period: float, n: int, spacing: float) -> PeriodicGridConvention:
+    """Where the last node of a periodic axis sits, decided from its period, node count and spacing (#3125, #2910).
+
+    ``period`` is the axis's L, the span of the domain's bounds (``periodic_axes``). ``n`` nodes at ``spacing`` h
+    either reach L, so the last node is the first's twin (``ENDPOINT_INCLUSIVE``, L/h = n - 1), or stop one cell short
+    of it (``ENDPOINT_EXCLUSIVE``, L/h = n). Anything else is refused: it is a different grid, or an array that
+    already holds ghost nodes, and no reading of it is the caller's. The one decider; the grid measures its own axes
+    through it.
+    """
+    ratio = period / spacing if spacing > 0 and np.isfinite(spacing) else float("nan")
+    if abs(ratio - (n - 1)) <= _LAYOUT_TOLERANCE:
+        return PeriodicGridConvention.ENDPOINT_INCLUSIVE
+    if abs(ratio - n) <= _LAYOUT_TOLERANCE:
+        return PeriodicGridConvention.ENDPOINT_EXCLUSIVE
+    raise ValueError(
+        f"Axis {axis} is periodic with period L = {period!r}, and its {n} nodes at spacing h = {spacing!r} give "
+        f"L/h = {ratio!r}: neither {n - 1} (the last node the first's twin) nor {n} (the last node one cell short of "
+        "the period). Hand over the period of the grid this array lives on, periodic_axes(geometry), and the array "
+        "without ghost nodes."
+    )
+
+
+def periodic_spans(
+    periods: dict[int, float], shape: tuple[int, ...] | list[int], spacing: tuple[float, ...] | list[float]
+) -> tuple[int | None, ...]:
+    """How many distinct nodes each axis wraps over, or None for an axis that does not wrap (#2910, #3125).
+
+    An axis in ``periods`` spans ``n - 1`` distinct nodes when its last node is the first's twin and ``n`` when it is
+    not, as `periodic_layout` decides from the axis's period, node count ``n`` and spacing.
+    """
+    return tuple(
+        None
+        if axis not in periods
+        else n - repeated_endpoint_count(periodic_layout(axis, periods[axis], n, spacing[axis]))
+        for axis, n in enumerate(shape)
+    )
+
+
+def repeated_endpoint_mirror(spans: tuple[int | None, ...], multi_idx: tuple[int, ...]) -> tuple[int, ...] | None:
+    """The node ``multi_idx`` repeats under an inclusive wrap, or ``None`` if it repeats none (#1822, #3125).
+
+    ``spans`` are the axes' periodic spans (`periodic_spans`). On an inclusive periodic axis the last node is not an
+    unknown: it is node 0 under another index. An assembly that gives it a stencil row of its own is solving for one
+    cell too many, and the duplicated pair then drifts apart because their neighbourhoods differ.
+    """
+    mirrored = list(multi_idx)
+    duplicated = False
+    for axis, span in enumerate(spans):
+        if span is not None and multi_idx[axis] >= span:
+            mirrored[axis] = multi_idx[axis] - span
+            duplicated = True
+    return tuple(mirrored) if duplicated else None
 
 
 def wrap_displacement(
@@ -418,6 +480,9 @@ def create_reflection_ghost_points(
 
 
 __all__ = [
+    "periodic_layout",
+    "periodic_spans",
+    "repeated_endpoint_mirror",
     "wrap_positions",
     "wrap_axis",
     "wrap_displacement",

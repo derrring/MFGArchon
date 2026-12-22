@@ -31,7 +31,6 @@ from mfgarchon.geometry.boundary import (
     dirichlet_bc,
     neumann_bc,
     no_flux_bc,
-    periodic_bc,
 )
 
 N, NT, T, SIGMA = 11, 2, 0.3, 0.5
@@ -69,7 +68,7 @@ ARMS = {
     ),
     "neumann_zero": lambda: neumann_bc(dimension=2, value=0.0),
     "no_flux": lambda: no_flux_bc(dimension=2),
-    "periodic": lambda: periodic_bc(dimension=2),
+    "periodic": lambda: None,  # the grid declares both axes periodic (#3125)
     # BoundaryConditions.get_bc_type_at_boundary's own example -- an exit, and a wall with no `boundary` --
     # as its `mixed_bc` builds it, with the NEUMANN default.
     "exit_and_wall": lambda: BoundaryConditions(
@@ -107,7 +106,9 @@ def _terminal(X, Y):
 
 
 def _solver(bc, n: int = N, solver_type: str = "newton") -> tuple[HJBFDMSolver, np.ndarray, np.ndarray]:
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[n, n], boundary_conditions=bc)
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0)] * 2, Nx_points=[n, n], boundary_conditions=bc, periodic_dims=(0, 1) if bc is None else None
+    )
     problem = MFGProblem(
         model=Model(
             hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=SIGMA

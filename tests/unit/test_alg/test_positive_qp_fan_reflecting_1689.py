@@ -243,7 +243,9 @@ def _frame_cloud():
 
 
 def _frame_problem(bc, nt=4):
-    grid = TensorProductGrid(bounds=[(0.0, 20.0), (0.0, 20.0)], Nx_points=[5, 5], boundary_conditions=bc)
+    """``bc`` None: the frame periodic on both axes, declared by the grid (#3125)."""
+    walls = {"periodic_dims": (0, 1)} if bc is None else {"boundary_conditions": bc}
+    grid = TensorProductGrid(bounds=[(0.0, 20.0), (0.0, 20.0)], Nx_points=[5, 5], **walls)
     return MFGProblem(
         model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost()), volatility=0.3),
         domain=grid,
@@ -312,7 +314,7 @@ def test_the_reflecting_closure_refuses_what_it_cannot_close(row):
     (review 2, N1)."""
     if row in _REACHES_THE_POSITIVE_FAN:
         pytest.importorskip("cvxpy", reason="positive_qp_fan requires cvxpy (the `numerical` extra)")
-    from mfgarchon.geometry.boundary import neumann_bc, periodic_bc, robin_bc
+    from mfgarchon.geometry.boundary import neumann_bc, robin_bc
 
     points, boundary = _frame_cloud()
     if row == "a layer node no mirror row places":
@@ -435,7 +437,7 @@ def test_the_reflecting_closure_refuses_what_it_cannot_close(row):
             r"a neumann datum not verifiably 0 \(np\.complex128\(1j\)\)",
         ),
         "a Robin face": (robin_bc(value=0.0, dimension=2), r"a robin condition, which the scheme has no row for"),
-        "a periodic face": (periodic_bc(dimension=2), r"a periodic face \(#2713\)"),
+        "a periodic face": (None, r"a periodic face \(#2713\)"),
         "a door": (
             BoundaryConditions(
                 segments=[

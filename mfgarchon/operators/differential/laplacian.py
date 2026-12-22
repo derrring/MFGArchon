@@ -50,7 +50,8 @@ class LaplacianOperator(LinearOperator):
     Attributes:
         spacings: Grid spacing per dimension [h₀, h₁, ..., hd₋₁]
         field_shape: Shape of input field (Nx, Ny, ...) or (Nx,) for 1D
-        bc: Boundary conditions (None for periodic)
+        bc: Boundary conditions of the faces of the axes that do not wrap (None governs no face)
+        periods: The periodic axes, each with its period L (#3125)
         order: Discretization order (2, 4, 6, ...)
         shape: Operator shape (N, N) where N = ∏field_shape
         dtype: Data type (float64)
@@ -95,6 +96,7 @@ class LaplacianOperator(LinearOperator):
         time: float | None = None,
         mass_conservative: bool = False,
         coefficient_field: NDArray | None = None,
+        periods: dict[int, float] | None = None,
     ):
         """
         Initialize Laplacian operator.
@@ -102,7 +104,8 @@ class LaplacianOperator(LinearOperator):
         Args:
             spacings: Grid spacing per dimension [h₀, h₁, ..., hd₋₁]
             field_shape: Shape of field arrays (Nx, Ny, ...) or Nx for 1D
-            bc: Boundary conditions (None for periodic/wrap)
+            bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
+                must then be in ``periods``.
             order: Discretization order (currently only order=2 supported)
             time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
             mass_conservative: Gates ``coefficient_field`` only. It used to select between two
@@ -138,6 +141,11 @@ class LaplacianOperator(LinearOperator):
                 ``wᵀL = 0`` holds even for varying ``D`` (a *point-value* ``D_i·Δ`` would leak).
                 Measured on a varying field: ``max|1ᵀL| = 89.52``, ``max|wᵀL| = 1.78e-15``.
                 ``None`` (default) builds the unit Laplacian (caller multiplies by a scalar ``D``).
+            periods: The periodic axes of the grid the field lives on, each with its period L, as
+                ``periodic_axes(geometry)`` gives them (#3125). Such an axis wraps, over ``n - 1`` distinct nodes when
+                its last node is the first's twin and ``n`` otherwise (``periodic_layout``); `wrapped_axes` states what
+                None and ``{}`` mean. A ``bc`` that names a face of such an axis, or carries any condition when every
+                axis wraps, is refused.
 
         Raises:
             ValueError: If order != 2 (higher orders not yet implemented)
@@ -151,6 +159,9 @@ class LaplacianOperator(LinearOperator):
         self.spacings = list(spacings)
         self.field_shape = field_shape
         self.bc = bc
+        from mfgarchon.geometry.boundary.conditions import wrapped_axes
+
+        self.periods = wrapped_axes(bc, periods=periods, dimension=len(field_shape))
         self.order = order
         self.time = time
         self.mass_conservative = mass_conservative
@@ -197,21 +208,10 @@ class LaplacianOperator(LinearOperator):
         u = u_flat.reshape(self.field_shape)
 
         # Apply Laplacian using stencil with BC handling
-        Lu = laplacian_with_bc(u, self.spacings, bc=self.bc, time=self.time)
+        Lu = laplacian_with_bc(u, self.spacings, bc=self.bc, time=self.time, periods=self.periods)
 
         # Return flattened
         return Lu.ravel()
-
-    def _repeated_endpoints(self) -> int:
-        """How many nodes this operator's periodic wrap must step over. Issue #1822.
-
-        Read off the same BC that `__call__`'s ghost padding reads, so the matrix and the matvec
-        cannot describe different operators. Unstated means the layout this package always used --
-        all N nodes distinct -- which is what the operator layer's own grids are.
-        """
-        from mfgarchon.geometry.boundary.types import repeated_endpoint_count
-
-        return repeated_endpoint_count(getattr(self.bc, "periodic_convention", None))
 
     def __call__(self, u: NDArray) -> NDArray:
         """
@@ -227,7 +227,7 @@ class LaplacianOperator(LinearOperator):
             Laplacian of u, same shape as input
 
         Example:
-            >>> L = LaplacianOperator(spacings=[0.1, 0.1], field_shape=(50, 50))
+            >>> L = LaplacianOperator(spacings=[0.1, 0.1], field_shape=(50, 50), periods={0: 5.0, 1: 5.0})
             >>> u = np.random.rand(50, 50)
             >>> Lu = L(u)  # Returns (50, 50) array
         """
@@ -266,7 +266,7 @@ class LaplacianOperator(LinearOperator):
             - Returns CSR format for efficient matrix-vector products
             - BC handling via direct sparse assembly (matches coefficient folding)
             - Neumann BC: Uses one-sided stencils at boundaries
-            - Periodic BC: Uses wrapped indices
+            - A periodic axis (periods=): wrapped indices
             - For large grids (N > 100k), raises ValueError
 
         Raises:
@@ -299,22 +299,32 @@ class LaplacianOperator(LinearOperator):
         Returns:
             Sparse CSR matrix with correct boundary stencils
         """
+        from mfgarchon.geometry.boundary.periodic import periodic_spans
+
         N = int(np.prod(self.field_shape))
         ndim = len(self.field_shape)
+        # How many distinct nodes each periodic axis wraps over, the layout decided by its one owner (#3125).
+        spans = periodic_spans(self.periods, self.field_shape, self.spacings)
+        walls = [d for d in range(ndim) if spans[d] is None]
 
-        # Determine BC type
+        # Determine BC type, which only the axes that do not wrap read
         bc_type = None
-        if self.bc is not None:
+        if walls and self.bc is None:
+            raise ValueError(
+                f"LaplacianOperator: axis {walls[0]} is not periodic (periods={self.periods}) and no bc governs its "
+                "faces. Pass the boundary conditions of the faces, or the axis's period in periods=."
+            )
+        if walls:
             try:
                 bc_type = self.bc.bc_type.value if hasattr(self.bc.bc_type, "value") else str(self.bc.bc_type)
             except (AttributeError, ValueError) as e:
-                # Issue #1071 / fail-fast: a PROVIDED bc whose bc_type cannot be determined must
-                # NOT silently degrade to the bc=None periodic default (that would solve a
-                # different boundary than the caller specified). Surface it.
+                # Issue #1071 / fail-fast: a PROVIDED bc whose bc_type cannot be determined is refused
+                # rather than read as some other wall (that would solve a different boundary than the
+                # caller specified). Surface it.
                 raise ValueError(
                     f"LaplacianOperator: could not determine bc_type from the provided bc "
                     f"({type(self.bc).__name__}): {e}. A BoundaryConditions exposing a single bc_type "
-                    f"is required; the operator will not silently treat a provided bc as periodic."
+                    f"is required for the faces of axes {walls}."
                 ) from e
 
         # All flat indices
@@ -340,7 +350,34 @@ class LaplacianOperator(LinearOperator):
             at_max = i_d == n_d - 1
             interior = ~at_min & ~at_max
 
-            if bc_type in ("neumann", "no_flux") and self.mass_conservative:
+            if spans[d] is not None:
+                # ALL points: diagonal -2/h²
+                rows_list.append(all_idx)
+                cols_list.append(all_idx)
+                vals_list.append(np.full(N, -2.0 / h2))
+
+                # The wrap uses the same node layout as `__call__`, whose ghost padding wraps over the same span
+                # (#1822). On an inclusive axis node n-1 IS node 0, so the wrap skips it: the left neighbour of node 0
+                # is n-2 and the right neighbour of node n-1 is 1.
+                span = spans[d]
+
+                # Left neighbor (wrapped)
+                left_idx = multi_indices.copy()
+                left_idx[:, d] = (i_d - 1 + span) % span
+                left_flat = np.ravel_multi_index(left_idx.T, self.field_shape)
+                rows_list.append(all_idx)
+                cols_list.append(left_flat)
+                vals_list.append(np.full(N, 1.0 / h2))
+
+                # Right neighbor (wrapped)
+                right_idx = multi_indices.copy()
+                right_idx[:, d] = (i_d + 1) % span
+                right_flat = np.ravel_multi_index(right_idx.T, self.field_shape)
+                rows_list.append(all_idx)
+                cols_list.append(right_flat)
+                vals_list.append(np.full(N, 1.0 / h2))
+
+            elif bc_type in ("neumann", "no_flux") and self.mass_conservative:
                 # Finite-volume zero-flux stencil (Issue #1184): omit the ghost face at the
                 # wall so each cell's row telescopes against its neighbours' columns. Since
                 # #2145 that telescoping is against the CONTROL VOLUMES (wᵀL = 0, not 1ᵀL = 0)
@@ -431,39 +468,6 @@ class LaplacianOperator(LinearOperator):
                 cols_list.append(all_idx[at_max] - stride)
                 vals_list.append(np.full(int(at_max.sum()), 2.0 / h2))
 
-            elif bc_type == "periodic" or bc_type is None:
-                # ALL points: diagonal -2/h²
-                rows_list.append(all_idx)
-                cols_list.append(all_idx)
-                vals_list.append(np.full(N, -2.0 / h2))
-
-                # The wrap has to use the SAME node layout as `__call__`, which pads through the
-                # ghost applicator and reads the convention off the BC (Issue #1822). A hard-coded
-                # `% n_d` here is the exclusive layout; against an inclusive grid that made the
-                # dense and sparse paths of one operator disagree by 1.9e+02 -- a cross-path
-                # divergence in a quantity computed twice, which is the class this convention was
-                # named to close.
-                #
-                # On an inclusive grid node n-1 IS node 0, so the wrap skips it: the left neighbour
-                # of node 0 is n-2 and the right neighbour of node n-1 is 1.
-                span = n_d - self._repeated_endpoints()
-
-                # Left neighbor (wrapped for periodic)
-                left_idx = multi_indices.copy()
-                left_idx[:, d] = (i_d - 1 + span) % span if span > 0 else i_d
-                left_flat = np.ravel_multi_index(left_idx.T, self.field_shape)
-                rows_list.append(all_idx)
-                cols_list.append(left_flat)
-                vals_list.append(np.full(N, 1.0 / h2))
-
-                # Right neighbor (wrapped for periodic)
-                right_idx = multi_indices.copy()
-                right_idx[:, d] = (i_d + 1) % span if span > 0 else i_d
-                right_flat = np.ravel_multi_index(right_idx.T, self.field_shape)
-                rows_list.append(all_idx)
-                cols_list.append(right_flat)
-                vals_list.append(np.full(N, 1.0 / h2))
-
             elif bc_type == "dirichlet":
                 # ALL points: diagonal -2/h²
                 rows_list.append(all_idx)
@@ -494,7 +498,7 @@ class LaplacianOperator(LinearOperator):
                 # silently under-constrained boundary (wrong physics, no error). Surface it.
                 raise NotImplementedError(
                     f"LaplacianOperator does not implement bc_type={bc_type!r}. Supported: "
-                    "'periodic' (or bc=None), 'neumann'/'no_flux', 'dirichlet'. It will not "
+                    "'neumann'/'no_flux', 'dirichlet', and a periodic axis through periods=. It will not "
                     "silently emit a boundary-diffusion-free interior-only stencil for an "
                     "unhandled BC (Issue #1071, fail-fast)."
                 )
@@ -508,12 +512,13 @@ class LaplacianOperator(LinearOperator):
 
     def __repr__(self) -> str:
         """String representation for debugging."""
-        bc_str = f"bc={self.bc.bc_type.value}" if self.bc else "bc=periodic"
+        bc_str = "bc=None" if self.bc is None else f"bc={self.bc}"
         return (
             f"LaplacianOperator(\n"
             f"  field_shape={self.field_shape},\n"
             f"  spacings={self.spacings},\n"
             f"  {bc_str},\n"
+            f"  periods={self.periods},\n"
             f"  order={self.order},\n"
             f"  shape={self.shape}\n"
             f")"

@@ -42,7 +42,6 @@ from mfgarchon.geometry.boundary import (
     mixed_bc,
     neumann_bc,
     no_flux_bc,
-    periodic_bc,
     robin_bc,
 )
 
@@ -50,6 +49,8 @@ pytestmark = pytest.mark.filterwarnings("ignore:initial density mass")
 
 C, G = 7.0, 0.5
 KINDS = ("no-flux", "neumann", "dirichlet", "periodic", "mixed")
+#: The "periodic" kind's stand-in for a BC: a grid periodic on every axis, which conditions no face (#3125).
+PERIODIC = object()
 PATHS = {  # name: (dimension, nodes per axis)
     "fdm_1d": (1, 11),
     "fdm_nd_newton": (2, 9),
@@ -77,7 +78,7 @@ def _bc(kind: str, dim: int, g: float):
     if kind == "dirichlet":
         return dirichlet_bc(value=g, dimension=dim)
     if kind == "periodic":
-        return periodic_bc(dimension=dim)
+        return PERIODIC
     if kind == "robin":
         return robin_bc(dimension=dim, alpha=0.0, beta=1.0, value=g)
     if kind == "mixed_robin":
@@ -93,7 +94,8 @@ def _problem(dim: int, n: int, bc, c: float, *, late: bool = False) -> MFGProble
     def potential(t, x):
         return c + sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim))
 
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, boundary_conditions=bc)
+    walls = {"periodic_dims": tuple(range(dim))} if bc is PERIODIC else {"boundary_conditions": bc}
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, **walls)
     if late:
         grid.set_boundary_conditions(None)
     problem = MFGProblem(

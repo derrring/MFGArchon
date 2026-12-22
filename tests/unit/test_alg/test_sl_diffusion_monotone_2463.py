@@ -22,7 +22,7 @@ from mfgarchon.config.translator import hjb_config_to_kwargs
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.factory import create_paired_solvers
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.types import NumericalScheme
 
 SIGMA = 1.0
@@ -40,8 +40,12 @@ def _config(theta: float) -> MFGSolverConfig:
 
 def _pair(dims: int, bc: str, theta: float, number: float):
     n = 11 if dims == 1 else 7
-    boundary = no_flux_bc(dimension=dims) if bc == "no_flux" else periodic_bc(dimension=dims)
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * dims, Nx_points=[n] * dims, boundary_conditions=boundary)
+    walls = (
+        {"boundary_conditions": no_flux_bc(dimension=dims)}
+        if bc == "no_flux"
+        else {"periodic_dims": tuple(range(dims))}
+    )
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * dims, Nx_points=[n] * dims, **walls)
     problem = MFGProblem(
         model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0)), volatility=SIGMA),
         domain=grid,

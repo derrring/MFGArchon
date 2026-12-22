@@ -48,7 +48,6 @@ from .boundary import (
     flux_bc,
     neumann_bc,
     no_flux_bc,
-    periodic_bc,
     robin_bc,
 )
 from .cloud_geodesic import build_geodesic_field, compute_geodesic_distance
@@ -166,7 +165,6 @@ __all__ = [
     "neumann_bc",
     "no_flux_bc",
     "flux_bc",
-    "periodic_bc",
     "robin_bc",
     # Geometry components
     "Mesh1D",

@@ -34,7 +34,6 @@ import numpy as np
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import compute_fp_velocity_field, resolve_fp_drift_kwargs
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.core.hamiltonian import (
     BoundedControlCost,
     CongestionHamiltonian,
@@ -51,10 +50,9 @@ from mfgarchon.geometry.boundary import (
     dirichlet_bc,
     neumann_bc,
     no_flux_bc,
-    periodic_bc,
     robin_bc,
 )
-from mfgarchon.geometry.boundary.types import BoundaryFace, PeriodicGridConvention
+from mfgarchon.geometry.boundary.types import BoundaryFace
 
 L1_LAMBDA = 0.53
 MAX_CONTROL = 0.8
@@ -65,7 +63,7 @@ def _walls(kind, dimension):
     if kind == "no-flux":
         return no_flux_bc(dimension=dimension)
     if kind == "periodic":
-        return periodic_bc(dimension=dimension)
+        return None  # the grid declares every axis periodic (#3125)
     if kind == "Dirichlet":
         return dirichlet_bc(0.0, dimension=dimension)
     # mixed: no-flux on the first axis, Dirichlet on the others
@@ -81,7 +79,12 @@ def _walls(kind, dimension):
 
 
 def _problem(hamiltonian, dimension, n, walls, volatility=0.3, volatility_kind=None, Nt=6):
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * dimension, Nx_points=[n] * dimension, boundary_conditions=walls)
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0)] * dimension,
+        Nx_points=[n] * dimension,
+        boundary_conditions=walls,
+        periodic_dims=tuple(range(dimension)) if walls is None else None,
+    )
     kind = {"volatility_kind": volatility_kind} if volatility_kind else {}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -122,7 +125,10 @@ def test_the_velocity_route_carries_the_value_route_drift(dimension, walls, n, f
     volatility = 0.2 + 0.1 * sum(x) if field else 0.3
     kind = {"volatility_kind": "field"} if field else {}
     grid = TensorProductGrid(
-        bounds=[(0.0, 1.0)] * dimension, Nx_points=sizes, boundary_conditions=_walls(walls, dimension)
+        bounds=[(0.0, 1.0)] * dimension,
+        Nx_points=sizes,
+        boundary_conditions=_walls(walls, dimension),
+        periodic_dims=tuple(range(dimension)) if walls == "periodic" else None,
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -191,9 +197,7 @@ CONTROLS = {
 
 
 @pytest.mark.parametrize("control", sorted(CONTROLS))
-@pytest.mark.parametrize(
-    ("own", "problems"), [("periodic", "no-flux"), ("no-flux", "periodic"), ("Dirichlet", "periodic")]
-)
+@pytest.mark.parametrize(("own", "problems"), [("periodic", "no-flux"), ("periodic", "periodic")])
 @pytest.mark.parametrize("dimension", [1, 2, 3])
 def test_each_library_control_is_read_at_the_exact_gradient_at_its_face(dimension, own, problems, control):
     make, closed_form = CONTROLS[control]
@@ -217,7 +221,8 @@ def test_each_library_control_is_read_at_the_exact_gradient_at_its_face(dimensio
     )
     velocity = kwargs["drift_field"]
 
-    wraps = own == "periodic"
+    # The grid decides which axes wrap (#3125); "periodic" as the solver's own BC is none of its own.
+    wraps = problems == "periodic"
     expected = np.zeros((len(STEPS), dimension, *[n] * dimension))
     for d in range(dimension):
         at_face = [x[k] + 0.5 * h * (k == d) for k in range(dimension)]
@@ -245,6 +250,13 @@ def test_each_library_control_is_read_at_the_exact_gradient_at_its_face(dimensio
         nodes = slice(0, n - 1) if wraps else slice(None)
         compared = (slice(None), slice(None), *[nodes] * dimension)
         np.testing.assert_allclose(velocity[compared], expected[compared], rtol=0.0, atol=1e-12)
+
+
+def test_an_own_bc_on_a_grid_periodic_on_every_axis_is_refused():
+    """A grid periodic on every axis has no face for the solver's own BC to govern: it is refused, not dropped (#3125)."""
+    problem = _problem(CONTROLS["bounded"][0](), 2, 9, _walls("periodic", 2))
+    with pytest.raises(ValueError, match="'uniform'"):
+        FPFDMSolver(problem, boundary_conditions=_walls("Dirichlet", 2))
 
 
 SMOOTHING = 0.25
@@ -408,56 +420,6 @@ def _census_fields(x):
     return np.stack([u] * 7), 1.0 + 0.5 * np.cos(2 * np.pi * x[0])
 
 
-CONTRADICTS_THE_GRID = r"This grid's coordinates are ENDPOINT_INCLUSIVE on axis 0 .* the periodic boundary condition declares ENDPOINT_EXCLUSIVE"
-
-
-@pytest.mark.parametrize("dimension", [1, 2])
-def test_a_convention_that_contradicts_the_grid_is_refused_with_the_grids_message(dimension):
-    """A periodic BC whose stated convention contradicts the grid's coordinates is refused with the grid's message,
-    through the check the grid binds every BC with: the grid's coordinates own the layout. FP-FDM handed such a BC
-    still solves on a torus one cell too long, which is #2910's."""
-    n = 21 if dimension == 1 else 9
-    hamiltonian = SeparableHamiltonian(QuadraticControlCost(control_cost=1.0))
-    problem = _problem(hamiltonian, dimension, n, _walls("periodic", dimension))
-    x = np.meshgrid(*[np.linspace(0.0, 1.0, n)] * dimension, indexing="ij")
-    U, m0 = _census_fields(x)
-    contradicting = periodic_bc(dimension=dimension, convention=PeriodicGridConvention.ENDPOINT_EXCLUSIVE)
-    with pytest.raises(ValueError, match=CONTRADICTS_THE_GRID):
-        compute_fp_velocity_field(problem, U, np.stack([m0] * len(U)), hamiltonian, boundary_conditions=contradicting)
-
-
-@pytest.mark.parametrize("grid_walls", ["periodic", "no-flux"])
-@pytest.mark.parametrize(
-    "hamiltonian",
-    [
-        lambda: SeparableHamiltonian(L1ControlCost(lambda_=0.3)),
-        lambda: CongestionHamiltonian(
-            control_cost=QuadraticControlCost(control_cost=1.0), congestion_factor=lambda m: 1.0 + np.asarray(m)
-        ),
-    ],
-    ids=["L1", "congestion"],
-)
-def test_fp_fvm_handed_a_contradicting_convention_is_refused(hamiltonian, grid_walls):
-    """FP-FVM handed a stated ENDPOINT_EXCLUSIVE on an endpoint-inclusive grid keeps it. The velocity the router builds
-    for it is refused with the grid's message, as 8f7c0db8 refused the solve, rather than handed to FVM as faces it
-    would read as node values."""
-    from mfgarchon.alg.numerical.fp_solvers import FPFVMSolver
-
-    h = hamiltonian()
-    problem = _problem(h, 1, 21, _walls(grid_walls, 1))
-    contradicting = periodic_bc(dimension=1, convention=PeriodicGridConvention.ENDPOINT_EXCLUSIVE)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        with pytest.raises(ValueError, match=CONTRADICTS_THE_GRID):
-            problem.solve(
-                max_iterations=2,
-                tolerance=1e-12,
-                verbose=False,
-                hjb_solver=HJBFDMSolver(problem),
-                fp_solver=FPFVMSolver(problem, boundary_conditions=contradicting),
-            )
-
-
 def _grid_problem(hamiltonian, sizes, bounds, walls, Nt=6):
     grid = TensorProductGrid(bounds=bounds, Nx_points=list(sizes), boundary_conditions=walls)
     with warnings.catch_warnings():
@@ -485,26 +447,34 @@ def test_a_node_a_wrapping_axis_repeats_carries_its_twins_face():
 
 
 def test_a_bc_wrapping_one_axis_only_is_refused_as_fp_fdm_refuses_it():
-    """FP-FDM wraps every axis or none and refuses a BC periodic on some faces only (#2495); handed such a BC, the
-    builder refuses it through the same owner rather than build as if no axis wrapped."""
-    segments = []
-    for axis in range(2):
-        for side in ("min", "max"):
-            face = BoundaryFace(axis, side).to_string()
-            kind = BCType.PERIODIC if axis == 0 else BCType.NO_FLUX
-            segments.append(BCSegment(name=face, bc_type=kind, boundary=face))
-    channel = BoundaryConditions(dimension=2, segments=segments)
-    problem = _problem(_Isotropic(), 2, 9, _walls("no-flux", 2), Nt=1)
+    """FP-FDM wraps every axis or none and refuses a grid periodic on some axes only (#2495); handed such a problem, the
+    builder refuses it through the same owner rather than build as if no axis wrapped. The channel is the grid's: x
+    periodic, no-flux on y (#3125)."""
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0)] * 2,
+        Nx_points=[9, 9],
+        boundary_conditions=BoundaryConditions(
+            dimension=2,
+            segments=[BCSegment(name=f, bc_type=BCType.NO_FLUX, boundary=f) for f in ("y_min", "y_max")],
+        ),
+        periodic_dims=(0,),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        problem = MFGProblem(
+            model=Model(hamiltonian=_Isotropic(), volatility=0.3),
+            domain=grid,
+            conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.5),
+            Nt=1,
+        )
     x = np.meshgrid(*[np.linspace(0.0, 1.0, 9)] * 2, indexing="ij")
     u, _ = _smooth(x, False)
-    with pytest.raises(NotImplementedError, match="periodic on some faces"):
-        FPFDMSolver(problem, boundary_conditions=channel)
+    with pytest.raises(NotImplementedError, match=r"declares axes \[0\] of 2 periodic"):
+        FPFDMSolver(problem)
     with pytest.raises(
-        NotImplementedError, match=r"^compute_fp_velocity_field, which builds for FP-FDM: .*periodic on some faces"
+        NotImplementedError, match=r"^compute_fp_velocity_field, which builds for FP-FDM: .*declares axes \[0\] of 2"
     ):
-        compute_fp_velocity_field(
-            problem, np.stack([u, u]), np.ones((2, 9, 9)), _Isotropic(), boundary_conditions=channel
-        )
+        compute_fp_velocity_field(problem, np.stack([u, u]), np.ones((2, 9, 9)), _Isotropic())
 
 
 @pytest.mark.parametrize(

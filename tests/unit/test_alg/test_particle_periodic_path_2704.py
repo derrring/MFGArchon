@@ -1,5 +1,4 @@
-"""The particle solver reads a step under a periodic boundary condition by its path, not by where it ended (#2704,
-#2803).
+"""The particle solver reads a step on a domain with a periodic axis by its path, not by where it ended (#2704, #2803).
 
 `FPParticleSolver._finish_step` ends every CPU step at its first contacts with the particles' boundary
 (`reflect_at_first_contacts`); a contact on a periodic face goes on with the rest of the step from its image on the
@@ -16,13 +15,12 @@ whether the particle is absorbed, and otherwise a periodic face wraps its axis a
 
 **The grid**, every row through `_finish_step`: the periodic axis (x, y) x the other axis's faces (walls, an exit at the
 corner the step crosses with a wall opposite, or periodic) x the face crossed first (the periodic one, the other, both
-at once) x the corner crossed (all four, so both signs of the step on each axis). Then the priority row, a periodic axis
-at priority 1 beside an exit, on all four corners and orders; a 3-D edge (a wall on y beside an exit on z, #2800's U3),
+at once) x the corner crossed (all four, so both signs of the step on each axis). Then a 3-D edge (a wall on y beside an exit on z, #2800's U3),
 and ties at 3-D edges and vertices with a periodic face; steps that start at a corner or an edge and leave through one
 face, steps toward a face within the tolerance that they cross later or never, a rest shorter than the band, faces met
 just inside and just outside the band, and a particle domain whose face lies a hair inside the box's; the torus on long
 steps against the periodic owner, and the refusal of a step past ``MAX_WRAPS``; the exit strip of 6335147485 at solve
-level; and an obstacle met after a wrap, an obstacle beside a torus however the torus is spelt, the refusal of one that
+level; and an obstacle met after a wrap, an obstacle beside a torus, the refusal of one that
 touches a face of the periodic axis, flush, past it or on the other face, and in 3-D of any (#2807).
 
 **Rivals**, each a copy of the package at this commit with one replacement, run with this file: listed in the PR.
@@ -46,18 +44,21 @@ from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
 from mfgarchon.alg.numerical.fp_solvers.fp_particle_bc import MAX_WRAPS
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
 from mfgarchon.geometry.boundary.periodic import wrap_positions
 from mfgarchon.geometry.implicit import DifferenceDomain, Hyperrectangle, Hypersphere
 
-P, D, NF = BCType.PERIODIC, BCType.DIRICHLET, BCType.NO_FLUX
+D, NF = BCType.DIRICHLET, BCType.NO_FLUX
 AXES = "xy"
 CORNERS = list(itertools.product((0, 1), repeat=2))  # the side crossed on x, on y: 0 the min face, 1 the max
 ORDERS = ("periodic first", "other first", "tie")
 
 
-def _solver(bc: BoundaryConditions, d: int = 2, **extra) -> FPParticleSolver:
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[11] * d, boundary_conditions=bc)
+def _solver(bc: BoundaryConditions | None, d: int = 2, periodic: tuple[int, ...] = (), **extra) -> FPParticleSolver:
+    """The solver on the unit box whose grid declares the ``periodic`` axes (#3125); ``bc`` governs the other faces."""
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0)] * d, Nx_points=[11] * d, boundary_conditions=bc, periodic_dims=periodic
+    )
     model = Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0)), volatility=0.2)
     conditions = Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.1)
     with warnings.catch_warnings():
@@ -83,16 +84,18 @@ def _face(axis: int, side: int) -> str:
     return f"{AXES[axis]}_{('min', 'max')[side]}"
 
 
-def _bc(periodic_axis: int, other: str, corner: tuple[int, int], priority: int = 0) -> BoundaryConditions:
-    """The periodic axis's two faces; on the other axis two walls, an exit at ``corner``'s side with a wall opposite, or
-    two more periodic faces."""
-    p, o = periodic_axis, 1 - periodic_axis
-    segments = [BCSegment(name=_face(p, s), bc_type=P, boundary=_face(p, s), priority=priority) for s in (0, 1)]
+def _bc(periodic_axis: int, other: str, corner: tuple[int, int]) -> tuple[BoundaryConditions | None, tuple[int, ...]]:
+    """The BC and the periodic axes of a grid row: the periodic axis, and on the other axis two walls, an exit at
+    ``corner``'s side with a wall opposite, or a second periodic axis, which leaves no face to a BC."""
+    if other == "periodic":
+        return None, (0, 1)
+    o = 1 - periodic_axis
+    segments = []
     for s in (0, 1):
-        kind = {"walls": NF, "periodic": P}.get(other, D if s == corner[o] else NF)
+        kind = NF if other == "walls" else D if s == corner[o] else NF
         extra = {"value": 0.0} if kind is D else {}
         segments.append(BCSegment(name=_face(o, s), bc_type=kind, boundary=_face(o, s), **extra))
-    return BoundaryConditions(dimension=2, segments=segments)
+    return BoundaryConditions(dimension=2, segments=segments), (periodic_axis,)
 
 
 def _step(periodic_axis: int, corner: tuple[int, int], order: str):
@@ -138,25 +141,12 @@ def _grid_rows():
 @pytest.mark.parametrize(("periodic_axis", "other", "order", "corner"), list(_grid_rows()))
 def test_a_step_under_a_periodic_bc_ends_where_its_path_takes_it(periodic_axis, other, order, corner):
     start, end = _step(periodic_axis, corner, order)
-    ends, absorbed = _finish(_solver(_bc(periodic_axis, other, corner)), start, end)
+    bc, periodic = _bc(periodic_axis, other, corner)
+    ends, absorbed = _finish(_solver(bc, periodic=periodic), start, end)
     o = 1 - periodic_axis
     actions = {periodic_axis: "wrap", o: {"walls": "reflect", "exit": "absorb", "periodic": "wrap"}[other]}
     # At a tie the corner order decides absorption: at one priority DIRICHLET comes first, so the exit absorbs.
     expected, expected_absorbed = _expected(start, end, actions, tie_absorbs=other == "exit")
-    assert absorbed.tolist() == [expected_absorbed], (start.tolist(), end.tolist())
-    if not expected_absorbed:
-        np.testing.assert_allclose(ends[0], expected, atol=1e-12)
-
-
-@pytest.mark.parametrize("order", ORDERS)
-@pytest.mark.parametrize("corner", CORNERS, ids=[f"corner_{x}{y}" for x, y in CORNERS])
-def test_a_periodic_face_that_outranks_an_exit_decides_only_a_tie(order, corner):
-    """y periodic at priority 1 beside an exit on x. The path absorbs wherever it crosses the exit; the priority
-    reaches only a tie, where the corner order picks the periodic face, so the particle is not absorbed: it wraps in y
-    and the exit's face reflects it in x."""
-    start, end = _step(1, corner, order)
-    ends, absorbed = _finish(_solver(_bc(1, "exit", corner, priority=1)), start, end)
-    expected, expected_absorbed = _expected(start, end, {1: "wrap", 0: "absorb"}, tie_absorbs=False)
     assert absorbed.tolist() == [expected_absorbed], (start.tolist(), end.tolist())
     if not expected_absorbed:
         np.testing.assert_allclose(ends[0], expected, atol=1e-12)
@@ -167,48 +157,33 @@ def test_a_three_dimensional_edge_takes_its_wall_then_its_exit():
     at t = 0.5, where it is absorbed. Main absorbs it too since #2800; it stays as the 3-D control for the path, with no
     periodic face at its edge. The ties at a 3-D corner with a periodic face are the next test."""
     bc = BoundaryConditions(
-        dimension=3,
-        segments=[
-            BCSegment(name="px0", bc_type=P, boundary="x_min"),
-            BCSegment(name="px1", bc_type=P, boundary="x_max"),
-            BCSegment(name="exit", bc_type=D, value=0.0, boundary="z_max"),
-        ],
-        default_bc=NF,
+        dimension=3, segments=[BCSegment(name="exit", bc_type=D, value=0.0, boundary="z_max")], default_bc=NF
     )
-    _, absorbed = _finish(_solver(bc, d=3), [[0.5, 0.99, 0.98]], [[0.5, 1.03, 1.02]], d=3)
+    _, absorbed = _finish(_solver(bc, d=3, periodic=(0,)), [[0.5, 0.99, 0.98]], [[0.5, 1.03, 1.02]], d=3)
     assert absorbed.tolist() == [True]
 
 
-def _on(face: str, kind: BCType, priority: int = 0) -> BCSegment:
-    return BCSegment(name=face, bc_type=kind, boundary=face, priority=priority, **({"value": 0.0} if kind is D else {}))
+def _on(face: str, kind: BCType) -> BCSegment:
+    return BCSegment(name=face, bc_type=kind, boundary=face, **({"value": 0.0} if kind is D else {}))
 
 
 #: A 3-D step 0.02 inside each face it crosses and 0.04 long on each, so it meets them all at t = 0.5: a tie. NO_FLUX
 #: elsewhere. The expected end is the tie rule's, by hand: absorbed, or each crossed face's own action on its axis.
 _TIES_3D = {
-    "edge: x periodic, y wall": ([_on("x_min", P), _on("x_max", P)], [0.98, 0.98, 0.5], [0.02, 0.98, 0.5]),
-    "corner: x periodic, y and z walls": ([_on("x_min", P), _on("x_max", P)], [0.98, 0.98, 0.98], [0.02, 0.98, 0.98]),
-    "corner: x and y periodic, z wall": (
-        [_on(f, P) for f in ("x_min", "x_max", "y_min", "y_max")],
-        [0.98, 0.02, 0.98],
-        [0.02, 0.98, 0.98],
-    ),
-    "corner: x periodic, an exit on z": ([_on("x_min", P), _on("x_max", P), _on("z_max", D)], [0.98] * 3, None),
-    "corner: x periodic at priority 1, an exit on z": (
-        [_on("x_min", P, 1), _on("x_max", P, 1), _on("z_max", D)],
-        [0.98] * 3,
-        [0.02, 0.98, 0.98],
-    ),
+    "edge: x periodic, y wall": ((0,), [], [0.98, 0.98, 0.5], [0.02, 0.98, 0.5]),
+    "corner: x periodic, y and z walls": ((0,), [], [0.98, 0.98, 0.98], [0.02, 0.98, 0.98]),
+    "corner: x and y periodic, z wall": ((0, 1), [], [0.98, 0.02, 0.98], [0.02, 0.98, 0.98]),
+    "corner: x periodic, an exit on z": ((0,), [_on("z_max", D)], [0.98] * 3, None),
 }
 
 
 @pytest.mark.parametrize("row", list(_TIES_3D))
 def test_a_tie_at_a_three_dimensional_corner_with_a_periodic_face_takes_the_tie_rule(row):
-    """The corner order decides only absorption: an exit at one priority absorbs (DIRICHLET first), a periodic face at
-    priority 1 does not. Otherwise every face at the corner acts, on its own axis, each of the three at a vertex."""
-    segments, start, expected = _TIES_3D[row]
+    """The corner order decides only absorption: an exit absorbs. Otherwise every face at the corner acts, on its own
+    axis, each of the three at a vertex."""
+    periodic, segments, start, expected = _TIES_3D[row]
     end = [s + (0.04 if s > 0.5 else -0.04) if s != 0.5 else s for s in start]
-    solver = _solver(BoundaryConditions(dimension=3, segments=segments, default_bc=NF), d=3)
+    solver = _solver(BoundaryConditions(dimension=3, segments=segments, default_bc=NF), d=3, periodic=periodic)
     ends, absorbed = _finish(solver, [start], [end], d=3)
     assert absorbed.tolist() == [expected is None]
     if expected is not None:
@@ -222,9 +197,7 @@ def test_a_torus_wraps_a_long_step_as_the_periodic_owner_does():
     rng = np.random.default_rng(0)
     start = rng.uniform(0.0, 1.0, (40, 2))
     raw = start + rng.uniform(-30.0, 30.0, (40, 2))
-    ends, absorbed = _finish(
-        _solver(BoundaryConditions(dimension=2, segments=[BCSegment(name="all", bc_type=P)])), start, raw
-    )
+    ends, absorbed = _finish(_solver(None, periodic=(0, 1)), start, raw)
     assert not absorbed.any()
     np.testing.assert_allclose(ends, wrap_positions(raw, [(0.0, 1.0), (0.0, 1.0)]), atol=1e-9)
 
@@ -233,7 +206,7 @@ def test_a_step_that_wraps_more_than_max_wraps_times_is_refused_by_name():
     """The loop searches once per period a step crosses, and a step of about 1e17 periods never ends, since its shift
     by one period rounds away. So a step of ``MAX_WRAPS`` wraps ends where the owner puts it, and one more is
     refused."""
-    torus = _solver(BoundaryConditions(dimension=2, segments=[BCSegment(name="all", bc_type=P)]))
+    torus = _solver(None, periodic=(0, 1))
     start = [[0.5, 0.5]]
     ends, _ = _finish(torus, start, [[0.8 + MAX_WRAPS, 0.5]])
     np.testing.assert_allclose(ends, [[0.8, 0.5]], atol=1e-9)
@@ -255,16 +228,15 @@ def test_an_exit_strip_beside_periodic_faces_absorbs_what_its_path_crosses():
             return out
 
     bc = BoundaryConditions(
-        segments=[
-            BCSegment(name="exit", bc_type=D, value=0.0, region={"x": (1.0, 1.0), "y": (0.42, 0.48)}),
-            BCSegment(name="py0", bc_type=P, boundary="y_min"),
-            BCSegment(name="py1", bc_type=P, boundary="y_max"),
-        ],
+        segments=[BCSegment(name="exit", bc_type=D, value=0.0, region={"x": (1.0, 1.0), "y": (0.42, 0.48)})],
         dimension=2,
         default_bc=NF,
     )
     grid = TensorProductGrid(
-        bounds=[(0.0, 1.0), (0.0, 1.0)], Nx_points=[11, 11], boundary_conditions=no_flux_bc(dimension=2)
+        bounds=[(0.0, 1.0), (0.0, 1.0)],
+        Nx_points=[11, 11],
+        boundary_conditions=no_flux_bc(dimension=2),
+        periodic_dims=(1,),
     )
     model = Model(
         hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=0.05
@@ -293,17 +265,10 @@ def test_an_exit_strip_beside_periodic_faces_absorbs_what_its_path_crosses():
     assert solver.total_absorbed == crossing
 
 
-def _channel(**extra):
-    bc = BoundaryConditions(
-        dimension=2,
-        segments=[
-            BCSegment(name="px0", bc_type=P, boundary="x_min"),
-            BCSegment(name="px1", bc_type=P, boundary="x_max"),
-            BCSegment(name="w0", bc_type=NF, boundary="y_min"),
-            BCSegment(name="w1", bc_type=NF, boundary="y_max"),
-        ],
-    )
-    return bc
+def _channel():
+    """x periodic, declared by the grid, and no-flux walls on y: the BC and the periodic axes `_solver` takes."""
+    walls = [BCSegment(name="w0", bc_type=NF, boundary="y_min"), BCSegment(name="w1", bc_type=NF, boundary="y_max")]
+    return BoundaryConditions(dimension=2, segments=walls), (0,)
 
 
 def test_a_step_that_wraps_meets_an_obstacle_on_its_image():
@@ -313,34 +278,24 @@ def test_a_step_that_wraps_meets_an_obstacle_on_its_image():
     domain = DifferenceDomain(
         Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]])), Hyperrectangle(np.array([[0.1, 0.3], [0.4, 0.6]]))
     )
-    solver = _solver(_channel(), implicit_domain=domain)
+    bc, periodic = _channel()
+    solver = _solver(bc, periodic=periodic, implicit_domain=domain)
     ends, absorbed = _finish(solver, [[0.95, 0.5], [0.97, 0.9]], [[1.15, 0.5], [1.03, 0.9]])
     assert not absorbed.any()
     np.testing.assert_allclose(ends, [[0.05, 0.5], [0.03, 0.9]], atol=1e-12)
 
 
-_TORI = {
-    "periodic_bc": lambda d: periodic_bc(dimension=d),
-    "one global segment": lambda d: BoundaryConditions(dimension=d, segments=[BCSegment(name="all", bc_type=P)]),
-    "default_bc": lambda d: BoundaryConditions(dimension=d, segments=[], default_bc=P),
-    "a segment per face": lambda d: BoundaryConditions(
-        dimension=d, segments=[_on(f"{a}_{s}", P) for a in AXES[:d] for s in ("min", "max")]
-    ),
-}
-
-
 @pytest.mark.parametrize("d", [1, 2])
-@pytest.mark.parametrize("spelling", list(_TORI))
-def test_a_torus_reflects_a_step_off_an_obstacle_however_it_is_spelt(spelling, d):
+def test_a_torus_reflects_a_step_off_an_obstacle(d):
     """D2's box rule under a torus: a contact on an obstacle, clear of every face, reflects. A torus spelt as one
-    condition has one action for every contact on the box; read at the obstacle too, it wrapped along the obstacle's
+    condition had one action for every contact on the box; read at the obstacle too, it wrapped along the obstacle's
     normal until the wrap cap refused a step 0.15 long."""
     domain = DifferenceDomain(Hyperrectangle(np.array([[0.0, 1.0]] * d)), Hyperrectangle(np.array([[0.4, 0.6]] * d)))
     if d == 1:
         start, raw, expected = [[0.3]], [[0.45]], [[0.35]]
     else:
         start, raw, expected = [[0.3, 0.5], [0.5, 0.3]], [[0.45, 0.5], [0.5, 0.45]], [[0.35, 0.5], [0.5, 0.35]]
-    ends, absorbed = _finish(_solver(_TORI[spelling](d), d=d, implicit_domain=domain), start, raw, d=d)
+    ends, absorbed = _finish(_solver(None, d=d, periodic=tuple(range(d)), implicit_domain=domain), start, raw, d=d)
     assert not absorbed.any()
     np.testing.assert_allclose(ends, expected, atol=1e-12)
 
@@ -351,12 +306,18 @@ def _obstacle_2d():
     )
 
 
+def _exit_beside_an_outranking_wall():
+    """3-D, x periodic: an exit on y_max, NO_FLUX on z_max at priority 1, NO_FLUX elsewhere."""
+    wall = BCSegment(name="z_max", bc_type=NF, boundary="z_max", priority=1)
+    return BoundaryConditions(dimension=3, segments=[_on("y_max", D), wall], default_bc=NF), (0,)
+
+
 #: A step that starts at a corner or an edge, or meets the box near one, and leaves through one face only. Only a face
 #: the rest of the step leaves through is crossed, so only it acts; whether the particle is absorbed is the corner
 #: order's at the point. Each expected end by hand.
 _AT_A_CORNER = {
     "channel, from corner (0, 0), out through x_min": (
-        lambda: _channel(),
+        _channel,
         None,
         2,
         [0.0, 0.0],
@@ -364,16 +325,16 @@ _AT_A_CORNER = {
         [0.99, 0.02],
     ),
     "channel, from corner (1, 1), out through the wall y_max": (
-        lambda: _channel(),
+        _channel,
         None,
         2,
         [1.0, 1.0],
         [0.98, 1.01],
         [0.98, 0.99],
     ),
-    "channel, 1e-13 off corner (0, 0)": (lambda: _channel(), None, 2, [1e-13, 1e-13], [-0.01, 0.02], [0.99, 0.02]),
+    "channel, 1e-13 off corner (0, 0)": (_channel, None, 2, [1e-13, 1e-13], [-0.01, 0.02], [0.99, 0.02]),
     "torus by face, from corner (1, 1), out through y_max": (
-        lambda: _TORI["a segment per face"](2),
+        lambda: (None, (0, 1)),
         None,
         2,
         [1.0, 1.0],
@@ -381,7 +342,7 @@ _AT_A_CORNER = {
         [0.98, 0.01],
     ),
     "torus beside an obstacle, from corner (0, 0)": (
-        lambda: periodic_bc(dimension=2),
+        lambda: (None, (0, 1)),
         _obstacle_2d,
         2,
         [0.0, 0.0],
@@ -389,7 +350,7 @@ _AT_A_CORNER = {
         [0.99, 0.02],
     ),
     "3-D, x periodic, from the edge (0, 0, z), out through x_min": (
-        lambda: BoundaryConditions(dimension=3, segments=[_on("x_min", P), _on("x_max", P)], default_bc=NF),
+        lambda: (BoundaryConditions(dimension=3, segments=[], default_bc=NF), (0,)),
         None,
         3,
         [0.0, 0.0, 0.5],
@@ -397,9 +358,7 @@ _AT_A_CORNER = {
         [0.99, 0.02, 0.5],
     ),
     "an exit at the corner: the particle on it is absorbed at the point": (
-        lambda: BoundaryConditions(
-            dimension=2, segments=[_on("x_min", P), _on("x_max", P), _on("y_min", D)], default_bc=NF
-        ),
+        lambda: (BoundaryConditions(dimension=2, segments=[_on("y_min", D)], default_bc=NF), (0,)),
         None,
         2,
         [0.0, 0.0],
@@ -407,9 +366,7 @@ _AT_A_CORNER = {
         None,
     ),
     "6e-4 from corner (1, 1), past the tie band: a face contact on x_max, then clear of the exit": (
-        lambda: BoundaryConditions(
-            dimension=2, segments=[_on("x_min", P), _on("x_max", P), _on("y_max", D)], default_bc=NF
-        ),
+        lambda: (BoundaryConditions(dimension=2, segments=[_on("y_max", D)], default_bc=NF), (0,)),
         None,
         2,
         [0.99, 0.999],
@@ -417,65 +374,35 @@ _AT_A_CORNER = {
         [0.01, 0.9998],
     ),
     # #2808 review 3: a face within the tolerance that the step moves toward but never reaches, or reaches only far
-    # along the path, is not crossed at the contact.
-    "x periodic at priority 1 beside an exit on y_max: toward y_max, never reaching it": (
-        lambda: BoundaryConditions(
-            dimension=2, segments=[_on("x_min", P, 1), _on("x_max", P, 1), _on("y_max", D)], default_bc=NF
-        ),
+    # along the path, is not crossed at the contact. At the start the z_max wall, at priority 1, outranks the exit, so
+    # a contact that took every face near it would keep the particle where the exit, crossed later, absorbs it.
+    "3-D, x periodic, an exit on y_max beside a z_max wall at priority 1: toward y_max, never reaching it": (
+        _exit_beside_an_outranking_wall,
         None,
-        2,
-        [0.01, 1.0 - 1e-13],
-        [-0.01, 1.0 - 5e-14],
-        [0.99, 1.0 - 5e-14],
+        3,
+        [1e-13, 1.0 - 1e-13, 1.0 - 1e-13],
+        [-0.5, 1.0 - 5e-14, 0.9],
+        [0.5, 1.0 - 5e-14, 0.9],
     ),
-    "y_max periodic on one side only (#2713), an exit on y_min: toward y_max, never reaching it": (
-        lambda: BoundaryConditions(dimension=2, segments=[_on("y_max", P), _on("y_min", D)], default_bc=NF),
+    "3-D, x periodic, an exit on y_max beside a z_max wall at priority 1: y_max crossed far along, after the wrap": (
+        _exit_beside_an_outranking_wall,
         None,
-        2,
-        [0.99, 1.0 - 1e-13],
-        [1.01, 1.0 - 5e-14],
-        [0.99, 1.0 - 5e-14],
-    ),
-    "x periodic at priority 1 beside an exit on y_max: y_max crossed far along the path, after the wrap": (
-        lambda: BoundaryConditions(
-            dimension=2, segments=[_on("x_min", P, 1), _on("x_max", P, 1), _on("y_max", D)], default_bc=NF
-        ),
-        None,
-        2,
-        [0.01, 1.0 - 1e-13],
-        [-0.5, 1.0 + 1e-13],
+        3,
+        [1e-13, 1.0 - 1e-13, 1.0 - 1e-13],
+        [-0.5, 1.0 + 1e-13, 0.9],
         None,
     ),
-    # #2808 review 4: the rest of the step shorter than the band, the band's width on both sides, and a particle domain
-    # whose face lies a hair inside the box's.
-    "y_max periodic on one side only, an exit on y_min: a rest shorter than the band that stops short of y_max": (
-        lambda: BoundaryConditions(dimension=2, segments=[_on("y_max", P), _on("y_min", D)], default_bc=NF),
+    # #2808 review 4: the band's width, and a particle domain whose face lies a hair inside the box's.
+    "3-D, x periodic, an exit on y_max beside a z_max wall at priority 1: y_max reached 1e-10 along, past the band": (
+        _exit_beside_an_outranking_wall,
         None,
-        2,
-        [1.0 - 1e-13, 1.0 - 2e-13],
-        [1.0 + 1e-13, 1.0 - 1e-13],
-        [1.0 - 1e-13, 1.0 - 1e-13],
-    ),
-    "y_max periodic on one side only, an exit on y_min: x_min reached 5e-13 along the path after y_max, a tie": (
-        lambda: BoundaryConditions(dimension=2, segments=[_on("y_max", P), _on("y_min", D)], default_bc=NF),
-        None,
-        2,
-        [5e-13, 1.0],
-        [-0.02, 1.0 + 1e-13],
-        [0.02, 1e-13],
-    ),
-    "x periodic at priority 1 beside an exit on y_max: y_max reached 1e-10 along the path, past the band": (
-        lambda: BoundaryConditions(
-            dimension=2, segments=[_on("x_min", P, 1), _on("x_max", P, 1), _on("y_max", D)], default_bc=NF
-        ),
-        None,
-        2,
-        [0.01, 1.0 - 1e-13 - 1e-5],
-        [-0.5, 1.0 - 1e-13 - 1e-5 + 0.51e-3],
+        3,
+        [1e-13, 1.0 - 1e-13, 1.0 - 1e-13],
+        [-0.5, 1.0 - 1e-13 + 0.51e-3, 0.9],
         None,
     ),
     "channel, a particle domain whose x_max lies 1e-13 inside the box's: the face met is the one crossed": (
-        lambda: _channel(),
+        _channel,
         lambda: DifferenceDomain(
             Hyperrectangle(np.array([[0.0, 1.0 - 1e-13], [0.0, 1.0]])),
             Hyperrectangle(np.array([[0.4, 0.6], [0.4, 0.6]])),
@@ -493,9 +420,10 @@ def test_a_step_at_a_corner_acts_only_by_the_faces_it_leaves_through(row):
     """#2808 review 2: a step from a corner that leaves through one face bounced between corners until the wrap cap,
     since every face within the contact tolerance acted, the one it moves away from included. Lattice or point-source
     initial particles reach a corner exactly."""
-    bc, domain, d, start, raw, expected = _AT_A_CORNER[row]
+    domain_bc, domain, d, start, raw, expected = _AT_A_CORNER[row]
+    bc, periodic = domain_bc()
     extra = {} if domain is None else {"implicit_domain": domain()}
-    ends, absorbed = _finish(_solver(bc(), d=d, **extra), [start], [raw], d=d)
+    ends, absorbed = _finish(_solver(bc, d=d, periodic=periodic, **extra), [start], [raw], d=d)
     assert absorbed.tolist() == [expected is None]
     if expected is not None:
         np.testing.assert_allclose(ends[0], expected, atol=1e-12)
@@ -520,7 +448,7 @@ def test_an_obstacle_touching_a_periodic_face_is_refused_by_name(obstacle):
     bounds, side = _TOUCHING[obstacle]
     domain = DifferenceDomain(Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]])), Hyperrectangle(np.array(bounds)))
     with pytest.raises(NotImplementedError, match=f"meets the {side} face of axis 0, an axis with a periodic face"):
-        _solver(_channel(), implicit_domain=domain).solve_fp_system(
+        _solver(_channel()[0], periodic=_channel()[1], implicit_domain=domain).solve_fp_system(
             initial_particles=np.random.default_rng(0).uniform([0.3, 0.05], [0.7, 0.3], (10, 2)),
             drift_field=_drift_x,
             drift_needs_density=False,
@@ -536,7 +464,8 @@ def test_an_obstacle_clear_of_the_periodic_faces_solves_with_wraps():
     clear = DifferenceDomain(box, Hyperrectangle(np.array([[0.4, 0.6], [0.4, 0.6]])))
     particles = np.random.default_rng(0).uniform([0.7, 0.05], [0.95, 0.95], (10, 2))
     drift = _drift_x
-    solver = _solver(_channel(), implicit_domain=clear)
+    bc, periodic = _channel()
+    solver = _solver(bc, periodic=periodic, implicit_domain=clear)
     solver.solve_fp_system(
         initial_particles=particles, drift_field=drift, drift_needs_density=False, show_progress=False
     )
@@ -551,16 +480,10 @@ def test_a_particle_domain_under_a_periodic_face_is_refused_in_three_dimensions(
     cube = np.array([[0.0, 1.0]] * 3)
     touching = DifferenceDomain(Hyperrectangle(cube), Hypersphere(center=[1.0, 0.5, 0.5], radius=0.2))
     assert touching.face_trace(0, 1, cube, 1e-9) == pytest.approx(1.0)
-    bc = BoundaryConditions(
-        dimension=3,
-        segments=[
-            BCSegment(name="px0", bc_type=P, boundary="x_min"),
-            BCSegment(name="px1", bc_type=P, boundary="x_max"),
-        ],
-        default_bc=NF,
+    solver = _solver(
+        BoundaryConditions(dimension=3, segments=[], default_bc=NF), d=3, periodic=(0,), implicit_domain=touching
     )
-    solver = _solver(bc, d=3, implicit_domain=touching)
-    with pytest.raises(NotImplementedError, match=r"in 3-D with a periodic condition on the outer boundary.*#2807"):
+    with pytest.raises(NotImplementedError, match=r"periodic axis.*\(#2807\)"):
         solver.solve_fp_system(
             initial_particles=np.random.default_rng(0).uniform(0.1, 0.5, (10, 3)),
             drift_field=lambda t, x, m: np.broadcast_to(np.array([2.0, 0.0, 0.0]), (*np.shape(x[0]), 3)),

@@ -13,6 +13,7 @@ import pytest
 
 import numpy as np
 
+from mfgarchon.geometry.boundary import BCType, no_flux_bc, uniform_bc
 from mfgarchon.operators.differential.directional import (
     DirectDerivOperator,
     NormalDerivOperator,
@@ -88,6 +89,7 @@ class TestDirectDerivConstant:
             direction=np.array([1.0]),
             spacings=[dx],
             field_shape=(100,),
+            bc=no_flux_bc(dimension=1),
         )
         du = D(u)
 
@@ -105,6 +107,7 @@ class TestDirectDerivConstant:
             direction=np.array([3.0]),
             spacings=[dx],
             field_shape=(100,),
+            bc=no_flux_bc(dimension=1),
         )
         du = D(u)
 
@@ -121,6 +124,7 @@ class TestDirectDerivConstant:
             direction=np.array([1.0, 2.0]),
             spacings=[dx, dy],
             field_shape=(50, 50),
+            bc=no_flux_bc(dimension=2),
         )
         du = D(u)
 
@@ -138,6 +142,7 @@ class TestDirectDerivConstant:
             direction=np.array([0.0]),
             spacings=[dx],
             field_shape=(50,),
+            bc=no_flux_bc(dimension=1),
         )
         du = D(u)
 
@@ -162,6 +167,7 @@ class TestDirectDerivVarying:
             direction=v_field,
             spacings=[dx, dy],
             field_shape=(50, 50),
+            bc=no_flux_bc(dimension=2),
         )
         du = D(u)
 
@@ -178,8 +184,12 @@ class TestDirectDerivVarying:
         # Create "varying" field that is actually constant
         v_field = np.broadcast_to(v_const, (*X.shape, 2)).copy()
 
-        D_const = DirectDerivOperator(direction=v_const, spacings=[dx, dy], field_shape=(30, 30))
-        D_vary = DirectDerivOperator(direction=v_field, spacings=[dx, dy], field_shape=(30, 30))
+        D_const = DirectDerivOperator(
+            direction=v_const, spacings=[dx, dy], field_shape=(30, 30), bc=no_flux_bc(dimension=2)
+        )
+        D_vary = DirectDerivOperator(
+            direction=v_field, spacings=[dx, dy], field_shape=(30, 30), bc=no_flux_bc(dimension=2)
+        )
 
         np.testing.assert_allclose(D_const(u), D_vary(u), atol=1e-14)
 
@@ -243,7 +253,9 @@ class TestNormalDerivFromAxis:
         x, dx = _1d_grid(100)
         u = x**2
 
-        D_n = NormalDerivOperator.from_axis(axis=0, sign=-1, spacings=[dx], field_shape=(100,))
+        D_n = NormalDerivOperator.from_axis(
+            axis=0, sign=-1, spacings=[dx], field_shape=(100,), bc=no_flux_bc(dimension=1)
+        )
         du_dn = D_n(u)
 
         expected = -2.0 * x  # n . grad(u) = -1 * 2x
@@ -255,7 +267,9 @@ class TestNormalDerivFromAxis:
         x, dx = _1d_grid(100)
         u = x**2
 
-        D_n = NormalDerivOperator.from_axis(axis=0, sign=+1, spacings=[dx], field_shape=(100,))
+        D_n = NormalDerivOperator.from_axis(
+            axis=0, sign=+1, spacings=[dx], field_shape=(100,), bc=no_flux_bc(dimension=1)
+        )
         du_dn = D_n(u)
 
         expected = 2.0 * x  # n . grad(u) = +1 * 2x
@@ -267,7 +281,9 @@ class TestNormalDerivFromAxis:
         _X, Y, dx, dy = _2d_grid(30, 30)
         u = Y**2
 
-        D_n = NormalDerivOperator.from_axis(axis=1, sign=+1, spacings=[dx, dy], field_shape=(30, 30))
+        D_n = NormalDerivOperator.from_axis(
+            axis=1, sign=+1, spacings=[dx, dy], field_shape=(30, 30), bc=no_flux_bc(dimension=2)
+        )
         du_dn = D_n(u)
 
         expected = 2.0 * Y
@@ -301,7 +317,9 @@ class TestNormalDerivFromSDF:
         radius = 0.5
         sdf = np.sqrt(X**2 + Y**2) - radius
 
-        D_n = NormalDerivOperator.from_sdf(sdf, spacings=[dx, dy])
+        D_n = NormalDerivOperator.from_sdf(
+            sdf, spacings=[dx, dy], bc=uniform_bc(BCType.EXTRAPOLATION_LINEAR, dimension=2)
+        )
 
         assert D_n.normal.shape == (nx, ny, 2)
 
@@ -332,7 +350,9 @@ class TestNormalDerivFromSDF:
         X, Y = np.meshgrid(x, y, indexing="ij")
 
         sdf = np.sqrt(X**2 + Y**2) - 0.5
-        D_n = NormalDerivOperator.from_sdf(sdf, spacings=[dx, dy])
+        D_n = NormalDerivOperator.from_sdf(
+            sdf, spacings=[dx, dy], bc=uniform_bc(BCType.EXTRAPOLATION_LINEAR, dimension=2)
+        )
 
         u = X**2 + Y**2
         du_dn = D_n(u)

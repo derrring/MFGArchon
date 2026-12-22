@@ -31,10 +31,11 @@ from mfgarchon.alg.numerical.hjb_solvers.h_eval import (
 )
 from mfgarchon.geometry.boundary.applicator_base import DiscretizationType
 from mfgarchon.geometry.boundary.bc_utils import _describe_bc_value
-from mfgarchon.geometry.boundary.conditions import BoundaryConditions, _equal_as_stored
+from mfgarchon.geometry.boundary.conditions import BoundaryConditions, _equal_as_stored, wrapped_axes
 from mfgarchon.geometry.boundary.tolerances import BOUNDARY_TOL
 from mfgarchon.geometry.boundary.types import BCSegment, BCType, BoundaryFace, segment_robin_coefficients
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes, points_are_grid_nodes
+from mfgarchon.geometry.protocols.topology import SupportsPeriodic, periodic_axes
 from mfgarchon.types.callable_protocols import coordinate_tuple, evaluate_solver_source
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
@@ -175,11 +176,9 @@ class HJBGFDMSolver(BaseHJBSolver):
             BCType.NEUMANN,
             BCType.NO_FLUX,  # Same as Neumann with g=0
             BCType.ROBIN,  # Robin(0,1), i.e. n.grad u = g; general-Robin sub-cases fail loud in the row builder
-            # PERIODIC: `_detect_boundary_indices` skips a periodic axis, so the problem's own periodic
-            # grid, collocated at its endpoint-inclusive nodes, has no boundary point and the Issue #711
-            # ghost points make the wrap (#1841). Its oracle cells, 1-D and 2-D, are in
-            # `test_gfdm_bc_oracles_2512.py` (#2512 (a)).
-            BCType.PERIODIC,
+            # A periodic axis is the geometry's, not a BC type (#3125): `_detect_boundary_indices` skips it, so
+            # the problem's own periodic grid, collocated at its endpoint-inclusive nodes, has no boundary point
+            # there and the Issue #711 ghost points make the wrap (#1841).
         }
     )
 
@@ -681,7 +680,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         # geometry describes the same region. Inert for non-periodic problems, whose
         # `periodic_dimensions` is empty, so `_is_periodic` stays False exactly as before.
         self._collocation_geometry = collocation_geometry if collocation_geometry is not None else problem.geometry
-        self._refuse_topology_disagreeing_with_bc()
+        self._refuse_collocation_topology_disagreeing_with_problem()
 
         # Boundary condition parameters
         # Auto-detect boundary indices if not provided (Issue #542 fix)
@@ -698,6 +697,8 @@ class HJBGFDMSolver(BaseHJBSolver):
                     f"Unsupported boundary_conditions type: {type(boundary_conditions).__name__}. Expected "
                     "BoundaryConditions from mfgarchon.geometry.boundary, or None to use the problem's (#2597)."
                 )
+            # Refused where part of it would be dropped: the problem's geometry decides which axes wrap (#3125).
+            wrapped_axes(boundary_conditions, problem.geometry)
             self.boundary_conditions = boundary_conditions
             # Explicit param is the caller's authoritative static choice; never
             # re-read at solve time (Issue #1118 BC refresh).
@@ -1133,7 +1134,9 @@ class HJBGFDMSolver(BaseHJBSolver):
         self._cached_derivative_weights: dict | None = None  # Pre-computed GFDM weights
 
     def _refuse_outside_positive_qp_fan_scope(self) -> None:
-        """D5 of #1689 (comment 6191566926): what monotonicity_scheme='positive_qp_fan' can make monotone."""
+        """D5 of #1689 (comment 6191566926): what monotonicity_scheme='positive_qp_fan' can make monotone. A geometry
+        with a periodic axis is refused here (#2713): its closure is built for the faces of a box, and a periodic axis
+        has none, so the boundary loop of `_positive_qp_fan_closure` would find nothing to refuse."""
         from mfgarchon.core.hamiltonian import QuadraticControlCost, why_the_cost_is_not_the_hamiltonians
 
         head = "HJBGFDMSolver(monotonicity_scheme='positive_qp_fan')"
@@ -1141,6 +1144,12 @@ class HJBGFDMSolver(BaseHJBSolver):
             raise ValueError(
                 f"{head} is two-dimensional: its fan is angular, and this cloud has dimension {self.dimension} (#1689). "
                 "Use monotonicity_scheme='joint_socp'."
+            )
+        periodic = sorted(periodic_axes(self.problem.geometry))
+        if periodic:
+            raise ValueError(
+                f"{head}: {type(self.problem.geometry).__name__} declares axes {periodic} periodic, and the scheme closes "
+                "the faces of a box, not a periodic face (#2713)."
             )
         if self.inner_solver != "howard":
             raise ValueError(
@@ -1173,7 +1182,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         it takes a value-copy row. A GFDM normal-gradient row is never installed: at taylor_order 2 it has mixed signs,
         0 of 40 rows with the M-matrix pattern on an 11 x 11 no-flux box (#1689 comment 6246936251). Refused by name: a
         no-flux or Neumann datum not verifiably 0 (a nonzero, complex, callable or unrecognised value), and a Robin face
-        (the research's affine correction is not ported); a periodic face (#2713); a reflecting point on a boundary
+        (the research's affine correction is not ported); a reflecting point on a boundary
         read from ``domain_sdf`` or off the axis-aligned faces of the box;
         and a face whose points off its corners carry both a Dirichlet and a reflecting condition (a door: exp09's
         reflected pool and its images at junctions are not ported).
@@ -1232,9 +1241,6 @@ class HJBGFDMSolver(BaseHJBSolver):
                     continue
                 kind = "reflecting"
                 reflecting.append(i)
-            elif bc_enum == BCType.PERIODIC:
-                refused.append((i, "a periodic face (#2713)"))
-                continue
             else:
                 refused.append(
                     (i, f"a {getattr(bc_enum, 'value', bc_enum)} condition, which the scheme has no row for")
@@ -1570,28 +1576,21 @@ class HJBGFDMSolver(BaseHJBSolver):
         return np.where(boundary_mask)[0]
 
     def _periodic_dims_for_detection(self) -> tuple[int, ...]:
-        """Which axes are periodic, per the geometry that supplied the bounds.
-
-        `SupportsPeriodic.periodic_dimensions` is the declared source; a geometry that does not
-        implement it reports nothing periodic, which is the pre-#1841 behaviour.
+        """Which axes are periodic, per the geometry that supplied the bounds: `periodic_axes` (#3125).
 
         Read from `self._collocation_geometry` -- the SAME object the operator's periodic wrap is
         built from, and the same one `_get_domain_bounds_for_detection` takes bounds from -- so no
-        two of the three can disagree. `len(...)`, not truthiness: `np.array([0])` is
-        falsy on its single element and would silently demote a geometry whose only periodic axis
-        is 0, and a multi-element array raises on `if dims` outright.
+        two of the three can disagree.
         """
-        dims = getattr(self._collocation_geometry, "periodic_dimensions", None)
-        return tuple(dims) if dims is not None and len(dims) > 0 else ()
+        return tuple(sorted(periodic_axes(self._collocation_geometry)))
 
-    def _refuse_topology_disagreeing_with_bc(self) -> None:
+    def _refuse_collocation_topology_disagreeing_with_problem(self) -> None:
         """A periodic axis and a wall on that same axis are different problems; say so.
 
-        The geometry decides topology (a torus has no boundary) and the boundary conditions decide
-        what happens at a wall, so the two can contradict each other. They did, silently, in both
-        directions (#1841 review):
+        The problem's geometry and the `collocation_geometry` each declare which axes are periodic (a torus has no
+        boundary), so the two can contradict each other. They did, silently, in both directions (#1841 review):
 
-        - a PERIODIC problem with a non-periodic `collocation_geometry` built no wrap, and returned
+        - a periodic problem with a non-periodic `collocation_geometry` built no wrap, and returned
           a seam of 1.36e+00 against a tolerance of 1e-9;
         - a NO_FLUX problem with a periodic `collocation_geometry` had both faces skipped by
           detection and was solved with no boundary row anywhere -- the declared wall silently gone.
@@ -1604,18 +1603,17 @@ class HJBGFDMSolver(BaseHJBSolver):
         if self._collocation_geometry is self.problem.geometry:
             return  # one object cannot disagree with itself
 
-        collocation_periodic = self._periodic_dims_for_detection()
-        problem_dims = getattr(self.problem.geometry, "periodic_dimensions", None)
-        if problem_dims is None:
+        if not isinstance(self.problem.geometry, SupportsPeriodic):
             return  # the problem's geometry states no topology, so there is nothing to contradict
-        bc_periodic = tuple(problem_dims)
-        if set(collocation_periodic) != set(bc_periodic):
+        collocation_periodic = self._periodic_dims_for_detection()
+        problem_periodic = tuple(sorted(periodic_axes(self.problem.geometry)))
+        if set(collocation_periodic) != set(problem_periodic):
             raise ValueError(
                 f"collocation_geometry declares periodic axes {collocation_periodic or '()'} while the "
-                f"problem's boundary conditions imply {bc_periodic or '()'}. A periodic axis has no "
+                f"problem's geometry declares {problem_periodic or '()'}. A periodic axis has no "
                 f"boundary and a wall is a boundary, so these describe different problems and the "
                 f"solver cannot honour both. Pass a collocation_geometry whose periodic_dims match "
-                f"the boundary conditions, or omit it and the problem's own geometry is used."
+                f"the problem's geometry, or omit it and the problem's own geometry is used."
             )
 
     def _get_domain_bounds_for_detection(self) -> list[tuple[float, float]] | None:
@@ -2448,7 +2446,6 @@ class HJBGFDMSolver(BaseHJBSolver):
         "dirichlet": BCType.DIRICHLET,
         "neumann": BCType.NEUMANN,
         "no_flux": BCType.NO_FLUX,
-        "periodic": BCType.PERIODIC,
         "robin": BCType.ROBIN,
     }
 
@@ -2518,8 +2515,8 @@ class HJBGFDMSolver(BaseHJBSolver):
         - the Newton path forms the #1116 residual RHS ``row_coeffs @ u_current - bc_target``;
         - the Howard value-form path uses ``bc_target`` as the RHS directly.
         Keeping one source prevents the two paths from drifting (the recurring dual-source BC
-        bug class). Raises for PERIODIC, which has no row builder, and for a ROBIN segment other than
-        ROBIN(alpha=0, beta=1), which is built as the Neumann row n.grad u = g.
+        bug class). Raises for a ROBIN segment other than ROBIN(alpha=0, beta=1), which is built as the
+        Neumann row n.grad u = g.
         """
         match bc_enum:
             case BCType.DIRICHLET:
@@ -2528,12 +2525,6 @@ class HJBGFDMSolver(BaseHJBSolver):
                 bc_target = self._eval_bc_dirichlet_value(i, segment, current_time)
             case BCType.NEUMANN | BCType.NO_FLUX:
                 new_row, bc_target = self._build_neumann_bc_row(i, normal, dimension, segment, current_time)
-            case BCType.PERIODIC:
-                raise NotImplementedError(
-                    f"PERIODIC BC at boundary point {i} not supported by HJBGFDMSolver "
-                    f"via row replacement. Use TensorProductGrid + FDM for periodic "
-                    f"geometries, or rephrase as paired Dirichlet/Neumann segments."
-                )
             case BCType.ROBIN:
                 # Issue #1118 PR2b: ROBIN(alpha=0, beta=1),
                 # whose equation beta*(n.grad u) = g reduces to n.grad u = g — exactly the
@@ -2651,10 +2642,9 @@ class HJBGFDMSolver(BaseHJBSolver):
 
         BC type dispatch is now an exhaustive ``match`` over ``BCType`` with
         ``case _: raise``, so any unhandled enum value surfaces immediately
-        rather than silently leaving a cleared zero row. PERIODIC raises
-        ``NotImplementedError``, since this solver does not support it via row
-        replacement, and so does a ROBIN segment other than ROBIN(alpha=0, beta=1),
-        which is built as the Neumann row n.grad u = g (see error messages for
+        rather than silently leaving a cleared zero row. A ROBIN segment other
+        than ROBIN(alpha=0, beta=1) raises ``NotImplementedError``; that one is
+        built as the Neumann row n.grad u = g (see error messages for
         alternatives).
 
         Row construction is **atomic**: we build the full replacement row in a
@@ -3606,10 +3596,10 @@ class HJBGFDMSolver(BaseHJBSolver):
         # BC parity (Issue #1118 PR2a): the howard path now consumes the provider's shared
         # value-form BC rows (`_value_form_bc_rows` -> `_bc_row_for_point`), so it honors
         # Dirichlet VALUES and the real Neumann normal·grad stencil (not the legacy
-        # nearest-interior copy). Still deferred to PR2b: ROBIN / PERIODIC (no row builder on
+        # nearest-interior copy). Still deferred to PR2b: ROBIN (no row builder on
         # either path). Inspect
         # segments directly: for a mixed BC, `boundary_conditions.type` raises and
-        # `_bc_config["type"]` is a meaningless 'periodic' fallback, so neither is reliable.
+        # `_bc_config["type"]` is a "mixed" sentinel, so neither is reliable.
         # Issue #1118 PR2b: ROBIN is now consumable by the value-form row builder, but only
         # the ROBIN(alpha=0, beta=1) case (n.grad u = g). The alpha/beta
         # check lives in exactly one place — _bc_row_for_point fail-louds on ROBIN(alpha != 0)
@@ -3622,8 +3612,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 if seg_type not in allowed_bc:
                     raise NotImplementedError(
                         f"inner_solver='howard' supports no-flux/Neumann/Dirichlet/Robin BC; "
-                        f"segment {getattr(seg, 'name', '?')!r} is {seg_type!r}. PERIODIC parity "
-                        f"is deferred (Issue #1118 PR2b)."
+                        f"segment {getattr(seg, 'name', '?')!r} is {seg_type!r}."
                     )
         else:
             try:
@@ -3632,8 +3621,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 uniform_type = None
             if uniform_type is not None and uniform_type not in allowed_bc:
                 raise NotImplementedError(
-                    f"inner_solver='howard' supports no-flux/Neumann/Dirichlet/Robin BC, got "
-                    f"{uniform_type!r}. PERIODIC parity is deferred (Issue #1118 PR2b)."
+                    f"inner_solver='howard' supports no-flux/Neumann/Dirichlet/Robin BC, got {uniform_type!r}."
                 )
 
         dt = float(self.problem.T) / int(self.problem.Nt)

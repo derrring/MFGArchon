@@ -25,7 +25,7 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers import FPParticleSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
 from mfgarchon.geometry.implicit import DifferenceDomain, Hyperrectangle, UnionDomain
 
 _NT, _N = 15, 600
@@ -52,7 +52,12 @@ def _absorbing_at_x_max(d):
 
 def _problem(d, bc):
     n = 21 if d == 2 else 101
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n] * d, boundary_conditions=bc)
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0)] * d,
+        Nx_points=[n] * d,
+        boundary_conditions=bc,
+        periodic_dims=tuple(range(d)) if bc is None else None,  # bc None: every axis wraps (#3125)
+    )
     model = Model(
         hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
         volatility=0.1 if d == 2 else 0.05,
@@ -186,7 +191,6 @@ def test_each_particle_ends_by_its_own_path_beside_an_absorbed_one():
         "M_initial inside the obstacle, 1-D nodes",
         "an implicit_domain box short of the grid's",
         "an implicit_domain box beyond the grid's",
-        "a periodic face on one side only",
         "GPU path",
     ],
 )
@@ -198,18 +202,7 @@ def test_what_the_placement_cannot_do_is_refused(case):
         with pytest.raises(
             NotImplementedError, match=r"meets the max face of axis 0, an axis with a periodic face.*#2704"
         ):
-            _solve(2, periodic_bc(dimension=2), "grid" if "grid" in case else "callable")
-    elif case == "a periodic face on one side only":
-        # #2706 review 2: periodic on x_min alone reads as a bounded topology, yet a step wraps through it, onto x_max.
-        one_sided = BoundaryConditions(
-            segments=[
-                BCSegment(name=b, bc_type=BCType.PERIODIC if b == "x_min" else BCType.NO_FLUX, value=0.0, boundary=b)
-                for b in ("x_min", "x_max", "y_min", "y_max")
-            ],
-            dimension=2,
-        )
-        with pytest.raises(NotImplementedError, match=r"meets the max face of axis 0, an axis with a periodic face"):
-            _solve(2, one_sided, "callable", initial_particles=_navigable_start())
+            _solve(2, None, "grid" if "grid" in case else "callable")
     elif case.startswith("initial_particles"):
         start = _navigable_start()
         start[:3] = [0.95, 0.5]

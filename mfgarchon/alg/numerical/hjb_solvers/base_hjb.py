@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 # Issue #625: Migrated from tensor_calculus to operators/stencils (tensor_calculus deprecated v0.18.0)
 from mfgarchon.geometry.boundary import pad_array_with_ghosts
 from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
+from mfgarchon.geometry.boundary.conditions import bound_to, wrapped_axes
 from mfgarchon.operators.stencils.finite_difference import (
     DEFAULT_NUMERICAL_HAMILTONIAN,
     NumericalHamiltonian,
@@ -186,16 +187,16 @@ def _one_sided_differences_1d(
     bc: BoundaryConditions | None = None,
     *,
     time: float,
+    periods: dict[int, float] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """``(backward, forward)`` differences of a 1D array, with the same ghost padding the gradient uses (#2313).
 
     Both are affine in ``U_array``, so the analytic Jacobian can extract their bands; the upwind momentum and its
-    derivatives are then functions of these two arrays alone.
+    derivatives are then functions of these two arrays alone. ``periods`` is ``periodic_axes`` of the grid: a periodic
+    axis wraps, and ``bc`` governs the faces of the others (#3125).
     """
-    if bc is not None:
-        u_work = pad_array_with_ghosts(U_array, bc, ghost_depth=1, time=time, spacing=Dx)
-        return gradient_backward(u_work, axis=0, h=Dx)[1:-1], gradient_forward(u_work, axis=0, h=Dx)[1:-1]
-    return gradient_backward(U_array, axis=0, h=Dx), gradient_forward(U_array, axis=0, h=Dx)
+    u_work = pad_array_with_ghosts(U_array, bc, ghost_depth=1, time=time, spacing=Dx, periods=periods)
+    return gradient_backward(u_work, axis=0, h=Dx)[1:-1], gradient_forward(u_work, axis=0, h=Dx)[1:-1]
 
 
 def _compute_gradient_array_1d(
@@ -206,20 +207,21 @@ def _compute_gradient_array_1d(
     *,
     time: float,
     numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,
+    periods: dict[int, float] | None = None,
 ) -> np.ndarray:
     """
     Compute gradient for entire 1D array using BC-aware computation.
 
     Uses operators/stencils with ghost cell padding from geometry/boundary.
-    Falls back to periodic BC if bc is None (backward compatibility).
 
     Args:
         U_array: Solution array of shape (Nx,)
         Dx: Spatial grid spacing
-        bc: Boundary conditions. If None, uses periodic BC.
+        bc: Boundary conditions of a face that is not periodic. None governs no face, so the axis must be periodic.
         upwind: If True, the upwind momentum of ``numerical_hamiltonian`` (#2313); otherwise the central gradient
         time: Current time for time-dependent BCs
         numerical_hamiltonian: ``"engquist_osher"`` (default) or ``"rouy_tourin"``; read only when ``upwind``
+        periods: ``periodic_axes`` of the grid; a periodic axis wraps (#3125)
 
     Returns:
         Gradient array of shape (Nx,) with du/dx at each point
@@ -235,13 +237,9 @@ def _compute_gradient_array_1d(
     if Nx <= 1 or abs(Dx) < 1e-14:
         return np.zeros(Nx)
 
-    # Apply ghost cells if BC provided
-    if bc is not None:
-        # `Dx` is threaded so the buffer does not fall back to dx = 1.0, which applied an
-        # inhomogeneous Neumann value as g/h rather than g (#1904).
-        u_work = pad_array_with_ghosts(U_array, bc, ghost_depth=1, time=time, spacing=Dx)
-    else:
-        u_work = U_array
+    # `Dx` is threaded so the buffer does not fall back to dx = 1.0, which applied an
+    # inhomogeneous Neumann value as g/h rather than g (#1904).
+    u_work = pad_array_with_ghosts(U_array, bc, ghost_depth=1, time=time, spacing=Dx, periods=periods)
 
     # Compute gradient with selected scheme
     if upwind:
@@ -251,11 +249,7 @@ def _compute_gradient_array_1d(
     else:
         grad = gradient_central(u_work, axis=0, h=Dx)
 
-    # Extract interior if ghost cells were added
-    if bc is not None:
-        grad = grad[1:-1]
-
-    return grad
+    return grad[1:-1]
 
 
 def _compute_laplacian_1d(
@@ -265,6 +259,7 @@ def _compute_laplacian_1d(
     domain_bounds: np.ndarray | None = None,
     *,
     time: float,
+    periods: dict[int, float] | None = None,
 ) -> np.ndarray:
     """
     Compute Laplacian for entire 1D array using BC-aware computation.
@@ -272,14 +267,13 @@ def _compute_laplacian_1d(
     Delegates to operators/stencils/finite_difference.laplacian_with_bc
     for unified ghost cell handling, matching the nD path (Issue #639).
 
-    Falls back to periodic BC if bc is None (backward compatibility).
-
     Args:
         U_array: Solution array of shape (Nx,)
         Dx: Spatial grid spacing
-        bc: Boundary conditions. If None, uses periodic BC.
+        bc: Boundary conditions of a face that is not periodic. None governs no face, so the axis must be periodic.
         domain_bounds: Unused (kept for backward compatibility)
         time: Current time for time-dependent BCs
+        periods: ``periodic_axes`` of the grid; a periodic axis wraps (#3125)
 
     Returns:
         Laplacian array of shape (Nx,) with d^2u/dx^2 at each point
@@ -289,7 +283,7 @@ def _compute_laplacian_1d(
         return np.zeros(Nx)
 
     # Delegate to unified stencil infrastructure (Issue #639)
-    return laplacian_with_bc(U_array, [Dx], bc=bc, time=time)
+    return laplacian_with_bc(U_array, [Dx], bc=bc, time=time, periods=periods)
 
 
 def _get_bc_info_1d(
@@ -855,6 +849,8 @@ def compute_hjb_residual(
     Nx = problem.geometry.get_grid_shape()[0]
     dx = problem.geometry.get_grid_spacing()[0]
     dt = problem.dt
+    bc = bound_to(bc, problem.geometry)  # no copy inside a Newton step, which hands a bound BC
+    periods = wrapped_axes(bc, problem.geometry)
 
     # The volatility at t_n; None is the problem's own. NumPy broadcasts a scalar automatically.
     sigma = _volatility_at_n(problem, volatility_at_n)
@@ -902,6 +898,7 @@ def compute_hjb_residual(
                 bc=bc,
                 domain_bounds=domain_bounds,
                 time=current_time,
+                periods=periods,
             )
         if has_nan_or_inf(U_xx, backend):
             if backend is not None:
@@ -928,7 +925,7 @@ def compute_hjb_residual(
     # Validated in: scripts/validation/hjb_1d_bc_gradient.py
     precomputed_grad = None
     _grad_uses_torch_roll = backend is not None and hasattr(U_n_current_newton_iterate, "roll")
-    if bc is not None and not _grad_uses_torch_roll:
+    if not _grad_uses_torch_roll:
         precomputed_grad = _compute_gradient_array_1d(
             U_n_current_newton_iterate,
             dx,
@@ -936,6 +933,7 @@ def compute_hjb_residual(
             upwind=use_upwind,
             time=current_time,
             numerical_hamiltonian=numerical_hamiltonian,
+            periods=periods,
         )
 
     # For m-coupling term, original notebook passed gradUkn, gradUknim1 (from prev Picard iter)
@@ -1415,7 +1413,9 @@ def _extract_bands(Nx: int, apply, label: str):
     return packed
 
 
-def _bc_laplacian_bands(Nx: int, dx: float, bc, time: float):
+def _bc_laplacian_bands(
+    Nx: int, dx: float, bc: BoundaryConditions | None, time: float, periods: dict[int, float] | None = None
+) -> tuple[Any, ...]:
     """Bands of the BC-aware Laplacian, extracted from the operator `compute_hjb_residual` applies.
 
     The Jacobian used to write the interior three-point stencil by hand, which is right in the
@@ -1424,10 +1424,10 @@ def _bc_laplacian_bands(Nx: int, dx: float, bc, time: float):
     second implementation of this operator is what caused it. Under periodic BC the operator is
     *cyclic* tridiagonal, so the corners come back as ``extras`` and the caller carries them.
     """
-    zero = _compute_laplacian_1d(np.zeros(Nx), dx, bc=bc, time=time)
+    zero = _compute_laplacian_1d(np.zeros(Nx), dx, bc=bc, time=time, periods=periods)
 
     def apply(vec):
-        return _compute_laplacian_1d(vec, dx, bc=bc, time=time) - zero
+        return _compute_laplacian_1d(vec, dx, bc=bc, time=time, periods=periods) - zero
 
     return _extract_bands(Nx, apply, "BC-aware Laplacian")
 
@@ -1439,6 +1439,7 @@ def _advection_bands(
     time: float,
     upwind: bool,
     numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,
+    periods: dict[int, float] | None = None,
 ):
     """Bands of ``d(p)/dU``, the momentum the residual evaluates ``H`` at, linearised at ``U``.
 
@@ -1468,16 +1469,19 @@ def _advection_bands(
 
     if not upwind:
         return extract(
-            lambda vec: _compute_gradient_array_1d(vec, dx, bc=bc, upwind=False, time=time), "central gradient operator"
+            lambda vec: _compute_gradient_array_1d(vec, dx, bc=bc, upwind=False, time=time, periods=periods),
+            "central gradient operator",
         )
 
     b_sub, b_diag, b_sup, b_extras = extract(
-        lambda vec: _one_sided_differences_1d(vec, dx, bc=bc, time=time)[0], "backward difference operator"
+        lambda vec: _one_sided_differences_1d(vec, dx, bc=bc, time=time, periods=periods)[0],
+        "backward difference operator",
     )
     f_sub, f_diag, f_sup, f_extras = extract(
-        lambda vec: _one_sided_differences_1d(vec, dx, bc=bc, time=time)[1], "forward difference operator"
+        lambda vec: _one_sided_differences_1d(vec, dx, bc=bc, time=time, periods=periods)[1],
+        "forward difference operator",
     )
-    backward, forward = _one_sided_differences_1d(U, dx, bc=bc, time=time)
+    backward, forward = _one_sided_differences_1d(U, dx, bc=bc, time=time, periods=periods)
     d_backward, d_forward = upwind_momentum_derivatives(backward, forward, numerical_hamiltonian)
 
     sub = d_backward * b_sub + d_forward * f_sub
@@ -1514,6 +1518,8 @@ def compute_hjb_jacobian(
     Nx = problem.geometry.get_grid_shape()[0]
     dx = problem.geometry.get_grid_spacing()[0]
     dt = problem.dt
+    bc = bound_to(bc, problem.geometry)  # no copy inside a Newton step, which hands a bound BC
+    periods = wrapped_axes(bc, problem.geometry)
     eps = 1e-7
 
     # The volatility at t_n; None is the problem's own. NumPy broadcasts a scalar automatically.
@@ -1541,13 +1547,19 @@ def compute_hjb_jacobian(
     # path (no BC support yet), matching the residual; periodic BC returns the %Nx-identical
     # array, so the assembled Jacobian is byte-identical there.
     _jac_uses_torch_roll = backend is not None and hasattr(U_n_current_newton_iterate, "roll")
-    _jac_bc_aware = bc is not None and not _jac_uses_torch_roll
+    _jac_bc_aware = not _jac_uses_torch_roll
 
     def _bc_grad(u_arr: np.ndarray) -> np.ndarray | None:
         """BC-aware gradient of a perturbed state for the FD Jacobian (None => legacy %Nx)."""
         if _jac_bc_aware:
             return _compute_gradient_array_1d(
-                u_arr, dx, bc=bc, upwind=use_upwind, time=current_time, numerical_hamiltonian=numerical_hamiltonian
+                u_arr,
+                dx,
+                bc=bc,
+                upwind=use_upwind,
+                time=current_time,
+                numerical_hamiltonian=numerical_hamiltonian,
+                periods=periods,
             )
         return None
 
@@ -1560,7 +1572,7 @@ def compute_hjb_jacobian(
         return sparse.diags([np.full(Nx, np.nan)], [0], shape=(Nx, Nx)).tocsr()
 
     # Extracted once: the diffusion block applies it, and the FD fallback reads the periodic wrap columns from it.
-    _lap_bands = _bc_laplacian_bands(Nx, dx, bc, current_time) if abs(dx) > 1e-14 and Nx > 1 else None
+    _lap_bands = _bc_laplacian_bands(Nx, dx, bc, current_time, periods) if abs(dx) > 1e-14 and Nx > 1 else None
 
     # Time derivative part: d/dU_n_current[j] of (U_n_current[i] - U_{n+1}[i])/dt
     if abs(dt) > 1e-14:
@@ -1606,7 +1618,13 @@ def compute_hjb_jacobian(
     if backend is None and H_class is not None and abs(dx) > 1e-14 and Nx > 1:
         # Compute BC-aware gradient for stencil direction
         precomputed_grad = _compute_gradient_array_1d(
-            U_n_np, dx, bc=bc, upwind=use_upwind, time=current_time, numerical_hamiltonian=numerical_hamiltonian
+            U_n_np,
+            dx,
+            bc=bc,
+            upwind=use_upwind,
+            time=current_time,
+            numerical_hamiltonian=numerical_hamiltonian,
+            periods=periods,
         )
 
         # Build batch arrays for H_class.dp()
@@ -1641,7 +1659,7 @@ def compute_hjb_jacobian(
         # seeds, range 6 to 16) and at none at all on a monotone one, which is what every test
         # used (#1896 items 3 and 4).
         _g_sub, _g_diag, _g_sup, _g_extras = _advection_bands(
-            U_n_np, dx, bc, current_time, use_upwind, numerical_hamiltonian
+            U_n_np, dx, bc, current_time, use_upwind, numerical_hamiltonian, periods
         )
         J_D += dH_dp * _g_diag
         J_L += dH_dp * _g_sub
@@ -1939,6 +1957,7 @@ def solve_hjb_timestep_newton(
     newton_tolerance = checked_inner_tolerance(newton_tolerance, "newton_tolerance", "solve_hjb_timestep_newton")
     if t_idx_n is None:
         t_idx_n = 0
+    bc = bound_to(bc, problem.geometry)  # once per step at most, for the residuals and Jacobians below
 
     # Initial guess for Newton for U_n is U_{n+1} (from current HJB backward step)
     # Use backend-aware copy from compatibility layer
@@ -2102,8 +2121,9 @@ def solve_hjb_timestep_newton(
         )
 
     # Enforce BC on solution (Issue #542)
-    # BC-aware Laplacian uses ghost cells for derivatives, but boundary values must be explicitly set
-    if bc is not None:
+    # BC-aware Laplacian uses ghost cells for derivatives, but boundary values must be explicitly set.
+    # A periodic axis has no face to set (#3125).
+    if bc is not None and 0 not in wrapped_axes(bc, problem.geometry):
         from mfgarchon.geometry.boundary.types import BCType
 
         # Grid spacing from the geometry that owns it, not re-derived here. The re-derivation
@@ -2168,13 +2188,10 @@ def solve_hjb_timestep_newton(
                     U_n_current_newton_iterate[0] = backend.array([new_val])[0]
                 else:
                     U_n_current_newton_iterate[0] = (left_value + left_beta * u1 / dx) / denom
-        elif left_type == BCType.PERIODIC:
-            # Periodic: No enforcement needed - values wrap around via ghost cells
-            pass
         else:
             raise ValueError(
                 f"Unsupported BC type '{left_type}' at left boundary for enforcement. "
-                f"Supported types: DIRICHLET, NEUMANN, ROBIN, PERIODIC."
+                f"Supported types: DIRICHLET, NEUMANN, NO_FLUX, ROBIN."
             )
 
         # Right boundary - Issue #638: Use _get_bc_info_1d for Robin BC support
@@ -2206,13 +2223,10 @@ def solve_hjb_timestep_newton(
                     U_n_current_newton_iterate[-1] = backend.array([new_val])[0]
                 else:
                     U_n_current_newton_iterate[-1] = (right_value + right_beta * u_m2 / dx) / denom
-        elif right_type == BCType.PERIODIC:
-            # Periodic: No enforcement needed - values wrap around via ghost cells
-            pass
         else:
             raise ValueError(
                 f"Unsupported BC type '{right_type}' at right boundary for enforcement. "
-                f"Supported types: DIRICHLET, NEUMANN, ROBIN, PERIODIC."
+                f"Supported types: DIRICHLET, NEUMANN, NO_FLUX, ROBIN."
             )
 
     return U_n_current_newton_iterate
@@ -2273,6 +2287,7 @@ def solve_hjb_system_backward(
     if max_newton_iterations is None:
         max_newton_iterations = DEFAULT_NEWTON_MAX_ITERATIONS
     newton_tolerance = checked_inner_tolerance(newton_tolerance, "newton_tolerance", "solve_hjb_system_backward")
+    bc = bound_to(bc, problem.geometry)  # once per solve, so no step copies it
 
     Nt = problem.Nt + 1
     Nx = problem.geometry.get_grid_shape()[0]

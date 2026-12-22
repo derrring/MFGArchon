@@ -58,14 +58,14 @@ _GATED = {
     # tests/unit/test_alg/test_fp_flux_bc_2581.py, and test_flux_bc_class_check_2581.py for every other class.
     "FPFEMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "REFLECTING", "ROBIN", "FLUX"},
     "HJBFEMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "REFLECTING", "ROBIN"},
-    "FPFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "PERIODIC", "FLUX"},
-    "FPFVMSolver": {"NEUMANN", "NO_FLUX", "PERIODIC"},
-    "FPParticleSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "PERIODIC", "REFLECTING"},
-    "FPSLSolver": {"NEUMANN", "NO_FLUX", "PERIODIC"},
-    "HJBFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "PERIODIC"},
-    "HJBGFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "PERIODIC", "ROBIN"},
-    "HJBSemiLagrangianSolver": {"NEUMANN", "NO_FLUX", "PERIODIC"},
-    "HJBWENOSolver": {"NEUMANN", "NO_FLUX", "PERIODIC"},
+    "FPFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "FLUX"},
+    "FPFVMSolver": {"NEUMANN", "NO_FLUX"},
+    "FPParticleSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "REFLECTING"},
+    "FPSLSolver": {"NEUMANN", "NO_FLUX"},
+    "HJBFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX"},
+    "HJBGFDMSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "ROBIN"},
+    "HJBSemiLagrangianSolver": {"NEUMANN", "NO_FLUX"},
+    "HJBWENOSolver": {"NEUMANN", "NO_FLUX"},
     # #2512 S4, 2026-10-07: the gate runs from WeakForm*Solver.__init__ -> get_boundary_conditions().
     # Behavioural cover: tests/unit/test_alg/test_meshless_galerkin_declares_bcs.py
     "MeshlessGalerkinFPSolver": {"DIRICHLET", "NEUMANN", "NO_FLUX", "REFLECTING"},

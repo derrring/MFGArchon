@@ -82,9 +82,9 @@ from scipy.sparse.linalg import splu
 from mfgarchon.alg.base_solver import SchemeFamily
 from mfgarchon.alg.numerical.fp_solvers.base_fp import BaseFPSolver, DriftConvention
 from mfgarchon.alg.numerical.fp_solvers.fp_fvm_flux import advective_divergence, advective_outflow_rate
-from mfgarchon.geometry.boundary.conditions import periodic_axis_span
+from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
-from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
+from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes, periodic_axis_spans
 from mfgarchon.operators.differential.laplacian import LaplacianOperator
 from mfgarchon.types.callable_protocols import coordinate_tuple, evaluate_solver_source, grid_coordinates, point_tuple
 from mfgarchon.utils.mfg_logging import get_logger
@@ -145,9 +145,9 @@ class FPFVMSolver(BaseFPSolver):
     _scheme_family = SchemeFamily.FVM
 
     # BoundaryCapable protocol (Issue #1456): the conservative FV scheme handles no-flux / Neumann
-    # and periodic (wrap) walls; Dirichlet fails loud via the specific Issue #422 guard below, and
-    # Robin / Reflecting / Extrapolation are not represented.
-    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN, BCType.PERIODIC})
+    # walls; Dirichlet fails loud via the specific Issue #422 guard below, and
+    # Robin / Reflecting / Extrapolation are not represented. A periodic axis is the geometry's, not a BC type (#3125).
+    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN})
 
     #: Issue #1686: no FP solver applies a Neumann value, so this stays False. It is no longer reached
     #: with one: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared NEUMANN(g != 0) and an
@@ -184,7 +184,7 @@ class FPFVMSolver(BaseFPSolver):
             )
 
         self.boundary_conditions = self._resolve_boundary_conditions(boundary_conditions)
-        self._bc_types = self._resolve_bc_types(self.boundary_conditions, self.dimension)
+        self._bc_types = self._resolve_bc_types(self.boundary_conditions, problem.geometry, self.dimension)
 
         # Fail loud at construction (not at solve-time): the advective flux closure has no
         # Dirichlet inflow handling (deferred, Issue #422 scope; the diffusion operator alone
@@ -203,17 +203,11 @@ class FPFVMSolver(BaseFPSolver):
     # ------------------------------------------------------------------
     def _resolve_boundary_conditions(self, boundary_conditions: BoundaryConditions | None) -> BoundaryConditions:
         """The FP's own BC when it was handed one, else the problem's shared BC (`MFGProblem.get_boundary_conditions`,
-        #2530), as FPFDMSolver reads it.
-
-        Every return goes through ``_with_geometry_periodic_convention``, where a periodic BC picks up the node
-        layout of the grid being solved on (#1822). Without it, a BC supplied by the caller keeps an unstated
-        convention and wraps the historical way while the geometry channel gets the grid's -- 8.7e-02 against
-        9.3e-03 of heat-kernel error on one problem, decided only by which channel supplied the BC.
-        """
-        return self._with_geometry_periodic_convention(self._boundary_conditions_source(boundary_conditions))
+        #2530), as FPFDMSolver reads it."""
+        return self._boundary_conditions_source(boundary_conditions)
 
     def _boundary_conditions_source(self, boundary_conditions: BoundaryConditions | None) -> BoundaryConditions:
-        """Which object supplies the BC, before the grid's periodic layout is bound onto it.
+        """Which object supplies the BC.
 
         A BC passed here is the FP's own, and a NEUMANN in it is refused; the problem's shared BC is
         translated, so a NEUMANN there is zero flux (#2512, row B3).
@@ -223,8 +217,17 @@ class FPFVMSolver(BaseFPSolver):
         return self._fp_view_of_shared(self.problem.get_boundary_conditions())
 
     @staticmethod
-    def _resolve_bc_types(bc: BoundaryConditions, ndim: int) -> list[str]:
-        """Per-axis uniform BC type strings. Only uniform BCs are supported in v1."""
+    def _resolve_bc_types(bc: BoundaryConditions, geometry: Any, ndim: int) -> list[str]:
+        """Per-axis BC type strings: "periodic" on every axis of a grid periodic on every axis (#3125), else the type
+        of a uniform BC on every axis. Only these two are supported in v1."""
+        periodic = wrapped_axes(bc, geometry)
+        if len(periodic) == ndim:
+            return ["periodic"] * ndim
+        if periodic:
+            raise NotImplementedError(
+                f"FP FVM solver supports a grid periodic on every axis or on none in v1 (Issue #422), and this grid "
+                f"declares axes {sorted(periodic)} of {ndim} periodic."
+            )
         try:
             bc_type = bc.type
         except ValueError as exc:
@@ -278,13 +281,14 @@ class FPFVMSolver(BaseFPSolver):
         if diffusion == 0.0:
             return None
         spacing = list(self.problem.geometry.get_grid_spacing())
-        # Always pass the BC. `bc=None` also selects the wrap closure, but it discards which
-        # periodic grid this is: the operator then reads no convention and wraps the exclusive way
-        # (Issue #1822), which on the endpoint-inclusive grid TensorProductGrid builds puts the
-        # diffusion half of this solver on a torus one cell too long. The periodic branch of
-        # as_scipy_sparse is the same either way; `mass_conservative` gates only no-flux/Neumann.
+        # The grid's periodic axes wrap, each over the nodes its layout makes distinct (#1822, #3125); the BC
+        # governs the faces of the others. `mass_conservative` gates only no-flux/Neumann.
         laplacian = LaplacianOperator(
-            spacings=spacing, field_shape=shape, bc=self.boundary_conditions, mass_conservative=True
+            spacings=spacing,
+            field_shape=shape,
+            bc=self.boundary_conditions,
+            mass_conservative=True,
+            periods=wrapped_axes(self.boundary_conditions, self.problem.geometry),
         ).as_scipy_sparse()
         n_total = int(np.prod(shape))
         system = sparse.eye(n_total, format="csc") - dt * diffusion * laplacian
@@ -472,7 +476,7 @@ class FPFVMSolver(BaseFPSolver):
         faces = [reads[f"{origin} at the faces of axis {d}"] for d in range(len(shape))]
         if not any(bool(np.any(a != 0.0)) for a in faces):
             return
-        spans = [periodic_axis_span(self.boundary_conditions, n, len(shape), self.problem.geometry) for n in shape]
+        spans = list(periodic_axis_spans(self.problem.geometry))
 
         def rates(read: dict[str, Any]) -> np.ndarray:
             return advective_outflow_rate(
@@ -500,7 +504,7 @@ class FPFVMSolver(BaseFPSolver):
 
     def _advect(self, m, alpha_faces, alpha_wrap, dt_adv, spacing):
         """Explicit (CFL-bounded, sub-cycled forward Euler) advection over ``dt_adv``."""
-        spans = [periodic_axis_span(self.boundary_conditions, n, m.ndim, self.problem.geometry) for n in m.shape]
+        spans = list(periodic_axis_spans(self.problem.geometry))
         # Issue #2323: sized from the largest single-axis speed over the smallest spacing, the sub-step missed the
         # sum over axes and the half cell a no-flux wall node owns, and FVM upwind at this target returned
         # densities down to -1.6e10 on a 2-D flow with equal speeds on both axes.

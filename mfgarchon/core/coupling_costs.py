@@ -96,8 +96,8 @@ class InteractionCost(_SummableCost):
     Binds to `QuadraticInteractionEnergy` on a point measure, ``sum_j K(|x - y_j|) w_j m_j`` over its points and
     weights. On a problem's grid (`GridPointMeasure`) the convolution takes the grid path: the same quadrature, built
     from three things the problem owns. Its grid, a `TensorProductGrid`; its measure, :meth:`MFGProblem.spatial_measure`,
-    whose ``weights`` become the operator's; and its topology, :meth:`MFGProblem.get_boundary_conditions` read face by
-    face (`periodic_faces`). A uniform grid gets the operator's regular mode, where the FFT path is available; a graded
+    whose ``weights`` become the operator's; and its topology, the axes its geometry declares periodic (`periodic_axes`,
+    #3125). A uniform grid gets the operator's regular mode, where the FFT path is available; a graded
     grid gets its point mode with the same weights, which is direct only. The measure's points go with it, so the energy
     evaluates ``(K * m)(x)`` at points that are not nodes.
 
@@ -123,8 +123,8 @@ class InteractionCost(_SummableCost):
 
     def bind_on(self, measure: PointMeasure) -> EnergyFunctional:
         if type(measure) is GridPointMeasure:
-            from mfgarchon.geometry.boundary.conditions import periodic_faces
             from mfgarchon.geometry.grids.tensor_grid import TensorProductGrid
+            from mfgarchon.geometry.protocols.topology import periodic_axes
 
             problem = measure.problem
             geometry = problem.geometry
@@ -138,8 +138,7 @@ class InteractionCost(_SummableCost):
                     "use_fft=True, and its quadrature is Euclidean, so it does not wrap a periodic axis (#2725, #1642)."
                 )
             shape = tuple(geometry.get_grid_shape())
-            periodic = periodic_faces(problem.get_boundary_conditions(), len(shape), geometry)
-            wrapped = sorted({face // 2 for face, is_periodic in enumerate(periodic) if is_periodic})
+            wrapped = sorted(periodic_axes(geometry))
             if wrapped:
                 raise ValueError(
                     f"InteractionCost: axis {wrapped} of the problem's grid is periodic, and this convolution is "

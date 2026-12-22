@@ -21,7 +21,6 @@ from mfgarchon.geometry.boundary import (
     dirichlet_bc,
     neumann_bc,
     no_flux_bc,
-    periodic_bc,
 )
 
 
@@ -32,7 +31,6 @@ from mfgarchon.geometry.boundary import (
         (lambda: dirichlet_bc(value=7.0, dimension=1), BCType.DIRICHLET, 7.0),
         (lambda: neumann_bc(value=5.0, dimension=1), BCType.NEUMANN, 5.0),
         (lambda: no_flux_bc(dimension=1), BCType.NO_FLUX, 0.0),
-        (lambda: periodic_bc(dimension=1), BCType.PERIODIC, 0.0),
     ],
 )
 def test_uniform_bc_resolves_to_what_it_declares(factory, expected_type, expected_value, side):

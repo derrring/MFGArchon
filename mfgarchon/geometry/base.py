@@ -285,10 +285,10 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         Examples:
             >>> grid = TensorProductGrid(...)
             >>> bc_handler = grid.get_boundary_handler()
-            >>> u_bc = bc_handler.apply(u, bc_type="periodic")
+            >>> u_bc = bc_handler.apply(u, bc_type="neumann")
 
         Implementation notes:
-            - Handles Dirichlet, Neumann, periodic, Robin BCs
+            - Handles Dirichlet, Neumann, Robin BCs
             - Geometry-specific boundary detection and application
         """
         ...

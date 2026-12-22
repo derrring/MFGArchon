@@ -115,8 +115,23 @@ class SparseMatrixBuilder:
             Sparse matrix L of shape (N, N) representing -Δ operator
 
         Raises:
-            NotImplementedError: If grid dimension > 3
+            NotImplementedError: If the grid declares some of its axes periodic: ``boundary_conditions`` is a wall's.
+            ValueError: If the grid declares every axis periodic: it has no wall for ``boundary_conditions`` (#3125).
         """
+        from mfgarchon.geometry.protocols.topology import periodic_axes
+
+        periodic = periodic_axes(self.grid)
+        if periodic and len(periodic) < self.grid.dimension:
+            raise NotImplementedError(
+                f"SparseMatrixBuilder.build_laplacian: {type(self.grid).__name__} declares axes {sorted(periodic)} of "
+                f"{self.grid.dimension} periodic; boundary_conditions={boundary_conditions!r} is a wall's, and walls "
+                "beside a periodic axis are not handled here (#3125)."
+            )
+        if periodic:
+            raise ValueError(
+                f"SparseMatrixBuilder.build_laplacian: boundary_conditions={boundary_conditions!r} acts on a wall, and "
+                f"{type(self.grid).__name__} declares every axis periodic, so it has none (#3125)."
+            )
         if self.grid.dimension == 1:
             return self._build_laplacian_1d(coefficients, boundary_conditions)
         elif self.grid.dimension == 2:

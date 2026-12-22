@@ -92,7 +92,7 @@ from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
-from mfgarchon.geometry import TensorProductGrid, periodic_bc
+from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.utils.manufactured import ManufacturedPair, check_pair, fp_source, hjb_source
 
 # Reuse the existing MMS base. pytest's default (prepend) import mode puts this
@@ -210,8 +210,7 @@ class CoupledSinusoid1D(ManufacturedSolution):
 
 
 def _build_problem(mfg: CoupledSinusoid1D, Nx: int, Nt: int, T: float) -> MFGProblem:
-    bc = periodic_bc(dimension=1)
-    geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[Nx], boundary_conditions=bc)
+    geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[Nx], periodic_dims=(0,))
     components = MFGComponents(
         m_initial=lambda x: mfg.m_star(0.0, x[0]),
         u_terminal=lambda x: mfg.u_star(T, x[0]),

@@ -81,7 +81,7 @@ class MeshlessGalerkinHJBSolver(WeakFormHJBSolver):
     ) -> None:
         disc = discretization_from_cloud(collocation_points, delta, degree, n_gauss, backend, domain=domain)
         super().__init__(problem, disc)
-        refuse_what_nitsche_cannot_place(self._bc, self._disc.dim)
+        refuse_what_nitsche_cannot_place(self._bc, self._disc.dim, problem.geometry)
         self.hjb_method_name = "MeshlessGalerkin"
         self._n_gauss = n_gauss
         self._nitsche_penalty = nitsche_penalty

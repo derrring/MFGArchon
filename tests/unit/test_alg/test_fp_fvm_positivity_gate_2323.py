@@ -34,16 +34,19 @@ from mfgarchon.alg.numerical.fp_solvers.fp_fvm import FPFVMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 
 
 def _problem(dimension: int, n: int, periodic: bool = False) -> MFGProblem:
-    boundary = periodic_bc(dimension=dimension) if periodic else no_flux_bc(dimension=dimension)
+    boundary = None if periodic else no_flux_bc(dimension=dimension)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return MFGProblem(
             geometry=TensorProductGrid(
-                bounds=[(0.0, 1.0)] * dimension, Nx_points=[n] * dimension, boundary_conditions=boundary
+                bounds=[(0.0, 1.0)] * dimension,
+                Nx_points=[n] * dimension,
+                boundary_conditions=boundary,
+                periodic_dims=tuple(range(dimension)) if periodic else None,
             ),
             Nt=10,
             T=0.5,

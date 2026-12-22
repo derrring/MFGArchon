@@ -87,8 +87,8 @@ def _compute_sdf_gradient(
 class PeriodicGridConvention(Enum):
     """Which periodic grid a wrap-around operation is acting on. Issue #1822.
 
-    ``BCType.PERIODIC`` says the domain wraps. It does NOT say where the last node sits, and the
-    two answers give different neighbours for the same index:
+    A periodic axis (`periodic_axes`) says the domain wraps. It does NOT say where the last node sits, and
+    the two answers give different neighbours for the same index:
 
     ``ENDPOINT_INCLUSIVE``
         ``np.linspace(x_min, x_max, N)`` -- what ``TensorProductGrid`` builds. ``x[0]`` and
@@ -108,24 +108,20 @@ class PeriodicGridConvention(Enum):
     as inclusive took the operator layer's Laplacian from 1.3e-02 to 6.3e+02 of error. Neither
     raises, which is why this is carried rather than guessed at each site.
 
-    **How it gets decided.** The choice rides on the periodic ``BoundaryConditions``, since a wrap
-    happens only because that object says PERIODIC. Left unstated (``None``) it means
-    ``ENDPOINT_EXCLUSIVE`` -- how this package wrapped before #1822 -- so adding it changed no
-    existing caller's numbers. ``TensorProductGrid`` binds the convention it measures from its own
-    coordinates onto any periodic BC attached to it, the way it binds ``dimension``, and refuses
-    one that contradicts them. So solver paths are correct without declaring anything, and a
-    caller with no grid (the operator layer) states it or keeps the historical layout.
+    **How it gets decided.** `periodic_layout` decides it, from the axis's period L, its node count n and
+    its spacing h: L/h = n - 1 is ``ENDPOINT_INCLUSIVE`` and L/h = n is ``ENDPOINT_EXCLUSIVE``, and anything
+    else is refused (#3125). A caller hands over the periods (``periods=``, `periodic_axes`), never a
+    layout.
     """
 
     ENDPOINT_INCLUSIVE = "endpoint_inclusive"
     ENDPOINT_EXCLUSIVE = "endpoint_exclusive"
 
 
-def repeated_endpoint_count(convention: PeriodicGridConvention | None) -> int:
+def repeated_endpoint_count(convention: PeriodicGridConvention) -> int:
     """How many trailing nodes of a periodic axis repeat a node the array already holds.
 
-    One under ``ENDPOINT_INCLUSIVE`` (``x[-1]`` *is* ``x[0]``), zero otherwise; unstated means the
-    exclusive layout this package wrapped with before #1822.
+    One under ``ENDPOINT_INCLUSIVE`` (``x[-1]`` *is* ``x[0]``), zero under ``ENDPOINT_EXCLUSIVE``.
 
     Every periodic wrap in the package is one of two expressions of this single number, which is
     why it is a function and not two constants: a ghost fill steps over the repeat
@@ -147,7 +143,6 @@ class BCType(Enum):
             nothing about the agents' mass at the wall; the two equations' BCs are then specified separately.
             An FP solver refuses a NEUMANN handed to it explicitly, which would mean dm/dn = g (#2512, row B3).
         ROBIN: Mixed condition (alpha*u + beta*du/dn = g)
-        PERIODIC: Wrap-around boundaries (u(x_min) = u(x_max))
         FLUX: A prescribed total flux, J.n = q with J_i = alpha_i*m - d_j(A_ij*m), for a Fokker-Planck solver's own BC
             (#2581). q is mass per unit time per unit boundary measure, outward positive, and q = 0 is NO_FLUX. It
             is not NEUMANN: J.n = q and -D*dm/dn = q differ by (v.n - dD/dn)*m, so they part wherever
@@ -189,7 +184,6 @@ class BCType(Enum):
     DIRICHLET = "dirichlet"
     NEUMANN = "neumann"
     ROBIN = "robin"
-    PERIODIC = "periodic"
     REFLECTING = "reflecting"
     NO_FLUX = "no_flux"
     FLUX = "flux"
@@ -477,12 +471,11 @@ def refuse_a_non_continuum_bc_type(bc_type: object, where: str, field_name: str)
 
 # The fields of a segment that its type's readers read, for every BCType (#2974): the condition's datum, and Robin's two
 # weights, which every reader takes through `segment_robin_coefficients` for a Robin segment alone. NO_FLUX and
-# REFLECTING impose a zero normal flux whatever value they carry (#1938); PERIODIC and the extrapolations carry none.
+# REFLECTING impose a zero normal flux whatever value they carry (#1938); the extrapolations carry none.
 FIELDS_READ: dict[BCType, tuple[str, ...]] = {
     BCType.DIRICHLET: ("value",),
     BCType.NEUMANN: ("value",),
     BCType.ROBIN: ("value", "alpha", "beta"),
-    BCType.PERIODIC: (),
     BCType.REFLECTING: (),
     BCType.NO_FLUX: (),
     BCType.FLUX: ("value",),

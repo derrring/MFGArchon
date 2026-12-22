@@ -69,7 +69,7 @@ from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -131,7 +131,7 @@ def _periodic_u(x: list[np.ndarray], d: int) -> np.ndarray:
 @dataclass(frozen=True)
 class _Cell:
     d: int
-    bc: Callable[[], BoundaryConditions]
+    bc: Callable[[], BoundaryConditions | None]  # None: every axis periodic, which the grid declares (#3125)
     m: Callable
     source: Callable
     u: Callable
@@ -203,7 +203,7 @@ CELLS = {
     ),
     "periodic_1d": _Cell(
         d=1,
-        bc=lambda: periodic_bc(dimension=1),
+        bc=lambda: None,
         m=_periodic_m,
         source=_periodic_source,
         u=_periodic_u,
@@ -214,7 +214,7 @@ CELLS = {
     ),
     "periodic_2d": _Cell(
         d=2,
-        bc=lambda: periodic_bc(dimension=2),
+        bc=lambda: None,
         m=_periodic_m,
         source=_periodic_source,
         u=_periodic_u,
@@ -233,8 +233,9 @@ def _quiet():
     logging.disable(logging.NOTSET)
 
 
-def _problem(d: int, n: int, nt: int, bc: BoundaryConditions) -> tuple[TensorProductGrid, MFGProblem]:
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n] * d, boundary_conditions=bc)
+def _problem(d: int, n: int, nt: int, bc: BoundaryConditions | None) -> tuple[TensorProductGrid, MFGProblem]:
+    walls = {"periodic_dims": tuple(range(d))} if bc is None else {"boundary_conditions": bc}
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n] * d, **walls)
     model = Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0)), volatility=SIGMA)
     conditions = Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=T)
     return grid, MFGProblem(model=model, domain=grid, conditions=conditions, Nt=nt)

@@ -8,7 +8,8 @@
 # pins yet: it counts in the denominator and keeps its label unmet. A label is met only when it has at
 # least one target, no `-` part, and every one of its targets passed. Kinds:
 #   oracle      an oracle cell of #2512 (a), labelled <family>/<cell>; 98 cells: for each family counted so far, each BC
-#               it declares in `_SUPPORTED_BC_TYPES` x dimension 1 and 2, on its default configuration, and HJB-GFDM's
+#               it declares in `_SUPPORTED_BC_TYPES`, and a domain periodic on every axis where the family accepts one,
+#               x dimension 1 and 2, on its default configuration, and HJB-GFDM's
 #               cells for each distinct discrete equation it ships. (a) covers every shipped family (comment
 #               6395444642, user ruling 2026-10-25, confirming 6014400413); an off-default family gains its cells when
 #               its batch lands (comment 6217184763, user ruling 2026-10-16): HJB-SL, HJB-WENO, FP-FVM and FP-SL have
@@ -60,7 +61,6 @@ oracle hjb_fdm/no_flux_1d     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.p
 oracle hjb_fdm/no_flux_2d     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]
 oracle hjb_fdm/no_flux_2d     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]
 oracle hjb_fdm/periodic_1d    tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]
-oracle hjb_fdm/periodic_2d    tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_faced_2d]
 oracle hjb_fdm/periodic_2d    tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]
 pin    hjb_fdm/coverage       tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_every_declared_bc_type_has_a_cell_in_both_dimensions
 pin    hjb_fdm/whole_file     tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py
@@ -107,7 +107,6 @@ oracle hjb_sl/no_flux_1d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::
 oracle hjb_sl/no_flux_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]
 oracle hjb_sl/no_flux_2d    tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]
 oracle hjb_sl/periodic_1d   tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]
-oracle hjb_sl/periodic_2d   tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_faced_2d]
 oracle hjb_sl/periodic_2d   tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]
 pin    hjb_sl/coverage        tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_every_declared_bc_type_is_covered_in_both_dimensions
 pin    hjb_sl/whole_file      tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py
@@ -123,7 +122,6 @@ oracle hjb_weno/no_flux_1d  tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py
 oracle hjb_weno/no_flux_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_faced_2d]
 oracle hjb_weno/no_flux_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]
 oracle hjb_weno/periodic_1d slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]
-oracle hjb_weno/periodic_2d slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_faced_2d]
 oracle hjb_weno/periodic_2d slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]
 pin    hjb_weno/coverage      tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_every_declared_bc_type_has_a_cell_in_both_dimensions
 pin    hjb_weno/source_refused tests/unit/test_alg/test_weno_mms_order_1991.py::test_source_term_is_refused_rather_than_dropped_in_multi_d

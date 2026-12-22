@@ -95,7 +95,7 @@ class BoundaryCapable(Protocol):
     Example implementation for a solver:
         >>> class MyFDMSolver:
         ...     _SUPPORTED_BC_TYPES = frozenset({
-        ...         BCType.DIRICHLET, BCType.NEUMANN, BCType.PERIODIC, BCType.NO_FLUX
+        ...         BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX
         ...     })
         ...
         ...     @property
@@ -177,31 +177,16 @@ class Topology(Protocol):
     """
     Protocol for boundary topology (Layer 1 of 2-layer BC architecture).
 
-    Topology handles the structural/memory aspects of boundary conditions:
-    - Periodic: boundaries wrap around (u[-1] = u[n-1])
-    - Bounded: boundaries are physical edges requiring ghost values
-
-    This separation allows the same Calculator (physics) to work with
-    different grid connectivities.
+    Topology handles the structural/memory aspects of boundary conditions: the
+    grid's dimension and interior shape, whose edges are physical boundaries
+    requiring ghost values from a Calculator. A periodic axis is the geometry's,
+    not a topology object's (`periodic_axes`, #3125).
 
     Example:
-        >>> # Periodic domain - topology handles wrap-around
-        >>> topology = PeriodicTopology(dimension=2, shape=(100, 100))
-        >>> if topology.is_periodic:
-        ...     # Use np.pad(..., mode='wrap')
-        ...     pass
-
-        >>> # Bounded domain - need Calculator for ghost values
         >>> topology = BoundedTopology(dimension=2, shape=(100, 100))
-        >>> if not topology.is_periodic:
-        ...     # Apply calculator.compute() for each boundary
-        ...     pass
+        >>> topology.shape
+        (100, 100)
     """
-
-    @property
-    def is_periodic(self) -> bool:
-        """Whether this topology has periodic boundaries."""
-        ...
 
     @property
     def dimension(self) -> int:
@@ -692,7 +677,7 @@ class BoundaryHandler(Protocol):
             point_idx: Index of point in solver's discretization
 
         Returns:
-            BC type string: "dirichlet", "neumann", "periodic", or "none"
+            BC type string: "dirichlet", "neumann", "no_flux", or "none"
 
         Notes:
             - Used for algorithmic decisions (stencil selection, interpolation)

@@ -269,13 +269,20 @@ def _steep(method):
     return hamiltonian
 
 
+def _grid_kw(bc, dimension):
+    """A grid's boundary keywords: ``"torus"`` declares every axis periodic, and the grid then holds no BC (#3125)."""
+    if isinstance(bc, str) and bc == "torus":
+        return {"periodic_dims": tuple(range(dimension))}
+    return {"boundary_conditions": bc}
+
+
 def _problem(hamiltonian=None, model_kw=None, dimension=1, bc=None, u_terminal=None, m_initial=None, **kw):
     if hamiltonian is None or isinstance(hamiltonian, dict):
         hamiltonian = SeparableHamiltonian(QuadraticControlCost(control_cost=1.0), **(hamiltonian or {}))
     grid = TensorProductGrid(
         bounds=[(0.0, 1.0)] * dimension,
         Nx_points=[11] if dimension == 1 else [6, 6],
-        boundary_conditions=bc if bc is not None else bnd.no_flux_bc(dimension=dimension),
+        **_grid_kw(bc if bc is not None else bnd.no_flux_bc(dimension=dimension), dimension),
     )
     # m_initial 1 + x/2 keeps m >= 1 at the start, which the coupling row needs; its mass 1.25 is intended, so the
     # library's warning that it does not rescale it is silenced as the library says to.
@@ -994,7 +1001,7 @@ def _sl_wall_nan(method, bc, amplitude, node=(0.0, 0.6), t_hit=0.4, bad=NAN):
         problem = _problem(
             {"potential": potential},
             dimension=2,
-            bc=bnd.no_flux_bc(dimension=2) if bc == "no-flux" else bnd.periodic_bc(dimension=2),
+            bc=bnd.no_flux_bc(dimension=2) if bc == "no-flux" else "torus",
             m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0], dtype=float),
         )
         terminal = (amplitude * np.sin(np.pi * np.linspace(0.0, 1.0, 6)))[:, None] * np.ones((6, 6))
@@ -1304,7 +1311,7 @@ def test_an_optimal_control_the_fp_discards_solves_as_its_twin(case, dimension, 
     boundary = {
         None: None,
         "dirichlet": bnd.dirichlet_bc(value=0.0, dimension=dimension),
-        "periodic": bnd.periodic_bc(dimension=dimension),
+        "periodic": "torus",
     }[bc]
 
     def build(bad):
@@ -1709,7 +1716,7 @@ def test_a_drift_callable_is_named_where_it_enters_and_not_read_where_it_is_disc
         r"node \(5,\), where it entered the step",
     ):
         FPFDMSolver(_problem()).solve_fp_system(np.ones(11), drift_field=_drift_nan_at(5), show_progress=False)
-    periodic = _problem(bc=bnd.periodic_bc(dimension=1, domain_bounds=np.array([[0.0, 1.0]])))
+    periodic = _problem(bc="torus")
     m0 = 1.0 + 0.5 * np.sin(2 * np.pi * _X)
     twin = FPFDMSolver(periodic).solve_fp_system(m0.copy(), drift_field=_drift_nan_at(None), show_progress=False)
     nan = FPFDMSolver(periodic).solve_fp_system(m0.copy(), drift_field=_drift_nan_at(10), show_progress=False)
@@ -1719,7 +1726,7 @@ def test_a_drift_callable_is_named_where_it_enters_and_not_read_where_it_is_disc
 def _tensor_problem(bc):
     return MFGProblem(
         model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=0.2),
-        domain=TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[7, 7], boundary_conditions=bc),
+        domain=TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[7, 7], **_grid_kw(bc, 2)),
         conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.05),
         Nt=4,
     )
@@ -1763,8 +1770,7 @@ def test_a_callable_tensor_is_named_as_non_finite_where_it_enters_and_not_where_
         r"of its \(7, 7, 2, 2\), where it entered the step",
     ):
         _solve_tensor(bnd.no_flux_bc(dimension=2), (0.5, 0.5))
-    periodic = bnd.periodic_bc(dimension=2)
-    assert np.array_equal(_solve_tensor(periodic, (1.0, 0.5)), _solve_tensor(periodic, None))
+    assert np.array_equal(_solve_tensor("torus", (1.0, 0.5)), _solve_tensor("torus", None))
 
 
 @pytest.mark.parametrize(
@@ -1835,14 +1841,13 @@ def _periodic_endpoint_solve(nan, varying):
         out = 0.2 + 0.1 * np.sin(2 * np.pi * a) + 0.05 * a * (1 - a) if varying else np.full(a.shape, 0.2)
         return np.where(np.isclose(a, 1.0) & nan, NAN, out)
 
-    periodic = bnd.periodic_bc(dimension=1, domain_bounds=np.array([[0.0, 1.0]]))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         problem = MFGProblem(
             model=Model(
                 hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=volatility
             ),
-            domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=periodic),
+            domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], periodic_dims=(0,)),
             conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.5),
             Nt=5,
         )
@@ -2029,13 +2034,13 @@ _READ_SET_GRIDS = {
     "1-D Dirichlet": (1, lambda: bnd.dirichlet_bc(value=0.0, dimension=1), 0, True),
     "2-D all Dirichlet": (2, lambda: bnd.dirichlet_bc(value=0.0, dimension=2), 0, False),
     "2-D Dirichlet face against no-flux faces": (2, _mixed_2d_bc, 0, True),
-    "1-D periodic": (1, lambda: bnd.periodic_bc(dimension=1, domain_bounds=np.array([[0.0, 1.0]])), 6, False),
+    "1-D periodic": (1, lambda: "torus", 6, False),
 }
 # The explicit step (a callable drift) takes only no-flux and periodic walls, and reads every node but a periodic
 # repeated endpoint: (5, 5) is one on the 2-D periodic grid.
 _EXPLICIT_READ_SET_GRIDS = {
     "1-D periodic": _READ_SET_GRIDS["1-D periodic"],
-    "2-D periodic": (2, lambda: bnd.periodic_bc(dimension=2, domain_bounds=np.array([[0.0, 1.0]] * 2)), 35, False),
+    "2-D periodic": (2, lambda: "torus", 35, False),
     "2-D no-flux": (2, lambda: bnd.no_flux_bc(dimension=2), 0, True),
 }
 
@@ -2059,7 +2064,7 @@ def test_the_fp_steps_branch_choice_reads_exactly_the_volatility_its_matrix_read
     shape = (7,) if dim == 1 else (6, 6)
     problem = MFGProblem(
         model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=0.2),
-        domain=TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=list(shape), boundary_conditions=bc()),
+        domain=TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=list(shape), **_grid_kw(bc(), dim)),
         conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.1),
         Nt=1,
     )

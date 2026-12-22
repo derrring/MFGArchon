@@ -116,7 +116,6 @@ from mfgarchon.geometry.boundary import (
     dirichlet_bc,
     neumann_bc,
     no_flux_bc,
-    periodic_bc,
 )
 
 SIGMA, T = 0.6, 0.5
@@ -340,13 +339,13 @@ def _exit(d: int, value: float) -> BoundaryConditions:
     )
 
 
-def shared_bc(name: str, route: str | None) -> BoundaryConditions:
-    """The fixture's own condition, or the rival or routed one ``route`` names."""
+def shared_bc(name: str, route: str | None) -> BoundaryConditions | None:
+    """The fixture's own condition, or the rival or routed one ``route`` names; None, every axis periodic (#3125)."""
     d, kind, _ = FIXTURES[name]
     chosen = route or {"no_flux": "no_flux", "uniform": "no_flux", "periodic": "periodic", "exit": "exit"}[kind]
     return {
         "no_flux": lambda: no_flux_bc(dimension=d),
-        "periodic": lambda: periodic_bc(dimension=d),
+        "periodic": lambda: None,
         "exit": lambda: _exit(d, EXIT_VALUE),
         "neumann_zero": lambda: neumann_bc(dimension=d),
         "reflecting": lambda: BoundaryConditions(dimension=d, segments=[], default_bc=BCType.REFLECTING),
@@ -360,8 +359,10 @@ def ladder(d: int, n: int) -> tuple[int, int]:
     return round(COARSEST_NT[d] * refinement), round(COARSEST_N * refinement ** ((d + 4) / 2))
 
 
-def _problem(d: int, n: int, nt: int, bc: BoundaryConditions) -> MFGProblem:
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n] * d, boundary_conditions=bc)
+def _problem(d: int, n: int, nt: int, bc: BoundaryConditions | None) -> MFGProblem:
+    """``bc`` None: every axis periodic, declared by the grid (#3125)."""
+    walls = {"periodic_dims": tuple(range(d))} if bc is None else {"boundary_conditions": bc}
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n] * d, **walls)
     model = Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0)), volatility=SIGMA)
     return MFGProblem(
         model=model,
@@ -459,7 +460,8 @@ def test_every_declared_bc_type_has_a_cell_in_both_dimensions():
     """No flux, periodic and the Dirichlet exit by an oracle fixture, Neumann and reflecting by the routing pins, the
     Dirichlet density by its route to the exit and its refusal, in 1-D and 2-D. A type added to the declaration without
     one fails here."""
-    declared = {t.value for t in FPParticleSolver._SUPPORTED_BC_TYPES}
+    # and a domain periodic on every axis, which the family accepts and the geometry declares (#3125)
+    declared = {t.value for t in FPParticleSolver._SUPPORTED_BC_TYPES} | {"periodic"}
     for d in (1, 2):
         kinds = {_kind(name) for name in ORACLE if _dim(name) == d}
         covered = {{"exit": "dirichlet"}.get(kind, kind) for kind in kinds}

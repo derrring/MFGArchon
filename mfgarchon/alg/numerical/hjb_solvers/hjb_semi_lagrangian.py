@@ -30,6 +30,7 @@ from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_dH_dp_batch, eval_H_
 from mfgarchon.geometry.boundary.applicator_fdm import FDMApplicator
 from mfgarchon.geometry.boundary.applicator_interpolation import InterpolationApplicator
 from mfgarchon.geometry.boundary.bc_utils import per_axis_diffusion_types, per_axis_operations
+from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.enforcement import enforce_periodic_value_nd
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
@@ -161,9 +162,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
     _scheme_family = SchemeFamily.SL
 
     # BoundaryCapable protocol (Issue #1456): the SL diffusion sub-step (implicit, ADI in nD) is zero-flux
-    # (no-flux / Neumann g=0) and the characteristic foot wraps for periodic; Dirichlet / Robin /
-    # absorbing are silently collapsed to Neumann on the default path, so they fail loud here.
-    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN, BCType.PERIODIC})
+    # (no-flux / Neumann g=0); Dirichlet / Robin /
+    # absorbing are silently collapsed to Neumann on the default path, so they fail loud here. A periodic axis is the geometry's, not a BC type (#3125).
+    _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN})
 
     #: On no path does a Neumann value g reach every place this solver touches a wall: the boundary handling of
     #: the departure feet and the diffusion step carry none, and since #2467 neither does the gradient, whose
@@ -840,7 +841,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             Issues a CFL warning if the foot of a full step crosses more than one cell (``_foot_cfl``).
             Gradient clipping (Issue #583): Clips gradients > gradient_clip_threshold to prevent overflow.
         """
-        components = value_gradient(self.problem.geometry, u_values, time, bc=self.get_boundary_conditions())
+        components = value_gradient(self.problem.geometry, u_values, time)
 
         if self.dimension == 1:
             # 1D gradient computation via operator
@@ -2818,7 +2819,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             point_idx: Flat index of a grid point, as :meth:`get_boundary_indices` gives it
 
         Returns:
-            BC type string ("periodic", "dirichlet", "neumann", "no_flux", "robin"), or "none" for an
+            BC type string ("dirichlet", "neumann", "no_flux", "robin"), or "none" for an
             interior point. A problem with no BC is refused by its owner before this is reached (#2530).
 
         Note:
@@ -2832,15 +2833,17 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         bc = self.get_boundary_conditions()
         shape = (len(self.x_grid),) if self.dimension == 1 else self._grid_shape
         index = np.unravel_index(int(point_idx), shape)
+        geometry = self.problem.geometry
+        periodic = wrapped_axes(bc, geometry)
         faces = [
             BoundaryFace(axis, side)
             for axis, (i, n) in enumerate(zip(index, shape, strict=True))
+            if axis not in periodic
             for side, edge in (("min", 0), ("max", n - 1))
             if i == edge
         ]
         if not faces:
             return "none"
-        geometry = self.problem.geometry
         if len(faces) == 1:
             return bc.segment_for_face(faces[0], geometry).bc_type.value
         return bc.segment_for_corner(faces, geometry).bc_type.value

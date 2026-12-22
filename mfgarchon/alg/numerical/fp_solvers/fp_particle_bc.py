@@ -25,11 +25,13 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from mfgarchon.geometry.boundary.applicator_particle import CONTACT_EPS
-from mfgarchon.geometry.boundary.conditions import BoundaryConditions, periodic_faces
+from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
+from mfgarchon.geometry.protocols.topology import periodic_axes
 
 if TYPE_CHECKING:
     from mfgarchon.geometry.boundary.applicator_particle import ParticleAction
+    from mfgarchon.geometry.boundary.conditions import BoundaryConditions
     from mfgarchon.geometry.boundary.types import BCSegment
     from mfgarchon.geometry.implicit import ImplicitDomain
 
@@ -38,70 +40,33 @@ if TYPE_CHECKING:
 # =============================================================================
 
 
-def get_topology_per_dimension(
-    boundary_conditions: BoundaryConditions | str | None,
-    dimension: int,
-    geometry: Any = None,
-) -> list[str]:
+def get_topology_per_dimension(geometry: Any, dimension: int) -> list[str]:
     """
-    Get grid topology for each dimension from boundary conditions (dimension-agnostic).
+    Get grid topology for each dimension from the geometry (dimension-agnostic).
 
     This determines the INDEXING STRATEGY for particles, not the physical BC:
     - "periodic": Space wraps around (particles use modular arithmetic)
     - "bounded": Space has walls (particles reflect at boundaries)
 
-    Note: This is about topology (how space connects), not physics (what values
-    are prescribed). For particles, all non-periodic boundaries are treated as
-    reflecting walls, regardless of whether the underlying BC is Dirichlet,
-    Neumann, Robin, or no-flux.
+    Which axes wrap is the geometry's (`periodic_axes`, #3125): a boundary condition governs the faces of the other
+    axes and declares no topology.
 
     Parameters
     ----------
-    boundary_conditions : BoundaryConditions or None
-        Boundary condition specification. A torus's is ``periodic_bc``, which the problem's BC owner
-        answers for a geometry periodic on every axis (#2530, row B9).
+    geometry : the solver's grid, or None for a domain with no periodic axis
     dimension : int
         Number of spatial dimensions
-    geometry : the solver's grid, on which the face owner decides a region or sdf_region placement
 
     Returns
     -------
     topologies : list[str]
         Topology per dimension: ["periodic", "bounded", ...]
-
-    Examples
-    --------
-    >>> from mfgarchon.geometry.boundary import periodic_bc, neumann_bc
-    >>> get_topology_per_dimension(periodic_bc(1), 1)  # ["periodic"]
-    >>> get_topology_per_dimension(neumann_bc(2), 2)   # ["bounded", "bounded"]
     """
-    # Default to bounded (reflecting walls) for all dimensions
-    topologies = ["bounded"] * dimension
-
-    if boundary_conditions is None:
-        return topologies
-
-    bc = boundary_conditions
-    if not isinstance(bc, BoundaryConditions):
-        raise TypeError(
-            "get_topology_per_dimension takes a BoundaryConditions or None, not "
-            f"{type(bc).__name__} ({bc!r}): read as bounded walls, it would solve a boundary nobody declared "
-            "(#2634, review 2)."
-        )
-
-    # One condition everywhere: read with no placement, so no geometry is needed.
-    uniform = bc.uniform_segment
-    if uniform is not None:
-        return ["periodic" if uniform.bc_type == BCType.PERIODIC else "bounded"] * dimension
-
-    # Read through the face owner with periodicity as the equivalence (`periodic_faces`, #2512 row B1): the topology
-    # asks only whether an axis wraps, so a segment covering part of a face is accepted where it agrees with the rest of
-    # the face on that, and refused where it does not. Periodic topology needs both ends of an axis periodic.
-    periodic = periodic_faces(bc, dimension, geometry)
-    return ["periodic" if periodic[2 * d] and periodic[2 * d + 1] else "bounded" for d in range(dimension)]
+    periodic = periodic_axes(geometry) if geometry is not None else {}
+    return ["periodic" if d in periodic else "bounded" for d in range(dimension)]
 
 
-def needs_segment_aware_bc(boundary_conditions: BoundaryConditions | None) -> bool:
+def needs_segment_aware_bc(boundary_conditions: BoundaryConditions | None, geometry: Any = None) -> bool:
     """
     Check if boundary conditions require segment-aware handling.
 
@@ -115,15 +80,19 @@ def needs_segment_aware_bc(boundary_conditions: BoundaryConditions | None) -> bo
     - one condition covers the boundary (`BoundaryConditions.uniform_segment`) and it absorbs
     - the conditions differ and a segment is placed by more than a face label (`BoundaryConditions.placed_segments`),
       even where every condition reflects
-    - the conditions differ and one of them does not reflect: an exit, or a periodic condition, including PERIODIC
-      declared face by face with no ``default_bc``
+    - the conditions differ and one of them does not reflect: an exit
     - no global segment covers the boundary and ``default_bc`` is set to a condition that does not reflect, even where
       the face segments leave it no wall: two REFLECTING faces beside a DIRICHLET default route per point
     - the conditions differ and ``default_bc`` is ROBIN, which carries no coefficients (#2042)
 
-    Returns False where `uniform_segment` names one reflecting or periodic condition (a global segment, or
+    Returns False where `uniform_segment` names one reflecting condition (a global segment, or
     ``default_bc`` with no segment differing from it), or where no segment is placed and every condition in play
     reflects: a REFLECTING segment beside a NO_FLUX default reflects on both.
+
+    On a ``geometry`` that declares periodic axes (`wrapped_axes`, #3125) the answer is the axes': False where every
+    axis wraps, so no wall is left for a condition to govern, and True where some do and some do not, since a contact
+    on a periodic face wraps and one on a wall reads its condition. A ``boundary_conditions`` that names a face of a
+    periodic axis, or carries any condition when every axis is periodic, is refused.
 
     Parameters
     ----------
@@ -137,9 +106,12 @@ def needs_segment_aware_bc(boundary_conditions: BoundaryConditions | None) -> bo
 
     Examples
     --------
-    >>> needs_segment_aware_bc(periodic_bc(1))  # False (every wall wraps)
+    >>> needs_segment_aware_bc(BoundaryConditions(dimension=1), torus)  # False (no wall: every axis wraps)
     >>> needs_segment_aware_bc(mixed_bc_with_exit)  # True (an exit absorbs, the walls reflect)
     """
+    periodic = wrapped_axes(boundary_conditions, geometry) if geometry is not None else {}
+    if periodic:
+        return len(periodic) < geometry.dimension
     if boundary_conditions is None:
         return False
 
@@ -205,6 +177,7 @@ def reflect_at_first_contacts(
     box: np.ndarray,
     bc: BoundaryConditions,
     reader: str = "FPParticleSolver",
+    geometry: Any = None,
 ) -> SteppedParticles:
     """End a particle step at its contacts with the particles' boundary, in path order (#2733 D1-D6).
 
@@ -217,8 +190,10 @@ def reflect_at_first_contacts(
       there. A reflecting one reflects the rest of the step specularly in the outward normal at the contact (D3) and
       re-traces it. A periodic one goes on with the rest of the step from its image on the opposite face (#2704), and
       a step that wraps more than ``MAX_WRAPS`` times is refused by name.
-    - **A corner with a periodic face** (`periodic_corner_actions`): the owner's corner order decides only whether the
-      particle is absorbed; otherwise each face the step crosses there, within the tie band along the path, acts on
+    - **A periodic face** is a face of an axis ``geometry`` declares periodic, else the geometry ``bc`` is bound to
+      (`wrapped_axes`, #3125, asked once per call; a ``bc`` that names such a face, or carries any condition when
+      every axis is periodic, is refused). At a point on one (`periodic_corner_actions`) the owner's corner order over the
+      other faces there decides only whether the particle is absorbed; otherwise each face the step crosses there, within the tie band along the path, acts on
       its own axis, a periodic one wrapping and any other reflecting.
     - **Ties (D4).** A contact within ``CONTACT_EPS`` of the previous one along the path is a tie. Two reflecting
       faces of a convex corner reflect in turn. Two whose normals are anti-parallel bound a zero-width corridor: the
@@ -240,7 +215,6 @@ def reflect_at_first_contacts(
         segment_at_box_contact,
         segment_particle_action,
     )
-    from mfgarchon.geometry.boundary.bc_utils import declares_periodic
     from mfgarchon.geometry.implicit import Hyperrectangle
 
     starts = np.asarray(starts, dtype=float)
@@ -273,9 +247,15 @@ def reflect_at_first_contacts(
         return SteppedParticles(positions, absorbed, counts)
 
     owner = on_the_box(bc, box)
+    # Which axes wrap is the geometry's the BC is bound to (#3125). Where every axis wraps there is no wall, and every
+    # contact on the box wraps; where some do, a contact is read per point.
+    periodic = wrapped_axes(owner, owner._query_geometry(geometry))
     uniform = owner.uniform_segment
-    uniform_action = None if uniform is None else segment_particle_action(uniform, reader)
-    any_periodic = declares_periodic(owner)
+    if periodic:
+        uniform_action = "periodic" if len(periodic) == dimension else None
+    else:
+        uniform_action = None if uniform is None else segment_particle_action(uniform, reader)
+    any_periodic = bool(periodic)
     # The particles' domain is the step's box itself, so every contact is on a face of it.
     box_only = type(domain) is Hyperrectangle and np.array_equal(np.asarray(domain.bounds, dtype=float), box)
     # Each leg runs from ``position`` to ``end``. A reflection moves the end, e' = e - 2 ((e - p) . n) n, rather than
@@ -339,9 +319,9 @@ def reflect_at_first_contacts(
         else:
             action = np.empty(hit.size, dtype=object)
             for j in range(hit.size):
-                corner = periodic_corner_actions(owner, p[j], eps, reader) if any_periodic else None
+                corner = periodic_corner_actions(owner, p[j], eps, reader, periodic, geometry) if any_periodic else None
                 if corner is None:
-                    _, segment = segment_at_box_contact(owner, p[j], eps)
+                    _, segment = segment_at_box_contact(owner, p[j], eps, geometry)
                     action[j] = "reflecting" if segment is None else segment_particle_action(segment, reader)
                 elif corner[0]:
                     action[j] = "absorbing"

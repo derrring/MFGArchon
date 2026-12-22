@@ -150,7 +150,6 @@ def test_an_uncovered_face_with_no_default_bc_raises_rather_than_guessing():
         (BCType.NO_FLUX, 0.0, 12.25),  # mirror about the wall node: u[-2] (#1935)
         (BCType.NEUMANN, 3.0, 13.75),  # u[-2] + 2*dx*v = 12.25 + 2*0.25*3
         (BCType.DIRICHLET, 5.0, -2.25),  # 2*g - u[-2] = 10 - 12.25, odd about the wall node (#1968)
-        (BCType.PERIODIC, 0.0, 10.0),  # wraps to u[0]
     ],
 )
 def test_the_default_branch_uses_both_default_bc_and_default_value(default_bc, default_value, expected_hi_ghost):

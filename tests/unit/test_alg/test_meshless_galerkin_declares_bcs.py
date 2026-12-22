@@ -30,7 +30,6 @@ from mfgarchon.geometry.boundary import (
     dirichlet_bc,
     neumann_bc,
     no_flux_bc,
-    periodic_bc,
 )
 
 NX = 11
@@ -43,7 +42,8 @@ def _problem(bc) -> MFGProblem:
         m_initial=lambda x: np.ones_like(np.asarray(x[0], dtype=float)),
         u_terminal=lambda x: np.cos(np.pi * np.asarray(x[0], dtype=float)),
     )
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[NX], boundary_conditions=bc)
+    walls = {"periodic_dims": (0,)} if bc is None else {"boundary_conditions": bc}  # None: a periodic axis (#3125)
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[NX], **walls)
     return MFGProblem(geometry=grid, T=0.5, Nt=4, volatility=0.3, components=comps)
 
 
@@ -60,7 +60,7 @@ def _reflecting():
     "bc_factory",
     [
         lambda: neumann_bc(dimension=1, value=0.7),
-        lambda: periodic_bc(dimension=1),
+        lambda: None,
         _robin,
     ],
     ids=["neumann_nonzero", "periodic", "robin"],

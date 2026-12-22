@@ -20,7 +20,7 @@ from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPFVMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_problem import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc, periodic_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d
 
 
@@ -37,8 +37,11 @@ def _components():
 
 
 def make_problem_1d(N, T, Nt, sigma, bounds=(0.0, 1.0), bc="no_flux"):
-    bc_obj = {"no_flux": no_flux_bc(dimension=1), "periodic": periodic_bc(dimension=1)}[bc]
-    geom = TensorProductGrid(bounds=[bounds], Nx_points=[N], boundary_conditions=bc_obj)
+    # "periodic": the grid declares x periodic and has no BC (#3125)
+    bc_obj = {"no_flux": no_flux_bc(dimension=1), "periodic": None}[bc]
+    geom = TensorProductGrid(
+        bounds=[bounds], Nx_points=[N], boundary_conditions=bc_obj, periodic_dims=(0,) if bc == "periodic" else None
+    )
     prob = MFGProblem(geometry=geom, T=T, Nt=Nt, volatility=sigma, components=_components())
     return prob, geom
 

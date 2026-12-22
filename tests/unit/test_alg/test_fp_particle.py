@@ -253,7 +253,7 @@ class TestBoundaryConditionRequirements:
     def test_fp_particle_bc_parameter_takes_priority(self):
         """Test that explicit BC parameter overrides geometry BC."""
         from mfgarchon.geometry import TensorProductGrid
-        from mfgarchon.geometry.boundary import dirichlet_bc, periodic_bc
+        from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
 
         # Geometry with Dirichlet BC
         geometry = TensorProductGrid(
@@ -263,8 +263,8 @@ class TestBoundaryConditionRequirements:
         )
         problem = MFGProblem(geometry=geometry, T=1.0, Nt=10, components=_default_components())
 
-        # Explicit periodic BC should take priority
-        bc = periodic_bc(dimension=1)
+        # An explicit BC should take priority
+        bc = no_flux_bc(dimension=1)
         solver = FPParticleSolver(problem, num_particles=100, boundary_conditions=bc)
         # The solver holds the explicit BC bound to the grid, a copy, so the caller's object is not written into (#2490).
         assert solver.boundary_conditions == bc

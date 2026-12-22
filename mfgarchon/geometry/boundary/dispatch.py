@@ -177,6 +177,11 @@ def apply_bc(
     Returns:
         Field with BCs applied (padded for FDM, modified for FEM/GFDM)
 
+    Raises:
+        ValueError: when ``boundary_conditions`` conditions a face ``geometry`` declares periodic, or, on a geometry
+            periodic on every axis, carries any segment or a ``default_bc``: the FDM route's ghost layer and the
+            meshfree applicator refuse it (`wrapped_axes`, #3125).
+
     Example:
         >>> from mfgarchon.geometry import TensorProductGrid
         >>> from mfgarchon.geometry.boundary import neumann_bc

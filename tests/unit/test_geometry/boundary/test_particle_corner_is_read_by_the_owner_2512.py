@@ -16,9 +16,9 @@ per-axis half at a periodic corner `test_particle_wall_owners_2550.py` pins.
 Held fixed:
 - every segment at priority 0, placed by a face label, except the tolerance pin's ``region`` exit; no ``sdf_region``,
   ``region_name`` or ``normal_direction``;
-- under ``corner_strategy="priority"``, every corner pairs a PERIODIC face with a DIRICHLET exit: no periodic/wall or
-  exit/wall corner. Under a blending strategy, the owner refuses a corner whose faces differ, and the control is a
-  wall/wall corner;
+- under ``corner_strategy="priority"``, every corner sits where the axis the grid declares periodic (#3125) meets a
+  DIRICHLET exit: no periodic/wall or exit/wall corner. Under a blending strategy, the owner refuses an exit/wall corner,
+  whose faces differ, and the control is a wall/wall corner;
 - constant values, and a BC that carries the step's box or no ``domain_bounds``.
 """
 
@@ -30,6 +30,7 @@ import pytest
 
 import numpy as np
 
+from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
 from mfgarchon.geometry.boundary.applicator_particle import ParticleApplicator
 
@@ -45,14 +46,13 @@ POSITIONS = {
 
 
 def _bc(periodic_axis: int, exit_side: str) -> BoundaryConditions:
-    """One axis periodic; on the other, a DIRICHLET exit on ``exit_side`` and NO_FLUX on the opposite face."""
-    p, other = AXES[periodic_axis], AXES[1 - periodic_axis]
+    """The faces of the axis that is not ``periodic_axis`` (which `_step`'s grid declares periodic): a DIRICHLET exit on
+    ``exit_side`` and NO_FLUX on the opposite face."""
+    other = AXES[1 - periodic_axis]
     wall_side = "min" if exit_side == "max" else "max"
     return BoundaryConditions(
         dimension=2,
         segments=[
-            BCSegment(name=f"periodic_{p}_min", bc_type=BCType.PERIODIC, boundary=f"{p}_min"),
-            BCSegment(name=f"periodic_{p}_max", bc_type=BCType.PERIODIC, boundary=f"{p}_max"),
             BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=0.0, boundary=f"{other}_{exit_side}"),
             BCSegment(name="wall", bc_type=BCType.NO_FLUX, boundary=f"{other}_{wall_side}"),
         ],
@@ -60,10 +60,16 @@ def _bc(periodic_axis: int, exit_side: str) -> BoundaryConditions:
     )
 
 
-def _step(method: str, bc: BoundaryConditions, points, bounds=BOX):
+def _step(method: str, bc: BoundaryConditions, points, bounds=BOX, periodic: tuple[int, ...] = ()):
+    """``periodic``: the axes of the grid ``apply`` reads, a grid on ``BOX`` that declares them (#3125)."""
     applicator = ParticleApplicator()
     points = np.array(points, dtype=float)
-    remaining, absorbed, _ = applicator.apply(points, bc, bounds)
+    grid = (
+        TensorProductGrid(bounds=BOX, Nx_points=[11, 11], boundary_conditions=bc, periodic_dims=periodic)
+        if periodic
+        else None
+    )
+    remaining, absorbed, _ = applicator.apply(points, bc, bounds, geometry=grid)
     return remaining, absorbed
 
 
@@ -72,13 +78,13 @@ def _step(method: str, bc: BoundaryConditions, points, bounds=BOX):
 @pytest.mark.parametrize("corner", CORNERS, ids=[f"corner_{int(x)}{int(y)}" for x, y in CORNERS])
 @pytest.mark.parametrize("position", list(POSITIONS))
 def test_a_particle_at_or_past_a_corner_takes_the_exit_the_corner_order_gives(method, periodic_axis, corner, position):
-    """At every corner one face is periodic and the other the exit; the corner order puts DIRICHLET first, so the
-    particle is absorbed. Under the first-face read the periodic_x rows wrapped it (x's face is read first)."""
+    """At every corner one axis is periodic and the other's face is the exit, so the particle is absorbed. Under the
+    first-face read the periodic_x rows wrapped it (x's face is read first)."""
     exit_side = "max" if corner[1 - periodic_axis] == 1.0 else "min"
     offset = np.array(POSITIONS[position])
     outward = np.where(np.array(corner) == 1.0, 1.0, -1.0)
     point = np.array(corner) + outward * offset
-    _, absorbed = _step(method, _bc(periodic_axis, exit_side), [point])
+    _, absorbed = _step(method, _bc(periodic_axis, exit_side), [point], periodic=(periodic_axis,))
     assert absorbed.tolist() == [True], (corner, point.tolist())
 
 
@@ -88,8 +94,16 @@ def test_a_blending_corner_strategy_refuses_a_corner_whose_faces_differ(method, 
     """The other side of ``corner_strategy="priority"``: a blending strategy says nothing about which condition a corner
     takes, so where its faces impose different conditions the owner refuses it, as it does for the face families. The
     first-face read wrapped the particle in silence. Where the faces impose one condition there is nothing to choose."""
-    bc = _bc(0, "max")
-    bc.corner_strategy = strategy
+    bc = BoundaryConditions(
+        dimension=2,
+        segments=[
+            BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=0.0, boundary="x_max"),
+            BCSegment(name="wall", bc_type=BCType.NO_FLUX, boundary="y_max"),
+        ],
+        default_bc=BCType.NO_FLUX,
+        corner_strategy=strategy,
+        domain_bounds=np.array(BOX),
+    )
     with pytest.raises(ValueError, match=r"corner shared by x_max, y_max.*Use corner_strategy='priority'"):
         _step(method, bc, [(1.05, 1.03)])
     walls = BoundaryConditions(
@@ -112,7 +126,7 @@ def test_a_particle_past_the_middle_of_a_face_takes_that_faces_condition(method,
         point[axis] = 1.05 if side == "max" else -0.05
         past[(axis, side)] = point
     points = list(past.values())
-    remaining, absorbed = _step(method, _bc(periodic_axis, "max"), points)
+    remaining, absorbed = _step(method, _bc(periodic_axis, "max"), points, periodic=(periodic_axis,))
     assert absorbed.tolist() == [key == (other, "max") for key in past]
     kept = dict(zip([key for key in past if key != (other, "max")], remaining, strict=True))
     np.testing.assert_allclose(kept[(other, "min")][other], 0.05)  # reflected

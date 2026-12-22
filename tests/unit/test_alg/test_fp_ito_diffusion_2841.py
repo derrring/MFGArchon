@@ -17,7 +17,7 @@ import scipy.sparse as sparse
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
-from mfgarchon.geometry import TensorProductGrid, no_flux_bc, periodic_bc
+from mfgarchon.geometry import TensorProductGrid, no_flux_bc
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions
 
 
@@ -241,8 +241,13 @@ def test_a_nearly_uniform_field_is_the_scalar_step(path: str, dim: int, wall: st
     for any multiple of D, zero included). On a periodic grid, main's callable-drift step and adjoint mode had read no
     coefficient there and diffused with D = 1 whatever sigma was."""
     n = 9 if dim == 2 else 21
-    bc = (no_flux_bc if wall == "no_flux" else periodic_bc)(dimension=dim)
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, boundary_conditions=bc)
+    bc = no_flux_bc(dimension=dim) if wall == "no_flux" else None  # periodic: the grid declares it (#3125)
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0)] * dim,
+        Nx_points=[n] * dim,
+        boundary_conditions=bc,
+        periodic_dims=tuple(range(dim)) if bc is None else None,
+    )
     x = _nodes(grid)
     m0 = 1 + 0.5 * np.cos(2 * np.pi * x[0]) + (0.3 * np.cos(np.pi * x[1]) if dim == 2 else 0.0)
     field = _one_solve(grid, path, m0, 3, 0.05, bc, volatility=0.4 + 1e-11 * x[0], volatility_kind="field")
@@ -289,8 +294,8 @@ def test_a_periodic_grid_reads_its_seam_at_the_first_copy(path: str, dim: int):
     too, each step equals bit for bit the step on sigma with its first copy written into the last, as the implicit
     step's constraint rows read it (#1822); and it conserves mass and keeps the copies equal."""
     n, nt, dt = (9, 10, 0.002) if path == "tensor" else ((9, 10, 0.05) if dim == 2 else (21, 10, 0.05))
-    bc = periodic_bc(dimension=dim)
-    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, boundary_conditions=bc)
+    bc = None  # the grid declares every axis periodic (#3125)
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, periodic_dims=tuple(range(dim)))
     x = _nodes(grid)
     m0 = 1 + 0.5 * np.cos(2 * np.pi * x[0]) + (0.3 * np.cos(2 * np.pi * x[1]) if dim == 2 else 0.0)
     sigma = 0.3 + 0.2 * x[0]
