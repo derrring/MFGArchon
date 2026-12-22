@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from mfgarchon.operators.differential.constructors import gradient_operator
 from mfgarchon.types.callable_protocols import read_region
 from mfgarchon.utils.mfg_logging import get_logger
 
@@ -161,15 +162,14 @@ class LevelSetFunction:
             normal[d, i, j, ...] is the d-th component at grid point (i,j,...)
 
         Raises:
-            AttributeError: If geometry doesn't support gradients
+            TypeError: If the geometry is not a CartesianGrid
 
         Example:
             >>> normals = ls.get_normal()
             >>> # For 2D: normals[0] is n_x, normals[1] is n_y
             >>> n_x, n_y = normals
         """
-        # Use geometry's gradient operator (Issue #595 infrastructure)
-        grad_ops = self.geometry.get_gradient_operator()
+        grad_ops = gradient_operator(self.geometry, bc=self.geometry.get_boundary_conditions())
 
         # Compute gradient components
         grad_phi = np.array([grad_op(self.phi) for grad_op in grad_ops])
@@ -194,7 +194,7 @@ class LevelSetFunction:
             Curvature field, shape matching phi
 
         Raises:
-            AttributeError: If geometry doesn't support divergence
+            TypeError: If the geometry is not a CartesianGrid
 
         Note:
             Curvature computation requires both gradient and divergence operators.
@@ -492,7 +492,7 @@ class LevelSetEvolver:
         references the far boundary is spurious. Under the no-flux/Neumann
         convention the ghost node equals the boundary value, so that difference
         is zero -- we zero those wrapped edge entries. This reproduces the
-        BC-aware boundary of the previous ``get_gradient_operator`` path exactly
+        BC-aware boundary of the grid's gradient operator exactly
         (convention-agreement verified on phi=x: interior 1, low/high edge 0/1)
         and avoids a phantom boundary interface on non-symmetric fields
         (#1602 review).

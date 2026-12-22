@@ -147,13 +147,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
       - Characteristic tracing: Vector form (complete)
       - Optimal control: Vector optimization (complete)
 
-    Required Geometry Traits (Issue #596 Phase 2.1):
-        - SupportsGradient: Provides ∇U operator for optimal control computation
-
-    Compatible Geometries:
-        - TensorProductGrid (structured grids)
-        - ImplicitDomain (SDF-based domains)
-        - Any geometry implementing SupportsGradient trait
+    Geometry:
+        A `CartesianGrid` (`TensorProductGrid`).
     """
 
     # Scheme family trait for duality validation (Issue #580)
@@ -380,17 +375,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         self.bc_applicator = FDMApplicator(dimension=self.dimension)
         # InterpolationApplicator: for post-interpolation BC enforcement (Issue #636)
         self.interp_bc_applicator = InterpolationApplicator(dimension=self.dimension)
-
-        # Validate geometry capabilities (Issue #596 Phase 2.1)
-        # Semi-Lagrangian solver requires gradient operator for optimal control computation
-        from mfgarchon.geometry.protocols import SupportsGradient
-
-        if not isinstance(problem.geometry, SupportsGradient):
-            raise TypeError(
-                f"HJB Semi-Lagrangian solver requires geometry with SupportsGradient trait for ∇U computation. "
-                f"{type(problem.geometry).__name__} does not implement this trait. "
-                f"Compatible geometries: TensorProductGrid, ImplicitDomain."
-            )
 
         # The one read of the problem's volatility (Issue #1316's missing chokepoint): a scalar, or
         # a constant (d, d) tensor, which the ADI step and the feet consume. A per-point field or a
@@ -806,12 +790,12 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         time: float,
     ) -> np.ndarray | tuple[np.ndarray, ...]:
         """
-        Compute gradient ∇u for optimal control using trait-based geometry operators (Issue #596 Phase 2.1).
+        Compute gradient ∇u for optimal control.
 
         For standard MFG with quadratic control cost, the optimal control is:
             α*(x,t) = ∇u(x,t)
 
-        Uses ``value_gradient``, the one owner of the gradient of data, over geometry.get_gradient_operator():
+        Uses ``value_gradient``, the one owner of the gradient of data, over `gradient_operator`:
         - Periodic wrap via ghost cells; a non-periodic wall node reads U, not the ghost (#2467)
         - Scheme selection (central differences for Semi-Lagrangian)
         - Multi-dimensional stencils
@@ -879,8 +863,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         sub-step crossed 1/lambda times more cells than the schedule allowed, and at lambda = 0.25 the
         solve reached the #2438 runaway with no cap involved (#2439). When it exceeds 1.0, this
         method computes how many substeps are needed to maintain CFL <= cfl_target (default 0.9).
-
-        Uses trait-based gradient operators for consistent computation (Issue #596 Phase 2.1).
 
         Args:
             u_values: Current value function array

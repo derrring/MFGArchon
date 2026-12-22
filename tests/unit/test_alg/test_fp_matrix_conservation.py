@@ -32,6 +32,13 @@ from mfgarchon.geometry.boundary.invariants import mass_drift
 from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d
 
 
+def _unit_grid(n, bc):
+    """[0, 1] with ``n`` nodes and ``bc``; with ``None``, the circle, whose last node repeats its first."""
+    if bc is None:
+        return TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], periodic_dims=(0,))
+    return TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=bc)
+
+
 def _w(n: int, dx: float) -> np.ndarray:
     """The control volumes on an endpoint-inclusive axis: the trapezoid weights (#2145).
 
@@ -221,20 +228,17 @@ class TestConservativeAdvection:
     """
 
     @staticmethod
-    def _adv_matrix(drift_val, n, conservative, bc, periods=None):
+    def _adv_matrix(drift_val, n, conservative, bc):
         from mfgarchon.alg.numerical.fp_solvers.fp_fdm_advection import compute_advection_from_drift_nd
 
+        grid = _unit_grid(n, bc)
         dx = 1.0 / (n - 1)
         drift = np.full(n, drift_val)
         cols = []
         for j in range(n):
             e = np.zeros(n)
             e[j] = 1.0
-            cols.append(
-                compute_advection_from_drift_nd(
-                    e, drift, (dx,), 1, bc=bc, mass_conservative=conservative, periods=periods
-                )
-            )
+            cols.append(compute_advection_from_drift_nd(e, drift, grid, bc=bc, mass_conservative=conservative))
         return np.array(cols).T, dx
 
     def test_conservative_operator_column_sum_zero_no_flux(self):
@@ -247,8 +251,12 @@ class TestConservativeAdvection:
             )
 
     def test_conservative_operator_column_sum_zero_periodic(self):
-        """1^T A = 0 for the conservative operator under periodic wrap, period n * dx: every node is its own cell."""
-        A, dx = self._adv_matrix(0.5, 41, conservative=True, bc=None, periods={0: 41 / 40})
+        """1^T A = 0 for the conservative operator under periodic wrap. The grid's last node repeats its first, so node 0's column
+        is the two together, and the sum is over the distinct nodes."""
+        A, dx = self._adv_matrix(0.5, 41, conservative=True, bc=None)
+        A[:, 0] += A[:, -1]
+        A = A[:-1, :-1]
+        assert np.abs(A).max() * dx > 0.1
         assert np.max(np.abs(A.sum(axis=0))) * dx < 1e-12
 
     def test_default_leaks_but_conservative_holds_at_wall(self):
@@ -271,7 +279,9 @@ class TestConservativeAdvection:
             M = np.exp(-200.0 * (x - 0.18) ** 2)
             M /= float(w @ M)
             for _ in range(400):
-                M = M - dt * compute_advection_from_drift_nd(M, drift, (dx,), 1, bc=bc, mass_conservative=conservative)
+                M = M - dt * compute_advection_from_drift_nd(
+                    M, drift, _unit_grid(n, bc), bc=bc, mass_conservative=conservative
+                )
             return float(w @ M)
 
         mass_default = run(False)
@@ -296,7 +306,7 @@ class TestConservativeAdvection:
         M /= float(w @ M)
         drift = np.full(n, -0.8)  # strong drift into the left wall
         for _ in range(800):
-            M = solve_timestep_explicit_with_drift(M, drift, dt, 0.1, (dx,), 1, boundary_conditions=bc)
+            M = solve_timestep_explicit_with_drift(M, drift, dt, 0.1, _unit_grid(n, bc), boundary_conditions=bc)
         mass = float(w @ M)
         assert abs(mass - 1.0) < 1e-9, f"explicit-drift FP leaked mass at wall: mass={mass:.8f}"
         assert M.min() > -1e-12, f"explicit-drift FP produced negative density: min={M.min():.2e}"
@@ -319,10 +329,9 @@ class TestConservativeAdvection:
 
         m = np.ones(11)
         drift = np.full(11, 0.4)
+        bc = dirichlet_bc(value=0.0, dimension=1)
         with pytest.raises(NotImplementedError, match="conservative"):
-            compute_advection_from_drift_nd(
-                m, drift, (0.1,), 1, bc=dirichlet_bc(value=0.0, dimension=1), mass_conservative=True
-            )
+            compute_advection_from_drift_nd(m, drift, _unit_grid(11, bc), bc=bc, mass_conservative=True)
 
     def test_default_path_is_the_donor_cell_difference_under_a_positive_drift(self):
         """The DEFAULT (mass_conservative=False) divergence upwinds by the sign of the velocity (#2309).
@@ -343,7 +352,8 @@ class TestConservativeAdvection:
         h = x[1] - x[0]
         m = np.exp(-10.0 * (x - 0.5) ** 2)
         drift = np.full(11, 0.4)
-        r = compute_advection_from_drift_nd(m, drift, (h,), 1, bc=no_flux_bc(dimension=1))
+        bc = no_flux_bc(dimension=1)
+        r = compute_advection_from_drift_nd(m, drift, _unit_grid(11, bc), bc=bc)
         expected = 0.4 * (m - np.concatenate([m[1:2], m[:-1]])) / h
         np.testing.assert_allclose(r, expected, rtol=1e-12, atol=1e-12)
 

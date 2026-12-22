@@ -69,7 +69,7 @@ from mfgarchon.geometry.boundary.applicator_base import (
     LinearConstraint,
 )
 from mfgarchon.geometry.boundary.conditions import BoundaryConditions, bound_to, wrapped_axes
-from mfgarchon.geometry.boundary.periodic import periodic_spans, repeated_endpoint_mirror
+from mfgarchon.geometry.boundary.periodic import repeated_endpoint_mirror
 from mfgarchon.geometry.boundary.types import BCType, BoundaryFace, segment_value
 from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
 from mfgarchon.geometry.protocols.topology import periodic_axes
@@ -774,12 +774,10 @@ def solve_timestep_explicit_with_drift(
     drift: np.ndarray,
     dt: float,
     volatility: float | np.ndarray,
-    spacing: tuple[float, ...],
-    ndim: int,
-    boundary_conditions: BoundaryConditions | None = None,
+    geometry: CartesianGrid,
+    boundary_conditions: BoundaryConditions,
     source_term: np.ndarray | None = None,
     cached_laplacian: Any | None = None,  # Issue #927: pre-computed Laplacian sparse matrix
-    periods: dict[int, float] | None = None,
 ) -> np.ndarray:
     """
     Solve one timestep using semi-implicit scheme with direct drift.
@@ -789,9 +787,6 @@ def solve_timestep_explicit_with_drift(
     2. Explicit advection: m^{k+1} = m* - dt * div(α * m*)
 
     This is unconditionally stable for diffusion while allowing direct drift.
-
-    **Issue #597 Milestone 2B**: Refactored to use LaplacianOperator with
-    trait-based geometry operators instead of manual matrix assembly.
 
     Parameters
     ----------
@@ -803,17 +798,11 @@ def solve_timestep_explicit_with_drift(
         Time step
     volatility : float or np.ndarray
         SDE volatility σ (the diffusion is D = σ²/2) (scalar or spatially varying)
-    spacing : tuple[float, ...]
-        Grid spacing (dx, dy, ...)
-    ndim : int
-        Spatial dimension
-    boundary_conditions : BoundaryConditions, optional
-        Boundary conditions on the faces of the axes that are not periodic (default: no-flux on all of them, and none
-        where every axis is periodic)
-    periods : dict[int, float], optional
-        The grid's periodic axes, each with its period, as ``periodic_axes(geometry)`` returns them (#3125). A
-        ``boundary_conditions`` that names a face of such an axis, or carries any condition when every axis is
-        periodic, is refused (`wrapped_axes`).
+    geometry : CartesianGrid
+        The grid the density lives on
+    boundary_conditions : BoundaryConditions
+        Boundary conditions on the faces of the axes ``geometry`` does not declare periodic. One that names a face of a
+        periodic axis, or carries any condition when every axis is periodic, is refused (#3125).
 
     Returns
     -------
@@ -829,20 +818,13 @@ def solve_timestep_explicit_with_drift(
     For full FP no-flux BCs with advection, use no_flux_bc() which properly
     handles mass conservation at boundaries.
     """
-    from mfgarchon.operators.differential.laplacian import LaplacianOperator
+    from mfgarchon.operators import laplacian_operator
 
     shape = M_current.shape
     N_total = int(np.prod(shape))
 
-    # Set default boundary conditions: none where every axis wraps, since there is no face to govern (#3125).
-    if boundary_conditions is None:
-        boundary_conditions = (
-            BoundaryConditions(dimension=ndim) if len(periods or {}) == ndim else no_flux_bc(dimension=ndim)
-        )
-    periods = wrapped_axes(boundary_conditions, periods=periods, dimension=ndim)
-
     sigma_arr = np.asarray(volatility)
-    spans = periodic_spans(periods, shape, spacing)
+    spans = periodic_axis_spans(geometry)
     # The nodes whose own volatility this step reads: every node its shared coefficient keeps, which is all but a
     # periodic repeated endpoint (it takes the value of the node it repeats, below).
     if sigma_arr.ndim > 0 and sigma_arr.shape[: len(shape)] == tuple(shape):
@@ -861,9 +843,7 @@ def solve_timestep_explicit_with_drift(
         d_field = shared_at_repeated_endpoints(
             np.asarray(diffusion_from_volatility(sigma_arr, kind="field")), spans, shape
         )
-        unit = LaplacianOperator(
-            spacings=list(spacing), field_shape=shape, bc=boundary_conditions, mass_conservative=True, periods=periods
-        ).as_scipy_sparse()
+        unit = laplacian_operator(geometry, bc=boundary_conditions, mass_conservative=True).as_scipy_sparse()
         L_matrix = ito_diffusion({"laplacian": unit}, {"laplacian": d_field})
         A_diffusion = sparse.eye(N_total) / dt - L_matrix
     else:
@@ -874,13 +854,7 @@ def solve_timestep_explicit_with_drift(
         if cached_laplacian is not None:
             L_matrix = cached_laplacian
         else:
-            L_matrix = LaplacianOperator(
-                spacings=list(spacing),
-                field_shape=shape,
-                bc=boundary_conditions,
-                mass_conservative=True,
-                periods=periods,
-            ).as_scipy_sparse()
+            L_matrix = laplacian_operator(geometry, bc=boundary_conditions, mass_conservative=True).as_scipy_sparse()
         A_diffusion = sparse.eye(N_total) / dt - D * L_matrix
 
     # RHS: m^k / dt
@@ -896,7 +870,7 @@ def solve_timestep_explicit_with_drift(
     # Issue #1184: conservative FV divergence so mass driven against a no-flux wall by
     # strong drift does not leak (the explicit upwind advection was non-conservative there).
     advection_term = compute_advection_from_drift_nd(
-        M_star, drift, spacing, ndim, bc=boundary_conditions, mass_conservative=True, periods=periods
+        M_star, drift, geometry, bc=boundary_conditions, mass_conservative=True
     )
     M_next = M_star - dt * advection_term
 
@@ -1276,17 +1250,11 @@ def solve_fp_nd_full_system(
     cacheable = _bc_is_uniform or len(periods) == ndim
     if _is_constant_sigma and cacheable and drift.is_callable() and not use_tensor_diffusion:
         try:
-            from mfgarchon.operators.differential.laplacian import LaplacianOperator
+            from mfgarchon.operators import laplacian_operator
 
             # mass_conservative=True: cached implicit-FP diffusion matrix must conserve mass
             # at no-flux walls (control-volume-weighted column conservation, wᵀL = 0; #1184/#2145).
-            _L_op = LaplacianOperator(
-                spacings=list(spacing),
-                field_shape=shape,
-                bc=boundary_conditions,
-                mass_conservative=True,
-                periods=periods,
-            )
+            _L_op = laplacian_operator(grid, bc=boundary_conditions, mass_conservative=True)
             _cached_laplacian = _L_op.as_scipy_sparse()
         except (ValueError, AttributeError):
             _cached_laplacian = None  # Fallback: rebuild each step
@@ -1376,12 +1344,10 @@ def solve_fp_nd_full_system(
                     read["the drift callable"],
                     dt,
                     read["volatility"],
-                    spacing,
-                    ndim,
+                    grid,
                     boundary_conditions,
                     source_term=read.get("source_term"),
                     cached_laplacian=_cached_laplacian,  # Issue #927
-                    periods=periods,
                 )
             # MFG-coupled mode: scalar diffusion + U/velocity-based drift - implicit solver
             return solve_timestep_full_nd(
@@ -1644,11 +1610,9 @@ def solve_timestep_tensor_explicit(
         advection_term = compute_advection_from_drift_nd(
             M_current,
             drift,
-            spacing,
-            ndim,
+            grid,
             bc=boundary_conditions,
             mass_conservative=True,
-            periods=wrapped_axes(boundary_conditions, grid),
         )
     else:
         # MFG coupled mode: derive drift from U
@@ -1659,11 +1623,9 @@ def solve_timestep_tensor_explicit(
             M_current,
             U_current,
             coupling_coefficient,
-            spacing,
-            ndim,
+            grid,
             boundary_conditions,
             mass_conservative=True,
-            periods=wrapped_axes(boundary_conditions, grid),
         )
 
     # Explicit Forward Euler update

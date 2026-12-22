@@ -19,7 +19,7 @@
   — so adding the field changed no existing caller's numbers. `TensorProductGrid` **binds** the
   convention it measures from its own coordinates onto any periodic BC it is handed, the way it
   already binds `dimension`, and refuses one that contradicts them. A BC that never meets a grid is
-  completed at the three places that receive both — `get_laplacian_operator`, `get_gradient_operator`
+  completed at the places that receive both — the grid's Laplacian and gradient operators
   and the solver BC resolution chain — so no solver declares anything, and a caller with no grid at
   all (the operator layer) keeps the historical layout unless it says otherwise.
   Defaulting to the *other* convention was tried first and reverted under review: it silently

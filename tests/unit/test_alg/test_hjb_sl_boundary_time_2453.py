@@ -1,6 +1,6 @@
 """A semi-Lagrangian HJB step reads time-dependent boundary data at the step's own time (#2453).
 
-The gradient's ghost cells (``geometry.get_gradient_operator``, whose ``time`` defaults to 0) and the
+The gradient operator's ghost cells (its ``time`` was not passed) and the
 post-step enforcement of operator-splitting sub-steps, of every n-D stochastic step and of the n-D DPP
 step read a time-dependent boundary value at t = 0, whatever the step. Measured on these cases before
 the fix: ``1d-adi`` read 146 of its 154 values at t = 0, ``1d-stochastic`` 30 of 64, and the 2-D cases

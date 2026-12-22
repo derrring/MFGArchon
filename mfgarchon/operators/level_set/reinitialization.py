@@ -165,7 +165,7 @@ def _godunov_gradient_magnitude(
     ``S < 0`` the equation is the same one for ``-phi``, so it is ``gradient_upwind`` of ``-phi``.
     The padded array is negated, not ``phi``, so an inhomogeneous boundary value stays where the
     ghost cells put it. The padding is the grid's own boundary condition at ``time=0``, as
-    ``get_gradient_operator(scheme="upwind")`` applied it.
+    ``gradient_operator(scheme="upwind")`` applies it.
 
     Measured at 6c0610d2, before this: the ``S > 0`` form was used everywhere, which is downwind where
     ``phi0 < 0``, so the exact signed distance ``x - 0.5`` drifted by 2.99e+01 after 100 iterations

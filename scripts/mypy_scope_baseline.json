@@ -20,13 +20,13 @@
     "visualization": "excluded"
   },
   "counts": {
-    "alg": 501,
+    "alg": 446,
     "config": 0,
     "core": 42,
     "extensions": 0,
     "factory": 3,
-    "geometry": 182,
-    "operators": 48,
+    "geometry": 176,
+    "operators": 47,
     "types": 2
   }
 }

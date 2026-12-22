@@ -9,7 +9,7 @@
     `BoundaryConditions(dimension=d)` passes, and so does passing none. The public functions that read a BC handed to
     them this way are `pad_array_with_ghosts`, `PreallocatedGhostBuffer`, `apply_bc`, `LaplacianOperator`,
     `AdvectionOperator`, `DivergenceOperator`, `PartialDerivOperator`, `GradientOperator`, `DirectDerivOperator`,
-    `DiffusionOperator`, a `TensorProductGrid`'s `get_laplacian_operator` and `get_gradient_operator` (through which
+    `DiffusionOperator`, `laplacian_operator` and the other three constructors (through which
     `ImplicitHeatSolver` passes its own), `tensor_calculus.diffusion`, `FDMApplicator.enforce_values`,
     `InterpolationApplicator.enforce_values`, `MeshfreeApplicator.apply` and `apply_particles`,
     `ImplicitApplicator.apply`, `ParticleApplicator.apply`, `bc_to_topology_calculator` and
@@ -29,14 +29,14 @@
     `bc_to_topology_calculator` and `create_ghost_buffer_from_bc`, which have no periodic topology, refuse a BC bound
     to a grid that declares a periodic axis (`NotImplementedError`).
   - `TensorProductGrid.set_boundary_conditions(None)` on a grid periodic on every axis leaves
-    `BoundaryConditions(dimension=d)`, as construction does, and `solve_fp_nd_full_system` and
-    `solve_timestep_explicit_with_drift` default to it there instead of a no-flux BC.
+    `BoundaryConditions(dimension=d)`, as construction does, and `solve_fp_nd_full_system` defaults to it
+    there instead of a no-flux BC.
   - `bc=None` governs no face. `PreallocatedGhostBuffer`, `pad_array_with_ghosts` and the operators that take `bc=`
     wrap the axes the geometry declares, or those in `periods=` where no geometry is passed, and refuse `bc=None`
     beside an axis that has no period. A BC bound to a grid, handed with neither, wraps the axes that grid declares,
     and `periods=` that differ from that grid's are refused, `periods={}` ("no axis wraps") included.
-    `TensorProductGrid.get_laplacian_operator` and `get_gradient_operator` bind the BC they are handed to their own
-    grid, so one bound to another grid gives this grid's operator. Before, `bc=None` wrapped every axis, as if the
+    `laplacian_operator` and the other three constructors bind the BC they are handed to the grid they are given,
+    so one bound to another grid gives this grid's operator. Before, `bc=None` wrapped every axis, as if the
     grid were periodic.
   - At a box corner one of whose faces is periodic, the particle solver's corner order runs over the other faces only:
     a face of a periodic axis wraps by the geometry's declaration and carries no priority, so it no longer decides

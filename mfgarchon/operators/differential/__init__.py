@@ -39,6 +39,12 @@ Usage:
 """
 
 from mfgarchon.operators.differential.advection import AdvectionOperator
+from mfgarchon.operators.differential.constructors import (
+    advection_operator,
+    divergence_operator,
+    gradient_operator,
+    laplacian_operator,
+)
 from mfgarchon.operators.differential.diffusion import DiffusionOperator
 from mfgarchon.operators.differential.directional import (
     DirectDerivOperator,
@@ -53,6 +59,11 @@ from mfgarchon.operators.differential.interface_jump import InterfaceJumpOperato
 from mfgarchon.operators.differential.laplacian import LaplacianOperator
 
 __all__ = [
+    # One constructor per kind: the operator of a geometry (#3128)
+    "laplacian_operator",
+    "gradient_operator",
+    "divergence_operator",
+    "advection_operator",
     # Second-order operators
     "LaplacianOperator",
     "DiffusionOperator",

@@ -306,15 +306,10 @@ def _fp_fdm_every_load_through_the_helper():
 
 def _implicit_heat():
     """The solver evaluates its forcing on the grid's axes, and refuses a geometry that is no grid when it is built."""
-    import scipy.sparse as sp
-
     from mfgarchon.alg.numerical.pde_solvers import ImplicitHeatSolver
 
     class _HeatStub(_NotAGrid):
         num_spatial_points = 4
-
-        def get_laplacian_operator(self, order=2, bc=None):
-            return SimpleNamespace(get_matrix=lambda: -sp.eye(4, format="csr"))
 
     with pytest.raises(TypeError, match=r"ImplicitHeatSolver solves on a CartesianGrid.*_HeatStub"):
         ImplicitHeatSolver(_HeatStub(), alpha=0.01, bc=no_flux_bc(dimension=2), forcing=lambda x, t: 0.0)

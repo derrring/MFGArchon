@@ -85,7 +85,7 @@ from mfgarchon.alg.numerical.fp_solvers.fp_fvm_flux import advective_divergence,
 from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes, periodic_axis_spans
-from mfgarchon.operators.differential.laplacian import LaplacianOperator
+from mfgarchon.operators.differential.constructors import laplacian_operator, require_uniform_grid
 from mfgarchon.types.callable_protocols import coordinate_tuple, evaluate_solver_source, grid_coordinates, point_tuple
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read, refuse_the_first_read_that_entered
@@ -134,7 +134,8 @@ class FPFVMSolver(BaseFPSolver):
     Parameters
     ----------
     problem : MFGProblem
-        Problem definition (provides geometry, ``dt``, ``Nt``, ``sigma``).
+        Problem definition (provides geometry, ``dt``, ``Nt``, ``sigma``). Its geometry is a `CartesianGrid` with uniform
+        spacing; any other is refused at construction.
     boundary_conditions : BoundaryConditions | None
         Explicit BC override. If ``None``, resolved from the problem/geometry (default no-flux).
     reconstruction : {"upwind", "muscl"}
@@ -174,14 +175,7 @@ class FPFVMSolver(BaseFPSolver):
 
         self.dimension = self._detect_dimension()
 
-        from mfgarchon.geometry.protocols import SupportsLaplacian
-
-        if not isinstance(problem.geometry, SupportsLaplacian):
-            raise TypeError(
-                f"FP FVM solver requires geometry with SupportsLaplacian trait for the diffusion "
-                f"term. {type(problem.geometry).__name__} does not implement it. "
-                f"Compatible geometries: TensorProductGrid, ImplicitDomain."
-            )
+        require_uniform_grid(problem.geometry, "FPFVMSolver")
 
         self.boundary_conditions = self._resolve_boundary_conditions(boundary_conditions)
         self._bc_types = self._resolve_bc_types(self.boundary_conditions, problem.geometry, self.dimension)
@@ -280,15 +274,10 @@ class FPFVMSolver(BaseFPSolver):
         """
         if diffusion == 0.0:
             return None
-        spacing = list(self.problem.geometry.get_grid_spacing())
         # The grid's periodic axes wrap, each over the nodes its layout makes distinct (#1822, #3125); the BC
         # governs the faces of the others. `mass_conservative` gates only no-flux/Neumann.
-        laplacian = LaplacianOperator(
-            spacings=spacing,
-            field_shape=shape,
-            bc=self.boundary_conditions,
-            mass_conservative=True,
-            periods=wrapped_axes(self.boundary_conditions, self.problem.geometry),
+        laplacian = laplacian_operator(
+            self.problem.geometry, bc=self.boundary_conditions, mass_conservative=True
         ).as_scipy_sparse()
         n_total = int(np.prod(shape))
         system = sparse.eye(n_total, format="csc") - dt * diffusion * laplacian

@@ -595,8 +595,7 @@ class FPParticleSolver(BaseFPSolver):
         always used, re-introducing the O(1/h) wall-drift error when the solver BCs
         override differed (Issue #1255 A, 2026-06-10 audit).
 
-        For implicit geometries (Hyperrectangle, CSG torus, etc.) whose
-        ``get_gradient_operator`` does not accept ``scheme=``, fall back to the
+        For a geometry that is not a `TensorProductGrid` (Hyperrectangle, CSG torus, etc.), fall back to the
         periodic-wrap ``gradient_nd``.  For fully-periodic domains (torus) this
         reproduces the pre-#1246 correct behavior.  For non-periodic implicit domains the
         periodic wrap is the same fallback as the pre-#1246 path (particle BCs are
@@ -628,8 +627,7 @@ class FPParticleSolver(BaseFPSolver):
 
             grads = list(value_gradient(geom, u_host, time=0.0))
         else:
-            # Implicit / meshfree geometry: get_gradient_operator may not accept
-            # scheme= and its placeholder raises NotImplementedError anyway.  Fall back
+            # Not a TensorProductGrid, an implicit geometry's box included (#3127): fall back
             # to periodic-wrap gradient_nd — correct for torus, pre-#1246 compatible
             # for other implicit domains.
             # Issue #1255 (B), 2026-06-10 audit.

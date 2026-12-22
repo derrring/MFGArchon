@@ -17,6 +17,7 @@ from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonia
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BilateralConstraint, ObstacleConstraint, neumann_bc, no_flux_bc
+from mfgarchon.operators import laplacian_operator
 
 
 def _default_hamiltonian():
@@ -405,7 +406,7 @@ class TestObstacleConvergenceProperties:
         u_final = U_solution[-1, :]
 
         # Compute HJB residual (simplified: just diffusion term)
-        laplacian_op = grid.get_laplacian_operator(order=2, bc=bc)
+        laplacian_op = laplacian_operator(grid, bc=bc)
         Lu = laplacian_op @ u_final
         residual = -(sigma**2 / 2) * Lu - running_cost(grid.coordinates)
 

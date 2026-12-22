@@ -47,6 +47,10 @@ from mfgarchon.operators.differential import (
     InterfaceJumpOperator,
     LaplacianOperator,
     PartialDerivOperator,
+    advection_operator,
+    divergence_operator,
+    gradient_operator,
+    laplacian_operator,
 )
 
 # Interpolation operators
@@ -81,6 +85,10 @@ __all__ = [
     "DivergenceOperator",
     "AdvectionOperator",
     "InterfaceJumpOperator",
+    "laplacian_operator",
+    "gradient_operator",
+    "divergence_operator",
+    "advection_operator",
     # Interpolation
     "InterpolationOperator",
     "GeometryProjector",

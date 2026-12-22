@@ -22,6 +22,7 @@ from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
 from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.protocols.topology import periodic_axes
+from mfgarchon.operators.differential.constructors import gradient_operator, laplacian_operator
 from mfgarchon.operators.stencils.finite_difference import (
     DEFAULT_NUMERICAL_HAMILTONIAN,
     NumericalHamiltonian,
@@ -182,13 +183,8 @@ class HJBFDMSolver(BaseHJBSolver):
 
     Recommended: d ≤ 3 due to O(N^d) complexity
 
-    Required Geometry Traits (Issue #596 Phase 2.1):
-        - SupportsGradient: Provides ∇U operator for Hamiltonian evaluation H(x, ∇U, m)
-
-    Compatible Geometries:
-        - TensorProductGrid (structured grids)
-        - ImplicitDomain (SDF-based domains)
-        - Any geometry implementing SupportsGradient trait
+    Geometry:
+        A `CartesianGrid` with uniform spacing (`TensorProductGrid`).
 
     Example:
         >>> from mfgarchon import MFGProblem
@@ -199,9 +195,6 @@ class HJBFDMSolver(BaseHJBSolver):
         >>> solver = HJBFDMSolver(problem, advection_scheme="gradient_upwind")
         >>> U_solution = solver.solve_hjb_system(M_density, U_final)
 
-    Note:
-        Solver uses trait-based operators for gradient computation, eliminating
-        manual stencil code and enabling geometry-agnostic algorithm design.
     """
 
     # Scheme family trait for duality validation (Issue #580)
@@ -360,17 +353,6 @@ class HJBFDMSolver(BaseHJBSolver):
         else:
             self.hjb_method_name = f"FDM-{self.dimension}D-{solver_type}"
 
-        # Validate geometry capabilities (Issue #596 Phase 2.1)
-        # HJB solver requires gradient operator for Hamiltonian evaluation
-        from mfgarchon.geometry.protocols import SupportsGradient
-
-        if not isinstance(problem.geometry, SupportsGradient):
-            raise TypeError(
-                f"HJB FDM solver requires geometry with SupportsGradient trait for ∇U computation. "
-                f"{type(problem.geometry).__name__} does not implement this trait. "
-                f"Compatible geometries: TensorProductGrid, ImplicitDomain."
-            )
-
         if self.use_upwind:
             _refuse_a_hamiltonian_the_upwind_momentum_cannot_serve(problem, self.dimension, self.numerical_hamiltonian)
 
@@ -428,7 +410,7 @@ class HJBFDMSolver(BaseHJBSolver):
         """Get (or create) cached Laplacian operator for diffusion term."""
         if self._laplacian_op is None:
             bc = self.get_boundary_conditions()
-            self._laplacian_op = self.problem.geometry.get_laplacian_operator(order=2, bc=bc)
+            self._laplacian_op = laplacian_operator(self.problem.geometry, bc=bc)
         return self._laplacian_op
 
     def _log_cfl_diagnostic(self, volatility: Any = None) -> None:
@@ -972,14 +954,12 @@ class HJBFDMSolver(BaseHJBSolver):
         )
 
     def _compute_gradients_nd(self, U: NDArray, *, time: float) -> dict[int, NDArray]:
-        """Compute gradients using trait-based geometry operators (Issue #596 Phase 2.1).
+        """Compute gradients on the grid.
 
-        Uses geometry.get_gradient_operator() which automatically handles:
+        Uses `gradient_operator`, which handles:
         - Boundary conditions via ghost cells
         - Scheme selection (upwind vs central)
         - Multi-dimensional stencils
-
-        This replaces ~130 lines of manual gradient computation with a clean trait-based interface.
 
         Args:
             U: Value function at current timestep
@@ -1006,9 +986,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 gradients[d] = upwind_momentum(backward, forward, self.numerical_hamiltonian)
             return gradients
 
-        grad_ops = self.problem.geometry.get_gradient_operator(
-            scheme="central", time=time, bc=self.get_boundary_conditions()
-        )
+        grad_ops = gradient_operator(self.problem.geometry, bc=self.get_boundary_conditions(), time=time)
 
         # Apply gradient operators in each direction
         for d in range(self.dimension):
@@ -1020,8 +998,8 @@ class HJBFDMSolver(BaseHJBSolver):
     def _one_sided_differences_nd(self, U: NDArray, *, time: float) -> dict[int, tuple[NDArray, NDArray]]:
         """``{d: (backward, forward)}`` differences along each axis, with the solver's BC ghost padding (#2313, #2530)."""
         bc = self.get_boundary_conditions()
-        backward_ops = self.problem.geometry.get_gradient_operator(scheme="backward", time=time, bc=bc)
-        forward_ops = self.problem.geometry.get_gradient_operator(scheme="forward", time=time, bc=bc)
+        backward_ops = gradient_operator(self.problem.geometry, bc=bc, time=time, scheme="backward")
+        forward_ops = gradient_operator(self.problem.geometry, bc=bc, time=time, scheme="forward")
         return {d: (backward_ops[d](U), forward_ops[d](U)) for d in range(self.dimension)}
 
     def _evaluate_hamiltonian_nd(
@@ -1318,7 +1296,6 @@ class HJBFDMSolver(BaseHJBSolver):
         # Get coupling coefficient
         coupling_coefficient = fp_drift_coefficient(self.problem, context="HJBFDMSolver.build_advection_matrix")
 
-        # Compute gradients using trait-based operators
         gradients = self._compute_gradients_nd(U, time=time)
 
         # Compute velocity in each direction: v_d = -coupling * ∂U/∂x_d

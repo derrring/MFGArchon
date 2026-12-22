@@ -60,18 +60,10 @@ class FixedPointIterator(BaseCouplingIterator):
     - Warm start support
     - State-dependent coefficients (Phase 2.3)
 
-    Required Geometry Traits (Issue #596 Phase 2.3):
-        This coupling solver requires trait-validated HJB and FP component solvers:
-        - HJB solver must use geometry with SupportsGradient trait
-        - FP solver must use geometry with SupportsLaplacian trait
-
-        Trait validation occurs in component solvers, not at coupling layer.
-        See HJBFDMSolver and FPFDMSolver docstrings for trait details.
-
     Args:
         problem: MFG problem definition
-        hjb_solver: HJB solver instance (must be trait-validated)
-        fp_solver: FP solver instance (must be trait-validated)
+        hjb_solver: HJB solver instance
+        fp_solver: FP solver instance
         config: Configuration object (preferred modern approach)
         damping: U's and M's damping, a `DampingPolicy` (#2997), Anderson acceleration on U among its options;
             None is ``DampingPolicy.constant(0.5)``

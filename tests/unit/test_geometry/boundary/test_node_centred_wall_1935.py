@@ -27,12 +27,13 @@ import numpy as np
 
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
+from mfgarchon.operators import laplacian_operator
 
 
 def _wall_and_interior_errors(n: int, bc, u, lap_true) -> tuple[float, float]:
     grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=bc)
     x = grid.coordinates[0]
-    lap = np.asarray(grid.get_laplacian_operator() @ u(x)).ravel()
+    lap = np.asarray(laplacian_operator(grid, bc=grid.get_boundary_conditions()) @ u(x)).ravel()
     e = np.abs(lap - lap_true(x))
     return max(e[0], e[-1]), float(e[1:-1].max())
 
@@ -96,7 +97,7 @@ def test_edges_and_corners_in_two_dimensions():
     grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[n, n], boundary_conditions=no_flux_bc(dimension=2))
     x, y = np.meshgrid(*grid.coordinates, indexing="ij")
     u = np.cos(np.pi * x) * np.cos(np.pi * y)
-    lap = np.asarray(grid.get_laplacian_operator() @ u.ravel()).reshape(n, n)
+    lap = np.asarray(laplacian_operator(grid, bc=grid.get_boundary_conditions()) @ u.ravel()).reshape(n, n)
     e = np.abs(lap + 2 * np.pi**2 * u)
     interior = e[1:-1, 1:-1].max()
     edge = max(e[0, 1:-1].max(), e[-1, 1:-1].max(), e[1:-1, 0].max(), e[1:-1, -1].max())

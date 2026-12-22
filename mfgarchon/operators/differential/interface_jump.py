@@ -333,8 +333,9 @@ class InterfaceJumpOperator:
         if len(interface_indices) == 0:
             return jump
 
-        # Compute field gradient via grid operators
-        grad_ops = self.grid.get_gradient_operator()
+        from mfgarchon.operators.differential.constructors import gradient_operator
+
+        grad_ops = gradient_operator(self.grid, bc=self.grid.get_boundary_conditions())
         grad_field = np.array([grad_op(field) for grad_op in grad_ops])  # (ndim, *shape)
 
         # Build physical coordinates of interface points

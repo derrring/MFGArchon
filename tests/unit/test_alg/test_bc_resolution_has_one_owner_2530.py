@@ -8,9 +8,8 @@ own BC uses that one (`BaseMFGSolver._lookup_boundary_conditions`). Plan: #2530 
   ``<..>problem.boundary_conditions``, a ``<..>geometry.get_boundary_conditions()`` call, a
   ``get_boundary_handler()`` call -- the holder matched by the end of its name, so ``network_geometry`` and
   ``hjb_geometry`` count;
-- an operator built on the grid's BC instead of the caller's: ``get_gradient_operator`` or
-  ``get_laplacian_operator`` with no ``bc=``. ``value_gradient`` reads no BC since #3125 (a periodic axis is the
-  geometry's, and a closed axis takes one-sided differences), so it is no member.
+- an operator built on the grid's BC instead of the caller's: a constructor of ``mfgarchon.operators`` whose ``bc=``
+  is a ``get_boundary_conditions()`` call on the geometry it is given, whatever that geometry is called (#3128).
 
 At 79fae339 these matched 11 members, by function: the five resolution chains (the base lookup, FP-FDM, FP-FVM, the
 particle solver, and the owner's own order, which ranked a components BC above a mesh's) and six operator calls in
@@ -22,7 +21,7 @@ and are the class line's control.
 
 **Known blind spots**, as the other structural guards state theirs:
 - a holder named otherwise (``g = problem.geometry; g.boundary_conditions``), or ``grid.get_boundary_conditions()``,
-  which the grid's own operators read and which this cannot tell from a solver's read;
+  which this cannot tell from a solver's read;
 - a computed ``getattr``, ``vars(...)``, ``__dict__``;
 - an operator class built directly (``LaplacianOperator(..., bc=None)``);
 - an allowed function whose read is swapped for another of the same count -- the owner's own order among them: its
@@ -45,7 +44,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 CHANNELS = ("geometry", "components", "problem")
-OPERATORS = frozenset({"get_gradient_operator", "get_laplacian_operator"})
+OPERATORS = frozenset({"laplacian_operator", "gradient_operator", "divergence_operator", "advection_operator"})
 
 _PHI = "pads or differentiates a level-set function, a geometry field no solver reaches"
 #: (file, function) -> (site count, why it is allowed).
@@ -91,10 +90,12 @@ def _kind(node: ast.AST) -> str | None:
             return "geometry.get_boundary_conditions()"
         if node.func.attr == "get_boundary_handler":
             return "get_boundary_handler()"
-    if isinstance(node, ast.Call):
-        name = _holder(node.func)
-        if name in OPERATORS and not any(keyword.arg == "bc" for keyword in node.keywords):
-            return f"{name} without bc="
+    if isinstance(node, ast.Call) and _holder(node.func) in OPERATORS and node.args:
+        for bc in (keyword.value for keyword in node.keywords if keyword.arg == "bc"):
+            if isinstance(bc, ast.Call) and isinstance(bc.func, ast.Attribute):
+                own = bc.func.attr == "get_boundary_conditions" and ast.dump(bc.func.value) == ast.dump(node.args[0])
+                if own and not _holder(bc.func.value).endswith("geometry"):  # else the read itself is counted above
+                    return f"{_holder(node.func)} on the grid's own BC"
     return None
 
 
@@ -161,13 +162,9 @@ PLANTED = {
         "mfgarchon/alg/numerical/fp_solvers/fp_fvm.py",
         "def _rival(problem):\n    return problem.geometry.get_boundary_handler()\n",
     ),
-    "an operator on the grid's BC, in a solver": (
+    "an operator on the grid's BC": (
         "mfgarchon/alg/numerical/hjb_solvers/hjb_fdm.py",
-        "def _rival(self):\n    return self.problem.geometry.get_gradient_operator(scheme='central')\n",
-    ),
-    "an operator on the grid's BC, outside alg/": (
-        "mfgarchon/operators/differential/divergence.py",
-        "def _rival(grid):\n    return grid.get_laplacian_operator(order=2)\n",
+        "def _rival(self):\n    grid = self.problem.geometry\n    return gradient_operator(grid, bc=grid.get_boundary_conditions())\n",
     ),
 }
 

@@ -175,16 +175,6 @@ LAYER_NAMES = {0: "base", 1: "numerics", 2: "geometry", 3: "operators", 4: "mode
 
 # (importing module, upper target module, position, the stage that removes it, reason). Stages are #2938's.
 EDGE_EXCEPTIONS: tuple[tuple[str, str, str, str, str], ...] = (
-    # geometry -> operators
-    ("mfgarchon.geometry.grids.tensor_grid", "mfgarchon.operators", "function", "#2938 stage 3", "the grid builds its own operators"),
-    ("mfgarchon.geometry.grids.tensor_grid", "mfgarchon.operators.differential.advection", "function", "#2938 stage 3", "the grid builds its own operators"),
-    ("mfgarchon.geometry.grids.tensor_grid", "mfgarchon.operators.differential.divergence", "function", "#2938 stage 3", "the grid builds its own operators"),
-    ("mfgarchon.geometry.grids.tensor_grid", "mfgarchon.operators.differential.gradient", "function", "#2938 stage 3", "the grid builds its own operators"),
-    ("mfgarchon.geometry.grids.tensor_grid", "mfgarchon.operators.differential.laplacian", "function", "#2938 stage 3", "the grid builds its own operators"),
-    ("mfgarchon.geometry.grids.tensor_grid", "mfgarchon.operators.interpolation.interpolation", "function", "#2938 stage 3", "the grid builds its own operators"),
-    # geometry -> solve
-    ("mfgarchon.geometry.base", "mfgarchon.alg.numerical.fem.assembly", "function", "#2938 stage 3", "the unstructured mesh builds its own FEM operators: who builds a discretisation's operators"),
-    ("mfgarchon.geometry.base", "mfgarchon.alg.numerical.fem.mesh_adapter", "function", "#2938 stage 3", "the unstructured mesh builds its own FEM operators: who builds a discretisation's operators"),
     # model -> solve
     ("mfgarchon.core.mfg_problem", "mfgarchon.alg.numerical.coupling", "function", "#2938 stage 4", "problem.solve() orchestrates the solve"),
     ("mfgarchon.core.mfg_problem", "mfgarchon.alg.numerical.coupling.fixed_point_iterator", "function", "#2938 stage 4", "problem.solve() orchestrates the solve"),

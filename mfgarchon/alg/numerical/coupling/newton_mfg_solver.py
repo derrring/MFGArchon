@@ -103,18 +103,10 @@ class NewtonMFGSolver(BaseCouplingIterator):
         for production coupled solves. Newton is appropriate for small 1D problems
         or research on the coupled-Newton method.
 
-    Required Geometry Traits (Issue #596 Phase 2.3):
-        This coupling solver requires trait-validated HJB and FP component solvers:
-        - HJB solver must use geometry with SupportsGradient trait
-        - FP solver must use geometry with SupportsLaplacian trait
-
-        Trait validation occurs in component solvers, not at coupling layer.
-        See HJBFDMSolver and FPFDMSolver docstrings for trait details.
-
     Args:
         problem: MFG problem definition
-        hjb_solver: HJB solver instance (must be trait-validated)
-        fp_solver: FP solver instance (must be trait-validated)
+        hjb_solver: HJB solver instance
+        fp_solver: FP solver instance
         picard_warmup: Number of Picard iterations before Newton (default: 3). The
             warmup must bring the iterate into the basin of the physical equilibrium:
             Newton is a *local* root-finder and (even with line search) cannot escape a
