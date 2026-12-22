@@ -2,9 +2,10 @@
   changes no result on the library's own grids. On a `CartesianGrid` of your own, two things change:
   - **A Laplacian or gradient you wrote on it is no longer read**: delete it. Where yours differed from the
     finite-difference one, the solvers' results change.
-  - **An axis whose nodes are not evenly spaced is refused, nodes rounded by hand included**: 31 nodes on [0, 1] rounded
-    to 6 decimals have gaps that differ by 3e-5. The message names the axis and the difference. Build the nodes with
-    `np.linspace`.
+  - **An operator is refused on an axis whose nodes are not evenly spaced, nodes rounded by hand included**, and
+    `FPFVMSolver` refuses the grid when it is constructed. Before, the one spacing your grid declares was used. 31 nodes
+    on [0, 1] rounded to 6 decimals have gaps that differ by 3e-5. The message names the axis and the difference. Build
+    the nodes with `np.linspace`.
 
   What to use on a grid:
 
