@@ -1,11 +1,13 @@
 - **A geometry no longer builds differential operators; four constructors in `mfgarchon.operators` do (#3128).** This
   changes no result on the library's own grids. On a `CartesianGrid` of your own, two things change:
-  - **A Laplacian or gradient you wrote on it is no longer read**: delete it. Where yours differed from the
-    finite-difference one, the solvers' results change.
-  - **An operator is refused on an axis whose nodes are not evenly spaced, nodes rounded by hand included**, and
-    `FPFVMSolver` refuses the grid when it is constructed. Before, the one spacing your grid declares was used. 31 nodes
-    on [0, 1] rounded to 6 decimals have gaps that differ by 3e-5. The message names the axis and the difference. Build
-    the nodes with `np.linspace`.
+  - **An operator method you wrote on it is no longer read**: delete it. Before, the solvers read your Laplacian
+    and gradient, and `compute_curvature` your gradient and divergence. Where yours differed from the finite-difference
+    one, results change.
+  - **An operator is refused on an axis whose nodes are not evenly spaced**, so a graded grid whose own methods used its
+    real gaps is no longer served by what needs one. `FPFVMSolver`, which used the one spacing the grid declares, refuses
+    such a grid when it is constructed. The message names the axis and how far its gaps differ. Nodes rounded by hand
+    count as uneven: 31 nodes on [0, 1] rounded to 6 decimals have gaps that differ by 3e-5. Build an axis that is
+    meant to be even with `np.linspace`.
 
   What to use on a grid:
 
