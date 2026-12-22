@@ -532,3 +532,18 @@ class TestEdgeCases:
         )
 
         assert grid.total_points() == 1000000
+
+
+@pytest.mark.parametrize(
+    ("dtype", "lo", "hi"), [(np.float32, 100, 101), (np.int8, -100, 100)], ids=["float32", "int8, whose span wraps"]
+)
+def test_a_grid_is_built_in_float64_whatever_type_its_bounds_come_in(dtype, lo, hi):
+    """The oracle is the grid on the same bounds as Python floats. In the bounds' own type, float32 rounded each node,
+    so a uniform grid's gaps differed by 8e-5 of the largest, and int8 declared a spacing of -5.6 for nodes 20 apart
+    (#2836)."""
+    typed, plain = (
+        TensorProductGrid(bounds=[bounds], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1))
+        for bounds in ((dtype(lo), dtype(hi)), (float(lo), float(hi)))
+    )
+    np.testing.assert_array_equal(typed.coordinates[0], plain.coordinates[0])
+    assert typed.get_grid_spacing() == plain.get_grid_spacing()
