@@ -5,9 +5,9 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import numpy as np
 import scipy.sparse as sparse
 
-from mfgarchon.geometry.base import CartesianGrid
 from mfgarchon.geometry.boundary.conditions import BoundaryConditions, wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
+from mfgarchon.operators.differential.constructors import require_uniform_grid
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical import clip_nonnegative_or_raise
@@ -40,6 +40,8 @@ but only exactly, and only if both sides used the same ``dt``, which the HJB lin
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from mfgarchon.geometry.base import CartesianGrid
 
 
 # Advection scheme options for FDM: the divergence form div(v*m), centred or upwind. The gradient
@@ -83,7 +85,7 @@ class FPFDMSolver(BaseFPSolver):
         - Supports periodic, Dirichlet, and no-flux boundary conditions
 
     Geometry:
-        A `CartesianGrid` with uniform spacing (`TensorProductGrid`).
+        A `CartesianGrid` with uniform spacing (`TensorProductGrid`); any other is refused at construction.
     """
 
     # Scheme family trait for duality validation (Issue #580)
@@ -137,6 +139,7 @@ class FPFDMSolver(BaseFPSolver):
         """
 
         super().__init__(problem)
+        require_uniform_grid(problem.geometry, "FPFDMSolver")
         self.fp_method_name = "FDM"
 
         # One owner for the error string: the time-stepping module's validator, which the per-step
@@ -262,17 +265,7 @@ class FPFDMSolver(BaseFPSolver):
                 f"advection_scheme={self.advection_scheme!r} has no interior stencil to build an operator from "
                 f"(#2338). Known: {sorted(_INTERIOR_HANDLERS)}."
             )
-        # `CartesianGrid` is the class that GUARANTEES both accessors -- `GeometryProtocol` declares neither, and
-        # the constructor does not narrow it for us: it refuses only a geometry without `laplacian` and names
-        # `ImplicitDomain` as compatible, which has `get_grid_shape` and no `get_grid_spacing` (review of #2344
-        # corrected an earlier comment here that claimed the constructor had already refused such a geometry).
-        # `base.py:852` states this isinstance as the way to ask.
-        geometry = self.problem.geometry
-        if not isinstance(geometry, CartesianGrid):
-            raise NotImplementedError(
-                f"build_advection_operator needs a structured grid: {type(geometry).__name__} is not a "
-                f"`CartesianGrid`, so it guarantees no per-axis spacing for the stencil this delegates to (#2338)."
-            )
+        geometry = cast("CartesianGrid", self.problem.geometry)  # refused otherwise when the solver was built
         shape = tuple(geometry.get_grid_shape())
         spacing = tuple(geometry.get_grid_spacing())
         ndim = len(shape)

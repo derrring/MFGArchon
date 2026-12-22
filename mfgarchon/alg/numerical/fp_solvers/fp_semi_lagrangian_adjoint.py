@@ -51,6 +51,7 @@ from mfgarchon.geometry.boundary.bc_utils import (
 from mfgarchon.geometry.boundary.enforcement import enforce_periodic_value_nd
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
+from mfgarchon.operators.differential.constructors import require_uniform_grid
 from mfgarchon.operators.differential.gradient import value_gradient
 from mfgarchon.types.callable_protocols import evaluate_solver_source
 from mfgarchon.utils.mfg_logging import get_logger
@@ -127,6 +128,9 @@ class FPSLSolver(BaseFPSolver):
         - 1D: Full support with linear/cubic/quintic splatting
         - nD: Full support with linear splatting + ADI diffusion
 
+    Geometry:
+        A `CartesianGrid` with uniform spacing (in nD a `TensorProductGrid`); any other is refused at construction.
+
     .. versionchanged:: 0.17.6
         Renamed from ``FPSLAdjointSolver`` to ``FPSLSolver`` (Issue #710). The old name was
         kept as a deprecated subclass until #2343 removed it in v0.22.0.
@@ -201,6 +205,7 @@ class FPSLSolver(BaseFPSolver):
                 #1855 comments 6156109020, 6159639438, 6159690880, 6159984274 and 6160336199.
         """
         super().__init__(problem)
+        require_uniform_grid(problem.geometry, "FPSLSolver")
         self.fp_method_name = "Adjoint Semi-Lagrangian"
 
         # Detect problem dimension

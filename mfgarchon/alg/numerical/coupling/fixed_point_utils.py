@@ -17,6 +17,7 @@ import numpy as np
 
 from mfgarchon.core.hamiltonian import HEvalState, _population_rows, checked_control
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
+from mfgarchon.operators.differential.constructors import require_uniform_grid
 from mfgarchon.utils.convergence.convergence_metrics import refuse_non_finite_change
 from mfgarchon.utils.mfg_logging import get_logger
 
@@ -651,7 +652,8 @@ def compute_fp_velocity_field(
         the mean of the two nodes (#2330, #2904).
 
     Raises:
-        ValueError: when the geometry's `get_grid_spacing` refuses a grid that is not uniform; when U's shape has
+        TypeError: when the geometry is not a `CartesianGrid`.
+        ValueError: when an axis of the grid is not evenly spaced (`require_uniform_grid`); when U's shape has
             no tensor grid of the problem's geometry to sit on (#2756); when a periodic axis's period and node spacing
             fit neither layout (`periodic_layout`, #3125); and when
             ``evaluate_optimal_control`` does not return p's shape, ``(N, 1)`` in 1-D and ``(N, d)`` in nD
@@ -666,7 +668,7 @@ def compute_fp_velocity_field(
     from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
 
     geometry = problem.geometry
-    grid_spacing = geometry.get_grid_spacing()
+    grid_spacing = require_uniform_grid(geometry, "compute_fp_velocity_field").get_grid_spacing()
     dt = problem.dt
     Nt = U.shape[0]
     spatial_shape = U.shape[1:]
