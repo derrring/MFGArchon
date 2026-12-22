@@ -7,7 +7,7 @@ drift-gradient fix.
     wraps by the grid's declaration, and the gradient reads no BC.
 
 (B) fp_particle.py: on implicit geometries (Hyperrectangle/CSG torus),
-    get_gradient_operator(self) accepted no kwargs, so the scheme="central" call
+    the geometry's gradient method accepted no kwargs, so the scheme="central" call
     raised TypeError — crashing a previously-working torus/zero-drift path.
 
 (C) applicator_fdm.py: _update_ghosts_uniform discarded seg.alpha/seg.beta for
@@ -32,29 +32,21 @@ import numpy as np
 
 class TestImplicitGeometryGradientNoTypeError:
     """
-    Issue #1255 (B): ImplicitGeometry.get_gradient_operator(self) accepts no
-    kwargs, so calling it with scheme="central" raised TypeError — crashing the
-    torus/zero-drift path.
+    Issue #1255 (B): an implicit geometry has no grid operator, and asking it for
+    one raised TypeError — crashing the torus/zero-drift path.
 
     Fix: _compute_gradient_nd detects non-TensorProductGrid geometry and falls
-    back to gradient_nd (periodic-wrap) instead of calling get_gradient_operator.
-
-    We test with a minimal mock geometry whose get_gradient_operator takes no
-    kwargs (reproducing the ImplicitGeometry signature exactly).
+    back to gradient_nd (periodic-wrap), which these tests hold on a minimal mock.
     """
 
     class _MockImplicitGeom:
-        """Reproduces the failing ImplicitGeometry.get_gradient_operator signature."""
+        """A geometry that is not a TensorProductGrid."""
 
         dimension = 1
         periodic_dimensions = (0,)  # Fully periodic → sentinel "periodic" in solver
 
         def get_boundary_conditions(self):
             return None
-
-        def get_gradient_operator(self):  # NO kwargs accepted
-            # Placeholder — should never be reached after fix
-            raise NotImplementedError("Meshfree gradient not implemented")
 
     def _make_solver_with_implicit_geom(self):
         """Create a minimal FPParticleSolver whose geometry is implicit."""
@@ -286,13 +278,10 @@ class TestHyperrectangleTorusEndToEnd:
     The prior tests in TestImplicitGeometryGradientNoTypeError bypass
     FPParticleSolver.__init__ via object.__new__ and use a mock geometry.
     This class exercises the full constructor + solve pipeline so that any
-    regression to the buggy ``geometry.get_gradient_operator(scheme="central")``
-    call is caught at the integration level.
+    regression to asking the geometry for a grid's gradient operator is caught at
+    the integration level.
 
-    Buggy path (pre-#1275): _compute_gradient_nd always called
-      ``self.problem.geometry.get_gradient_operator(scheme="central")``
-      ImplicitGeometry.get_gradient_operator() accepts no kwargs →
-      ``TypeError: get_gradient_operator() got an unexpected keyword argument 'scheme'``
+    Buggy path (pre-#1275): _compute_gradient_nd always asked for it → TypeError.
 
     Fixed path (current): isinstance guard routes Hyperrectangle/implicit
     geometries to gradient_nd (periodic-wrap), which is correct for torus
@@ -344,8 +333,7 @@ class TestHyperrectangleTorusEndToEnd:
         FPParticleSolver on a 2-D fully-periodic Hyperrectangle torus with
         drift_field=None must not raise TypeError and must return finite density.
 
-        Buggy code: get_gradient_operator(scheme="central") on Hyperrectangle
-        → TypeError (no kwargs accepted).
+        Buggy code: a grid's gradient operator on Hyperrectangle → TypeError.
         Fixed code: isinstance guard routes to gradient_nd fallback.
 
         Refs #1255 (D2), 2026-06-11.

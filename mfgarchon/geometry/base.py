@@ -11,12 +11,12 @@ Part of: Issue #245 Phase 2 - Geometry Architecture Consolidation
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from mfgarchon.types.callable_protocols import read_region
-from mfgarchon.types.held import _RefusesWritesOnceBuilt, fill_cache
+from mfgarchon.types.held import _RefusesWritesOnceBuilt
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -208,50 +208,6 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
     # ============================================================================
     # Solver Operation Interface (NEW - eliminates hasattr patterns)
     # ============================================================================
-
-    @abstractmethod
-    def get_laplacian_operator(self) -> Callable:
-        """
-        Return discretized Laplacian operator for this geometry.
-
-        Returns:
-            Function with signature: (u: NDArray, point_idx) -> float
-
-        Examples:
-            >>> grid = TensorProductGrid(...)
-            >>> laplacian = grid.get_laplacian_operator()
-            >>> u = np.random.rand(10, 20)
-            >>> lap_value = laplacian(u, (5, 10))  # Laplacian at grid point (5,10)
-
-        Implementation notes:
-            - Cartesian grids: Finite difference Laplacian
-            - Unstructured meshes: Finite element Laplacian (mass matrix)
-            - Networks: Graph Laplacian
-        """
-        ...
-
-    @abstractmethod
-    def get_gradient_operator(self) -> Callable:
-        """
-        Return discretized gradient operator for this geometry.
-
-        Returns:
-            Function with signature: (u: NDArray, point_idx) -> NDArray
-
-        Examples:
-            >>> grid = TensorProductGrid(...)
-            >>> gradient = grid.get_gradient_operator()
-            >>> u = np.random.rand(10, 20)
-            >>> grad_u = gradient(u, (5, 10))  # Returns [du/dx, du/dy]
-            >>> grad_u.shape
-            (2,)
-
-        Implementation notes:
-            - Cartesian grids: Finite difference gradient
-            - Unstructured meshes: Finite element gradient
-            - Networks: Discrete gradient along edges
-        """
-        ...
 
     @abstractmethod
     def get_interpolator(self) -> Callable:
@@ -864,12 +820,6 @@ class UnstructuredMesh(Geometry):
         ...     elements = mesh_data.elements
     """
 
-    #: The FEM operators, filled at their first read by their one writer, `_ensure_fem_operators`, after a problem is
-    #: built on the mesh: a listed cache (#3092)
-    _listed_caches: ClassVar[frozenset[str]] = frozenset(
-        {"_skfem_mesh", "_fem_basis", "_fem_stiffness", "_fem_mass", "_fem_mass_lumped"}
-    )
-
     def __init__(self, dimension: int):
         """
         Initialize unstructured mesh.
@@ -879,11 +829,6 @@ class UnstructuredMesh(Geometry):
         """
         self._dimension = dimension
         self.mesh_data: Any | None = None  # MeshData from meshes.mesh_data
-        self._fem_basis: Any | None = None
-        self._skfem_mesh: Any | None = None
-        self._fem_stiffness: Any | None = None
-        self._fem_mass: Any | None = None
-        self._fem_mass_lumped: Any | None = None
 
     @property
     def dimension(self) -> int:
@@ -1008,112 +953,8 @@ class UnstructuredMesh(Geometry):
         }
 
     # ============================================================================
-    # Solver Operation Interface (FEM via scikit-fem, Issue #773 Phase 2)
+    # Solver Operation Interface
     # ============================================================================
-
-    def _ensure_fem_operators(self) -> None:
-        """Lazily initialize scikit-fem basis and assemble operators on first use: the one writer of the listed cache
-        `_listed_caches` names, computed from ``mesh_data``, which a built problem holds fixed (#3092)."""
-        if self._fem_basis is not None:
-            return
-
-        if self.mesh_data is None:
-            raise ValueError("Mesh not generated. Call generate_mesh() first.")
-
-        # Both import without scikit-fem; their _import_skfem() refuses, with its install advice, when it is absent
-        from mfgarchon.alg.numerical.fem.assembly import (
-            assemble_mass,
-            assemble_stiffness,
-            create_basis,
-        )
-        from mfgarchon.alg.numerical.fem.mesh_adapter import meshdata_to_skfem
-
-        skfem_mesh = meshdata_to_skfem(self.mesh_data)
-        basis = create_basis(skfem_mesh, order=1)
-        mass = assemble_mass(basis)
-        # Mass-lumped diagonal for pointwise operations
-        mass_lumped = np.array(mass.sum(axis=1)).ravel()
-        mass_lumped[mass_lumped < 1e-15] = 1e-15
-        fill_cache(self, "_skfem_mesh", skfem_mesh)
-        fill_cache(self, "_fem_stiffness", assemble_stiffness(basis))
-        fill_cache(self, "_fem_mass", mass)
-        fill_cache(self, "_fem_mass_lumped", mass_lumped)
-        fill_cache(self, "_fem_basis", basis)
-
-    def get_stiffness_matrix(self):
-        """Return assembled FEM stiffness matrix K (Laplacian discretization).
-
-        K[i,j] = integral(grad(phi_i) . grad(phi_j)). Scipy CSR format.
-        For the diffusion term: D * K @ u approximates D * Laplacian(u).
-        """
-        self._ensure_fem_operators()
-        return self._fem_stiffness
-
-    def get_mass_matrix(self):
-        """Return assembled FEM mass matrix M.
-
-        M[i,j] = integral(phi_i * phi_j), the consistent P1 mass. Scipy CSR format.
-        The FEM solvers' P1 time term is its row-sum lumping, diag(M 1) (#2845), not M itself.
-        """
-        self._ensure_fem_operators()
-        return self._fem_mass
-
-    def get_fem_basis(self):
-        """Return scikit-fem Basis object for advanced assembly."""
-        self._ensure_fem_operators()
-        return self._fem_basis
-
-    def get_laplacian_operator(self) -> Callable:
-        """
-        Return FEM Laplacian operator for unstructured mesh.
-
-        Uses scikit-fem stiffness matrix: Laplacian(u) = M_lumped^{-1} @ K @ u.
-
-        Returns:
-            Function: (u: NDArray) -> NDArray, returns Laplacian at all vertices.
-        """
-        self._ensure_fem_operators()
-        K = self._fem_stiffness
-        M_inv = 1.0 / self._fem_mass_lumped
-
-        def laplacian_fem(u: NDArray) -> NDArray:
-            return M_inv * (K @ u.ravel())
-
-        return laplacian_fem
-
-    def get_gradient_operator(self) -> Callable:
-        """
-        Return FEM gradient operator for unstructured mesh.
-
-        Computes gradient via L2 projection of element-wise gradients.
-
-        Returns:
-            Function: (u: NDArray) -> NDArray, shape (N_vertices, dim).
-        """
-        self._ensure_fem_operators()
-        basis = self._fem_basis
-        M_inv = 1.0 / self._fem_mass_lumped
-        dim = self._dimension
-
-        def gradient_fem(u: NDArray) -> NDArray:
-            from skfem import LinearForm
-
-            u_flat = u.ravel()
-            grad = np.zeros((len(u_flat), dim))
-
-            for d in range(dim):
-                du_dx = basis.interpolate(u_flat).grad[d]
-
-                @LinearForm
-                def grad_form(v, w, *, _du=du_dx):
-                    return _du * v.value
-
-                rhs_d = grad_form.assemble(basis)
-                grad[:, d] = M_inv * rhs_d
-
-            return grad
-
-        return gradient_fem
 
     def get_interpolator(self) -> Callable:
         """
@@ -1144,13 +985,8 @@ class UnstructuredMesh(Geometry):
         if self.mesh_data is None:
             return {"type": "unstructured_mesh", "boundary_faces": None}
 
-        self._ensure_fem_operators()
-        return {
-            "type": "unstructured_mesh",
-            "boundary_nodes": self._skfem_mesh.boundary_nodes(),
-            "boundary_facets": self._skfem_mesh.boundary_facets(),
-            "n_dof": self._fem_basis.N,
-        }
+        faces = self.mesh_data.boundary_faces
+        return {"type": "unstructured_mesh", "boundary_nodes": np.unique(faces), "boundary_faces": faces}
 
     # ============================================================================
     # Boundary Methods (FEM-specific overrides)
@@ -1562,52 +1398,6 @@ class ImplicitGeometry(Geometry):
     # Solver Operation Interface (Meshfree methods)
     # ============================================================================
 
-    def get_laplacian_operator(self) -> Callable:
-        """
-        Return Laplacian operator for meshfree methods.
-
-        For implicit geometries, this uses finite differences on sampled
-        collocation points or radial basis function (RBF) approximations.
-
-        Returns:
-            Function with signature: (u: NDArray, idx: tuple[int, ...]) -> float
-
-        Note: This is a placeholder. Full RBF implementation requires
-        assembling differentiation matrices.
-        """
-
-        def laplacian_meshfree(u: NDArray, idx: tuple[int, ...]) -> float:
-            """
-            Placeholder Laplacian for meshfree methods.
-
-            TODO: Implement proper RBF-based Laplacian
-            """
-            raise NotImplementedError(
-                "Meshfree Laplacian requires RBF differentiation matrices. Use particle-collocation solvers instead."
-            )
-
-        return laplacian_meshfree
-
-    def get_gradient_operator(self) -> Callable:
-        """
-        Return gradient operator for meshfree methods.
-
-        Returns:
-            Function with signature: (u: NDArray, idx: tuple[int, ...]) -> NDArray
-        """
-
-        def gradient_meshfree(u: NDArray, idx: tuple[int, ...]) -> NDArray:
-            """
-            Placeholder gradient for meshfree methods.
-
-            TODO: Implement proper RBF-based gradient
-            """
-            raise NotImplementedError(
-                "Meshfree gradient requires RBF differentiation matrices. Use particle-collocation solvers instead."
-            )
-
-        return gradient_meshfree
-
     def get_interpolator(self) -> Callable:
         """
         Return RBF interpolator for meshfree methods.
@@ -1675,8 +1465,6 @@ class GraphGeometry(Geometry, SupportsGraphLaplacian, SupportsAdjacency):
         - Optional: SupportsGraphDistance (for shortest path computations)
 
         GraphGeometry does NOT implement continuous geometry traits:
-        - ❌ SupportsLaplacian: Continuous Laplacian Δ (use SupportsGraphLaplacian instead)
-        - ❌ SupportsGradient/Divergence: No continuous differentiable structure
         - ❌ SupportsBoundaryNormal/Projection: No continuous boundary manifold
         - ❌ SupportsManifold: Discrete topology (dimension 0), not smooth manifold
 
@@ -1922,33 +1710,6 @@ class GraphGeometry(Geometry, SupportsGraphLaplacian, SupportsAdjacency):
             # Standard Laplacian: L = D - A
             return D - A
 
-    def get_graph_laplacian_operator(
-        self,
-        normalized: bool = False,
-    ) -> NDArray | Callable[[NDArray], NDArray]:
-        """
-        Return discrete graph Laplacian (implements SupportsGraphLaplacian protocol).
-
-        This is an alias for get_graph_laplacian() that adheres to the trait
-        protocol naming convention.
-
-        Args:
-            normalized: If True, return normalized Laplacian
-
-        Returns:
-            Graph Laplacian matrix L of shape (N, N)
-
-        Note:
-            Protocol method (Issue #590 Phase 1.3). Delegates to get_graph_laplacian()
-            for backward compatibility.
-
-        Example:
-            >>> network = NetworkGeometry(...)
-            >>> L = network.get_graph_laplacian_operator(normalized=False)
-            >>> # Discrete diffusion: m_new = m - dt * (L @ m)
-        """
-        return self.get_graph_laplacian(normalized=normalized)
-
     def get_neighbors(self, node_idx: int) -> list[int]:
         """
         Get neighbor indices for a node.
@@ -2044,62 +1805,6 @@ class GraphGeometry(Geometry, SupportsGraphLaplacian, SupportsAdjacency):
     # ============================================================================
     # Solver Operation Interface (graph-specific)
     # ============================================================================
-
-    def get_laplacian_operator(self) -> Callable:
-        """
-        Return graph Laplacian operator for discrete diffusion.
-
-        Returns:
-            Function with signature: (u: NDArray, node_idx: int) -> float
-            Computing: (L u)[node_idx] = sum_j L[node_idx, j] * u[j]
-        """
-        L = self.get_graph_laplacian()
-
-        def graph_laplacian_op(u: NDArray, node_idx: int) -> float:
-            """
-            Apply graph Laplacian to node.
-
-            Args:
-                u: Solution vector at nodes (N,)
-                node_idx: Node index
-
-            Returns:
-                Laplacian value: (L u)[node_idx]
-            """
-            return float(np.dot(L[node_idx, :], u))
-
-        return graph_laplacian_op
-
-    def get_gradient_operator(self) -> Callable:
-        """
-        Return discrete gradient operator for graphs.
-
-        Returns:
-            Function with signature: (u: NDArray, node_idx: int) -> NDArray
-            Computing: ∇u[node_idx] ≈ differences to neighbors
-        """
-        A = self.get_adjacency_matrix()
-
-        def graph_gradient_op(u: NDArray, node_idx: int) -> NDArray:
-            """
-            Compute discrete gradient on graph (differences to neighbors).
-
-            Args:
-                u: Solution vector at nodes (N,)
-                node_idx: Node index
-
-            Returns:
-                Gradient as 1D array with differences to each neighbor
-            """
-            neighbors = [j for j in range(len(A)) if A[node_idx, j] > 0]
-            if not neighbors:
-                return np.array([0.0])
-
-            # Compute differences to neighbors
-            diffs = np.array([u[j] - u[node_idx] for j in neighbors])
-            return diffs
-
-        return graph_gradient_op
 
     def get_interpolator(self) -> Callable:
         """

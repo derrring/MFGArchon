@@ -82,13 +82,8 @@ class FPFDMSolver(BaseFPSolver):
         - Central differences for diffusion terms
         - Supports periodic, Dirichlet, and no-flux boundary conditions
 
-    Required Geometry Traits (Issue #596 Phase 2.2A):
-        - SupportsLaplacian: Provides the Δ operator for the diffusion term Δ(D m), D = σ²/2 per point (Itô, #2841)
-
-    Compatible Geometries:
-        - TensorProductGrid (structured grids)
-        - ImplicitDomain (SDF-based domains)
-        - Any geometry implementing SupportsLaplacian
+    Geometry:
+        A `CartesianGrid` with uniform spacing (`TensorProductGrid`).
 
     Note:
         Advection operators currently use manual sparse matrix construction.
@@ -156,17 +151,6 @@ class FPFDMSolver(BaseFPSolver):
 
         # Detect problem dimension first (inherited from BaseNumericalSolver, Issue #633)
         self.dimension = self._detect_dimension()
-
-        # Validate geometry capabilities (Issue #596 Phase 2.2A)
-        # FP solver requires Laplacian operator for diffusion term
-        from mfgarchon.geometry.protocols import SupportsLaplacian
-
-        if not isinstance(problem.geometry, SupportsLaplacian):
-            raise TypeError(
-                f"FP FDM solver requires geometry with SupportsLaplacian trait for diffusion term. "
-                f"{type(problem.geometry).__name__} does not implement this trait. "
-                f"Compatible geometries: TensorProductGrid, ImplicitDomain."
-            )
 
         # The FP's own BC when it was handed one, else the problem's shared BC from its one owner (#2530, row B9).
         self._own_bc = boundary_conditions is not None
@@ -731,12 +715,9 @@ class FPFDMSolver(BaseFPSolver):
                 "solve_fp_system, which evaluates a callable volatility per time step."
             )
 
-        # Build diffusion matrix using LaplacianOperator
-        from mfgarchon.operators.differential.laplacian import LaplacianOperator
+        from mfgarchon.operators import laplacian_operator
 
-        spacing = list(self.problem.geometry.get_grid_spacing())
         bc = self.boundary_conditions
-        periods = wrapped_axes(bc, self.problem.geometry)
         # The system below is I/dt + A^T - D with right-hand side m/dt and no Dirichlet row: the Laplacian's
         # Dirichlet stencil puts g = 0 one cell outside the wall (first order) and drops any other g -- a
         # uniform 0.7 solved identically to 0 (#2531). Refused rather than solved as something else.
@@ -776,13 +757,13 @@ class FPFDMSolver(BaseFPSolver):
                 periodic_axis_spans(self.problem.geometry),
                 shape,
             )
-            unit = LaplacianOperator(spacings=spacing, field_shape=shape, bc=bc, periods=periods).as_scipy_sparse()
+            unit = laplacian_operator(self.problem.geometry, bc=bc).as_scipy_sparse()
             diffusion_matrix = ito_diffusion({"laplacian": unit}, {"laplacian": d_field})
         else:
             # Scalar (or uniform-array) sigma: scalar D times the (existing) Laplacian.
             scalar_sigma = float(sigma_arr.reshape(-1)[0]) if sigma_arr.ndim > 0 else float(sigma_val)
             D = diffusion_from_volatility(scalar_sigma)
-            L_matrix = LaplacianOperator(spacings=spacing, field_shape=shape, bc=bc, periods=periods).as_scipy_sparse()
+            L_matrix = laplacian_operator(self.problem.geometry, bc=bc).as_scipy_sparse()
             diffusion_matrix = D * L_matrix
 
         # Build full system matrix: (I/dt + A_advection_T - diffusion). The Laplacian has a

@@ -13,6 +13,7 @@ import numpy as np
 
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
+from mfgarchon.operators import gradient_operator
 from mfgarchon.operators.level_set.reinitialization import reinitialize
 
 
@@ -51,7 +52,7 @@ class TestReinitializationGlobal:
         phi_distorted = phi0_true_sdf**2 * np.sign(phi0_true_sdf)
 
         # Compute gradient magnitude before
-        grad_ops = grid.get_gradient_operator()
+        grad_ops = gradient_operator(grid, bc=grid.get_boundary_conditions())
         grad_before = grad_ops[0](phi_distorted)
         grad_mag_before = np.abs(grad_before)
         deviation_before = np.mean(np.abs(grad_mag_before - 1.0))
@@ -115,7 +116,7 @@ class TestReinitializationGlobal:
         phi_reinit = reinitialize(phi_distorted, grid, max_iterations=20)
 
         # Check gradient magnitude improved
-        grad_ops = grid.get_gradient_operator()
+        grad_ops = gradient_operator(grid, bc=grid.get_boundary_conditions())
         grad_x_before = grad_ops[0](phi_distorted)
         grad_y_before = grad_ops[1](phi_distorted)
         grad_mag_before = np.sqrt(grad_x_before**2 + grad_y_before**2)

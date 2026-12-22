@@ -14,7 +14,7 @@ maintaining consistency with the continuous geometry trait system.
 
 Example:
     def solve_network_mfg(geometry: SupportsGraphLaplacian):
-        L = geometry.get_graph_laplacian_operator()
+        L = geometry.get_graph_laplacian()
         # Discrete diffusion: dm/dt = -Lm
         m_new = m - dt * (L @ m)
 
@@ -67,12 +67,12 @@ class SupportsGraphLaplacian(Protocol):
 
     Example:
         >>> network = NetworkGeometry(adjacency_matrix=A)
-        >>> L = network.get_graph_laplacian_operator(normalized=False)
+        >>> L = network.get_graph_laplacian(normalized=False)
         >>> # Discrete heat equation on graph
         >>> m_new = m - dt * sigma**2 * (L @ m)
     """
 
-    def get_graph_laplacian_operator(
+    def get_graph_laplacian(
         self,
         normalized: bool = False,
     ) -> NDArray | Callable[[NDArray], NDArray]:
@@ -92,7 +92,7 @@ class SupportsGraphLaplacian(Protocol):
             - For solvers: use unnormalized for diffusion, normalized for spectral analysis
 
         Example:
-            >>> L = network.get_graph_laplacian_operator(normalized=False)
+            >>> L = network.get_graph_laplacian(normalized=False)
             >>> eigenvalues = np.linalg.eigvalsh(L)
             >>> # Second smallest eigenvalue (Fiedler value) measures connectivity
         """

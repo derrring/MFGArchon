@@ -24,8 +24,6 @@ from scipy.sparse import csr_matrix, diags
 from mfgarchon.utils.mfg_logging import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from numpy.typing import NDArray
 
 # Import base geometry class
@@ -558,89 +556,13 @@ class NetworkGeometry(GraphGeometry):
 
         return float(np.linalg.norm(positions[node_i] - positions[node_j]))
 
-    def get_laplacian_operator(self) -> Callable[[NDArray, int], float]:
-        """
-        Return graph Laplacian operator for discrete diffusion.
-
-        Returns:
-            Function with signature: (u: NDArray, node_idx: int) -> float
-            Computing: (L u)[node_idx] = sum_j L[node_idx, j] * u[j]
-
-        Note: This is compatible with GraphGeometry's interface.
-        For sparse matrix operations, use get_sparse_laplacian() instead.
-        """
-        L = self.get_sparse_laplacian()  # Get sparse matrix form
-
-        def graph_laplacian_op(u: NDArray, node_idx: int) -> float:
-            """
-            Apply graph Laplacian to node.
-
-            Args:
-                u: Solution vector at nodes (N,)
-                node_idx: Node index
-
-            Returns:
-                Laplacian value: (L u)[node_idx]
-            """
-            return float(L.getrow(node_idx).dot(u))
-
-        return graph_laplacian_op
-
-    def get_graph_laplacian_operator(
-        self,
-        normalized: bool = False,
-    ) -> csr_matrix:
-        """
-        Return discrete graph Laplacian operator (SupportsGraphLaplacian trait).
-
-        This method implements the SupportsGraphLaplacian protocol for trait-based
-        solver design. It provides the graph Laplacian in sparse matrix form for
-        efficient discrete diffusion operations.
-
-        Args:
-            normalized: If True, return normalized Laplacian L_norm = I - D^(-1/2) A D^(-1/2)
-                       If False, return unnormalized L = D - A (default)
-
-        Returns:
-            Sparse Laplacian matrix L of shape (N, N) where N is number of nodes
-
-        Mathematical Definition:
-            - Unnormalized: L = D - A
-            - Normalized: L_norm = I - D^(-1/2) A D^(-1/2)
-
-        where:
-            - D = diag(∑ⱼ Aᵢⱼ) is the degree matrix
-            - A is the adjacency matrix
-
-        Used For:
-            - Discrete diffusion: ∂m/∂t = -σ²Lm
-            - Graph-based PDEs
-            - Spectral graph analysis
-
-        Example:
-            >>> network = GridNetwork(width=10, height=10)
-            >>> network.create_network()
-            >>> L = network.get_graph_laplacian_operator(normalized=False)
-            >>> # Discrete heat equation on graph
-            >>> m_new = m - dt * sigma**2 * (L @ m)
-
-        Note:
-            This method wraps get_sparse_laplacian() with protocol-compliant signature.
-            For more Laplacian types (random_walk, etc.), use get_sparse_laplacian().
-
-        Raises:
-            ValueError: If network data not initialized
-        """
-        operator_type = "normalized" if normalized else "combinatorial"
-        return self.get_sparse_laplacian(operator_type=operator_type)
-
     def get_sparse_laplacian(self, operator_type: str = "combinatorial") -> csr_matrix:
         """
         Get graph Laplacian as sparse matrix for efficient computations.
 
         This method provides direct access to the sparse Laplacian matrix,
-        which is more efficient for matrix operations than the callable
-        interface from get_laplacian_operator().
+        which is more efficient for matrix operations than the dense
+        matrix from get_graph_laplacian().
 
         Args:
             operator_type: Type of Laplacian:

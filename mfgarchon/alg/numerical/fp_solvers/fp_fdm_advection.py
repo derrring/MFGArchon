@@ -34,21 +34,23 @@ Issue #597 Milestone 3 Integration:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from mfgarchon.geometry.base import CartesianGrid
+    from mfgarchon.geometry.boundary import BoundaryConditions
 
 
 def compute_advection_term_nd(
     M: np.ndarray,
     U: np.ndarray,
     coupling_coefficient: float,
-    spacing: tuple[float, ...],
-    ndim: int,
-    boundary_conditions: Any,
+    geometry: CartesianGrid,
+    boundary_conditions: BoundaryConditions | None,
     scheme: str = "upwind",
     mass_conservative: bool = False,
-    periods: dict[int, float] | None = None,
 ) -> np.ndarray:
     """
     Compute advection term div(alpha * m) where alpha = -coupling_coefficient * grad(U).
@@ -64,12 +66,10 @@ def compute_advection_term_nd(
         Value function from HJB equation
     coupling_coefficient : float
         Coupling coefficient for drift term (λ in v = -λ∇U)
-    spacing : tuple
-        Grid spacing (dx, dy, ...)
-    ndim : int
-        Spatial dimension
-    boundary_conditions : BoundaryConditions
-        Boundary conditions specification
+    geometry : CartesianGrid
+        The grid ``M`` and ``U`` live on
+    boundary_conditions : BoundaryConditions or None
+        The conditions on the faces of the axes ``geometry`` does not declare periodic
     scheme : str, optional
         Advection scheme: "upwind" (default) or "centered"
     mass_conservative : bool, optional
@@ -77,9 +77,6 @@ def compute_advection_term_nd(
         zeroes the advective flux through no-flux walls (Issue #1184/#1428), so density driven
         against a wall by strong drift does not leak mass. Default False takes the node-based
         divergence upwinded by the sign of the velocity (#2309).
-    periods : dict[int, float], optional
-        The periodic axes of the grid, each with its period, as ``periodic_axes(geometry)`` returns them (#3125).
-        ``boundary_conditions`` governs the faces of the other axes.
 
     Returns
     -------
@@ -96,12 +93,11 @@ def compute_advection_term_nd(
     upwinding (not Godunov). This is correct for explicit time-stepping and
     residual evaluation.
     """
-    from mfgarchon.operators import AdvectionOperator
+    from mfgarchon.operators import advection_operator
 
     # Compute drift from U: alpha_d = -coupling_coefficient * grad_U_d
     drift_per_dim = []
-    for d in range(ndim):
-        dx = spacing[d]
+    for d, dx in enumerate(geometry.get_grid_spacing()):
         grad_U_d = np.gradient(U, dx, axis=d)
         alpha_d = -coupling_coefficient * grad_U_d
         drift_per_dim.append(alpha_d)
@@ -110,15 +106,13 @@ def compute_advection_term_nd(
     velocity_field = np.stack(drift_per_dim, axis=0)
 
     # Create advection operator
-    adv_op = AdvectionOperator(
-        velocity_field=velocity_field,
-        spacings=list(spacing),
-        field_shape=M.shape,
+    adv_op = advection_operator(
+        geometry,
+        velocity_field,
+        bc=boundary_conditions,
         scheme=scheme,
         form="divergence",  # Conservative form: ∇·(vm)
-        bc=boundary_conditions,
         mass_conservative=mass_conservative,  # Issue #1428: zero advective flux through no-flux walls
-        periods=periods,
     )
 
     # Apply operator
@@ -128,12 +122,10 @@ def compute_advection_term_nd(
 def compute_advection_from_drift_nd(
     M: np.ndarray,
     drift: np.ndarray,
-    spacing: tuple[float, ...],
-    ndim: int,
+    geometry: CartesianGrid,
+    bc: BoundaryConditions | None,
     scheme: str = "upwind",
-    bc: Any | None = None,
     mass_conservative: bool = False,
-    periods: dict[int, float] | None = None,
 ) -> np.ndarray:
     """
     Compute advection term div(alpha * m) with drift alpha provided directly.
@@ -148,22 +140,18 @@ def compute_advection_from_drift_nd(
     drift : np.ndarray
         Drift field. For 1D: shape (N,) scalar drift.
         For nD: shape (ndim, N1, N2, ..., Nd) vector drift.
-    spacing : tuple[float, ...]
-        Grid spacing (dx, dy, ...)
-    ndim : int
-        Spatial dimension
+    geometry : CartesianGrid
+        The grid ``M`` and ``drift`` live on
+    bc : BoundaryConditions or None
+        The conditions on the faces of the axes ``geometry`` does not declare periodic. None is refused unless every
+        axis is periodic (#3125).
     scheme : str, optional
         Advection scheme: "upwind" (default) or "centered"
-    bc : BoundaryConditions, optional
-        The conditions on the faces of the axes ``periods`` does not name. None is refused unless every axis is
-        periodic (#3125).
     mass_conservative : bool, optional
         If True (upwind only), use the discretely-conservative finite-volume divergence
         that zeroes the advective flux through no-flux walls, so a density driven against
         a wall by strong drift does not leak mass (Issue #1184). Default False takes the
         node-based divergence upwinded by the sign of the velocity (#2309).
-    periods : dict[int, float], optional
-        The periodic axes of the grid, each with its period, as ``periodic_axes(geometry)`` returns them (#3125).
 
     Returns
     -------
@@ -179,7 +167,9 @@ def compute_advection_from_drift_nd(
     For MFG systems where drift comes from HJB via v = -λ∇U, use
     compute_advection_term_nd instead.
     """
-    from mfgarchon.operators import AdvectionOperator
+    from mfgarchon.operators import advection_operator
+
+    ndim = M.ndim
 
     # Parse drift into per-dimension arrays and convert to velocity field
     if ndim == 1:
@@ -205,15 +195,13 @@ def compute_advection_from_drift_nd(
             )
 
     # Create advection operator
-    adv_op = AdvectionOperator(
-        velocity_field=velocity_field,
-        spacings=list(spacing),
-        field_shape=M.shape,
+    adv_op = advection_operator(
+        geometry,
+        velocity_field,
+        bc=bc,
         scheme=scheme,
         form="divergence",  # Conservative form: ∇·(vm)
-        bc=bc,
         mass_conservative=mass_conservative,
-        periods=periods,
     )
 
     # Apply operator

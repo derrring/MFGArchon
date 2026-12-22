@@ -35,6 +35,7 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import _compute_gradient_array
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, neumann_bc, no_flux_bc, robin_bc
 from mfgarchon.geometry.boundary.applicator_fdm import pad_array_with_ghosts
+from mfgarchon.operators import gradient_operator
 
 
 @pytest.mark.parametrize("nx", [21, 41, 81, 161])
@@ -186,7 +187,7 @@ def test_the_laplacian_path_threads_its_own_spacings_parameter(h: float, g: floa
 
 @pytest.mark.parametrize("nx", [11, 41])
 def test_the_gradient_operator_reproduces_a_linear_slope_at_the_wall(nx):
-    """External oracle through the production path (#2140): `TensorProductGrid.get_gradient_operator`.
+    """External oracle through the production path (#2140): `gradient_operator`.
 
     For u = a x the central difference through the ghost is exact once the ghost carries the outward
     derivative at the grid's spacing: ghost = u_1 + 2 h g with g = -a at the low wall gives
@@ -208,7 +209,7 @@ def test_the_gradient_operator_reproduces_a_linear_slope_at_the_wall(nx):
         ],
         dimension=1,
     )
-    slope = grid.get_gradient_operator(scheme="central", bc=bc_low_high)[0](a * x)
+    slope = gradient_operator(grid, scheme="central", bc=bc_low_high)[0](a * x)
     np.testing.assert_allclose(slope, a, rtol=0, atol=1e-12)
 
 
@@ -237,7 +238,7 @@ def test_a_linear_field_on_an_anisotropic_grid_is_exact_on_every_axis():
     )
     X, Y = np.meshgrid(*grid.coordinates, indexing="ij")
     u = a * X + b * Y
-    ops = grid.get_gradient_operator(scheme="central", bc=bc)
+    ops = gradient_operator(grid, scheme="central", bc=bc)
     np.testing.assert_allclose(ops[0](u), a, rtol=0, atol=1e-12)
     np.testing.assert_allclose(ops[1](u), b, rtol=0, atol=1e-12)
     du = gradient(u, spacings=grid.get_grid_spacing(), bc=bc)

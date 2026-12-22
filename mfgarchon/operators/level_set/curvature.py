@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from mfgarchon.operators.differential.constructors import divergence_operator, gradient_operator
 from mfgarchon.utils.mfg_logging import get_logger
 
 if TYPE_CHECKING:
@@ -68,7 +69,7 @@ def compute_curvature(
         Curvature field κ, same shape as phi
 
     Raises:
-        AttributeError: If geometry doesn't support required operators
+        TypeError: If the geometry is not a CartesianGrid
 
     Example:
         >>> # 2D circle: φ = ||x - c|| - R
@@ -81,9 +82,9 @@ def compute_curvature(
         distance functions. For best results, reinitialize φ before computing
         curvature to ensure |∇φ| = 1.
     """
-    # Get operators from geometry (Issue #595 infrastructure)
-    grad_ops = geometry.get_gradient_operator()
-    div_op = geometry.get_divergence_operator()
+    bc = geometry.get_boundary_conditions()
+    grad_ops = gradient_operator(geometry, bc=bc)
+    div_op = divergence_operator(geometry, bc=bc)
 
     # Compute gradient components: ∇φ = (φₓ, φᵧ, ...)
     grad_phi = np.array([grad_op(phi) for grad_op in grad_ops])

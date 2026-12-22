@@ -16,6 +16,7 @@ from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BoundaryConditions, no_flux_bc
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.protocols.topology import periodic_axes
+from mfgarchon.operators import laplacian_operator
 
 BOUNDS = [(0.0, 1.0), (0.0, 2.0)]  # different spans per axis, so a period read from the wrong axis shows
 N = 9
@@ -70,7 +71,7 @@ def _wrapped_by_distance(grid):
 
 def _wrapped_by_laplacian(grid):
     """An axis wraps for the Laplacian when row 0 reads the far end of that axis."""
-    operator = grid.get_laplacian_operator()
+    operator = laplacian_operator(grid, bc=grid.get_boundary_conditions())
     row = np.array([float((operator @ e)[0]) for e in np.eye(N * N)])
     far = {0: (N - 2) * N, 1: N - 2}  # node 0's neighbour across the wrap on an endpoint-inclusive grid
     return tuple(axis for axis in range(2) if abs(row[far[axis]]) > 0)
@@ -104,7 +105,7 @@ def test_every_reader_takes_the_period_from_the_bounds(spelling):
 @pytest.mark.parametrize("spelling", [s for s, (_, axes) in SPELLINGS.items() if 0 in axes])
 def test_a_shift_along_a_wrapped_axis_commutes_with_the_laplacian(spelling):
     grid = SPELLINGS[spelling][0]()
-    operator = grid.get_laplacian_operator()
+    operator = laplacian_operator(grid, bc=grid.get_boundary_conditions())
     rng = np.random.default_rng(0)
     distinct = rng.standard_normal((N - 1, N))  # axis 0 wraps: N - 1 distinct nodes, the last repeats node 0
 

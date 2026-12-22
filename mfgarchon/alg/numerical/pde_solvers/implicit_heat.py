@@ -25,6 +25,7 @@ import scipy.sparse.linalg as spla
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.base import CartesianGrid
 from mfgarchon.geometry.boundary import BoundaryConditions
+from mfgarchon.operators.differential.constructors import laplacian_operator
 from mfgarchon.types.callable_protocols import SOLVER_SOURCE_SLOTS, bind_user_callable
 from mfgarchon.utils.pde_coefficients import points_of
 
@@ -107,8 +108,7 @@ class ImplicitHeatSolver:
         if not 0.0 <= theta <= 1.0:
             raise ValueError(f"theta must be in [0, 1], got {theta}")
 
-        # Get Laplacian operator from geometry (Issue #595)
-        self.laplacian_op = grid.get_laplacian_operator(order=2, bc=bc)
+        self.laplacian_op = laplacian_operator(grid, bc=bc)
 
         # Convert LinearOperator to sparse matrix for direct solver
         # (scipy.sparse.linalg.splu requires sparse matrix, not LinearOperator)

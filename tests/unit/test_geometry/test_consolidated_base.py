@@ -13,6 +13,7 @@ from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.base import CartesianGrid, Geometry
 from mfgarchon.geometry.boundary import BCType, no_flux_bc
 from mfgarchon.geometry.protocol import AdaptiveGeometry, is_adaptive
+from mfgarchon.operators import gradient_operator, laplacian_operator
 
 
 class TestGeometryProtocolCompliance:
@@ -45,7 +46,7 @@ class TestSolverOperations:
             boundary_conditions=no_flux_bc(dimension=2),
         )
 
-        laplacian = grid.get_laplacian_operator()
+        laplacian = laplacian_operator(grid, bc=grid.get_boundary_conditions())
 
         # Create test function: u(x,y) = x² + y²
         x = np.linspace(0, 1, 21)
@@ -71,7 +72,7 @@ class TestSolverOperations:
         """
         grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1))
 
-        laplacian = grid.get_laplacian_operator()
+        laplacian = laplacian_operator(grid, bc=grid.get_boundary_conditions())
 
         # Create test function: u(x) = 2*x
         x = np.linspace(0, 1, 21)
@@ -94,7 +95,7 @@ class TestSolverOperations:
             boundary_conditions=no_flux_bc(dimension=2),
         )
 
-        gradient_ops = grid.get_gradient_operator()
+        gradient_ops = gradient_operator(grid, bc=grid.get_boundary_conditions())
         # Returns tuple of PartialDerivOperator (one per dimension)
         assert isinstance(gradient_ops, tuple)
         assert len(gradient_ops) == 2
@@ -112,7 +113,9 @@ class TestSolverOperations:
             boundary_conditions=no_flux_bc(dimension=2),
         )
 
-        grad_ops = grid.get_gradient_operator()  # Returns tuple of partial derivative operators
+        grad_ops = gradient_operator(
+            grid, bc=grid.get_boundary_conditions()
+        )  # Returns tuple of partial derivative operators
 
         # Create test function: u(x,y) = 2*x + 3*y
         x = np.linspace(0, 1, 21)
@@ -140,7 +143,9 @@ class TestSolverOperations:
         """
         grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[21], boundary_conditions=no_flux_bc(dimension=1))
 
-        grad_ops = grid.get_gradient_operator()  # Returns tuple with single operator in 1D
+        grad_ops = gradient_operator(
+            grid, bc=grid.get_boundary_conditions()
+        )  # Returns tuple with single operator in 1D
 
         # Create test function: u(x) = x²
         x = np.linspace(0, 1, 21)
@@ -315,7 +320,7 @@ class TestEdgeCases:
             Nx_points=[10, 10],
             boundary_conditions=no_flux_bc(dimension=2),
         )
-        laplacian = grid.get_laplacian_operator()
+        laplacian = laplacian_operator(grid, bc=grid.get_boundary_conditions())
 
         # Wrong shape field
         u_wrong = np.random.rand(5, 5)  # Expected (10, 10)
@@ -330,7 +335,7 @@ class TestEdgeCases:
             Nx_points=[10, 10],
             boundary_conditions=no_flux_bc(dimension=2),
         )
-        grad_ops = grid.get_gradient_operator()
+        grad_ops = gradient_operator(grid, bc=grid.get_boundary_conditions())
 
         # Wrong shape field
         u_wrong = np.random.rand(5, 5)  # Expected (10, 10)
@@ -473,12 +478,6 @@ class TestAdaptiveGeometryProtocol:
 
             def get_grid_shape(self):
                 return (10, 10)
-
-            def get_laplacian_operator(self):
-                return lambda u, idx: 0.0
-
-            def get_gradient_operator(self):
-                return lambda u, idx: np.zeros(2)
 
             def get_interpolator(self):
                 return lambda u, point: 0.0

@@ -15,6 +15,7 @@ import numpy as np
 
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
+from mfgarchon.operators import gradient_operator
 from mfgarchon.operators.level_set import (
     LevelSetEvolver,
     LevelSetFunction,
@@ -799,7 +800,7 @@ class TestReinitialization:
         phi_true = x - 0.5
         phi_perturbed = phi_true + 0.02 * np.sin(20 * np.pi * x)
 
-        grad_ops = grid.get_gradient_operator()
+        grad_ops = gradient_operator(grid, bc=grid.get_boundary_conditions())
         grad_before = np.abs(grad_ops[0](phi_perturbed))
         dev_before = np.max(np.abs(grad_before - 1.0))
 

@@ -76,14 +76,6 @@ class FictitiousPlayIterator(BaseCouplingIterator):
     2. Only average M (density): HJB solves full best-response each iteration
     3. Cesaro averaging suppresses particle noise over iterations
 
-    Required Geometry Traits (Issue #596 Phase 2.3):
-        This coupling solver requires trait-validated HJB and FP component solvers:
-        - HJB solver must use geometry with SupportsGradient trait
-        - FP solver must use geometry with SupportsLaplacian trait
-
-        Trait validation occurs in component solvers, not at coupling layer.
-        See HJBFDMSolver and FPFDMSolver docstrings for trait details.
-
     Args:
         problem: MFG problem definition
         hjb_solver: HJB solver instance (must be trait-validated)

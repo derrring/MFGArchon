@@ -36,6 +36,7 @@ from mfgarchon.geometry.boundary import (
     dirichlet_bc,
     no_flux_bc,
 )
+from mfgarchon.operators import gradient_operator, laplacian_operator
 
 N, NT, T, SIGMA = 21, 10, 0.5, 0.4
 TWICE = "declares its boundary conditions twice"
@@ -249,12 +250,12 @@ def test_hjb_fdm_builds_its_gradients_on_the_bc_it_resolved(scheme):
     U = _x_field((9, 9))
     if scheme == "gradient_centered":
         got = solver._compute_gradients_nd(U, time=0.0)[0]
-        on_own = grid.get_gradient_operator(scheme="central", time=0.0, bc=solver.get_boundary_conditions())[0](U)
-        on_grid = grid.get_gradient_operator(scheme="central", time=0.0)[0](U)
+        on_own = gradient_operator(grid, scheme="central", time=0.0, bc=solver.get_boundary_conditions())[0](U)
+        on_grid = gradient_operator(grid, scheme="central", time=0.0, bc=grid.get_boundary_conditions())[0](U)
     else:
         got = solver._one_sided_differences_nd(U, time=0.0)[0][0]
-        on_own = grid.get_gradient_operator(scheme="backward", time=0.0, bc=solver.get_boundary_conditions())[0](U)
-        on_grid = grid.get_gradient_operator(scheme="backward", time=0.0)[0](U)
+        on_own = gradient_operator(grid, scheme="backward", time=0.0, bc=solver.get_boundary_conditions())[0](U)
+        on_grid = gradient_operator(grid, scheme="backward", time=0.0, bc=grid.get_boundary_conditions())[0](U)
     assert not np.allclose(on_own, on_grid)
     np.testing.assert_allclose(got, on_own)
 
@@ -927,8 +928,8 @@ def test_a_grids_operator_wraps_that_grids_axes_whatever_grid_the_bc_was_bound_t
     """A walled grid handed a BC bound to a cylinder returns its own Laplacian, not the cylinder's (#3125)."""
     grid, u = _cylinder_and_field()
     box = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[N, N], boundary_conditions=no_flux_bc(dimension=2))
-    handed = box.get_laplacian_operator(bc=grid.get_boundary_conditions())
-    np.testing.assert_allclose(handed(u), box.get_laplacian_operator()(u), atol=1e-12)
+    handed = laplacian_operator(box, bc=grid.get_boundary_conditions())
+    np.testing.assert_allclose(handed(u), laplacian_operator(box, bc=box.get_boundary_conditions())(u), atol=1e-12)
 
 
 def test_periods_that_state_no_axis_wraps_are_refused_beside_a_bc_bound_to_a_periodic_grid():
