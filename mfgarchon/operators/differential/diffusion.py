@@ -122,8 +122,9 @@ class DiffusionOperator(LinearOperator):
                 placement for the tensor kernels (#2512 row B1); a BC read without one is decided on the grid it is
                 bound to, if any. Its periodic axes wrap.
             periods: Without ``geometry``, the periodic axes of the grid ``u`` lives on, each with its period L, as
-                ``periodic_axes(geometry)`` gives them (#3125); absent, no axis wraps. A ``bc`` that names a face of
-                an axis that wraps, or carries any condition when every axis wraps, is refused (`wrapped_axes`).
+                ``periodic_axes(geometry)`` gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. A
+                ``bc`` that names a face of an axis that wraps, or carries any condition when every axis wraps, is
+                refused.
 
         Raises:
             ValueError: If coefficient shape is invalid for the field shape
@@ -136,11 +137,12 @@ class DiffusionOperator(LinearOperator):
 
         self.spacings = list(spacings)
         self.field_shape = field_shape
+        from mfgarchon.geometry.boundary.conditions import bound_to, wrapped_axes
+
+        bc = bound_to(bc, geometry)  # once, so an application makes no copy
         self.bc = bc
         self.time = time
         self.geometry = geometry
-        from mfgarchon.geometry.boundary.conditions import wrapped_axes
-
         self.periods = wrapped_axes(bc, geometry, periods, dimension=len(field_shape))
         self._ndim = len(field_shape)
 

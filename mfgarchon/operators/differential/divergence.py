@@ -121,8 +121,8 @@ class DivergenceOperator(LinearOperator):
                 must then be in ``periods``.
             time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
             periods: The periodic axes of the grid the field lives on, each with its period L, as
-                ``periodic_axes(geometry)`` gives them (#3125); absent, no axis wraps. A ``bc`` that names a face of
-                such an axis, or carries any condition when every axis wraps, is refused (`wrapped_axes`).
+                ``periodic_axes(geometry)`` gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. A
+                ``bc`` that names a face of such an axis, or carries any condition when every axis wraps, is refused.
 
         Note:
             The vector field input has shape (dimension, Nx, Ny, ...).

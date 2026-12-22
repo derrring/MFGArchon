@@ -143,9 +143,9 @@ class LaplacianOperator(LinearOperator):
                 ``None`` (default) builds the unit Laplacian (caller multiplies by a scalar ``D``).
             periods: The periodic axes of the grid the field lives on, each with its period L, as
                 ``periodic_axes(geometry)`` gives them (#3125). Such an axis wraps, over ``n - 1`` distinct nodes when
-                its last node is the first's twin and ``n`` otherwise (``periodic_layout``); absent, no axis wraps. A
-                ``bc`` that names a face of such an axis, or carries any condition when every axis wraps, is refused
-                (`wrapped_axes`).
+                its last node is the first's twin and ``n`` otherwise (``periodic_layout``); `wrapped_axes` states what
+                None and ``{}`` mean. A ``bc`` that names a face of such an axis, or carries any condition when every
+                axis wraps, is refused.
 
         Raises:
             ValueError: If order != 2 (higher orders not yet implemented)

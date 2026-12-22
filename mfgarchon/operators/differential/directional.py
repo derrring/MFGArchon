@@ -118,8 +118,10 @@ class DirectDerivOperator(LinearOperator):
         self.scheme = scheme
         self.bc = bc
         self.time = time
-        self.periods = dict(periods) if periods else {}
         self.ndim = len(field_shape)
+        from mfgarchon.geometry.boundary.conditions import wrapped_axes
+
+        self.periods = wrapped_axes(bc, periods=periods, dimension=self.ndim)
 
         # Validate and store direction
         direction = np.asarray(direction, dtype=np.float64)

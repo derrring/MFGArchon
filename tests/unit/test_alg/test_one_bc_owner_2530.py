@@ -921,3 +921,49 @@ def test_a_route_with_no_periodic_topology_refuses_a_bc_bound_to_a_periodic_grid
     grid, _ = _cylinder_and_field()
     with pytest.raises(NotImplementedError, match=r"axes \[0\]"):
         create_ghost_buffer_from_bc(grid.get_boundary_conditions(), (N, N), tuple(_H))
+
+
+def test_a_grids_operator_wraps_that_grids_axes_whatever_grid_the_bc_was_bound_to():
+    """A walled grid handed a BC bound to a cylinder returns its own Laplacian, not the cylinder's (#3125)."""
+    grid, u = _cylinder_and_field()
+    box = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[N, N], boundary_conditions=no_flux_bc(dimension=2))
+    handed = box.get_laplacian_operator(bc=grid.get_boundary_conditions())
+    np.testing.assert_allclose(handed(u), box.get_laplacian_operator()(u), atol=1e-12)
+
+
+def test_periods_that_state_no_axis_wraps_are_refused_beside_a_bc_bound_to_a_periodic_grid():
+    """``periods={}`` is a statement, and the grid the BC is bound to contradicts it (`wrapped_axes`, #3125)."""
+    from mfgarchon.geometry.boundary import pad_array_with_ghosts
+
+    grid, u = _cylinder_and_field()
+    with pytest.raises(ValueError, match=r"periods \{\}"):
+        pad_array_with_ghosts(u, grid.get_boundary_conditions(), spacing=_H, periods={})
+
+
+def test_the_fp_system_solves_on_the_problems_grid_whatever_grid_the_bc_was_bound_to():
+    """A walled problem handed a BC bound to a cylinder solves as with its own BC, through the explicit step a callable
+    drift takes, which hands the grid's periods on beside the BC (#3125)."""
+    from mfgarchon.alg.numerical.fp_solvers.fp_fdm_time_stepping import solve_fp_nd_full_system
+
+    n, axis = 9, np.linspace(0.0, 1.0, 9)
+    box, cylinder = (
+        TensorProductGrid(
+            bounds=[(0.0, 1.0)] * 2, Nx_points=[n, n], boundary_conditions=no_flux_bc(dimension=2), periodic_dims=dims
+        )
+        for dims in ((), (0,))
+    )
+    problem = MFGProblem(geometry=box, components=_components(), T=0.02, Nt=3, volatility=SIGMA)
+    m0 = 1.0 + axis[:, None] * (1.0 - axis[:, None]) ** 2 + 0.3 * axis[None, :]
+
+    def solve(bc):
+        return solve_fp_nd_full_system(
+            m0,
+            None,
+            problem,
+            boundary_conditions=bc,
+            show_progress=False,
+            drift_field=lambda t, x, m: np.ones((2, n, n)),
+        )
+
+    own = solve(box.get_boundary_conditions())
+    np.testing.assert_allclose(solve(cylinder.get_boundary_conditions()), own, rtol=0, atol=1e-12)

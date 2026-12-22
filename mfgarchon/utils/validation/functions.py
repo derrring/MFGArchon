@@ -740,8 +740,9 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
     stop_if_refused()
 
     # A boundary segment's callable value, at each probe node on a face of the box, read with the segment that governs
-    # that node, as the solvers read it; the ends of an axis the geometry declares periodic are no face (#3125): the BC is the problem's one (`get_boundary_conditions`, #2530), and the
-    # segment the one `segment_for_point` names. A BC or a placement that its owner refuses is left to its readers.
+    # that node, as the solvers read it. The ends of an axis the geometry declares periodic are no face (#3125). The BC
+    # is the problem's one (`get_boundary_conditions`, #2530), and the segment is the one `segment_for_point` names. A
+    # BC or a placement that its owner refuses is left to its readers.
     try:
         conditions = problem.get_boundary_conditions()
     except _EVALUATION_ERRORS:

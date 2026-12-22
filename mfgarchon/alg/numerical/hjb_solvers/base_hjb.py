@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 # Issue #625: Migrated from tensor_calculus to operators/stencils (tensor_calculus deprecated v0.18.0)
 from mfgarchon.geometry.boundary import pad_array_with_ghosts
 from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
-from mfgarchon.geometry.boundary.conditions import wrapped_axes
+from mfgarchon.geometry.boundary.conditions import bound_to, wrapped_axes
 from mfgarchon.operators.stencils.finite_difference import (
     DEFAULT_NUMERICAL_HAMILTONIAN,
     NumericalHamiltonian,
@@ -849,6 +849,7 @@ def compute_hjb_residual(
     Nx = problem.geometry.get_grid_shape()[0]
     dx = problem.geometry.get_grid_spacing()[0]
     dt = problem.dt
+    bc = bound_to(bc, problem.geometry)  # no copy inside a Newton step, which hands a bound BC
     periods = wrapped_axes(bc, problem.geometry)
 
     # The volatility at t_n; None is the problem's own. NumPy broadcasts a scalar automatically.
@@ -1517,6 +1518,7 @@ def compute_hjb_jacobian(
     Nx = problem.geometry.get_grid_shape()[0]
     dx = problem.geometry.get_grid_spacing()[0]
     dt = problem.dt
+    bc = bound_to(bc, problem.geometry)  # no copy inside a Newton step, which hands a bound BC
     periods = wrapped_axes(bc, problem.geometry)
     eps = 1e-7
 
@@ -1955,6 +1957,7 @@ def solve_hjb_timestep_newton(
     newton_tolerance = checked_inner_tolerance(newton_tolerance, "newton_tolerance", "solve_hjb_timestep_newton")
     if t_idx_n is None:
         t_idx_n = 0
+    bc = bound_to(bc, problem.geometry)  # once per step at most, for the residuals and Jacobians below
 
     # Initial guess for Newton for U_n is U_{n+1} (from current HJB backward step)
     # Use backend-aware copy from compatibility layer
@@ -2284,6 +2287,7 @@ def solve_hjb_system_backward(
     if max_newton_iterations is None:
         max_newton_iterations = DEFAULT_NEWTON_MAX_ITERATIONS
     newton_tolerance = checked_inner_tolerance(newton_tolerance, "newton_tolerance", "solve_hjb_system_backward")
+    bc = bound_to(bc, problem.geometry)  # once per solve, so no step copies it
 
     Nt = problem.Nt + 1
     Nx = problem.geometry.get_grid_shape()[0]

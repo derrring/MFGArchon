@@ -1443,9 +1443,10 @@ class TensorProductGrid(
 
         Args:
             order: Discretization order (currently only order=2 supported)
-            bc: Boundary conditions (None uses grid's default BC). A BC that names a face this grid declares
-                periodic, or any BC beyond ``BoundaryConditions(dimension=d)`` on a grid periodic on every axis, is
-                refused by the operator (`wrapped_axes`, #3125).
+            bc: Boundary conditions (None uses grid's default BC), bound to this grid, whatever grid they were bound to.
+                A BC that names a face this grid declares periodic, or any BC beyond
+                ``BoundaryConditions(dimension=d)`` on a grid periodic on every axis, is refused by the binding
+                (`BoundaryConditions.bind_geometry`, #3125).
 
         Returns:
             LaplacianOperator: scipy LinearOperator for Laplacian
@@ -1458,12 +1459,12 @@ class TensorProductGrid(
             >>> # Or use @ syntax for flattened arrays
             >>> Lu_flat = L @ u.ravel()
         """
+        from mfgarchon.geometry.boundary.conditions import bound_to
         from mfgarchon.operators import LaplacianOperator
 
-        # Use grid's BC if not provided. The operator wraps this grid's periodic axes, whoever supplied the BC, and
-        # refuses a BC part of which would be dropped (#3125).
-        if bc is None:
-            bc = self.get_boundary_conditions()
+        # Use grid's BC if not provided. A supplied one is bound to this grid, whose periodic axes the operator wraps
+        # (#3125).
+        bc = self.get_boundary_conditions() if bc is None else bound_to(bc, self)
 
         return LaplacianOperator(
             spacings=self.spacing,
@@ -1494,7 +1495,8 @@ class TensorProductGrid(
             bc: Boundary conditions to use (None uses grid's default BC).  Mirrors the
                 ``bc=`` parameter of ``get_laplacian_operator`` so callers with a
                 solver-level BC override can thread it in without mutating the grid.
-                Issue #1255 (A), 2026-06-10 audit. Refused as ``get_laplacian_operator`` refuses it (#3125).
+                Issue #1255 (A), 2026-06-10 audit. Bound to this grid, and refused, as in
+                ``get_laplacian_operator`` (#3125).
 
         Returns:
             If direction is None:
@@ -1509,13 +1511,13 @@ class TensorProductGrid(
             >>> du_dx = grad_x(u)
             >>> du_dy = grad_y(u)
         """
+        from mfgarchon.geometry.boundary.conditions import bound_to
         from mfgarchon.operators import PartialDerivOperator
 
         # Use caller-supplied BC if provided, otherwise fall back to grid's own BC.
         # Matches the pattern of get_laplacian_operator.
-        # Issue #1255 (A), 2026-06-10 audit. The operator wraps this grid's periodic axes, whoever supplied the BC (#3125).
-        if bc is None:
-            bc = self.get_boundary_conditions()
+        # Issue #1255 (A), 2026-06-10 audit. A supplied BC is bound to this grid (#3125).
+        bc = self.get_boundary_conditions() if bc is None else bound_to(bc, self)
 
         # Create operator(s)
         if direction is not None:

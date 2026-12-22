@@ -68,7 +68,7 @@ from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.boundary.applicator_base import (
     LinearConstraint,
 )
-from mfgarchon.geometry.boundary.conditions import BoundaryConditions, wrapped_axes
+from mfgarchon.geometry.boundary.conditions import BoundaryConditions, bound_to, wrapped_axes
 from mfgarchon.geometry.boundary.periodic import periodic_spans, repeated_endpoint_mirror
 from mfgarchon.geometry.boundary.types import BCType, BoundaryFace, segment_value
 from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
@@ -1242,6 +1242,7 @@ def solve_fp_nd_full_system(
         boundary_conditions = (
             BoundaryConditions(dimension=ndim) if len(periodic_axes(grid)) == ndim else no_flux_bc(dimension=ndim)
         )
+    boundary_conditions = bound_to(boundary_conditions, grid)  # once: the steps' own binds make no copy
 
     # Progress bar for forward timesteps
     # n_time_points - 1 steps to go from t=0 to t=T
@@ -1580,6 +1581,8 @@ def solve_timestep_tensor_explicit(
         Updated density at next timestep
     """
     from mfgarchon.operators.differential.diffusion import apply_diffusion
+
+    boundary_conditions = bound_to(boundary_conditions, grid)
 
     # Evaluate tensor at current state
     if callable(tensor_field):

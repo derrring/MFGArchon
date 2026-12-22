@@ -13,8 +13,8 @@
     `ImplicitHeatSolver` passes its own), `tensor_calculus.diffusion`, `FDMApplicator.enforce_values`,
     `InterpolationApplicator.enforce_values`, `MeshfreeApplicator.apply` and `apply_particles`,
     `ImplicitApplicator.apply`, `ParticleApplicator.apply`, `bc_to_topology_calculator` and
-    `create_ghost_buffer_from_bc`, `per_axis_operations`, `HJBGFDMSolver`, and a `components.boundary_conditions` given on
-    a geometry that declares none. Before, the BC handed in decided which axes `pad_array_with_ghosts` and a grid's
+    `create_ghost_buffer_from_bc`, `per_axis_operations`, `HJBGFDMSolver`, and a `components.boundary_conditions` given
+    on a geometry that declares none. Before, the BC handed in decided which axes `pad_array_with_ghosts` and a grid's
     operator getters wrapped, so a Dirichlet BC handed beside a periodic grid gave Dirichlet ghosts there, and on a torus
     `HJBGFDMSolver` solved as if a `components.boundary_conditions` or its own BC were not given. A
     `components.boundary_conditions` bound to another grid whose periodic axes differ from the problem's geometry is
@@ -33,7 +33,11 @@
     `solve_timestep_explicit_with_drift` default to it there instead of a no-flux BC.
   - `bc=None` governs no face. `PreallocatedGhostBuffer`, `pad_array_with_ghosts` and the operators that take `bc=`
     wrap the axes the geometry declares, or those in `periods=` where no geometry is passed, and refuse `bc=None`
-    beside an axis that has no period. A BC bound to a grid, handed with neither, wraps the axes that grid declares. Before, `bc=None` wrapped every axis, as if the grid were periodic.
+    beside an axis that has no period. A BC bound to a grid, handed with neither, wraps the axes that grid declares,
+    and `periods=` that differ from that grid's are refused, `periods={}` ("no axis wraps") included.
+    `TensorProductGrid.get_laplacian_operator` and `get_gradient_operator` bind the BC they are handed to their own
+    grid, so one bound to another grid gives this grid's operator. Before, `bc=None` wrapped every axis, as if the
+    grid were periodic.
   - At a box corner one of whose faces is periodic, the particle solver's corner order runs over the other faces only:
     a face of a periodic axis wraps by the geometry's declaration and carries no priority, so it no longer decides
     whether a particle at the corner is absorbed.

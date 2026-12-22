@@ -1090,12 +1090,12 @@ class PreallocatedGhostBuffer:
             periods: For an array with no ``geometry``: its periodic axes, each with its period L, as
                 ``periodic_axes(geometry)`` gives them for the grid it lives on (#3125); with ``geometry``, periods that
                 differ from its own are refused. Such an axis is wrapped, not given a wall, and where its last node sits
-                is decided from L, its node count and the spacing (``periodic_layout``). With neither, no axis wraps,
-                and the BC answers every face.
+                is decided from L, its node count and the spacing (``periodic_layout``). `wrapped_axes` states what
+                None and ``{}`` mean.
 
         Raises:
-            ValueError: If order < 1, if a periodic axis is out of range, if ``periods`` is given without
-                ``spacing``, if a periodic axis's L, node count and spacing fit neither layout, or if
+            ValueError: If order < 1, if a periodic axis is out of range, if an axis wraps and no
+                ``spacing`` is known, if a periodic axis's L, node count and spacing fit neither layout, or if
                 ``boundary_conditions`` is None and an axis has no period; from `wrapped_axes`, if
                 ``boundary_conditions`` names a face of a wrapped axis, or carries any condition where every axis
                 wraps (#3125)
@@ -1167,8 +1167,8 @@ class PreallocatedGhostBuffer:
         if periods:
             if spacing is None:
                 raise ValueError(
-                    f"periods {dict(periods)} were given without spacing=: where a periodic axis's last node sits is "
-                    "decided from its period, node count and spacing, so pass the grid's spacing."
+                    f"the axes {dict(periods)} (axis: period) wrap, and no spacing= was given: where a periodic axis's "
+                    "last node sits is decided from its period, node count and spacing, so pass the grid's spacing."
                 )
             for axis, period in sorted(periods.items()):
                 if not 0 <= axis < self._dimension:

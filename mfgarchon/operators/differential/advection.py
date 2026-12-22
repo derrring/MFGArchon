@@ -202,8 +202,8 @@ class AdvectionOperator(LinearOperator):
                 at no-flux walls. Mirrors ``LaplacianOperator.mass_conservative``
                 (Issue #1184 diffusion half / #1202).
             periods: The periodic axes of the grid the field lives on, each with its period L, as
-                ``periodic_axes(geometry)`` gives them (#3125); absent, no axis wraps. A ``bc`` that names a face of
-                such an axis, or carries any condition when every axis wraps, is refused (`wrapped_axes`).
+                ``periodic_axes(geometry)`` gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. A
+                ``bc`` that names a face of such an axis, or carries any condition when every axis wraps, is refused.
 
         Raises:
             ValueError: If scheme or form invalid

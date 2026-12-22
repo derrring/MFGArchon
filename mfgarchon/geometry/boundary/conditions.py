@@ -2107,6 +2107,18 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 # =============================================================================
 
 
+def bound_to(bc: Any, geometry: Any) -> Any:
+    """``bc`` bound to ``geometry``, for a function that holds both and hands `periods` on, so that the two come from one
+    grid (`wrapped_axes`, #3125).
+
+    A BC bound to that grid already comes back uncopied. ``bc`` comes back as given where there is nothing to bind: no
+    geometry, or a ``bc`` that is not a `BoundaryConditions` (None, or an object its reader refuses by name).
+    """
+    if geometry is None or not isinstance(bc, BoundaryConditions):
+        return bc
+    return bc.bind_geometry(geometry)
+
+
 def wrapped_axes(
     bc: BoundaryConditions | None,
     geometry: Any = None,
@@ -2117,10 +2129,11 @@ def wrapped_axes(
     """Which axes a computation that holds ``bc`` wraps, each with its period L: the one answer for a reader that holds
     a boundary condition (#3125). A reader that holds none asks `periodic_axes`.
 
-    The axes are those of ``geometry`` (`periodic_axes`) when it is given, else of the geometry ``bc`` is bound to, as
-    every other query of the owner reads it (`BoundaryConditions._query_geometry`), and ``periods`` that differ from
-    them are refused. With neither, they are ``periods``, as `periodic_axes` gave them for the grid the caller's array
-    lives on; with none of these, no axis wraps. The binding is a weak reference: a BC whose grid has been collected,
+    Three things can say which axes wrap. ``geometry`` decides (`periodic_axes`) when it is given, else the geometry
+    ``bc`` is bound to, as every other query of the owner reads it (`BoundaryConditions._query_geometry`), else
+    ``periods``, as `periodic_axes` gave them for the grid the caller's array lives on. ``periods=None`` says nothing;
+    a dict is a statement, and ``{}`` states that no axis wraps. A statement that differs from the geometry that decides
+    is refused. Where nothing says, no axis wraps. The binding is a weak reference: a BC whose grid has been collected,
     handed on with neither ``geometry`` nor ``periods``, carries nothing that says an axis wraps.
 
     ``bc`` is refused where part of it would be dropped: a segment naming a face of a wrapped axis, since that face does
@@ -2133,14 +2146,14 @@ def wrapped_axes(
     walled domain. `BoundaryConditions.bind_geometry` runs this, and so does each reader that holds a BC and asks which
     axes wrap. The checks are kept in ``bc``'s per-geometry memo, so a reader that asks at every point runs them once.
     """
+    decider = "the geometry passed"
     if geometry is None and isinstance(bc, BoundaryConditions):
-        geometry = bc._query_geometry(None)
+        geometry, decider = bc._query_geometry(None), "the geometry this BC is bound to"
     if geometry is not None:
         axes = periodic_axes(geometry)
-        if periods and dict(periods) != axes:
+        if periods is not None and dict(periods) != axes:
             raise ValueError(
-                f"periods {dict(periods)} contradict the periodic axes {axes} the geometry declares; the geometry "
-                "decides them (#3125)."
+                f"periods {dict(periods)} contradict the periodic axes {axes} of {decider}, which decides them (#3125)."
             )
     else:
         axes = dict(periods) if periods else {}

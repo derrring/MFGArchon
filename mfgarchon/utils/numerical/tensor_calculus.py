@@ -127,7 +127,7 @@ def gradient(
         Current time for time-dependent BCs.
     periods : dict[int, float], optional
         The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
-        gives them (#3125). Absent, no axis wraps, and ``bc`` must govern every face.
+        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
 
     Returns
     -------
@@ -246,7 +246,7 @@ def divergence(
         Current time for time-dependent BCs.
     periods : dict[int, float], optional
         The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
-        gives them (#3125). Absent, no axis wraps, and ``bc`` must govern every face.
+        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
 
     Returns
     -------
@@ -316,7 +316,7 @@ def laplacian(
         placement (#2512 row B1); without it, the grid ``bc`` is bound to, if any. Its periodic axes wrap.
     periods : dict[int, float], optional
         The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
-        gives them (#3125). Absent, no axis wraps, and ``bc`` must govern every face.
+        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
 
     Returns
     -------
@@ -373,7 +373,7 @@ def hessian(
         Current time for time-dependent BCs.
     periods : dict[int, float], optional
         The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
-        gives them (#3125). Absent, no axis wraps, and ``bc`` must govern every face.
+        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
 
     Returns
     -------
@@ -475,8 +475,8 @@ def diffusion(
         placement (#2512 row B1); without it, the grid ``bc`` is bound to, if any. Its periodic axes wrap.
     periods : dict[int, float], optional
         The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
-        gives them (#3125). Absent, no axis wraps, and ``bc`` must govern every face. A ``bc`` that names a face of
-        an axis that wraps, or carries any condition when every axis wraps, is refused (`wrapped_axes`).
+        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
+        A ``bc`` that names a face of an axis that wraps, or carries any condition when every axis wraps, is refused.
 
     Returns
     -------
@@ -508,9 +508,10 @@ def diffusion(
     >>> Sigma_field[..., 1, 1] = sigma_y  # σ_yy(x,y)
     >>> diff = diffusion(u, Sigma_field, [dx, dy], bc=bc)
     """
-    from mfgarchon.geometry.boundary.conditions import wrapped_axes
+    from mfgarchon.geometry.boundary.conditions import bound_to, wrapped_axes
 
     d = u.ndim
+    bc = bound_to(bc, geometry)
     periods = wrapped_axes(bc, geometry, periods, dimension=d)
 
     # Dispatch based on coefficient type. RFC #1596 (Path A): coeff is the PDE diffusion tensor D,
@@ -614,7 +615,7 @@ def advection(
         Current time for time-dependent BCs.
     periods : dict[int, float], optional
         The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
-        gives them (#3125). Absent, no axis wraps, and ``bc`` must govern every face.
+        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
 
     Returns
     -------
