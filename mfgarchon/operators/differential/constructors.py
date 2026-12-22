@@ -62,7 +62,7 @@ def _evenly_spaced(nodes: NDArray) -> bool:
     gaps = np.diff(nodes)
     if gaps.size < 2:
         return True
-    rounding = 8 * np.finfo(float).eps * float(np.max(np.abs(nodes)))
+    rounding = 8 * float(np.finfo(float).eps) * float(np.max(np.abs(nodes)))
     return float(np.ptp(gaps)) <= 1e-9 * float(np.max(gaps)) + rounding
 
 
