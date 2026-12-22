@@ -55,7 +55,7 @@ def require_uniform_grid(geometry: Any, consumer: str) -> CartesianGrid:
         raise ValueError(
             f"{consumer} needs a CartesianGrid with uniform spacing, and the nodes of this {name} are graded on axes "
             f"{list(graded)}: the gaps between them differ, as a fraction of the largest, by {by}. If the axis is meant "
-            f"to be even, build its nodes with np.linspace and do not round them."
+            f"to be even, use a TensorProductGrid with its default spacing_type."
         )
     return geometry
 

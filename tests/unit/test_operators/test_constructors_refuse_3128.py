@@ -129,8 +129,8 @@ READS_ONE_SPACING = {
 
 @pytest.mark.parametrize("consumer", READS_ONE_SPACING)
 def test_an_uneven_axis_is_refused_by_what_reads_one_spacing(consumer):
-    """Each of these takes the spacing the grid declares as the gap between its nodes, so an uneven axis that declares
-    one is solved wrongly without an error (#3133)."""
+    """Each of these takes one spacing per axis as the gap between its nodes. A `TensorProductGrid` with uneven nodes has
+    none to give, and is refused here by name rather than later by its `get_grid_spacing` (#2567)."""
     grid = TensorProductGrid(
         bounds=[(0.0, 1.0)],
         Nx_points=[11],
