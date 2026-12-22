@@ -56,7 +56,7 @@ class MeshlessGalerkinHJBSolver(WeakFormHJBSolver):
     _scheme_family = SchemeFamily.MESHLESS_GALERKIN
 
     # The natural BC carries du/dn = 0 (no-flux, homogeneous Neumann, and reflection, which induces it on
-    # the value) and Nitsche carries a Dirichlet value; PERIODIC and ROBIN raised only at solve time.
+    # the value) and Nitsche carries a Dirichlet value.
     # Undeclared, the gate returned early and a Neumann value was dropped: neumann_bc(value=0.7) solved
     # identically to 0.0 (#2512 S4).
     _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN, BCType.REFLECTING, BCType.DIRICHLET})

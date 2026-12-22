@@ -1360,10 +1360,8 @@ class HJBGFDMSolver(BaseHJBSolver):
         2. **Uniform BC**: read global type from ``_bc_config``.
 
         For mixed BC where the point was *not* pre-classified, this method
-        raises ``ValueError`` rather than silently falling back to
-        ``self.boundary_conditions.default_bc`` (historically defaulted to
-        PERIODIC — the source of silent zero Jacobian rows; Issue #1100 removed
-        that implicit default so it is now ``None``/fail-loud). The
+        raises ``ValueError`` rather than falling back to
+        ``self.boundary_conditions.default_bc`` (#1100). The
         pre-classification at __init__ already raised on unmatched points
         with full diagnostic; reaching here means the boundary_indices set
         was mutated after __init__, which is a programmer error.
@@ -1447,10 +1445,8 @@ class HJBGFDMSolver(BaseHJBSolver):
           they are read from ``domain_sdf`` (``BoundaryConditions.face_segments_at_point``).
 
         Raises if any boundary point cannot be classified to a face or matched
-        to a segment. This converts a class of latent failures — the historical
-        silent ``default_bc=PERIODIC`` fallback (removed in Issue #1100) plus
-        zero Jacobian rows discovered 80 Newton iterations later — into a loud,
-        diagnosable construction-time error.
+        to a segment, so an unclassified point is an error at construction and not a
+        zero Jacobian row found during the solve (#1100).
 
         Only runs for mixed-BC setups; uniform BC keeps the global-type fast
         path. Skipped entirely if ``len(self.boundary_indices) == 0``.

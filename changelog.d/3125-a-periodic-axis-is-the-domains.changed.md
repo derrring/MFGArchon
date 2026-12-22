@@ -45,9 +45,6 @@
     `NotImplementedError` on one periodic on some axes only, since `boundary_mode` is one mode for every axis.
   - The meshless Galerkin pair refuses a geometry with a periodic axis (`refuse_what_nitsche_cannot_place`,
     `NotImplementedError`), where it refused a periodic BC.
-  - `tensor_calculus.gradient`, `divergence`, `laplacian`, `hessian` and `advection`, and `diffusion` with a scalar
-    coefficient, no longer take a torch tensor (`backend=` a `TorchBackend`) on a periodic field: they raise `TypeError`
-    there, as they always did on a walled field.
   - `HJBFDMSolver.build_linearized_operator`, and so `BlockIterator(adjoint_mode="jacobian_transpose")`, refuses a
     geometry with a periodic axis (`NotImplementedError`), where it refused a periodic BC.
   - On a 2-D `Hyperrectangle`, `periodic_dims=(0, 0)` and `periodic_dims=(5,)` are refused, naming the repeated or

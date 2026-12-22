@@ -48,7 +48,7 @@ See Also:
 
 # =============================================================================
 # Position-based functions (stateless, canonical implementation)
-# For PERIODIC utilities, use mfgarchon.geometry.boundary.periodic instead
+# For a periodic axis, use mfgarchon.geometry.boundary.periodic instead
 # =============================================================================
 from .position import (
     absorb_at_walls,
@@ -74,8 +74,8 @@ from .strategies import (
 from .velocity import reflect_velocity, reflect_velocity_with_normal
 
 __all__ = [
-    # Position-based (for NON-PERIODIC boundaries)
-    # For PERIODIC, use mfgarchon.geometry.boundary.periodic
+    # Position-based (for walls)
+    # For a periodic axis, use mfgarchon.geometry.boundary.periodic
     "reflect_positions",
     "fold_axis",
     "absorb_at_walls",

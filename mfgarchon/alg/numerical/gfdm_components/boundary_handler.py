@@ -693,11 +693,7 @@ class BoundaryHandler:
         consulted for each boundary point individually. This handles mixed
         BC correctly (apply ghost to wall segments only, skip exit). When
         not provided, falls back to the legacy global ``_bc_property_
-        getter("type")`` check — correct only for uniform BC. Previously
-        this method returned early on any mixed-BC setup (the global type
-        is not uniform, fallback hit ``default_bc=PERIODIC``, the check
-        ``bc_type in ("neumann", "no_flux")`` failed, and ghost augmentation
-        silently did nothing on every mixed-BC user).
+        getter("type")`` check — correct only for uniform BC.
 
         Must be called after neighborhood structure is built and before
         Taylor matrix construction.
