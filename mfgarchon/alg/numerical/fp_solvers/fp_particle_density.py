@@ -3,7 +3,6 @@ Dimension-agnostic density estimation for particle-based FP solvers (Issue #635)
 
 This module provides unified functions that work for any dimension:
 - Density normalization
-- Gradient computation
 - Brownian increment generation
 
 All functions accept both 1D and nD inputs with consistent APIs.
@@ -12,7 +11,6 @@ Internal optimizations (e.g., scipy fast path for 1D) are implementation details
 Usage:
     from mfgarchon.alg.numerical.fp_solvers.fp_particle_density import (
         normalize_density,
-        compute_gradient,
         generate_brownian_increment,
     )
 """
@@ -25,9 +23,6 @@ import numpy as np
 
 if TYPE_CHECKING:
     from types import ModuleType
-
-# Issue #625: Migrated from tensor_calculus to operators/stencils
-from mfgarchon.operators.stencils.finite_difference import gradient_nd
 
 # =============================================================================
 # Density Normalization (unified)
@@ -80,61 +75,6 @@ def normalize_density(
     if total_mass > 1e-14:
         return density / total_mass
     return density
-
-
-# =============================================================================
-# Gradient Computation (unified)
-# =============================================================================
-
-
-def compute_gradient(
-    grid_values: np.ndarray,
-    spacings: float | list[float] | tuple[float, ...],
-) -> np.ndarray:
-    """
-    Compute gradient of a scalar field on a grid (dimension-agnostic).
-
-    Uses central differences via stencils.gradient_nd utility.
-
-    Parameters
-    ----------
-    grid_values : np.ndarray
-        Scalar field values on grid, shape (N1,) for 1D or (N1, N2, ..., Nd) for nD
-    spacings : float or list[float]
-        Grid spacing(s). Single float for 1D, list for nD.
-
-    Returns
-    -------
-    gradient : np.ndarray
-        Gradient field.
-        - 1D: shape (N1,) - single component
-        - nD: shape (N1, N2, ..., Nd, d) - last axis is gradient components
-
-    Examples
-    --------
-    >>> field_1d = np.linspace(0, 1, 50)**2
-    >>> grad_1d = compute_gradient(field_1d, 0.02)  # shape (50,)
-    >>> field_2d = X**2 + Y**2  # meshgrid
-    >>> grad_2d = compute_gradient(field_2d, [0.05, 0.05])  # shape (Nx, Ny, 2)
-
-    Note:
-        Issue #625: Migrated from tensor_calculus.gradient_simple to stencils.gradient_nd
-    """
-    # Normalize spacings to list
-    if isinstance(spacings, (int, float)):
-        spacings = [float(spacings)]
-    else:
-        spacings = list(spacings)
-
-    # gradient_nd returns list of arrays (one per dimension)
-    grad_components = gradient_nd(grid_values, spacings)
-
-    if len(grad_components) == 1:
-        # 1D: return flat array (backward compatible)
-        return grad_components[0]
-
-    # nD: stack into single array with last axis = dimension
-    return np.stack(grad_components, axis=-1)
 
 
 # =============================================================================
