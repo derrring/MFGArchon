@@ -756,7 +756,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             # discarded, so the FP equation silently solved on the HJB grid (Issue #1765).
             # Differing geometries now raise NotImplementedError. To resample between two
             # resolutions, drive GeometryProjector explicitly:
-            from mfgarchon.geometry import GeometryProjector, TensorProductGrid
+            from mfgarchon.geometry import TensorProductGrid
+            from mfgarchon.operators import GeometryProjector
             from mfgarchon.geometry.boundary import no_flux_bc
             hjb_grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[41], boundary_conditions=no_flux_bc(1))
             fp_grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[11], boundary_conditions=no_flux_bc(1))
@@ -1093,7 +1094,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                     "  - Same discretisation for both? Pass `geometry=` once, or bind one object "
                     "to both names.\n"
                     "  - Genuinely want two resolutions? Drive it yourself:\n"
-                    "      from mfgarchon.geometry import GeometryProjector\n"
+                    "      from mfgarchon.operators import GeometryProjector\n"
                     "      projector = GeometryProjector(hjb_geometry=a, fp_geometry=b)\n"
                     "      m_on_fp = projector.project_hjb_to_fp(m_on_hjb)\n"
                     "This compares identity, not equality: three attempts at deciding whether two "
@@ -1105,7 +1106,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             # Identical geometries are equivalent to the unified path and are allowed through.
             final_hjb_geometry = hjb_geometry
             final_fp_geometry = fp_geometry
-            from mfgarchon.geometry import GeometryProjector
+            from mfgarchon.operators import GeometryProjector
 
             self._hold(
                 "geometry_projector",

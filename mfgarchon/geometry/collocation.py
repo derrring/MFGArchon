@@ -927,7 +927,7 @@ class ImplicitDomainCollocation(BaseCollocationStrategy):
 
         Note:
             Issue #662: Numerical fallback delegated to canonical implementation
-            in operators/differential/function_gradient.py
+            in utils/numerical/function_gradient.py
         """
         # Issue #543: Use try/except for optional method instead of hasattr()
         # Try analytical gradient first
@@ -937,7 +937,7 @@ class ImplicitDomainCollocation(BaseCollocationStrategy):
             pass
 
         # Finite difference fallback (Issue #662: use canonical implementation)
-        from mfgarchon.operators.differential.function_gradient import function_gradient
+        from mfgarchon.utils.numerical.function_gradient import function_gradient
 
         return function_gradient(self.geometry.signed_distance, points, eps=eps)
 
@@ -949,7 +949,7 @@ class ImplicitDomainCollocation(BaseCollocationStrategy):
             Issue #662: Uses canonical implementation from operators/.
         """
         # Issue #662: Use canonical implementation
-        from mfgarchon.operators.differential.function_gradient import geometry_outward_normal
+        from mfgarchon.geometry.sdf_gradient import geometry_outward_normal
 
         # Try analytical gradient first, then numerical
         try:

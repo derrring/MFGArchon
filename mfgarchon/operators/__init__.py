@@ -9,6 +9,7 @@ Organization:
     interaction/      - Spatial agent-agent game coupling: convolution F[m]=K*m,
                         kernel zoo, energy functionals with analytic Lions derivatives
     interpolation/    - Interpolation and projection operators
+    level_set/        - Level set evolution, reinitialization and curvature
     stencils/         - Low-level finite difference stencils
     reconstruction/   - High-order reconstruction strategies (WENO, ENO)
 

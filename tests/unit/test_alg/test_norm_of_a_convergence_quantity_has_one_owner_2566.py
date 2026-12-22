@@ -935,14 +935,14 @@ EXCLUDED = {
     "mfgarchon/geometry/implicit/implicit_domain.py": {
         "ImplicitDomain._join_seams": (GEOMETRY, ("max-abs",)),
     },
-    "mfgarchon/geometry/level_set/core.py": {
+    "mfgarchon/operators/level_set/core.py": {
         "LevelSetEvolver.evolve_step": (GEOMETRY, ("max-abs",)),
         "LevelSetFunction.get_normal": (GEOMETRY, ("norm",)),
     },
-    "mfgarchon/geometry/level_set/curvature.py": {
+    "mfgarchon/operators/level_set/curvature.py": {
         "compute_curvature": (GEOMETRY, ("norm",)),
     },
-    "mfgarchon/geometry/level_set/reinitialization.py": {
+    "mfgarchon/operators/level_set/reinitialization.py": {
         "_reinitialize_pde": (
             GEOMETRY,
             (
@@ -972,7 +972,7 @@ EXCLUDED = {
         ),
         "NormalDerivOperator.from_sdf": (OPERATOR, ("norm",)),
     },
-    "mfgarchon/operators/differential/function_gradient.py": {
+    "mfgarchon/geometry/sdf_gradient.py": {
         "_unit_normal": (
             OPERATOR,
             (

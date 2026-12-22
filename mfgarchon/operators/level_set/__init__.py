@@ -44,15 +44,15 @@ Created: 2026-01-18 (Issue #592 - Level Set Methods)
 Part of: Issue #592 Phase 3.1 - Level Set Infrastructure
 """
 
-from mfgarchon.geometry.level_set.core import LevelSetEvolver, LevelSetFunction
-from mfgarchon.geometry.level_set.curvature import compute_curvature
-from mfgarchon.geometry.level_set.eikonal import (
+from mfgarchon.operators.level_set.core import LevelSetEvolver, LevelSetFunction
+from mfgarchon.operators.level_set.curvature import compute_curvature
+from mfgarchon.operators.level_set.eikonal import (
     EikonalSolver,
     FastMarchingMethod,
     FastSweepingMethod,
 )
-from mfgarchon.geometry.level_set.reinitialization import reinitialize
-from mfgarchon.geometry.level_set.time_dependent_domain import TimeDependentDomain
+from mfgarchon.operators.level_set.reinitialization import reinitialize
+from mfgarchon.operators.level_set.time_dependent_domain import TimeDependentDomain
 
 __all__ = [
     # Core level set classes

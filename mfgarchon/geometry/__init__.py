@@ -31,9 +31,6 @@ Note: SimpleGrid1D/2D/3D have been removed. Use TensorProductGrid instead.
 
 from __future__ import annotations
 
-# Geometric operators (now in mfgarchon.operators, re-exported here for convenience)
-from mfgarchon.operators import GeometryProjector, ProjectionRegistry
-
 # AMR stub (for future library integration)
 from .amr import AdaptiveGeometry, AMRNotImplementedError, create_amr_grid, is_adaptive
 
@@ -191,9 +188,6 @@ __all__ = [
     "BoundaryType",
     "is_boundary_aware",
     "validate_boundary_aware",
-    # Geometry projection (Issue #257)
-    "GeometryProjector",
-    "ProjectionRegistry",
     "GridNetwork",
     "MeshData",
     "MeshManager",

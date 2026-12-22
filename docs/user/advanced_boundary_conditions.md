@@ -218,7 +218,7 @@ where $V_n$ is the **normal velocity** of the interface.
 
 **Step 1**: Set up time-dependent domain
 ```python
-from mfgarchon.geometry.level_set import TimeDependentDomain
+from mfgarchon.operators.level_set import TimeDependentDomain
 from mfgarchon.geometry import ImplicitDomain
 
 # Initial interface (e.g., circle at origin with radius 0.5)
@@ -268,7 +268,7 @@ $$
 ```python
 # See: examples/advanced/stefan_problem_1d.py
 
-from mfgarchon.geometry.level_set import TimeDependentDomain
+from mfgarchon.operators.level_set import TimeDependentDomain
 
 # Initial interface at x = 0.5
 phi_init = X[0] - 0.5  # 1D: phi(x) = x - 0.5
@@ -476,7 +476,7 @@ active = constraint.is_active(u_projected)  # Boolean array
 
 ### 6.2 Time-Dependent Domains
 
-**Class**: `mfgarchon.geometry.level_set.TimeDependentDomain`
+**Class**: `mfgarchon.operators.level_set.TimeDependentDomain`
 
 **Constructor**:
 ```python
@@ -501,7 +501,7 @@ geometry_t = td_domain.get_geometry_at_time(t=0.5)
 
 ### 6.3 Level Set Evolver
 
-**Class**: `mfgarchon.geometry.level_set.LevelSetEvolver`
+**Class**: `mfgarchon.operators.level_set.LevelSetEvolver`
 
 **Constructor**:
 ```python

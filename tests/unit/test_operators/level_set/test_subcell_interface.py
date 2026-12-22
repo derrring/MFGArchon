@@ -11,7 +11,7 @@ import numpy as np
 
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
-from mfgarchon.geometry.level_set import LevelSetFunction
+from mfgarchon.operators.level_set import LevelSetFunction
 
 
 class TestSubcellInterface1D:

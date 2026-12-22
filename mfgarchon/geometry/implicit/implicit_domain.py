@@ -354,7 +354,7 @@ class ImplicitDomain(
             True
         """
         # Use canonical implementation from operators/differential (Issue #662)
-        from mfgarchon.operators.differential.function_gradient import geometry_outward_normal
+        from mfgarchon.geometry.sdf_gradient import geometry_outward_normal
 
         return geometry_outward_normal(self.signed_distance, x, eps=eps)
 

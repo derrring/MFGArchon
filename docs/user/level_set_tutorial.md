@@ -146,7 +146,7 @@ import numpy as np
 from scipy.special import erf
 
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.level_set import TimeDependentDomain
+from mfgarchon.operators.level_set import TimeDependentDomain
 
 # Parameters
 x_min, x_max = 0.0, 1.0
@@ -454,7 +454,7 @@ Level set: ∂φ/∂t + V_n|∇φ| = 0
 
 ```python
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.level_set import TimeDependentDomain
+from mfgarchon.operators.level_set import TimeDependentDomain
 
 # 2D Parameters
 x_min, x_max = 0.0, 1.0
@@ -963,7 +963,7 @@ if n % 10 == 0:
 
 ```python
 # Compute mean curvature κ = ∇·(∇φ/|∇φ|)
-from mfgarchon.geometry.level_set import compute_curvature
+from mfgarchon.operators.level_set import compute_curvature
 
 kappa = compute_curvature(phi, grid)
 

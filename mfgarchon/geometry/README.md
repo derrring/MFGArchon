@@ -17,7 +17,6 @@ Each entry is the first line of that package's or module's own docstring.
 - **`graph/`** - Graph-based geometries for MFG problems.
 - **`grids/`** - Cartesian grid geometries for MFG problems.
 - **`implicit/`** - Geometry Infrastructure for Meshfree MFG Methods
-- **`level_set/`** - Level Set Methods for Free Boundary Problems in MFG.
 - **`meshes/`** - Unstructured mesh geometries for MFG problems.
 - **`protocols/`** - Geometry trait protocols for capability-based interface design.
 

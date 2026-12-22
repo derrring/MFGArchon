@@ -7,7 +7,7 @@ per-point distances into a callable for off-grid evaluation (terminal cost
 fields, coefficients, etc.).
 
 Companion to the structured-grid Eikonal solvers at
-`mfgarchon/geometry/level_set/eikonal/` — same problem (distance to source
+`mfgarchon/operators/level_set/eikonal/` — same problem (distance to source
 set, optionally with obstacle constraints), different geometry primitive:
 FMM/FSM on `TensorProductGrid` vs Dijkstra on cloud + k-NN connectivity for
 `ImplicitDomain`-flavoured meshfree setups.
@@ -23,7 +23,7 @@ References
 ----------
 - Sethian (1996) ``A Fast Marching Level Set Method for Monotonically
   Advancing Fronts'' (Proc. Natl. Acad. Sci. USA 93) — the structured-grid
-  analogue at `mfgarchon/geometry/level_set/eikonal/`.
+  analogue at `mfgarchon/operators/level_set/eikonal/`.
 - Dijkstra (1959) ``A Note on Two Problems in Connexion with Graphs''
   (Numer. Math. 1) — the graph-shortest-path algorithm used here.
 """

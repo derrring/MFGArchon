@@ -205,7 +205,7 @@ class LevelSetFunction:
             >>> # For sphere: kappa ≈ 1/R on interface
         """
         # Import here to avoid circular dependency
-        from mfgarchon.geometry.level_set.curvature import compute_curvature
+        from mfgarchon.operators.level_set.curvature import compute_curvature
 
         return compute_curvature(self.phi, self.geometry)
 

@@ -19,8 +19,9 @@ Demonstrates using FEM unstructured mesh for one solver and regular grid for ano
 import numpy as np
 
 from mfgarchon import MFGProblem
-from mfgarchon.geometry import Mesh2D, ProjectionRegistry, TensorProductGrid
+from mfgarchon.geometry import Mesh2D, TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
+from mfgarchon.operators import ProjectionRegistry
 
 
 def demonstrate_fem_mesh_projection_basic():

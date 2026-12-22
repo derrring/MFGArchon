@@ -14120,23 +14120,23 @@
     "tests/unit/test_geometry/grids/test_tensor_grid_regions.py::TestRegionRetrieval::test_get_region_mask_retrieves_correct_mask": [
       "grid_interval_count_reads_as_points"
     ],
-    "tests/unit/test_geometry/level_set/test_level_set_core.py::TestLevelSetFunction::test_1d_creation": [
+    "tests/unit/test_operators/level_set/test_level_set_core.py::TestLevelSetFunction::test_1d_creation": [
       "grid_interval_count_reads_as_points"
     ],
-    "tests/unit/test_geometry/level_set/test_level_set_core.py::TestLevelSetFunction::test_2d_creation": [
+    "tests/unit/test_operators/level_set/test_level_set_core.py::TestLevelSetFunction::test_2d_creation": [
       "grid_interval_count_reads_as_points"
     ],
-    "tests/unit/test_geometry/level_set/test_level_set_core.py::TestLevelSetFunction::test_normal_field_1d": [
+    "tests/unit/test_operators/level_set/test_level_set_core.py::TestLevelSetFunction::test_normal_field_1d": [
       "grid_interval_count_reads_as_points"
     ],
-    "tests/unit/test_geometry/level_set/test_reinitialization.py::TestReinitializationEdgeCases::test_handles_sign_zero": [
+    "tests/unit/test_operators/level_set/test_reinitialization.py::TestReinitializationEdgeCases::test_handles_sign_zero": [
       "grid_spacing_uses_point_count",
       "grid_interval_count_reads_as_points"
     ],
-    "tests/unit/test_geometry/level_set/test_reinitialization.py::TestReinitializationGlobal::test_convergence_tolerance": [
+    "tests/unit/test_operators/level_set/test_reinitialization.py::TestReinitializationGlobal::test_convergence_tolerance": [
       "grid_spacing_uses_point_count"
     ],
-    "tests/unit/test_geometry/level_set/test_subcell_interface.py::TestSubcellInterface1D::test_accuracy_vs_argmin": [
+    "tests/unit/test_operators/level_set/test_subcell_interface.py::TestSubcellInterface1D::test_accuracy_vs_argmin": [
       "grid_interval_count_reads_as_points"
     ],
     "tests/unit/test_geometry/test_bc_applicator.py::TestCalculatorClasses::test_neumann_calculator_agrees_with_the_live_applicator_path": [
@@ -16200,11 +16200,11 @@
         "tests/unit/test_geometry/grids/test_tensor_grid_regions.py::TestRegionMarkingUseCases::test_obstacle_region_marking",
         "tests/unit/test_geometry/grids/test_tensor_grid_regions.py::TestRegionOperations::test_union_regions_two_regions",
         "tests/unit/test_geometry/grids/test_tensor_grid_regions.py::TestRegionRetrieval::test_get_region_mask_retrieves_correct_mask",
-        "tests/unit/test_geometry/level_set/test_level_set_core.py::TestLevelSetFunction::test_1d_creation",
-        "tests/unit/test_geometry/level_set/test_level_set_core.py::TestLevelSetFunction::test_2d_creation",
-        "tests/unit/test_geometry/level_set/test_level_set_core.py::TestLevelSetFunction::test_normal_field_1d",
-        "tests/unit/test_geometry/level_set/test_reinitialization.py::TestReinitializationEdgeCases::test_handles_sign_zero",
-        "tests/unit/test_geometry/level_set/test_subcell_interface.py::TestSubcellInterface1D::test_accuracy_vs_argmin",
+        "tests/unit/test_operators/level_set/test_level_set_core.py::TestLevelSetFunction::test_1d_creation",
+        "tests/unit/test_operators/level_set/test_level_set_core.py::TestLevelSetFunction::test_2d_creation",
+        "tests/unit/test_operators/level_set/test_level_set_core.py::TestLevelSetFunction::test_normal_field_1d",
+        "tests/unit/test_operators/level_set/test_reinitialization.py::TestReinitializationEdgeCases::test_handles_sign_zero",
+        "tests/unit/test_operators/level_set/test_subcell_interface.py::TestSubcellInterface1D::test_accuracy_vs_argmin",
         "tests/unit/test_operators/test_interface_jump.py::TestInterfaceJumpOperator1D::test_1d_gradient_jump",
         "tests/validation/test_stefan_analytical.py::TestStefanEnergyConservation::test_total_energy_preservation"
       ],
@@ -16379,8 +16379,8 @@
         "tests/unit/test_geometry/boundary/test_node_centred_wall_1935.py::test_a_robin_wall_with_a_slope_converges_at_second_order[1.0-1.0]",
         "tests/unit/test_geometry/boundary/test_node_centred_wall_1935.py::test_a_robin_wall_with_a_slope_converges_at_second_order[2.0-0.5]",
         "tests/unit/test_geometry/boundary/test_node_centred_wall_1935.py::test_the_no_flux_wall_row_converges_at_second_order",
-        "tests/unit/test_geometry/level_set/test_reinitialization.py::TestReinitializationEdgeCases::test_handles_sign_zero",
-        "tests/unit/test_geometry/level_set/test_reinitialization.py::TestReinitializationGlobal::test_convergence_tolerance",
+        "tests/unit/test_operators/level_set/test_reinitialization.py::TestReinitializationEdgeCases::test_handles_sign_zero",
+        "tests/unit/test_operators/level_set/test_reinitialization.py::TestReinitializationGlobal::test_convergence_tolerance",
         "tests/unit/test_geometry/test_consolidated_base.py::TestCartesianGridUtilities::test_get_grid_spacing",
         "tests/unit/test_geometry/test_consolidated_base.py::TestSolverOperations::test_laplacian_on_quadratic_function_2d",
         "tests/unit/test_geometry/test_ghost_spacing_1904.py::test_a_linear_field_on_an_anisotropic_grid_is_exact_on_every_axis",

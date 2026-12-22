@@ -14,7 +14,7 @@ from scipy.special import erf
 
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
-from mfgarchon.geometry.level_set import TimeDependentDomain
+from mfgarchon.operators.level_set import TimeDependentDomain
 
 
 class TestNeumannSolution:

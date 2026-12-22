@@ -21,7 +21,7 @@ import pytest
 import numpy as np
 
 from mfgarchon.geometry import TensorProductGrid, dirichlet_bc, no_flux_bc
-from mfgarchon.geometry.level_set.reinitialization import reinitialize
+from mfgarchon.operators.level_set.reinitialization import reinitialize
 
 _LINE = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[101], boundary_conditions=no_flux_bc(dimension=1))
 _X = _LINE.coordinates[0]

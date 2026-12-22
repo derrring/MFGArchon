@@ -40,7 +40,7 @@ def _compute_sdf_gradient(
     """
     Compute SDF gradient using central finite differences.
 
-    It delegates to ``mfgarchon.operators.differential.function_gradient``, after refusing a non-finite point.
+    It delegates to ``mfgarchon.utils.numerical.function_gradient``, after refusing a non-finite point.
 
     Args:
         point: Point at which to evaluate gradient (1D array)
@@ -51,10 +51,10 @@ def _compute_sdf_gradient(
         Gradient vector (same shape as point)
 
     Note:
-        Issue #662: Consolidated into operators/differential/function_gradient.py
+        Issue #662: Consolidated into utils/numerical/function_gradient.py
     """
     # Import canonical implementation (Issue #662)
-    from mfgarchon.operators.differential.function_gradient import function_gradient
+    from mfgarchon.utils.numerical.function_gradient import function_gradient
 
     # Validate input
     point = np.asarray(point, dtype=float)

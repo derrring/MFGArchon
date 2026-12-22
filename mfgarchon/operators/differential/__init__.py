@@ -45,10 +45,6 @@ from mfgarchon.operators.differential.directional import (
     NormalDerivOperator,
 )
 from mfgarchon.operators.differential.divergence import DivergenceOperator
-from mfgarchon.operators.differential.function_gradient import (
-    function_gradient,
-    outward_normal_from_sdf,
-)
 from mfgarchon.operators.differential.gradient import (
     GradientOperator,
     PartialDerivOperator,
@@ -67,9 +63,6 @@ __all__ = [
     "NormalDerivOperator",
     "DivergenceOperator",
     "AdvectionOperator",
-    # Pointwise function gradient (Issue #662)
-    "function_gradient",
-    "outward_normal_from_sdf",
     # Interface operators
     "InterfaceJumpOperator",
 ]
