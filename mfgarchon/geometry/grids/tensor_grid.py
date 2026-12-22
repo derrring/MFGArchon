@@ -260,7 +260,8 @@ class TensorProductGrid(
                 raise ValueError(f"bounds[{i}] = ({lo}, {hi}) must be finite.")
 
         self._dimension = dimension
-        self.bounds = list(bounds)
+        # In float64 whatever type they came in: float32 rounds every gap, and an int8 span wraps (#2836)
+        self.bounds = bounds = [(float(lo), float(hi)) for lo, hi in bounds]
         self.spacing_type = spacing_type
 
         # Create coordinate arrays.

@@ -5,8 +5,8 @@
   - float32 points against bounds given as Python numbers are wrapped in float64 and rounded once, so the result is
     the exact wrap rounded to float32; the grid's own float32 arithmetic was off by up to 24030 ulps (a sample of
     60000 points, spans up to 1e6);
-  - bounds given as NumPy float32 scalars beside Python floats are read in float64, where the grid's own arithmetic
-    rounded the span to float32; `get_periods()` still reports the float32 span, about 1e-8 away at a span of 0.3;
+  - bounds given as NumPy float32 scalars are read in float64, where the grid's own arithmetic rounded the span to
+    float32;
   - a list of points, a tuple point and a Python float are accepted, where they raised `AttributeError`;
   - points whose width is not the grid's dimension, a 0-d point on a grid of two or more dimensions, and a
     `(2, N, d)` array with N other than d raise `ValueError`, where they came back wrapped by the grid's own reading

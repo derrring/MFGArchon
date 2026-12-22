@@ -366,9 +366,8 @@ def interpolate_particles_to_grid(
 def _lattice_spacings(axes: Sequence[NDArray[np.floating]]) -> list[float] | None:
     """The spacings of ``axes`` when they are a lattice `kde_resolves_on_grid` can read, the one test of that for axes
     no grid declares a usable spacing for: this utility's own and a caller's; the projector's on a TensorProductGrid
-    declared custom, or declared uniform with a spacing that is not positive and finite (an axis of one node, or
-    integer bounds whose span wraps in their dtype, #2836); and the solver's on such a declared spacing. A grid
-    declared uniform otherwise is read at the spacing it declares. Each axis of at least two finite
+    declared custom, or declared uniform with an axis of one node, whose spacing is 0. A grid declared uniform otherwise
+    is read at the spacing it declares. Each axis of at least two finite
     nodes, whose span last - first is finite in float64, lies on the lattice of positive spacing
     h = (last - first) / (n - 1) through its first node, to within `_LATTICE_NODE_TOL` h. The nodes are measured from
     the first, so the test's own rounding does not add an offset's to the nodes', and an axis rounded to float32 passes

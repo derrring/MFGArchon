@@ -510,77 +510,6 @@ def test_a_sample_narrower_than_the_grid_is_deposited_where_its_kernel_was_read_
     assert solver.deposited_levels == list(range(1, len(M)))
 
 
-@pytest.mark.parametrize(
-    ("bounds", "nx", "sd"),
-    [
-        ([(np.float32(1e3), np.float32(1e3 + 1.0))] * 2, 51, 0.0),
-        ([(np.float32(1e3), np.float32(1e3 + 1.0))] * 2, 51, 0.001),
-        ([(np.float32(100.0), np.float32(101.0))], 1001, 0.0),
-    ],
-    ids=["2-D float32 at 1e3, a point", "2-D float32 at 1e3, sd 0.001", "1-D float32 at 100, a point"],
-)
-def test_the_solver_gates_a_grid_declared_uniform_at_its_spacing_whatever_its_rounding(bounds, nx, sd):
-    """A grid declared uniform whose float32 nodes sit further from a lattice than the lattice test's 1e-3 spacings:
-    the solver gates it at the spacing it declares, so 300 particles at one point, or a narrow sample between nodes,
-    are deposited at every level the reader builds, mass 1 on the grid's measure. Gated by the test's spacings
-    (da35f1df), the points raised and the narrow sample kept a kernel of mass 1.8e-149, as on main."""
-    from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
-    from mfgarchon.geometry import TensorProductGrid
-    from mfgarchon.geometry.boundary import no_flux_bc
-    from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
-    from mfgarchon.utils.numerical.particle.interpolation import _lattice_spacings
-
-    d = len(bounds)
-    grid = TensorProductGrid(bounds=bounds, Nx_points=[nx] * d, boundary_conditions=no_flux_bc(dimension=d))
-    assert grid.is_uniform
-    assert _lattice_spacings(geometry_grid_axes(grid)) is None
-    problem = _problem(nx, d, volatility=0.0, bounds=bounds)
-    centre = np.array([float(lo) for lo, _ in bounds]) + np.array([0.53, 0.47][:d])
-    particles = centre + sd * np.random.default_rng(3).standard_normal((300, d))
-    solver = FPParticleSolver(problem, num_particles=300, seed=5)
-    M = np.asarray(
-        solver.solve_fp_system(
-            M_initial=None,
-            drift_field=lambda t, x, m: np.zeros_like(x[0]),
-            initial_particles=particles,
-            drift_needs_density=False,
-            show_progress=False,
-        )
-    )
-    assert solver.deposited_levels == list(range(1, len(M)))
-    weights = problem.spatial_measure().weights
-    for level in M[1:]:
-        assert float(np.sum(level * weights)) == pytest.approx(1.0, rel=1e-6)
-
-
-@pytest.mark.parametrize(("sd", "deposited"), [(0.0, True), (20.0, False)], ids=["a point", "a wide sample"])
-def test_the_solver_reads_the_nodes_lattice_where_the_declared_spacing_is_not_positive(sd, deposited):
-    """int8 bounds (-100, 100), whose span wraps in their dtype, declare a spacing of -5.6 (#2836) while the nodes are
-    20 apart: the solver gates at the nodes' lattice, as the projector does, so 300 particles at one point are
-    deposited at every level and a wide sample keeps its kernel, each of mass 1 on the grid's measure. Read at the
-    declared spacing (78ff7279), every sample was refused by name; main returned mass 1 on the wide sample."""
-    from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
-
-    with np.errstate(over="ignore"):  # the grid's own span wraps in int8 (#2836)
-        problem = _problem(11, 1, volatility=0.0, bounds=[(np.int8(-100), np.int8(100))])
-    assert problem.geometry.get_grid_spacing()[0] < 0
-    particles = 6.0 + sd * np.random.default_rng(3).standard_normal((300, 1))
-    solver = FPParticleSolver(problem, num_particles=300, seed=5)
-    M = np.asarray(
-        solver.solve_fp_system(
-            M_initial=None,
-            drift_field=lambda t, x, m: np.zeros_like(x[0]),
-            initial_particles=particles,
-            drift_needs_density=False,
-            show_progress=False,
-        )
-    )
-    assert solver.deposited_levels == (list(range(1, len(M))) if deposited else [])
-    weights = problem.spatial_measure().weights
-    for level in M[1:]:
-        assert float(np.sum(level * weights)) == pytest.approx(1.0, rel=1e-6)
-
-
 def _deposited_on(path):
     """The levels one solve deposits, on ``path``, for a crowd at one node (no spread) under no diffusion: every level
     the reader builds. The grid-drift paths build level 0 from the sampled particles; the callable path takes it from
@@ -969,9 +898,7 @@ def test_the_deposit_is_the_tents_of_a_graded_grid():
 def test_the_projector_deposits_a_sample_its_grid_cannot_read():
     """The particle-to-grid projector on a uniform grid, and on the same lattice declared custom: the narrow sample is
     its tent deposit, mass 1 on the grid's weights, where the KDE at the nodes had mass 0 (b1727062 read the KDE on the
-    custom one); the wide one is still scipy's KDE at the nodes. A grid declared uniform is gated at the spacing it
-    declares, whatever its nodes' rounding: on float32 bounds at 1e3, whose nodes the lattice test refuses, the narrow
-    sample is the deposit too (da35f1df read the KDE there). A CartesianGrid
+    custom one); the wide one is still scipy's KDE at the nodes. A CartesianGrid
     that is not a TensorProductGrid, and a TensorProductGrid with an axis of one node, have no lattice the gate reads,
     so the narrow sample is scipy's KDE there (#2827), as before #2556; 52ccefad refused the first and raised on the
     second."""
@@ -1010,19 +937,6 @@ def test_the_projector_deposits_a_sample_its_grid_cannot_read():
                 11, 11
             )
         np.testing.assert_allclose(got, want, rtol=1e-10, atol=1e-12)
-
-    from mfgarchon.utils.numerical.particle.interpolation import _lattice_spacings
-
-    rounded = TensorProductGrid(
-        bounds=[(_F32(1e3), _F32(1e3 + 1.0))] * 2, Nx_points=[51, 51], boundary_conditions=no_flux_bc(dimension=2)
-    )
-    assert _lattice_spacings(geometry_grid_axes(rounded)) is None
-    x, y = (np.asarray(a, dtype=float) for a in geometry_grid_axes(rounded))
-    sample = _NARROW + 1e3
-    projector = GeometryProjector(rounded, PointCloudGeometry(sample), projection_method="kde")
-    got = np.asarray(projector.project_fp_to_hjb(np.ones(len(sample)), bandwidth="scott"))
-    want = np.einsum("pi,pj->ij", _hats(sample[:, 0], x), _hats(sample[:, 1], y)) / len(sample)
-    np.testing.assert_allclose(got, want / np.outer(_trapezoid(x), _trapezoid(y)), rtol=1e-6, atol=1e-12)
 
     # the library's one CartesianGrid is the TensorProductGrid, so the other kind delegates to `grid`
     members = {"__init__": lambda self: None, "__getattr__": lambda self, name: getattr(grid, name)}
