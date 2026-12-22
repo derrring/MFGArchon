@@ -808,9 +808,8 @@ pin    measure/interaction_flat_derivative   tests/unit/test_operators/test_inte
 # measure/interaction_flat_derivative: GraphonCouplingOperator's automatic path (#2724)
 pin    measure/interaction_flat_derivative   -
 pin    measure/graphon_first_order_2724      tests/unit/test_operators/test_interaction_energy.py::test_the_graphon_operators_automatic_path_is_first_order_2724
-# measure/cell_centred_grid: the measure of a grid whose nodes do not reach its bounds misses the end strips (#2769)
-pin    measure/cell_centred_grid             -
-pin    measure/cell_centred_first_order_2769 tests/unit/test_geometry/test_grid_owns_the_measure_2145.py::test_a_grid_whose_nodes_do_not_reach_its_bounds_misses_its_end_strips_2769
+# measure/cell_centred_grid: the measure covers the box wherever the nodes stop within it, at second order (#2769)
+pin    measure/cell_centred_grid             tests/unit/test_geometry/test_grid_owns_the_measure_2145.py::test_the_measure_covers_the_box_wherever_the_nodes_stop_2769
 
 # The (b) rows
 # Row B1 (plan: #2512 comment 6124387645): the guard over every module of the library, with its planted rivals in the

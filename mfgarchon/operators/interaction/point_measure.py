@@ -44,8 +44,7 @@ class PointMeasure(Protocol):
       (``validate_weights``), so the contract states that rule once.
     - ``domain_measure``: |Omega|, the measure of the geometry as built, obstacles excluded. It is read from the
       geometry and never derived from the weights: a measure whose ``domain_measure`` is its own weights' sum passes
-      the check whatever its weights are, so the check would hold nothing. The grid's, ``GridPointMeasure``, is the box
-      its nodes span, the domain the problem's grid measure integrates over, until #2769 moves that measure onto the
+      the check whatever its weights are, so the check would hold nothing. The grid's, ``GridPointMeasure``, is the
       grid's box.
 
     The points are read as points of Euclidean space: `InteractionCost`'s direct quadrature takes their differences

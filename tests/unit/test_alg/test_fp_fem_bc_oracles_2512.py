@@ -241,10 +241,8 @@ def _solve(cell: Cell, n: int, solver_cls=FPFEMSolver):
         model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0)), volatility=SIGMA),
         domain=_geometry(cell, n),
         # The problem's own initial density is evaluated at construction, but the solve is handed the manufactured one;
-        # the constant only makes MFGProblem's mass report read 1 on Mesh1D's uniform-cell measure.
-        conditions=Conditions(
-            m_initial=lambda x, c=(n / (n + 1) if cell.dim == 1 else 1.0): c, u_terminal=lambda x: 0.0, T=T
-        ),
+        # the constant only makes MFGProblem's mass report read 1.
+        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=T),
         Nt=NT,
     )
     own = BoundaryConditions(dimension=cell.dim, segments=cell.faces()) if cell.own else None

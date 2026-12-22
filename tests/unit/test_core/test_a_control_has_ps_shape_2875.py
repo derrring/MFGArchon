@@ -82,10 +82,10 @@ def _quiet(fn):
             logging.disable(logging.NOTSET)
 
 
-def _components(h, dim=1, level=1.0):
+def _components(h, dim=1):
     # A constant density of mass 1 on the problem's measure; the FP-only reads pass their own m0.
     return MFGComponents(
-        m_initial=lambda x: np.full_like(np.asarray(x[0], dtype=float), level),
+        m_initial=lambda x: np.full_like(np.asarray(x[0], dtype=float), 1.0),
         u_terminal=lambda x: 0.0 * np.asarray(x[0], dtype=float),
         hamiltonian=h,
     )
@@ -116,8 +116,7 @@ def _fem(h):
     mesh = Mesh1D(bounds=(0.0, 1.0), num_elements=14)
     mesh.generate_mesh()
     mesh.boundary_conditions = no_flux_bc(dimension=1)
-    # A 1-D mesh is measured on uniform cells, one per node: 15 of width 1/14, so mass 1 is the level 14/15.
-    problem = MFGProblem(geometry=mesh, T=T, Nt=NT, volatility=SIGMA, components=_components(h, level=14 / 15))
+    problem = MFGProblem(geometry=mesh, T=T, Nt=NT, volatility=SIGMA, components=_components(h))
     solver = FPFEMSolver(problem, order=1)
     x = solver._disc.dof_coordinates[:, 0]
     return solver.solve_fp_system(_m0(x), potential_field=_u(x))

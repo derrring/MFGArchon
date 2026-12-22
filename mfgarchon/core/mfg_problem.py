@@ -1762,21 +1762,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 return float(bounds[1][0] - bounds[0][0])
         return None
 
-    def _get_spacing(self) -> float | None:
-        """Get grid spacing for 1D problems (internal use, no warning)."""
-        if self.geometry is not None and self.dimension == 1:
-            from mfgarchon.geometry.base import CartesianGrid
-
-            if isinstance(self.geometry, CartesianGrid):
-                return float(self.geometry.get_grid_spacing()[0])
-            else:
-                bounds = self.geometry.get_bounds()
-                if bounds is not None:
-                    n_points = self.geometry.num_spatial_points
-                    if n_points > 1:
-                        return float((bounds[1][0] - bounds[0][0]) / (n_points - 1))
-        return None
-
     def _get_num_intervals(self) -> int | None:
         """Get number of intervals for 1D problems (internal use, no warning)."""
         if self.geometry is not None and self.dimension == 1:
@@ -2706,6 +2691,11 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         ``measure_weights()``, which its ``integrate`` also reads; a geometry with an ``integrate`` and no weights is
         refused rather than measured some other way, since its weights cannot be recovered from ``integrate`` short
         of integrating N indicator fields (#1642).
+
+        A grid without ``measure_weights`` and a 1-D mesh are measured under the same name, ``grid``, by the rule
+        `TensorProductGrid` reads: each node owns its part of the domain (`quadrature_weights_1d`, #2769).
+        ``uniform-cell`` is for another 1-D geometry, whose nodes are scattered points that own no cell: the average
+        over the points times the length of the bounds, which on a domain with a hole counts the hole (#2850).
         """
         grid_weights = self._grid_measure_weights()
         if grid_weights is not None:
@@ -2720,31 +2710,42 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         n = self.num_spatial_points
         if self.is_network:
             return SpatialMeasure(np.ones(n), "node-sum")
-        if self.dimension == 1:
-            dx = self._get_spacing() or 1.0
-            return SpatialMeasure(np.full(n, dx), "uniform-cell")
         from mfgarchon.geometry import GeometryType
+        from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
+        from mfgarchon.geometry.protocols.topology import periodic_axes
+        from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d, quadrature_weights_nd
 
-        # A declared Cartesian grid without `measure_weights` is measured on its cells. This is the population that
-        # had to report `spatial_discretization` before #1889 retired it, and the gate reads the same
-        # declaration `__init__` dispatches on, not `CartesianGrid` inheritance, which the protocol does not ask for.
-        if self.geometry is not None and self.geometry.geometry_type == GeometryType.CARTESIAN_GRID:
-            get_spacing = getattr(self.geometry, "get_grid_spacing", None)
-            spacing = get_spacing() if callable(get_spacing) else None
-            if spacing is None:
-                raise ValueError(
-                    "measuring a field on this geometry needs the grid spacing, and this geometry "
-                    f"({type(self.geometry).__name__}) declares a CARTESIAN_GRID with neither measure_weights() nor a "
-                    "get_grid_spacing() that returns one."
-                )
-            return SpatialMeasure(
-                np.full(tuple(self.geometry.get_grid_shape()), float(np.prod(spacing))), "uniform-cell"
+        # A declared grid without `measure_weights`, 1-D or n-D (`geometry_type`, not `CartesianGrid` inheritance,
+        # which the protocol does not ask for).
+        axes = geometry_grid_axes(self.geometry)
+        if axes is None and self.geometry.geometry_type == GeometryType.CARTESIAN_GRID:
+            raise ValueError(
+                f"{type(self.geometry).__name__} declares a CARTESIAN_GRID, and its get_spatial_grid() is not the product "
+                "of ascending axes in C order, get_grid_shape() long, so no node's part of the domain can be read off it "
+                "(#2769). Give the nodes in that order, or the geometry a measure_weights()."
             )
-        return SpatialMeasure.point_average(n)
+        if axes is None and self.dimension != 1:
+            return SpatialMeasure.point_average(n)
+        bounds = self.geometry.get_bounds()
+        if bounds is None:
+            raise ValueError(
+                f"{type(self.geometry).__name__}.get_bounds() is None, so the part of the domain its end nodes own is not "
+                "known (#2769). Give the geometry its bounds, or a measure_weights()."
+            )
+        if axes is not None:
+            weights = quadrature_weights_nd(axes, list(zip(*bounds, strict=True)), tuple(periodic_axes(self.geometry)))
+            return SpatialMeasure(weights, "grid")
+        low, high = (float(bound[0]) for bound in bounds)
+        if self.geometry.geometry_type != GeometryType.UNSTRUCTURED_MESH:
+            return SpatialMeasure(np.full(n, (high - low) / n), "uniform-cell")
+        vertices = np.asarray(self.geometry.get_spatial_grid(), dtype=float).ravel()
+        order = np.argsort(vertices)
+        weights = np.empty(n)
+        weights[order] = quadrature_weights_1d(vertices[order], (low, high))
+        return SpatialMeasure(weights, "grid")
 
     def _grid_measure_weights(self) -> Callable[[], NDArray] | None:
-        """The geometry's ``measure_weights``, when :meth:`spatial_measure` is its ``"grid"`` branch, else None: that
-        branch's one predicate, which :meth:`_measure_initial_density` reads too."""
+        """The geometry's own ``measure_weights``, else None."""
         weights = getattr(self.geometry, "measure_weights", None)
         return weights if not self.is_network and callable(weights) else None
 
@@ -2829,19 +2830,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             measure = self.spatial_measure()
             return float(measure.integrate(np.asarray(self.m_initial))), measure.name
         except ValueError as exc:
-            if self._grid_measure_weights() is None:
-                raise
-            # The one case that reaches here is a single-node axis, which `quadrature_weights_1d`
-            # refuses because a one-node axis has no measure -- returning 0 or dx would both be
-            # inventions. That refusal is right, but its message names neither this problem nor
-            # `m_initial`, so re-raise with both. Found by independent review of #2145: on a
-            # 1-point grid `MFGProblem` used to construct and now did not, with a diagnostic a
-            # caller could not act on.
+            # The measure refuses a one-node axis and a node outside the bounds without naming the geometry or m_initial.
             raise ValueError(
-                f"cannot measure m_initial on this geometry: {exc}. A "
-                f"{type(self.geometry).__name__} with a one-node axis has zero extent, so it "
-                "carries no measure and no Fokker-Planck problem is posed on it. Give the axis "
-                "at least two points."
+                f"cannot measure m_initial on this geometry: {exc} ({type(self.geometry).__name__})"
             ) from exc
 
     # Issue #670: _setup_default_initial_density() removed - m_initial must be explicit
