@@ -7193,21 +7193,6 @@
     "tests/unit/test_alg/test_kde_bandwidth_owner_2556.py::test_the_record_names_each_deposited_level_by_its_index[callable drift-1]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_kde_bandwidth_owner_2556.py::test_the_solver_gates_a_grid_declared_uniform_at_its_spacing_whatever_its_rounding[1-D float32 at 100, a point]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_kde_bandwidth_owner_2556.py::test_the_solver_gates_a_grid_declared_uniform_at_its_spacing_whatever_its_rounding[2-D float32 at 1e3, a point]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_kde_bandwidth_owner_2556.py::test_the_solver_gates_a_grid_declared_uniform_at_its_spacing_whatever_its_rounding[2-D float32 at 1e3, sd 0.001]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_kde_bandwidth_owner_2556.py::test_the_solver_reads_the_nodes_lattice_where_the_declared_spacing_is_not_positive[a point]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_kde_bandwidth_owner_2556.py::test_the_solver_reads_the_nodes_lattice_where_the_declared_spacing_is_not_positive[a wide sample]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_kwarg_gate_var_keyword_1783.py::test_the_meshless_pair_forwards_and_a_swallowing_solver_is_refused": [
       "optimal_control_sign"
     ],
@@ -16811,7 +16796,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3645,
+      "kill_count": 3640,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -18569,11 +18554,6 @@
         "tests/unit/test_alg/test_kde_bandwidth_owner_2556.py::test_the_record_names_each_deposited_level_by_its_index[1-D grid drift-0]",
         "tests/unit/test_alg/test_kde_bandwidth_owner_2556.py::test_the_record_names_each_deposited_level_by_its_index[2-D grid drift-0]",
         "tests/unit/test_alg/test_kde_bandwidth_owner_2556.py::test_the_record_names_each_deposited_level_by_its_index[callable drift-1]",
-        "tests/unit/test_alg/test_kde_bandwidth_owner_2556.py::test_the_solver_gates_a_grid_declared_uniform_at_its_spacing_whatever_its_rounding[1-D float32 at 100, a point]",
-        "tests/unit/test_alg/test_kde_bandwidth_owner_2556.py::test_the_solver_gates_a_grid_declared_uniform_at_its_spacing_whatever_its_rounding[2-D float32 at 1e3, a point]",
-        "tests/unit/test_alg/test_kde_bandwidth_owner_2556.py::test_the_solver_gates_a_grid_declared_uniform_at_its_spacing_whatever_its_rounding[2-D float32 at 1e3, sd 0.001]",
-        "tests/unit/test_alg/test_kde_bandwidth_owner_2556.py::test_the_solver_reads_the_nodes_lattice_where_the_declared_spacing_is_not_positive[a point]",
-        "tests/unit/test_alg/test_kde_bandwidth_owner_2556.py::test_the_solver_reads_the_nodes_lattice_where_the_declared_spacing_is_not_positive[a wide sample]",
         "tests/unit/test_alg/test_kwarg_gate_var_keyword_1783.py::test_the_meshless_pair_forwards_and_a_swallowing_solver_is_refused",
         "tests/unit/test_alg/test_kwarg_gate_var_keyword_1783.py::test_the_newton_path_refuses_a_swallowing_solver",
         "tests/unit/test_alg/test_kwarg_gate_var_keyword_1783.py::test_the_newton_path_refuses_the_same_pair_the_picard_path_does",
