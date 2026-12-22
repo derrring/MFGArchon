@@ -80,7 +80,7 @@ class KDENormalization(StrEnum):
     KDE transient from every report.
 
     **Why NONE is the default and ALL is not, stated carefully because a looser version of this
-    argument was wrong.** Since #2181 every slice is measured on the geometry's own measure -- the
+    argument was wrong.** Since #2181 every slice is measured on the problem's measure -- the
     same functional `SolverResult.mass_conservation_error` reports -- so pinning every slice makes
     that diagnostic identically round-off, 2.2e-16 to 6.7e-16 across grids and particle counts. That
     is conservation by fiat, which #1683 removed from `fp_fdm`, `fp_gfdm` and
@@ -1516,7 +1516,7 @@ class FPParticleSolver(BaseFPSolver):
         )
 
     def _measure(self, density, use_backend: bool = False) -> float | None:
-        """This slice's mass, on the GEOMETRY'S OWN measure. The only place that answers that.
+        """This slice's mass, on the problem's measure (`MFGProblem.spatial_measure`). The only place that answers that.
 
         Measured on the host even for a backend tensor: `torch.asarray(w)` on a numpy array builds a
         CPU tensor, and multiplying it by a device tensor raises "Expected all tensors to be on the
@@ -1560,7 +1560,7 @@ class FPParticleSolver(BaseFPSolver):
         calibrated in the grid measure, and `INITIAL_ONLY` came out 5% heavy on every slice after the
         first because the two conventions met in one history (#2185 review, round 3).
 
-        WHY THE MEASURE IS THE GEOMETRY'S. `sum(m) * dx` is the rectangle rule and is not the mass on
+        WHY THE MEASURE IS THE PROBLEM'S. `sum(m) * dx` is the rectangle rule and is not the mass on
         an endpoint-inclusive grid (#2145). Using it here would make this solver conserve a different
         functional from the one `problem.initial_mass` reports, which is the defect #2181 is about,
         one layer down. A deposit (`kde_method='cic'`, or a level `_kernel_unresolved`) is divided by
