@@ -36,8 +36,8 @@ def quadrature_weights_1d(
     So an end node ON the wall owns half a cell, as in the trapezoid rule and as on ``TensorProductGrid``'s default
     axes; a cell-centred one owns a full cell, and so does each end of a periodic axis that leaves out its last node.
     A node past the wall is refused, unless it is past by at most 1e-3 of the gap to its neighbour or the
-    single-precision rounding of the wall: that is a rounded node on the wall, and its weight gives up the
-    overhang, so the sum still holds.
+    single-precision rounding of the wall, and by less than half that gap: that is a rounded node on the wall, and
+    its weight gives up the overhang, so the sum still holds.
 
     ``sum(f) * dx`` is a different functional: with nodes on the walls it gives each end node a full cell reaching
     outside the bounds and over-counts by ``dx*(f[0]+f[-1])/2`` -- 3.5% on a standard fixture,
@@ -67,7 +67,7 @@ def quadrature_weights_1d(
                 "the nodes."
             )
     # Added to the trapezoid weight, so that a node on the wall keeps that weight bit for bit.
-    if periodic:
+    if periodic and before + after > 0:
         before = after = (before + after) / 2.0
     w[0] += before
     w[-1] += after
