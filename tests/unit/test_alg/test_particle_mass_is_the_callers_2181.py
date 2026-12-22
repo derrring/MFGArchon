@@ -240,9 +240,10 @@ def test_particles_without_a_density_are_left_alone():
 
 
 def _users_grid(inner: TensorProductGrid) -> CartesianGrid:
-    """A `CartesianGrid` a user wrote: ``inner``'s nodes and node weights, and no `integrate`."""
+    """A `CartesianGrid` a user wrote: ``inner``'s nodes, and no `integrate` or `measure_weights`."""
     names = {n for n in dir(TensorProductGrid) if not n.startswith("_")} | {"coordinates"}
-    declared = {name: property(lambda grid, name=name: getattr(inner, name)) for name in names - {"integrate"}}
+    names -= {"integrate", "measure_weights"}
+    declared = {name: property(lambda grid, name=name: getattr(inner, name)) for name in names}
     return type("UsersGrid", (CartesianGrid,), declared)()
 
 
@@ -255,16 +256,16 @@ def _on(domain) -> MFGProblem:
     )
 
 
-@pytest.mark.parametrize("periodic", [False, True], ids=["walled", "periodic"])
-def test_a_users_grid_gives_the_density_of_the_same_nodes(periodic: bool):
-    """The solve reads the grid's nodes and the problem's measure, whatever class the grid is (#3127)."""
+@pytest.mark.parametrize(("periodic", "kde_method"), [(False, "cic"), (True, "reflection")])
+def test_a_users_grid_gives_the_density_of_the_same_nodes(periodic: bool, kde_method: str):
+    """The solve reads the grid's nodes and one set of node weights, whatever class the grid is (#3127)."""
     axes = {"periodic_dims": (0,)} if periodic else {"boundary_conditions": no_flux_bc(dimension=1)}
     grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[21], **axes)
     x = grid.coordinates[0]
     U = np.tile(np.sin(2 * np.pi * x) if periodic else x, (5, 1))
-    m0 = 3.0 * np.exp(-50.0 * (x - 0.1) ** 2)
+    m0 = 3.0 * np.exp(-50.0 * (x - 0.05) ** 2)
     expected, got = (
-        FPParticleSolver(_on(domain), num_particles=2000, seed=0).solve_fp_system(
+        FPParticleSolver(_on(domain), num_particles=2000, seed=0, kde_method=kde_method).solve_fp_system(
             m0, potential_field=U, show_progress=False
         )
         for domain in (grid, _users_grid(grid))

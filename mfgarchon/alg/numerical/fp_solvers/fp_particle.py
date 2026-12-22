@@ -642,19 +642,23 @@ class FPParticleSolver(BaseFPSolver):
         self.deposited_levels.append(level)
         return True
 
-    def _deposit(self, particles: np.ndarray, axes: list[np.ndarray], dtype: Any = np.float64) -> np.ndarray:
-        """The sample deposited on the grid's nodes by their tents (`deposit_on_nodes`, #2556), on the problem's
-        measure when it is the grid's (`MFGProblem.spatial_measure`). A geometry with no grid has its density on axes
-        made up from its bounds (#2757), which no measure owns, so there the weights are those axes' own tensor
-        quadrature (`quadrature_weights_nd`, which `TensorProductGrid.measure_weights` reads). ``dtype`` is the one the
-        positions were computed in: a position past a wall by its spacing there lies on the wall, and one past it by
-        more is refused by name."""
-        from mfgarchon.utils.numerical.particle.interpolation import deposit_on_nodes
+    def _node_weights(self, axes: list[np.ndarray]) -> np.ndarray:
+        """The quadrature weight of each node of ``axes``, on which this solver deposits its particles and measures a
+        slice's mass: the grid's own weights where it has them, else the axes' tensor quadrature. That else is a grid
+        with no `measure_weights`, whose `MFGProblem.spatial_measure` gives an end node a full cell (#2850), and a
+        geometry with no grid, whose axes are made up from its bounds (#2757) and which no measure owns."""
         from mfgarchon.utils.numerical.quadrature import quadrature_weights_nd
 
         measure = self.problem.spatial_measure()
-        weights = measure.weights if measure.name == "grid" else quadrature_weights_nd(tuple(axes))
-        return deposit_on_nodes(particles, list(axes), weights, dtype=dtype)
+        return measure.weights if measure.name == "grid" else quadrature_weights_nd(tuple(axes))
+
+    def _deposit(self, particles: np.ndarray, axes: list[np.ndarray], dtype: Any = np.float64) -> np.ndarray:
+        """The sample deposited on the grid's nodes by their tents (`deposit_on_nodes`, #2556), on `_node_weights`.
+        ``dtype`` is the one the positions were computed in: a position past a wall by its spacing there lies on the
+        wall, and one past it by more is refused by name."""
+        from mfgarchon.utils.numerical.particle.interpolation import deposit_on_nodes
+
+        return deposit_on_nodes(particles, list(axes), self._node_weights(axes), dtype=dtype)
 
     def _apply_kde_method_1d(
         self,
@@ -1624,18 +1628,17 @@ class FPParticleSolver(BaseFPSolver):
         return density * self._mass_factor
 
     def _caller_mass(self, M_initial: np.ndarray | None) -> float | None:
-        """The mass of ``M_initial`` on the problem's measure (`MFGProblem.spatial_measure`), which every slice is put
-        back on; None where none was given, particles having been handed instead. A density whose mass is not one
-        positive finite number is refused."""
+        """The mass of ``M_initial`` on the grid's nodes (`_node_weights`), which every slice is put back on; None
+        where none was given, particles having been handed instead. A density whose mass is not one positive finite
+        number is refused."""
         if M_initial is None:
             return None
-        weights = self.problem.spatial_measure().weights
-        mass = np.asarray(integrate_on_weights(M_initial, weights, "the problem's measure"))
+        weights = self._node_weights(geometry_grid_axes(self.problem.geometry))
+        mass = np.asarray(integrate_on_weights(M_initial, weights, "the grid's node weights"))
         if mass.ndim != 0 or not (np.isfinite(mass) and mass > 0.0):
             raise ValueError(
-                f"FPParticleSolver.solve_fp_system: M_initial, of shape {np.shape(M_initial)}, has mass {mass} on the "
-                f"problem's measure. Pass one density on the grid's nodes, of shape {weights.shape}, with a positive "
-                f"mass."
+                f"FPParticleSolver.solve_fp_system: M_initial, of shape {np.shape(M_initial)}, has mass {mass}. Pass "
+                f"one density on the grid's nodes, of shape {weights.shape}, with a positive mass."
             )
         return float(mass)
 
@@ -1729,8 +1732,9 @@ class FPParticleSolver(BaseFPSolver):
         and the third kept two columns for `INITIAL_ONLY` after that member was deleted. The column
         that survives is the one with a member on both sides of it.
 
-        The target is measured on `problem.spatial_measure()`, so the quantity this solver preserves is
-        the same functional the library reports (#2145).
+        The target is measured on the grid's own node weights, so the quantity this solver preserves is
+        the same functional the library reports (#2145). On a grid that has none (`measure_weights`) it is
+        the trapezoid mass, which `problem.initial_mass` does not report there (`_node_weights`, #2850).
 
         On a geometry with no grid of nodes, such as a `Hyperrectangle`, only ``initial_particles`` with a callable
         drift is solved: every array on nodes is refused (`_refuse_arrays_on_nodes_without_a_grid`, #3127).
@@ -1764,9 +1768,11 @@ class FPParticleSolver(BaseFPSolver):
             M_initial, drift_field, potential_field, volatility, volatility_kind
         )
         self._mass_target = self._caller_mass(M_initial)
-        # The problem's measure as an array, so the backend path weights a tensor with the numbers the CPU path uses
-        # (#2145); its one owner is `MFGProblem.spatial_measure` (#1642).
-        self._mass_weights = self.problem.spatial_measure().weights if self._mass_target is not None else None
+        # The weights the target was measured on, as an array, so the backend path weights a tensor with the numbers the
+        # CPU path uses (#2145).
+        self._mass_weights = (
+            None if self._mass_target is None else self._node_weights(geometry_grid_axes(self.problem.geometry))
+        )
         self._mass_factor = None  # calibrated on the first KDE reconstruction of THIS solve
         self._n_particles_initial = None  # likewise: the count behind the first slice (#2519)
         # Reset here rather than in the implementation: the callable-drift path returns before the
