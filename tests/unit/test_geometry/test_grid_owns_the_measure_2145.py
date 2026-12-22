@@ -176,7 +176,7 @@ class TestWhatTheRefusalDoesToCallers:
         """The diagnostic must name the geometry and the remedy, not just the arithmetic.
 
         Mutation: drop the re-raise in `_measure_initial_density` and the message becomes
-        "axis has 1 node(s); a measure needs at least two" -- true, and useless to someone who
+        "axis has 1 node(s); a measure needs at least two points" -- true, and useless to someone who
         wrote `Nx_points=[1]` three files away.
         """
         from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -307,7 +307,7 @@ def test_a_geometry_with_integrate_and_no_measure_weights_is_refused():
     """#1642: the problem's measure is its per-node weights, and the grid branch reads them from
     `measure_weights()`. A geometry that has an `integrate` but no weights is refused by name rather
     than measured some other way: its weights could only be recovered from `integrate` by integrating
-    one indicator field per node. Without the refusal it would fall through to `uniform-cell`."""
+    one indicator field per node. Without the refusal it would be measured on the box's cells."""
     from mfgarchon import Conditions, MFGProblem, Model
     from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 
@@ -324,26 +324,63 @@ def test_a_geometry_with_integrate_and_no_measure_weights_is_refused():
         )
 
 
-def test_a_grid_whose_nodes_do_not_reach_its_bounds_misses_its_end_strips_2769():
-    """A change detector, not a measure cell (#3057's ``measure/cell_centred_grid``, #2769).
+def test_the_measure_covers_the_box_wherever_the_nodes_stop_2769():
+    """``measure/cell_centred_grid``: the problem's measure of cos(pi x / 2) + x^2 over [0, 1], exact 2 / pi + 1/3, is
+    second order wherever the nodes stop within the bounds, on a `TensorProductGrid`, on a user's grid with no weights
+    of its own (#2850) and on a `Mesh1D`. On the periodic layout the integrand is exp(sin(2 pi x)), exact I_0(1), and
+    the error is round-off. Before, the end strips were missed on the first and full cells counted at the walls on the
+    others: first order."""
+    from scipy.special import i0
 
-    ``integrate`` of cos(pi x / 2) + x^2 over [0, 1], exact 2 / pi + 1/3, on a grid whose nodes x_k = (k + 1/2) h stop
-    half a cell short of its bounds. The weights cover the nodes' hull alone, so the two end strips are missed and the
-    error is first order, h times the integrand's mean at the ends; on the default grid, whose nodes reach the bounds,
-    it is second order (5.59e-6, 1.40e-6, 3.49e-7 at the same n)."""
-    errors = []
-    for n in (81, 161, 321):
-        nodes = (np.arange(n) + 0.5) / n
-        grid = TensorProductGrid(
+    from mfgarchon import Conditions, MFGProblem, Model
+    from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+    from mfgarchon.geometry.base import CartesianGrid
+    from mfgarchon.geometry.meshes.mesh_1d import Mesh1D
+
+    model = Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)))
+    conditions = Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.1)
+
+    def tensor_grid(nodes, periodic):
+        return TensorProductGrid(
             bounds=[(0.0, 1.0)],
-            Nx_points=[n],
-            boundary_conditions=no_flux_bc(dimension=1),
+            Nx_points=[len(nodes)],
+            boundary_conditions=None if periodic else no_flux_bc(dimension=1),
             spacing_type="custom",
             custom_coordinates=[nodes],
+            periodic_dims=(0,) if periodic else (),
         )
-        errors.append(abs(float(grid.integrate(np.cos(np.pi * nodes / 2) + nodes**2)) - (2 / np.pi + 1 / 3)))
-    assert errors == pytest.approx([1.2332229580e-2, 6.2077533962e-3, 3.1143999043e-3], rel=1e-6), (
-        f"the end strips' error is {errors}, no longer its record. If #2769's fix has landed, assert second order here "
-        "(the error ratio above 4 / 1.25 at each step), rename this test for it, and replace the `-` part of "
-        "measure/cell_centred_grid in scripts/oracle_pins.txt with its target."
-    )
+
+    def users_grid(nodes, periodic):
+        inner = tensor_grid(nodes, periodic)
+        names = {n for n in dir(TensorProductGrid) if not n.startswith("_")} | {"coordinates"}
+        reads = {n: property(lambda g, n=n: getattr(inner, n)) for n in names - {"integrate", "measure_weights"}}
+        return type("UsersGrid", (CartesianGrid,), reads)()
+
+    def mesh(nodes, periodic):
+        geometry = Mesh1D(bounds=(0.0, 1.0), num_elements=len(nodes) - 1)
+        geometry.generate_mesh()
+        return geometry
+
+    layouts = {
+        "on the bounds": lambda n: np.linspace(0.0, 1.0, n),
+        "cell-centred": lambda n: (np.arange(n) + 0.5) / n,
+        "one end short": lambda n: np.arange(n) / n,
+        "periodic, end node left out": lambda n: np.arange(n) / n,
+    }
+    cases = [(kind, layout) for kind in (tensor_grid, users_grid) for layout in layouts] + [(mesh, "on the bounds")]
+    for kind, layout in cases:
+        periodic = layout.startswith("periodic")
+        f = (lambda x: np.exp(np.sin(2 * np.pi * x))) if periodic else (lambda x: np.cos(np.pi * x / 2) + x**2)
+        exact = i0(1.0) if periodic else 2 / np.pi + 1 / 3
+        errors = []
+        for n in (81, 161, 321):
+            nodes = layouts[layout](n)
+            measure = MFGProblem(
+                model=model, domain=kind(nodes, periodic), conditions=conditions, Nt=2
+            ).spatial_measure()
+            errors.append(abs(float(measure.integrate(f(nodes))) - exact))
+        case = f"{kind.__name__}, {layout}: {errors}"
+        if periodic:
+            assert max(errors) < 1e-13, case
+        else:
+            assert min(errors[0] / errors[1], errors[1] / errors[2]) > 4 / 1.25, case

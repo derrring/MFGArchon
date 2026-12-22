@@ -86,12 +86,10 @@ def _mesh(dim: int):
 def _mesh_problem(bc: BoundaryConditions, dim: int) -> MFGProblem:
     geometry = _mesh(dim)
     geometry.boundary_conditions = bc
-    # Unit mass on the mesh's own measure: Mesh1D's uniform-cell measure gives a constant c the mass c (n+1)/n.
-    c = 16 / 17 if dim == 1 else 1.0
     return MFGProblem(
         model=_model(),
         domain=geometry,
-        conditions=Conditions(m_initial=lambda x: c + 0.0 * x[0], u_terminal=lambda x: 0.0, T=T),
+        conditions=Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: 0.0, T=T),
         Nt=NT,
     )
 

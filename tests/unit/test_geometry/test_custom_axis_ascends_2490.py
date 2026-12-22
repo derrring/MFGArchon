@@ -64,6 +64,12 @@ def _a_column():
         _grid([_DESCENDING.reshape(5, 1), _ASCENDING])
 
 
+def _past_the_bounds():
+    """A node past the wall owns no part of the domain, so the grid's measure refuses it, naming the node (#2769)."""
+    with pytest.raises(ValueError, match=r"the node at 1\.1 lies outside"):
+        _grid([_ASCENDING, [0.0, 0.5, 1.1]]).measure_weights()
+
+
 def _unresolved_uniform_bounds():
     """101 uniform nodes on (1e16, 1e16 + 4) collapse in float64: refused, naming the uniform axis, not an argument the
     caller never passed."""
@@ -167,6 +173,7 @@ _ROWS = [
     ("an integer axis, held as float64", lambda: _built([np.arange(5), _ASCENDING])),
     ("#2769's cell-centred axis, short of its bounds", lambda: _built([np.arange(20) / 20 + 1 / 40])),
     ("a single node", lambda: _built([[0.5]])),
+    ("#2769's nodes past their bounds have no measure", _past_the_bounds),
     ("the caller's array reversed after construction", _caller_reverses_its_array),
     ("an element of coordinates replaced", _element_replaced),
     ("a write into an axis", _written_into),

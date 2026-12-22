@@ -22,16 +22,24 @@ if TYPE_CHECKING:
 __all__ = ["integrate_on_weights", "quadrature_weights_1d", "quadrature_weights_nd", "trailing_axes"]
 
 
-def quadrature_weights_1d(coordinates: NDArray) -> NDArray:
-    """The control volume each node owns along one axis.
+def quadrature_weights_1d(
+    coordinates: NDArray, bounds: tuple[float, float] | None = None, periodic: bool = False
+) -> NDArray:
+    """The part of the domain each node owns along one axis: its control volume.
 
         w[0] = (x[1] - x[0]) / 2 ;  w[i] = (x[i+1] - x[i-1]) / 2 ;  w[-1] = (x[-1] - x[-2]) / 2
 
-    On an ENDPOINT-INCLUSIVE node set -- what ``TensorProductGrid`` builds, where the boundary lies
-    ON a node -- the two end nodes own HALF a cell each. Those are the trapezoid weights, exactly.
+    ``bounds`` is the axis's ``(low, high)``. Each end node also owns the strip between it and its wall, so the weights
+    sum to ``high - low``. On a ``periodic`` axis the two end nodes share the gap across the seam instead (#2769).
+    Without ``bounds`` the domain is the nodes' own span, for a caller that knows no other.
 
-    ``sum(f) * dx`` is a different functional: it gives each end node a full cell reaching outside
-    the declared bounds and over-counts by ``dx*(f[0]+f[-1])/2`` -- 3.5% on a standard fixture,
+    So an end node ON the wall owns half a cell, as in the trapezoid rule and as on ``TensorProductGrid``'s default
+    axes; a cell-centred one owns a full cell, and so does each end of a periodic axis that leaves out its last node.
+    A node past the wall is refused, unless it is past by at most 1e-3 of the gap to its neighbour or one
+    single-precision rounding of the bounds: that is a rounded node on the wall, and its strip is 0.
+
+    ``sum(f) * dx`` is a different functional: with nodes on the walls it gives each end node a full cell reaching
+    outside the bounds and over-counts by ``dx*(f[0]+f[-1])/2`` -- 3.5% on a standard fixture,
     before anything evolves. The same statement holds one dimension down, so a boundary FACE uses
     these weights along the axes it spans.
 
@@ -41,20 +49,43 @@ def quadrature_weights_1d(coordinates: NDArray) -> NDArray:
     if x.ndim != 1:
         raise ValueError(f"coordinates must be 1-D; got shape {x.shape}")
     if x.size < 2:
-        raise ValueError(f"axis has {x.size} node(s); a measure needs at least two")
+        raise ValueError(f"axis has {x.size} node(s); a measure needs at least two points")
     w = np.empty_like(x)
     w[0] = (x[1] - x[0]) / 2.0
     w[-1] = (x[-1] - x[-2]) / 2.0
     w[1:-1] = (x[2:] - x[:-2]) / 2.0
+    if bounds is None:
+        return w
+    low, high = bounds
+    before, after = float(x[0] - low), float(high - x[-1])
+    rounding = np.finfo(np.float32).eps / 2 * max(abs(low), abs(high))
+    for strip, end, wall, half_gap in ((before, x[0], low, w[0]), (after, x[-1], high, w[-1])):
+        if strip < -max(2e-3 * half_gap, rounding):
+            raise ValueError(
+                f"the node at {end} lies outside the domain's bounds ({low}, {high}), {-strip:.3g} past the wall at "
+                f"{wall}, so it owns no part of the domain (#2769). Give nodes within the bounds, or bounds that hold "
+                "the nodes."
+            )
+    # Added to the trapezoid weight, so that a node on the wall keeps that weight bit for bit.
+    before, after = max(before, 0.0), max(after, 0.0)
+    if periodic:
+        before = after = (before + after) / 2.0
+    w[0] += before
+    w[-1] += after
     return w
 
 
-def quadrature_weights_nd(coordinates: Sequence[NDArray]) -> NDArray:
+def quadrature_weights_nd(
+    coordinates: Sequence[NDArray], bounds: Sequence[tuple[float, float]] | None = None, periodic: Sequence[int] = ()
+) -> NDArray:
     """The control volume each node owns on a tensor-product grid: the outer product of the axes.
 
-    A corner node owns ``prod(h_d / 2)``, an edge node one half-factor per axis it is a wall of,
-    an interior node ``prod(h_d)``. Shape is ``tuple(len(c) for c in coordinates)``, so it
+    With the end nodes on the walls, a corner node owns ``prod(h_d / 2)``, an edge node one half-factor per axis it is
+    a wall of, an interior node ``prod(h_d)``. Shape is ``tuple(len(c) for c in coordinates)``, so it
     broadcasts against a field laid out like the grid, and ``(w * field).sum()`` is the integral.
+
+    ``bounds`` holds each axis's ``(low, high)`` and ``periodic`` the axes that wrap, as `quadrature_weights_1d` reads
+    them; without ``bounds`` the domain is the box the nodes span.
 
     ``d = 1`` is not a special case -- it returns `quadrature_weights_1d` of the single axis. That
     matters: a caller that reaches for a 1-D helper and an nD helper has two implementations of one
@@ -63,9 +94,12 @@ def quadrature_weights_nd(coordinates: Sequence[NDArray]) -> NDArray:
     axes = list(coordinates)
     if not axes:
         raise ValueError("quadrature_weights_nd needs at least one axis")
-    weights = quadrature_weights_1d(axes[0])
-    for axis in axes[1:]:
-        weights = np.multiply.outer(weights, quadrature_weights_1d(axis))
+    per_axis = [
+        quadrature_weights_1d(axis, None if bounds is None else bounds[i], i in periodic) for i, axis in enumerate(axes)
+    ]
+    weights = per_axis[0]
+    for w in per_axis[1:]:
+        weights = np.multiply.outer(weights, w)
     return weights
 
 

@@ -32,14 +32,11 @@ def _model() -> Model:
 
 def _problem(domain) -> MFGProblem:
     """``domain`` already carries the shared BC."""
-    from mfgarchon.geometry.meshes.mesh_1d import Mesh1D
 
-    # Unit mass on the domain's own measure: Mesh1D's uniform-cell measure gives a constant c the mass c (n+1)/n.
-    c = 16 / 17 if isinstance(domain, Mesh1D) else 1.0
     return MFGProblem(
         model=_model(),
         domain=domain,
-        conditions=Conditions(m_initial=lambda x: c + 0.0 * x[0], u_terminal=lambda x: 0.0, T=T),
+        conditions=Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: 0.0, T=T),
         Nt=NT,
     )
 

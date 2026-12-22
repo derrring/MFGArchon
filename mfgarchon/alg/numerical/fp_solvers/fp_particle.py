@@ -692,7 +692,7 @@ class FPParticleSolver(BaseFPSolver):
 
     def _deposit(self, particles: np.ndarray, axes: list[np.ndarray], dtype: Any = np.float64) -> np.ndarray:
         """The sample deposited on the grid's nodes by their tents (`deposit_on_nodes`, #2556), on the problem's
-        measure when it is the grid's (`MFGProblem.spatial_measure`). A geometry with no grid has its density on axes
+        measure when the geometry has a grid (`MFGProblem.spatial_measure`). A geometry with no grid has its density on axes
         made up from its bounds (#2757), which no measure owns, so there the weights are those axes' own tensor
         quadrature (`quadrature_weights_nd`, which `TensorProductGrid.measure_weights` reads). ``dtype`` is the one the
         positions were computed in: a position past a wall by its spacing there lies on the wall, and one past it by
@@ -700,8 +700,8 @@ class FPParticleSolver(BaseFPSolver):
         from mfgarchon.utils.numerical.particle.interpolation import deposit_on_nodes
         from mfgarchon.utils.numerical.quadrature import quadrature_weights_nd
 
-        measure = self.problem.spatial_measure()
-        weights = measure.weights if measure.name == "grid" else quadrature_weights_nd(tuple(axes))
+        on_the_grid = geometry_grid_axes(self.problem.geometry) is not None
+        weights = self.problem.spatial_measure().weights if on_the_grid else quadrature_weights_nd(tuple(axes))
         return deposit_on_nodes(particles, list(axes), weights, dtype=dtype)
 
     def _apply_kde_method_1d(

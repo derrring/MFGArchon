@@ -232,7 +232,6 @@ class HamiltonianMixin:
     - dimension: int
     - _get_spatial_grid_internal(): method
     - _get_num_intervals(): method
-    - _get_spacing(): method
     """
 
     # Type hints for attributes expected from MFGProblem

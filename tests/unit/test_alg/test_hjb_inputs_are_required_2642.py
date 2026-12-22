@@ -46,7 +46,7 @@ def _fem(n: int, nt: int, g: float = G) -> tuple[HJBFEMSolver, np.ndarray]:
     model = Model(
         hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=SIGMA
     )
-    conditions = Conditions(m_initial=lambda x: n / (n + 1) + 0.0 * x[0], u_terminal=lambda x: 0.0, T=T)
+    conditions = Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: 0.0, T=T)
     solver = HJBFEMSolver(MFGProblem(model=model, domain=mesh, conditions=conditions, Nt=nt), order=1)
     return solver, solver._disc.dof_coordinates[:, 0]
 

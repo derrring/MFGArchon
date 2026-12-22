@@ -132,7 +132,7 @@ def test_a_measure_that_is_not_a_quadrature_on_its_domain_is_refused():
         periodic_dims=(0,),
     )
     with pytest.raises(ValueError, match=r"axis \[0\]"):
-        _problem(ring, InteractionCost(GaussianKernel(amplitude=1.0, length_scale=0.2)), m0=1 / 0.95)
+        _problem(ring, InteractionCost(GaussianKernel(amplitude=1.0, length_scale=0.2)), m0=1.0)
 
     with pytest.raises(ValueError, match="use_fft"):
         bind_on_measure(
@@ -142,9 +142,8 @@ def test_a_measure_that_is_not_a_quadrature_on_its_domain_is_refused():
 
 
 def test_the_grid_s_domain_is_what_its_measure_integrates_over():
-    """On cell-centred nodes the problem's measure integrates over the nodes' hull, 0.95 of the box (#2769), and the
-    grid's point measure says so: its domain measure is that hull, read from the grid's coordinates, so the costs bind
-    as they did before the protocol. #2769's fix returns it to the box."""
+    """On cell-centred nodes the problem's measure integrates over the box, not the nodes' span, 0.95 of it (#2769), and
+    the grid's point measure says so: its domain measure is the box, read from the grid's bounds, so the costs bind."""
     cells = TensorProductGrid(
         bounds=[(0.0, 1.0)],
         Nx_points=[20],
@@ -153,9 +152,9 @@ def test_the_grid_s_domain_is_what_its_measure_integrates_over():
         boundary_conditions=no_flux_bc(dimension=1),
     )
     cost = PotentialCost(lambda x: x[0]) + InteractionCost(GaussianKernel(amplitude=1.0, length_scale=0.2))
-    problem = _problem(cells, cost, m0=1 / 0.95)
-    assert GridPointMeasure(problem).domain_measure == pytest.approx(0.95, rel=1e-15)
-    np.testing.assert_allclose(np.sum(problem.coupling_energy.weights), 0.95, rtol=1e-15)
+    problem = _problem(cells, cost, m0=1.0)
+    assert GridPointMeasure(problem).domain_measure == 1.0
+    np.testing.assert_allclose(np.sum(problem.coupling_energy.weights), 1.0, rtol=1e-14)
 
 
 def test_a_v_that_writes_into_its_point_moves_no_point_off_the_nodes():

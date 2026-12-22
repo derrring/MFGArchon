@@ -274,14 +274,8 @@ class GridPointMeasure:
     C-order ravel and the order ``MFGProblem`` evaluates ``m_initial`` in, with the problem's measure,
     ``problem.spatial_measure().weights``.
 
-    Its ``domain_measure`` is the volume of the box the grid's nodes span, the product over the axes of the extent of
-    ``geometry.coordinates``, read from the geometry independently of the weights. That is what the problem's measure
-    integrates over: trapezoid weights over the nodes. It is the grid's box wherever the nodes lie on the bounds, which
-    the default grid's do. Where they do not, the problem's measure integrates over another region than the box: less
-    of it for cell-centred nodes or a periodic axis whose endpoint is excluded, more for nodes beyond the bounds. Every
-    integral it takes then misses or adds the region between the two boxes: O(h) where the nodes stop short of the
-    bounds, and the whole overhang where they lie beyond them. That is the measure's defect, not this adapter's (#2769),
-    and its fix returns ``domain_measure`` to the box in the same change.
+    Its ``domain_measure`` is the volume of the grid's box, ``geometry.get_bounds()``, read independently of the weights.
+    That is what the problem's measure integrates over, wherever the nodes stop within it (#2769).
 
     It holds its problem and nothing else. `InteractionCost` reads the grid and its measure from the problem for the
     convolution's grid path, and the problem's topology to refuse a periodic axis (#2725), so this measure must be
@@ -330,8 +324,8 @@ class GridPointMeasure:
 
     @property
     def domain_measure(self) -> float:
-        coordinates = self._problem.geometry.coordinates
-        return float(np.prod([np.ptp(np.asarray(axis, dtype=float)) for axis in coordinates]))
+        low, high = self._problem.geometry.get_bounds()
+        return float(np.prod(np.asarray(high, dtype=float) - np.asarray(low, dtype=float)))
 
 
 def _read_only(array: NDArray) -> NDArray:

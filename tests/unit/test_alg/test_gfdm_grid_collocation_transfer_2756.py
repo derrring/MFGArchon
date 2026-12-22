@@ -170,7 +170,7 @@ def test_the_mapper_reads_a_graded_2d_grid_from_its_nodes():
 
 def test_a_density_that_fits_neither_the_points_nor_a_grid_is_refused():
     with warnings.catch_warnings():
-        # m = 1 has mass n*dx on the domain's uniform-cell measure, not 1; the refusal below does not depend on it.
+        # m = 0 has no unit mass; the refusal below does not depend on it.
         warnings.filterwarnings("ignore", message="initial density mass")
         problem = _problem(Hyperrectangle(np.array([[0.0, 1.0]])), lambda x: 0.0 * np.asarray(x[0], dtype=float))
     n_samples = problem.geometry.get_grid_shape()[0]
