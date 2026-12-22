@@ -1644,8 +1644,8 @@ axes and refused. The sequence form is the convention, and library code uses it.
   graded axes. A bare `np.sum(m) * dx` is a *different functional* even on a uniform grid: it gives
   each end node a full cell and over-counts by $\tfrac{dx}{2}(m_0 + m_N)$. Each node owns its part of the
   domain between its bounds: half a cell for an end node on the wall, a full cell for a cell-centred one or on a
-  periodic axis that leaves out its end node. A node outside the bounds is refused (#2769). A `CartesianGrid` of the
-  user's own that gives no `measure_weights`, and a `Mesh1D`, are measured by the same rule and under the same name,
+  periodic axis that leaves out its end node. A node outside the bounds by more than a rounding is refused (#2769).
+  A `CartesianGrid` of the user's own that gives no `measure_weights`, and a `Mesh1D`, are measured by the same rule and under the same name,
   `grid`. A network is measured on its nodes. Another 1-D geometry's nodes are scattered points, measured by
   `uniform-cell`: their average times the length of the bounds, which counts a hole in the domain. In 2-D and 3-D it is
   `point-average`, the average alone. `MFGProblem.spatial_measure()` makes that choice, once

@@ -328,8 +328,7 @@ def test_the_measure_covers_the_box_wherever_the_nodes_stop_2769():
     """``measure/cell_centred_grid``: the problem's measure of cos(pi x / 2) + x^2 over [0, 1], exact 2 / pi + 1/3, is
     second order wherever the nodes stop within the bounds, on a `TensorProductGrid`, on a user's grid with no weights
     of its own (#2850) and on a `Mesh1D`. On the periodic layout the integrand is exp(sin(2 pi x)), exact I_0(1), and
-    the error is round-off. Before, the end strips were missed on the first and full cells counted at the walls on the
-    others: first order."""
+    the error is round-off."""
     from scipy.special import i0
 
     from mfgarchon import Conditions, MFGProblem, Model

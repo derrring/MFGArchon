@@ -146,7 +146,7 @@
 {"path": "core/mfg_problem.py", "qualname": "MFGProblem._refuse_a_binding_not_this_problems", "type": "NotImplementedError", "members": 1, "raises": 1},
 {"path": "core/mfg_problem.py", "qualname": "MFGProblem._refuse_a_binding_not_this_problems", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "core/mfg_problem.py", "qualname": "MFGProblem._refuse_an_energy_not_on_this_measure", "type": "ValueError", "members": 2, "raises": 2},
-{"path": "core/mfg_problem.py", "qualname": "MFGProblem.spatial_measure", "type": "ValueError", "members": 1, "raises": 1},
+{"path": "core/mfg_problem.py", "qualname": "MFGProblem.spatial_measure", "type": "ValueError", "members": 1, "raises": 2},
 {"path": "core/mfg_problem.py", "qualname": "MFGProblem.terminal_value", "type": "NotImplementedError", "members": 1, "raises": 1},
 {"path": "core/mfg_problem.py", "qualname": "MFGProblem.terminal_value", "type": "ValueError", "members": 2, "raises": 2},
 {"path": "core/mfg_problem.py", "qualname": "_callable_output_kind", "type": "ValueError", "members": 1, "raises": 1},

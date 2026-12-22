@@ -2718,28 +2718,31 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # A declared grid without `measure_weights`, 1-D or n-D (`geometry_type`, not `CartesianGrid` inheritance,
         # which the protocol does not ask for).
         axes = geometry_grid_axes(self.geometry)
-        if axes is not None:
-            low, high = self.geometry.get_bounds()
-            weights = quadrature_weights_nd(
-                axes, list(zip(low, high, strict=True)), tuple(periodic_axes(self.geometry))
-            )
-            return SpatialMeasure(weights, "grid")
-        if self.geometry.geometry_type == GeometryType.CARTESIAN_GRID:
+        if axes is None and self.geometry.geometry_type == GeometryType.CARTESIAN_GRID:
             raise ValueError(
                 f"{type(self.geometry).__name__} declares a CARTESIAN_GRID, and its get_spatial_grid() is not the product "
                 "of ascending axes in C order, get_grid_shape() long, so no node's part of the domain can be read off it "
                 "(#2769). Give the nodes in that order, or the geometry a measure_weights()."
             )
-        if self.dimension == 1:
-            left, right = (float(bound[0]) for bound in self.geometry.get_bounds())
-            if self.geometry.geometry_type != GeometryType.UNSTRUCTURED_MESH:
-                return SpatialMeasure(np.full(n, (right - left) / n), "uniform-cell")
-            vertices = np.asarray(self.geometry.get_spatial_grid(), dtype=float).ravel()
-            order = np.argsort(vertices)
-            weights = np.empty(n)
-            weights[order] = quadrature_weights_1d(vertices[order], (left, right))
+        if axes is None and self.dimension != 1:
+            return SpatialMeasure.point_average(n)
+        bounds = self.geometry.get_bounds()
+        if bounds is None:
+            raise ValueError(
+                f"{type(self.geometry).__name__}.get_bounds() is None, so the part of the domain its end nodes own is not "
+                "known (#2769). Give the geometry its bounds, or a measure_weights()."
+            )
+        if axes is not None:
+            weights = quadrature_weights_nd(axes, list(zip(*bounds, strict=True)), tuple(periodic_axes(self.geometry)))
             return SpatialMeasure(weights, "grid")
-        return SpatialMeasure.point_average(n)
+        low, high = (float(bound[0]) for bound in bounds)
+        if self.geometry.geometry_type != GeometryType.UNSTRUCTURED_MESH:
+            return SpatialMeasure(np.full(n, (high - low) / n), "uniform-cell")
+        vertices = np.asarray(self.geometry.get_spatial_grid(), dtype=float).ravel()
+        order = np.argsort(vertices)
+        weights = np.empty(n)
+        weights[order] = quadrature_weights_1d(vertices[order], (low, high))
+        return SpatialMeasure(weights, "grid")
 
     def _grid_measure_weights(self) -> Callable[[], NDArray] | None:
         """The geometry's own ``measure_weights``, else None."""
