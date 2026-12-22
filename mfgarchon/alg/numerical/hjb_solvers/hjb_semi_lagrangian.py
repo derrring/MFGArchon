@@ -790,7 +790,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         time: float,
     ) -> np.ndarray | tuple[np.ndarray, ...]:
         """
-        Compute gradient ∇u for optimal control using trait-based geometry operators (Issue #596 Phase 2.1).
+        Compute gradient ∇u for optimal control.
 
         For standard MFG with quadratic control cost, the optimal control is:
             α*(x,t) = ∇u(x,t)
@@ -863,8 +863,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         sub-step crossed 1/lambda times more cells than the schedule allowed, and at lambda = 0.25 the
         solve reached the #2438 runaway with no cap involved (#2439). When it exceeds 1.0, this
         method computes how many substeps are needed to maintain CFL <= cfl_target (default 0.9).
-
-        Uses trait-based gradient operators for consistent computation (Issue #596 Phase 2.1).
 
         Args:
             u_values: Current value function array

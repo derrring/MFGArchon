@@ -11,6 +11,7 @@ from mfgarchon.geometry import Hyperrectangle, Mesh2D, TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.graph.network_geometry import GridNetwork
 from mfgarchon.operators import advection_operator, divergence_operator, gradient_operator, laplacian_operator
+from mfgarchon.operators.differential.constructors import _gap_spread
 from tests.conftest import network_model_form
 
 BC = no_flux_bc(dimension=2)
@@ -67,8 +68,23 @@ def test_a_graded_axis_is_refused_by_number(kind):
         custom_coordinates=axes,
         boundary_conditions=BC,
     )
-    with pytest.raises(ValueError, match=rf"{kind} needs .* graded on axes \[1\]"):
+    with pytest.raises(ValueError, match=rf"{kind} needs .* graded on axes \[1\].* 0\.86 on axis 1"):
         CONSTRUCTORS[kind](grid, bc=BC)
+
+
+@pytest.mark.parametrize(
+    ("nodes", "even"),
+    [
+        (np.linspace(0.0, 1.0, 21), True),
+        (np.linspace(0.0, 1.0, 21).astype(np.float32), True),
+        (np.arange(11), True),
+        (list(range(11)), True),
+        (np.round(np.linspace(0.0, 1.0, 31), 6), False),
+    ],
+    ids=["float64", "float32", "integer", "list of int", "rounded by hand"],
+)
+def test_an_axis_is_even_up_to_the_rounding_of_its_own_nodes(nodes, even):
+    assert (_gap_spread(np.asarray(nodes)) == 0.0) is even
 
 
 @pytest.mark.parametrize("kind", CONSTRUCTORS)

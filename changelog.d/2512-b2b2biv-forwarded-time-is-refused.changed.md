@@ -8,13 +8,12 @@
     - `FDMApplicator.apply`, `ImplicitApplicator.apply`, `InterpolationApplicator.enforce_values`, `apply_bc` and
       `BaseNumericalSolver.apply_boundary_conditions`;
     - `refuse_unplaceable_segments`, `HJBFDMSolver.build_advection_matrix`, `apply_diffusion`,
-      `TensorProductGrid.get_gradient_operator`, `DiffusionOperator.from_volatility` and
+      `DiffusionOperator.from_volatility` and
       `NormalDerivOperator.from_axis`.
   - The operators are `LaplacianOperator`, `DiffusionOperator`, `AdvectionOperator`, `DivergenceOperator`,
     `GradientOperator`, `PartialDerivOperator`, `DirectDerivOperator` and `NormalDerivOperator`
-    (`__init__` and `from_sdf`). An operator built with no time refuses such a value when it is first applied;
-    `get_laplacian_operator`, `get_divergence_operator` and `get_advection_operator` take no time and build one
-    so. Set its `time`, or pass `time=`, to read at a time.
+    (`__init__` and `from_sdf`). An operator built with no time refuses such a value when it is first applied.
+    Set its `time`, or pass `time=`, to read at a time.
   - Measured at 375122e5: `laplacian_with_bc` and `LaplacianOperator`, given a Dirichlet `g(t) = 0.25 + t` and no
     time, read g(0) in silence. They now refuse it, and with `time=0.5` give what the constant 0.75 gives.
 - **Twelve private HJB-FDM and base-HJB helpers take their time as a required keyword** (#2512, row B2): every library

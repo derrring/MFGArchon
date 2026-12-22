@@ -72,7 +72,7 @@ print(f"Converged: {result.converged} in {result.iterations} iterations")
 - **Clean API** - `Model` (game rules) + `Domain` (space) + `Conditions` (data) = `Problem.solve()`
 - **Modular** - Mix and match HJB + FP solvers (FDM, GFDM, Semi-Lagrangian, WENO, Particles, FEM)
 - **Multi-Dimensional** - 1D/2D/3D/nD support with TensorProductGrid and implicit domains
-- **Geometry Traits** - 12 protocol-based traits for solver-geometry compatibility validation
+- **Geometry Traits** - Protocols that name what a geometry can do (`mfgarchon.geometry.protocols`)
 - **Unified BC Framework** - 4-layer architecture: specification, resolution, enforcement, application
 - **Network MFG** - Graph-coupled multi-node solvers with pluggable coupling operators
 - **Measure-Dependent MFG** - MeasureField, Lions derivative, Wasserstein distance (Layer 2)
@@ -126,7 +126,7 @@ print(f"Converged: {result.converged} in {result.iterations} iterations")
 - **Homotopy Continuation** - Predictor-corrector for equilibrium branch tracing
 
 ### Geometry & Boundaries
-- **TensorProductGrid** - Structured nD grids with 12 trait protocols
+- **TensorProductGrid** - Structured nD grids
 - **Implicit Domains** - SDF-based meshfree geometry with CSG operations
 - **Unstructured Meshes** - Gmsh integration for FEM (Mesh1D/2D/3D)
 - **Graph Networks** - MFG on abstract graphs and mazes

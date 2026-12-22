@@ -959,7 +959,7 @@ EXCLUDED = {
         "sphere_region.predicate": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/operators/differential/constructors.py": {
-        "_evenly_spaced": (GEOMETRY, ("max-abs",)),
+        "_gap_spread": (GEOMETRY, ("max-abs",)),
     },
     "mfgarchon/operators/differential/diffusion.py": {
         "DiffusionOperator._process_coefficient": (OPERATOR, ("max-abs",)),

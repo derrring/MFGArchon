@@ -48,22 +48,27 @@ def require_uniform_grid(geometry: Any, consumer: str) -> CartesianGrid:
         else:
             instead = "A geometry without a grid of nodes has no finite differences."
         raise TypeError(f"{consumer} needs a CartesianGrid with uniform spacing, and got a {name}. {instead}")
-    graded = [axis for axis, nodes in enumerate(geometry.coordinates) if not _evenly_spaced(np.asarray(nodes))]
+    spreads = {axis: _gap_spread(np.asarray(nodes)) for axis, nodes in enumerate(geometry.coordinates)}
+    graded = {axis: spread for axis, spread in spreads.items() if spread}
     if graded:
+        by = ", ".join(f"{spread:.2g} on axis {axis}" for axis, spread in graded.items())
         raise ValueError(
             f"{consumer} needs a CartesianGrid with uniform spacing, and the nodes of this {name} are graded on axes "
-            f"{graded}."
+            f"{list(graded)}: the gaps between them differ, as a fraction of the largest, by {by}. If the axis is meant "
+            f"to be even, build its nodes with np.linspace and do not round them."
         )
     return geometry
 
 
-def _evenly_spaced(nodes: NDArray) -> bool:
-    """Whether the gaps between ``nodes`` agree up to the rounding of the nodes themselves."""
+def _gap_spread(nodes: NDArray) -> float:
+    """How far the gaps between ``nodes`` differ, as a fraction of the largest; 0 where that is the nodes' own rounding."""
     gaps = np.diff(nodes)
     if gaps.size < 2:
-        return True
-    rounding = 8 * float(np.finfo(float).eps) * float(np.max(np.abs(nodes)))
-    return float(np.ptp(gaps)) <= 1e-9 * float(np.max(gaps)) + rounding
+        return 0.0
+    eps = float(np.finfo(nodes.dtype if np.issubdtype(nodes.dtype, np.floating) else float).eps)
+    rounding = 8 * eps * float(np.max(np.abs(nodes)))
+    spread, largest = float(np.ptp(gaps)), float(np.max(gaps))
+    return 0.0 if spread <= 1e-9 * largest + rounding else spread / largest
 
 
 def _on_grid(geometry: Any, bc: BoundaryConditions | None, consumer: str) -> dict[str, Any]:

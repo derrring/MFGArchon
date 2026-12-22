@@ -26,9 +26,10 @@ divergence = divergence_operator(grid, bc=bc)(velocity)
 transport = advection_operator(grid, velocity, bc=bc)(np.ones_like(u))
 ```
 
-The Laplacian, gradient, divergence and advection operators are SciPy `LinearOperator`s: `op(u)` keeps the grid's shape,
-and `op @ u.ravel()` works on flat vectors, so they can be passed to `scipy.sparse.linalg.gmres`. The Laplacian and the
-advection operator also have `as_scipy_sparse()`.
+Each is a SciPy `LinearOperator`: `op(u)` takes and returns arrays on the grid, and `op @ u.ravel()` works on flat
+vectors. The Laplacian, a gradient component and the advection operator map a field to a field, so they are square and
+can be passed to `scipy.sparse.linalg.gmres`. The divergence takes a vector field, one component per axis along the first
+axis of the array, and returns a field. The Laplacian and the advection operator also have `as_scipy_sparse()`.
 
 ## The boundary condition is required
 
@@ -42,6 +43,7 @@ depends on time also needs `time=`.
 |---|---|
 | a `CartesianGrid` with uniform spacing, your own subclass included | the finite-difference operator |
 | a `CartesianGrid` with a graded axis | refused, naming the axis |
+| a `TensorProductGrid` built with `spacing_type="custom"` and even nodes | refused too: `get_grid_spacing()` answers only for `spacing_type="uniform"` |
 | a mesh | refused: the FEM solvers assemble their own operators |
 | a network | refused: use `geometry.get_graph_laplacian()` |
 | an implicit domain or a point cloud | refused: it has no grid of nodes |

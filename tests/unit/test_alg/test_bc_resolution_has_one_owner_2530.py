@@ -7,10 +7,9 @@ own BC uses that one (`BaseMFGSolver._lookup_boundary_conditions`). Plan: #2530 
 - a load of a shared channel: ``<..>components.boundary_conditions``, ``<..>geometry.boundary_conditions``,
   ``<..>problem.boundary_conditions``, a ``<..>geometry.get_boundary_conditions()`` call, a
   ``get_boundary_handler()`` call -- the holder matched by the end of its name, so ``network_geometry`` and
-  ``hjb_geometry`` count.
-
-An operator built on the grid's BC in silence is no longer a form: the constructors of ``mfgarchon.operators`` require
-``bc`` (#3128), and a caller that passes the geometry's own is matched above.
+  ``hjb_geometry`` count;
+- an operator built on the grid's BC instead of the caller's: a constructor of ``mfgarchon.operators`` whose ``bc=``
+  is a ``get_boundary_conditions()`` call on the geometry it is given, whatever that geometry is called (#3128).
 
 At 79fae339 these matched 11 members, by function: the five resolution chains (the base lookup, FP-FDM, FP-FVM, the
 particle solver, and the owner's own order, which ranked a components BC above a mesh's) and six operator calls in
@@ -45,6 +44,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 CHANNELS = ("geometry", "components", "problem")
+OPERATORS = frozenset({"laplacian_operator", "gradient_operator", "divergence_operator", "advection_operator"})
 
 _PHI = "pads or differentiates a level-set function, a geometry field no solver reaches"
 #: (file, function) -> (site count, why it is allowed).
@@ -61,6 +61,10 @@ ALLOWED = {
     ("mfgarchon/geometry/boundary/applicator_graph.py", "of_the_geometry"): (
         1,
         "a graph's node BCs, which the graph geometry owns (#1471), read where they are applied (#1472 stage 2a)",
+    ),
+    ("mfgarchon/operators/differential/interface_jump.py", "_compute_gradient_jump_nd"): (
+        1,
+        "takes no BC from any caller, and no solver reaches it",
     ),
     ("mfgarchon/operators/level_set/core.py", "get_normal"): (1, _PHI),
     ("mfgarchon/operators/level_set/curvature.py", "compute_curvature"): (1, _PHI),
@@ -86,6 +90,12 @@ def _kind(node: ast.AST) -> str | None:
             return "geometry.get_boundary_conditions()"
         if node.func.attr == "get_boundary_handler":
             return "get_boundary_handler()"
+    if isinstance(node, ast.Call) and _holder(node.func) in OPERATORS and node.args:
+        for bc in (keyword.value for keyword in node.keywords if keyword.arg == "bc"):
+            if isinstance(bc, ast.Call) and isinstance(bc.func, ast.Attribute):
+                own = bc.func.attr == "get_boundary_conditions" and ast.dump(bc.func.value) == ast.dump(node.args[0])
+                if own and not _holder(bc.func.value).endswith("geometry"):  # else the read itself is counted above
+                    return f"{_holder(node.func)} on the grid's own BC"
     return None
 
 
@@ -152,9 +162,9 @@ PLANTED = {
         "mfgarchon/alg/numerical/fp_solvers/fp_fvm.py",
         "def _rival(problem):\n    return problem.geometry.get_boundary_handler()\n",
     ),
-    "an operator on the grid's BC, in a solver": (
+    "an operator on the grid's BC": (
         "mfgarchon/alg/numerical/hjb_solvers/hjb_fdm.py",
-        "def _rival(self):\n    return gradient_operator(self.grid, bc=self.problem.geometry.get_boundary_conditions())\n",
+        "def _rival(self):\n    grid = self.problem.geometry\n    return gradient_operator(grid, bc=grid.get_boundary_conditions())\n",
     ),
 }
 

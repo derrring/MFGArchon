@@ -195,9 +195,6 @@ class HJBFDMSolver(BaseHJBSolver):
         >>> solver = HJBFDMSolver(problem, advection_scheme="gradient_upwind")
         >>> U_solution = solver.solve_hjb_system(M_density, U_final)
 
-    Note:
-        Solver uses trait-based operators for gradient computation, eliminating
-        manual stencil code and enabling geometry-agnostic algorithm design.
     """
 
     # Scheme family trait for duality validation (Issue #580)
@@ -1299,7 +1296,6 @@ class HJBFDMSolver(BaseHJBSolver):
         # Get coupling coefficient
         coupling_coefficient = fp_drift_coefficient(self.problem, context="HJBFDMSolver.build_advection_matrix")
 
-        # Compute gradients using trait-based operators
         gradients = self._compute_gradients_nd(U, time=time)
 
         # Compute velocity in each direction: v_d = -coupling * ∂U/∂x_d

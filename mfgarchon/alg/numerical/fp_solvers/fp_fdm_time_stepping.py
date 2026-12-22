@@ -788,9 +788,6 @@ def solve_timestep_explicit_with_drift(
 
     This is unconditionally stable for diffusion while allowing direct drift.
 
-    **Issue #597 Milestone 2B**: Refactored to use LaplacianOperator with
-    trait-based geometry operators instead of manual matrix assembly.
-
     Parameters
     ----------
     M_current : np.ndarray

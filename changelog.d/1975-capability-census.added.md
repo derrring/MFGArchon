@@ -15,7 +15,7 @@ sibling and inherits `False` -- a deliberate refusal, the opposite case, and pin
 Three classes do a root's job without subclassing one; they are named rather than discovered and
 that list is stated to be incomplete. ~~"apply BC segments"~~ [CORRECTED] -- `HJBHowardSolver`
 reads `seg.bc_type` and `ParticleApplicator` interprets `BCType` throughout, but
-`ImplicitHeatSolver` only forwards `bc` to `get_laplacian_operator` and prints a segment in a
+`ImplicitHeatSolver` only forwards `bc` to `laplacian_operator` and prints a segment in a
 `__repr__`. The script's own comment already had the accurate wording.
 
 A second lane measuring which wall each FP path imposes was removed. Its findings are in #1975. It

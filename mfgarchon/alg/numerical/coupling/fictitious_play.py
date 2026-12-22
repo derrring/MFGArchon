@@ -78,8 +78,8 @@ class FictitiousPlayIterator(BaseCouplingIterator):
 
     Args:
         problem: MFG problem definition
-        hjb_solver: HJB solver instance (must be trait-validated)
-        fp_solver: FP solver instance (must be trait-validated)
+        hjb_solver: HJB solver instance
+        fp_solver: FP solver instance
         config: Configuration object (optional)
         damping: U's and M's damping, a `DampingPolicy` (#2997). None is ``DampingPolicy.fictitious_play()``: M averaged
             with alpha_k = 1/(k+1) and U the best response taken whole. ``fictitious_play(alpha0, schedule, floor=,

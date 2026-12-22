@@ -84,10 +84,6 @@ class FPFDMSolver(BaseFPSolver):
 
     Geometry:
         A `CartesianGrid` with uniform spacing (`TensorProductGrid`).
-
-    Note:
-        Advection operators currently use manual sparse matrix construction.
-        Future work (Issue #597) will integrate trait-based advection operators.
     """
 
     # Scheme family trait for duality validation (Issue #580)

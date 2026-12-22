@@ -105,8 +105,8 @@ class NewtonMFGSolver(BaseCouplingIterator):
 
     Args:
         problem: MFG problem definition
-        hjb_solver: HJB solver instance (must be trait-validated)
-        fp_solver: FP solver instance (must be trait-validated)
+        hjb_solver: HJB solver instance
+        fp_solver: FP solver instance
         picard_warmup: Number of Picard iterations before Newton (default: 3). The
             warmup must bring the iterate into the basin of the physical equilibrium:
             Newton is a *local* root-finder and (even with line search) cannot escape a
