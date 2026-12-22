@@ -182,8 +182,6 @@ class TensorProductGrid(
         # Infer dimension from bounds (SSOT: bounds defines the domain)
         if not bounds:
             raise ValueError("bounds cannot be empty")
-        # In float64 whatever type they come in: float32 rounds every gap, and an int8 span wraps (#2836)
-        bounds = [(float(lo), float(hi)) for lo, hi in bounds]
         inferred_dimension = len(bounds)
 
         # Validate or set dimension (Issue #676: dimension inferred from bounds)
@@ -262,7 +260,8 @@ class TensorProductGrid(
                 raise ValueError(f"bounds[{i}] = ({lo}, {hi}) must be finite.")
 
         self._dimension = dimension
-        self.bounds = bounds
+        # In float64 whatever type they came in: float32 rounds every gap, and an int8 span wraps (#2836)
+        self.bounds = bounds = [(float(lo), float(hi)) for lo, hi in bounds]
         self.spacing_type = spacing_type
 
         # Create coordinate arrays.
