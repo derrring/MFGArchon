@@ -6,7 +6,7 @@ which is essential for enforcing Neumann/no-flux boundary conditions
 structurally in meshfree methods (GFDM, RBF, KDE).
 
 Architecture:
-    - periodic.py: Ghost points for PERIODIC BC (topology-based, shift by period)
+    - periodic.py: Ghost points for a periodic axis (topology-based, shift by period)
     - ghost.py: Ghost points for NEUMANN/NO-FLUX BC (geometry-based, reflection)
 
 The key difference:

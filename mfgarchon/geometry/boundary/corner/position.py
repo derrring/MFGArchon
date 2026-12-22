@@ -1,14 +1,14 @@
 """
 Position-based boundary rules for particles on a box (Issue #521; #2550).
 
-The owners for NON-PERIODIC walls (CONVENTIONS.md § *Particles at a wall*):
+The owners for walls (CONVENTIONS.md § *Particles at a wall*):
 - reflect_positions: Fold reflection (NO_FLUX/REFLECTING BC), through fold_axis, the per-axis fold the 1-D GPU helper
   reads too
 - absorb_at_walls: The absorbing wall, for a reader that has only where a step ended: which particles leave, and where
 - walls_reached: The face of each axis a particle is at or past, the reach `absorb_at_walls` and `ParticleApplicator`
   share
 
-For PERIODIC boundaries, see: geometry/boundary/periodic.py
+For a periodic axis, see: geometry/boundary/periodic.py
 
 Corner Handling:
     At corners (codim >= 2), all dimensions are processed simultaneously,

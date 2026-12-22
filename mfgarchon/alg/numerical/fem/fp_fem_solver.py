@@ -91,10 +91,7 @@ class FPFEMSolver(WeakFormFPSolver):
 
         self._basis = create_basis(self._skfem_mesh, order=order)
         super().__init__(problem, FEMDiscretization(self._basis), boundary_conditions=boundary_conditions)
-        # Issue #1456 / #1977: the declaration above is inert unless the gate is CALLED. Measured
-        # 2026-08-17: with `_SUPPORTED_BC_TYPES` declared and no call, PERIODIC and
-        # EXTRAPOLATION_LINEAR both constructed. The FEM path had zero of the 14 call sites, so its
-        # refusal only fired later, inside `apply_bc_to_fem_system`, mid-assembly.
+        # Issue #1456 / #1977: `_SUPPORTED_BC_TYPES` refuses nothing unless this gate is called.
         self._validate_bc_support(self.get_boundary_conditions())
         self.order = order
         logger.info(f"FPFEMSolver initialized: {self._n_dof} DOFs, {self._skfem_mesh.t.shape[1]} elements")

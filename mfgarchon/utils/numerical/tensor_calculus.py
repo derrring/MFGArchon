@@ -66,7 +66,6 @@ else:
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
-    from mfgarchon.backends.base_backend import BaseBackend as ArrayBackend
     from mfgarchon.geometry.boundary.conditions import BoundaryConditions
 
 
@@ -79,18 +78,6 @@ AdvectionScheme = Literal["gradient", "divergence"]
 AdvectionMethod = Literal["centered", "upwind"]
 
 
-def _roll(xp: type, u: NDArray, shift: int, axis: int) -> NDArray:
-    """Backend-aware periodic shift.
-
-    ``numpy``/``cupy`` use the ``axis=`` keyword; ``torch.roll`` uses ``dims=``.
-    Detecting the module by name keeps the numpy/cupy path byte-identical
-    while routing torch tensors to the correct keyword (Issue #1194).
-    """
-    if xp.__name__ == "torch":
-        return xp.roll(u, shift, dims=axis)
-    return xp.roll(u, shift, axis=axis)
-
-
 # =============================================================================
 # First-Order Operators: Gradient
 # =============================================================================
@@ -101,7 +88,6 @@ def gradient(
     spacings: list[float] | tuple[float, ...],
     scheme: GradientScheme = "central",
     bc: BoundaryConditions | None = None,
-    backend: ArrayBackend | None = None,
     time: float | None = None,
     periods: dict[int, float] | None = None,
 ) -> list[NDArray]:
@@ -121,8 +107,6 @@ def gradient(
         - "one_sided": 2nd-order one-sided at edges (forward at left, backward at right)
     bc : BoundaryConditions, optional
         Boundary conditions of the faces of the axes that do not wrap. None governs no face.
-    backend : ArrayBackend, optional
-        GPU backend. Uses numpy if None.
     time : float
         Current time for time-dependent BCs.
     periods : dict[int, float], optional
@@ -144,7 +128,6 @@ def gradient(
     >>> u_2d = np.random.rand(32, 32)
     >>> grad = gradient(u_2d, [0.1, 0.1], bc=neumann_bc(dimension=2))
     """
-    xp = backend.array_module if backend is not None else np
     dimension = u.ndim
 
     u_work = _apply_ghost_cells_nd(u, bc, time, spacings, periods=periods)
@@ -153,17 +136,17 @@ def gradient(
     for d in range(dimension):
         h = spacings[d]
         if h < 1e-14:
-            gradients.append(xp.zeros_like(u))
+            gradients.append(np.zeros_like(u))
             continue
 
         # Compute gradient with selected scheme
         if scheme == "central":
-            grad_d = gradient_central(u_work, d, h, xp)
+            grad_d = gradient_central(u_work, d, h)
         elif scheme == "upwind":
-            grad_d = gradient_upwind(u_work, d, h, xp)
+            grad_d = gradient_upwind(u_work, d, h)
         elif scheme == "one_sided":
-            grad_d = gradient_central(u_work, d, h, xp)
-            grad_d = fix_boundaries_one_sided(grad_d, u_work, d, h, xp)
+            grad_d = gradient_central(u_work, d, h)
+            grad_d = fix_boundaries_one_sided(grad_d, u_work, d, h)
         else:
             raise ValueError(f"Unknown gradient scheme: {scheme}")
 
@@ -175,7 +158,6 @@ def gradient(
 def gradient_simple(
     u: NDArray,
     spacings: list[float] | tuple[float, ...],
-    backend: ArrayBackend | None = None,
 ) -> list[NDArray]:
     """
     Simple central difference gradient without BC handling.
@@ -189,28 +171,19 @@ def gradient_simple(
         Scalar field on grid.
     spacings : list[float]
         Grid spacing per dimension.
-    backend : ArrayBackend, optional
-        GPU backend.
 
     Returns
     -------
     list[NDArray]
         Gradient components per dimension.
     """
-    xp = backend.array_module if backend is not None else np
-    is_torch_backend = backend is not None and backend.__class__.__name__ == "TorchBackend"
-
     gradients = []
     for d in range(u.ndim):
         h = spacings[d]
         if h > 1e-14:
-            # PyTorch uses 'dims', NumPy uses 'axis'
-            if is_torch_backend:
-                grad_d = (xp.roll(u, -1, dims=d) - xp.roll(u, 1, dims=d)) / (2 * h)
-            else:
-                grad_d = (xp.roll(u, -1, axis=d) - xp.roll(u, 1, axis=d)) / (2 * h)
+            grad_d = (np.roll(u, -1, axis=d) - np.roll(u, 1, axis=d)) / (2 * h)
         else:
-            grad_d = xp.zeros_like(u)
+            grad_d = np.zeros_like(u)
         gradients.append(grad_d)
 
     return gradients
@@ -225,7 +198,6 @@ def divergence(
     F: list[NDArray] | tuple[NDArray, ...],
     spacings: list[float] | tuple[float, ...],
     bc: BoundaryConditions | None = None,
-    backend: ArrayBackend | None = None,
     time: float | None = None,
     periods: dict[int, float] | None = None,
 ) -> NDArray:
@@ -240,8 +212,6 @@ def divergence(
         Grid spacing per dimension.
     bc : BoundaryConditions, optional
         Boundary conditions.
-    backend : ArrayBackend, optional
-        GPU backend.
     time : float
         Current time for time-dependent BCs.
     periods : dict[int, float], optional
@@ -259,10 +229,9 @@ def divergence(
     >>> Fy = np.zeros((32, 32))  # Zero y-velocity
     >>> div_F = divergence([Fx, Fy], spacings=[0.1, 0.1], periods={0: 3.2, 1: 3.2})
     """
-    xp = backend.array_module if backend is not None else np
     dimension = len(F)
 
-    div = xp.zeros_like(F[0])
+    div = np.zeros_like(F[0])
 
     for d in range(dimension):
         h = spacings[d]
@@ -272,7 +241,7 @@ def divergence(
         F_d_work = _apply_ghost_cells_nd(F[d], bc, time, spacings, periods=periods)
 
         # Central difference for divergence: ∂F_d/∂x_d
-        dF_d = (_roll(xp, F_d_work, -1, d) - _roll(xp, F_d_work, 1, d)) / (2 * h)
+        dF_d = (np.roll(F_d_work, -1, d) - np.roll(F_d_work, 1, d)) / (2 * h)
 
         div += _extract_interior(dF_d, dimension)
 
@@ -288,7 +257,6 @@ def laplacian(
     u: NDArray,
     spacings: list[float] | tuple[float, ...],
     bc: BoundaryConditions | None = None,
-    backend: ArrayBackend | None = None,
     time: float | None = None,
     geometry: Any = None,
     periods: dict[int, float] | None = None,
@@ -307,8 +275,6 @@ def laplacian(
         Grid spacing per dimension.
     bc : BoundaryConditions, optional
         Boundary conditions.
-    backend : ArrayBackend, optional
-        GPU backend.
     time : float
         Current time for time-dependent BCs.
     geometry : grid, optional
@@ -329,16 +295,15 @@ def laplacian(
     >>> u = X**2 + Y**2
     >>> lap = laplacian(u, spacings=[dx, dy], bc=dirichlet_bc(dimension=2, value=0.0))
     """
-    xp = backend.array_module if backend is not None else np
 
     u_work = _apply_ghost_cells_nd(u, bc, time, spacings, geometry, periods)
 
-    lap = xp.zeros_like(u_work)
+    lap = np.zeros_like(u_work)
 
     for d in range(u.ndim):
         h = spacings[d]
         if h > 1e-14:
-            lap += (_roll(xp, u_work, -1, d) - 2 * u_work + _roll(xp, u_work, 1, d)) / (h * h)
+            lap += (np.roll(u_work, -1, d) - 2 * u_work + np.roll(u_work, 1, d)) / (h * h)
 
     return _extract_interior(lap, u.ndim)
 
@@ -352,7 +317,6 @@ def hessian(
     u: NDArray,
     spacings: list[float] | tuple[float, ...],
     bc: BoundaryConditions | None = None,
-    backend: ArrayBackend | None = None,
     time: float | None = None,
     periods: dict[int, float] | None = None,
 ) -> NDArray:
@@ -367,8 +331,6 @@ def hessian(
         Grid spacing per dimension.
     bc : BoundaryConditions, optional
         Boundary conditions.
-    backend : ArrayBackend, optional
-        GPU backend.
     time : float
         Current time for time-dependent BCs.
     periods : dict[int, float], optional
@@ -388,14 +350,13 @@ def hessian(
     >>> # H[..., 1, 1] = ∂²u/∂y² = 2
     >>> # H[..., 0, 1] = ∂²u/∂x∂y = 0
     """
-    xp = backend.array_module if backend is not None else np
     d = u.ndim
 
     u_work = _apply_ghost_cells_nd(u, bc, time, spacings, periods=periods)
 
     # Initialize Hessian tensor
     hess_shape = (*u.shape, d, d)
-    H = xp.zeros(hess_shape, dtype=u.dtype)
+    H = np.zeros(hess_shape, dtype=u.dtype)
 
     for i in range(d):
         hi = spacings[i]
@@ -409,15 +370,15 @@ def hessian(
 
             if i == j:
                 # Diagonal: ∂²u/∂xᵢ²
-                d2u = (_roll(xp, u_work, -1, i) - 2 * u_work + _roll(xp, u_work, 1, i)) / (hi * hi)
+                d2u = (np.roll(u_work, -1, i) - 2 * u_work + np.roll(u_work, 1, i)) / (hi * hi)
             else:
                 # Off-diagonal: ∂²u/∂xᵢ∂xⱼ (mixed derivative)
                 # Use central differences in both directions
                 d2u = (
-                    _roll(xp, _roll(xp, u_work, -1, i), -1, j)
-                    - _roll(xp, _roll(xp, u_work, -1, i), 1, j)
-                    - _roll(xp, _roll(xp, u_work, 1, i), -1, j)
-                    + _roll(xp, _roll(xp, u_work, 1, i), 1, j)
+                    np.roll(np.roll(u_work, -1, i), -1, j)
+                    - np.roll(np.roll(u_work, -1, i), 1, j)
+                    - np.roll(np.roll(u_work, 1, i), -1, j)
+                    + np.roll(np.roll(u_work, 1, i), 1, j)
                 ) / (4 * hi * hj)
 
             H[..., i, j] = _extract_interior(d2u, d)
@@ -435,7 +396,6 @@ def diffusion(
     coeff: float | NDArray,
     spacings: list[float] | tuple[float, ...],
     bc: BoundaryConditions | None = None,
-    backend: ArrayBackend | None = None,
     domain_bounds: NDArray | None = None,
     time: float | None = None,
     geometry: Any = None,
@@ -464,8 +424,6 @@ def diffusion(
         Grid spacing per dimension [h0, h1, ..., hd-1].
     bc : BoundaryConditions, optional
         Boundary conditions.
-    backend : ArrayBackend, optional
-        GPU backend. Uses numpy if None.
     domain_bounds : NDArray, optional
         Domain bounds for mixed BCs.
     time : float
@@ -520,14 +478,14 @@ def diffusion(
     # vector/tensor branches used the input directly -- the #1549 shape-flip.)
     if np.isscalar(coeff):
         # Isotropic: D·Δu (fast path)
-        lap = laplacian(u, spacings, bc=bc, backend=backend, time=time, geometry=geometry, periods=periods)
+        lap = laplacian(u, spacings, bc=bc, time=time, geometry=geometry, periods=periods)
         return float(coeff) * lap
 
     coeff = np.asarray(coeff)
 
     if coeff.ndim == 0:
         # 0-d array (scalar D wrapped in array)
-        lap = laplacian(u, spacings, bc=bc, backend=backend, time=time, geometry=geometry, periods=periods)
+        lap = laplacian(u, spacings, bc=bc, time=time, geometry=geometry, periods=periods)
         return float(coeff) * lap
 
     if coeff.ndim == 1 and len(coeff) == d:
@@ -584,7 +542,6 @@ def advection(
     form: AdvectionScheme = "gradient",
     method: AdvectionMethod = "upwind",
     bc: BoundaryConditions | None = None,
-    backend: ArrayBackend | None = None,
     time: float | None = None,
     periods: dict[int, float] | None = None,
 ) -> NDArray:
@@ -609,8 +566,6 @@ def advection(
         Spatial discretization scheme.
     bc : BoundaryConditions, optional
         Boundary conditions.
-    backend : ArrayBackend, optional
-        GPU backend.
     time : float
         Current time for time-dependent BCs.
     periods : dict[int, float], optional
@@ -632,7 +587,6 @@ def advection(
     >>> # FP advection: dm/dt + ∇·(vm) = ...
     >>> adv = advection(m, [vx, vy], [dx, dy], form="divergence", bc=bc)
     """
-    xp = backend.array_module if backend is not None else np
     dimension = len(v)
 
     if form == "gradient":
@@ -641,16 +595,16 @@ def advection(
             # By the sign of the velocity (#2309): `gradient(scheme="upwind")` is the HJB momentum rule,
             # which selects on the sign of the field and is non-monotone for transport.
             m_work = _apply_ghost_cells_nd(m, bc, time, spacings, periods=periods)
-            result = xp.zeros_like(m_work)
+            result = np.zeros_like(m_work)
             for d in range(dimension):
                 if spacings[d] < 1e-14:
                     continue
                 v_d = _apply_ghost_cells_nd(v[d], velocity_boundary_conditions(bc), time, spacings, periods=periods)
-                result += v_d * gradient_upwind_by_velocity(m_work, v_d, d, spacings[d], xp)
+                result += v_d * gradient_upwind_by_velocity(m_work, v_d, d, spacings[d])
             return _extract_interior(result, dimension)
 
-        grad_m = gradient(m, spacings, scheme="central", bc=bc, backend=backend, time=time, periods=periods)
-        result = xp.zeros_like(m)
+        grad_m = gradient(m, spacings, scheme="central", bc=bc, time=time, periods=periods)
+        result = np.zeros_like(m)
         for d in range(dimension):
             result += v[d] * grad_m[d]
         return result
@@ -658,10 +612,8 @@ def advection(
     elif form == "divergence":
         # ∇·(vm)
         if method == "upwind":
-            return _divergence_upwind(m, v, spacings, bc, backend, time, periods)
-        return divergence(
-            [v[d] * m for d in range(dimension)], spacings, bc=bc, backend=backend, time=time, periods=periods
-        )
+            return _divergence_upwind(m, v, spacings, bc, time, periods)
+        return divergence([v[d] * m for d in range(dimension)], spacings, bc=bc, time=time, periods=periods)
 
     else:
         raise ValueError(f"Unknown advection form: {form}")
@@ -698,16 +650,14 @@ def _divergence_upwind(
     v: list[NDArray],
     spacings: list[float] | tuple[float, ...],
     bc: BoundaryConditions | None,
-    backend: ArrayBackend | None,
     time: float | None,
     periods: dict[int, float] | None = None,
 ) -> NDArray:
     """Upwind divergence ``div(v m)``, padding the density with ``bc`` and the velocity with its edge value; a
     periodic axis wraps both."""
-    xp = backend.array_module if backend is not None else np
     dimension = len(v)
 
-    div = xp.zeros_like(m)
+    div = np.zeros_like(m)
     m_work = _apply_ghost_cells_nd(m, bc, time, spacings, periods=periods)
 
     for d in range(dimension):
@@ -716,7 +666,7 @@ def _divergence_upwind(
             continue
 
         v_d_work = _apply_ghost_cells_nd(v[d], velocity_boundary_conditions(bc), time, spacings, periods=periods)
-        div += _extract_interior(divergence_upwind_by_velocity(m_work, v_d_work, d, h, xp), dimension)
+        div += _extract_interior(divergence_upwind_by_velocity(m_work, v_d_work, d, h), dimension)
 
     return div
 

@@ -80,10 +80,7 @@ class HJBFEMSolver(WeakFormHJBSolver):
         self._use_consistent_mass: bool = False
         self._M_lu: Any | None = None  # scipy factorized(M) callable, P2+ only (#1252)
         super().__init__(problem, FEMDiscretization(self._basis))
-        # Issue #1456 / #1977: the declaration above is inert unless the gate is CALLED. Measured
-        # 2026-08-17: with `_SUPPORTED_BC_TYPES` declared and no call, PERIODIC and
-        # EXTRAPOLATION_LINEAR both constructed. The FEM path had zero of the 14 call sites, so its
-        # refusal only fired later, inside `apply_bc_to_fem_system`, mid-assembly.
+        # Issue #1456 / #1977: `_SUPPORTED_BC_TYPES` refuses nothing unless this gate is called.
         self._validate_bc_support(self.get_boundary_conditions())
         self.hjb_method_name = "FEM"
         logger.info(
