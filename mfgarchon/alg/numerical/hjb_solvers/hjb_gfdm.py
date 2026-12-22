@@ -1446,7 +1446,7 @@ class HJBGFDMSolver(BaseHJBSolver):
 
         Raises if any boundary point cannot be classified to a face or matched
         to a segment, so an unclassified point is an error at construction and not a
-        zero Jacobian row found during the solve (#1100).
+        zero Jacobian row found during the solve.
 
         Only runs for mixed-BC setups; uniform BC keeps the global-type fast
         path. Skipped entirely if ``len(self.boundary_indices) == 0``.
