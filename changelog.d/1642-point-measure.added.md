@@ -6,8 +6,8 @@
     `(n, d)`, weights not of shape `(n,)`, a weight that is not positive, weights that do not sum to the domain's
     measure, a domain measure that is not one positive number, a cost with no `bind_on`, and a `bind_on` that returns
     no energy on the measure's points. `InteractionCost(use_fft=True)` on a measure that is not a grid's is refused.
-  - A problem's grid is one such measure, `GridPointMeasure`: its nodes and the problem's measure, on the box the
-    nodes span, which is what that measure integrates over (#2769). `InteractionCost(K).bind(problem)` and
+  - A problem's grid is one such measure, `GridPointMeasure`: its nodes and the problem's measure, on the grid's
+    box, which is what that measure integrates over (#2769). `InteractionCost(K).bind(problem)` and
     `PotentialCost(V).bind(problem)` bind through it, and so do the library parts of a sum. Every bound array is
     bit-identical to before, and the interaction keeps its grid path, by FFT on a uniform grid. The measure holds only
     its problem and derives its points and weights from it as read-only arrays, because the interaction's grid path

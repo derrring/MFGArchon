@@ -38,15 +38,12 @@ def _model() -> Model:
 
 def _problem(domain, bc: BoundaryConditions, horizon: float = T) -> MFGProblem:
     """``domain(bc)`` builds the domain carrying ``bc`` as the shared BC."""
-    from mfgarchon.geometry.meshes.mesh_1d import Mesh1D
 
     geometry = domain(bc)
-    # Unit mass on the domain's own measure: Mesh1D's uniform-cell measure gives a constant c the mass c (n+1)/n.
-    c = 16 / 17 if isinstance(geometry, Mesh1D) else 1.0
     return MFGProblem(
         model=_model(),
         domain=geometry,
-        conditions=Conditions(m_initial=lambda x: c + 0.0 * x[0], u_terminal=lambda x: 0.0, T=horizon),
+        conditions=Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: 0.0, T=horizon),
         Nt=NT,
     )
 

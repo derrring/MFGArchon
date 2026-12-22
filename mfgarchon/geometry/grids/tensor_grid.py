@@ -572,14 +572,16 @@ class TensorProductGrid(
     def quadrature_weights(self, dimension_idx: int = 0) -> NDArray:
         """The control volume each node owns along one axis. THE OWNER of the grid's measure.
 
-        This grid is ENDPOINT_INCLUSIVE -- ``x[0]`` and ``x[-1]`` lie ON the boundary -- so the two
-        end nodes own HALF a cell each and the interior nodes own a full one:
+        By default ``x[0]`` and ``x[-1]`` lie ON the boundary, so the two end nodes own HALF a cell each and the
+        interior nodes own a full one:
 
             w[0]  = (x[1] - x[0]) / 2
             w[i]  = (x[i+1] - x[i-1]) / 2
             w[-1] = (x[-1] - x[-2]) / 2
 
-        Those are the trapezoid weights, exactly, and they are the measure on this grid.
+        Those are the trapezoid weights, exactly. Where custom nodes stop short of the bounds, an end node also owns the
+        strip up to its wall, and on a periodic axis the two end nodes share the gap across the seam, so the weights
+        sum to the length of the axis on every grid (#2769, `quadrature_weights_1d`).
         ``sum(m) * dx`` is a DIFFERENT functional: it gives each end node a full cell reaching
         outside the declared bounds and over-counts the total by ``dx*(m[0]+m[-1])/2`` -- 3.5% on a
         standard fixture, before anything evolves. Decided in #2145; the evidence, both costs and
@@ -593,15 +595,18 @@ class TensorProductGrid(
         if dimension_idx >= self._dimension:
             raise ValueError(f"dimension_idx {dimension_idx} out of range for a {self._dimension}-D grid")
         x = np.asarray(self.coordinates[dimension_idx], dtype=float)
-        return quadrature_weights_1d(x)
+        return quadrature_weights_1d(x, self.bounds[dimension_idx], dimension_idx in self.periodic_dimensions)
 
     def measure_weights(self) -> NDArray:
         """This grid's measure as per-node weights, shaped like the grid.
 
-        The tensor product of :meth:`quadrature_weights` along each axis, so a corner node owns ``prod(h_d / 2)``.
+        The tensor product of :meth:`quadrature_weights` along each axis, so with the end nodes on the walls a corner
+        node owns ``prod(h_d / 2)``.
         :meth:`integrate` and ``MFGProblem.spatial_measure`` both read it (#1642).
         """
-        return quadrature_weights_nd(tuple(self.coordinates[: len(self._Nx_points)]))
+        return quadrature_weights_nd(
+            tuple(self.coordinates[: len(self._Nx_points)]), self.bounds, self.periodic_dimensions
+        )
 
     def integrate(self, field: NDArray) -> NDArray | float:
         """Integrate ``field`` over this grid, with this grid's own weights, :meth:`measure_weights`.
@@ -615,8 +620,8 @@ class TensorProductGrid(
     def integrate_boundary(self, field: NDArray, axis: int) -> NDArray | float:
         """Integrate over the boundary face whose normal is ``axis``.
 
-        A face is a grid one dimension lower and its own end nodes hold half a cell each, for the
-        same reason the volume's do -- so ``sum(face) * dx`` over-counts a face exactly as
+        A face is a grid one dimension lower, and its nodes own their parts of it as the volume's do
+        (:meth:`quadrature_weights`) -- so ``sum(face) * dx`` over-counts a face exactly as
         ``sum(m) * dx`` over-counts the volume (#2145). The face of a 1-D grid is a point, whose
         measure is 1.
 
@@ -631,7 +636,11 @@ class TensorProductGrid(
         if nd == 0:
             return arr
         axes = [d for d in range(self._dimension) if d != axis]
-        weights = quadrature_weights_nd([self.coordinates[d] for d in axes])
+        weights = quadrature_weights_nd(
+            [self.coordinates[d] for d in axes],
+            [self.bounds[d] for d in axes],
+            [k for k, d in enumerate(axes) if d in self.periodic_dimensions],
+        )
         return integrate_on_weights(arr, weights, f"the face of axis {axis}")
 
     # ============================================================================

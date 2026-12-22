@@ -86,7 +86,6 @@ def _delaunay_tets():
 
 def _uncoupled(mesh, D, dt, nt):
     dimension = 1 if isinstance(mesh, Mesh1D) else 2 if isinstance(mesh, Mesh2D) else 3
-    level = mesh.num_elements / (mesh.num_elements + 1) if dimension == 1 else 1.0
     mesh.boundary_conditions = BoundaryConditions(
         dimension=dimension,
         segments=[BCSegment(name=f, bc_type=BCType.NO_FLUX, boundary=f) for f in _FACES[: 2 * dimension]],
@@ -97,7 +96,7 @@ def _uncoupled(mesh, D, dt, nt):
             volatility=float(np.sqrt(2 * D)),
         ),
         domain=mesh,
-        conditions=Conditions(m_initial=lambda x: level, u_terminal=lambda x: 0.0, T=nt * dt),
+        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=nt * dt),
         Nt=nt,
     )
 

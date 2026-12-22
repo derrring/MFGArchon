@@ -1642,9 +1642,13 @@ axes and refused. The sequence form is the convention, and library code uses it.
 - **The measure has one owner**, `mfgarchon.utils.numerical.quadrature`, exposed on
   `TensorProductGrid` as `integrate`, `measure_weights` and `quadrature_weights`, and correct on
   graded axes. A bare `np.sum(m) * dx` is a *different functional* even on a uniform grid: it gives
-  each end node a full cell and over-counts by $\tfrac{dx}{2}(m_0 + m_N)$. No other geometry carries
-  an `integrate`; a network is measured on its nodes, and other geometries fall back to a named
-  `uniform-cell` or `point-average` measure. `MFGProblem.spatial_measure()` makes that choice, once
+  each end node a full cell and over-counts by $\tfrac{dx}{2}(m_0 + m_N)$. Each node owns its part of the
+  domain between its bounds: half a cell for an end node on the wall, a full cell for a cell-centred one or on a
+  periodic axis that leaves out its end node. A node outside the bounds by more than a rounding is refused (#2769).
+  A `CartesianGrid` of the user's own that gives no `measure_weights`, and a `Mesh1D`, are measured by the same rule and under the same name,
+  `grid`. A network is measured on its nodes. Another 1-D geometry's nodes are scattered points, measured by
+  `uniform-cell`: their average times the length of the bounds, which counts a hole in the domain. In 2-D and 3-D it is
+  `point-average`, the average alone. `MFGProblem.spatial_measure()` makes that choice, once
   per problem (#2555). It returns the measure as per-node `weights`, and its `integrate` is their
   weighted sum in every branch. A consumer that needs the weights reads them there rather than
   rebuilding them, and a geometry with an `integrate` but no `measure_weights` is refused (#1642).
@@ -1703,7 +1707,7 @@ This convention does not govern them (#2573).
 
 **The norm of a convergence quantity has one owner**: `SpatialMeasure`'s `l1`, `l2` and `linf`, on the
 measure `MFGProblem.spatial_measure()` returns and under the name it gives that measure: `grid`,
-`uniform-cell`, `point-average` or `node-sum` (#2566). Each reduces the trailing spatial axes, so a
+`uniform-cell`, `point-average` or `node-sum` (#2566), which § *The measure* defines. Each reduces the trailing spatial axes, so a
 `(time, *spatial)` history gives one value per time row; `linf` is $\max|f|$ over the measure's nodes. Code
 below `core` cannot import the measure and takes the norm from its caller, as `sweep_change` takes `l2=`.
 Each criterion that reads it, with its quantity:

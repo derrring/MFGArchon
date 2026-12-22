@@ -130,12 +130,12 @@ class _NetworkControl(_Control):
         return getattr(self.inner, name)
 
 
-def _components(h, dim=1, level=1.0):
+def _components(h, dim=1):
     """A constant density of mass 1 on the problem's measure (`MFGProblem.spatial_measure`), so the problem does not
     warn of its mass; the FP-only rows pass their own m0. The terminal cost has a gradient, so `problem.solve()` moves
     the density."""
     return MFGComponents(
-        m_initial=lambda x: np.full_like(np.asarray(x[0], dtype=float), level),
+        m_initial=lambda x: np.full_like(np.asarray(x[0], dtype=float), 1.0),
         u_terminal=lambda x: 0.5 * (np.asarray(x[0], dtype=float) - 0.3) ** 2,
         hamiltonian=h,
     )
@@ -152,8 +152,7 @@ def _mesh_problem(h):
     mesh = Mesh1D(bounds=(0.0, 1.0), num_elements=14)
     mesh.generate_mesh()
     mesh.boundary_conditions = no_flux_bc(dimension=1)
-    # A 1-D mesh is measured on uniform cells, one per node: 15 cells of width 1/14, so mass 1 is the level 14/15.
-    return MFGProblem(geometry=mesh, T=T, Nt=NT, volatility=SIGMA, components=_components(h, level=14 / 15))
+    return MFGProblem(geometry=mesh, T=T, Nt=NT, volatility=SIGMA, components=_components(h))
 
 
 def _scale(time_scaled):

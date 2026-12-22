@@ -11,4 +11,4 @@
   - **Neumann(0) and reflecting solve as no-flux, and the FP's own Dirichlet(0) as the shared exit, bit for bit.** A prescribed density $m = g \ne 0$ is refused, as are a shared Neumann value and a Neumann of the solver's own. These refusals were pinned in 1-D before and are now pinned in 2-D too.
 - **Two measure cells of #3057's plan** enter the manifest as pins, each with its issue's unmet part and a change detector.
   - `GraphonCouplingOperator`'s automatic path gives each end node a whole cell, so it computes $\int W(x,y)\,m(y)\,dy$ at first order (#2724). At $m = 1$ the error at an end node $x_0$ is $W(x_0, x_0)\,h/2$ for a kernel negligible across the domain: exactly $h/2$ for the Gaussian graphon the test uses. `InteractionCost` and `create_nonlocal_source` meet the measure's order 2.
-  - A grid whose nodes stop half a cell short of its bounds integrates at first order (#2769).
+  - A grid whose nodes stop half a cell short of its bounds integrated at first order; #2769's fix makes it second.
