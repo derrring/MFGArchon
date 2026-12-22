@@ -33,11 +33,11 @@ _EXIT = [
 ]
 
 
-def _problem(domain, m0: float = 1.0) -> MFGProblem:
+def _problem(domain) -> MFGProblem:
     return MFGProblem(
         model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0)), volatility=0.8),
         domain=domain,
-        conditions=Conditions(m_initial=lambda x: m0, u_terminal=lambda x: 0.0, T=0.5),
+        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.5),
         Nt=5,
     )
 
@@ -51,7 +51,7 @@ def _mesh_with_shared_exit() -> Mesh1D:
 
 def test_an_fem_fp_with_a_shared_exit_is_not_refused():
     """At the base this raised "will impose carry data that is not verifiably zero: [0.7]"."""
-    problems = [_problem(_mesh_with_shared_exit(), m0=1.0 / 1.1) for _ in range(2)]  # unit mass on 11 cells
+    problems = [_problem(_mesh_with_shared_exit()) for _ in range(2)]
     fps = [FPFEMSolver(p) for p in problems]
     assert describe_inhomogeneous_bc_data(fps[0]._bc, bc_types=None) == [], "the FEM FP imposes homogeneous data"
     RegimeSwitchingIterator(
@@ -88,7 +88,7 @@ def test_an_fem_fp_given_its_own_inhomogeneous_data_is_refused():
         geo.boundary_conditions = no_flux_bc(dimension=1)
         return geo
 
-    problems = [_problem(mesh_no_flux(), m0=1.0 / 1.1) for _ in range(2)]
+    problems = [_problem(mesh_no_flux()) for _ in range(2)]
     own = BoundaryConditions(dimension=1, segments=list(_EXIT))
     fps = [FPFEMSolver(p, boundary_conditions=own) for p in problems]
     hjbs = [HJBFEMSolver(p) for p in problems]

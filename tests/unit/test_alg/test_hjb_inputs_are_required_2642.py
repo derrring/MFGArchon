@@ -39,7 +39,7 @@ T, SIGMA, G = 0.5, 0.4, 0.7
 
 def _fem(n: int, nt: int, g: float = G) -> tuple[HJBFEMSolver, np.ndarray]:
     """HJB-FEM P1 on [0, 1], u = g at both ends, u(T) = 0, H = |p|^2 / 2, sigma = 0.4, T = 0.5: the issue's problem.
-    m_initial has mass 1 on the n + 1 nodes' uniform cells; the HJB reads the density it is passed, not this."""
+    m_initial has mass 1; the HJB reads the density it is passed, not this."""
     mesh = Mesh1D(bounds=(0.0, 1.0), num_elements=n)
     mesh.generate_mesh()
     mesh.boundary_conditions = dirichlet_bc(value=g, dimension=1)
