@@ -134,7 +134,8 @@ class FPFVMSolver(BaseFPSolver):
     Parameters
     ----------
     problem : MFGProblem
-        Problem definition (provides geometry, ``dt``, ``Nt``, ``sigma``).
+        Problem definition (provides geometry, ``dt``, ``Nt``, ``sigma``). Its geometry is a `CartesianGrid` with uniform
+        spacing; any other is refused at construction.
     boundary_conditions : BoundaryConditions | None
         Explicit BC override. If ``None``, resolved from the problem/geometry (default no-flux).
     reconstruction : {"upwind", "muscl"}
