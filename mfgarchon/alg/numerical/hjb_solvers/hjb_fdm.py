@@ -17,12 +17,11 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 import numpy as np
 
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_dH_dp_batch, eval_H_batch
-from mfgarchon.geometry.base import CartesianGrid  # nD FDM needs structured grid ABC
 from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
 from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.protocols.topology import periodic_axes
-from mfgarchon.operators.differential.constructors import gradient_operator, laplacian_operator
+from mfgarchon.operators.differential.constructors import gradient_operator, laplacian_operator, require_uniform_grid
 from mfgarchon.operators.stencils.finite_difference import (
     DEFAULT_NUMERICAL_HAMILTONIAN,
     NumericalHamiltonian,
@@ -184,7 +183,7 @@ class HJBFDMSolver(BaseHJBSolver):
     Recommended: d ≤ 3 due to O(N^d) complexity
 
     Geometry:
-        A `CartesianGrid` with uniform spacing (`TensorProductGrid`).
+        A `CartesianGrid` with uniform spacing (`TensorProductGrid`); any other is refused at construction.
 
     Example:
         >>> from mfgarchon import MFGProblem
@@ -286,6 +285,7 @@ class HJBFDMSolver(BaseHJBSolver):
         import warnings
 
         super().__init__(problem)
+        grid = require_uniform_grid(problem.geometry, "HJBFDMSolver")
 
         # Initialize backend
         from mfgarchon.backends import NumPyBackend, create_backend
@@ -358,14 +358,7 @@ class HJBFDMSolver(BaseHJBSolver):
 
         # For nD, extract grid info and create nonlinear solver
         if self.dimension > 1:
-            # nD FDM requires a structured grid with get_grid_shape/get_grid_spacing.
-            # CartesianGrid ABC guarantees these methods (Issue #732 Tier 1b).
-            if not isinstance(problem.geometry, CartesianGrid):
-                raise ValueError(
-                    f"nD FDM requires CartesianGrid geometry (structured grid). Got {type(problem.geometry).__name__}."
-                )
-
-            self.grid = problem.geometry  # Geometry IS the grid
+            self.grid = grid  # Geometry IS the grid
             self.shape = tuple(self.grid.get_grid_shape())
             self.spacing = self.grid.get_grid_spacing()
             self.N_total = int(np.prod(self.shape))

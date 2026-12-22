@@ -34,6 +34,7 @@ from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.enforcement import enforce_periodic_value_nd
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
+from mfgarchon.operators.differential.constructors import require_uniform_grid
 from mfgarchon.operators.differential.gradient import value_gradient
 from mfgarchon.types.callable_protocols import evaluate_solver_source, point_tuple
 from mfgarchon.utils.mfg_logging import get_logger
@@ -148,7 +149,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
       - Optimal control: Vector optimization (complete)
 
     Geometry:
-        A `CartesianGrid` (`TensorProductGrid`).
+        A `CartesianGrid` with uniform spacing (`TensorProductGrid`); any other is refused at construction.
     """
 
     # Scheme family trait for duality validation (Issue #580)
@@ -281,6 +282,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 it).
         """
         super().__init__(problem)
+        grid = require_uniform_grid(problem.geometry, "HJBSemiLagrangianSolver")
         self.hjb_method_name = "Semi-Lagrangian"
 
         # Solver configuration
@@ -395,15 +397,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             self.dx = problem.geometry.get_grid_spacing()[0]
             self.grid = None  # 1D uses direct arrays, not grid object
         else:
-            # nD problem: Use CartesianGrid interface
-            from mfgarchon.geometry.base import CartesianGrid
-
-            if not isinstance(problem.geometry, CartesianGrid):
-                raise ValueError(
-                    f"Multi-dimensional problem requires CartesianGrid geometry. "
-                    f"Got {type(problem.geometry).__name__} (dimension={self.dimension})"
-                )
-            self.grid = problem.geometry  # Geometry IS the grid
+            self.grid = grid  # Geometry IS the grid
             self.dt = problem.dt
             # Grid spacing: vector of spacings in each dimension
             self.dx = np.array(self.grid.get_grid_spacing())

@@ -20,10 +20,12 @@ except ImportError:  # pragma: no cover - graceful fallback when SciPy missing
     gaussian_kde = None
     SCIPY_AVAILABLE = False
 
+from mfgarchon.geometry.base import CartesianGrid
 from mfgarchon.geometry.boundary.applicator_particle import CONTACT_EPS, ParticleApplicator
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
 from mfgarchon.geometry.protocols.topology import periodic_axes
+from mfgarchon.operators.differential.constructors import require_uniform_grid
 from mfgarchon.types.callable_protocols import (
     COEFFICIENT_SLOTS,
     VOLATILITY_SLOTS,
@@ -182,6 +184,10 @@ class FPParticleSolver(BaseFPSolver):
         declares none, an empty one on a torus, or a default the geometry answers of its own (a grid after
         ``set_boundary_conditions(None)``, #2639). A problem with none on any channel is otherwise refused by name.
 
+    Geometry:
+        A `CartesianGrid` with uniform spacing, or a geometry that is not a grid, such as a `Hyperrectangle`. A
+        `CartesianGrid` with an uneven axis is refused at construction.
+
     Composition Pattern (Issue #545):
         This solver uses composition instead of mixins:
         - self._applicator = ParticleApplicator() for BC application
@@ -232,6 +238,8 @@ class FPParticleSolver(BaseFPSolver):
         seed: int | None = None,
     ) -> None:
         super().__init__(problem)
+        if isinstance(problem.geometry, CartesianGrid):
+            require_uniform_grid(problem.geometry, "FPParticleSolver")
 
         self.num_particles = num_particles
         self.fp_method_name = "Particle"

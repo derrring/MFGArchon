@@ -6,8 +6,8 @@
   - **An operator is refused on an axis whose nodes are not evenly spaced**, so a graded grid whose own methods used its
     real gaps is no longer served by what needs one. `FPFVMSolver`, which used the one spacing the grid declares, refuses
     such a grid when it is constructed. The message names the axis and how far its gaps differ. Nodes rounded by hand
-    count as uneven: 31 nodes on [0, 1] rounded to 6 decimals have gaps that differ by 3e-5. Build an axis that is
-    meant to be even with `np.linspace`.
+    count as uneven: 31 nodes on [0, 1] rounded to 6 decimals have gaps that differ by 3e-5. For an axis that is
+    meant to be even, use a `TensorProductGrid` with its default `spacing_type`.
 
   What to use on a grid:
 

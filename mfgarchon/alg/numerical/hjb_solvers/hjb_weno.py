@@ -44,6 +44,7 @@ import numpy as np
 from mfgarchon.core.derivatives import DerivativeTensors, to_multi_index_dict
 from mfgarchon.geometry.boundary.applicator_fdm import PreallocatedGhostBuffer
 from mfgarchon.geometry.boundary.types import BCType
+from mfgarchon.operators.differential.constructors import require_uniform_grid
 from mfgarchon.types.callable_protocols import evaluate_solver_source
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
@@ -116,7 +117,7 @@ class HJBWENOSolver(BaseHJBSolver):
     - Use "weno-js" for maximum stability requirements
 
     Geometry:
-        A `CartesianGrid` (`TensorProductGrid`).
+        A `CartesianGrid` with uniform spacing (`TensorProductGrid`); any other is refused at construction.
     """
 
     # Scheme family trait for duality validation (Issue #580)
@@ -171,6 +172,7 @@ class HJBWENOSolver(BaseHJBSolver):
                 diffusion/CFL ratios.
         """
         super().__init__(problem)
+        require_uniform_grid(problem.geometry, "HJBWENOSolver")
 
         # Validate WENO variant
         if weno_variant not in ["weno5", "weno-z", "weno-m", "weno-js"]:

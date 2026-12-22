@@ -5,7 +5,13 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.fp_solvers import FPFVMSolver
+from mfgarchon.alg.numerical.adjoint import (
+    build_advection_matrix_from_geometry,
+    build_diffusion_matrix_from_geometry,
+)
+from mfgarchon.alg.numerical.coupling.fixed_point_utils import compute_fp_velocity_field
+from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPFVMSolver, FPParticleSolver, FPSLSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBSemiLagrangianSolver, HJBWENOSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import Hyperrectangle, Mesh2D, TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
@@ -95,3 +101,42 @@ def test_fp_fvm_refuses_a_geometry_that_is_no_grid_when_it_is_built(geometry):
     problem = _problem(build(), on_a_network=geometry == "network")
     with pytest.raises(TypeError, match=f"FPFVMSolver needs .* got a {says}"):
         FPFVMSolver(problem)
+
+
+READS_ONE_SPACING = {
+    solver.__name__: solver
+    for solver in (
+        HJBFDMSolver,
+        HJBSemiLagrangianSolver,
+        HJBWENOSolver,
+        FPFDMSolver,
+        FPFVMSolver,
+        FPSLSolver,
+        FPParticleSolver,
+    )
+} | {
+    "compute_fp_velocity_field": lambda problem: compute_fp_velocity_field(
+        problem, np.zeros((3, 11)), np.ones((3, 11)), problem.hamiltonian_class
+    ),
+    "build_diffusion_matrix_from_geometry": lambda problem: build_diffusion_matrix_from_geometry(
+        problem.geometry, volatility=0.3, dt=0.1
+    ),
+    "build_advection_matrix_from_geometry": lambda problem: build_advection_matrix_from_geometry(
+        problem.geometry, np.ones(11), dt=0.1
+    ),
+}
+
+
+@pytest.mark.parametrize("consumer", READS_ONE_SPACING)
+def test_an_uneven_axis_is_refused_by_what_reads_one_spacing(consumer):
+    """Each of these takes one spacing per axis as the gap between its nodes. A `TensorProductGrid` with uneven nodes has
+    none to give, and is refused here by name rather than later by its `get_grid_spacing` (#2567)."""
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0)],
+        Nx_points=[11],
+        spacing_type="custom",
+        custom_coordinates=[np.linspace(0.0, 1.0, 11) ** 1.5],
+        boundary_conditions=no_flux_bc(dimension=1),
+    )
+    with pytest.raises(ValueError, match=rf"{consumer} needs .* graded on axes \[0\]"):
+        READS_ONE_SPACING[consumer](_problem(grid, on_a_network=False))

@@ -165,6 +165,8 @@ _STAGE_1_LEFT = {
 #: `ConditionsMixin.get_boundary_conditions`, the refusal of a components BC bound to a grid whose periodic axes differ
 #: from the problem's geometry, refuses a BC and not a callable, so it is no member; nor is the
 #: ``NotImplementedError`` it adds to `HJBFDMSolver.build_linearized_operator`, which refuses a periodic geometry.
+#: One left with `HJBFDMSolver.__init__`'s refusal of an nD geometry that is no grid, now `require_uniform_grid`'s
+#: ``TypeError`` (#3133); the same refusal in `HJBSemiLagrangianSolver.__init__`, gone with it, was not one.
 _STAGE_2 = json.loads((Path(__file__).resolve().parent / "fixtures" / "stage_2_members_3052.json").read_text())
 
 #: Stage 3 (#3052): the clauses taking ``Exception`` that plan v3's census 2 finds between a member's raise and the caller

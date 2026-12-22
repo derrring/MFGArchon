@@ -52,11 +52,14 @@ import numpy as np
 from scipy import sparse
 
 from mfgarchon.geometry.protocols.topology import periodic_axes
+from mfgarchon.operators.differential.constructors import require_uniform_grid
 from mfgarchon.utils.numerical.implicit_diffusion import cn_alpha, neumann_cn_stencil, wall_factor
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
+
+    from mfgarchon.geometry.base import CartesianGrid
 
 
 # =============================================================================
@@ -70,7 +73,7 @@ class OperatorGeometry(Protocol):
     Protocol for geometry objects that can be used for operator construction.
 
     This is a subset of GeometryProtocol focused on what operators need.
-    Any geometry implementing these methods can be used with build_*_from_geometry().
+    Any geometry implementing these methods can be used with get_boundary_indices_from_geometry().
     """
 
     @property
@@ -80,10 +83,6 @@ class OperatorGeometry(Protocol):
 
     def get_grid_shape(self) -> tuple[int, ...]:
         """Return grid shape as tuple (Nx, Ny, ...)."""
-        ...
-
-    def get_grid_spacing(self) -> list[float]:
-        """Return grid spacing as list [dx, dy, ...]."""
         ...
 
 
@@ -623,7 +622,7 @@ def make_operator_adjoint(
 
 
 def build_diffusion_matrix_from_geometry(
-    geometry: OperatorGeometry,
+    geometry: CartesianGrid,
     volatility: float,
     dt: float,
     theta: float = 0.5,
@@ -636,8 +635,7 @@ def build_diffusion_matrix_from_geometry(
     rather than requiring manual specification of grid shape and spacing.
 
     Args:
-        geometry: Any geometry implementing OperatorGeometry protocol
-            (e.g., TensorProductGrid, Domain, etc.)
+        geometry: A `CartesianGrid` with uniform spacing; any other is refused
         volatility: SDE volatility σ (the diffusion is D = σ²/2)
         dt: Time step
         theta: Crank-Nicolson parameter (0.5 for CN, 1.0 for implicit Euler)
@@ -654,7 +652,7 @@ def build_diffusion_matrix_from_geometry(
     """
     _refuse_periodic_from_geometry(geometry, "build_diffusion_matrix_from_geometry")
     grid_shape = geometry.get_grid_shape()
-    spacing = geometry.get_grid_spacing()
+    spacing = require_uniform_grid(geometry, "build_diffusion_matrix_from_geometry").get_grid_spacing()
 
     # Convert spacing list to appropriate format
     if len(spacing) == 1:
@@ -666,7 +664,7 @@ def build_diffusion_matrix_from_geometry(
 
 
 def build_advection_matrix_from_geometry(
-    geometry: OperatorGeometry,
+    geometry: CartesianGrid,
     velocity: NDArray,
     dt: float,
     bc_type: str = "neumann",
@@ -678,7 +676,7 @@ def build_advection_matrix_from_geometry(
     Currently supports 1D only. For nD, use Semi-Lagrangian interpolation/splatting.
 
     Args:
-        geometry: Any geometry implementing OperatorGeometry protocol
+        geometry: A `CartesianGrid` with uniform spacing; any other is refused
         velocity: Velocity field matching geometry shape
         dt: Time step
         bc_type: Boundary condition type ('neumann' or 'dirichlet'); a geometry with a periodic axis is refused (#3125)
@@ -699,7 +697,7 @@ def build_advection_matrix_from_geometry(
 
     _refuse_periodic_from_geometry(geometry, "build_advection_matrix_from_geometry")
     grid_shape = geometry.get_grid_shape()
-    spacing = geometry.get_grid_spacing()
+    spacing = require_uniform_grid(geometry, "build_advection_matrix_from_geometry").get_grid_spacing()
 
     Nx = grid_shape[0]
     dx = spacing[0]
