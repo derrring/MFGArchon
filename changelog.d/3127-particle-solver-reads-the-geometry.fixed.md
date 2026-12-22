@@ -9,6 +9,10 @@
   used to read `M_initial`, `drift_field`, `potential_field` and `volatility` on nodes it made up. Pass
   `initial_particles=` with a callable drift and a scalar, constant matrix or callable volatility, which gives what it
   gave before, or pose the problem on a `TensorProductGrid`.
+  Three such solves gave the right result before and are refused too: a volatility field with one value at every node
+  (pass the scalar); an `M_initial` beside `initial_particles`, with a drift that does not read the density (leave it
+  out); and `kde_method="cic"` with no drift or a callable one on a `Mesh1D` with even vertices (use a
+  `TensorProductGrid`).
 - **`FPParticleSolver` refuses an `M_initial` whose mass is zero or negative (#3127).** It used to sample the particles
   uniformly, or return a density of that mass at t = 0.
 - `compute_gradient` in `fp_particle_density`, which nothing called, is removed.
