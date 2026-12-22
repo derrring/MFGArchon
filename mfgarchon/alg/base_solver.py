@@ -588,8 +588,7 @@ class BaseRLSolver(BaseMFGSolver):
         if bc is not None:
             from mfgarchon.geometry.boundary import BCType, BoundaryConditions
 
-            # Issue #1100: a unified BoundaryConditions with default_bc unset (None)
-            # would previously map to "wrap" (silent PERIODIC). Fail loud instead.
+            # Issue #1100: a BoundaryConditions with default_bc unset (None) is refused.
             if isinstance(bc, BoundaryConditions):
                 bc_type = bc._resolve_default_bc("BaseRLSolver.get_environment_boundary_config")
             else:

@@ -56,28 +56,10 @@ def particle_action_for_bc_type(
 ) -> ParticleAction:
     """Map a ``BCType`` to what a particle does when it reaches the boundary.
 
-    One owner for a mapping that used to be written twice -- here and in
-    ``MeshfreeApplicator.apply_particles`` -- and had drifted on **four of the eight
-    members BCType then had**, measured on the same five particles and the same domain:
-
-    ===========================  ===================  ==================
-    BCType                       MeshfreeApplicator   ParticleApplicator
-    ===========================  ===================  ==================
-    ``DIRICHLET``                absorbing            absorbing
-    ``NEUMANN`` / ``NO_FLUX``    reflecting           reflecting
-    ``PERIODIC``                 periodic             periodic
-    ``REFLECTING``               **ValueError**       reflecting
-    ``ROBIN`` (alpha=1, beta=0)  **absorbing**        **reflecting**
-    ``EXTRAPOLATION_*``          ValueError           **reflecting**
-    ===========================  ===================  ==================
-
-    The `ROBIN` row is the one that mattered: the *same* specification made one path
-    build an impermeable wall and the other an absorbing one. Each divergence is
-    resolved toward whichever path was right, so this function is not either previous
-    behaviour:
+    The one owner of the mapping, read by ``ParticleApplicator`` and ``MeshfreeApplicator``:
 
     - `REFLECTING` reflects. It is `BCType`'s own documented particle spelling of an
-      impermeable wall; refusing it was the defect.
+      impermeable wall. `NEUMANN` and `NO_FLUX` reflect too, and `DIRICHLET` absorbs.
     - `ROBIN` dispatches on `beta`, and on `beta` alone. With `beta = 0` the condition
       reads `alpha*u = g`, which is Dirichlet, so the particle is absorbed. Every other
       `beta` reflects.
@@ -86,21 +68,16 @@ def particle_action_for_bc_type(
       Robin -- `alpha` and `beta` both nonzero -- is a *partially absorbing* wall: the
       particle counterpart of `alpha*m + beta*d_n m = g` is a diffusion that reflects with
       a probability set by `alpha/beta` (Feller's elastic boundary). `ParticleAction` has
-      three members and none of them is that, so this function returns `"reflecting"`,
-      which conserves mass and is the conservative reading of a wall it cannot express.
-      ~~"With `alpha = 0` it reads `beta*du/dn = g` ... A genuinely mixed Robin reflects"~~
-      was written as though those were separate branches [CORRECTED 2026-08-16, #1960]:
-      they share one, so the `alpha = 0` case was undiscriminated and `test_robin_
-      dispatches_on_its_coefficients` had two rows passing through the same `return`.
+      no member for that, so this function returns `"reflecting"`, which conserves mass and
+      is the conservative reading of a wall it cannot express.
 
-      `alpha` is therefore **not a parameter of this function**. It was required and never
-      read. It comes back the day `ParticleAction` grows a partially-absorbing member,
-      because that member's probability is exactly what `alpha/beta` sets.
+      `alpha` is therefore **not a parameter of this function**. It comes back the day
+      `ParticleAction` grows a partially-absorbing member, because that member's
+      probability is exactly what `alpha/beta` sets.
     - `EXTRAPOLATION_LINEAR` / `EXTRAPOLATION_QUADRATIC` raise. They are not boundary
       conditions on a particle at all -- they are a statement about how to continue a
-      *field* past a truncated domain, and carry no boundary datum. Silently reflecting
-      them, which is what the segment-aware path's ``else`` branch did, answers a
-      question that was never asked.
+      *field* past a truncated domain, and carry no boundary datum. Reflecting them
+      would answer a question that was never asked.
 
     Args:
         bc_type: The condition to interpret.
