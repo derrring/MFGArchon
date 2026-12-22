@@ -946,7 +946,7 @@ class ImplicitDomainCollocation(BaseCollocationStrategy):
         Compute outward unit normals at boundary points.
 
         Note:
-            Issue #662: Uses canonical implementation from operators/.
+            Issue #662: Uses canonical implementation from geometry/sdf_gradient.py.
         """
         # Issue #662: Use canonical implementation
         from mfgarchon.geometry.sdf_gradient import geometry_outward_normal
