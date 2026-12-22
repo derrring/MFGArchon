@@ -227,10 +227,10 @@
       "fp_initial_condition_written_at_final_index"
     ],
     "tests/integration/test_fdm_solvers_mfg_complete.py::TestFDMSolversMFGIntegration::test_fdm_periodic_bc_solution": [
+      "fp_initial_condition_written_at_final_index",
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "periodic_wrap_endpoint_inverted",
-      "fp_initial_condition_written_at_final_index"
+      "periodic_wrap_endpoint_inverted"
     ],
     "tests/integration/test_fdm_solvers_mfg_complete.py::TestFDMSolversMFGIntegration::test_fdm_solution_non_negativity": [
       "optimal_control_sign",
@@ -576,12 +576,12 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_callable_tensor_is_named_as_non_finite_where_it_enters_and_not_where_it_is_discarded": [
+      "fp_failure_path_names_nothing",
+      "fp_fdm_rerun_judges_its_solution",
+      "non_finite_read_owner_passes_a_nan",
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "periodic_wrap_endpoint_inverted",
-      "non_finite_read_owner_passes_a_nan",
-      "fp_failure_path_names_nothing",
-      "fp_fdm_rerun_judges_its_solution"
+      "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_callable_volatility_is_named_by_the_step_that_reads_it[array]": [
       "optimal_control_sign",
@@ -666,11 +666,11 @@
       "non_finite_read_owner_passes_a_nan"
     ],
     "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_drift_callable_is_named_where_it_enters_and_not_read_where_it_is_discarded": [
+      "fp_failure_path_names_nothing",
+      "non_finite_read_owner_passes_a_nan",
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "periodic_wrap_endpoint_inverted",
-      "non_finite_read_owner_passes_a_nan",
-      "fp_failure_path_names_nothing"
+      "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_multi_population_coupling_is_named_as_the_coupling": [
       "optimal_control_sign",
@@ -852,16 +852,16 @@
       "fp_fdm_branch_choice_takes_a_nan_as_uniform"
     ],
     "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_volatility_nan_at_the_periodic_repeated_endpoint_does_not_choose_the_branch[uniform twin]": [
+      "fp_fdm_branch_choice_reads_every_node",
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "periodic_wrap_endpoint_inverted",
-      "fp_fdm_branch_choice_reads_every_node"
+      "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_volatility_nan_at_the_periodic_repeated_endpoint_does_not_choose_the_branch[varying twin]": [
+      "fp_fdm_branch_choice_takes_a_nan_as_uniform",
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "periodic_wrap_endpoint_inverted",
-      "fp_fdm_branch_choice_takes_a_nan_as_uniform"
+      "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_an_inconclusive_density_test_does_not_name_the_density": [
       "optimal_control_sign",
@@ -1210,6 +1210,7 @@
       "engquist_osher_derivative_drops_the_forward_branch"
     ],
     "tests/unit/test_alg/test_advection_coupled_conservation.py::TestCoupledAdvectionConservation::test_conservative_branch_accepts_explicit_periodic_bc": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_advection_coupled_conservation.py::TestCoupledAdvectionConservation::test_conservative_branch_sums_to_zero_under_no_flux": [
@@ -2544,9 +2545,9 @@
     ],
     "tests/unit/test_alg/test_fp_drift_from_optimal_control_2900.py::test_on_the_widened_set_an_own_control_solves_as_the_library_hamiltonian_it_describes[1-D periodic]": [
       "drift_coefficient_2x",
+      "engquist_osher_derivative_drops_the_forward_branch",
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "engquist_osher_derivative_drops_the_forward_branch",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_fp_drift_from_optimal_control_2900.py::test_on_the_widened_set_an_own_control_solves_as_the_library_hamiltonian_it_describes[2-D no-flux]": [
@@ -2693,20 +2694,20 @@
     "tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[periodic_1d]": [
       "diffusion_scalar_2x",
       "drift_coefficient_2x",
-      "optimal_control_sign",
+      "fp_initial_condition_written_at_final_index",
       "grid_spacing_uses_point_count",
+      "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "periodic_wrap_endpoint_inverted",
-      "fp_initial_condition_written_at_final_index"
+      "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[periodic_2d]": [
       "diffusion_scalar_2x",
       "drift_coefficient_2x",
-      "optimal_control_sign",
+      "fp_initial_condition_written_at_final_index",
       "grid_spacing_uses_point_count",
+      "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "periodic_wrap_endpoint_inverted",
-      "fp_initial_condition_written_at_final_index"
+      "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_the_2d_exit_absorbs_and_matches_the_decaying_modes": [
       "diffusion_scalar_2x",
@@ -3295,6 +3296,48 @@
     "tests/unit/test_alg/test_fp_fvm_positivity_gate_2323.py::test_no_constant_speed_drives_a_periodic_density_negative[upwind]": [
       "optimal_control_sign"
     ],
+    "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[fvm_muscl-periodic_1d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[fvm_muscl-periodic_2d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[fvm_upwind-periodic_1d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[fvm_upwind-periodic_2d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-periodic_1d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-periodic_2d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fvm_muscl-no_flux_1d_minus]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fvm_upwind-no_flux_1d_minus]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[fvm_muscl-periodic_1d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[fvm_muscl-periodic_2d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[fvm_upwind-periodic_1d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[fvm_upwind-periodic_2d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-periodic_1d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-periodic_2d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
     "tests/unit/test_alg/test_fp_gfdm_is_withdrawn_2583.py::test_on_an_implicit_domain_both_alternatives_refuse": [
       "optimal_control_sign"
     ],
@@ -3394,36 +3437,36 @@
     "tests/unit/test_alg/test_fp_ito_diffusion_2841.py::test_a_periodic_grid_reads_its_seam_at_the_first_copy[adjoint_mode-1]": [
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "quadrature_wall_node_counting_measure",
-      "periodic_wrap_endpoint_inverted"
+      "periodic_wrap_endpoint_inverted",
+      "quadrature_wall_node_counting_measure"
     ],
     "tests/unit/test_alg/test_fp_ito_diffusion_2841.py::test_a_periodic_grid_reads_its_seam_at_the_first_copy[explicit_callable_drift-1]": [
+      "fp_initial_condition_written_at_final_index",
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "quadrature_wall_node_counting_measure",
       "periodic_wrap_endpoint_inverted",
-      "fp_initial_condition_written_at_final_index"
+      "quadrature_wall_node_counting_measure"
     ],
     "tests/unit/test_alg/test_fp_ito_diffusion_2841.py::test_a_periodic_grid_reads_its_seam_at_the_first_copy[explicit_callable_drift-2]": [
+      "fp_initial_condition_written_at_final_index",
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "quadrature_wall_node_counting_measure",
       "periodic_wrap_endpoint_inverted",
-      "fp_initial_condition_written_at_final_index"
+      "quadrature_wall_node_counting_measure"
     ],
     "tests/unit/test_alg/test_fp_ito_diffusion_2841.py::test_a_periodic_grid_reads_its_seam_at_the_first_copy[implicit-1]": [
+      "fp_initial_condition_written_at_final_index",
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "quadrature_wall_node_counting_measure",
       "periodic_wrap_endpoint_inverted",
-      "fp_initial_condition_written_at_final_index"
+      "quadrature_wall_node_counting_measure"
     ],
     "tests/unit/test_alg/test_fp_ito_diffusion_2841.py::test_a_periodic_grid_reads_its_seam_at_the_first_copy[tensor-2]": [
+      "fp_initial_condition_written_at_final_index",
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "quadrature_wall_node_counting_measure",
       "periodic_wrap_endpoint_inverted",
-      "fp_initial_condition_written_at_final_index"
+      "quadrature_wall_node_counting_measure"
     ],
     "tests/unit/test_alg/test_fp_ito_diffusion_2841.py::test_a_uniform_per_point_tensor_with_an_off_diagonal_is_the_constant_tensor": [
       "optimal_control_sign"
@@ -3666,6 +3709,9 @@
     "tests/unit/test_alg/test_fp_matrix_conservation.py::TestConservativeAdvection::test_conservative_operator_column_sum_zero_no_flux": [
       "quadrature_wall_node_counting_measure"
     ],
+    "tests/unit/test_alg/test_fp_matrix_conservation.py::TestConservativeAdvection::test_conservative_operator_column_sum_zero_periodic": [
+      "periodic_endpoint_convention_inverted"
+    ],
     "tests/unit/test_alg/test_fp_matrix_conservation.py::TestConservativeAdvection::test_default_leaks_but_conservative_holds_at_wall": [
       "quadrature_wall_node_counting_measure",
       "fv_upwind_donor_cell_swapped"
@@ -3681,21 +3727,21 @@
     ],
     "tests/unit/test_alg/test_fp_matrix_conservation.py::TestFPProductionConservation::test_density_stays_positive": [
       "diffusion_scalar_2x",
-      "optimal_control_sign",
+      "fp_initial_condition_written_at_final_index",
       "grid_spacing_uses_point_count",
+      "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "periodic_wrap_endpoint_inverted",
-      "fp_initial_condition_written_at_final_index"
+      "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_fp_matrix_conservation.py::TestFPProductionConservation::test_mass_conserved_no_flux_zero_drift": [
       "optimal_control_sign",
       "fp_initial_condition_written_at_final_index"
     ],
     "tests/unit/test_alg/test_fp_matrix_conservation.py::TestFPProductionConservation::test_mass_conserved_periodic_zero_drift": [
+      "fp_initial_condition_written_at_final_index",
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "periodic_wrap_endpoint_inverted",
-      "fp_initial_condition_written_at_final_index"
+      "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_fp_matrix_conservation.py::TestNeumannBCImplicitFP::test_mass_conserved_neumann_zero_value_zero_drift": [
       "optimal_control_sign",
@@ -4486,48 +4532,66 @@
     ],
     "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[1-periodic-no-flux-L1]": [
       "grid_spacing_uses_point_count",
-      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[1-periodic-no-flux-bounded]": [
       "grid_spacing_uses_point_count",
-      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[1-periodic-no-flux-congestion]": [
       "grid_spacing_uses_point_count",
-      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[1-periodic-periodic-L1]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[1-periodic-periodic-bounded]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[1-periodic-periodic-congestion]": [
+      "periodic_endpoint_convention_inverted"
     ],
     "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[2-periodic-no-flux-L1]": [
       "grid_spacing_uses_point_count",
-      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[2-periodic-no-flux-bounded]": [
       "grid_spacing_uses_point_count",
-      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[2-periodic-no-flux-congestion]": [
       "grid_spacing_uses_point_count",
-      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[2-periodic-periodic-L1]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[2-periodic-periodic-bounded]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[2-periodic-periodic-congestion]": [
+      "periodic_endpoint_convention_inverted"
     ],
     "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[3-periodic-no-flux-L1]": [
       "grid_spacing_uses_point_count",
-      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[3-periodic-no-flux-bounded]": [
       "grid_spacing_uses_point_count",
-      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[3-periodic-no-flux-congestion]": [
       "grid_spacing_uses_point_count",
-      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[3-periodic-periodic-L1]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[3-periodic-periodic-bounded]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[3-periodic-periodic-congestion]": [
+      "periodic_endpoint_convention_inverted"
     ],
     "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_on_a_box_whose_axes_differ_the_coupled_control_converges_at_second_order[2-D]": [
       "grid_spacing_uses_point_count"
@@ -5044,16 +5108,16 @@
     ],
     "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]": [
       "diffusion_scalar_2x",
+      "engquist_osher_derivative_drops_the_forward_branch",
+      "hjb_marches_forward_in_time",
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "engquist_osher_derivative_drops_the_forward_branch",
-      "periodic_wrap_endpoint_inverted",
-      "hjb_marches_forward_in_time"
+      "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]": [
       "diffusion_scalar_2x",
-      "optimal_control_sign",
       "grid_spacing_uses_point_count",
+      "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
@@ -5155,6 +5219,7 @@
       "engquist_osher_derivative_drops_the_forward_branch"
     ],
     "tests/unit/test_alg/test_hjb_fdm_solver.py::TestBoundaryGradientBCAware1384::test_periodic_gradient_matches_the_analytic_derivative_at_the_seam": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverDiagonalTensor::test_diagonal_tensor_2d": [
@@ -6659,6 +6724,18 @@
     "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestStochasticSLUnificationPinning::test_1d_step_byte_identical_to_legacy[linear]": [
       "optimal_control_sign"
     ],
+    "tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[periodic_1d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[periodic_uniform_2d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
     "tests/unit/test_alg/test_hjb_sl_cfl_lambda_2439.py::test_an_hjb_substep_crosses_about_one_cell_whatever_the_foot_speed[1d-lambda-quarter]": [
       "optimal_control_sign"
     ],
@@ -6673,6 +6750,12 @@
     ],
     "tests/unit/test_alg/test_hjb_sl_neumann_substep_2141.py::test_the_default_path_sub_steps_carry_the_neumann_value": [
       "optimal_control_sign"
+    ],
+    "tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[periodic_1d]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[periodic_uniform_2d]": [
+      "periodic_endpoint_convention_inverted"
     ],
     "tests/unit/test_alg/test_hjb_weno_boundary_time_2605.py::test_a_time_dependent_neumann_value_converges_at_second_order": [
       "diffusion_scalar_2x",
@@ -7624,6 +7707,9 @@
     ],
     "tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py::test_every_norm_under_mfgarchon_is_the_owner_a_remaining_member_or_excluded": [
       "newton_residual_grid_scaling_dropped"
+    ],
+    "tests/unit/test_alg/test_one_bc_owner_2530.py::test_a_bc_bound_to_a_periodic_grid_wraps_its_axes_where_neither_geometry_nor_periods_is_passed": [
+      "periodic_endpoint_convention_inverted"
     ],
     "tests/unit/test_alg/test_one_bc_owner_2530.py::test_a_bc_declared_without_a_dimension_agrees_with_its_bound_copy": [
       "optimal_control_sign"
@@ -9004,9 +9090,9 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_periodic_capability_invariant_1822.py::test_a_periodic_solve_returns_a_periodic_field[HJBFDMSolver]": [
+      "engquist_osher_derivative_drops_the_forward_branch",
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "engquist_osher_derivative_drops_the_forward_branch",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_periodic_capability_invariant_1822.py::test_a_periodic_solve_returns_a_periodic_field[HJBGFDMSolver]": [
@@ -9048,8 +9134,8 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_periodic_layout_has_one_owner_2910.py::test_one_torus_in_two_layouts_gives_one_density[1-value]": [
-      "optimal_control_sign",
       "grid_spacing_uses_point_count",
+      "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
@@ -9057,26 +9143,26 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_periodic_layout_has_one_owner_2910.py::test_one_torus_in_two_layouts_gives_one_density[2-value]": [
-      "optimal_control_sign",
       "grid_spacing_uses_point_count",
+      "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_periodic_layout_has_one_owner_2910.py::test_one_torus_in_two_layouts_gives_one_density[2-velocity]": [
-      "optimal_control_sign",
       "grid_spacing_uses_point_count",
+      "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_periodic_layout_has_one_owner_2910.py::test_one_torus_in_two_layouts_gives_one_density[3-value]": [
-      "optimal_control_sign",
       "grid_spacing_uses_point_count",
+      "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_periodic_layout_has_one_owner_2910.py::test_one_torus_in_two_layouts_gives_one_density[3-velocity]": [
-      "optimal_control_sign",
       "grid_spacing_uses_point_count",
+      "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
@@ -9108,16 +9194,16 @@
     ],
     "tests/unit/test_alg/test_periodic_torus_oracle_1822.py::test_a_periodic_solve_reproduces_the_heat_kernel[FPFDMSolver]": [
       "diffusion_scalar_2x",
-      "optimal_control_sign",
+      "fp_initial_condition_written_at_final_index",
       "grid_spacing_uses_point_count",
+      "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "periodic_wrap_endpoint_inverted",
-      "fp_initial_condition_written_at_final_index"
+      "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_periodic_torus_oracle_1822.py::test_a_periodic_solve_reproduces_the_heat_kernel[FPFVMSolver]": [
       "diffusion_scalar_2x",
-      "optimal_control_sign",
       "grid_spacing_uses_point_count",
+      "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
@@ -9130,25 +9216,25 @@
     ],
     "tests/unit/test_alg/test_periodic_torus_oracle_1822.py::test_every_fdm_advection_scheme_wraps_on_the_same_torus[divergence_centered]": [
       "diffusion_scalar_2x",
-      "optimal_control_sign",
+      "fp_initial_condition_written_at_final_index",
       "grid_spacing_uses_point_count",
+      "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "periodic_wrap_endpoint_inverted",
-      "fp_initial_condition_written_at_final_index"
+      "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_periodic_torus_oracle_1822.py::test_every_fdm_advection_scheme_wraps_on_the_same_torus[divergence_upwind]": [
       "diffusion_scalar_2x",
-      "optimal_control_sign",
+      "fp_initial_condition_written_at_final_index",
       "grid_spacing_uses_point_count",
+      "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "periodic_wrap_endpoint_inverted",
-      "fp_initial_condition_written_at_final_index"
+      "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_periodic_torus_oracle_1822.py::test_fdm_and_fvm_converge_to_the_same_field_under_a_varying_periodic_drift": [
+      "fp_initial_condition_written_at_final_index",
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "periodic_wrap_endpoint_inverted",
-      "fp_initial_condition_written_at_final_index"
+      "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_periodic_torus_oracle_1822.py::test_the_fvm_wrap_face_velocity_is_the_face_between_the_last_cell_and_the_first": [
       "periodic_endpoint_convention_inverted",
@@ -9800,6 +9886,12 @@
     "tests/unit/test_alg/test_sl_value_update_2866.py::test_the_update_agrees_with_fdm_where_p_varies_in_x[stochastic-cubic]": [
       "engquist_osher_derivative_drops_the_forward_branch",
       "hjb_marches_forward_in_time"
+    ],
+    "tests/unit/test_alg/test_sl_wall_control_from_values_2467.py::test_a_periodic_axis_keeps_its_wrap_beside_a_closed_one[door-on-x_max]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_alg/test_sl_wall_control_from_values_2467.py::test_a_periodic_axis_keeps_its_wrap_beside_a_closed_one[whole-faces]": [
+      "periodic_endpoint_convention_inverted"
     ],
     "tests/unit/test_alg/test_sl_wall_control_from_values_2467.py::test_a_uniform_periodic_boundary_is_periodic_whatever_its_default": [
       "grid_spacing_uses_point_count",
@@ -13545,6 +13637,7 @@
       "neumann_low_wall_flux_sign"
     ],
     "tests/unit/test_geometry/boundary/test_ghost_layer_order_and_flux_1967.py::test_depth_one_is_byte_identical[periodic-0.0]": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_geometry/boundary/test_ghost_layer_order_and_flux_1967.py::test_the_flux_offset_actually_scales_with_the_layer[high]": [
@@ -14058,11 +14151,11 @@
     ],
     "tests/unit/test_geometry/test_bc_fail_loud_1558_1559.py::test_periodic_and_no_flux_diverge_by_o1_which_is_why_coercion_is_not_harmless": [
       "diffusion_scalar_2x",
+      "fp_initial_condition_written_at_final_index",
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
-      "quadrature_wall_node_counting_measure",
       "periodic_wrap_endpoint_inverted",
-      "fp_initial_condition_written_at_final_index"
+      "quadrature_wall_node_counting_measure"
     ],
     "tests/unit/test_geometry/test_bc_utils_geometric_operation.py::TestBCTypeStringFromConditions::test_conditions_that_yield_no_string_still_clamp": [
       "bc_default_reads_as_reflect"
@@ -14276,30 +14369,39 @@
       "quadrature_wall_node_counting_measure"
     ],
     "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_periodic_ghosts_hold_the_analytic_continuation[mixed-path-1]": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_periodic_ghosts_hold_the_analytic_continuation[mixed-path-2]": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_periodic_ghosts_hold_the_analytic_continuation[mixed-path-3]": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_periodic_ghosts_hold_the_analytic_continuation[uniform-path-1]": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_periodic_ghosts_hold_the_analytic_continuation[uniform-path-2]": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_periodic_ghosts_hold_the_analytic_continuation[uniform-path-3]": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_the_exclusive_convention_wraps_without_skipping_a_node[1]": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_the_exclusive_convention_wraps_without_skipping_a_node[2]": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_the_exclusive_convention_wraps_without_skipping_a_node[3]": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_geometry/test_periodic_topology_has_one_owner_2911.py::test_a_shift_along_a_wrapped_axis_commutes_with_the_laplacian[cylinder, x wraps]": [
@@ -14373,9 +14475,11 @@
       "quadrature_wall_node_counting_measure"
     ],
     "tests/unit/test_geometry/test_tensor_operators.py::TestDiagonalTensorEqualsScalar::test_diagonal_diffusion_matches_component_wise_laplacian": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_geometry/test_tensor_operators.py::TestNDDispatcher::test_1d_fallback": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_geometry/test_tensor_product_grid.py::TestEdgeCases::test_asymmetric_2d_grid": [
@@ -14411,20 +14515,48 @@
     "tests/unit/test_geometry/test_wall_spacing_refused_1936.py::test_a_spacing_dependent_wall_refuses_without_a_spacing[robin-uniform]": [
       "ghost_spacing_ignored"
     ],
+    "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_an_axis_asymmetric_2d_field_is_monotone_and_first_order[divergence-operator]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_an_axis_asymmetric_2d_field_is_monotone_and_first_order[divergence-tensor_calculus]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_an_axis_asymmetric_2d_field_is_monotone_and_first_order[gradient-operator]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_an_axis_asymmetric_2d_field_is_monotone_and_first_order[gradient-tensor_calculus]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_the_divergence_form_conserves_mass_on_a_torus[operator]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_the_divergence_form_conserves_mass_on_a_torus[tensor_calculus]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_the_truncation_error_falls_at_first_order_across_a_sign_change[divergence-operator]": [
+      "periodic_endpoint_convention_inverted"
+    ],
+    "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_the_truncation_error_falls_at_first_order_across_a_sign_change[divergence-tensor_calculus]": [
+      "periodic_endpoint_convention_inverted"
+    ],
     "tests/unit/test_operators/test_diffusion.py::TestIsotropicDiffusion::test_from_volatility_scalar_matches_half_sigma_sq": [
       "diffusion_scalar_2x"
     ],
     "tests/unit/test_operators/test_diffusion.py::TestIsotropicDiffusion::test_periodic_sin": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_operators/test_divergence.py::TestAdvectionPeriodicGridConvention::test_inclusive_periodic_conserves_mass_over_the_distinct_cells": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_operators/test_divergence.py::TestAdvectionPeriodicGridConvention::test_the_repeated_cell_carries_the_first_cells_divergence": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_operators/test_divergence.py::TestAdvectionPeriodicGridConvention::test_the_wrap_face_velocity_comes_from_the_last_real_cell_not_the_repeat": [
       "fv_upwind_donor_cell_swapped",
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_operators/test_gradient.py::TestPartialDerivOperator::test_upwind_scheme": [
@@ -14486,9 +14618,11 @@
       "grid_interval_count_reads_as_points"
     ],
     "tests/unit/test_operators/test_laplacian.py::TestLaplacianBC::test_periodic_bc_sin": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_operators/test_laplacian.py::TestLaplacianBCFailLoud1071::test_bc_none_still_periodic": [
+      "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_operators/test_laplacian.py::TestLaplacianMassConservative::test_conservative_noflux_is_row_conservative_and_w_column_conservative[1]": [
@@ -20367,7 +20501,7 @@
       "verify": "abs(_measure_probe() - 21.0) < 1e-9"
     },
     "periodic_endpoint_convention_inverted": {
-      "kill_count": 76,
+      "kill_count": 128,
       "killed": [
         "tests/integration/test_fdm_solvers_mfg_complete.py::TestFDMSolversMFGIntegration::test_fdm_periodic_bc_solution",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_callable_tensor_is_named_as_non_finite_where_it_enters_and_not_where_it_is_discarded",
@@ -20380,38 +20514,62 @@
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_fp_steps_branch_choice_reads_exactly_the_volatility_its_matrix_reads[explicit-2-D periodic]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_fp_steps_branch_choice_reads_exactly_the_volatility_its_matrix_reads[implicit-1-D periodic]",
         "tests/unit/test_alg/test_adjoint_verify_runs_2338.py::test_the_operator_follows_the_solvers_resolved_boundary_conditions",
+        "tests/unit/test_alg/test_advection_coupled_conservation.py::TestCoupledAdvectionConservation::test_conservative_branch_accepts_explicit_periodic_bc",
         "tests/unit/test_alg/test_fd_jacobian_does_not_clip_1884.py::test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip[upwind-periodic]",
         "tests/unit/test_alg/test_fp_drift_from_optimal_control_2900.py::test_on_the_widened_set_an_own_control_solves_as_the_library_hamiltonian_it_describes[1-D periodic]",
         "tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[periodic_1d]",
         "tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[periodic_2d]",
         "tests/unit/test_alg/test_fp_fdm_solver.py::TestFPFDMSolverBoundaryConditions::test_periodic_boundary_conditions",
+        "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[fvm_muscl-periodic_1d]",
+        "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[fvm_muscl-periodic_2d]",
+        "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[fvm_upwind-periodic_1d]",
+        "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[fvm_upwind-periodic_2d]",
+        "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-periodic_1d]",
+        "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_and_level[sl-periodic_2d]",
+        "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fvm_muscl-no_flux_1d_minus]",
+        "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[fvm_upwind-no_flux_1d_minus]",
+        "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[fvm_muscl-periodic_1d]",
+        "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[fvm_muscl-periodic_2d]",
+        "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[fvm_upwind-periodic_1d]",
+        "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[fvm_upwind-periodic_2d]",
+        "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-periodic_1d]",
+        "tests/unit/test_alg/test_fp_fvm_sl_bc_oracles_2512.py::test_the_wall_or_seam_reading_is_at_its_record[sl-periodic_2d]",
         "tests/unit/test_alg/test_fp_ito_diffusion_2841.py::test_a_periodic_grid_reads_its_seam_at_the_first_copy[adjoint_mode-1]",
         "tests/unit/test_alg/test_fp_ito_diffusion_2841.py::test_a_periodic_grid_reads_its_seam_at_the_first_copy[explicit_callable_drift-1]",
         "tests/unit/test_alg/test_fp_ito_diffusion_2841.py::test_a_periodic_grid_reads_its_seam_at_the_first_copy[explicit_callable_drift-2]",
         "tests/unit/test_alg/test_fp_ito_diffusion_2841.py::test_a_periodic_grid_reads_its_seam_at_the_first_copy[implicit-1]",
         "tests/unit/test_alg/test_fp_ito_diffusion_2841.py::test_a_periodic_grid_reads_its_seam_at_the_first_copy[tensor-2]",
+        "tests/unit/test_alg/test_fp_matrix_conservation.py::TestConservativeAdvection::test_conservative_operator_column_sum_zero_periodic",
         "tests/unit/test_alg/test_fp_matrix_conservation.py::TestFPProductionConservation::test_density_stays_positive",
         "tests/unit/test_alg/test_fp_matrix_conservation.py::TestFPProductionConservation::test_mass_conserved_periodic_zero_drift",
         "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_a_control_that_couples_the_components_converges_at_second_order[2-periodic-65]",
         "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_a_control_that_couples_the_components_converges_at_second_order[3-periodic-17]",
         "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_a_node_a_wrapping_axis_repeats_carries_its_twins_face",
         "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_at_one_population_the_stack_reads_the_faces_m_does_across_the_wrap",
-        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[1-periodic-no-flux-L1]",
-        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[1-periodic-no-flux-bounded]",
-        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[1-periodic-no-flux-congestion]",
-        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[2-periodic-no-flux-L1]",
-        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[2-periodic-no-flux-bounded]",
-        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[2-periodic-no-flux-congestion]",
-        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[3-periodic-no-flux-L1]",
-        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[3-periodic-no-flux-bounded]",
-        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[3-periodic-no-flux-congestion]",
+        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[1-periodic-periodic-L1]",
+        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[1-periodic-periodic-bounded]",
+        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[1-periodic-periodic-congestion]",
+        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[2-periodic-periodic-L1]",
+        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[2-periodic-periodic-bounded]",
+        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[2-periodic-periodic-congestion]",
+        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[3-periodic-periodic-L1]",
+        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[3-periodic-periodic-bounded]",
+        "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_each_library_control_is_read_at_the_exact_gradient_at_its_face[3-periodic-periodic-congestion]",
         "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_on_a_periodic_grid_the_velocity_moves_with_u[2]",
         "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_on_a_periodic_grid_the_velocity_moves_with_u[3]",
         "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_the_velocity_route_carries_the_value_route_drift[1-periodic-21-False]",
         "tests/unit/test_alg/test_fp_velocity_at_the_stencils_faces_2904.py::test_the_velocity_route_carries_the_value_route_drift[1-periodic-21-True]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]",
+        "tests/unit/test_alg/test_hjb_fdm_solver.py::TestBoundaryGradientBCAware1384::test_periodic_gradient_matches_the_analytic_derivative_at_the_seam",
+        "tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]",
+        "tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]",
+        "tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[periodic_1d]",
+        "tests/unit/test_alg/test_hjb_sl_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[periodic_uniform_2d]",
+        "tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[periodic_1d]",
+        "tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_the_rival_condition_misses_the_record[periodic_uniform_2d]",
         "tests/unit/test_alg/test_implicit_heat.py::TestImplicitHeatSolver1D::test_periodic_bc",
+        "tests/unit/test_alg/test_one_bc_owner_2530.py::test_a_bc_bound_to_a_periodic_grid_wraps_its_axes_where_neither_geometry_nor_periods_is_passed",
         "tests/unit/test_alg/test_periodic_capability_invariant_1822.py::test_a_periodic_solve_returns_a_periodic_field[FPFDMSolver]",
         "tests/unit/test_alg/test_periodic_capability_invariant_1822.py::test_a_periodic_solve_returns_a_periodic_field[FPFVMSolver]",
         "tests/unit/test_alg/test_periodic_capability_invariant_1822.py::test_a_periodic_solve_returns_a_periodic_field[HJBFDMSolver]",
@@ -20437,19 +20595,47 @@
         "tests/unit/test_alg/test_periodic_torus_oracle_1822.py::test_every_fdm_advection_scheme_wraps_on_the_same_torus[divergence_upwind]",
         "tests/unit/test_alg/test_periodic_torus_oracle_1822.py::test_fdm_and_fvm_converge_to_the_same_field_under_a_varying_periodic_drift",
         "tests/unit/test_alg/test_periodic_torus_oracle_1822.py::test_the_fvm_wrap_face_velocity_is_the_face_between_the_last_cell_and_the_first",
+        "tests/unit/test_alg/test_sl_wall_control_from_values_2467.py::test_a_periodic_axis_keeps_its_wrap_beside_a_closed_one[door-on-x_max]",
+        "tests/unit/test_alg/test_sl_wall_control_from_values_2467.py::test_a_periodic_axis_keeps_its_wrap_beside_a_closed_one[whole-faces]",
         "tests/unit/test_alg/test_sl_wall_control_from_values_2467.py::test_a_uniform_periodic_boundary_is_periodic_whatever_its_default",
         "tests/unit/test_fp_fvm.py::test_gate1_mass_conservation_periodic",
+        "tests/unit/test_geometry/boundary/test_ghost_layer_order_and_flux_1967.py::test_depth_one_is_byte_identical[periodic-0.0]",
         "tests/unit/test_geometry/test_bc_fail_loud_1558_1559.py::test_periodic_and_no_flux_diverge_by_o1_which_is_why_coercion_is_not_harmless",
+        "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_periodic_ghosts_hold_the_analytic_continuation[mixed-path-1]",
+        "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_periodic_ghosts_hold_the_analytic_continuation[mixed-path-2]",
+        "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_periodic_ghosts_hold_the_analytic_continuation[mixed-path-3]",
+        "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_periodic_ghosts_hold_the_analytic_continuation[uniform-path-1]",
+        "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_periodic_ghosts_hold_the_analytic_continuation[uniform-path-2]",
+        "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_periodic_ghosts_hold_the_analytic_continuation[uniform-path-3]",
+        "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_the_exclusive_convention_wraps_without_skipping_a_node[1]",
+        "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_the_exclusive_convention_wraps_without_skipping_a_node[2]",
+        "tests/unit/test_geometry/test_periodic_ghost_fill_1822.py::test_the_exclusive_convention_wraps_without_skipping_a_node[3]",
         "tests/unit/test_geometry/test_periodic_topology_has_one_owner_2911.py::test_a_shift_along_a_wrapped_axis_commutes_with_the_laplacian[cylinder, x wraps]",
         "tests/unit/test_geometry/test_periodic_topology_has_one_owner_2911.py::test_a_shift_along_a_wrapped_axis_commutes_with_the_laplacian[uniform]",
         "tests/unit/test_geometry/test_periodic_topology_has_one_owner_2911.py::test_every_reader_wraps_the_axes_the_rule_gives[cylinder, x wraps-the grid's Laplacian]",
         "tests/unit/test_geometry/test_periodic_topology_has_one_owner_2911.py::test_every_reader_wraps_the_axes_the_rule_gives[cylinder, y wraps-the grid's Laplacian]",
-        "tests/unit/test_geometry/test_periodic_topology_has_one_owner_2911.py::test_every_reader_wraps_the_axes_the_rule_gives[uniform-the grid's Laplacian]"
+        "tests/unit/test_geometry/test_periodic_topology_has_one_owner_2911.py::test_every_reader_wraps_the_axes_the_rule_gives[uniform-the grid's Laplacian]",
+        "tests/unit/test_geometry/test_tensor_operators.py::TestDiagonalTensorEqualsScalar::test_diagonal_diffusion_matches_component_wise_laplacian",
+        "tests/unit/test_geometry/test_tensor_operators.py::TestNDDispatcher::test_1d_fallback",
+        "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_an_axis_asymmetric_2d_field_is_monotone_and_first_order[divergence-operator]",
+        "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_an_axis_asymmetric_2d_field_is_monotone_and_first_order[divergence-tensor_calculus]",
+        "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_an_axis_asymmetric_2d_field_is_monotone_and_first_order[gradient-operator]",
+        "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_an_axis_asymmetric_2d_field_is_monotone_and_first_order[gradient-tensor_calculus]",
+        "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_the_divergence_form_conserves_mass_on_a_torus[operator]",
+        "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_the_divergence_form_conserves_mass_on_a_torus[tensor_calculus]",
+        "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_the_truncation_error_falls_at_first_order_across_a_sign_change[divergence-operator]",
+        "tests/unit/test_operators/test_advection_upwinds_by_velocity_2309.py::test_the_truncation_error_falls_at_first_order_across_a_sign_change[divergence-tensor_calculus]",
+        "tests/unit/test_operators/test_diffusion.py::TestIsotropicDiffusion::test_periodic_sin",
+        "tests/unit/test_operators/test_divergence.py::TestAdvectionPeriodicGridConvention::test_inclusive_periodic_conserves_mass_over_the_distinct_cells",
+        "tests/unit/test_operators/test_divergence.py::TestAdvectionPeriodicGridConvention::test_the_repeated_cell_carries_the_first_cells_divergence",
+        "tests/unit/test_operators/test_divergence.py::TestAdvectionPeriodicGridConvention::test_the_wrap_face_velocity_comes_from_the_last_real_cell_not_the_repeat",
+        "tests/unit/test_operators/test_laplacian.py::TestLaplacianBC::test_periodic_bc_sin",
+        "tests/unit/test_operators/test_laplacian.py::TestLaplacianBCFailLoud1071::test_bc_none_still_periodic"
       ],
       "owner": "where the last node of a periodic axis sits, decided from its period L, node count n and spacing h (#1822, #3125): L/h = n - 1 is ENDPOINT_INCLUSIVE, the last node the first's twin, and L/h = n is ENDPOINT_EXCLUSIVE. `periodic_layout` is the single owner: `periodic_spans`, the layout every periodic operator and the grid's `periodic_axis_spans` read, calls it, and so does the ghost buffer's wrap.",
-      "seconds": 361.2,
+      "seconds": 956.8,
       "status": "ok",
-      "verify": "TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=no_flux_bc(dimension=1)).periodic_convention is PeriodicGridConvention.ENDPOINT_EXCLUSIVE"
+      "verify": "periodic_layout(0, 1.0, 11, 0.1) is PeriodicGridConvention.ENDPOINT_EXCLUSIVE"
     },
     "periodic_wrap_endpoint_inverted": {
       "kill_count": 96,
