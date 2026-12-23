@@ -4011,15 +4011,6 @@
     "tests/unit/test_alg/test_fp_particle_geometry_domain_2708.py::test_two_domain_objects_are_refused_and_each_route_of_the_advice_runs[one domain built twice]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_fp_particle_gradient_bc_1255.py::TestHyperrectangleTorusEndToEnd::test_1d_torus_zero_drift_no_type_error": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fp_particle_gradient_bc_1255.py::TestHyperrectangleTorusEndToEnd::test_2d_torus_gradient_nd_fallback_is_zero_for_uniform_u": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fp_particle_gradient_bc_1255.py::TestHyperrectangleTorusEndToEnd::test_2d_torus_zero_drift_no_type_error": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_fp_particle_mass_conservation_2188.py::TestBothAbsorbingRepresentationsAgreeThroughARealSolve::test_the_two_encodings_of_absorption_report_the_same_loss": [
       "optimal_control_sign"
     ],
@@ -16796,7 +16787,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3640,
+      "kill_count": 3637,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -17777,9 +17768,6 @@
         "tests/unit/test_alg/test_fp_particle_geometry_domain_2708.py::test_two_domain_objects_are_refused_and_each_route_of_the_advice_runs[an obstacle on the geometry]",
         "tests/unit/test_alg/test_fp_particle_geometry_domain_2708.py::test_two_domain_objects_are_refused_and_each_route_of_the_advice_runs[an obstacle on the grid's box]",
         "tests/unit/test_alg/test_fp_particle_geometry_domain_2708.py::test_two_domain_objects_are_refused_and_each_route_of_the_advice_runs[one domain built twice]",
-        "tests/unit/test_alg/test_fp_particle_gradient_bc_1255.py::TestHyperrectangleTorusEndToEnd::test_1d_torus_zero_drift_no_type_error",
-        "tests/unit/test_alg/test_fp_particle_gradient_bc_1255.py::TestHyperrectangleTorusEndToEnd::test_2d_torus_gradient_nd_fallback_is_zero_for_uniform_u",
-        "tests/unit/test_alg/test_fp_particle_gradient_bc_1255.py::TestHyperrectangleTorusEndToEnd::test_2d_torus_zero_drift_no_type_error",
         "tests/unit/test_alg/test_fp_particle_mass_conservation_2188.py::TestBothAbsorbingRepresentationsAgreeThroughARealSolve::test_the_two_encodings_of_absorption_report_the_same_loss",
         "tests/unit/test_alg/test_fp_particle_mass_conservation_2188.py::TestMassConservationErrorOverrideDirectly::test_a_fixed_shape_array_with_no_absorption_gives_zero",
         "tests/unit/test_alg/test_fp_particle_mass_conservation_2188.py::TestMassConservationErrorOverrideDirectly::test_a_nan_marked_constant_length_list_gives_the_same_answer_as_compact_removal",

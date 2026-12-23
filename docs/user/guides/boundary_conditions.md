@@ -49,6 +49,10 @@ coordinate. A BC governs only the faces of the other axes. A segment naming a fa
 refused, and on a domain periodic on every axis a BC carrying any segment or a `default_bc` is refused: pass
 none, or `BoundaryConditions(dimension=d)`. CONVENTIONS.md § *Periodic axes* states the rule.
 
+`FPParticleSolver` wraps its particles on such an axis. On a `Hyperrectangle`, which has no grid of nodes, it takes
+`initial_particles` and a callable drift, and refuses an array on nodes. *Not yet met: the density it estimates from the
+particles is not periodic, on either domain; its values at the two ends of the axis can differ (#2804).*
+
 **`DIRICHLET` on a shared BC is an exit** (#2512, convention row 5). One `DIRICHLET(g)` on the
 problem or geometry cannot mean `u = g` and `m = g` at once: the HJB reads the exit cost `u = g`,
 and the FP solvers that accept DIRICHLET -- FDM, FEM, meshless Galerkin (experimental: CONVENTIONS.md § *The

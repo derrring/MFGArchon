@@ -80,7 +80,7 @@ class KDENormalization(StrEnum):
     KDE transient from every report.
 
     **Why NONE is the default and ALL is not, stated carefully because a looser version of this
-    argument was wrong.** Since #2181 every slice is measured on the geometry's own measure -- the
+    argument was wrong.** Since #2181 every slice is measured on the problem's measure -- the
     same functional `SolverResult.mass_conservation_error` reports -- so pinning every slice makes
     that diagnostic identically round-off, 2.2e-16 to 6.7e-16 across grids and particle counts. That
     is conservation by fiat, which #1683 removed from `fp_fdm`, `fp_gfdm` and
@@ -583,69 +583,21 @@ class FPParticleSolver(BaseFPSolver):
 
         return result
 
-    def _compute_gradient_nd(
-        self,
-        U_array: np.ndarray,
-        spacings: list[float],
-        use_backend: bool = False,
-    ) -> list:
+    def _compute_gradient_nd(self, U_array: np.ndarray, use_backend: bool = False) -> list:
         """
-        Compute the spatial gradient of the value function for the FP drift, BC-aware.
+        The spatial gradient of the value function on the grid's nodes, one array per axis, from which the drift is
+        formed: `value_gradient` on the problem's geometry.
 
-        For TensorProductGrid geometries, routes through ``value_gradient`` — the geometry's
-        central operator with ``bc=<solver-BCs>``, whose wall nodes on a non-periodic axis then
-        take U's one-sided difference rather than what the ghost imposes. A drift is a velocity
-        taken from U, and the ghost's wall value is not U's slope: half of it from the cell-centred
-        no-flux ghost, and the boundary datum, 0, from the node-centred mirror #1935 needs, at which
-        wall particles stall (#2470).  The solver's own ``self.boundary_conditions`` (priority-1 BC
-        source) is threaded into the operator so an override that differs from the
-        geometry's default BCs is respected.  Previously the geometry's built-in BCs were
-        always used, re-introducing the O(1/h) wall-drift error when the solver BCs
-        override differed (Issue #1255 A, 2026-06-10 audit).
-
-        For a geometry that is not a `TensorProductGrid` (Hyperrectangle, CSG torus, etc.), fall back to the
-        periodic-wrap ``gradient_nd``.  For fully-periodic domains (torus) this
-        reproduces the pre-#1246 correct behavior.  For non-periodic implicit domains the
-        periodic wrap is the same fallback as the pre-#1246 path (particle BCs are
-        enforced separately; the grid-gradient is not wall-aware here).
-        (Issue #1255 B, 2026-06-10 audit)
-
-        Previously this used the periodic-wrap ``gradient_nd``, which at a non-periodic
-        wall takes ``(U[1] - U[N-1])/(2h)`` (wrapping to the far wall) → an O(1/h)
-        **wrong-sign** drift that pushes mass away from the wall (silent-divergence
-        bug-hunt). Periodic BC reproduces the wrap (results unchanged); the
-        precomputed-drift path (``drift_is_precomputed=True``, e.g. the GFDM→particle
-        handoff) bypasses this gradient entirely.
-
-        Issue #625: migrated tensor_calculus.gradient_simple → stencils.gradient_nd.
-        Bug-hunt: migrated periodic-wrap gradient_nd → BC-aware geometry operator.
-        Issue #1255 (A, B): thread solver BCs; guard implicit geometry path.
+        An axis the geometry declares periodic wraps, and every other axis takes U's one-sided differences at its
+        walls. No boundary condition is read. ``use_backend`` says that ``U_array`` lives on the solver's backend; the
+        gradient is computed on the host and returned there.
         """
-        from mfgarchon.geometry.grids.tensor_grid import TensorProductGrid
+        from mfgarchon.operators.differential.gradient import value_gradient
 
         on_backend = use_backend and self.backend is not None
-        # The geometry operator is numpy; round-trip through host for the backend/GPU path.
         u_host = self.backend.to_numpy(U_array) if on_backend else np.asarray(U_array)
-
-        geom = self.problem.geometry
-        if isinstance(geom, TensorProductGrid):
-            # The grid's periodic axes wrap and every other axis takes one-sided differences at its walls, whatever
-            # BC governs them (#1255 (A), #2470, #3125).
-            from mfgarchon.operators.differential.gradient import value_gradient
-
-            grads = list(value_gradient(geom, u_host, time=0.0))
-        else:
-            # Not a TensorProductGrid, an implicit geometry's box included (#3127): fall back
-            # to periodic-wrap gradient_nd — correct for torus, pre-#1246 compatible
-            # for other implicit domains.
-            # Issue #1255 (B), 2026-06-10 audit.
-            from mfgarchon.operators.stencils.finite_difference import gradient_nd
-
-            grads = gradient_nd(u_host, spacings)
-
-        if on_backend:
-            grads = [self.backend.from_numpy(g) for g in grads]
-        return grads
+        grads = list(value_gradient(self.problem.geometry, u_host, time=0.0))
+        return [self.backend.from_numpy(g) for g in grads] if on_backend else grads
 
     # =========================================================================
     # DRY Helper Methods (Issue #635 cleanup)
@@ -1564,7 +1516,7 @@ class FPParticleSolver(BaseFPSolver):
         )
 
     def _measure(self, density, use_backend: bool = False) -> float | None:
-        """This slice's mass, on the GEOMETRY'S OWN measure. The only place that answers that.
+        """This slice's mass, on the problem's measure (`MFGProblem.spatial_measure`). The only place that answers that.
 
         Measured on the host even for a backend tensor: `torch.asarray(w)` on a numpy array builds a
         CPU tensor, and multiplying it by a device tensor raises "Expected all tensors to be on the
@@ -1608,7 +1560,7 @@ class FPParticleSolver(BaseFPSolver):
         calibrated in the grid measure, and `INITIAL_ONLY` came out 5% heavy on every slice after the
         first because the two conventions met in one history (#2185 review, round 3).
 
-        WHY THE MEASURE IS THE GEOMETRY'S. `sum(m) * dx` is the rectangle rule and is not the mass on
+        WHY THE MEASURE IS THE PROBLEM'S. `sum(m) * dx` is the rectangle rule and is not the mass on
         an endpoint-inclusive grid (#2145). Using it here would make this solver conserve a different
         functional from the one `problem.initial_mass` reports, which is the defect #2181 is about,
         one layer down. A deposit (`kde_method='cic'`, or a level `_kernel_unresolved`) is divided by
@@ -1672,30 +1624,45 @@ class FPParticleSolver(BaseFPSolver):
         return density * self._mass_factor
 
     def _caller_mass(self, M_initial: np.ndarray | None) -> float | None:
-        """The mass the caller handed in, on the GEOMETRY'S OWN measure (#2145).
-
-        `None` means "no target": either no density was supplied (particles were), or the geometry
-        carries no measure. A target of 0 is refused for the same reason a zero initial mass is
-        refused at construction -- there is nothing to scale to.
-        """
+        """The mass of ``M_initial`` on `MFGProblem.spatial_measure`, which every slice is put back on; None where
+        none was given, particles having been handed instead. A density whose mass is not one positive finite
+        number is refused."""
         if M_initial is None:
             return None
-        integrate = getattr(self.problem.geometry, "integrate", None)
-        if not callable(integrate):
-            return None
-        try:
-            measured = integrate(np.asarray(M_initial, dtype=float))
-        except (ValueError, NotImplementedError):
-            return None
-        # `integrate` reduces the TRAILING axes, so an M_initial carrying a leading axis comes back
-        # as an array and `float()` raises TypeError -- which is not in the caught set, and which
-        # pre-empted the engineered "invalid sampling probabilities" message downstream. Refuse to
-        # measure instead, and let the solver's own diagnostic fire (#2185 review, round 3).
-        arr = np.asarray(measured, dtype=float)
-        if arr.ndim != 0:
-            return None
-        mass = float(arr)
-        return mass if np.isfinite(mass) and mass > 0.0 else None
+        weights = self.problem.spatial_measure().weights
+        mass = np.asarray(integrate_on_weights(M_initial, weights, "the problem's measure"))
+        if mass.ndim != 0 or not (np.isfinite(mass) and mass > 0.0):
+            raise ValueError(
+                f"FPParticleSolver.solve_fp_system: M_initial, of shape {np.shape(M_initial)}, has mass {mass}. Pass "
+                f"one density on the grid's nodes, of shape {weights.shape}, with a positive mass."
+            )
+        return float(mass)
+
+    def _refuse_arrays_on_nodes_without_a_grid(
+        self, M_initial: Any, drift_field: Any, potential_field: Any, volatility: Any, volatility_kind: str | None
+    ) -> None:
+        """Refuse, by name, each input that is an array on nodes when the geometry has no grid of nodes to place it on
+        (`geometry_grid_axes`). A constant ``(d, d)`` volatility is on no nodes."""
+        geometry = self.problem.geometry
+        if geometry_grid_axes(geometry) is not None:
+            return
+        volatility, volatility_kind = resolve_volatility_override(
+            volatility, volatility_kind, problem=self.problem, consumer="FPParticleSolver.solve_fp_system"
+        )
+        constant = volatility_kind == "tensor" and np.shape(volatility) == (geometry.dimension, geometry.dimension)
+        on_nodes = {
+            "M_initial": M_initial is not None,
+            "drift_field": isinstance(drift_field, np.ndarray),
+            "potential_field": isinstance(potential_field, np.ndarray),
+            "volatility": isinstance(volatility, np.ndarray) and not constant,
+        }
+        handed = [name for name, is_on_nodes in on_nodes.items() if is_on_nodes]
+        if handed:
+            raise TypeError(
+                f"FPParticleSolver.solve_fp_system: {', '.join(handed)} given as an array on a grid's nodes, and a "
+                f"{type(geometry).__name__} has no such nodes. Pass initial_particles= with a callable drift_field and "
+                f"a scalar, constant (d, d) or callable volatility, or pose the problem on a TensorProductGrid."
+            )
 
     def solve_fp_system(
         self,
@@ -1761,8 +1728,11 @@ class FPParticleSolver(BaseFPSolver):
         and the third kept two columns for `INITIAL_ONLY` after that member was deleted. The column
         that survives is the one with a member on both sides of it.
 
-        The target is measured with `geometry.integrate`, so the quantity this solver preserves is
+        The target is measured on `problem.spatial_measure()`, so the quantity this solver preserves is
         the same functional the library reports (#2145).
+
+        On a geometry with no grid of nodes, such as a `Hyperrectangle`, only ``initial_particles`` with a callable
+        drift is solved: every array on nodes is refused (`_refuse_arrays_on_nodes_without_a_grid`, #3127).
         """
         # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
         # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
@@ -1789,10 +1759,13 @@ class FPParticleSolver(BaseFPSolver):
                 "than binding nothing."
             )
 
+        self._refuse_arrays_on_nodes_without_a_grid(
+            M_initial, drift_field, potential_field, volatility, volatility_kind
+        )
         self._mass_target = self._caller_mass(M_initial)
-        # The problem's measure as an array, so the backend path weights a tensor with the numbers the CPU path uses
-        # (#2145); its one owner is `MFGProblem.spatial_measure` (#1642).
-        self._mass_weights = self.problem.spatial_measure().weights if self._mass_target is not None else None
+        # The weights the target was measured on, as an array, so the backend path weights a tensor with the numbers the
+        # CPU path uses (#2145).
+        self._mass_weights = None if self._mass_target is None else self.problem.spatial_measure().weights
         self._mass_factor = None  # calibrated on the first KDE reconstruction of THIS solve
         self._n_particles_initial = None  # likewise: the count behind the first slice (#2519)
         # Reset here rather than in the implementation: the callable-drift path returns before the
@@ -2208,7 +2181,7 @@ class FPParticleSolver(BaseFPSolver):
 
             # Use shared nD gradient method (works for 1D too)
             if Nx > 1:
-                gradients = self._compute_gradient_nd(U_at_tn, [Dx], use_backend=False)
+                gradients = self._compute_gradient_nd(U_at_tn)
                 dUdx_grid = gradients[0]  # First (and only) dimension
             else:
                 dUdx_grid = np.zeros(Nx)
@@ -2406,7 +2379,7 @@ class FPParticleSolver(BaseFPSolver):
                 U_t = drift_or_U_t  # For clarity
 
                 # Compute gradient of U on the grid (list of d arrays, one per dimension)
-                gradients = self._compute_gradient_nd(U_t, spacings, use_backend=False)
+                gradients = self._compute_gradient_nd(U_t)
 
                 # Interpolate gradients to particle positions
                 grad_at_particles = np.zeros((n_particles_t, dimension))
@@ -2610,7 +2583,7 @@ class FPParticleSolver(BaseFPSolver):
 
             # Compute gradient on grid (use shared nD method)
             if Nx > 1:
-                gradients_gpu = self._compute_gradient_nd(U_t_gpu, [Dx], use_backend=True)
+                gradients_gpu = self._compute_gradient_nd(U_t_gpu, use_backend=True)
                 dUdx_gpu = gradients_gpu[0]  # First (and only) dimension
             else:
                 dUdx_gpu = self.backend.zeros((Nx,))

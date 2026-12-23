@@ -425,13 +425,12 @@ class TestFPParticleSolverHelperMethods:
         solver = FPParticleSolver(problem, num_particles=500)
 
         Nx_points = problem.geometry.get_grid_shape()[0]
-        dx = problem.geometry.get_grid_spacing()[0]
         bounds = problem.geometry.get_bounds()
 
         x_coords = np.linspace(bounds[0][0], bounds[1][0], Nx_points)
         U_array = x_coords**2
 
-        gradients = solver._compute_gradient_nd(U_array, [dx], use_backend=False)
+        gradients = solver._compute_gradient_nd(U_array)
 
         # Should return list of gradient components (one per dimension)
         assert isinstance(gradients, list)
@@ -467,9 +466,8 @@ class TestFPParticleSolverHelperMethods:
             )
             problem = MFGProblem(geometry=geometry, T=0.3, Nt=15, components=_default_components())
             solver = FPParticleSolver(problem, num_particles=500)
-            dx = problem.geometry.get_grid_spacing()[0]
             x_coords = np.linspace(0.0, 1.0, n_x)
-            g = solver._compute_gradient_nd(x_coords**2, [dx], use_backend=False)[0]
+            g = solver._compute_gradient_nd(x_coords**2)[0]
             np.testing.assert_allclose(
                 g, 2 * x_coords, rtol=0, atol=1e-10, err_msg=f"N={n_x}: the drift gradient is not U's (#2470)"
             )
