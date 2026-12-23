@@ -92,6 +92,10 @@ def _mesh(moved):
         inside = (p[0] > 1e-12) & (p[0] < 1 - 1e-12) & (p[1] > 1e-12) & (p[1] < 1 - 1e-12)
         p[:, inside] += 0.03 * np.vstack([np.sin(7 * p[1, inside]), np.cos(5 * p[0, inside])])
         mesh = skfem.MeshTri(p, mesh.t)
+    return _on_the_square(mesh)
+
+
+def _on_the_square(mesh):
     geometry = Mesh2D(domain_type="rectangle", bounds=(0.0, 1.0, 0.0, 1.0))
     geometry.mesh_data = skfem_to_meshdata(mesh)
     geometry.boundary_conditions = no_flux_bc(dimension=2)
@@ -147,6 +151,8 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
       4.000e-01 and M 8.433e-01 off the pair on the nodes once put back in their order; the moved cloud, U 1.468e-02 and
       M 4.766e-02 off. A meshless HJB on the moved cloud beside an FDM FP: at bbf94e5e, M 7.572e-02 off the HJB on the
       grid's nodes. HJB-FEM P2 beside FP-FEM P1 or P2 on one mesh, whose 289 DOFs are not its 81 vertices.
+    - FP-FEM P1 on a mesh with a vertex in no element, whose DOF has no equation: beside a meshless HJB it returned a
+      density of NaN when the check admitted it (#3145).
     - A grid whose coordinates differ from the solved one's by 1.1e-16, and a cloud one ulp off the nodes at one point:
       both comparisons are exact. An FP alone declaring a cloud off the nodes.
     - On an implicit domain, a Hyperrectangle or a Hypersphere, any pair with a declared side: its data have no fixed
@@ -199,6 +205,12 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
         FixedPointIterator(
             sphere, _CountOnly(_problem(Hypersphere(center=[0.5, 0.5], radius=0.5)), None), _CountOnly(sphere, None)
         )
+    lone = skfem_to_meshdata(skfem.MeshTri.init_sqsymmetric().refined(2))
+    lone.vertices = np.insert(lone.vertices, 5, [0.3, 0.7], axis=0)
+    lone.elements = lone.elements + (lone.elements >= 5)
+    unused = Mesh2D(domain_type="rectangle", bounds=(0.0, 1.0, 0.0, 1.0))
+    unused.mesh_data, unused.boundary_conditions = lone, no_flux_bc(dimension=2)
+    unused = _problem(unused)
     reversed_nodes = np.ascontiguousarray(_CLOUD[::-1])
     for side, hjb, fp in (
         (
@@ -223,6 +235,7 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
         ),
         ("HJB", MeshlessGalerkinHJBSolver(grid, _MOVED_CLOUD, delta=0.18), FPFDMSolver(grid)),
         ("FP", HJBFDMSolver(grid), MeshlessGalerkinFPSolver(grid, _MOVED_CLOUD, delta=0.18)),
+        ("FP", _CountOnly(unused, None), FPFEMSolver(unused)),
         ("HJB", HJBFEMSolver(solved, order=2), FPFEMSolver(solved)),
         ("HJB", HJBFEMSolver(solved, order=2), FPFEMSolver(solved, order=2)),
     ):
@@ -301,6 +314,8 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
       one built from the problem itself;
     - a meshless pair on one cloud, and a meshless HJB on the grid's nodes beside an FDM FP; and one whose caller moves
       its cloud after building it, which declares the points it was built on (#2779);
+    - HJB-FEM P1 beside FP-FEM P1 on a mesh whose DOF coordinates, computed through scikit-fem's element map, are off
+      its vertices by a rounding error (#3145);
     - HJB-FEM P1 beside a particle FP. It does not solve, at bbf94e5e or here, for a reason outside this check: the
       particle FP cannot sample its initial density on a mesh (#2757);
     - HJB-GFDM at its own collocation points beside a particle FP on an implicit domain, in the Block Gauss-Seidel loop
@@ -325,6 +340,12 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
         assert np.array_equal(solver.dof_points, _CLOUD)
         assert not solver.dof_points.flags.writeable
     FixedPointIterator(grid, hjb, fp)
+    corners_and_center = np.array([[0.0, 1.0, 1.0, 0.0, 0.1], [0.0, 0.0, 1.0, 1.0, 0.1]])
+    fan = np.array([[2, 0, 0, 1], [3, 3, 1, 2], [4, 4, 4, 4]])  # the last side read gives 1 + (0.1 - 1), not 0.1
+    rounded = _problem(_on_the_square(skfem.MeshTri(corners_and_center, fan)))
+    hjb, fp = HJBFEMSolver(rounded), FPFEMSolver(rounded)
+    assert not np.array_equal(hjb.basis.doflocs.T, rounded.geometry.get_spatial_grid()), "the mesh shows no rounding"
+    FixedPointIterator(rounded, hjb, fp)
     mesh = _problem(_mesh(moved=False))
     FixedPointIterator(mesh, HJBFEMSolver(mesh), FPParticleSolver(mesh, seed=7))
     box = _problem(Hyperrectangle(np.array([[0.0, 1.0]])))

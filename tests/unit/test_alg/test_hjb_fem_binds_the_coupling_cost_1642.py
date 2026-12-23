@@ -127,7 +127,7 @@ def test_the_p1_measure_is_the_dofs_with_the_lumped_mass():
     for array in (measure.points, measure.weights):
         with pytest.raises(ValueError, match="read-only"):
             array[0] = 0.0
-    assert not np.shares_memory(measure.points, hjb.basis.doflocs)
+    assert not np.shares_memory(measure.points, hjb.basis.mesh.p)
     geometry = _mesh()  # the volumes given before a problem holds the mesh (#3092)
     geometry.mesh_data.element_volumes = 1.01 * geometry.mesh_data.compute_element_volumes()
     with pytest.raises(ValueError, match=r"weights summing to .* not to the domain's measure"):
