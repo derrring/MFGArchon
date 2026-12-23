@@ -12,10 +12,41 @@ from __future__ import annotations
 from abc import abstractmethod
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 from mfgarchon.geometry.base import UnstructuredMesh
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from numpy.typing import NDArray
+
+
+def nodes_of_elements(element_nodes: NDArray) -> tuple[NDArray, NDArray]:
+    """The nodes of the current gmsh model that ``element_nodes``, a connectivity of node tags, uses: their tags,
+    ascending, and their coordinates ``(n, 3)`` in the same order.
+
+    A node's row is ``np.searchsorted(tags, tag)``. Neither ``tag - 1`` nor the position in ``getNodes()`` is one: gmsh
+    lists nodes entity by entity, not by tag, and lists nodes of no element, such as a circle's center (#3141).
+
+    ``element_nodes`` holds simplices, one per row. A model that also has elements of another type in that dimension is
+    refused: the mesh would cover only the simplices' part of the model.
+    """
+    import gmsh
+
+    types = gmsh.model.mesh.getElementTypes(element_nodes.shape[1] - 1)
+    if len(types) > 1:
+        names = [gmsh.model.mesh.getElementProperties(kind)[0] for kind in types]
+        gmsh.finalize()  # an open session keeps this model's options for the next mesh
+        raise ValueError(
+            f"The gmsh model mixes element types ({', '.join(names)}). Mesh2D keeps triangles only and Mesh3D "
+            f"tetrahedra only, so the mesh would leave out part of the model. Mesh the geometry without recombination."
+        )
+
+    listed, coordinates, _ = gmsh.model.mesh.getNodes()
+    tags = np.unique(element_nodes)
+    order = np.argsort(listed)
+    return tags, coordinates.reshape(-1, 3)[order[np.searchsorted(listed, tags, sorter=order)]]
 
 
 class _MeshGeneratorBase(UnstructuredMesh):

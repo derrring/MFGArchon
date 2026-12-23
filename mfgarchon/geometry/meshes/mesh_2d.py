@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from mfgarchon.geometry.meshes.mesh_base import _MeshGeneratorBase
+from mfgarchon.geometry.meshes.mesh_base import _MeshGeneratorBase, nodes_of_elements
 from mfgarchon.geometry.meshes.mesh_data import MeshData
 
 if TYPE_CHECKING:
@@ -307,22 +307,22 @@ class Mesh2D(_MeshGeneratorBase):
         gmsh.model.mesh.generate(2)  # 2D mesh
 
         # Extract mesh data
-        _node_tags, node_coords, _ = gmsh.model.mesh.getNodes()
         element_types, _element_tags, element_connectivity = gmsh.model.mesh.getElements()
-
-        # Process vertices
-        vertices = node_coords.reshape(-1, 3)[:, :2]  # Remove z-coordinate for 2D
 
         # Process elements (triangles)
         triangles = None
         for i, elem_type in enumerate(element_types):
             if elem_type == 2:  # Triangle element type in Gmsh
                 connectivity = element_connectivity[i]
-                triangles = connectivity.reshape(-1, 3) - 1  # Convert to 0-based indexing
+                triangles = connectivity.reshape(-1, 3)
                 break
 
         if triangles is None:
             raise RuntimeError("No triangular elements found in generated mesh")
+
+        node_tags, coordinates = nodes_of_elements(triangles)
+        vertices = coordinates[:, :2]  # Remove z-coordinate for 2D
+        triangles = np.searchsorted(node_tags, triangles)
 
         # Get boundary information
         boundary_tags = np.zeros(len(vertices), dtype=int)  # Placeholder
