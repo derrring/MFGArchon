@@ -30,16 +30,17 @@ def nodes_of_elements(element_nodes: NDArray) -> tuple[NDArray, NDArray]:
     lists nodes entity by entity, not by tag, and lists nodes of no element, such as a circle's center (#3141).
 
     ``element_nodes`` holds simplices, one per row. A model that also has elements of another type in that dimension is
-    refused: the mesh would cover only the simplices' part of the domain.
+    refused: the mesh would cover only the simplices' part of the model.
     """
     import gmsh
 
     types = gmsh.model.mesh.getElementTypes(element_nodes.shape[1] - 1)
     if len(types) > 1:
         names = [gmsh.model.mesh.getElementProperties(kind)[0] for kind in types]
+        gmsh.finalize()  # an open session keeps this model's options for the next mesh
         raise ValueError(
             f"The gmsh model mixes element types ({', '.join(names)}). Mesh2D keeps triangles only and Mesh3D "
-            f"tetrahedra only, so the mesh would leave out part of the domain. Mesh the geometry without recombination."
+            f"tetrahedra only, so the mesh would leave out part of the model. Mesh the geometry without recombination."
         )
 
     listed, coordinates, _ = gmsh.model.mesh.getNodes()

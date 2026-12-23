@@ -58,11 +58,12 @@ def test_a_generated_mesh_has_its_domains_measure(build, measure, rtol):
 
 
 def test_a_model_that_mixes_element_types_is_refused():
-    """Two rectangles, one of them meshed with quads: keeping the triangles alone would mesh half the domain."""
-    pytest.importorskip("gmsh")
+    """Two rectangles, one of them meshed with quads: keeping the triangles alone would mesh half the domain. The refusal
+    ends the gmsh session, whose options would otherwise act on the next mesh."""
+    gmsh = pytest.importorskip("gmsh")
     pytest.importorskip("meshio")
 
-    def half_in_quads(gmsh):
+    def half_in_quads(_gmsh):
         occ = gmsh.model.occ
         left, right = occ.addRectangle(0, 0, 0, 0.5, 1), occ.addRectangle(0.5, 0, 0, 0.5, 1)
         occ.fragment([(2, left)], [(2, right)])
@@ -73,3 +74,4 @@ def test_a_model_that_mixes_element_types_is_refused():
 
     with pytest.raises(ValueError, match=r"mixes element types \(Triangle 3, Quadrilateral 4\)"):
         Mesh2D(domain_type="custom", geometry_func=half_in_quads, mesh_size=0.2).generate_mesh()
+    assert not gmsh.isInitialized()
