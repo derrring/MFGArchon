@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from mfgarchon.geometry.meshes.mesh_base import _MeshGeneratorBase, nodes_of_elements
+from mfgarchon.geometry.meshes.mesh_base import _MeshGeneratorBase, faces_of_one_element, nodes_of_elements
 from mfgarchon.geometry.meshes.mesh_data import MeshData
 
 if TYPE_CHECKING:
@@ -329,7 +329,7 @@ class Mesh2D(_MeshGeneratorBase):
         element_tags_array = np.ones(len(triangles), dtype=int)  # All elements in same region
 
         # Create boundary faces (edges for 2D)
-        boundary_faces = self._extract_boundary_edges(triangles)
+        boundary_faces = faces_of_one_element(triangles)
 
         gmsh.finalize()
 
@@ -350,27 +350,6 @@ class Mesh2D(_MeshGeneratorBase):
         )
 
         return self.mesh_data
-
-    def _extract_boundary_edges(self, triangles: np.ndarray) -> np.ndarray:
-        """Extract boundary edges from triangular mesh."""
-        # Create edge dictionary to find boundary edges
-        edge_count: dict[tuple[int, int], int] = {}
-
-        # Count each edge
-        for triangle in triangles:
-            edges = [
-                tuple(sorted([triangle[0], triangle[1]])),
-                tuple(sorted([triangle[1], triangle[2]])),
-                tuple(sorted([triangle[2], triangle[0]])),
-            ]
-
-            for edge in edges:
-                edge_count[edge] = edge_count.get(edge, 0) + 1
-
-        # Boundary edges appear only once
-        boundary_edges = [edge for edge, count in edge_count.items() if count == 1]
-
-        return np.array(boundary_edges)
 
     @property
     def bounds(self) -> tuple[np.ndarray, np.ndarray]:
