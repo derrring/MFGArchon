@@ -43,6 +43,7 @@ def _box_beside_a_loose_surface(_mesh) -> None:
     ],
     ids=["disc", "boxes, one group", "box beside a loose surface"],
 )
+@pytest.mark.filterwarnings("ignore:The mesh does not keep these surface groups")  # the loose surface's (#3131)
 def test_a_generated_mesh_has_its_domains_measure(build, measure, rtol):
     """The elements' measures sum to the domain's, every vertex is a node of an element, and each tagged face is a side
     of one, which the conversion to scikit-fem checks."""

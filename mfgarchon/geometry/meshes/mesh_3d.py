@@ -473,6 +473,7 @@ class Mesh3D(_MeshGeneratorBase):
 
         A group is kept whole or not at all, since a condition on part of it would leave the rest out in silence. One
         with a face that is not on the boundary, or in a group with a higher tag (a face has one tag), gets none (#3131).
+        The group is the one gmsh holds after `holes` are cut, which can already have lost a surface of a cut volume.
         """
         import gmsh
 
