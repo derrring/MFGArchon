@@ -7,5 +7,5 @@
   attached to no volume, were kept as vertices of no element. HJB-FEM stopped on such a mesh and now solves on it. In
   `Mesh3D`, a face with a node outside the elements is no longer listed as a boundary face.
 - **`Mesh2D` and `Mesh3D` refuse a model that mixes element types, such as triangles with quads (#3141).** They kept the
-  triangles or tetrahedra and left out the rest of the domain. HJB-FEM usually stopped on such a mesh with an unrelated
-  error; on a box with one wall in quads it returned a result.
+  triangles or tetrahedra and left out the rest of the domain. HJB-FEM stopped on some such meshes with an
+  unrelated error and returned a result on others.
