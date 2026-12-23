@@ -12,10 +12,29 @@ from __future__ import annotations
 from abc import abstractmethod
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 from mfgarchon.geometry.base import UnstructuredMesh
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from numpy.typing import NDArray
+
+
+def nodes_of_elements(element_nodes: NDArray) -> tuple[NDArray, NDArray]:
+    """The nodes of the current gmsh model that ``element_nodes``, a connectivity of node tags, uses: their tags,
+    ascending, and their coordinates ``(n, 3)`` in the same order.
+
+    A node's row is ``np.searchsorted(tags, tag)``. Neither ``tag - 1`` nor the position in ``getNodes()`` is one: gmsh
+    lists nodes entity by entity, not by tag, and lists nodes of no element, such as a circle's center (#3141).
+    """
+    import gmsh
+
+    listed, coordinates, _ = gmsh.model.mesh.getNodes()
+    tags = np.unique(element_nodes)
+    order = np.argsort(listed)
+    return tags, coordinates.reshape(-1, 3)[order[np.searchsorted(listed, tags, sorter=order)]]
 
 
 class _MeshGeneratorBase(UnstructuredMesh):

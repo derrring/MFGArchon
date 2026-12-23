@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from mfgarchon.geometry.meshes.mesh_base import _MeshGeneratorBase
+from mfgarchon.geometry.meshes.mesh_base import _MeshGeneratorBase, nodes_of_elements
 from mfgarchon.geometry.meshes.mesh_data import MeshData
 from mfgarchon.utils.mfg_logging import get_logger
 
@@ -389,9 +389,6 @@ class Mesh3D(_MeshGeneratorBase):
         gmsh.model.mesh.optimize("Netgen")
 
         # Extract mesh data
-        _node_tags, coord, _ = gmsh.model.mesh.getNodes()
-        vertices = coord.reshape(-1, 3)
-
         # Get tetrahedral elements
         element_types, element_tags, element_connectivity = gmsh.model.mesh.getElements(3)
 
@@ -402,11 +399,14 @@ class Mesh3D(_MeshGeneratorBase):
         tetrahedra = None
         for elem_type, _tags, connectivity in zip(element_types, element_tags, element_connectivity, strict=False):
             if elem_type == 4:  # Tetrahedron
-                tetrahedra = connectivity.reshape(-1, 4) - 1  # Convert to 0-based indexing
+                tetrahedra = connectivity.reshape(-1, 4)
                 break
 
         if tetrahedra is None:
             raise RuntimeError("No tetrahedral elements found")
+
+        node_tags, vertices = nodes_of_elements(tetrahedra)
+        tetrahedra = np.searchsorted(node_tags, tetrahedra)
 
         # Get boundary faces (triangles on domain boundary)
         boundary_faces = []
@@ -433,11 +433,13 @@ class Mesh3D(_MeshGeneratorBase):
             elem_types, elem_tags, elem_connectivity = gmsh.model.mesh.getElements(dim)
             for elem_type, tags, connectivity in zip(elem_types, elem_tags, elem_connectivity, strict=False):
                 if elem_type == 2:  # Triangle
-                    faces = connectivity.reshape(-1, 3) - 1
-                    boundary_faces.extend(faces)
+                    faces = connectivity.reshape(-1, 3)
+                    # A face with a node of no element lies on a surface attached to no volume
+                    on_elements = np.isin(faces, node_tags).all(axis=1)
+                    boundary_faces.extend(np.searchsorted(node_tags, faces[on_elements]))
 
                     # Get physical group tags for boundary identification
-                    for tag in tags:
+                    for tag in tags[on_elements]:
                         phys_tag = surface_element_map.get(int(tag), 0)
                         boundary_tags.append(phys_tag)
 
