@@ -111,8 +111,8 @@ def meshdata_to_skfem(mesh_data: MeshData) -> skfem.Mesh:
         )
 
     # scikit-fem gives a DOF to every index up to the highest an element uses. One that no element uses has no equation:
-    # the FP solve returned NaN, and the HJB solve stopped (#3147). Nodes after the highest, such as the edge midpoints
-    # of an order-2 file, get no DOF and do no harm.
+    # the FP solve returned NaN, and the HJB solve stopped (#3147). Nodes after the highest, such as an order-2
+    # mesh's edge midpoints as scikit-fem numbers them, get no DOF and do no harm.
     unused = np.setdiff1d(np.arange(elements.max() + 1), elements)
     if unused.size:
         raise ValueError(
