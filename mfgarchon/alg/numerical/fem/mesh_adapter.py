@@ -74,7 +74,7 @@ def meshdata_to_skfem(mesh_data: MeshData) -> skfem.Mesh:
         scikit-fem Mesh object (MeshTri, MeshTet, MeshQuad, MeshHex, or MeshLine).
 
     Raises:
-        ValueError: If element_type is not supported, or a vertex is in no element.
+        ValueError: If element_type is not supported, or a vertex numbered below the last used one is in no element.
         ImportError: If scikit-fem is not installed.
     """
     skfem = _import_skfem()
@@ -110,13 +110,15 @@ def meshdata_to_skfem(mesh_data: MeshData) -> skfem.Mesh:
             f"scikit-fem would silently truncate this to a wrong mesh (#1489)."
         )
 
-    # A vertex in no element has no equation: the FP solve returned NaN there, and the HJB solve stopped (#3147).
-    unused = np.setdiff1d(np.arange(nodes.shape[1]), elements)
+    # scikit-fem gives a DOF to every index up to the highest an element uses. One that no element uses has no equation:
+    # the FP solve returned NaN, and the HJB solve stopped (#3147). Nodes after the highest, such as the edge midpoints
+    # of an order-2 file, get no DOF and do no harm.
+    unused = np.setdiff1d(np.arange(elements.max() + 1), elements)
     if unused.size:
         raise ValueError(
-            f"The mesh has vertices in no element: {unused.size} of {nodes.shape[1]}, the first at index {unused[0]}. "
-            f"A FEM solver has no equation for such a vertex. Remove them and renumber the elements: scikit-fem's "
-            f"Mesh.remove_unused_nodes() does both, before skfem_to_meshdata."
+            f"The mesh has vertices in no element among those its elements use: {unused.size}, the first at index "
+            f"{unused[0]}. A FEM solver has no equation for such a vertex. Remove them and renumber elements and "
+            f"boundary_faces: scikit-fem's Mesh.remove_unused_nodes() does this, before skfem_to_meshdata."
         )
 
     mesh = mesh_cls(nodes, elements)

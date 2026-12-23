@@ -256,8 +256,9 @@ def test_fem_solvers_fail_loud_on_non_mesh_geometry():
     must raise a CLEAR ValueError naming the geometry, not a cryptic AttributeError. The prior guard
     accessed `.mesh_data` directly, so it AttributeError'd before the message that named TensorProductGrid.
 
-    And a mesh with vertices in no element, one of them at the origin, where FP-FEM returned NaN (#3147). The scikit-fem
-    call the message names makes a mesh both solvers accept."""
+    And a mesh with vertices in no element among the used ones, one of them at the origin, where FP-FEM returned NaN
+    (#3147). The scikit-fem call the message names makes a mesh both solvers accept. An order-2 mesh, whose edge
+    midpoints follow the vertices and are in no element, is accepted as it is."""
     from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver
     from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
     from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -280,9 +281,9 @@ def test_fem_solvers_fail_loud_on_non_mesh_geometry():
             solver_cls(problem)
 
     _, mesh = _fem_problem()
-    points = np.insert(mesh.p, 5, [0.3, 0.7], axis=1)
-    lone = skfem.MeshTri(np.column_stack([points, [0.0, 0.0]]), mesh.t + (mesh.t >= 5))
+    lone = skfem.MeshTri(np.insert(mesh.p, [5, 5], [[0.3, 0.0], [0.7, 0.0]], axis=1), mesh.t + 2 * (mesh.t >= 5))
     for solver_cls in (HJBFEMSolver, FPFEMSolver):
-        with pytest.raises(ValueError, match=r"vertices in no element: 2 of 83, the first at index 5\."):
+        with pytest.raises(ValueError, match=r"in no element among those its elements use: 2, the first at index 5\."):
             solver_cls(_fem_problem(mesh=lone)[0])
         solver_cls(_fem_problem(mesh=lone.remove_unused_nodes())[0])
+        solver_cls(_fem_problem(mesh=skfem.MeshTri2.from_mesh(mesh))[0])
