@@ -4,4 +4,3 @@
   boundary and in no group with a higher tag; otherwise a warning names it, and a boundary condition on it is refused.
   Before, a group that shared a surface with one of a higher tag kept only the rest of its faces. A condition on it
   missed that surface with no error, and results computed with one must be recomputed.
-  The group is the one gmsh holds after `holes` are cut: a surface that cutting removed from it is not noticed.

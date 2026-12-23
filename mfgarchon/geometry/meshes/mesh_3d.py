@@ -312,58 +312,101 @@ class Mesh3D(_MeshGeneratorBase):
                 gmsh.model.setPhysicalName(2, i + 1, f"imported_surface_{i + 1}")
 
     def _add_holes_gmsh(self):
-        """Add holes to the 3D domain."""
+        """Cut every hole from every volume, in one cut, and carry the physical groups over (#3149).
+
+        gmsh gives a cut volume and its walls new tags. A volume is followed by gmsh's own map. A wall is not: the map can
+        be empty for one, or name another. It is found by its center and area, so a wall that a hole cuts is not found,
+        and `generate_mesh` reports its groups as not kept.
+        """
         import gmsh
 
+        self._groups_cut = []
         if not self.holes:
             return
+        model, occ = gmsh.model, gmsh.model.occ
 
-        hole_tags = []
-        for hole in self.holes:
-            if hole["type"] == "sphere":
-                center = hole["center"]
-                radius = hole["radius"]
-                hole_tag = gmsh.model.occ.addSphere(center[0], center[1], center[2], radius)
-                hole_tags.append(hole_tag)
-
-            elif hole["type"] == "box":
-                bounds = hole["bounds"]  # (xmin, xmax, ymin, ymax, zmin, zmax)
-                hole_tag = gmsh.model.occ.addBox(
-                    bounds[0],
-                    bounds[2],
-                    bounds[4],  # x, y, z min
-                    bounds[1] - bounds[0],  # width
-                    bounds[3] - bounds[2],  # height
-                    bounds[5] - bounds[4],  # depth
+        volumes = model.getEntities(3)
+        tools = []
+        for number, hole in enumerate(self.holes):
+            tool = self._create_hole_gmsh(hole)
+            if tool is None or not self._overlaps(volumes, tool):
+                why = "is not a known hole" if tool is None else "removes nothing from the domain"
+                gmsh.finalize()  # an open session keeps this model's options for the next mesh
+                raise ValueError(
+                    f"holes[{number}] = {hole} {why}. A hole is a sphere (center, radius), a box (bounds) or a cylinder "
+                    f"(center, radius, height, axis x, y or z), and overlaps the domain."
                 )
-                hole_tags.append(hole_tag)
+            tools.append(tool)
 
-            elif hole["type"] == "cylinder":
-                center = hole["center"]  # (x, y) center
-                radius = hole["radius"]
-                height = hole.get("height", 1.0)
-                axis = hole.get("axis", "z")
+        box = np.array(model.getBoundingBox(-1, -1))
+        size = (box[3:] - box[:3]).max()
 
-                if axis == "z":
-                    hole_tag = gmsh.model.occ.addCylinder(center[0], center[1], 0.0, 0.0, 0.0, height, radius)
-                elif axis == "y":
-                    hole_tag = gmsh.model.occ.addCylinder(center[0], 0.0, center[1], 0.0, height, 0.0, radius)
-                elif axis == "x":
-                    hole_tag = gmsh.model.occ.addCylinder(0.0, center[0], center[1], height, 0.0, 0.0, radius)
-                hole_tags.append(hole_tag)
+        def place(surface):
+            return np.array([*occ.getCenterOfMass(2, surface)]) / size, occ.getMass(2, surface)
 
-        if hole_tags:
-            # Get main domain volumes
-            domain_volumes = gmsh.model.getEntities(3)
-            main_volume_tags = [tag[1] for tag in domain_volumes]
+        kept = [(dim, tag) for dim, tag in model.getPhysicalGroups() if dim >= 2]
+        groups = [(*group, model.getPhysicalName(*group), model.getEntitiesForPhysicalGroup(*group)) for group in kept]
+        old_walls = {wall: place(wall) for dim, _, _, walls in groups if dim == 2 for wall in walls}
 
-            # Boolean subtraction: domain - holes
-            for hole_tag in hole_tags:
-                result = gmsh.model.occ.cut([(3, main_volume_tags[0])], [(3, hole_tag)])
-                if result[0]:
-                    main_volume_tags = [tag[1] for tag in result[0]]
+        _, pieces = occ.cut(volumes, tools)
+        occ.synchronize()
+        left = {tag for _, tag in model.getEntities(3)}
+        if not left:
+            gmsh.finalize()
+            raise ValueError("The holes remove the whole domain.")
+        became = {(3, volume): [tag for _, tag in of] for (_, volume), of in zip(volumes, pieces, strict=False)}
+        if left != {tag for of in became.values() for tag in of}:
+            gmsh.finalize()
+            raise RuntimeError("gmsh does not say which volume each volume was before the holes were cut.")
+        new_walls = [(wall, *place(wall)) for _, wall in model.getEntities(2)]
+        for wall, (center, area) in old_walls.items():
+            same = [
+                new
+                for new, c, a in new_walls
+                if np.allclose(c, center, rtol=0, atol=1e-8) and np.isclose(a, area, rtol=1e-8, atol=0)
+            ]
+            became[2, wall] = same if len(same) == 1 else []
 
-            gmsh.model.occ.synchronize()
+        model.removePhysicalGroups(kept)
+        for dim, tag, name, members in groups:
+            lost = sum(not became[dim, member] for member in members)
+            if dim == 2 and lost:
+                label = f"region_{tag}{f' ({name})' if name else ''}"
+                self._groups_cut.append(f"{label}: of {len(members)} surfaces, {lost} changed by cutting the holes")
+                continue
+            now = sorted({new for member in members for new in became[dim, member]})
+            if now:
+                model.addPhysicalGroup(dim, now, tag)
+                model.setPhysicalName(dim, tag, name)
+
+    @staticmethod
+    def _create_hole_gmsh(hole: dict) -> tuple[int, int] | None:
+        """The gmsh volume of one hole, or None if its type or its axis is unknown."""
+        import gmsh
+
+        occ = gmsh.model.occ
+        if hole["type"] == "sphere":
+            return 3, occ.addSphere(*hole["center"], hole["radius"])
+        if hole["type"] == "box":
+            xmin, xmax, ymin, ymax, zmin, zmax = hole["bounds"]
+            return 3, occ.addBox(xmin, ymin, zmin, xmax - xmin, ymax - ymin, zmax - zmin)
+        if hole["type"] == "cylinder" and hole.get("axis", "z") in ("x", "y", "z"):
+            along = "xyz".index(hole.get("axis", "z"))
+            start = np.insert(np.asarray(hole["center"][:2], dtype=float), along, 0.0)
+            axis = hole.get("height", 1.0) * np.eye(3)[along]
+            return 3, occ.addCylinder(*start, *axis, hole["radius"])
+        return None
+
+    @staticmethod
+    def _overlaps(volumes: list[tuple[int, int]], hole: tuple[int, int]) -> bool:
+        """Whether the hole shares a volume with one of the volumes. Touching from outside is not sharing."""
+        import gmsh
+
+        occ = gmsh.model.occ
+        common, _ = occ.intersect(occ.copy(volumes), occ.copy([hole]))
+        shared = sum(occ.getMass(*part) for part in common if part[0] == 3)
+        occ.remove(common, recursive=True)
+        return shared > 1e-9 * min(occ.getMass(*body) for body in [hole, *volumes])
 
     def generate_mesh(self) -> MeshData:
         """Generate 3D tetrahedral mesh.
@@ -441,11 +484,12 @@ class Mesh3D(_MeshGeneratorBase):
             element_physical_tags[i] = phys_tag
 
         gmsh.finalize()
+        dropped += self._groups_cut
         if dropped:
             warnings.warn(
                 f"The mesh does not keep these surface groups, so a boundary condition cannot name them: "
                 f"{'; '.join(dropped)}. A group is kept only if all its faces are on the domain's boundary and in no "
-                f"group with a higher tag.",
+                f"group with a higher tag, and cutting the holes leaves its surfaces as they were.",
                 stacklevel=2,
             )
 
@@ -473,7 +517,6 @@ class Mesh3D(_MeshGeneratorBase):
 
         A group is kept whole or not at all, since a condition on part of it would leave the rest out in silence. One
         with a face that is not on the boundary, or in a group with a higher tag (a face has one tag), gets none (#3131).
-        The group is the one gmsh holds after `holes` are cut, which can already have lost a surface of a cut volume.
         """
         import gmsh
 
