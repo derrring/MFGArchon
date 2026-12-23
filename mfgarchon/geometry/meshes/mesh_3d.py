@@ -41,7 +41,8 @@ class Mesh3D(_MeshGeneratorBase):
             bounds: (xmin, xmax, ymin, ymax, zmin, zmax) for box domains
             holes: List of hole specifications [{"type": sphere, "center": (x,y,z), "radius": r}, ...]
             mesh_size: Target mesh element size
-            **kwargs: Additional domain-specific parameters
+            **kwargs: Additional domain-specific parameters. For "custom", geometry_func builds the geometry in gmsh, and
+                bodies in it that touch or overlap must be joined there, with gmsh.model.occ.fragment.
         """
         super().__init__(
             dimension=3,
@@ -289,12 +290,16 @@ class Mesh3D(_MeshGeneratorBase):
         # Call user-provided geometry function
         # Expected to return Gmsh model with tagged physical groups
         self.geometry_func(self)
+        self._refuse_unjoined_bodies()
 
     def _import_cad_gmsh(self):
         """Import CAD geometry from file."""
         import gmsh
 
         gmsh.model.occ.importShapes(self.cad_file)
+        bodies = gmsh.model.occ.getEntities(3)
+        if len(bodies) > 1:  # those that touch or overlap would be meshed as unconnected pieces (#3151)
+            gmsh.model.occ.fragment(bodies, [])
         gmsh.model.occ.synchronize()
 
         # Auto-assign physical groups
@@ -304,12 +309,40 @@ class Mesh3D(_MeshGeneratorBase):
             gmsh.model.addPhysicalGroup(3, volume_tags, 1)
             gmsh.model.setPhysicalName(3, 1, "imported_domain")
 
-        surfaces = gmsh.model.getEntities(2)
-        if surfaces:
-            surface_tags = [tag[1] for tag in surfaces]
+        # A face between two bodies is no wall
+        surface_tags = [tag for _, tag in gmsh.model.getEntities(2) if len(gmsh.model.getAdjacencies(2, tag)[0]) < 2]
+        if surface_tags:
             for i, surf_tag in enumerate(surface_tags):
                 gmsh.model.addPhysicalGroup(2, [surf_tag], i + 1)
                 gmsh.model.setPhysicalName(2, i + 1, f"imported_surface_{i + 1}")
+
+    @staticmethod
+    def _refuse_unjoined_bodies():
+        """Refuse bodies that touch or overlap without sharing faces: each would be a separate piece of the mesh (#3151).
+
+        A copy is joined and compared, so the user's bodies, groups and mesh sizes stay as they are.
+        """
+        import gmsh
+
+        occ = gmsh.model.occ
+        bodies = sorted(set(gmsh.model.getEntities(3)) & set(occ.getEntities(3)))
+        if len(bodies) < 2:
+            return
+
+        def shared_faces(volumes):
+            faces = [face for _, volume in volumes for loop in occ.getSurfaceLoops(volume)[1] for face in loop]
+            return len(faces) - len(set(faces))
+
+        joined = [piece for piece in occ.fragment(occ.copy(bodies), [])[0] if piece[0] == 3]
+        unjoined = len(joined) != len(bodies) or shared_faces(joined) != shared_faces(bodies)
+        occ.remove(joined, recursive=True)
+        if unjoined:
+            gmsh.finalize()  # an open session keeps this model's options for the next mesh
+            raise ValueError(
+                "The geometry has bodies that touch or overlap but share no face there, so the mesh would not connect them. "
+                "In geometry_func, call gmsh.model.occ.fragment on the bodies and then gmsh.model.occ.synchronize(), before "
+                "making groups or setting mesh sizes."
+            )
 
     def _add_holes_gmsh(self):
         """Cut every hole from every volume, in one cut, and carry the physical groups over (#3149).
