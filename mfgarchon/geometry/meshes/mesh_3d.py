@@ -333,9 +333,11 @@ class Mesh3D(_MeshGeneratorBase):
             faces = [face for _, volume in volumes for loop in occ.getSurfaceLoops(volume)[1] for face in loop]
             return len(faces) - len(set(faces))
 
+        before = set(occ.getEntities())
         joined = [piece for piece in occ.fragment(occ.copy(bodies), [])[0] if piece[0] == 3]
         unjoined = len(joined) != len(bodies) or shared_faces(joined) != shared_faces(bodies)
-        occ.remove(joined, recursive=True)
+        # Not only `joined`: fragment can leave a loose point, which a later synchronize would add to the model
+        occ.remove(sorted(set(occ.getEntities()) - before, reverse=True))
         if unjoined:
             gmsh.finalize()  # an open session keeps this model's options for the next mesh
             raise ValueError(

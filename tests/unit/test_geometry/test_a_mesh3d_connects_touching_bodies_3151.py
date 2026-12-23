@@ -25,7 +25,7 @@ def test_a_mesh3d_never_leaves_touching_bodies_unconnected(tmp_path):
 
     From a STEP file they are joined: each outer wall has a group, the rest of the cube's top included, and the face between
     the two has none, so nothing is warned about. From a function they are refused, with gmsh closed, as are overlapping
-    ones, unless the function joins them itself. Bodies that are apart are left alone.
+    ones and one box given twice, unless the function joins them itself. Bodies that are apart are left alone.
     """
     gmsh = pytest.importorskip("gmsh")
     pytest.importorskip("meshio")
@@ -59,9 +59,9 @@ def test_a_mesh3d_never_leaves_touching_bodies_unconnected(tmp_path):
         np.sort(np.bincount(stack.boundary_tags, areas)), [0.0] + [0.16] * 5 + [1.0 - 0.16] + [1.0] * 5, rtol=1e-12
     )
 
-    for corner in (on_top, across):
+    for corners in ((on_top,), (across,), (apart, apart)):
         with pytest.raises(ValueError, match="bodies that touch or overlap"):
-            Mesh3D(domain_type="custom", geometry_func=boxes(corner), mesh_size=0.4).generate_mesh()
+            Mesh3D(domain_type="custom", geometry_func=boxes(*corners), mesh_size=0.4).generate_mesh()
         assert not gmsh.isInitialized()
     for build, pieces in ((boxes(on_top, join=True), 1), (boxes(apart), 2)):
         assert _pieces(Mesh3D(domain_type="custom", geometry_func=build, mesh_size=0.4).generate_mesh()) == pieces

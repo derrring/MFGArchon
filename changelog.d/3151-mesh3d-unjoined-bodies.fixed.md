@@ -4,3 +4,5 @@
   or share a face, the numbers of `region_1`, `region_2` and so on can change: a face between two bodies has none now.
 - A `custom` geometry with such bodies is refused. Call `gmsh.model.occ.fragment` in the function, and then
   `gmsh.model.occ.synchronize()`, before making groups (#3151). Bodies built with gmsh's `geo` kernel are not checked.
+- gmsh can miss an overlap of curved bodies. Such bodies are then neither joined nor refused, and one `fragment` may not be
+  enough to join them (#3151).
