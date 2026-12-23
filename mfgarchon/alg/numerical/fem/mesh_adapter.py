@@ -74,7 +74,7 @@ def meshdata_to_skfem(mesh_data: MeshData) -> skfem.Mesh:
         scikit-fem Mesh object (MeshTri, MeshTet, MeshQuad, MeshHex, or MeshLine).
 
     Raises:
-        ValueError: If element_type is not supported.
+        ValueError: If element_type is not supported, or a vertex is in no element.
         ImportError: If scikit-fem is not installed.
     """
     skfem = _import_skfem()
@@ -108,6 +108,15 @@ def meshdata_to_skfem(mesh_data: MeshData) -> skfem.Mesh:
             f"element_type '{mesh_data.element_type}' expects {n_expected} nodes per element, but the "
             f"connectivity has {elements.shape[0]} (elements array shape {tuple(mesh_data.elements.shape)}). "
             f"scikit-fem would silently truncate this to a wrong mesh (#1489)."
+        )
+
+    # A vertex in no element has no equation: the FP solve returned NaN there, and the HJB solve stopped (#3147).
+    unused = np.setdiff1d(np.arange(nodes.shape[1]), elements)
+    if unused.size:
+        raise ValueError(
+            f"The mesh has vertices in no element: {unused.size} of {nodes.shape[1]}, the first at index {unused[0]}. "
+            f"A FEM solver has no equation for such a vertex. Remove them and renumber the elements: scikit-fem's "
+            f"Mesh.remove_unused_nodes() does both, before skfem_to_meshdata."
         )
 
     mesh = mesh_cls(nodes, elements)
