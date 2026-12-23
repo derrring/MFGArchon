@@ -28,8 +28,19 @@ def nodes_of_elements(element_nodes: NDArray) -> tuple[NDArray, NDArray]:
 
     A node's row is ``np.searchsorted(tags, tag)``. Neither ``tag - 1`` nor the position in ``getNodes()`` is one: gmsh
     lists nodes entity by entity, not by tag, and lists nodes of no element, such as a circle's center (#3141).
+
+    ``element_nodes`` holds simplices, one per row. A model that also has elements of another type in that dimension is
+    refused: the mesh would cover only the simplices' part of the domain.
     """
     import gmsh
+
+    types = gmsh.model.mesh.getElementTypes(element_nodes.shape[1] - 1)
+    if len(types) > 1:
+        names = [gmsh.model.mesh.getElementProperties(kind)[0] for kind in types]
+        raise ValueError(
+            f"The gmsh model mixes element types ({', '.join(names)}). Mesh2D keeps triangles only and Mesh3D "
+            f"tetrahedra only, so the mesh would leave out part of the domain. Mesh the geometry without recombination."
+        )
 
     listed, coordinates, _ = gmsh.model.mesh.getNodes()
     tags = np.unique(element_nodes)
