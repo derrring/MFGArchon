@@ -73,6 +73,11 @@ class FEMDiscretization:
 
     @property
     def dof_coordinates(self) -> NDArray:
+        """Each DOF's point, ``(N, dim)``. At order 1 DOF i is the mesh's vertex i, and its point is that vertex, bit for
+        bit: ``doflocs`` computes it through the element map, which can move it by a rounding error (#3145)."""
+        points = self._basis.mesh.p
+        if self._basis.N == self._basis.nodal_dofs.size == points.shape[1]:
+            return points.T.copy()
         return self._basis.doflocs.T
 
     def stiffness(self) -> sparse.csr_matrix:

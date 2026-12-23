@@ -92,6 +92,10 @@ def _mesh(moved):
         inside = (p[0] > 1e-12) & (p[0] < 1 - 1e-12) & (p[1] > 1e-12) & (p[1] < 1 - 1e-12)
         p[:, inside] += 0.03 * np.vstack([np.sin(7 * p[1, inside]), np.cos(5 * p[0, inside])])
         mesh = skfem.MeshTri(p, mesh.t)
+    return _on_the_square(mesh)
+
+
+def _on_the_square(mesh):
     geometry = Mesh2D(domain_type="rectangle", bounds=(0.0, 1.0, 0.0, 1.0))
     geometry.mesh_data = skfem_to_meshdata(mesh)
     geometry.boundary_conditions = no_flux_bc(dimension=2)
@@ -301,6 +305,8 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
       one built from the problem itself;
     - a meshless pair on one cloud, and a meshless HJB on the grid's nodes beside an FDM FP; and one whose caller moves
       its cloud after building it, which declares the points it was built on (#2779);
+    - HJB-FEM P1 beside FP-FEM P1 on a mesh whose DOF coordinates, computed through scikit-fem's element map, are off
+      its vertices by a rounding error (#3145);
     - HJB-FEM P1 beside a particle FP. It does not solve, at bbf94e5e or here, for a reason outside this check: the
       particle FP cannot sample its initial density on a mesh (#2757);
     - HJB-GFDM at its own collocation points beside a particle FP on an implicit domain, in the Block Gauss-Seidel loop
@@ -325,6 +331,12 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
         assert np.array_equal(solver.dof_points, _CLOUD)
         assert not solver.dof_points.flags.writeable
     FixedPointIterator(grid, hjb, fp)
+    corners_and_center = np.array([[0.0, 1.0, 1.0, 0.0, 0.1], [0.0, 0.0, 1.0, 1.0, 0.1]])
+    fan = np.array([[2, 0, 0, 1], [3, 3, 1, 2], [4, 4, 4, 4]])  # the last side read gives 1 + (0.1 - 1), not 0.1
+    rounded = _problem(_on_the_square(skfem.MeshTri(corners_and_center, fan)))
+    hjb, fp = HJBFEMSolver(rounded), FPFEMSolver(rounded)
+    assert not np.array_equal(hjb.basis.doflocs.T, rounded.geometry.get_spatial_grid()), "the mesh shows no rounding"
+    FixedPointIterator(rounded, hjb, fp)
     mesh = _problem(_mesh(moved=False))
     FixedPointIterator(mesh, HJBFEMSolver(mesh), FPParticleSolver(mesh, seed=7))
     box = _problem(Hyperrectangle(np.array([[0.0, 1.0]])))
