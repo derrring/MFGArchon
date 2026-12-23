@@ -151,8 +151,6 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
       4.000e-01 and M 8.433e-01 off the pair on the nodes once put back in their order; the moved cloud, U 1.468e-02 and
       M 4.766e-02 off. A meshless HJB on the moved cloud beside an FDM FP: at bbf94e5e, M 7.572e-02 off the HJB on the
       grid's nodes. HJB-FEM P2 beside FP-FEM P1 or P2 on one mesh, whose 289 DOFs are not its 81 vertices.
-    - FP-FEM P1 on a mesh with a vertex in no element, whose DOF has no equation: beside a meshless HJB it returned a
-      density of NaN when the check admitted it (#3145).
     - A grid whose coordinates differ from the solved one's by 1.1e-16, and a cloud one ulp off the nodes at one point:
       both comparisons are exact. An FP alone declaring a cloud off the nodes.
     - On an implicit domain, a Hyperrectangle or a Hypersphere, any pair with a declared side: its data have no fixed
@@ -205,12 +203,6 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
         FixedPointIterator(
             sphere, _CountOnly(_problem(Hypersphere(center=[0.5, 0.5], radius=0.5)), None), _CountOnly(sphere, None)
         )
-    lone = skfem_to_meshdata(skfem.MeshTri.init_sqsymmetric().refined(2))
-    lone.vertices = np.insert(lone.vertices, 5, [0.3, 0.7], axis=0)
-    lone.elements = lone.elements + (lone.elements >= 5)
-    unused = Mesh2D(domain_type="rectangle", bounds=(0.0, 1.0, 0.0, 1.0))
-    unused.mesh_data, unused.boundary_conditions = lone, no_flux_bc(dimension=2)
-    unused = _problem(unused)
     reversed_nodes = np.ascontiguousarray(_CLOUD[::-1])
     for side, hjb, fp in (
         (
@@ -235,7 +227,6 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
         ),
         ("HJB", MeshlessGalerkinHJBSolver(grid, _MOVED_CLOUD, delta=0.18), FPFDMSolver(grid)),
         ("FP", HJBFDMSolver(grid), MeshlessGalerkinFPSolver(grid, _MOVED_CLOUD, delta=0.18)),
-        ("FP", _CountOnly(unused, None), FPFEMSolver(unused)),
         ("HJB", HJBFEMSolver(solved, order=2), FPFEMSolver(solved)),
         ("HJB", HJBFEMSolver(solved, order=2), FPFEMSolver(solved, order=2)),
     ):

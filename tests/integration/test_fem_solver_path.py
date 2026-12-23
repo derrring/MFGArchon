@@ -25,7 +25,7 @@ import numpy as np
 skfem = pytest.importorskip("skfem", reason="scikit-fem required for FEM tests")
 
 
-def _fem_problem(refine: int = 2):
+def _fem_problem(refine: int = 2, mesh=None):
     """A gmsh-free 2D FEM MFG problem: a skfem built-in mesh injected as MeshData."""
     from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata
     from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -34,7 +34,7 @@ def _fem_problem(refine: int = 2):
     from mfgarchon.geometry.boundary import no_flux_bc
     from mfgarchon.geometry.meshes.mesh_2d import Mesh2D
 
-    mesh = skfem.MeshTri.init_sqsymmetric().refined(refine)
+    mesh = skfem.MeshTri.init_sqsymmetric().refined(refine) if mesh is None else mesh
     geom = Mesh2D(domain_type="rectangle", bounds=(0.0, 1.0, 0.0, 1.0))
     geom.mesh_data = skfem_to_meshdata(mesh)
     # BC attaches to the GEOMETRY; MFGProblem(boundary_conditions=) is refused (#2667). The geometry BC accessor
@@ -254,7 +254,11 @@ if __name__ == "__main__":
 def test_fem_solvers_fail_loud_on_non_mesh_geometry():
     """Issue #1489: a FEM solver on a non-mesh geometry (TensorProductGrid, no mesh_data attribute)
     must raise a CLEAR ValueError naming the geometry, not a cryptic AttributeError. The prior guard
-    accessed `.mesh_data` directly, so it AttributeError'd before the message that named TensorProductGrid."""
+    accessed `.mesh_data` directly, so it AttributeError'd before the message that named TensorProductGrid.
+
+    And a mesh with vertices in no element among the used ones, one of them at the origin, where FP-FEM returned NaN
+    (#3147). The scikit-fem call the message names makes a mesh both solvers accept. An order-2 mesh, whose edge
+    midpoints follow the vertices and are in no element, is accepted as it is."""
     from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver
     from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
     from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -275,3 +279,11 @@ def test_fem_solvers_fail_loud_on_non_mesh_geometry():
     for solver_cls in (HJBFEMSolver, FPFEMSolver):
         with pytest.raises(ValueError, match=r"mesh_data|Mesh2D"):
             solver_cls(problem)
+
+    _, mesh = _fem_problem()
+    lone = skfem.MeshTri(np.insert(mesh.p, [5, 5], [[0.3, 0.0], [0.7, 0.0]], axis=1), mesh.t + 2 * (mesh.t >= 5))
+    for solver_cls in (HJBFEMSolver, FPFEMSolver):
+        with pytest.raises(ValueError, match=r"in no element among those its elements use: 2, the first at index 5\."):
+            solver_cls(_fem_problem(mesh=lone)[0])
+        solver_cls(_fem_problem(mesh=lone.remove_unused_nodes())[0])
+        solver_cls(_fem_problem(mesh=skfem.MeshTri2.from_mesh(mesh))[0])
