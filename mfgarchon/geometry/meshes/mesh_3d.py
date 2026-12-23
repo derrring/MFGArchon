@@ -342,7 +342,7 @@ class Mesh3D(_MeshGeneratorBase):
         size = (box[3:] - box[:3]).max()
 
         def place(surface):
-            return np.array([*occ.getCenterOfMass(2, surface)]) / size, occ.getMass(2, surface) / size**2
+            return np.array([*occ.getCenterOfMass(2, surface)]) / size, occ.getMass(2, surface)
 
         kept = [(dim, tag) for dim, tag in model.getPhysicalGroups() if dim >= 2]
         groups = [(*group, model.getPhysicalName(*group), model.getEntitiesForPhysicalGroup(*group)) for group in kept]
@@ -360,7 +360,7 @@ class Mesh3D(_MeshGeneratorBase):
             raise RuntimeError("gmsh does not say which volume each volume was before the holes were cut.")
         new_walls = [(wall, *place(wall)) for _, wall in model.getEntities(2)]
         for wall, (center, area) in old_walls.items():
-            same = [new for new, c, a in new_walls if np.abs(c - center).max() < 1e-8 and abs(a - area) < 1e-8]
+            same = [new for new, c, a in new_walls if np.abs(c - center).max() < 1e-8 and abs(a - area) < 1e-8 * area]
             became[2, wall] = same if len(same) == 1 else []
 
         model.removePhysicalGroups(kept)
@@ -368,7 +368,7 @@ class Mesh3D(_MeshGeneratorBase):
             lost = sum(not became[dim, member] for member in members)
             if dim == 2 and lost:
                 label = f"region_{tag}{f' ({name})' if name else ''}"
-                self._groups_cut.append(f"{label}: of {len(members)} surfaces, {lost} cut or removed by a hole")
+                self._groups_cut.append(f"{label}: of {len(members)} surfaces, {lost} changed by cutting the holes")
                 continue
             now = sorted({new for member in members for new in became[dim, member]})
             if now:
@@ -388,7 +388,7 @@ class Mesh3D(_MeshGeneratorBase):
             return 3, occ.addBox(xmin, ymin, zmin, xmax - xmin, ymax - ymin, zmax - zmin)
         if hole["type"] == "cylinder" and hole.get("axis", "z") in ("x", "y", "z"):
             along = "xyz".index(hole.get("axis", "z"))
-            start = np.insert(np.asarray(hole["center"], dtype=float), along, 0.0)
+            start = np.insert(np.asarray(hole["center"][:2], dtype=float), along, 0.0)
             axis = hole.get("height", 1.0) * np.eye(3)[along]
             return 3, occ.addCylinder(*start, *axis, hole["radius"])
         return None
@@ -402,7 +402,7 @@ class Mesh3D(_MeshGeneratorBase):
         common, _ = occ.intersect(occ.copy(volumes), occ.copy([hole]))
         shared = sum(occ.getMass(*part) for part in common if part[0] == 3)
         occ.remove(common, recursive=True)
-        return shared > 1e-9 * occ.getMass(*hole)
+        return shared > 1e-9 * min(occ.getMass(*body) for body in [hole, *volumes])
 
     def generate_mesh(self) -> MeshData:
         """Generate 3D tetrahedral mesh.
@@ -485,7 +485,7 @@ class Mesh3D(_MeshGeneratorBase):
             warnings.warn(
                 f"The mesh does not keep these surface groups, so a boundary condition cannot name them: "
                 f"{'; '.join(dropped)}. A group is kept only if all its faces are on the domain's boundary and in no "
-                f"group with a higher tag, and no hole cuts its surfaces.",
+                f"group with a higher tag, and cutting the holes leaves its surfaces as they were.",
                 stacklevel=2,
             )
 
