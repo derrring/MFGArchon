@@ -230,8 +230,6 @@ class MeshData(_RefusesWritesOnceBuilt):
             raise NotImplementedError(f"PyVista conversion not implemented for {self.element_type} elements")
 
         # Add data arrays
-        if len(self.boundary_tags) > 0:
-            mesh.point_data["boundary_tags"] = self.boundary_tags
         if len(self.element_tags) > 0:
             mesh.cell_data["element_tags"] = self.element_tags
 

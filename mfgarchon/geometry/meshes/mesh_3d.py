@@ -7,11 +7,12 @@ supporting boxes, spheres, cylinders, complex shapes, and CAD import.
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from mfgarchon.geometry.meshes.mesh_base import _MeshGeneratorBase, nodes_of_elements
+from mfgarchon.geometry.meshes.mesh_base import _MeshGeneratorBase, faces_of_one_element, nodes_of_elements
 from mfgarchon.geometry.meshes.mesh_data import MeshData
 from mfgarchon.utils.mfg_logging import get_logger
 
@@ -406,42 +407,15 @@ class Mesh3D(_MeshGeneratorBase):
             raise RuntimeError("No tetrahedral elements found")
 
         node_tags, vertices = nodes_of_elements(tetrahedra)
+        outer = set(map(tuple, faces_of_one_element(tetrahedra)))
         tetrahedra = np.searchsorted(node_tags, tetrahedra)
 
-        # Get boundary faces (triangles on domain boundary)
-        boundary_faces = []
-        boundary_tags = []
-
-        # Get all physical surfaces and their elements
-        physical_surfaces = gmsh.model.getPhysicalGroups(2)
-        surface_element_map = {}  # Maps element tag to physical group
-
-        for dim_tag in physical_surfaces:
-            dim, phys_tag = dim_tag
-            # Get entities in this physical group
-            entities = gmsh.model.getEntitiesForPhysicalGroup(dim, phys_tag)
-            for entity in entities:
-                # Get mesh elements on this entity
-                elem_types, elem_tags, _ = gmsh.model.mesh.getElements(dim, entity)
-                for elem_type, tags in zip(elem_types, elem_tags, strict=False):
-                    if elem_type == 2:  # Triangle
-                        for tag in tags:
-                            surface_element_map[int(tag)] = phys_tag
-
-        # Now get boundary faces
-        for dim in [2]:  # Surface elements
-            elem_types, elem_tags, elem_connectivity = gmsh.model.mesh.getElements(dim)
-            for elem_type, tags, connectivity in zip(elem_types, elem_tags, elem_connectivity, strict=False):
-                if elem_type == 2:  # Triangle
-                    faces = connectivity.reshape(-1, 3)
-                    # A face with a node of no element lies on a surface attached to no volume
-                    on_elements = np.isin(faces, node_tags).all(axis=1)
-                    boundary_faces.extend(np.searchsorted(node_tags, faces[on_elements]))
-
-                    # Get physical group tags for boundary identification
-                    for tag in tags[on_elements]:
-                        phys_tag = surface_element_map.get(int(tag), 0)
-                        boundary_tags.append(phys_tag)
+        # The boundary faces: gmsh's surface triangles, less those inside the domain or on no element (#3131)
+        triangle_ids, triangles = gmsh.model.mesh.getElementsByType(2)
+        triangles = triangles.reshape(-1, 3)
+        on_boundary = np.array([tuple(face) in outer for face in np.sort(triangles, axis=1)], dtype=bool)
+        boundary_faces = np.searchsorted(node_tags, triangles[on_boundary])
+        boundary_tags, dropped = self._tags_of_whole_groups(triangle_ids[on_boundary])
 
         # Get element physical tags (for region identification)
         # Create mapping from volume element tags to physical groups
@@ -467,15 +441,22 @@ class Mesh3D(_MeshGeneratorBase):
             element_physical_tags[i] = phys_tag
 
         gmsh.finalize()
+        if dropped:
+            warnings.warn(
+                f"The mesh does not keep these surface groups, so a boundary condition cannot name them: "
+                f"{'; '.join(dropped)}. A group is kept only if all its faces are on the domain's boundary and in no "
+                f"group with a higher tag.",
+                stacklevel=2,
+            )
 
         # Create MeshData
         mesh_data = MeshData(
             vertices=vertices,
             elements=tetrahedra,
             element_type="tetrahedron",
-            boundary_tags=np.array(boundary_tags) if boundary_tags else np.array([]),
+            boundary_tags=boundary_tags,
             element_tags=element_physical_tags,
-            boundary_faces=np.array(boundary_faces) if boundary_faces else np.array([]).reshape(0, 3),
+            boundary_faces=boundary_faces,
             dimension=3,
         )
 
@@ -485,6 +466,39 @@ class Mesh3D(_MeshGeneratorBase):
 
         self.mesh_data = mesh_data
         return mesh_data
+
+    @staticmethod
+    def _tags_of_whole_groups(boundary_ids: np.ndarray) -> tuple[np.ndarray, list[str]]:
+        """The tag of each boundary triangle, given by its gmsh id: its physical group, or 0. And the groups not kept.
+
+        A group is kept whole or not at all, since a condition on part of it would leave the rest out in silence. One
+        with a face that is not on the boundary, or in a group with a higher tag (a face has one tag), gets none (#3131).
+        """
+        import gmsh
+
+        groups = {
+            tag: np.concatenate(
+                [
+                    gmsh.model.mesh.getElementsByType(2, surface)[0]
+                    for surface in gmsh.model.getEntitiesForPhysicalGroup(2, tag)
+                ]
+            )
+            for _, tag in gmsh.model.getPhysicalGroups(2)
+        }
+        group_of = {face: tag for tag, faces in groups.items() for face in faces}
+        tags = np.array([group_of.get(face, 0) for face in boundary_ids], dtype=np.int64)
+        dropped = []
+        for tag, faces in groups.items():
+            off = int((~np.isin(faces, boundary_ids)).sum())
+            taken = sum(group_of[face] != tag for face in faces)
+            if off or taken:
+                tags[tags == tag] = 0
+                why = [f"{off} not on the boundary"] * bool(off) + [f"{taken} in a group with a higher tag"] * bool(
+                    taken
+                )
+                name = gmsh.model.getPhysicalName(2, tag)
+                dropped.append(f"region_{tag}{f' ({name})' if name else ''}: of {len(faces)} faces, {', '.join(why)}")
+        return tags, dropped
 
     def compute_mesh_quality_3d(self, mesh_data: MeshData) -> dict[str, float]:
         """Compute 3D mesh quality metrics."""

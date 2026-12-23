@@ -49,6 +49,15 @@ def nodes_of_elements(element_nodes: NDArray) -> tuple[NDArray, NDArray]:
     return tags, coordinates.reshape(-1, 3)[order[np.searchsorted(listed, tags, sorter=order)]]
 
 
+def faces_of_one_element(elements: NDArray) -> NDArray:
+    """The boundary of a mesh of simplices: each side that belongs to one element only, as a row of ascending nodes, in
+    the order the elements list them. A side of two elements is inside the domain (#3131)."""
+    sides = np.stack([np.delete(elements, i - 1, axis=1) for i in range(elements.shape[1])], axis=1)
+    sides = np.sort(sides.reshape(-1, elements.shape[1] - 1), axis=1)
+    _, first, count = np.unique(sides, axis=0, return_index=True, return_counts=True)
+    return sides[np.sort(first[count == 1])]
+
+
 class _MeshGeneratorBase(UnstructuredMesh):
     """Shared mesh generation logic for 2D and 3D meshes.
 
