@@ -150,6 +150,37 @@ class _MeshGeneratorBase(UnstructuredMesh):
         self.mesh_algorithm = algorithm
         self.mesh_kwargs = kwargs
 
+    def _refuse_unjoined_bodies(self) -> None:
+        """Refuse bodies that touch or overlap without sharing sides: each would be a separate piece of the mesh (#3151).
+
+        Bodies are volumes and sides are faces in 3-D, surfaces and curves in 2-D. A copy is joined and compared, so the
+        user's bodies, groups and mesh sizes stay as they are.
+        """
+        import gmsh
+
+        occ, dim = gmsh.model.occ, self.dimension
+        sides_of = {2: occ.getCurveLoops, 3: occ.getSurfaceLoops}[dim]
+        bodies = sorted(set(gmsh.model.getEntities(dim)) & set(occ.getEntities(dim)))
+        if len(bodies) < 2:
+            return
+
+        def shared_sides(tagged):
+            sides = [side for _, body in tagged for loop in sides_of(body)[1] for side in loop]
+            return len(sides) - len(set(sides))
+
+        before = set(occ.getEntities())
+        joined = [piece for piece in occ.fragment(occ.copy(bodies), [])[0] if piece[0] == dim]
+        unjoined = len(joined) != len(bodies) or shared_sides(joined) != shared_sides(bodies)
+        # Not only `joined`: fragment can leave a loose point, which a later synchronize would add to the model
+        occ.remove(sorted(set(occ.getEntities()) - before, reverse=True))
+        if unjoined:
+            gmsh.finalize()  # an open session keeps this model's options for the next mesh
+            raise ValueError(
+                "The geometry has bodies that touch or overlap but share no side there, so the mesh would not connect them. "
+                "In geometry_func, call gmsh.model.occ.fragment on the bodies and then gmsh.model.occ.synchronize(), before "
+                "making groups or setting mesh sizes."
+            )
+
     def create_gmsh_geometry(self) -> Any:
         """Create geometry using Gmsh API (template method).
 

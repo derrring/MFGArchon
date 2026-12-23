@@ -180,6 +180,7 @@ class Mesh2D(_MeshGeneratorBase):
         # User-provided geometry function should create Gmsh geometry
         # and set self.main_surface
         self.main_surface = self.geometry_func(gmsh)
+        self._refuse_unjoined_bodies()
 
     def _import_cad_gmsh(self):
         """Import CAD geometry into Gmsh."""
@@ -187,6 +188,9 @@ class Mesh2D(_MeshGeneratorBase):
 
         # Import CAD file
         gmsh.model.occ.importShapes(self.cad_file)
+        bodies = gmsh.model.occ.getEntities(2)
+        if len(bodies) > 1:  # those that touch or overlap would be meshed as unconnected pieces (#3154)
+            gmsh.model.occ.fragment(bodies, [])
         gmsh.model.occ.synchronize()
 
         # Get surfaces (assuming single surface for now)
