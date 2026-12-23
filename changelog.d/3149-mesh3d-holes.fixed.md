@@ -2,8 +2,8 @@
   so on a domain of several volumes a hole could be missing from the mesh. That includes a plain `box` whose first hole
   splits it. Results computed on such a domain must be recomputed. With `holes`, bodies that touch are now joined into one
   mesh, so results on such a file change.
-- **`Mesh3D` keeps a gmsh surface group when no hole cuts its surfaces (#3149).** Before, every group on a cut volume lost
-  its surfaces there: a `box` with a hole inside had no `region_1` to `region_6`, and a group spanning two volumes kept half
-  its wall with no error. A group with a surface that a hole cuts is dropped, and a warning names it.
+- **`Mesh3D` keeps a gmsh surface group when cutting the holes leaves its surfaces as they were (#3149).** Before, every
+  group on a cut volume lost its surfaces there: a `box` with a hole inside had no `region_1` to `region_6`, and a group
+  spanning two volumes kept half its wall with no error. Any other group is dropped, and a warning names it.
 - **`Mesh3D` refuses a hole that removes nothing from the domain, or whose type or axis it does not know (#3149).** The
   first and an unknown type were ignored with no message.

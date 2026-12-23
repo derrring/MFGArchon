@@ -360,7 +360,11 @@ class Mesh3D(_MeshGeneratorBase):
             raise RuntimeError("gmsh does not say which volume each volume was before the holes were cut.")
         new_walls = [(wall, *place(wall)) for _, wall in model.getEntities(2)]
         for wall, (center, area) in old_walls.items():
-            same = [new for new, c, a in new_walls if np.abs(c - center).max() < 1e-8 and abs(a - area) < 1e-8 * area]
+            same = [
+                new
+                for new, c, a in new_walls
+                if np.allclose(c, center, rtol=0, atol=1e-8) and np.isclose(a, area, rtol=1e-8, atol=0)
+            ]
             became[2, wall] = same if len(same) == 1 else []
 
         model.removePhysicalGroups(kept)
