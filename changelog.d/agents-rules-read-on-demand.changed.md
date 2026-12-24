@@ -1,0 +1,2 @@
+- **`AGENTS.md`: two parts move word for word to files read on demand** (user approval, 2026-12-24). § *Admission* is `tests/ADMISSION.md`, and *Local patches are the anti-pattern*, *A PR stays at its plan*, *Branches & PRs*, *GitHub issue/PR management* and *Version-bump checklist* are `.github/PULL_REQUESTS.md`. A citation of `AGENTS.md` for one of them means the text there. No rule is dropped or changed.
+  - Corrected: the nightly backstop also leaves out the `optional_torch`, `benchmark`, `experimental` and `environment` marks, as `nightly.yml` says.
