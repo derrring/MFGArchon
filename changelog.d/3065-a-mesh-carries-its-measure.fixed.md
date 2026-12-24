@@ -15,10 +15,16 @@
   filter on that prefix hides this warning too.
 - Quad and hexahedron meshes have element volumes, so `Model(coupling_cost=...)` binds on them at order 1. **A
   problem on a mesh is refused when it is built** if a cell has volume 0 or gives one of its corners no positive weight,
-  or if its elements are not order-1 lines, triangles, quads, tetrahedra or hexahedra, wedges and 8-node quads among
-  them. The FEM solvers refuse the first and the last already; a problem built for another purpose was accepted. A
-  quad or hexahedron with volume that is refused has its nodes in a wrong order or folds far over itself: check the
-  order, or split it into triangles or tetrahedra. Not every wrong order is refused.
+  or if its elements are not order-1 lines, triangles, quads, tetrahedra or hexahedra. Wedges, pyramids, polygons,
+  8-node quads and triangles in 3-D are refused so.
+  - The FEM solvers refused those elements already, and a cell of volume 0, up to rounding when it is the whole mesh.
+    Such a problem could be built for another purpose, and now cannot.
+  - **A mesh with a quad or hexahedron that has its nodes in a wrong order or folds far over itself could be solved, and
+    its problem is now refused.** Check the order of the nodes first; if it is right, split the cell into triangles or
+    tetrahedra. Not every wrong order is refused.
+- **On a quad or hexahedron folded so far that FEM's quadrature points see it, `mass_conservation_error` includes a gap
+  between two measures:** FEM's mass takes the Jacobian's absolute value and the mesh's measure its sign (#3172). On the
+  unit square cut into two quads along $(1,0), (c,c), (0,1)$ it is 0.021 at $c = 0.40$ and at rounding at $c = 0.48$.
 - A generated tetrahedral mesh's volumes, and the `volume_ratio` and volume figures of its quality metrics, can move by
   rounding, at most $1.6 \times 10^{-15}$ relative on three meshes: `MeshData.compute_element_volumes` computes them, and
   `Mesh3D`'s own formula is gone.

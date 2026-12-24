@@ -186,13 +186,17 @@ def test_the_p1_measure_is_the_dofs_with_the_lumped_mass():
             mesh.elements[0] = mesh.elements[0][[0, 2, 1, *range(3, mesh.elements.shape[1])]]
             if kind == "hexahedron":
                 mesh.elements[0] = mesh.elements[0][[1, 0, *range(2, 8)]]
-            with pytest.raises(ValueError, match=rf"1 of the mesh's .* {kind} elements give a corner no positive weig"):
+            with pytest.raises(
+                ValueError, match=rf"1 of the mesh's .* {kind} elements give a corner no positive, finite"
+            ):
                 mesh.nodal_measure()
         geometry = _uneven(kind)
         mesh = geometry.mesh_data
         mesh.vertices[mesh.elements[0]] = mesh.vertices[mesh.elements[0][0]]
         mesh.vertices = np.vstack([mesh.vertices, np.ones((1, mesh.vertices.shape[1]))])  # a point in no cell
-        with pytest.raises(ValueError, match=rf"{kind} elements give a corner no positive weight, the first element 0"):
+        with pytest.raises(
+            ValueError, match=rf"{kind} elements give a corner no positive, finite weight, the first element 0"
+        ):
             _problem_on(geometry)
 
         geometry = _uneven(kind)  # each cell with its nodes listed twice, as an element of no order-1 type
@@ -219,7 +223,7 @@ def test_the_p1_measure_is_the_dofs_with_the_lumped_mass():
         return skfem_to_meshdata(cell).nodal_measure()
 
     np.testing.assert_allclose(reflex(0.4), [0.15, 0.1, 0.05, 0.1], rtol=1e-13, atol=0.0)
-    with pytest.raises(ValueError, match="give a corner no positive weight"):
+    with pytest.raises(ValueError, match="give a corner no positive, finite weight"):
         reflex(0.2)
 
 

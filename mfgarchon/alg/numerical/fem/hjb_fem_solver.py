@@ -101,8 +101,9 @@ class HJBFEMSolver(WeakFormHJBSolver):
 
     def _coupling_point_measure(self) -> LumpedMassPointMeasure:
         """P1's dofs, the mesh's vertices in its order, with the mesh's own measure at them as their weights
-        (``MeshData.nodal_measure``, #3065): the row sums of P1's consistent mass matrix, on the domain whose measure is
-        the sum of the element volumes (#1642 stage 1b-2). ``Model.coupling_cost`` and ``Model.terminal_coupling`` bind
+        (``MeshData.nodal_measure``, #3065): the integral of each vertex's basis function, on the domain whose measure
+        is the sum of the element volumes (#1642 stage 1b-2). It equals the row sums of P1's consistent mass matrix
+        where no cell's fold reaches one of FEM's quadrature points (#3172). ``Model.coupling_cost`` and ``Model.terminal_coupling`` bind
         on it.
 
         A mesh declares no periodic axis (``periodic_axes``, #3125), so
