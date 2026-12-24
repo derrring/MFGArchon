@@ -4,8 +4,8 @@
   `spatial_measure()` returns it under the name `mesh`. A `Mesh1D` was measured correctly, under the name `grid`; its
   name is `mesh` now. **The initial mass reported on a mesh changes, and a density normalised to average 1 over the
   vertices now warns that its mass is not 1.** The outer stop reads the same measure, so a coupled solve on a mesh can
-  stop one sweep earlier or later: on 8 of 40 random meshes it did, with $u$ moving by at most $2.2 \times 10^{-7}$ and
-  $m$ by at most $5.8 \times 10^{-7}$ of its maximum; on the other 32 nothing moved.
+  stop one sweep earlier or later: on 8 of a sample of 40 random meshes it did, and $u$ moved by up to $2.2 \times 10^{-7}$
+  and $m$ by up to $5.8 \times 10^{-7}$ of its maximum; on the other 32 nothing moved.
 - **`mass_conservation_error` is a number for a coupled solve on a mesh,** where it was `None`. It reads the problem's
   measure, so a grid's own `integrate` is no longer asked: a grid class that overrides `integrate` must override
   `measure_weights` instead.
@@ -13,5 +13,7 @@
   the points as an average. Before, an average of 1 was reported as mass 1. This covers implicit domains, point clouds
   and mazes in 2-D and 3-D, and a mesh with points in no cell. The text still starts with "initial density mass", so a
   filter on that prefix hides this warning too.
-- Quad and hexahedron meshes have element volumes, so `Model(coupling_cost=...)` binds on them at order 1. A mesh cell
-  with no volume, or a quad or hexahedron folded over itself, is refused when the problem is built.
+- Quad and hexahedron meshes have element volumes, so `Model(coupling_cost=...)` binds on them at order 1. **A
+  problem on a mesh is refused when it is built** if a cell has volume 0, if a quad or hexahedron is folded over itself,
+  or if its elements are not order-1 lines, triangles, quads, tetrahedra or hexahedra, wedges and 8-node quads among
+  them. The FEM solvers refuse the first and the last already; a problem built for another purpose was accepted.

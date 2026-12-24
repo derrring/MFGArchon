@@ -136,8 +136,10 @@ def test_the_p1_measure_is_the_dofs_with_the_lumped_mass():
     The arrays are read-only copies, sharing no memory with the basis.
 
     Edge midpoints listed after the vertices, in no cell, have measure 0 and are not P1 dofs, so the binding on such a
-    mesh is the same. A cell listed the other way round has the same measure. One with no volume, and a quad folded over itself, are
-    refused by name."""
+    mesh is the same. A cell listed the other way round has the same measure. One with no volume, one folded over itself, and a cell that is not
+    order 1 are refused by name. A quad with a straight corner is not folded, though rounding puts its Jacobian there on
+    either side of 0: a triangle in one block of such quads has its area as its measure. Quads and hexahedra far from
+    the origin have the weights the same cells have at it."""
     for kind in ("triangle", "tetrahedron", "quad", "hexahedron"):
         problem = _problem_on(_uneven(kind), cost=PotentialCost(lambda x: 0.0))
         hjb = HJBFEMSolver(problem)
@@ -175,15 +177,42 @@ def test_the_p1_measure_is_the_dofs_with_the_lumped_mass():
         order = [1, 0, *range(2, mesh.elements.shape[1])] if mirror is None else mirror
         mesh.elements[0] = mesh.elements[0][order]
         np.testing.assert_allclose(mesh.nodal_measure(), measure.weights, rtol=1e-13, atol=0.0)
-        if kind == "quad":
-            mesh.elements[0] = mesh.elements[0][[0, 2, 1, 3]]
+        if kind in ("quad", "hexahedron"):
+            mesh.vertices[:] = np.round(mesh.vertices * 1024) / 1024  # so that adding 2^27 to them is exact
+            near = mesh.nodal_measure()
+            mesh.vertices += 2.0**27
+            np.testing.assert_allclose(mesh.nodal_measure(), near, rtol=1e-13, atol=0.0)
+            mesh.elements[0] = mesh.elements[0][[0, 2, 1, *range(3, mesh.elements.shape[1])]]
+            if kind == "hexahedron":
+                mesh.elements[0] = mesh.elements[0][[1, 0, *range(2, 8)]]
             with pytest.raises(
-                ValueError, match=r"1 of the mesh's 16 quad elements fold over themselves, the first element 0"
+                ValueError, match=rf"1 of the mesh's .* {kind} elements fold over themselves, the first el"
             ):
                 mesh.nodal_measure()
         mesh.vertices[mesh.elements[0]] = mesh.vertices[mesh.elements[0][0]]
         with pytest.raises(ValueError, match=rf"{kind} elements have no volume, the first element 0"):
             mesh.nodal_measure()
+
+        geometry = _uneven(kind)  # each cell with its nodes listed twice, as an element of no order-1 type
+        geometry.mesh_data.elements = np.tile(geometry.mesh_data.elements, 2)
+        nodes = geometry.mesh_data.elements.shape[1]
+        with pytest.raises(
+            NotImplementedError, match=rf"for {kind} elements in .D with {nodes} nodes each, so the mesh"
+        ):
+            _problem_on(geometry)
+
+    corners = np.array([[0.0, 0.0], [1.0, 0.0], [0.5, np.sqrt(3.0) / 2]])
+    for n in (2, 3, 4, 5, 8):
+        block = skfem.MeshQuad.init_tensor(*[np.linspace(0.0, 1.0, n + 1)] * 2)
+        s, t = block.p
+        # The block's third corner goes to the middle of the triangle's second edge
+        shares = np.stack([(1 - s) * (1 - t), s * (1 - t) + s * t / 2, (1 - s) * t + s * t / 2], axis=1)
+        triangle = skfem_to_meshdata(skfem.MeshQuad((shares @ corners).T, block.t))
+        assert triangle.nodal_measure().sum() == pytest.approx(np.sqrt(3.0) / 4, rel=1e-13)
+    # Folded at its third corner only, where no Gauss point sees it
+    concave = skfem.MeshQuad(np.array([[0.0, 1.0, 0.48, 0.0], [0.0, 0.0, 0.48, 1.0]]), np.arange(4)[:, None])
+    with pytest.raises(ValueError, match="fold over themselves"):
+        skfem_to_meshdata(concave).nodal_measure()
 
 
 @pytest.mark.parametrize("route", ["problem.solve()", "MultiPopulationIterator", "solve_hjb_system"])

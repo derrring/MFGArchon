@@ -40,14 +40,14 @@ class MeshVisualizationMode(Enum):
     QUALITY_WITH_EDGES = auto()  # show_edges=True, show_quality=True
 
 
-#: The element types, with their dimension, `MeshData.compute_element_volumes` has a formula for, and the method that
-#: computes them (#3092)
-_VOLUME_FORMULAS: dict[tuple[str, int], str] = {
-    ("triangle", 2): "_compute_triangle_areas",
-    ("tetrahedron", 3): "_compute_tetrahedron_volumes",
-    ("line", 1): "_compute_line_lengths",
-    ("quad", 2): "_compute_tensor_cell_volumes",
-    ("hexahedron", 3): "_compute_tensor_cell_volumes",
+#: The element types, with their dimension and their number of nodes, `MeshData.compute_element_volumes` has a formula
+#: for, and the method that computes them (#3092)
+_VOLUME_FORMULAS: dict[tuple[str, int, int], str] = {
+    ("triangle", 2, 3): "_compute_triangle_areas",
+    ("tetrahedron", 3, 4): "_compute_tetrahedron_volumes",
+    ("line", 1, 2): "_compute_line_lengths",
+    ("quad", 2, 4): "_compute_tensor_cell_volumes",
+    ("hexahedron", 3, 8): "_compute_tensor_cell_volumes",
 }
 
 #: The corners of the unit cell in the order a tensor-product element lists its nodes, scikit-fem's, which the FEM solvers
@@ -144,7 +144,10 @@ class MeshData(_RefusesWritesOnceBuilt):
     def has_a_volume_formula(self) -> bool:
         """Whether `compute_element_volumes` has a formula for this mesh's element type and dimension: the table
         `_VOLUME_FORMULAS`, which a problem's build reads too, to fill the volumes before it holds the mesh (#3092)."""
-        return (self.element_type, self.dimension) in _VOLUME_FORMULAS
+        return self._formula_key() in _VOLUME_FORMULAS
+
+    def _formula_key(self) -> tuple[str, int, int]:
+        return self.element_type, self.dimension, self.elements.shape[1]
 
     def compute_element_volumes(self) -> NDArray[np.floating]:
         """Compute element lengths (1D), areas (2D) or volumes (3D): the one writer of ``element_volumes``, for an element type
@@ -157,9 +160,11 @@ class MeshData(_RefusesWritesOnceBuilt):
     def _volumes_of_the_cells(self) -> NDArray[np.floating]:
         if not self.has_a_volume_formula():
             raise NotImplementedError(
-                f"Volume computation not implemented for {self.element_type} elements in {self.dimension}D"
+                f"Volume computation not implemented for {self.element_type} elements in {self.dimension}D with "
+                f"{self.elements.shape[1]} nodes each, so the mesh has no measure (#3065). There is a formula for order-1 "
+                "line, triangle, quad, tetrahedron and hexahedron elements: split or convert the mesh into those."
             )
-        return getattr(self, _VOLUME_FORMULAS[(self.element_type, self.dimension)])()
+        return getattr(self, _VOLUME_FORMULAS[self._formula_key()])()
 
     def points_in_no_cell(self) -> int:
         """How many vertices no element uses. An order-2 mesh that lists its edge midpoints as vertices has them."""
@@ -171,7 +176,8 @@ class MeshData(_RefusesWritesOnceBuilt):
 
         On a simplex each vertex owns an equal share of the cell; on a quad or a hexahedron, the integral of its
         multilinear function through the cell's own map. The orientation a cell lists its vertices in does not matter.
-        A cell with no volume, or one folded over itself, has no measure and is refused. It is read from the vertices,
+        A cell of volume 0, or one folded over itself, has no measure and is refused. A sliver is measured by the volume
+        its vertices give; the FEM solvers refuse it (`fem.assembly.create_basis`, #1489). The measure is read from the vertices,
         not from ``element_volumes``, which a caller can set.
         """
         volumes = self._volumes_of_the_cells()
@@ -192,9 +198,10 @@ class MeshData(_RefusesWritesOnceBuilt):
         """The integral of each corner's multilinear function over each quad or hexahedron, ``(n_elements, corners)``, by
         the two-point Gauss rule per axis, which is exact for it.
 
-        A cell is refused as folded where its Jacobian changes sign among the Gauss points and the corners. That is every
-        fold of a quad. A hexahedron's Jacobian positive at those points is not proof that it is positive in the whole
-        cell."""
+        A cell is refused as folded where its Jacobian changes sign among the Gauss points and the corners, by more than
+        the rounding of its vertices can give: a quad with a straight corner has a Jacobian of 0 there and is not folded.
+        That is every fold of a quad. A hexahedron's Jacobian positive at those points is not proof that it is positive
+        in the whole cell."""
         corners = _TENSOR_CORNERS[self.element_type]
         gauss = 0.5 + (corners - 0.5) / np.sqrt(3.0)  # one Gauss point near each corner
         at = np.concatenate([gauss, corners])[:, None, :]  # and the corners, where a quad's Jacobian is extreme
@@ -203,8 +210,14 @@ class MeshData(_RefusesWritesOnceBuilt):
         gradients = np.stack(
             [slopes[:, k] * np.prod(np.delete(factors, k, axis=2), axis=2) for k in range(self.dimension)], axis=2
         )
-        jacobian = np.linalg.det(np.einsum("eci,pcj->epij", self.vertices[self.elements], gradients))
-        folded = np.flatnonzero((jacobian.min(axis=1) < 0) & (jacobian.max(axis=1) > 0))
+        cells = self.vertices[self.elements]
+        edges = cells - cells[:, :1]  # from the first corner, so a mesh far from the origin loses nothing
+        jacobian = np.linalg.det(np.einsum("eci,pcj->epij", edges, gradients))
+        # What moving each vertex by an ulp or so can change a Jacobian by
+        reach = np.linalg.norm(cells, axis=2).max(axis=1)
+        size = np.linalg.norm(edges, axis=2).max(axis=1)
+        rounding = 16 * self.dimension * np.finfo(float).eps * reach * size ** (self.dimension - 1)
+        folded = np.flatnonzero((jacobian.min(axis=1) < -rounding) & (jacobian.max(axis=1) > rounding))
         if folded.size:
             raise ValueError(
                 f"{folded.size} of the mesh's {self.num_elements} {self.element_type} elements fold over themselves, the "

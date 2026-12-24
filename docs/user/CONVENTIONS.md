@@ -1647,8 +1647,8 @@ axes and refused. The sequence form is the convention, and library code uses it.
   periodic axis that leaves out its end node. A node outside the bounds by more than a rounding is refused (#2769).
   A `CartesianGrid` of the user's own that gives no `measure_weights` is measured by the same rule and under the same
   name, `grid`. A mesh carries its own measure, `mesh`: `MeshData.nodal_measure`, the integral of each vertex's order-1
-  basis function, which sums to the measure of its cells (#3065). A cell with no volume, or folded over itself, is
-  refused. A network is measured on its nodes. Another 1-D geometry's nodes are scattered points, measured by
+  basis function, which sums to the measure of its cells (#3065). A cell of volume 0 or folded over itself, and an
+  element that is not an order-1 line, triangle, quad, tetrahedron or hexahedron, are refused. A network is measured on its nodes. Another 1-D geometry's nodes are scattered points, measured by
   `uniform-cell`: their average times the length of the bounds, which counts a hole in the domain. In 2-D and 3-D it is
   `point-average`, the average alone, which is not an integral: the initial density's mass is then not known, the user
   is warned so, `initial_mass` holds the average and `mass_conservation_error` is `None`. A mesh with points in no cell,
@@ -1725,10 +1725,10 @@ Each criterion that reads it, with its quantity:
   figure per component;
 - the inner HJB stop below: the residual through `l2`, and its bound through `osc` and `l2` (#1885).
 
+The coupled routes' reported mass drift is not a criterion. It is read on the same measure, through `integrate` (#3065).
+
 *Not yet met (#2566): the other iterations' own stops, the reports and public utilities that compute a norm
-of their own, $W_1$ and the test oracles are its stages 3 and 4 (#3067). The coupled routes' reported mass drift (`coupled_result._drift`) reads
-the problem's own measure (#3065).
-`tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py` allows each by qualified
+of their own, $W_1$ and the test oracles are its stages 3 and 4 (#3067). `tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py` allows each by qualified
 name, with the stage that removes it, and fails on a place it has not classified.*
 
 **The inner Newton tolerance bounds the stop's share of $u$'s error relative to $u$'s oscillation.** A step
