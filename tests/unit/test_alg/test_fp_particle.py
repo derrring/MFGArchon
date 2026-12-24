@@ -120,7 +120,7 @@ class TestFPParticleSolverBasic:
     def test_non_negative_density(self):
         """Test that solver produces non-negative density."""
         problem = Simple2DMFGProblem()
-        solver = FPParticleSolver(problem, num_particles=1000)
+        solver = FPParticleSolver(problem, num_particles=1000, seed=0)
 
         Nx_points = problem.geometry.get_grid_shape()[0]
         m0 = np.ones(Nx_points) / Nx_points
@@ -152,10 +152,9 @@ class TestFPParticleSolverBasic:
             masses[0], target, rtol=1e-12, err_msg="t=0 must carry exactly the mass handed in (#2181)"
         )
 
-        # Later steps drift, and the tolerance is measured rather than chosen. Four unseeded runs of
-        # this 1000-particle fixture under the default NONE: 1.11e-03, 2.07e-03, 2.55e-03,
-        # 3.52e-03. 1e-2 leaves headroom without admitting a scale error, which would be 5% here
-        # (21/20) and an order up.
+        # Later steps drift, and the tolerance is measured rather than chosen: over 300 seeds of this
+        # 1000-particle fixture the median is 4.1e-03 and the largest 8.9e-03. Unseeded, a gate run now
+        # and then drew more than 1e-2 (#2956). A scale error would be 5% here (21/20).
         #
         # An earlier version of this comment claimed the drift had a named cause -- that
         # `_normalize_density` pinned `sum(M) * dx` exactly while the grid's measure moved. That was
