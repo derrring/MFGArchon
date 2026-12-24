@@ -17,7 +17,7 @@
   | `grid.get_gradient_operator()` | `gradient_operator(grid, bc=grid.get_boundary_conditions())`, a tuple; index it for one direction |
   | `grid.get_divergence_operator()` | `divergence_operator(grid, bc=grid.get_boundary_conditions())` |
   | `grid.get_advection_operator(v)` | `advection_operator(grid, v, bc=grid.get_boundary_conditions())`; `conservative=False` is `form="gradient"` |
-  | `grid.get_interpolation_operator(points)` | `InterpolationOperator(grid_points=tuple(grid.coordinates), query_points=points)`, which takes the same `order` and `extrapolation_mode` |
+  | `grid.get_interpolation_operator(points)` | `InterpolationOperator(grid, points)`, which is linear and refuses a point beyond the nodes |
 
   - `bc` is required, and `bc=None` is accepted only on a grid periodic on every axis.
   - A mesh, a network, an implicit domain and a grid with a graded axis are refused by name when the operator is built.

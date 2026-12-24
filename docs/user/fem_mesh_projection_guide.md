@@ -73,7 +73,7 @@ For higher accuracy, register specialized Delaunay interpolation:
 from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import KDTree
 from mfgarchon.geometry import Mesh2D, TensorProductGrid
-from mfgarchon.operators import ProjectionRegistry
+from mfgarchon.operators import InterpolationOperator, ProjectionRegistry
 import numpy as np
 
 # Register once (e.g., in your project setup script)
@@ -104,9 +104,7 @@ def mesh_to_grid_delaunay(mesh_geo, grid_geo, mesh_values, **kwargs):
 @ProjectionRegistry.register(TensorProductGrid, Mesh2D, "hjb_to_fp")
 def grid_to_mesh_interpolation(grid_geo, mesh_geo, grid_values, **kwargs):
     """Project from grid to mesh (bilinear interpolation)."""
-    vertices = mesh_geo.get_spatial_grid()
-    interpolator = grid_geo.get_interpolator()
-    return interpolator(grid_values, vertices)
+    return InterpolationOperator(grid_geo, mesh_geo.get_spatial_grid())(grid_values)
 
 # Now all subsequent MFGProblems use optimized projections
 problem = MFGProblem(hjb_geometry=grid, fp_geometry=mesh, ...)

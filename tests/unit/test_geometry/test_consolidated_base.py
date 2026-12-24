@@ -159,39 +159,6 @@ class TestSolverOperations:
         # At x=0.5, du/dx = 2*0.5 = 1.0
         assert np.isclose(grad_value, 1.0, rtol=0.05), f"Gradient at x=0.5: {grad_value}, expected 1.0"
 
-    def test_interpolator_on_linear_function(self):
-        """
-        Test linear interpolation on u(x,y) = 2*x + 3*y.
-
-        Interpolated values should match analytical values at arbitrary points.
-        """
-        grid = TensorProductGrid(
-            bounds=[(0.0, 1.0), (0.0, 1.0)],
-            Nx_points=[11, 11],
-            boundary_conditions=no_flux_bc(dimension=2),
-        )
-
-        interpolate = grid.get_interpolator()
-
-        # Create test function: u(x,y) = 2*x + 3*y
-        x = np.linspace(0, 1, 11)
-        y = np.linspace(0, 1, 11)
-        X, Y = np.meshgrid(x, y, indexing="ij")
-        u = 2 * X + 3 * Y
-
-        # Test interpolation at several arbitrary points
-        test_points = [
-            (0.5, 0.5, 2 * 0.5 + 3 * 0.5),  # (x, y, expected)
-            (0.3, 0.7, 2 * 0.3 + 3 * 0.7),
-            (0.25, 0.25, 2 * 0.25 + 3 * 0.25),
-        ]
-
-        for x_val, y_val, expected in test_points:
-            interp_value = interpolate(u, np.array([x_val, y_val]))
-            assert np.isclose(interp_value, expected, rtol=1e-10), (
-                f"Interpolation at ({x_val}, {y_val}): {interp_value}, expected {expected}"
-            )
-
     def test_boundary_handler_exists(self):
         """Test that boundary handler is returned."""
         grid = TensorProductGrid(
@@ -343,19 +310,6 @@ class TestEdgeCases:
         with pytest.raises(ValueError):
             grad_ops[0](u_wrong)
 
-    def test_interpolator_wrong_point_dimension(self):
-        """Test that interpolator raises error for wrong point dimension."""
-        grid = TensorProductGrid(
-            bounds=[(0.0, 1.0), (0.0, 1.0)],
-            Nx_points=[10, 10],
-            boundary_conditions=no_flux_bc(dimension=2),
-        )
-        interpolate = grid.get_interpolator()
-        u = np.random.rand(10, 10)
-
-        with pytest.raises(ValueError, match="Point must have length 2"):
-            interpolate(u, np.array([0.5]))  # 1D point for 2D grid
-
 
 class TestAdaptiveGeometryProtocol:
     """Test AdaptiveGeometry protocol for AMR support (Issue #459)."""
@@ -478,9 +432,6 @@ class TestAdaptiveGeometryProtocol:
 
             def get_grid_shape(self):
                 return (10, 10)
-
-            def get_interpolator(self):
-                return lambda u, point: 0.0
 
             def get_boundary_handler(self, bc_type="dirichlet"):
                 return None

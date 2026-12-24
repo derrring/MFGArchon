@@ -785,7 +785,6 @@ EXCLUDED = {
                 "norm",
             ),
         ),
-        "GraphGeometry.get_interpolator.interpolate_nearest_neighbor": (GEOMETRY, ("norm",)),
         "UnstructuredMesh._compute_triangle_quality": (
             GEOMETRY,
             (
@@ -794,7 +793,6 @@ EXCLUDED = {
                 "norm",
             ),
         ),
-        "UnstructuredMesh.get_interpolator.interpolate_nearest": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/boundary/applicator_meshfree.py": {
         "SDFParticleBCHandler._compute_normal": (GEOMETRY, ("norm",)),

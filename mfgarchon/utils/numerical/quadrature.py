@@ -10,7 +10,7 @@ independently before there was an owner.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -19,7 +19,20 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
-__all__ = ["integrate_on_weights", "quadrature_weights_1d", "quadrature_weights_nd", "trailing_axes"]
+__all__ = [
+    "beyond_the_allowance",
+    "integrate_on_weights",
+    "quadrature_weights_1d",
+    "quadrature_weights_nd",
+    "trailing_axes",
+]
+
+
+def beyond_the_allowance(beyond: Any, wall: float, half_gap: float) -> Any:
+    """Whether a coordinate ``beyond`` a wall by that much counts as outside it, and not as on it (#2769). On it is at most
+    1e-3 of ``2 * half_gap``, the gap between the wall's node and its neighbour, or the single-precision rounding of the
+    wall if that is larger, and less than half the gap."""
+    return (beyond > max(2e-3 * half_gap, np.spacing(np.float32(abs(wall))) / 2)) | (beyond >= half_gap)
 
 
 def quadrature_weights_1d(
@@ -35,9 +48,8 @@ def quadrature_weights_1d(
 
     So an end node ON the wall owns half a cell, as in the trapezoid rule and as on ``TensorProductGrid``'s default
     axes; a cell-centred one owns a full cell, and so does each end of a periodic axis that leaves out its last node.
-    A node past the wall is refused, unless it is past by at most 1e-3 of the gap to its neighbour or the
-    single-precision rounding of the wall, and by less than half that gap: that is a rounded node on the wall, and
-    its weight gives up the overhang, so the sum still holds.
+    A node past the wall is refused, unless it is past by at most `beyond_the_allowance`'s 1e-3 of the gap: that is a
+    rounded node on the wall, and its weight gives up the overhang, so the sum still holds.
 
     ``sum(f) * dx`` is a different functional: with nodes on the walls it gives each end node a full cell reaching
     outside the bounds and over-counts by ``dx*(f[0]+f[-1])/2`` -- 3.5% on a standard fixture,
@@ -60,7 +72,7 @@ def quadrature_weights_1d(
     low, high = bounds
     before, after = float(x[0] - low), float(high - x[-1])
     for strip, end, wall, half_gap in ((before, x[0], low, w[0]), (after, x[-1], high, w[-1])):
-        if strip < -max(2e-3 * half_gap, np.spacing(np.float32(abs(wall))) / 2) or strip <= -half_gap:
+        if beyond_the_allowance(-strip, wall, half_gap):
             raise ValueError(
                 f"the node at {end} lies outside the domain's bounds ({low}, {high}), {-strip:.3g} past the wall at "
                 f"{wall}, so it owns no part of the domain (#2769). Give nodes within the bounds, or bounds that hold "

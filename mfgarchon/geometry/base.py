@@ -210,27 +210,6 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
     # ============================================================================
 
     @abstractmethod
-    def get_interpolator(self) -> Callable:
-        """
-        Return interpolation function for this geometry.
-
-        Returns:
-            Function with signature: (u: NDArray, point: NDArray) -> float
-
-        Examples:
-            >>> grid = TensorProductGrid(...)
-            >>> interpolate = grid.get_interpolator()
-            >>> u = np.random.rand(10, 20)
-            >>> value = interpolate(u, np.array([0.5, 0.3]))  # Interpolate at (0.5, 0.3)
-
-        Implementation notes:
-            - Cartesian grids: Linear/bilinear/trilinear interpolation
-            - Unstructured meshes: Barycentric interpolation
-            - Networks: Nearest node or graph-based interpolation
-        """
-        ...
-
-    @abstractmethod
     def get_boundary_handler(self) -> Any:
         """
         Return boundary condition handler for this geometry.
@@ -956,28 +935,6 @@ class UnstructuredMesh(Geometry):
     # Solver Operation Interface
     # ============================================================================
 
-    def get_interpolator(self) -> Callable:
-        """
-        Return FEM interpolator for unstructured mesh.
-
-        Uses nearest-neighbor lookup. For higher accuracy, use scikit-fem's
-        element-based interpolation via Basis.probes().
-
-        Returns:
-            Function: (u: NDArray, point: NDArray) -> float.
-        """
-        if self.mesh_data is None:
-            raise ValueError("Mesh not generated")
-
-        vertices = self.mesh_data.vertices
-
-        def interpolate_nearest(u: NDArray, point: NDArray) -> float:
-            distances = np.linalg.norm(vertices - point, axis=1)
-            nearest_idx = int(np.argmin(distances))
-            return float(u[nearest_idx])
-
-        return interpolate_nearest
-
     def get_boundary_handler(self):
         """
         Return boundary condition handler with mesh boundary information.
@@ -1398,24 +1355,6 @@ class ImplicitGeometry(Geometry):
     # Solver Operation Interface (Meshfree methods)
     # ============================================================================
 
-    def get_interpolator(self) -> Callable:
-        """
-        Return RBF interpolator for meshfree methods.
-
-        Returns:
-            Function with signature: (u: NDArray, point: NDArray) -> float
-        """
-
-        def interpolate_rbf(u: NDArray, point: NDArray) -> float:
-            """
-            Placeholder RBF interpolation.
-
-            TODO: Implement proper RBF interpolation
-            """
-            raise NotImplementedError("RBF interpolation not yet implemented. Use nearest-neighbor as fallback.")
-
-        return interpolate_rbf
-
     def get_boundary_handler(self):
         """
         Return SDF-based boundary condition handler.
@@ -1805,51 +1744,6 @@ class GraphGeometry(Geometry, SupportsGraphLaplacian, SupportsAdjacency):
     # ============================================================================
     # Solver Operation Interface (graph-specific)
     # ============================================================================
-
-    def get_interpolator(self) -> Callable:
-        """
-        Return interpolator for graphs (nearest neighbor or barycentric).
-
-        Returns:
-            Function with signature: (u: NDArray, point: NDArray) -> float
-        """
-        positions = self.get_node_positions()
-
-        if positions is not None:
-            # Spatially-embedded graph: use nearest neighbor in physical space
-            def interpolate_nearest_neighbor(u: NDArray, point: NDArray) -> float:
-                """
-                Nearest-neighbor interpolation for spatially-embedded graph.
-
-                Args:
-                    u: Solution vector at nodes (N,)
-                    point: Physical coordinates
-
-                Returns:
-                    Value at nearest node
-                """
-                distances = np.linalg.norm(positions - point, axis=1)
-                nearest_idx = int(np.argmin(distances))
-                return float(u[nearest_idx])
-
-            return interpolate_nearest_neighbor
-        else:
-            # Abstract graph: interpret point as node index
-            def interpolate_node_index(u: NDArray, point: NDArray) -> float:
-                """
-                Interpolation for abstract graph (point = node index).
-
-                Args:
-                    u: Solution vector at nodes (N,)
-                    point: Node index as array [idx]
-
-                Returns:
-                    Value at node
-                """
-                node_idx = int(point[0])
-                return float(u[node_idx])
-
-            return interpolate_node_index
 
     def get_boundary_handler(self):
         """
