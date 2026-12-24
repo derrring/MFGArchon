@@ -284,6 +284,12 @@ class FPFVMSolver(BaseFPSolver):
     # ------------------------------------------------------------------
     # Interface velocity
     # ------------------------------------------------------------------
+    def _seam_faces(self, shape: tuple[int, ...]) -> list[bool]:
+        """Per axis, whether it wraps across a face of its own, from the last node to node 0. It does where the two are
+        distinct nodes; where the last node repeats node 0, that face is the last interior one (#1822, #2910)."""
+        spans = periodic_axis_spans(self.problem.geometry)
+        return [span == n for span, n in zip(spans, shape, strict=True)]
+
     def _face_velocity_from_potential(self, u_slice: np.ndarray, m_slice: np.ndarray, t: float):
         """alpha_{i+1/2} = H.optimal_control(x_{i+1/2}, m_{i+1/2}, (U_{i+1}-U_i)/dx, t) per axis.
 
@@ -342,6 +348,7 @@ class FPFVMSolver(BaseFPSolver):
                 f"FP FVM: the value slice has shape {tuple(shape)}, and the problem's geometry "
                 f"({type(self.problem.geometry).__name__}) has no tensor grid of that shape to place it on (#2756)."
             )
+        seams = self._seam_faces(shape)
         alpha_faces: list[np.ndarray] = []
         alpha_wrap: list[np.ndarray | None] = []
         for d in range(ndim):
@@ -364,7 +371,7 @@ class FPFVMSolver(BaseFPSolver):
                 H.optimal_control(x=x_faces, m=m_faces, p=p_d, t=t), p_d, reader="FPFVMSolver", source=H, m=m_faces
             )
             alpha_faces.append(alpha_d)
-            if self._bc_types[d] == "periodic":
+            if seams[d]:
                 wrap = np.take(u_slice, 0, axis=d) - np.take(u_slice, -1, axis=d)
                 p_wrap = wrap / dx
                 # Seam face between x[-1] and x[0]+L; position is unused by a separable H but kept
@@ -388,12 +395,13 @@ class FPFVMSolver(BaseFPSolver):
         return alpha_faces, alpha_wrap
 
     def _face_velocity_from_drift(self, drift_slice: np.ndarray, shape: tuple[int, ...]):
-        """Average node-centered velocity to faces (+ periodic wrap face).
+        """Average node-centered velocity to faces, the seam face included where the axis has one (`_seam_faces`).
 
         Accepts a node-centered velocity (shape ``shape`` in 1D, or ``(*shape, ndim)`` in nD) or,
-        in 1D, a face-centered velocity of length ``Nx-1`` (used directly).
+        in 1D, a face-centered velocity of length ``Nx-1`` (used directly), unless the axis has a seam face besides.
         """
         ndim = len(shape)
+        seams = self._seam_faces(shape)
         alpha_faces: list[np.ndarray] = []
         alpha_wrap: list[np.ndarray | None] = []
 
@@ -402,10 +410,11 @@ class FPFVMSolver(BaseFPSolver):
             if drift_slice.shape == (n - 1,):
                 # Already face-centered.
                 alpha_faces.append(np.asarray(drift_slice, dtype=float))
-                if self._bc_types[0] == "periodic":
+                if seams[0]:
                     raise NotImplementedError(
-                        "Periodic FVM requires node-centered drift_field (shape (Nt, Nx)); a "
-                        "face-centered drift has no defined wrap-face velocity."
+                        f"FPFVMSolver: this periodic grid's last node is distinct from node 0, so it has {n} faces, and "
+                        f"a face-centered drift_field of {n - 1} leaves out the one between them. Pass the velocity at "
+                        f"the {n} nodes, shape (Nt, {n})."
                     )
                 alpha_wrap.append(None)
                 return alpha_faces, alpha_wrap
@@ -416,7 +425,7 @@ class FPFVMSolver(BaseFPSolver):
                 )
             vd = np.asarray(drift_slice, dtype=float)
             alpha_faces.append(0.5 * (vd[:-1] + vd[1:]))
-            if self._bc_types[0] == "periodic":
+            if seams[0]:
                 alpha_wrap.append(np.asarray(0.5 * (vd[-1] + vd[0])))
             else:
                 alpha_wrap.append(None)
@@ -435,7 +444,7 @@ class FPFVMSolver(BaseFPSolver):
             lo[d] = slice(0, shape[d] - 1)
             hi[d] = slice(1, shape[d])
             alpha_faces.append(0.5 * (comp[tuple(lo)] + comp[tuple(hi)]))
-            if self._bc_types[d] == "periodic":
+            if seams[d]:
                 alpha_wrap.append(0.5 * (np.take(comp, -1, axis=d) + np.take(comp, 0, axis=d)))
             else:
                 alpha_wrap.append(None)

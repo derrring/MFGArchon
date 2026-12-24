@@ -33,7 +33,7 @@ from mfgarchon.geometry.boundary.bc_utils import per_axis_diffusion_types, per_a
 from mfgarchon.geometry.boundary.conditions import wrapped_axes
 from mfgarchon.geometry.boundary.enforcement import enforce_periodic_value_nd
 from mfgarchon.geometry.boundary.types import BCType
-from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
+from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes, periodic_axis_spans
 from mfgarchon.operators.differential.constructors import require_uniform_grid
 from mfgarchon.operators.differential.gradient import value_gradient
 from mfgarchon.types.callable_protocols import evaluate_solver_source, point_tuple
@@ -283,6 +283,20 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         """
         super().__init__(problem)
         grid = require_uniform_grid(problem.geometry, "HJBSemiLagrangianSolver")
+        # The interpolation at the characteristics' feet and the diffusion sweeps all take the last node of a periodic
+        # axis as node 0 again. On an axis where it is a node of its own the solve returned a wrong value function with
+        # no error (#2910).
+        for axis, (n, span) in enumerate(
+            zip(problem.geometry.get_grid_shape(), periodic_axis_spans(problem.geometry), strict=True)
+        ):
+            if span == n:
+                raise NotImplementedError(
+                    f"HJBSemiLagrangianSolver: axis {axis} of this {type(problem.geometry).__name__} is periodic and its "
+                    f"last node, of {n}, is distinct from node 0 (the endpoint-exclusive layout), and this solver takes "
+                    f"the last node as a repeat of node 0. Use a grid of {n + 1} nodes on axis {axis} whose last one "
+                    "repeats node 0, as TensorProductGrid's default does, or HJBFDMSolver, which reads both layouts "
+                    "(#2910)."
+                )
         self.hjb_method_name = "Semi-Lagrangian"
 
         # Solver configuration

@@ -95,6 +95,19 @@ def gradient_central(u: NDArray, axis: int, h: float, xp: type = np) -> NDArray:
     return (_roll(xp, u, -1, axis) - _roll(xp, u, 1, axis)) / (2 * h)
 
 
+def gradient_central_on_axis(u: NDArray, axis: int, h: float, span: int | None, edge_order: Literal[1, 2]) -> NDArray:
+    """The centred difference of ``u`` along ``axis`` at every node of a grid's axis (#2904, #2910).
+
+    ``span`` is the axis' entry in `periodic_axis_spans`. On an axis that wraps, the difference is taken across the wrap
+    over its distinct nodes, and a last node that repeats node 0 gets node 0's. Where it is None the axis does not wrap:
+    this is `np.gradient`, whose one-sided ends are of order ``edge_order`` (2 needs three nodes).
+    """
+    if span is None:
+        return np.asarray(np.gradient(u, h, axis=axis, edge_order=edge_order))
+    nodes = np.arange(u.shape[axis])
+    return (np.take(u, (nodes + 1) % span, axis=axis) - np.take(u, (nodes - 1) % span, axis=axis)) / (2.0 * h)
+
+
 def gradient_forward(u: NDArray, axis: int, h: float, xp: type = np) -> NDArray:
     """
     Forward difference approximation for first derivative.

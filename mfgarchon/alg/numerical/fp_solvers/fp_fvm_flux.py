@@ -122,8 +122,14 @@ def _axis_layout(
     ai = np.moveaxis(alpha_int, axis, -1)
     periodic = bc_type == "periodic"
     n_full = mm.shape[-1]
-    if periodic and span is not None and span < n_full:
-        # Drop the repeated cell and take the wrap velocity from the face that already spans it.
+    repeats = periodic and span is not None and span < n_full
+    if repeats and alpha_wrap is not None:
+        raise ValueError(
+            "alpha_wrap is given for a periodic axis whose last cell repeats cell 0: the wrap face is the last of "
+            "alpha_int there."
+        )
+    if repeats:
+        # Drop the repeated cell; the face that leads to it is the wrap face.
         alpha_wrap = ai[..., span - 1]
         mm = mm[..., :span]
         ai = ai[..., : span - 1]
@@ -133,7 +139,7 @@ def _axis_layout(
     faces[..., 1:n] = ai
     if periodic:
         if alpha_wrap is None:
-            raise ValueError("alpha_wrap is required for a periodic axis.")
+            raise ValueError("alpha_wrap is required for a periodic axis whose last cell is distinct from cell 0.")
         aw = np.moveaxis(alpha_wrap, axis, -1) if alpha_wrap.ndim == m.ndim else alpha_wrap
         # alpha_wrap has the axis removed; broadcast onto the leading dims of mm[..., 0].
         aw = np.asarray(aw, dtype=float)
@@ -208,15 +214,15 @@ def axis_flux_divergence(
         ``reflecting``) or ``periodic``.
     alpha_wrap : np.ndarray | None
         Interface velocity at the periodic wrap face (between cell ``N-1`` and cell ``0``);
-        required iff ``bc_type == "periodic"`` on an endpoint-exclusive axis. Ignored when
+        required iff ``bc_type == "periodic"`` on an endpoint-exclusive axis, and refused when
         ``span < N``: see below. Shape = ``m`` with ``axis`` removed.
     span : int | None
         Number of DISTINCT cells along ``axis`` (Issue #1822). ``None`` or ``N`` is the
         endpoint-exclusive layout this module was written for. On an endpoint-inclusive axis
         ``span = N - 1``, because cell ``N-1`` is cell ``0`` under another index -- and then the
         wrap face is already one of the supplied interior faces (``alpha_int[..., span-1]`` sits
-        between cell ``span-1`` and cell ``N-1``, which IS cell 0), so ``alpha_wrap`` is degenerate
-        and is not read. Treating the repeat as its own cell puts the solve on a torus one cell
+        between cell ``span-1`` and cell ``N-1``, which IS cell 0), so there is no
+        ``alpha_wrap``. Treating the repeat as its own cell puts the solve on a torus one cell
         too long and the duplicated pair drifts apart.
 
     Returns

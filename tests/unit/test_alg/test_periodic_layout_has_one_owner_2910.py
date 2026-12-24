@@ -12,7 +12,6 @@ strict XPASS fails the run and prints the reason, which says what to do.
 """
 
 import functools
-import re
 import warnings
 
 import pytest
@@ -22,6 +21,7 @@ import numpy as np
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import compute_fp_velocity_field
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPFVMSolver, FPParticleSolver, FPSLSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBSemiLagrangianSolver, HJBWENOSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.base import CartesianGrid
@@ -257,57 +257,70 @@ def _on(domain):
         )
 
 
-def _density(problem, mesh, route, bc=None):
-    """FP-FDM's density from a periodic U and m0 on ``mesh``, by the value route or the velocity route."""
+def _solve(problem, mesh, solver):
+    """``solver``'s value function or density from a periodic U and m0 on ``mesh``."""
     U = np.stack([sum(0.3 * np.sin(2 * np.pi * x + k) for k, x in enumerate(mesh))] * (problem.Nt + 1))
     m0 = 1.0 + 0.5 * np.prod([np.cos(2 * np.pi * x) for x in mesh], axis=0)
-    solver = FPFDMSolver(problem) if bc is None else FPFDMSolver(problem, boundary_conditions=bc)
-    if route == "value":
-        return np.asarray(solver.solve_fp_system(m0, potential_field=U, show_progress=False))
-    velocity = compute_fp_velocity_field(problem, U, np.stack([m0] * (problem.Nt + 1)), _QUADRATIC)
-    return np.asarray(solver.solve_fp_system(m0, drift_field=velocity, show_progress=False))
+    M = np.stack([m0] * (problem.Nt + 1))
+    name, _, how = solver.partition(", ")
+    if name.startswith("HJB"):
+        return np.asarray(HJB[name](problem).solve_hjb_system(M, U[-1], U))
+    fp = (
+        FPFVMSolver(problem, reconstruction="muscl" if "muscl" in how else "upwind")
+        if name == "FP-FVM"
+        else FPFDMSolver(problem)
+    )
+    if "value" in how:
+        return np.asarray(fp.solve_fp_system(m0, potential_field=U, show_progress=False))
+    velocity = compute_fp_velocity_field(problem, U, M, _QUADRATIC)
+    return np.asarray(fp.solve_fp_system(m0, drift_field=velocity, show_progress=False))
 
 
-#: (dimension, route) -> the limit its refusal names, where the exclusive layout is refused: the velocity builder's
-#: 1-D faces number n - 1, and the wrap has n. At ad1e800d this cell crashed with an IndexError.
+HJB = {"HJB-FDM": HJBFDMSolver, "HJB-WENO": HJBWENOSolver, "HJB-SL": HJBSemiLagrangianSolver}
+
+#: (dimension, solver) -> what its refusal of the exclusive layout says, where it is refused.
 EXCLUSIVE_LIMITS = {
-    (1, "velocity"): r"this 1-D grid wraps with its last node distinct from node 0 .* the 1-D faces this builds number",
+    (1, "velocity"): r"has 20 faces, one per node, and 20 face velocities cannot be told from velocities at the nodes",
+    (1, "HJB-SL"): r"axis 0 of this UserGrid is periodic and its last node, of 20, is distinct from node 0",
+    (2, "HJB-SL"): r"axis 0 of this UserGrid is periodic and its last node, of 8, is distinct from node 0",
 }
-STAGE_2_STENCIL = pytest.mark.xfail(
-    strict=True, raises=NotImplementedError, reason="remove this xfail: stage 2 moved this stencil to the span"
-)
 
 
 @pytest.mark.parametrize(
-    ("dimension", "route"),
-    [
-        pytest.param(d, route, marks=STAGE_2_STENCIL) if (d, route) in EXCLUSIVE_LIMITS else (d, route)
-        for d in (1, 2, 3)
-        for route in ("value", "velocity")
+    ("dimension", "solver"),
+    [(d, route) for d in (1, 2, 3) for route in ("value", "velocity")]
+    + [
+        (d, solver)
+        for d in (1, 2)
+        for solver in ("HJB-FDM", "HJB-WENO", "HJB-SL", "FP-FVM, value, upwind", "FP-FVM, value, muscl")
     ],
 )
-def test_one_torus_in_two_layouts_gives_one_density(dimension, route):
+def test_one_torus_in_two_layouts_gives_one_density(dimension, solver):
     """The oracle of the exclusive layout, one torus in two layouts (#2916 review 1, approver's ruling on item 3): the
     n nodes x = k / n of an exclusive user grid are the first n of an inclusive TensorProductGrid of n + 1 nodes, so on
-    them FP-FDM's density must agree. The user grid answers its own index maps (`_user_grid`). A cell refused by name
-    is an expected failure for stage 2, which takes this as its acceptance check; one that fails any other way, as an
-    IndexError does, is a failure."""
+    them a solver's answer must agree, or the exclusive grid is refused by name (`EXCLUSIVE_LIMITS`). "value" and
+    "velocity" are FP-FDM's two routes. The user grid answers its own index maps (`_user_grid`)."""
     n = {1: 20, 2: 8, 3: 4}[dimension]
     grid = TensorProductGrid(
         bounds=[(0.0, 1.0)] * dimension,
         Nx_points=[n + 1] * dimension,
         periodic_dims=tuple(range(dimension)),
     )
-    oracle = _density(_on(grid), np.meshgrid(*grid.coordinates, indexing="ij"), route)
+    route = f"FP-FDM, {solver}" if solver in ("value", "velocity") else solver
+    oracle = _solve(_on(grid), np.meshgrid(*grid.coordinates, indexing="ij"), route)
     exclusive, mesh = _user_grid(dimension, n, "exclusive")
-    try:
-        density = _density(_on(exclusive), mesh, route)
-    except NotImplementedError as refusal:
-        if not re.search(EXCLUSIVE_LIMITS.get((dimension, route), r"(?!)"), str(refusal)):
-            raise AssertionError(f"refused, but not naming this cell's limit: {refusal}") from refusal
-        raise
+    if (dimension, solver) in EXCLUSIVE_LIMITS:
+        with pytest.raises(NotImplementedError, match=EXCLUSIVE_LIMITS[dimension, solver]):
+            _solve(_on(exclusive), mesh, route)
+        return
     shared = (slice(None), *[slice(0, n)] * dimension)
-    np.testing.assert_allclose(density[shared], oracle[shared], rtol=0, atol=1e-10)
+    np.testing.assert_allclose(_solve(_on(exclusive), mesh, route)[shared], oracle[shared], rtol=0, atol=1e-10)
+    if dimension == 1 and solver.startswith("FP-FVM"):
+        # The builder's n faces of the inclusive grid, the seam's among them, are the ones FP-FVM forms from U.
+        faces = _solve(_on(grid), np.meshgrid(*grid.coordinates, indexing="ij"), route.replace("value", "velocity"))
+        np.testing.assert_allclose(faces, oracle, rtol=0, atol=1e-12)
+        with pytest.raises(NotImplementedError, match="so it has 20 faces, and a face-centered drift_field of 19"):
+            FPFVMSolver(_on(exclusive)).solve_fp_system(np.ones(20), drift_field=np.ones((7, 19)))
 
 
 def test_the_builder_checks_u_against_the_grid_before_reading_the_layout():

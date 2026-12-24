@@ -1591,11 +1591,14 @@ $L/h = n$, the last node one cell short of the period (`ENDPOINT_EXCLUSIVE`). An
 another grid, or an array that already holds ghost nodes. `periodic_spans`, and a grid's `periodic_axis_spans`, read
 it, so a grid whose axes differ in layout spans each axis by its own.
 
-*Not yet met:*
-- *the endpoint-exclusive layout in the FP velocity builder's 1-D route: the builder builds $n - 1$ faces,
-  and that wrap has $n$, so it refuses the layout. Stage 2 of #2910 lifts the refusal. On the torus of
-  `test_one_torus_in_two_layouts_gives_one_density`, FP-FDM's density on an exclusive grid agrees with an
-  inclusive grid's on their shared nodes in 1-D by the value route, and in 2-D and 3-D by both routes.*
+The endpoint-exclusive layout reaches a solver only through a user's own grid. HJB-FDM, HJB-WENO, FP-FDM and FP-FVM
+solve on it, and `test_one_torus_in_two_layouts_gives_one_density` holds each to its answer on the inclusive grid of
+the same torus. Two refuse it by name (#2910):
+- `HJBSemiLagrangianSolver`, whose interpolation and diffusion sweeps take the last node as node 0 again;
+- the FP velocity builder in 1-D, where an exclusive axis has $n$ faces, and FP-FVM reads $n$ values as velocities at
+  the nodes. Pass the value function instead.
+
+*Not yet met:* HJB-FDM's residual on tensors of the torch backend wraps every axis as endpoint-exclusive (#2844).
 
 ### Spatial parameters are per-axis sequences
 

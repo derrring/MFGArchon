@@ -38,6 +38,9 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
+from mfgarchon.operators.stencils.finite_difference import gradient_central_on_axis
+
 if TYPE_CHECKING:
     from mfgarchon.geometry.base import CartesianGrid
     from mfgarchon.geometry.boundary import BoundaryConditions
@@ -96,9 +99,10 @@ def compute_advection_term_nd(
     from mfgarchon.operators import advection_operator
 
     # Compute drift from U: alpha_d = -coupling_coefficient * grad_U_d
+    spans = periodic_axis_spans(geometry)
     drift_per_dim = []
     for d, dx in enumerate(geometry.get_grid_spacing()):
-        grad_U_d = np.gradient(U, dx, axis=d)
+        grad_U_d = gradient_central_on_axis(U, d, dx, spans[d], 1)
         alpha_d = -coupling_coefficient * grad_U_d
         drift_per_dim.append(alpha_d)
 
