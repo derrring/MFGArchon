@@ -19,6 +19,7 @@ from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.collocation import CollocationSampler
 from mfgarchon.geometry.graph.network_geometry import CustomNetwork, GridNetwork
 from mfgarchon.geometry.implicit import DifferenceDomain, Hyperrectangle, Hypersphere, UnionDomain
+from mfgarchon.geometry.meshes.mesh_distances import compute_mesh_distances
 from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.operators import laplacian_operator
 
@@ -232,3 +233,52 @@ def test_a_subclass_with_its_own_distance_is_sampled_by_it():
     outward = np.array([np.cos(np.pi / 6), 0.5])
     beside_a_seam = _ARoundedBox(np.array([[0.0, 1.0], [0.0, 1.0]]), periodic_dims=(0,))
     np.testing.assert_allclose(beside_a_seam.get_boundary_normal(0.55 + 0.45 * outward), outward, atol=1e-6)
+
+
+@pytest.mark.parametrize("wraps", [(), (0,), (0, 1)], ids=["walls", "x wraps", "torus"])
+def test_the_sampler_measures_distance_round_a_periodic_axis(wraps):
+    """The smallest distance, taken here over the images of each point, is at least the one asked for, and is the one
+    the sampler and `compute_mesh_distances` report. The box is not at the origin, where a tree that wraps starts."""
+    bounds = np.array([[2.0, 3.0], [-1.0, 0.0]])
+
+    def smallest(points):
+        apart = np.abs(points[:, None] - points[None])
+        for axis in wraps:
+            apart[..., axis] = np.minimum(apart[..., axis], 1.0 - apart[..., axis])
+        return np.min(np.linalg.norm(apart, axis=-1)[~np.eye(len(points), dtype=bool)])
+
+    sampler = CollocationSampler(Hyperrectangle(bounds, periodic_dims=wraps))
+    for n_boundary in (0,) if len(wraps) == 2 else (0, 24):
+        spaced = sampler.generate_collocation(150, n_boundary, seed=1, min_separation=0.06)
+        assert smallest(spaced.points) >= 0.06 - 1e-12
+
+        best = sampler.generate_collocation(60, n_boundary, seed=1, target_mesh_ratio="optimal")
+        assert np.all((best.points >= bounds[:, 0]) & (best.points <= bounds[:, 1]))
+        assert best.separation_distance == pytest.approx(smallest(best.points) / 2)
+        if n_boundary == 0:  # 1.41 on a square lattice; 4 and more where a push goes the long way round
+            assert best.mesh_ratio < 2.5
+
+    ends = np.array([[2.01, -0.99], [2.99, -0.01]])
+    measured = compute_mesh_distances(ends, bounds, periodic_dims=wraps)
+    assert measured.separation_distance == pytest.approx(smallest(ends) / 2)
+
+
+@pytest.mark.parametrize(
+    ("dimension", "wraps", "count"), [(2, (), 9), (2, (0,), 9), (3, (), 14), (3, (1,), 30), (4, (0, 1, 2), 5)]
+)
+def test_a_box_places_the_boundary_points_asked_for_on_its_walls(dimension, wraps, count):
+    box = Hyperrectangle(np.array([[0.0, 1.0]] * dimension), periodic_dims=wraps)
+    points, normals = CollocationSampler(box).sample_boundary(count)
+    assert len(points) == count
+    assert len(np.unique(np.where(np.isin(np.arange(dimension), wraps), points % 1.0, points), axis=0)) == count
+    on_a_wall = np.where(np.isin(points, [0.0, 1.0]), 2 * points - 1, 0.0)
+    on_a_wall[:, list(wraps)] = 0.0
+    assert np.all(np.any(on_a_wall != 0, axis=1))
+    np.testing.assert_allclose(normals, on_a_wall / np.linalg.norm(on_a_wall, axis=1, keepdims=True))
+
+
+@pytest.mark.parametrize(("dimension", "wraps", "count"), [(2, (0, 1), 8), (3, (), 7), (1, (), 5)])
+def test_a_boundary_count_a_box_cannot_give_is_refused(dimension, wraps, count):
+    box = Hyperrectangle(np.array([[0.0, 1.0]] * dimension), periodic_dims=wraps)
+    with pytest.raises(ValueError, match=f"{count} boundary points were asked for"):
+        CollocationSampler(box).generate_collocation(n_interior=10, n_boundary=count)

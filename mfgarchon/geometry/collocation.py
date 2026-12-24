@@ -43,12 +43,16 @@ from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
+from mfgarchon.geometry.boundary.periodic import wrap_positions
+
 # Issue #543: Runtime import for isinstance() checks
 from mfgarchon.geometry.protocol import GeometryProtocol
-from mfgarchon.geometry.protocols import SupportsPeriodic
+from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.utils.mfg_logging import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from numpy.typing import NDArray
 
 from mfgarchon.utils.numerical.particle.sampling import (
@@ -142,6 +146,61 @@ class CollocationPointSet:
     def get_region_boundary_indices(self, region_id: int) -> NDArray:
         """Get boundary indices for a specific region."""
         return np.where((self.is_boundary) & (self.region_ids == region_id))[0]
+
+
+class _BoxNeighbours:
+    """Distances between ``points`` in a box, the short way round on its periodic axes (#2911). The box samplers build
+    their trees and take their differences here."""
+
+    def __init__(self, points: NDArray, bounds: list[tuple[float, float]], periodic: Iterable[int] = ()):
+        from scipy.spatial import cKDTree
+
+        self._bounds = bounds
+        self._periodic = tuple(periodic)
+        self._low = np.array([low for low, _ in bounds])
+        # cKDTree reads 0 as "this axis does not wrap".
+        self._period = np.array([hi - lo if axis in self._periodic else 0.0 for axis, (lo, hi) in enumerate(bounds)])
+        self._tree = cKDTree(self._placed(points), boxsize=self._period if self._periodic else None)
+
+    def _placed(self, points: NDArray) -> NDArray:
+        """``points`` as cKDTree takes them: in [0, period) on a periodic axis."""
+        if not self._periodic:
+            return points
+        placed = wrap_positions(points, self._bounds, self._periodic) - self._low
+        # The subtraction can round a value just below the high end up to the period, which is the low end.
+        return np.where((self._period > 0) & (placed >= self._period), 0.0, placed)
+
+    def nearest(self, queries: NDArray, k: int = 1) -> NDArray:
+        """The distances from each query to its ``k`` nearest points."""
+        return self._tree.query(self._placed(queries), k=k)[0]
+
+    def pairs(self, radius: float) -> set[tuple[int, int]]:
+        return self._tree.query_pairs(r=radius)
+
+    def within(self, point: NDArray, radius: float) -> list[int]:
+        return self._tree.query_ball_point(self._placed(point), r=radius)
+
+    def difference(self, a: NDArray, b: NDArray) -> NDArray:
+        """``a - b``, the short way round."""
+        diff = a - b
+        for axis in self._periodic:
+            diff[axis] -= self._period[axis] * np.round(diff[axis] / self._period[axis])
+        return diff
+
+
+def _neighbours_in(geometry: GeometryProtocol, points: NDArray) -> _BoxNeighbours:
+    """`_BoxNeighbours` of ``points`` in the bounds and periodic axes ``geometry`` declares."""
+    return _BoxNeighbours(points, list(zip(*geometry.get_bounds(), strict=True)), periodic_axes(geometry))
+
+
+def _keep_in_box(points: NDArray, bounds: list[tuple[float, float]], periodic: Iterable[int], margin: float) -> NDArray:
+    """``points`` moved back into the box: round on a periodic axis, else to ``margin`` inside the wall."""
+    periodic = tuple(periodic)
+    kept = wrap_positions(points, bounds, periodic) if periodic else points
+    for axis, (low, high) in enumerate(bounds):
+        if axis not in periodic:
+            kept[:, axis] = np.clip(kept[:, axis], low + margin, high - margin)
+    return kept
 
 
 class BaseCollocationStrategy(ABC):
@@ -279,9 +338,8 @@ class CartesianGridCollocation(BaseCollocationStrategy):
         steps: int = 20,
     ) -> NDArray:
         """Lloyd/CVT relaxation for Cartesian domains (no SDF needed)."""
-        from scipy.spatial import cKDTree
-
         N, d = points.shape
+        periodic = periodic_axes(self.geometry)
         current = points.copy()
 
         bbox_volume = np.prod([b[1] - b[0] for b in bounds])
@@ -290,11 +348,10 @@ class CartesianGridCollocation(BaseCollocationStrategy):
 
         for step in range(steps):
             forces = np.zeros_like(current)
-            tree = cKDTree(current)
-            pairs = tree.query_pairs(r=interaction_radius)
+            neighbours = _BoxNeighbours(current, bounds, periodic)
 
-            for i, j in pairs:
-                diff = current[i] - current[j]
+            for i, j in neighbours.pairs(interaction_radius):
+                diff = neighbours.difference(current[i], current[j])
                 dist = np.linalg.norm(diff)
                 if dist < 1e-10:
                     diff = np.random.randn(d) * 0.01 * target_spacing
@@ -306,6 +363,8 @@ class CartesianGridCollocation(BaseCollocationStrategy):
 
             # Boundary repulsion for Cartesian box
             for dim in range(d):
+                if dim in periodic:
+                    continue
                 lo, hi = bounds[dim]
                 margin = target_spacing * 1.5
                 # Near lower bound
@@ -324,11 +383,7 @@ class CartesianGridCollocation(BaseCollocationStrategy):
             anneal = 1.0 - 0.5 * (step / steps)
             dt = min(0.15 * anneal, 0.4 * target_spacing / (max_force + 1e-10))
 
-            current = current + forces * dt
-
-            # Clamp to bounds
-            for dim in range(d):
-                current[:, dim] = np.clip(current[:, dim], bounds[dim][0] + 1e-6, bounds[dim][1] - 1e-6)
+            current = _keep_in_box(current + forces * dt, bounds, periodic, margin=1e-6)
 
         return current
 
@@ -341,24 +396,36 @@ class CartesianGridCollocation(BaseCollocationStrategy):
         """
         Sample boundary points on faces of Cartesian domain.
 
-        Distributes points across all 2*d faces, with explicit corner inclusion.
+        Distributes points across the two faces of each axis with walls, and puts a point at each corner of the box
+        first. A periodic axis has no face (#2911): the points go round it, and a corner is where two walls meet.
+
+        Raises:
+            ValueError: where ``n_points`` points cannot be placed: on a torus, which has no boundary; below the number
+                of corners; and on an interval for any number but 2.
         """
         bounds = self._get_bounds()
         d = self.dimension
-        rng = np.random.RandomState(seed)
-
-        # Allocate points per face (2*d faces total)
-        n_faces = 2 * d
-        remainder = n_points % n_faces
+        periodic = periodic_axes(self.geometry)
+        walled = [dim for dim in range(d) if dim not in periodic]
+        if not walled:
+            raise ValueError(
+                f"CollocationSampler: {n_points} boundary points were asked for on a {type(self.geometry).__name__} "
+                "periodic in every axis, which has no boundary. Ask for 0 (#2911)."
+            )
 
         all_points = []
         all_normals = []
         all_region_ids = []
 
-        # Add corners first (always include)
-        corners = self._generate_corners(bounds)
+        corners = self._generate_corners(bounds, walled)
         n_corners = len(corners)
-        corner_normals = self._compute_corner_normals(corners, bounds)
+        if n_points < n_corners or (d == 1 and n_points > n_corners):
+            raise ValueError(
+                f"CollocationSampler: {n_points} boundary points were asked for on a {type(self.geometry).__name__} "
+                f"with {n_corners} corners in {d}-D. "
+                + ("An interval has 2 boundary points." if d == 1 else f"Ask for at least {n_corners}.")
+            )
+        corner_normals = self._compute_corner_normals(corners, bounds, walled)
 
         all_points.append(corners)
         all_normals.append(corner_normals)
@@ -368,25 +435,21 @@ class CartesianGridCollocation(BaseCollocationStrategy):
         n_remaining = n_points - n_corners
 
         if n_remaining > 0:
-            points_per_face = n_remaining // n_faces
+            points_per_face, remainder = divmod(n_remaining, 2 * len(walled))
 
-            region_id = 0
-            for dim in range(d):
+            for k, dim in enumerate(walled):
                 for side in [0, 1]:  # min, max
-                    n_face = points_per_face + (1 if region_id < remainder else 0)
+                    n_face = points_per_face + (1 if 2 * k + side < remainder else 0)
                     if n_face <= 0:
-                        region_id += 1
                         continue
 
-                    face_pts = self._sample_face(dim, side, n_face, bounds, rng)
+                    face_pts = self._sample_face(dim, side, n_face, bounds, periodic)
                     normal = np.zeros(d)
                     normal[dim] = 1.0 if side == 1 else -1.0
 
                     all_points.append(face_pts)
                     all_normals.append(np.tile(normal, (len(face_pts), 1)))
-                    all_region_ids.append(np.full(len(face_pts), region_id))
-
-                    region_id += 1
+                    all_region_ids.append(np.full(len(face_pts), 2 * dim + side))
 
         points = np.vstack(all_points)
         normals = np.vstack(all_normals)
@@ -394,25 +457,30 @@ class CartesianGridCollocation(BaseCollocationStrategy):
 
         return points, normals, region_ids
 
-    def _generate_corners(self, bounds: list[tuple[float, float]]) -> NDArray:
-        """Generate all corner vertices of the domain."""
+    def _generate_corners(self, bounds: list[tuple[float, float]], walled: list[int]) -> NDArray:
+        """The vertices of the box, one for those that a periodic axis identifies. None where one axis of several has
+        walls, since no two walls meet."""
         from itertools import product
 
         d = len(bounds)
+        if len(walled) == 1 < d:
+            return np.zeros((0, d))
         corners = []
-        for indices in product([0, 1], repeat=d):
+        for indices in product(*([0, 1] if dim in walled else [0] for dim in range(d))):
             corner = [bounds[dim][idx] for dim, idx in enumerate(indices)]
             corners.append(corner)
         return np.array(corners)
 
-    def _compute_corner_normals(self, corners: NDArray, bounds: list[tuple[float, float]]) -> NDArray:
-        """Compute averaged normals at corners."""
+    def _compute_corner_normals(
+        self, corners: NDArray, bounds: list[tuple[float, float]], walled: list[int]
+    ) -> NDArray:
+        """The average of the normals of the walls that meet at each corner."""
         d = len(bounds)
         normals = np.zeros_like(corners)
 
         for i, corner in enumerate(corners):
             normal = np.zeros(d)
-            for dim in range(d):
+            for dim in walled:
                 if np.isclose(corner[dim], bounds[dim][0]):
                     normal[dim] -= 1.0
                 elif np.isclose(corner[dim], bounds[dim][1]):
@@ -430,7 +498,7 @@ class CartesianGridCollocation(BaseCollocationStrategy):
         side: int,
         n_points: int,
         bounds: list[tuple[float, float]],
-        rng: np.random.RandomState,
+        periodic: Iterable[int],
     ) -> NDArray:
         """Sample points evenly spaced on a face (excluding corners).
 
@@ -444,6 +512,8 @@ class CartesianGridCollocation(BaseCollocationStrategy):
             if i == dim:
                 # Fixed coordinate on this face
                 points[:, i] = bounds[dim][side]
+            elif i in periodic:
+                points[:, i] = np.linspace(*bounds[i], n_points, endpoint=False)
             else:
                 # Evenly spaced (excluding corners which are added separately)
                 # Use linspace with n_points+2 to exclude endpoints
@@ -1004,8 +1074,6 @@ def _optimize_mesh_ratio_interior(
         This guarantees h/q >= 1 for any point distribution.
         Theoretical optimal: h/q ~ 1.155 (hexagonal), ~ 1.414 (square grid).
     """
-    from scipy.spatial import cKDTree
-
     if len(interior) == 0:
         return interior, None, None, None
 
@@ -1018,6 +1086,7 @@ def _optimize_mesh_ratio_interior(
         return current_interior
     min_coords, max_coords = bounds_tuple
     bounds = [(float(min_coords[i]), float(max_coords[i])) for i in range(d)]
+    periodic = periodic_axes(geometry)
 
     # Total points for spacing calculation
     N_total = N_int + len(boundary)
@@ -1050,10 +1119,10 @@ def _optimize_mesh_ratio_interior(
         else:
             all_points = current_interior
 
-        tree = cKDTree(all_points)
+        neighbours = _BoxNeighbours(all_points, bounds, periodic)
 
         # Separation distance (q) = half of min distance (Wendland convention)
-        nn_dist, _ = tree.query(all_points, k=2)
+        nn_dist = neighbours.nearest(all_points, k=2)
         q = np.min(nn_dist[:, 1]) / 2.0
 
         # Fill distance (h) via Monte Carlo
@@ -1068,8 +1137,7 @@ def _optimize_mesh_ratio_interior(
             pass
 
         if len(test_points) > 0:
-            dist_to_nearest, _ = tree.query(test_points, k=1)
-            h = np.max(dist_to_nearest)
+            h = np.max(neighbours.nearest(test_points))
         else:
             h = target_spacing * 2
 
@@ -1119,11 +1187,10 @@ def _optimize_mesh_ratio_interior(
 
         for i in range(N_int):
             # Point-point repulsion (equal strength for interior and boundary)
-            neighbors = tree.query_ball_point(current_interior[i], r=cutoff)
-            for j in neighbors:
+            for j in neighbours.within(current_interior[i], cutoff):
                 if j == i:
                     continue
-                diff = current_interior[i] - all_points[j]
+                diff = neighbours.difference(current_interior[i], all_points[j])
                 dist = np.linalg.norm(diff)
                 if dist < 1e-10:
                     diff = rng.randn(d) * 0.01 * target_spacing
@@ -1136,6 +1203,8 @@ def _optimize_mesh_ratio_interior(
 
             # Minimal wall force (safety net)
             for dim in range(d):
+                if dim in periodic:
+                    continue
                 d_lo = current_interior[i, dim] - bounds[dim][0]
                 if 0 < d_lo < wall_margin:
                     wall_strength = ((wall_margin - d_lo) / wall_margin) ** 3
@@ -1151,12 +1220,7 @@ def _optimize_mesh_ratio_interior(
         if max_force > 1e-10:
             forces = forces / max_force * target_spacing
 
-        current_interior = current_interior + lr * forces
-
-        # Hard clip to stay inside domain (safety)
-        for dim in range(d):
-            eps = 1e-6
-            current_interior[:, dim] = np.clip(current_interior[:, dim], bounds[dim][0] + eps, bounds[dim][1] - eps)
+        current_interior = _keep_in_box(current_interior + lr * forces, bounds, periodic, margin=1e-6)
 
     else:
         # Loop exhausted
@@ -1174,376 +1238,6 @@ def _optimize_mesh_ratio_interior(
             )
 
     return best_interior, best_h, best_q, best_ratio
-
-
-def _lloyd_relaxation_interior_only(
-    interior: NDArray,
-    boundary: NDArray,
-    bounds: list[tuple[float, float]],
-    geometry: GeometryProtocol,
-    steps: int = 20,
-    boundary_strength: float = 1.5,
-    target_spacing: float | None = None,
-) -> NDArray:
-    """
-    Lloyd relaxation for interior points only, with boundary as fixed repulsors.
-
-    Args:
-        interior: Interior points to relax (N_int, d)
-        boundary: Fixed boundary points (N_bdy, d) - used for repulsion only
-        bounds: Domain bounds
-        geometry: Geometry for SDF
-        steps: Relaxation iterations
-        boundary_strength: Boundary repulsion strength
-        target_spacing: Target spacing (computed if None)
-
-    Returns:
-        Relaxed interior points (same shape)
-    """
-    from scipy.spatial import cKDTree
-
-    if len(interior) == 0:
-        return interior
-
-    N_int, d = interior.shape
-    current = interior.copy()
-
-    N_total = N_int + len(boundary)
-    if target_spacing is None:
-        bbox_volume = np.prod([b[1] - b[0] for b in bounds])
-        target_spacing = (bbox_volume / N_total) ** (1.0 / d)
-
-    interaction_radius = 2.5 * target_spacing
-    dt_base = 0.15
-
-    for step in range(steps):
-        forces = np.zeros_like(current)
-
-        # Build tree with all points (interior + boundary)
-        if len(boundary) > 0:
-            all_points = np.vstack([current, boundary])
-        else:
-            all_points = current
-
-        tree = cKDTree(all_points)
-
-        # Inter-particle repulsion (interior-interior and interior-boundary)
-        for i in range(N_int):
-            # Find neighbors of interior point i
-            neighbors = tree.query_ball_point(current[i], r=interaction_radius)
-
-            for j in neighbors:
-                if j == i:
-                    continue
-
-                # Get the other point (could be interior or boundary)
-                other_pt = all_points[j]
-                diff = current[i] - other_pt
-                dist = np.linalg.norm(diff)
-
-                if dist < 1e-10:
-                    diff = np.random.randn(d) * 0.01 * target_spacing
-                    dist = np.linalg.norm(diff)
-
-                # Stronger repulsion from boundary points
-                if j >= N_int:  # This is a boundary point
-                    force_mag = boundary_strength / (dist**2 + 0.01 * target_spacing**2)
-                else:
-                    force_mag = 1.0 / (dist**2 + 0.01 * target_spacing**2)
-
-                force_vec = (diff / dist) * force_mag
-                forces[i] += force_vec
-
-        # Domain boundary repulsion using SDF
-        try:
-            sdf = geometry.signed_distance(current)
-            eps = 1e-6
-            grad_sdf = np.zeros_like(current)
-            for dim in range(d):
-                shift = np.zeros(d)
-                shift[dim] = eps
-                sdf_plus = geometry.signed_distance(current + shift)
-                sdf_minus = geometry.signed_distance(current - shift)
-                grad_sdf[:, dim] = (sdf_plus - sdf_minus) / (2 * eps)
-
-            boundary_zone = target_spacing * 2.0
-            close_mask = np.abs(sdf) < boundary_zone
-
-            for i in np.where(close_mask)[0]:
-                boundary_dist = max(np.abs(sdf[i]), 1e-10)
-                force_mag = boundary_strength / (boundary_dist**2)
-                forces[i] -= grad_sdf[i] * force_mag * np.sign(sdf[i])
-        except AttributeError:
-            # Box boundary fallback
-            for dim in range(d):
-                lo, hi = bounds[dim]
-                margin = target_spacing * 2.0
-                near_lo = current[:, dim] < lo + margin
-                near_hi = current[:, dim] > hi - margin
-                for i in np.where(near_lo)[0]:
-                    dist_to_wall = max(current[i, dim] - lo, 1e-10)
-                    forces[i, dim] += boundary_strength / (dist_to_wall**2)
-                for i in np.where(near_hi)[0]:
-                    dist_to_wall = max(hi - current[i, dim], 1e-10)
-                    forces[i, dim] -= boundary_strength / (dist_to_wall**2)
-
-        # Adaptive time step
-        max_force = np.max(np.linalg.norm(forces, axis=1))
-        anneal = 1.0 - 0.5 * (step / steps)
-        dt = min(dt_base * anneal, 0.4 * target_spacing / (max_force + 1e-10))
-
-        current = current + forces * dt
-
-        # Project outside points back
-        try:
-            sdf_new = geometry.signed_distance(current)
-            outside = sdf_new >= 0
-            if np.any(outside):
-                grad = np.zeros((np.sum(outside), d))
-                for dim in range(d):
-                    shift = np.zeros(d)
-                    shift[dim] = 1e-6
-                    sdf_plus = geometry.signed_distance(current[outside] + shift)
-                    sdf_minus = geometry.signed_distance(current[outside] - shift)
-                    grad[:, dim] = (sdf_plus - sdf_minus) / (2e-6)
-                grad_norm = np.linalg.norm(grad, axis=1, keepdims=True)
-                grad_norm = np.maximum(grad_norm, 1e-10)
-                push_dist = 0.02 * target_spacing
-                current[outside] -= (sdf_new[outside, np.newaxis] + push_dist) * grad / grad_norm
-        except AttributeError:
-            pass
-
-        # Clamp to bounds
-        for dim in range(d):
-            margin = 1e-6
-            current[:, dim] = np.clip(current[:, dim], bounds[dim][0] + margin, bounds[dim][1] - margin)
-
-    return current
-
-
-def _optimize_mesh_ratio(
-    points: NDArray,
-    geometry: GeometryProtocol,
-    target_ratio: float = 5.0,
-    max_iterations: int = 5,
-    n_test_points: int = 5000,
-    seed: int | None = None,
-) -> NDArray:
-    """
-    Optimize point distribution to achieve target mesh ratio h/q WITHOUT changing N.
-
-    This applies additional Lloyd relaxation with increasing boundary repulsion
-    strength until the mesh ratio is acceptable.
-
-    Algorithm:
-    1. Compute current mesh ratio h/q
-    2. If h/q > target_ratio, apply Lloyd relaxation with stronger boundary repulsion
-    3. Repeat until ratio is achieved or max_iterations reached
-
-    The key insight is that poor mesh ratio often comes from interior points
-    clustering near boundary points. Increasing boundary repulsion during
-    relaxation pushes interior points away, improving both h and q.
-
-    Args:
-        points: Collocation points (N, d) - N is preserved
-        geometry: Geometry for bounds and SDF
-        target_ratio: Target mesh ratio h/q (default 5.0)
-        max_iterations: Maximum optimization iterations
-        n_test_points: Test points for fill distance estimation
-        seed: Random seed
-
-    Returns:
-        Optimized points with same shape as input (N unchanged)
-    """
-    from scipy.spatial import cKDTree
-
-    N, d = points.shape
-    current = points.copy()
-
-    # Get bounds
-    bounds_tuple = geometry.get_bounds()
-    if bounds_tuple is None:
-        return current
-    min_coords, max_coords = bounds_tuple
-    bounds = [(float(min_coords[i]), float(max_coords[i])) for i in range(d)]
-
-    bbox_volume = np.prod([b[1] - b[0] for b in bounds])
-    target_spacing = (bbox_volume / N) ** (1.0 / d)
-
-    rng = np.random.RandomState(seed)
-
-    for iteration in range(max_iterations):
-        # Compute current mesh distances
-        tree = cKDTree(current)
-
-        # Separation distance (q) = half of min distance (Wendland convention)
-        nn_dist, _ = tree.query(current, k=2)
-        q = np.min(nn_dist[:, 1]) / 2.0
-
-        # Fill distance (h) via Monte Carlo
-        test_points = np.zeros((n_test_points, d))
-        for i, (lo, hi) in enumerate(bounds):
-            test_points[:, i] = rng.uniform(lo, hi, n_test_points)
-
-        # Filter to interior if SDF available
-        try:
-            sdf = geometry.signed_distance(test_points)
-            test_points = test_points[sdf < 0]
-        except AttributeError:
-            pass
-
-        if len(test_points) > 0:
-            dist_to_nearest, _ = tree.query(test_points, k=1)
-            h = np.max(dist_to_nearest)
-        else:
-            h = target_spacing * 2  # Fallback
-
-        mesh_ratio = h / q if q > 1e-10 else float("inf")
-
-        logger.debug(f"Mesh ratio optimization iter {iteration}: h={h:.4f}, q={q:.4f}, h/q={mesh_ratio:.2f}")
-
-        if mesh_ratio <= target_ratio:
-            logger.debug(f"Target mesh ratio {target_ratio} achieved after {iteration} iterations")
-            break
-
-        # Apply Lloyd relaxation with increasing boundary strength
-        # Higher strength pushes interior points away from boundary
-        boundary_strength = 1.5 + 0.5 * iteration  # Increase each iteration
-
-        # One relaxation pass
-        current = _lloyd_relaxation_pass(
-            current,
-            bounds,
-            geometry,
-            steps=20,
-            boundary_strength=boundary_strength,
-            target_spacing=target_spacing,
-        )
-
-    return current
-
-
-def _lloyd_relaxation_pass(
-    points: NDArray,
-    bounds: list[tuple[float, float]],
-    geometry: GeometryProtocol,
-    steps: int = 20,
-    boundary_strength: float = 1.5,
-    target_spacing: float | None = None,
-) -> NDArray:
-    """
-    Single pass of Lloyd relaxation with configurable boundary strength.
-
-    Args:
-        points: Points to relax (N, d)
-        bounds: Domain bounds
-        geometry: Geometry for SDF
-        steps: Relaxation iterations
-        boundary_strength: Boundary repulsion strength (higher = more separation)
-        target_spacing: Target point spacing (computed if None)
-
-    Returns:
-        Relaxed points (same shape)
-    """
-    from scipy.spatial import cKDTree
-
-    N, d = points.shape
-    current = points.copy()
-
-    if target_spacing is None:
-        bbox_volume = np.prod([b[1] - b[0] for b in bounds])
-        target_spacing = (bbox_volume / N) ** (1.0 / d)
-
-    interaction_radius = 2.5 * target_spacing
-    dt_base = 0.15
-
-    for step in range(steps):
-        forces = np.zeros_like(current)
-
-        # Inter-particle repulsion
-        tree = cKDTree(current)
-        pairs = tree.query_pairs(r=interaction_radius)
-
-        for i, j in pairs:
-            diff = current[i] - current[j]
-            dist = np.linalg.norm(diff)
-            if dist < 1e-10:
-                diff = np.random.randn(d) * 0.01 * target_spacing
-                dist = np.linalg.norm(diff)
-
-            force_mag = 1.0 / (dist**2 + 0.01 * target_spacing**2)
-            force_vec = (diff / dist) * force_mag
-            forces[i] += force_vec
-            forces[j] -= force_vec
-
-        # Boundary repulsion using SDF
-        try:
-            sdf = geometry.signed_distance(current)
-            # Compute SDF gradient numerically
-            eps = 1e-6
-            grad_sdf = np.zeros_like(current)
-            for dim in range(d):
-                shift = np.zeros(d)
-                shift[dim] = eps
-                sdf_plus = geometry.signed_distance(current + shift)
-                sdf_minus = geometry.signed_distance(current - shift)
-                grad_sdf[:, dim] = (sdf_plus - sdf_minus) / (2 * eps)
-
-            # Apply boundary repulsion when close
-            boundary_zone = target_spacing * 2.0
-            close_mask = np.abs(sdf) < boundary_zone
-
-            for i in np.where(close_mask)[0]:
-                boundary_dist = max(np.abs(sdf[i]), 1e-10)
-                force_mag = boundary_strength / (boundary_dist**2)
-                forces[i] -= grad_sdf[i] * force_mag * np.sign(sdf[i])
-        except AttributeError:
-            # No SDF, use box boundary repulsion
-            for dim in range(d):
-                lo, hi = bounds[dim]
-                margin = target_spacing * 2.0
-                near_lo = current[:, dim] < lo + margin
-                near_hi = current[:, dim] > hi - margin
-                for i in np.where(near_lo)[0]:
-                    dist_to_wall = max(current[i, dim] - lo, 1e-10)
-                    forces[i, dim] += boundary_strength / (dist_to_wall**2)
-                for i in np.where(near_hi)[0]:
-                    dist_to_wall = max(hi - current[i, dim], 1e-10)
-                    forces[i, dim] -= boundary_strength / (dist_to_wall**2)
-
-        # Adaptive time step with annealing
-        max_force = np.max(np.linalg.norm(forces, axis=1))
-        anneal = 1.0 - 0.5 * (step / steps)
-        dt = min(dt_base * anneal, 0.4 * target_spacing / (max_force + 1e-10))
-
-        current = current + forces * dt
-
-        # Project outside points back
-        try:
-            sdf_new = geometry.signed_distance(current)
-            outside = sdf_new >= 0
-            if np.any(outside):
-                # Compute gradient for projection
-                grad = np.zeros((np.sum(outside), d))
-                for dim in range(d):
-                    shift = np.zeros(d)
-                    shift[dim] = 1e-6
-                    sdf_plus = geometry.signed_distance(current[outside] + shift)
-                    sdf_minus = geometry.signed_distance(current[outside] - shift)
-                    grad[:, dim] = (sdf_plus - sdf_minus) / (2e-6)
-                grad_norm = np.linalg.norm(grad, axis=1, keepdims=True)
-                grad_norm = np.maximum(grad_norm, 1e-10)
-                push_dist = 0.02 * target_spacing
-                current[outside] -= (sdf_new[outside, np.newaxis] + push_dist) * grad / grad_norm
-        except AttributeError:
-            pass
-
-        # Clamp to bounds
-        for dim in range(d):
-            margin = 1e-6
-            current[:, dim] = np.clip(current[:, dim], bounds[dim][0] + margin, bounds[dim][1] - margin)
-
-    return current
 
 
 def _find_coverage_gaps(
@@ -1568,8 +1262,6 @@ def _find_coverage_gaps(
     Returns:
         Array of gap locations (points farther than h_max from nearest colloc), shape (M, d)
     """
-    from scipy.spatial import cKDTree
-
     d = collocation_points.shape[1]
     rng = np.random.RandomState(seed)
 
@@ -1596,8 +1288,7 @@ def _find_coverage_gaps(
         return np.array([]).reshape(0, d)
 
     # Find distances to nearest collocation point
-    tree = cKDTree(collocation_points)
-    distances, _ = tree.query(test_points, k=1)
+    distances = _neighbours_in(geometry, collocation_points).nearest(test_points)
 
     # Return test points that are farther than h_max (these are gaps)
     gap_mask = distances > h_max
@@ -1641,8 +1332,6 @@ def _enforce_max_fill_distance(
     Returns:
         Updated interior points array with additional points added
     """
-    from scipy.spatial import cKDTree
-
     if len(interior) == 0 and len(boundary) == 0:
         logger.warning("No collocation points provided for h_max enforcement")
         return interior
@@ -1677,11 +1366,11 @@ def _enforce_max_fill_distance(
             break
 
         # Greedy selection: add points from gaps, respecting min_separation
-        tree = cKDTree(all_points)
+        neighbours = _neighbours_in(geometry, all_points)
         added_this_iter = 0
 
         # Sort gaps by distance to nearest existing point (largest first)
-        distances_to_nearest, _ = tree.query(gap_points, k=1)
+        distances_to_nearest = neighbours.nearest(gap_points)
         sorted_indices = np.argsort(-distances_to_nearest)  # Descending
 
         new_points = []
@@ -1692,14 +1381,13 @@ def _enforce_max_fill_distance(
             candidate = gap_points[idx]
 
             # Check if candidate respects min_separation from all existing points
-            dist_to_existing = tree.query(candidate.reshape(1, -1), k=1)[0][0]
+            dist_to_existing = neighbours.nearest(candidate.reshape(1, -1))[0]
             if dist_to_existing < min_separation:
                 continue
 
             # Check if candidate respects min_separation from already-added new points
             if len(new_points) > 0:
-                new_tree = cKDTree(np.array(new_points))
-                dist_to_new = new_tree.query(candidate.reshape(1, -1), k=1)[0][0]
+                dist_to_new = _neighbours_in(geometry, np.array(new_points)).nearest(candidate.reshape(1, -1))[0]
                 if dist_to_new < min_separation:
                     continue
 
@@ -1768,17 +1456,13 @@ def _enforce_separation(
     Returns:
         Filtered (interior, boundary, normals, region_ids) tuple
     """
-    from scipy.spatial import cKDTree
-
-    if len(interior) == 0 or len(boundary) == 0:
+    if len(interior) == 0:
         return interior, boundary, normals_bdy, region_ids_bdy
 
     # Step 1: Remove interior points too close to boundary points
-    boundary_tree = cKDTree(boundary)
-    distances_to_boundary, _ = boundary_tree.query(interior, k=1)
-    interior_keep_mask = distances_to_boundary >= min_separation
-
-    interior_filtered = interior[interior_keep_mask]
+    interior_filtered = interior
+    if len(boundary) > 0:
+        interior_filtered = interior[_neighbours_in(geometry, boundary).nearest(interior) >= min_separation]
 
     if len(interior_filtered) == 0:
         logger.warning(
@@ -1789,8 +1473,7 @@ def _enforce_separation(
 
     # Step 2: Remove interior points too close to each other
     # Use greedy algorithm: keep points in order, remove conflicts
-    interior_tree = cKDTree(interior_filtered)
-    pairs = interior_tree.query_pairs(r=min_separation)
+    pairs = _neighbours_in(geometry, interior_filtered).pairs(min_separation)
 
     # Build conflict graph and greedily remove
     to_remove = set()
@@ -2001,8 +1684,8 @@ class CollocationSampler:
 
         Args:
             n_interior: Number of interior points
-            n_boundary: Number of boundary points. For fully periodic domains
-                (torus), this is automatically set to 0 with a warning.
+            n_boundary: Number of boundary points. A domain periodic in every axis (torus) has no boundary, and
+                raises ValueError for any number but 0.
             interior_method: Sampling method for interior
             boundary_method: Sampling method for boundary
             seed: Random seed
@@ -2038,35 +1721,16 @@ class CollocationSampler:
             If both min_separation and target_mesh_ratio are specified,
             min_separation is applied first (may change N), then mesh ratio
             optimization is applied (preserves the new N).
-
-            For fully periodic domains (torus topology), n_boundary is forced
-            to 0 since there are no true boundaries (Issue #720).
         """
-        # Issue #720: Detect fully periodic domains and force n_boundary=0
-        if isinstance(self.geometry, SupportsPeriodic):
-            periodic_dims = self.geometry.periodic_dimensions
-            dimension = self.geometry.dimension
-            if len(periodic_dims) == dimension and n_boundary > 0:
-                import warnings
-
-                warnings.warn(
-                    f"Fully periodic domain (torus) detected with {len(periodic_dims)} periodic dimensions. "
-                    f"Forcing n_boundary=0 (was {n_boundary}). Torus has no boundaries.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-                n_boundary = 0
-
         # Sample interior
         interior = self.sample_interior(n_interior, interior_method, seed)
 
         d = interior.shape[1]
 
-        # Sample boundary (skip if n_boundary=0, e.g., for fully periodic domains)
+        # Sample boundary (skip if n_boundary=0)
         if n_boundary > 0:
             boundary, normals_bdy, region_ids_bdy = self._strategy.sample_boundary(n_boundary, boundary_method, seed)
         else:
-            # No boundary points for periodic domains
             boundary = np.zeros((0, d))
             normals_bdy = np.zeros((0, d))
             region_ids_bdy = np.array([], dtype=int)
@@ -2207,10 +1871,9 @@ def generate_collocation(
         >>> coll = generate_collocation(domain, 100, 40, min_separation=0.05)
         >>> # N might be < 140 if points removed
         >>>
-        >>> # Periodic domain (torus): n_boundary forced to 0 (Issue #720)
+        >>> # A torus has no boundary: ask for no boundary points
         >>> torus = Hyperrectangle(bounds=[[0, 1], [0, 1]], periodic_dims=(0, 1))
-        >>> coll = generate_collocation(torus, 100, 40)  # Warning: n_boundary -> 0
-        >>> assert coll.n_boundary == 0  # Torus has no boundaries
+        >>> coll = generate_collocation(torus, 100, 0, target_mesh_ratio='optimal')
     """
     sampler = CollocationSampler(geometry)
     return sampler.generate_collocation(

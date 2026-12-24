@@ -17,7 +17,8 @@ Reference:
 from typing import NamedTuple
 
 import numpy as np
-from scipy.spatial import cKDTree
+
+from mfgarchon.geometry.collocation import _BoxNeighbours
 
 
 class MeshDistances(NamedTuple):
@@ -45,6 +46,7 @@ def compute_mesh_distances(
     domain_bounds: list[tuple[float, float]],
     n_test_points: int = 10000,
     seed: int = 42,
+    periodic_dims: tuple[int, ...] = (),
 ) -> MeshDistances:
     """
     Compute mesh quality distances for EOC analysis.
@@ -54,6 +56,8 @@ def compute_mesh_distances(
         domain_bounds: List of (min, max) for each dimension
         n_test_points: Number of random test points for fill distance estimation
         seed: Random seed for test point generation
+        periodic_dims: The axes that wrap, as in ``Hyperrectangle(periodic_dims=)``. On them a distance goes the short
+            way round; without them the ends of the axis count as far apart (#2911).
 
     Returns:
         MeshDistances namedtuple with all metrics
@@ -66,14 +70,12 @@ def compute_mesh_distances(
     """
     _N, d = collocation_points.shape
 
-    # Build KD-tree for efficient nearest neighbor queries
-    tree = cKDTree(collocation_points)
+    neighbours = _BoxNeighbours(collocation_points, domain_bounds, periodic_dims)
 
     # 1. Separation distance: HALF of min distance between any two points
     # This follows Wendland's definition: q = (1/2) * min_{j≠k} ||x_j - x_k||
     # Guarantees h/q >= 1 for any point distribution
-    distances_to_nn, _ = tree.query(collocation_points, k=2)
-    nn_distances = distances_to_nn[:, 1]  # Skip self (distance 0)
+    nn_distances = neighbours.nearest(collocation_points, k=2)[:, 1]  # Skip self (distance 0)
 
     min_distance = np.min(nn_distances)
     separation_distance = min_distance / 2.0  # q = min_dist / 2
@@ -87,8 +89,7 @@ def compute_mesh_distances(
     for i, (lo, hi) in enumerate(domain_bounds):
         test_points[:, i] = rng.uniform(lo, hi, n_test_points)
 
-    distances_to_nearest, _ = tree.query(test_points, k=1)
-    fill_distance = np.max(distances_to_nearest)
+    fill_distance = np.max(neighbours.nearest(test_points))
 
     # 3. Mesh ratio
     mesh_ratio = fill_distance / separation_distance
