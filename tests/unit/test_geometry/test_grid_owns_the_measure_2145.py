@@ -203,12 +203,15 @@ class TestWhatTheRefusalDoesToCallers:
         - a grid that refuses its weights stops the build, so no other measure answers in its place;
         - a grid whose own `integrate` disagrees with its weights is not asked. The build and every sweep read the
           weights, and a result that read `integrate` would report another mass than they do;
-        - a non-positive initial mass is refused rather than divided by. No solve reaches it, since the build refuses
-          such an ``m_initial`` on the same measure, so the owner is called directly;
+        - a non-positive initial mass is refused rather than divided by. The build refuses such an ``m_initial``, but a
+          solve the FP-output rule stops for a blow-up publishes the FP solver's own output, whose level 0 can be it;
         - scattered 1-D points have equal weights that no solver conserves, so the drift is not measured.
         """
         from mfgarchon import Conditions, MFGProblem, Model
         from mfgarchon.alg.numerical.coupling.coupled_result import MassInvariant, mass_conservation_error
+        from mfgarchon.alg.numerical.coupling.fixed_point_iterator import FixedPointIterator
+        from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
+        from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
         from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
         from mfgarchon.core.mfg_components import MFGComponents
         from mfgarchon.geometry.implicit.point_cloud import PointCloudGeometry
@@ -244,9 +247,21 @@ class TestWhatTheRefusalDoesToCallers:
         assert plain.mass_conservation_error is not None
         assert unasked.mass_conservation_error == plain.mass_conservation_error
 
+        class _BlowsUpFromAnEmptyLevel(FPFDMSolver):
+            calls = 0
+
+            def solve_fp_system(self, *args, potential_field=None, source_term=None, volatility=None, **kwargs):
+                assert source_term is None, "this stub cannot honour a source term"
+                assert volatility is None, "this stub cannot honour a volatility field"
+                self.calls += 1
+                M = np.ones((4, 9)) * (1.0 if self.calls == 1 else 1e9)
+                M[0] = 0.0
+                return M
+
+        blowing = _fresh()
         with pytest.raises(ValueError, match="non-positive total mass"):
-            mass_conservation_error(
-                [np.zeros((4, 9))], [_fresh()], [None], invariant=MassInvariant.EACH, measured=True, reader="here"
+            FixedPointIterator(blowing, HJBFDMSolver(blowing), _BlowsUpFromAnEmptyLevel(blowing)).solve(
+                max_iterations=3, tolerance=1e-12, verbose=False
             )
 
         with pytest.warns(UserWarning, match="on the uniform-cell measure"):

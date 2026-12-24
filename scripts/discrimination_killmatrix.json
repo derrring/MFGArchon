@@ -14283,7 +14283,7 @@
     "tests/unit/test_geometry/test_grid_owns_the_measure_2145.py::TestWhatTheRefusalDoesToCallers::test_mfg_problem_says_what_to_do_about_a_one_node_grid": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_geometry/test_grid_owns_the_measure_2145.py::TestWhatTheRefusalDoesToCallers::test_the_gate_is_integrate_and_the_non_positive_raise_still_escapes": [
+    "tests/unit/test_geometry/test_grid_owns_the_measure_2145.py::TestWhatTheRefusalDoesToCallers::test_a_result_reads_the_problems_measure_and_the_non_positive_raise_still_escapes": [
       "optimal_control_sign",
       "picard_criterion_reads_as_or"
     ],
@@ -20394,7 +20394,7 @@
         "tests/unit/test_geometry/test_bc_fail_loud_1558_1559.py::test_periodic_and_no_flux_diverge_by_o1_which_is_why_coercion_is_not_harmless",
         "tests/unit/test_geometry/test_custom_axis_ascends_2490.py::test_a_reader_reads_node_coordinates_only_from_a_cartesian_grid[particle_axes]",
         "tests/unit/test_geometry/test_grid_owns_the_measure_2145.py::TestWhatTheRefusalDoesToCallers::test_mfg_problem_says_what_to_do_about_a_one_node_grid",
-        "tests/unit/test_geometry/test_grid_owns_the_measure_2145.py::TestWhatTheRefusalDoesToCallers::test_the_gate_is_integrate_and_the_non_positive_raise_still_escapes",
+        "tests/unit/test_geometry/test_grid_owns_the_measure_2145.py::TestWhatTheRefusalDoesToCallers::test_a_result_reads_the_problems_measure_and_the_non_positive_raise_still_escapes",
         "tests/unit/test_geometry/test_grid_owns_the_measure_2145.py::test_a_geometry_with_integrate_and_no_measure_weights_is_refused",
         "tests/unit/test_geometry/test_mixed_bc_refused_1697.py::test_hjb_sl_refuses_the_rename_signature_at_construction_2284",
         "tests/unit/test_operators/test_interaction_energy.py::test_interaction_cost_binds_on_the_grid_the_measure_and_the_topology[a Cartesian grid that is not a TensorProductGrid]",
@@ -20925,7 +20925,7 @@
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_each_hjb_solve_is_given_u_T_at_its_own_density[GraphMFGSolver]",
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_each_hjb_solve_is_given_u_T_at_its_own_density[RegimeSwitchingIterator, diverged]",
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_each_hjb_solve_is_given_u_T_at_its_own_density[RegimeSwitchingIterator]",
-        "tests/unit/test_geometry/test_grid_owns_the_measure_2145.py::TestWhatTheRefusalDoesToCallers::test_the_gate_is_integrate_and_the_non_positive_raise_still_escapes",
+        "tests/unit/test_geometry/test_grid_owns_the_measure_2145.py::TestWhatTheRefusalDoesToCallers::test_a_result_reads_the_problems_measure_and_the_non_positive_raise_still_escapes",
         "tests/unit/test_utils/test_runtime_validation.py::test_fixed_point_nan_early_termination",
         "tests/unit/test_utils/test_runtime_validation.py::test_fp_is_not_solved_after_hjb_returns_nonfinite"
       ],

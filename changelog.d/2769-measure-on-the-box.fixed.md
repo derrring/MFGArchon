@@ -8,7 +8,7 @@
     one end short of a wall the mass stays 1, and other integrals change by $O(h^2)$;
   - a `Mesh1D`, and a 1-D `Hyperrectangle`, `Hypersphere` or `PointCloudGeometry`: the length of the bounds, before
     $n/(n-1)$ times that. A density you scaled to make the old mass 1 now has another.
-- **The measure is named `grid` on a `Mesh1D` and on a `CartesianGrid` of your own (#2850)**, before `uniform-cell`.
+- **The measure is named `grid` on a `CartesianGrid` of your own (#2850)**, before `uniform-cell`.
   `problem.initial_mass_measure` gives the name.
 - **A grid whose nodes lie outside its bounds, by more than a rounding, is refused where it is measured
   (#2769):** when a problem is built on it, and by its `integrate` and `measure_weights`. It was measured over more than its domain.

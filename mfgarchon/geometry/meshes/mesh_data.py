@@ -190,7 +190,11 @@ class MeshData(_RefusesWritesOnceBuilt):
 
     def _tensor_cell_shares(self) -> NDArray[np.floating]:
         """The integral of each corner's multilinear function over each quad or hexahedron, ``(n_elements, corners)``, by
-        the two-point Gauss rule per axis, which is exact for it."""
+        the two-point Gauss rule per axis, which is exact for it.
+
+        A cell is refused as folded where its Jacobian changes sign among the Gauss points and the corners. That is every
+        fold of a quad. A hexahedron's Jacobian positive at those points is not proof that it is positive in the whole
+        cell."""
         corners = _TENSOR_CORNERS[self.element_type]
         gauss = 0.5 + (corners - 0.5) / np.sqrt(3.0)  # one Gauss point near each corner
         at = np.concatenate([gauss, corners])[:, None, :]  # and the corners, where a quad's Jacobian is extreme

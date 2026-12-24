@@ -4,11 +4,14 @@
   `spatial_measure()` returns it under the name `mesh`. A `Mesh1D` was measured correctly, under the name `grid`; its
   name is `mesh` now. **The initial mass reported on a mesh changes, and a density normalised to average 1 over the
   vertices now warns that its mass is not 1.** The outer stop reads the same measure, so a coupled solve on a mesh can
-  take one sweep more or less.
+  stop one sweep earlier or later: on 8 of 40 random meshes it did, with $u$ moving by at most $2.2 \times 10^{-7}$ and
+  $m$ by at most $5.8 \times 10^{-7}$ of its maximum; on the other 32 nothing moved.
 - **`mass_conservation_error` is a number for a coupled solve on a mesh,** where it was `None`. It reads the problem's
-  measure, so a grid whose own `integrate` disagrees with its `measure_weights` is no longer asked.
+  measure, so a grid's own `integrate` is no longer asked: a grid class that overrides `integrate` must override
+  `measure_weights` instead.
 - **Where a geometry has no measure, the warning says that the initial mass is not known,** and gives the average over
   the points as an average. Before, an average of 1 was reported as mass 1. This covers implicit domains, point clouds
-  and mazes in 2-D and 3-D, and a mesh with points in no cell.
+  and mazes in 2-D and 3-D, and a mesh with points in no cell. The text still starts with "initial density mass", so a
+  filter on that prefix hides this warning too.
 - Quad and hexahedron meshes have element volumes, so `Model(coupling_cost=...)` binds on them at order 1. A mesh cell
   with no volume, or a quad or hexahedron folded over itself, is refused when the problem is built.

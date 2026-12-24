@@ -11,6 +11,7 @@ A cell red at stage 1's head is ``xfail(strict=True)`` naming the stage that mov
 strict XPASS fails the run and prints the reason, which says what to do.
 """
 
+import functools
 import re
 import warnings
 
@@ -196,7 +197,11 @@ def _user_grid(d, n, nodes):
             return BoundaryConditions(dimension=d)
 
         def measure_weights(self, *args, **kwargs):
-            return np.full((m,) * d, h**d)
+            """h per node; a repeated end node shares its h with the first."""
+            w = np.full(m, h)
+            if nodes == "inclusive":
+                w[[0, -1]] = h / 2
+            return functools.reduce(np.multiply.outer, [w] * d)
 
         def total_points(self):
             return m**d

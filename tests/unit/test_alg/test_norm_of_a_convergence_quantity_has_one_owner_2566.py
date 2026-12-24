@@ -150,9 +150,6 @@ ALLOWED = {
             ),
         ),
     },
-    "mfgarchon/alg/numerical/coupling/coupled_result.py": {
-        "_drift": (MESH_MEASURE, ("max-abs",)),
-    },
     "mfgarchon/alg/numerical/coupling/mfg_residual.py": {
         "MFGResidual.compute_residual_norm": (
             STAGES_3_AND_4,
@@ -400,6 +397,9 @@ EXCLUDED = {
     },
     "mfgarchon/alg/numerical/adjoint/verification.py": {
         "compute_adjoint_error_profile": (OPERATOR, ("norm",)),
+    },
+    "mfgarchon/alg/numerical/coupling/coupled_result.py": {
+        "_drift": (REPORT, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/coupling/fixed_point_utils.py": {
         "compute_fp_velocity_field": (OPERATOR, ("weighted accumulation",)),

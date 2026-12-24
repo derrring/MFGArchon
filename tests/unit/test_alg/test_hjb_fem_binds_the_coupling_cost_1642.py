@@ -128,8 +128,7 @@ def _uneven(kind):
     return geometry
 
 
-@pytest.mark.parametrize("kind", ["triangle", "tetrahedron", "quad", "hexahedron"])
-def test_the_p1_measure_is_the_dofs_with_the_lumped_mass(kind):
+def test_the_p1_measure_is_the_dofs_with_the_lumped_mass():
     """The binding's points are the P1 dofs, which are the mesh's vertices in the order the problem evaluates
     ``m_initial`` in; its weights are the mesh's own measure, which the problem carries too (#3065), and equal the row
     sums of the consistent mass matrix scikit-fem assembles; its domain measure is the sum of the element volumes, held
@@ -139,51 +138,52 @@ def test_the_p1_measure_is_the_dofs_with_the_lumped_mass(kind):
     Edge midpoints listed after the vertices, in no cell, have measure 0 and are not P1 dofs, so the binding on such a
     mesh is the same. A cell listed the other way round has the same measure. One with no volume, and a quad folded over itself, are
     refused by name."""
-    problem = _problem_on(_uneven(kind), cost=PotentialCost(lambda x: 0.0))
-    hjb = HJBFEMSolver(problem)
-    measure = hjb._coupling_point_measure()
-    vertices = np.asarray(problem.geometry.get_spatial_grid(), dtype=float)
-    assert np.array_equal(measure.points, vertices)
-    assert np.array_equal(hjb.coupling_binding().nodes, vertices)
-    np.testing.assert_allclose(measure.weights, np.asarray(hjb._M.sum(axis=1)).ravel(), rtol=1e-13, atol=0.0)
-    assert np.array_equal(measure.weights, problem.spatial_measure().weights)
-    assert problem.spatial_measure().name == problem.initial_mass_measure == "mesh"
-    assert measure.domain_measure == float(np.sum(problem.geometry.mesh_data.compute_element_volumes()))
-    assert np.isclose(measure.weights.sum(), 2.0 ** vertices.shape[1], rtol=1e-13, atol=0.0)
-    for array in (measure.points, measure.weights):
-        with pytest.raises(ValueError, match="read-only"):
-            array[0] = 0.0
-    assert not np.shares_memory(measure.points, hjb.basis.mesh.p)
-    geometry = _uneven(kind)  # the volumes given before a problem holds the mesh (#3092)
-    geometry.mesh_data.element_volumes = 1.01 * geometry.mesh_data.compute_element_volumes()
-    with pytest.raises(ValueError, match=r"weights summing to .* not to the domain's measure"):
-        HJBFEMSolver(_problem_on(geometry, cost=PotentialCost(lambda x: 0.0)))
+    for kind in ("triangle", "tetrahedron", "quad", "hexahedron"):
+        problem = _problem_on(_uneven(kind), cost=PotentialCost(lambda x: 0.0))
+        hjb = HJBFEMSolver(problem)
+        measure = hjb._coupling_point_measure()
+        vertices = np.asarray(problem.geometry.get_spatial_grid(), dtype=float)
+        assert np.array_equal(measure.points, vertices)
+        assert np.array_equal(hjb.coupling_binding().nodes, vertices)
+        np.testing.assert_allclose(measure.weights, np.asarray(hjb._M.sum(axis=1)).ravel(), rtol=1e-13, atol=0.0)
+        assert np.array_equal(measure.weights, problem.spatial_measure().weights)
+        assert problem.spatial_measure().name == problem.initial_mass_measure == "mesh"
+        assert measure.domain_measure == float(np.sum(problem.geometry.mesh_data.compute_element_volumes()))
+        assert np.isclose(measure.weights.sum(), 2.0 ** vertices.shape[1], rtol=1e-13, atol=0.0)
+        for array in (measure.points, measure.weights):
+            with pytest.raises(ValueError, match="read-only"):
+                array[0] = 0.0
+        assert not np.shares_memory(measure.points, hjb.basis.mesh.p)
+        geometry = _uneven(kind)  # the volumes given before a problem holds the mesh (#3092)
+        geometry.mesh_data.element_volumes = 1.01 * geometry.mesh_data.compute_element_volumes()
+        with pytest.raises(ValueError, match=r"weights summing to .* not to the domain's measure"):
+            HJBFEMSolver(_problem_on(geometry, cost=PotentialCost(lambda x: 0.0)))
 
-    if kind == "triangle":
-        geometry = _uneven(kind)
-        plain = skfem.MeshTri(geometry.mesh_data.vertices.T, geometry.mesh_data.elements.T)
-        geometry.mesh_data = skfem_to_meshdata(skfem.MeshTri2.from_mesh(plain))
-        n = len(measure.weights)
-        at_every_point = geometry.mesh_data.nodal_measure()
-        assert len(at_every_point) == geometry.mesh_data.num_vertices > n
-        assert not at_every_point[n:].any()
-        with_midpoints = HJBFEMSolver(_problem_on(geometry, cost=PotentialCost(lambda x: 0.0)))
-        np.testing.assert_array_equal(with_midpoints._coupling_point_measure().weights, measure.weights)
+        if kind == "triangle":
+            geometry = _uneven(kind)
+            plain = skfem.MeshTri(geometry.mesh_data.vertices.T, geometry.mesh_data.elements.T)
+            geometry.mesh_data = skfem_to_meshdata(skfem.MeshTri2.from_mesh(plain))
+            n = len(measure.weights)
+            at_every_point = geometry.mesh_data.nodal_measure()
+            assert len(at_every_point) == geometry.mesh_data.num_vertices > n
+            assert not at_every_point[n:].any()
+            with_midpoints = HJBFEMSolver(_problem_on(geometry, cost=PotentialCost(lambda x: 0.0)))
+            np.testing.assert_array_equal(with_midpoints._coupling_point_measure().weights, measure.weights)
 
-    mesh = _uneven(kind).mesh_data
-    mirror = {"quad": [3, 2, 1, 0], "hexahedron": [0, 2, 1, 3, 4, 6, 5, 7]}.get(kind)  # hexahedra: swap y and z
-    order = [1, 0, *range(2, mesh.elements.shape[1])] if mirror is None else mirror
-    mesh.elements[0] = mesh.elements[0][order]
-    np.testing.assert_allclose(mesh.nodal_measure(), measure.weights, rtol=1e-13, atol=0.0)
-    if kind == "quad":
-        mesh.elements[0] = mesh.elements[0][[0, 2, 1, 3]]
-        with pytest.raises(
-            ValueError, match=r"1 of the mesh's 16 quad elements fold over themselves, the first element 0"
-        ):
+        mesh = _uneven(kind).mesh_data
+        mirror = {"quad": [3, 2, 1, 0], "hexahedron": [0, 2, 1, 3, 4, 6, 5, 7]}.get(kind)  # hexahedra: swap y and z
+        order = [1, 0, *range(2, mesh.elements.shape[1])] if mirror is None else mirror
+        mesh.elements[0] = mesh.elements[0][order]
+        np.testing.assert_allclose(mesh.nodal_measure(), measure.weights, rtol=1e-13, atol=0.0)
+        if kind == "quad":
+            mesh.elements[0] = mesh.elements[0][[0, 2, 1, 3]]
+            with pytest.raises(
+                ValueError, match=r"1 of the mesh's 16 quad elements fold over themselves, the first element 0"
+            ):
+                mesh.nodal_measure()
+        mesh.vertices[mesh.elements[0]] = mesh.vertices[mesh.elements[0][0]]
+        with pytest.raises(ValueError, match=rf"{kind} elements have no volume, the first element 0"):
             mesh.nodal_measure()
-    mesh.vertices[mesh.elements[0]] = mesh.vertices[mesh.elements[0][0]]
-    with pytest.raises(ValueError, match=rf"{kind} elements have no volume, the first element 0"):
-        mesh.nodal_measure()
 
 
 @pytest.mark.parametrize("route", ["problem.solve()", "MultiPopulationIterator", "solve_hjb_system"])
