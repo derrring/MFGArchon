@@ -967,14 +967,13 @@ class GridNetwork(NetworkGeometry):
         return neighbors
 
     def compute_distance_matrix(self) -> np.ndarray:
-        """Compute Manhattan distances on grid."""
+        """Manhattan distances on the grid, the shorter way round each axis where it is periodic."""
+        rows, columns = np.divmod(np.arange(self.num_nodes), self.width)
         distances = np.zeros((self.num_nodes, self.num_nodes))
 
-        for i in range(self.num_nodes):
-            for j in range(self.num_nodes):
-                i1, j1 = divmod(i, self.width)
-                i2, j2 = divmod(j, self.width)
-                distances[i, j] = abs(i1 - i2) + abs(j1 - j2)
+        for position, length in ((rows, self.height), (columns, self.width)):
+            apart = np.abs(position[:, None] - position)
+            distances += np.minimum(apart, length - apart) if self.periodic else apart
 
         return distances
 

@@ -11,10 +11,12 @@ The oracles of the approved plan (#2910, issuecomment-6724735013), stage 1:
 import pytest
 
 import numpy as np
+from scipy.sparse.csgraph import shortest_path
 
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BoundaryConditions, no_flux_bc
 from mfgarchon.geometry.boundary.types import BCType
+from mfgarchon.geometry.graph.network_geometry import GridNetwork
 from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.operators import laplacian_operator
 
@@ -83,6 +85,9 @@ READERS = {
     "TensorProductGrid.wrap_coordinates": _wrapped_by_wrap_coordinates,
     "TensorProductGrid.compute_periodic_distance": _wrapped_by_distance,
     "the grid's Laplacian": _wrapped_by_laplacian,
+    "get_boundary_regions": lambda g: tuple(
+        axis for axis in range(2) if not {f"{'xy'[axis]}_min", f"{'xy'[axis]}_max"} & set(g.get_boundary_regions())
+    ),
 }
 
 
@@ -116,3 +121,11 @@ def test_a_shift_along_a_wrapped_axis_commutes_with_the_laplacian(spelling):
     out = (operator @ full(distinct).ravel()).reshape(N, N)[: N - 1]
     out_shifted = (operator @ full(shifted).ravel()).reshape(N, N)[: N - 1]
     np.testing.assert_allclose(out_shifted, np.roll(out, 1, axis=0), atol=1e-10)
+
+
+def test_a_grid_networks_distances_are_the_shortest_paths_on_its_edges():
+    for width, height in ((5, 1), (2, 3), (3, 4), (6, 5)):
+        for periodic in (True, False):
+            network = GridNetwork(width, height, periodic=periodic)
+            paths = shortest_path(network.get_adjacency_matrix(), unweighted=True)
+            np.testing.assert_array_equal(network.compute_distance_matrix(), paths, err_msg=f"{width}x{height}")

@@ -19,7 +19,6 @@ from mfgarchon.operators.stencils.finite_difference import (
     gradient_backward,
     gradient_central,
     gradient_forward,
-    gradient_nd,
     gradient_upwind,
     laplacian_stencil_1d,
     laplacian_stencil_nd,
@@ -559,26 +558,6 @@ class TestStencilCoefficients:
 # =============================================================================
 
 
-class TestGradientND:
-    """Tests for gradient_nd helper."""
-
-    @pytest.mark.unit
-    def test_2d_linear(self):
-        """Gradient of u=3x+2y should be [3, 2] (interior)."""
-        nx, ny = 30, 30
-        x = np.linspace(0, 1, nx, endpoint=False)
-        y = np.linspace(0, 1, ny, endpoint=False)
-        dx, dy = x[1] - x[0], y[1] - y[0]
-        X, Y = np.meshgrid(x, y, indexing="ij")
-
-        u = 3.0 * X + 2.0 * Y
-        grad = gradient_nd(u, spacings=[dx, dy])
-
-        assert len(grad) == 2
-        np.testing.assert_allclose(grad[0][2:-2, 2:-2], 3.0, atol=1e-10)
-        np.testing.assert_allclose(grad[1][2:-2, 2:-2], 2.0, atol=1e-10)
-
-
 class TestLaplacianWithBC:
     """Tests for laplacian_with_bc composite function."""
 
@@ -613,17 +592,12 @@ class TestBackendRollEquivalence:
 
         rng = np.random.RandomState(0)
         a = rng.rand(6, 5)
-        sp = [0.2, 0.3]
         be = TorchBackend(device="cpu")
         t = be.array_module.tensor(a, dtype=be.array_module.float64)
 
         # stencil module (xp = torch module directly), the path the GPU particle solver hits
         g_t = gradient_central(t, axis=1, h=0.1, xp=be.array_module)
         assert np.allclose(g_t.numpy(), gradient_central(a, axis=1, h=0.1, xp=np))
-        assert all(
-            np.allclose(x.numpy(), y)
-            for x, y in zip(gradient_nd(t, sp, xp=be.array_module), gradient_nd(a, sp, xp=np), strict=True)
-        )
 
 
 if __name__ == "__main__":

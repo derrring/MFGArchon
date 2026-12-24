@@ -1174,7 +1174,16 @@ class HJBFDMSolver(BaseHJBSolver):
             - Issue #622: Strict Achdou adjoint mode implementation
             - solve_hjb_step_with_matrix(): Uses externally provided matrix
             - build_linearized_operator(): the exact derivative, whose transpose the strict-adjoint FP step uses
+
+        Raises:
+            NotImplementedError: If the geometry has a periodic axis; no entry crosses the seam (#2911).
         """
+        periodic = periodic_axes(self.problem.geometry)
+        if periodic:
+            raise NotImplementedError(
+                f"build_advection_matrix: {type(self.problem.geometry).__name__} declares axes {sorted(periodic)} "
+                f"periodic, and this matrix has no entry across the seam, so it would treat them as walls (#2911)."
+            )
         if self.dimension == 1:
             return self._build_advection_matrix_1d(U, time=time)
         else:

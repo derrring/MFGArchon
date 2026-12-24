@@ -46,7 +46,7 @@ References:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy import sparse
@@ -60,30 +60,6 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from mfgarchon.geometry.base import CartesianGrid
-
-
-# =============================================================================
-# Geometry Protocol for Operator Construction
-# =============================================================================
-
-
-@runtime_checkable
-class OperatorGeometry(Protocol):
-    """
-    Protocol for geometry objects that can be used for operator construction.
-
-    This is a subset of GeometryProtocol focused on what operators need.
-    Any geometry implementing these methods can be used with get_boundary_indices_from_geometry().
-    """
-
-    @property
-    def dimension(self) -> int:
-        """Spatial dimension."""
-        ...
-
-    def get_grid_shape(self) -> tuple[int, ...]:
-        """Return grid shape as tuple (Nx, Ny, ...)."""
-        ...
 
 
 @dataclass
@@ -703,78 +679,6 @@ def build_advection_matrix_from_geometry(
     dx = spacing[0]
 
     return build_advection_matrix_1d(Nx, dx, velocity, dt, bc_type, upwind)
-
-
-def get_boundary_indices_from_geometry(
-    geometry: OperatorGeometry,
-) -> dict[str, list[int]]:
-    """
-    Get boundary indices organized by boundary region from geometry (nD).
-
-    Returns dict mapping boundary names to flat indices:
-    - 1D: {"x_min": [0], "x_max": [Nx-1]}
-    - 2D: {"x_min": [...], "x_max": [...], "y_min": [...], "y_max": [...]}
-    - 3D: adds z_min, z_max
-    - nD: adds w_min, w_max, v_min, v_max, ...
-
-    Args:
-        geometry: Geometry object implementing OperatorGeometry protocol
-
-    Returns:
-        Dict mapping boundary names to lists of flat indices (row-major order)
-    """
-    dim = geometry.dimension
-    grid_shape = geometry.get_grid_shape()
-
-    # Initialize result dict
-    # Convention: x, y, z for dims ≤ 3; x_1, x_2, ..., x_d for dims > 3
-    result = {}
-    for d in range(dim):
-        axis = _get_axis_name(d, dim)
-        result[f"{axis}_min"] = []
-        result[f"{axis}_max"] = []
-
-    # Total points
-    N_total = int(np.prod(grid_shape))
-
-    # Check each point
-    for flat_idx in range(N_total):
-        multi_idx = _flat_to_multi_index(flat_idx, grid_shape)
-
-        for d in range(dim):
-            axis = _get_axis_name(d, dim)
-            if multi_idx[d] == 0:
-                result[f"{axis}_min"].append(flat_idx)
-            if multi_idx[d] == grid_shape[d] - 1:
-                result[f"{axis}_max"].append(flat_idx)
-
-    return result
-
-
-def _flat_to_multi_index(flat_idx: int, shape: tuple[int, ...]) -> tuple[int, ...]:
-    """Convert flat index to multi-index (row-major/C order)."""
-    multi_idx = []
-    remaining = flat_idx
-    for i, _dim_size in enumerate(shape):
-        stride = int(np.prod(shape[i + 1 :])) if i + 1 < len(shape) else 1
-        idx = remaining // stride
-        remaining = remaining % stride
-        multi_idx.append(idx)
-    return tuple(multi_idx)
-
-
-def _get_axis_name(dim_index: int, total_dims: int) -> str:
-    """
-    Get axis name for dimension index.
-
-    Convention:
-    - If total_dims ≤ 3: use x, y, z
-    - If total_dims > 3: use x_1, x_2, ..., x_d for ALL dimensions
-    """
-    if total_dims <= 3:
-        return ["x", "y", "z"][dim_index]
-    else:
-        return f"x_{dim_index + 1}"  # x_1, x_2, x_3, x_4, ...
 
 
 # =============================================================================

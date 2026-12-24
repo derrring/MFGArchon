@@ -32,7 +32,7 @@ from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import no_flux_bc
+from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, no_flux_bc
 
 _N = 41
 
@@ -51,12 +51,14 @@ def _ripple(dimension: int):
     return lambda x: np.cos(4 * np.pi * np.asarray(x[0])) * np.cos(4 * np.pi * np.asarray(x[1]))
 
 
-def _problem(n: int = _N, shape: tuple[int, ...] | None = None, periodic: bool = False) -> MFGProblem:
+def _problem(
+    n: int = _N, shape: tuple[int, ...] | None = None, periodic: bool = False, grid: TensorProductGrid | None = None
+) -> MFGProblem:
     """No-flux fixture whose terminal condition has interior local maxima, where the presets separate. ``periodic``:
-    the grid declares every axis periodic instead (#3125)."""
+    the grid declares every axis periodic instead (#3125). ``grid``: this one, of ``shape``, instead."""
     points = list(shape) if shape is not None else [n]
     dimension = len(points)
-    grid = TensorProductGrid(
+    grid = grid or TensorProductGrid(
         bounds=[(0.0, 1.0)] * dimension,
         Nx_points=points,
         boundary_conditions=None if periodic else no_flux_bc(dimension=dimension),
@@ -350,14 +352,24 @@ def test_the_operator_follows_the_solvers_resolved_boundary_conditions():
     assert 9 in wrapped, f"wall row 0 touches columns {wrapped} on a ramp; a periodic wall must cross the seam"
 
 
-def test_the_strict_adjoint_operator_refuses_a_periodic_geometry():
+def test_the_hjb_matrices_refuse_a_periodic_geometry():
     """`build_linearized_operator` assembles every boundary row as a no-flux wall's (#1564), so on an axis the
     geometry declares periodic its transpose would move the density as if the seam were a wall, with no error. The
     BC of a torus has no segment for the operator's BC gate to refuse, so it is refused from the geometry (#3125).
+    `build_advection_matrix` has no entry across the seam either (#2911).
     """
-    problem = _problem(shape=(21, 11), periodic=True)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        solver = HJBFDMSolver(problem)
-    with pytest.raises(NotImplementedError, match="periodic"):
-        solver.build_linearized_operator(np.zeros((21, 11)), np.ones((21, 11)))
+    walls = [BCSegment(name=face, bc_type=BCType.NO_FLUX, boundary=face) for face in ("x_min", "x_max")]
+    cylinder = TensorProductGrid(
+        bounds=[(0.0, 1.0)] * 2,
+        Nx_points=[21, 11],
+        boundary_conditions=BoundaryConditions(segments=walls, dimension=2),
+        periodic_dims=(1,),
+    )
+    for grid, axes in ((None, r"\[0, 1\]"), (cylinder, r"\[1\]")):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            solver = HJBFDMSolver(_problem(shape=(21, 11), periodic=True, grid=grid))
+        with pytest.raises(NotImplementedError, match="periodic"):
+            solver.build_linearized_operator(np.zeros((21, 11)), np.ones((21, 11)))
+        with pytest.raises(NotImplementedError, match=f"build_advection_matrix: .* axes {axes} periodic"):
+            solver.build_advection_matrix(np.zeros((21, 11)))

@@ -527,45 +527,6 @@ def get_laplacian_stencil_coefficients(h: float) -> tuple[list[int], list[float]
     return [-1, 0, 1], [1.0 / h2, -2.0 / h2, 1.0 / h2]
 
 
-def gradient_nd(
-    u: NDArray,
-    spacings: list[float] | tuple[float, ...],
-    xp: type = np,
-) -> list[NDArray]:
-    """
-    Compute gradient in all dimensions using central differences.
-
-    This is a simple wrapper that applies gradient_central to each dimension.
-    No boundary condition handling - uses periodic wrapping via np.roll.
-
-    Replaces tensor_calculus.gradient_simple for particle methods where
-    BC is handled separately.
-
-    Args:
-        u: Input n-dimensional array
-        spacings: Grid spacing per dimension [h₀, h₁, ..., hd₋₁]
-        xp: Array module (numpy or cupy for GPU)
-
-    Returns:
-        List of gradient arrays, one per dimension: [∂u/∂x₀, ∂u/∂x₁, ...]
-
-    Example:
-        >>> u = np.sin(np.linspace(0, 2*np.pi, 100))
-        >>> grad = gradient_nd(u, spacings=[0.1])
-        >>> # grad[0] contains ∂u/∂x
-
-    Note:
-        Issue #625: Added to replace tensor_calculus.gradient_simple
-    """
-    gradients = []
-    for axis, h in enumerate(spacings):
-        if h > 1e-14:
-            gradients.append(gradient_central(u, axis=axis, h=h, xp=xp))
-        else:
-            gradients.append(xp.zeros_like(u))
-    return gradients
-
-
 def laplacian_with_bc(
     u: NDArray,
     spacings: list[float] | tuple[float, ...],
@@ -663,7 +624,6 @@ __all__ = [
     "DEFAULT_NUMERICAL_HAMILTONIAN",
     "gradient_upwind_by_velocity",
     "divergence_upwind_by_velocity",
-    "gradient_nd",
     # Boundary handling
     "fix_boundaries_one_sided",
     # Second-order derivatives

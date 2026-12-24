@@ -27,7 +27,6 @@ Normal-based (explicit strategy selection):
 
 Detection:
     >>> geom.is_near_corner(points)  # Boolean array
-    >>> geom.get_boundary_faces_at_point(point)  # List of (dim, side) tuples
 
 Module Structure:
     corner/
