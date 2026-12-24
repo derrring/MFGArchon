@@ -186,6 +186,34 @@ class _BoxNeighbours:
         return wrap_displacement(a - b, {axis: self._period[axis] for axis in self._periodic})
 
 
+class _PeriodicPoissonDisk(PoissonDiskSampler):
+    """`PoissonDiskSampler` on a box with periodic axes, ``periods`` by axis: its smallest distance holds the short way
+    round (#2911)."""
+
+    def __init__(self, bounds: list[tuple[float, float]], config: MCConfig, periods: dict[int, float]):
+        super().__init__(bounds, config)
+        self._periods = periods
+
+    def _build_grid(self, r: float) -> tuple[NDArray, tuple[int, ...], NDArray]:
+        grid, shape, sizes = super()._build_grid(r)
+        for axis, period in self._periods.items():  # the cells fill the period, so that none is cut short at the seam
+            sizes[axis] = period / shape[axis]
+        return grid, shape, sizes
+
+    def _placed(self, candidate: NDArray) -> NDArray:
+        return wrap_positions(candidate, self.domain, tuple(self._periods))
+
+    def _difference(self, a: NDArray, b: NDArray) -> NDArray:
+        return wrap_displacement(a - b, self._periods)
+
+    def _cells_near(self, cell: tuple[int, ...], cell_size: NDArray, r: float) -> list[Iterable[int]]:
+        near = super()._cells_near(cell, cell_size, r)
+        for axis in self._periods:
+            reach, count = int(np.ceil(r / cell_size[axis])), self._grid_shape[axis]
+            near[axis] = {c % count for c in range(cell[axis] - reach, cell[axis] + reach + 1)}  # each cell once
+        return near
+
+
 def _neighbours_in(geometry: GeometryProtocol, points: NDArray) -> _BoxNeighbours:
     """`_BoxNeighbours` of ``points`` in the bounds and periodic axes ``geometry`` declares."""
     return _BoxNeighbours(points, list(zip(*geometry.get_bounds(), strict=True)), periodic_axes(geometry))
@@ -321,7 +349,8 @@ class CartesianGridCollocation(BaseCollocationStrategy):
                 points = self._refine_lloyd_cartesian(points, bounds, refine_steps)
             return points
         elif method == "poisson_disk":
-            sampler = PoissonDiskSampler(bounds, config, periodic_dims=tuple(periodic_axes(self.geometry)))
+            periodic = periodic_axes(self.geometry)
+            sampler = _PeriodicPoissonDisk(bounds, config, periodic) if periodic else PoissonDiskSampler(bounds, config)
         elif method == "sobol":
             sampler = QuasiMCSampler(bounds, config, "sobol")
         else:

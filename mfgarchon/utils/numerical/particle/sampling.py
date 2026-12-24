@@ -22,7 +22,7 @@ Mathematical Foundation:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable
 from dataclasses import KW_ONLY, dataclass
 from itertools import product
 
@@ -396,7 +396,6 @@ class PoissonDiskSampler(MCSampler):
         config: MCConfig,
         min_distance: float | None = None,
         k_candidates: int = 30,
-        periodic_dims: Sequence[int] = (),
     ):
         """
         Initialize Poisson Disk sampler.
@@ -409,11 +408,6 @@ class PoissonDiskSampler(MCSampler):
             k_candidates: Number of candidate points to try around each active
                          point before rejection. Higher values give denser
                          packing but slower sampling. Default 30 is standard.
-            periodic_dims: The axes that wrap. On them ``min_distance`` holds the
-                         short way round, and points go past the end to the start.
-
-        Raises:
-            ValueError: where ``periodic_dims`` names an axis the domain does not have.
         """
         super().__init__(domain, config)
         self.min_distance = min_distance
@@ -423,13 +417,6 @@ class PoissonDiskSampler(MCSampler):
         self._domain_min = np.array([b[0] for b in domain])
         self._domain_max = np.array([b[1] for b in domain])
         self._domain_size = self._domain_max - self._domain_min
-        unknown = [axis for axis in periodic_dims if axis not in range(len(domain))]
-        if unknown:
-            raise ValueError(
-                f"PoissonDiskSampler: periodic_dims names axis {unknown[0]!r}, but this {len(domain)}-D domain's axes "
-                f"are 0 to {len(domain) - 1}."
-            )
-        self._wraps = np.isin(np.arange(len(domain)), list(periodic_dims))
 
     def _estimate_min_distance(self, num_samples: int) -> float:
         """Estimate minimum distance from target sample count."""
@@ -457,9 +444,7 @@ class PoissonDiskSampler(MCSampler):
         # Initialize grid with -1 (empty)
         grid = np.full(grid_shape, -1, dtype=np.int32)
 
-        # On an axis that wraps the cells fill the period, so that none is cut short at the seam.
-        cell_sizes = np.where(self._wraps, self._domain_size / np.array(grid_shape), cell_size)
-        return grid, grid_shape, cell_sizes
+        return grid, grid_shape, np.full(self.dimension, cell_size)
 
     def _point_to_grid_coords(self, point: NDArray, cell_size: NDArray) -> tuple[int, ...]:
         """Convert point coordinates to grid cell indices."""
@@ -490,21 +475,12 @@ class PoissonDiskSampler(MCSampler):
 
         r_squared = r * r
 
-        # The cells a neighbour can be in, each once: round an axis that wraps, else up to the walls
-        near = []
-        for cell, count, size, wraps in zip(cell_coords, self._grid_shape, cell_size, self._wraps, strict=True):
-            reach = int(np.ceil(r / size))
-            cells = range(cell - reach, cell + reach + 1)
-            near.append({c % count for c in cells} if wraps else [c for c in cells if 0 <= c < count])
-
-        for neighbor_coords in product(*near):
+        for neighbor_coords in product(*self._cells_near(cell_coords, cell_size, r)):
             # Check if cell contains a point
             point_idx = grid[neighbor_coords]
             if point_idx >= 0:
                 # Check distance
-                apart = np.abs(point - points[point_idx])
-                apart = np.where(self._wraps, np.minimum(apart, self._domain_size - apart), apart)
-                dist_squared = np.sum(apart**2)
+                dist_squared = np.sum(self._difference(point, points[point_idx]) ** 2)
                 if dist_squared < r_squared:
                     return False
 
@@ -553,12 +529,7 @@ class PoissonDiskSampler(MCSampler):
             found = False
             for _ in range(self.k_candidates):
                 # Generate random point in annulus [r, 2r]
-                candidate = self._generate_annulus_point(center, r)
-                if self._wraps.any():
-                    round_it = self._domain_min + (candidate - self._domain_min) % self._domain_size
-                    # The sum can round up to the end, which is the start.
-                    round_it = np.where(round_it >= self._domain_max, self._domain_min, round_it)
-                    candidate = np.where(self._wraps, round_it, candidate)
+                candidate = self._placed(self._generate_annulus_point(center, r))
 
                 if self._is_valid_point(candidate, points, grid, cell_size, r):
                     # Accept candidate
@@ -581,6 +552,22 @@ class PoissonDiskSampler(MCSampler):
         logger.debug(f"PoissonDisk: generated {len(result)} points (target: {num_samples})")
 
         return result
+
+    def _placed(self, candidate: NDArray) -> NDArray:
+        """Where a candidate goes in the domain. One outside the box stays outside, and is refused."""
+        return candidate
+
+    def _difference(self, a: NDArray, b: NDArray) -> NDArray:
+        """``a - b``, as the smallest distance is measured."""
+        return a - b
+
+    def _cells_near(self, cell: tuple[int, ...], cell_size: NDArray, r: float) -> list[Iterable[int]]:
+        """On each axis, the cells that can hold a point closer than ``r`` to one in ``cell``."""
+        reach = np.ceil(r / cell_size).astype(int)
+        return [
+            range(max(0, c - n), min(count, c + n + 1))
+            for c, n, count in zip(cell, reach, self._grid_shape, strict=True)
+        ]
 
     def _generate_annulus_point(self, center: NDArray, r: float) -> NDArray:
         """Generate random point in annulus [r, 2r] around center."""

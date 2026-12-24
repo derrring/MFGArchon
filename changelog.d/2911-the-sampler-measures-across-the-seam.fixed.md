@@ -3,7 +3,7 @@
   periodic axis change, except from `"sobol"` and `"uniform"` with no boundary points and none of the options below;
   those with walls on every axis are the same, except where a line below says so.
   - **`"poisson_disk"`**, the default of `generate_collocation`, kept its smallest distance only inside the box.
-    `PoissonDiskSampler` takes `periodic_dims` for it.
+    `PoissonDiskSampler`, used directly, still treats its box as one with walls.
   - **`min_separation`** left points closer than asked across the seam.
   - **`target_mesh_ratio`** pushed points to both ends of a periodic axis, where they nearly coincide, and reported a
     good `mesh_ratio`, `fill_distance` and `separation_distance`. Do not use a convergence study made with such points.
