@@ -423,7 +423,7 @@ class CartesianGridCollocation(BaseCollocationStrategy):
             raise ValueError(
                 f"CollocationSampler: {n_points} boundary points were asked for on a {type(self.geometry).__name__} "
                 f"with {n_corners} corners in {d}-D. "
-                + ("An interval has 2 boundary points." if d == 1 else f"Ask for at least {n_corners}.")
+                + ("An interval has exactly 2 boundary points." if d == 1 else f"Ask for at least {n_corners}.")
             )
         corner_normals = self._compute_corner_normals(corners, bounds, walled)
 
@@ -1358,7 +1358,7 @@ def _enforce_max_fill_distance(
             geometry,
             h_max,
             n_test_points=n_test_points,
-            seed=seed + iteration if seed else None,
+            seed=seed + iteration if seed is not None else None,
         )
 
         if len(gap_points) == 0:

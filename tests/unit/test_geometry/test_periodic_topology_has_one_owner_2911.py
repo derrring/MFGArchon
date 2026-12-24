@@ -258,6 +258,9 @@ def test_the_sampler_measures_distance_round_a_periodic_axis(wraps):
         if n_boundary == 0:  # 1.41 on a square lattice; 4 and more where a push goes the long way round
             assert best.mesh_ratio < 2.5
 
+    filled = [sampler.generate_collocation(40, 0, "sobol", seed=0, max_fill_distance=0.12).points for _ in range(2)]
+    np.testing.assert_array_equal(*filled)  # a seed of 0 is a seed
+
     ends = np.array([[2.01, -0.99], [2.99, -0.01]])
     measured = compute_mesh_distances(ends, bounds, periodic_dims=wraps)
     assert measured.separation_distance == pytest.approx(smallest(ends) / 2)

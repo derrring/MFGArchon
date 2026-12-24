@@ -12,4 +12,6 @@
 - **The boundary count on a box or grid is the count asked for (#2911).** In 3-D and above it differed when the points
   did not divide evenly over the faces: 12 gave 8, and 14 gave 16. A count that cannot be given raises `ValueError`: any
   on a torus, where `generate_collocation` warned and gave none; fewer than the corners, which gave the corners; and
-  any but 2 on an interval, which gave repeated points.
+  any but 2 on an interval, which gave repeated points. In 3-D and above the points of a face still lie on its
+  diagonal, whatever their number (#3167).
+- **`max_fill_distance` with `seed=0`** gives the same points on each run. The seed 0 was read as no seed (#2911).
