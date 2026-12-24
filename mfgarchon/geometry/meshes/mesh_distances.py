@@ -19,6 +19,7 @@ from typing import NamedTuple
 import numpy as np
 
 from mfgarchon.geometry.collocation import _BoxNeighbours
+from mfgarchon.geometry.protocols.topology import validated_periodic_dims
 
 
 class MeshDistances(NamedTuple):
@@ -70,7 +71,7 @@ def compute_mesh_distances(
     """
     _N, d = collocation_points.shape
 
-    neighbours = _BoxNeighbours(collocation_points, domain_bounds, periodic_dims)
+    neighbours = _BoxNeighbours(collocation_points, domain_bounds, validated_periodic_dims(periodic_dims, d))
 
     # 1. Separation distance: HALF of min distance between any two points
     # This follows Wendland's definition: q = (1/2) * min_{j≠k} ||x_j - x_k||

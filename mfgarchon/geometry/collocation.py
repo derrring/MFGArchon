@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
-from mfgarchon.geometry.boundary.periodic import wrap_positions
+from mfgarchon.geometry.boundary.periodic import wrap_displacement, wrap_positions
 
 # Issue #543: Runtime import for isinstance() checks
 from mfgarchon.geometry.protocol import GeometryProtocol
@@ -166,7 +166,8 @@ class _BoxNeighbours:
         """``points`` as cKDTree takes them: in [0, period) on a periodic axis."""
         if not self._periodic:
             return points
-        placed = wrap_positions(points, self._bounds, self._periodic) - self._low
+        # `wrap_positions` returns the dtype it is given, which cuts a wrapped integer.
+        placed = wrap_positions(np.asarray(points, dtype=float), self._bounds, self._periodic) - self._low
         # The subtraction can round a value just below the high end up to the period, which is the low end.
         return np.where((self._period > 0) & (placed >= self._period), 0.0, placed)
 
@@ -182,10 +183,7 @@ class _BoxNeighbours:
 
     def difference(self, a: NDArray, b: NDArray) -> NDArray:
         """``a - b``, the short way round."""
-        diff = a - b
-        for axis in self._periodic:
-            diff[axis] -= self._period[axis] * np.round(diff[axis] / self._period[axis])
-        return diff
+        return wrap_displacement(a - b, {axis: self._period[axis] for axis in self._periodic})
 
 
 def _neighbours_in(geometry: GeometryProtocol, points: NDArray) -> _BoxNeighbours:
@@ -323,7 +321,7 @@ class CartesianGridCollocation(BaseCollocationStrategy):
                 points = self._refine_lloyd_cartesian(points, bounds, refine_steps)
             return points
         elif method == "poisson_disk":
-            sampler = PoissonDiskSampler(bounds, config)
+            sampler = PoissonDiskSampler(bounds, config, periodic_dims=tuple(periodic_axes(self.geometry)))
         elif method == "sobol":
             sampler = QuasiMCSampler(bounds, config, "sobol")
         else:
@@ -400,8 +398,8 @@ class CartesianGridCollocation(BaseCollocationStrategy):
         first. A periodic axis has no face (#2911): the points go round it, and a corner is where two walls meet.
 
         Raises:
-            ValueError: where ``n_points`` points cannot be placed: on a torus, which has no boundary; below the number
-                of corners; and on an interval for any number but 2.
+            ValueError: where ``n_points`` points cannot be placed: on a torus, which has no boundary; below
+                the number of corners; and on an interval for any number but 2.
         """
         bounds = self._get_bounds()
         d = self.dimension
@@ -1657,6 +1655,9 @@ class CollocationSampler:
         Returns:
             Tuple of (points, normals)
         """
+        if n_points == 0:
+            return np.zeros((0, self.geometry.dimension)), np.zeros((0, self.geometry.dimension))
+
         # Check if strategy supports refine_steps
         import inspect
 

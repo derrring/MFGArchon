@@ -261,9 +261,22 @@ def test_the_sampler_measures_distance_round_a_periodic_axis(wraps):
     filled = [sampler.generate_collocation(40, 0, "sobol", seed=0, max_fill_distance=0.12).points for _ in range(2)]
     np.testing.assert_array_equal(*filled)  # a seed of 0 is a seed
 
-    ends = np.array([[2.01, -0.99], [2.99, -0.01]])
-    measured = compute_mesh_distances(ends, bounds, periodic_dims=wraps)
-    assert measured.separation_distance == pytest.approx(smallest(ends) / 2)
+    blue = sampler.generate_collocation(150, 0, "poisson_disk", seed=1).points  # the default method
+    assert smallest(blue) >= 0.7 / np.sqrt(150) - 1e-12  # 0.7 (volume / count)^(1/2), the distance it states
+
+    both = sampler.generate_collocation(40, 0, "sobol", seed=0, min_separation=0.04, max_fill_distance=0.12)
+    assert smallest(both.points) >= 0.04 - 1e-12
+
+    lloyd = sampler.generate_collocation(200, 0, "lloyd", seed=0).points
+    for axis in wraps:  # no wall pushes points off the seam: about 0.06 * 200 = 12 are this near it
+        assert np.sum(np.abs(lloyd[:, axis] - bounds[axis].mean()) > 0.47) >= 6
+
+    ends = np.array([[2, 0], [3, 1]])  # integers, which a wrap must not cut
+    measured = compute_mesh_distances(ends, [(1.5, 3.0), (-0.5, 1.0)], periodic_dims=wraps)
+    apart = [0.5 if axis in wraps else 1.0 for axis in range(2)]
+    assert measured.separation_distance == pytest.approx(np.hypot(*apart) / 2)
+    with pytest.raises(ValueError, match="names axis -1"):
+        compute_mesh_distances(ends, bounds, periodic_dims=(-1,))
 
 
 @pytest.mark.parametrize(
