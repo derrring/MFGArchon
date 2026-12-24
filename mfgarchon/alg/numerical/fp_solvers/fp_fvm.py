@@ -275,10 +275,8 @@ class FPFVMSolver(BaseFPSolver):
         if diffusion == 0.0:
             return None
         # The grid's periodic axes wrap, each over the nodes its layout makes distinct (#1822, #3125); the BC
-        # governs the faces of the others. `mass_conservative` gates only no-flux/Neumann.
-        laplacian = laplacian_operator(
-            self.problem.geometry, bc=self.boundary_conditions, mass_conservative=True
-        ).as_scipy_sparse()
+        # governs the faces of the others.
+        laplacian = laplacian_operator(self.problem.geometry, bc=self.boundary_conditions).as_scipy_sparse()
         n_total = int(np.prod(shape))
         system = sparse.eye(n_total, format="csc") - dt * diffusion * laplacian
         return splu(system.tocsc())

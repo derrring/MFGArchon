@@ -406,7 +406,7 @@ class TestMassConservation1D:
 class TestExplicitDriftNoFluxDiffusionConservation:
     """Issue #1184: the explicit-drift FP path's implicit DIFFUSION sub-step must conserve
     mass at no-flux walls. The diffusion matrix is `LaplacianOperator.as_scipy_sparse()`; with
-    the column-conservative (mass_conservative=True) no-flux stencil, pure diffusion of a
+    its no-flux stencil, pure diffusion of a
     wall-touching density conserves mass to machine precision (was ~0.84% leak from the
     column-sum defect). The advection sub-step's non-conservation under drift is a separate
     follow-up (#1184 step 4)."""

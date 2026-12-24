@@ -95,12 +95,9 @@ def laplacian_operator(
     *,
     bc: BoundaryConditions | None,
     time: float | None = None,
-    mass_conservative: bool = False,
 ) -> LaplacianOperator:
     """The Laplacian on ``geometry`` under ``bc``. The other arguments are `LaplacianOperator`'s."""
-    return LaplacianOperator(
-        **_on_grid(geometry, bc, "laplacian_operator"), time=time, mass_conservative=mass_conservative
-    )
+    return LaplacianOperator(**_on_grid(geometry, bc, "laplacian_operator"), time=time)
 
 
 def gradient_operator(

@@ -199,8 +199,7 @@ class AdvectionOperator(LinearOperator):
                 wall: ``max|1ᵀA| = 4.39`` (1-D) and ``17.06`` (2-D) against ``max|wᵀA| = 0``.
                 Default ``False`` takes the node-based divergence upwinded by the sign of the
                 velocity (#2309), which is conservative in the interior but leaks ``±(v·m)``
-                at no-flux walls. Mirrors ``LaplacianOperator.mass_conservative``
-                (Issue #1184 diffusion half / #1202).
+                at no-flux walls.
             periods: The periodic axes of the grid the field lives on, each with its period L, as
                 ``periodic_axes(geometry)`` gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. A
                 ``bc`` that names a face of such an axis, or carries any condition when every axis wraps, is refused.

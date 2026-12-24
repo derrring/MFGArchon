@@ -94,8 +94,6 @@ class LaplacianOperator(LinearOperator):
         bc: BoundaryConditions | None = None,
         order: int = 2,
         time: float | None = None,
-        mass_conservative: bool = False,
-        coefficient_field: NDArray | None = None,
         periods: dict[int, float] | None = None,
     ):
         """
@@ -108,39 +106,6 @@ class LaplacianOperator(LinearOperator):
                 must then be in ``periods``.
             order: Discretization order (currently only order=2 supported)
             time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
-            mass_conservative: Gates ``coefficient_field`` only. It used to select between two
-                wall stencils and no longer does: since #2145 both emit ``diag -2/h²,
-                neighbor +2/h²`` and ``as_scipy_sparse()`` returns byte-identical matrices
-                whenever ``coefficient_field is None`` (with a field, ``__init__`` refuses
-                ``False``, so the other branch is unreachable rather than different).
-
-                **The trade-off this argument used to document does not exist.** It said
-                ``False`` "leaks mass ... because ``1ᵀL ≠ 0``" and ``True`` conserves "at the
-                cost of 1st-order wall accuracy". Both branches were exactly conservative, for
-                different measures, and the one described as leaking was the one conserving the
-                real mass. ``1ᵀL = 0`` is column conservation under UNIFORM weights -- it
-                conserves ``sum(m)``, and this grid is endpoint-inclusive, so the wall lies ON
-                the end node, that node owns ``h/2``, and the measure is the trapezoid. The
-                statement that holds is ``wᵀL = 0``. Measured on n = 5/9/21:
-
-                    -1/h² (the old "conservative")  max|1ᵀL| = 0          max|wᵀL| = 2/4/10
-                    -2/h² (the old "leaking")       max|1ᵀL| = 16/64/400  max|wᵀL| = 0
-
-                And the accuracy half was worse than "1st-order": the old wall row converged to
-                exactly HALF of ``u''``, order 0.00, error → π²/2 at every resolution. That is
-                #1904's "converges to HALF the true value" and #1935's wall order 0.00 against
-                2.00. The cost was never the price of conservation; it was the price of the
-                wrong measure.
-
-                The argument is kept because ``coefficient_field`` requires it and production
-                sites pass it; removing it is a breaking API change, not a cleanup.
-            coefficient_field: Optional per-point diffusion field ``D(x)`` (same shape as the
-                field) for a spatially-varying ``∇·(D∇·)`` (Issue #1183). Only honored by
-                ``as_scipy_sparse()`` with ``mass_conservative=True``: the stencil uses the
-                face-averaged ``D_{i+1/2} = ½(D_i + D_{i+1})``, so the flux telescopes and
-                ``wᵀL = 0`` holds even for varying ``D`` (a *point-value* ``D_i·Δ`` would leak).
-                Measured on a varying field: ``max|1ᵀL| = 89.52``, ``max|wᵀL| = 1.78e-15``.
-                ``None`` (default) builds the unit Laplacian (caller multiplies by a scalar ``D``).
             periods: The periodic axes of the grid the field lives on, each with its period L, as
                 ``periodic_axes(geometry)`` gives them (#3125). Such an axis wraps, over ``n - 1`` distinct nodes when
                 its last node is the first's twin and ``n`` otherwise (``periodic_layout``); `wrapped_axes` states what
@@ -164,8 +129,6 @@ class LaplacianOperator(LinearOperator):
         self.periods = wrapped_axes(bc, periods=periods, dimension=len(field_shape))
         self.order = order
         self.time = time
-        self.mass_conservative = mass_conservative
-        self.coefficient_field = None if coefficient_field is None else np.asarray(coefficient_field, dtype=np.float64)
 
         # Validate
         if len(self.spacings) != len(self.field_shape):
@@ -173,17 +136,6 @@ class LaplacianOperator(LinearOperator):
 
         if order != 2:
             raise ValueError(f"Only order=2 currently supported, got {order}")
-
-        if self.coefficient_field is not None:
-            if self.coefficient_field.shape != self.field_shape:
-                raise ValueError(
-                    f"coefficient_field shape {self.coefficient_field.shape} != field_shape {self.field_shape}"
-                )
-            if not mass_conservative:
-                raise ValueError(
-                    "coefficient_field requires mass_conservative=True (variable-coefficient diffusion "
-                    "is only assembled in the conservative finite-volume branch; Issue #1183)."
-                )
 
         # Compute operator shape
         N = int(np.prod(field_shape))
@@ -377,73 +329,6 @@ class LaplacianOperator(LinearOperator):
                 cols_list.append(right_flat)
                 vals_list.append(np.full(N, 1.0 / h2))
 
-            elif bc_type in ("neumann", "no_flux") and self.mass_conservative:
-                # Finite-volume zero-flux stencil (Issue #1184): omit the ghost face at the
-                # wall so each cell's row telescopes against its neighbours' columns. Since
-                # #2145 that telescoping is against the CONTROL VOLUMES (wᵀL = 0, not 1ᵀL = 0)
-                # and the wall row is second order -- see the `mass_conservative` argument
-                # docstring, and the derivation at the wall block below.
-                # Each face carries the face-averaged diffusion D_{i+1/2} = ½(D_i + D_{i+1})
-                # (Issue #1183); with no coefficient_field every face coefficient is 1 (the
-                # caller multiplies the unit Laplacian by a scalar D -> byte-identical).
-                d_flat = None if self.coefficient_field is None else self.coefficient_field.ravel()
-                ii = all_idx[interior]
-                amin = all_idx[at_min]
-                amax = all_idx[at_max]
-                if d_flat is None:
-                    f_lo_i = np.ones(ii.size)
-                    f_hi_i = np.ones(ii.size)
-                    f_hi_min = np.ones(amin.size)
-                    f_lo_max = np.ones(amax.size)
-                else:
-                    f_lo_i = 0.5 * (d_flat[ii] + d_flat[ii - stride])  # face i-1/2
-                    f_hi_i = 0.5 * (d_flat[ii] + d_flat[ii + stride])  # face i+1/2
-                    f_hi_min = 0.5 * (d_flat[amin] + d_flat[amin + stride])
-                    f_lo_max = 0.5 * (d_flat[amax] + d_flat[amax - stride])
-
-                # Interior cell: diag -(f_lo+f_hi)/h², neighbors +f/h²
-                rows_list.append(ii)
-                cols_list.append(ii)
-                vals_list.append(-(f_lo_i + f_hi_i) / h2)
-                rows_list.append(ii)
-                cols_list.append(ii - stride)
-                vals_list.append(f_lo_i / h2)
-                rows_list.append(ii)
-                cols_list.append(ii + stride)
-                vals_list.append(f_hi_i / h2)
-
-                # Wall cells: only the single interior-facing face (zero flux through the wall),
-                # divided by the WALL CONTROL VOLUME h/2 rather than h (#2145). The grid is
-                # endpoint-inclusive, so the wall lies ON the end node and that node owns [0, h/2].
-                # The extra factor 2 is `h / (h/2)`.
-                #
-                # This is what made the flag's documented trade-off look real. The two branches
-                # differ only in these four lines, and each is EXACTLY conservative -- for a
-                # different measure. Measured on n = 5, 9, 21 with w the trapezoid weights:
-                #
-                #     -1/h^2 (this branch, before)   max|1^T L| = 0        max|w^T L| = 2 / 4 / 10
-                #     -2/h^2 (the ghost branch)      max|1^T L| = 16/64/400  max|w^T L| = 0
-                #
-                # `1^T L = 0` is column conservation under UNIFORM weights, i.e. it conserves
-                # `sum(m)`, which is not the mass on this grid. So the "1st-order wall accuracy"
-                # this branch was paying was not the price of conservation -- it was the price of
-                # the wrong measure, and #1904 / #1935 measured the same halving as wall order 0.00
-                # against 2.00. With the correct volume the stencil is both `w^T L = 0` and second
-                # order, and the trade-off the flag documents does not exist.
-                wall_scale = 2.0
-                rows_list.append(amin)
-                cols_list.append(amin)
-                vals_list.append(-wall_scale * f_hi_min / h2)
-                rows_list.append(amin)
-                cols_list.append(amin + stride)
-                vals_list.append(wall_scale * f_hi_min / h2)
-                rows_list.append(amax)
-                cols_list.append(amax)
-                vals_list.append(-wall_scale * f_lo_max / h2)
-                rows_list.append(amax)
-                cols_list.append(amax - stride)
-                vals_list.append(wall_scale * f_lo_max / h2)
-
             elif bc_type in ("neumann", "no_flux"):
                 # ALL points get diagonal -2/h² (interior and boundary)
                 rows_list.append(all_idx)
@@ -459,7 +344,8 @@ class LaplacianOperator(LinearOperator):
                 cols_list.append(all_idx[interior] + stride)
                 vals_list.append(np.full(int(interior.sum()), 1.0 / h2))
 
-                # Neumann boundary: mirror ghost → neighbor gets +2/h² (Issue #668 fix)
+                # Neumann boundary: mirror ghost → neighbor gets +2/h² (Issue #668 fix). So wᵀL = 0 for the trapezoid
+                # weights w, and an implicit step conserves mass (#2145)
                 rows_list.append(all_idx[at_min])
                 cols_list.append(all_idx[at_min] + stride)
                 vals_list.append(np.full(int(at_min.sum()), 2.0 / h2))
