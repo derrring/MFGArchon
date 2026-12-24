@@ -177,7 +177,7 @@ def godunov_update_nd(
     The algorithm:
     1. Select upwind neighbor in each dimension (minimum T)
     2. Sort dimensions by upwind value (smallest first)
-    3. Progressively add dimensions until solution is valid
+    3. Add the next dimension while the solution lies above its upwind value
 
     This ensures causality: information flows from known (small T) to unknown.
 
@@ -219,29 +219,19 @@ def godunov_update_nd(
     # Sort by upwind value (smallest first for causality)
     upwind_data.sort(key=lambda x: x[0])
 
-    # Progressively add dimensions
+    # Add an axis only while the solution without it lies above its upwind value. At a tie, rounding can
+    # leave the larger system just below that value, or without a root: the solution before it stands.
     rhs = 1.0 / (speed * speed)
-
-    for k in range(1, len(upwind_data) + 1):
-        # Try k-dimensional update with smallest k upwind values
-        T_solution = _solve_nd_quadratic(upwind_data[:k], rhs)
-
-        if T_solution is not None:
-            # Verify causality: T must be >= all included upwind values
-            T_max_upwind = upwind_data[k - 1][0]
-            if T_solution >= T_max_upwind:
-                # Check if adding more dimensions would give smaller T
-                # (continue to potentially find better solution)
-                if k < len(upwind_data):
-                    # Check if next dimension could contribute
-                    T_next = upwind_data[k][0]
-                    if T_solution > T_next:
-                        continue  # Try including more dimensions
-                return T_solution
-
-    # Fallback: 1D update with smallest upwind value
-    T_min, _, h_min = upwind_data[0]
-    return T_min + h_min / speed
+    T_solution = upwind_data[0][0] + upwind_data[0][2] / speed
+    for k in range(1, len(upwind_data)):
+        T_next = upwind_data[k][0]
+        if T_solution <= T_next:
+            break
+        T_with_next = _solve_nd_quadratic(upwind_data[: k + 1], rhs)
+        if T_with_next is None or T_with_next < T_next:
+            break
+        T_solution = T_with_next
+    return T_solution
 
 
 def _solve_nd_quadratic(
