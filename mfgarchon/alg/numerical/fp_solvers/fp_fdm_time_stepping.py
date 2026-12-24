@@ -837,8 +837,7 @@ def solve_timestep_explicit_with_drift(
     # Step 1: implicit diffusion (I/dt - L_D) m* = m^k/dt, mass-conservative no-flux stencil.
     if varying_sigma:
         # Per-point sigma (#1183), as Ito diffusion Delta(D m) (#2841): the unit mass-conservative Laplacian acting on
-        # D m, so w^T L = 0 (the weighted statement since #2145) carries over to any D. It replaced, under NO_FLUX, the
-        # face-averaged div(D grad m), which conserved mass too but is the FP of another SDE.
+        # D m, so w^T L = 0 (the weighted statement since #2145) carries over to any D.
         d_field = shared_at_repeated_endpoints(
             np.asarray(diffusion_from_volatility(sigma_arr, kind="field")), spans, shape
         )

@@ -739,7 +739,7 @@ class FPFDMSolver(BaseFPSolver):
         # Build the diffusion matrix.
         if varying_sigma:
             # Per-point sigma (#1183), as Ito diffusion Delta(D m) (#2841): the unit Laplacian acting on D m, the same
-            # owner the time stepping reads. It replaced the face-averaged div(D grad m), which is the FP of another SDE.
+            # owner the time stepping reads.
             d_field = shared_at_repeated_endpoints(
                 np.asarray(diffusion_from_volatility(sigma_arr, kind="field")),
                 periodic_axis_spans(self.problem.geometry),

@@ -33,11 +33,9 @@ exactly and neither conserves both. Measured on the step operator A, n = 5/9/21:
   the trapezoid integral. Second order at the wall: EOC 2.00, 2.00, 2.00 against an exact heat
   solution, against 0.73, 0.87, 0.94 for ``half_wall``, and 1.7e3 times more accurate at nx = 161.
 
-THIS IS NOT AN OPEN TRADE-OFF; #2145 SETTLED IT. `operators.differential.laplacian` carries the
-argument in full: on this grid ``w^T L = 0`` is the statement that holds, ``1^T L = 0`` is column
-conservation under the wrong weights, and the half wall's accuracy cost "was never the price of
-conservation; it was the price of the wrong measure". #2145 moved both of that operator's branches
-onto the mirror stencil.
+THIS IS NOT AN OPEN TRADE-OFF; #2145 SETTLED IT. On this grid ``w^T L = 0`` is the
+statement that holds and ``1^T L = 0`` is column conservation under the wrong weights, so the half
+wall pays its accuracy for nothing. #2145 moved `LaplacianOperator`'s matrix onto the mirror stencil.
 
 #2243 MOVED THE REST. Every call site OF THIS MODULE now names ``mirror``; ``half_wall`` has none.
 Measured in the PR that closed #2243 -- the wall EOC 0.73/0.87/0.94 -> 2.00/2.00/2.00 through the
@@ -46,10 +44,8 @@ from the start (that solver was removed in #1756).
 
 **That is a statement about this module's consumers and NOT about the library.** A separate family
 implements the same wall through ghost padding rather than through a stencil, and is still on the
-half wall: `geometry.boundary` ZeroGradientCalculator, `operators.stencils.laplacian_with_bc`,
-`operators.differential.LaplacianOperator.__call__`/`_matvec` (whose own `as_scipy_sparse` is on
-the mirror, so that class answers differently by route), `operators.differential.DiffusionOperator`,
-and `base_hjb._compute_laplacian_1d` -- which is HJB-FDM's residual path. They were consistent with
+half wall: `geometry.boundary` ZeroGradientCalculator, `operators.differential.DiffusionOperator` with a tensor
+(#2801), and `base_hjb._compute_laplacian_1d` -- which is HJB-FDM's residual path. They were consistent with
 the SL/CN family before #2243 and are not now. Filed separately; do not read the paragraph above as
 covering them.
 
