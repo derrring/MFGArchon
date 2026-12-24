@@ -34,6 +34,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from mfgarchon.geometry.boundary.periodic import shared_at_repeated_endpoints
+from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
 from mfgarchon.operators.differential.constructors import gradient_operator
 from mfgarchon.types.callable_protocols import read_region
 from mfgarchon.utils.mfg_logging import get_logger
@@ -458,6 +460,7 @@ class LevelSetEvolver:
             self.spacing = [(b[1] - b[0]) / (n - 1) for b, n in zip(bounds, Nx_points, strict=False)]
 
         self.h_min = min(self.spacing)  # Minimum spacing (for CFL)
+        self._spans = periodic_axis_spans(geometry)
 
         logger.debug(
             f"LevelSetEvolver initialized: {geometry.dimension}D, scheme={scheme}, "
@@ -487,15 +490,8 @@ class LevelSetEvolver:
         analogue of the weno5 path (:meth:`_compute_weno5_gradient_magnitude`),
         which already selects on the velocity sign.
 
-        Boundary handling: ``gradient_backward``/``gradient_forward`` wrap
-        periodically (np.roll), so at a domain edge the one-sided difference that
-        references the far boundary is spurious. Under the no-flux/Neumann
-        convention the ghost node equals the boundary value, so that difference
-        is zero -- we zero those wrapped edge entries. This reproduces the
-        BC-aware boundary of the grid's gradient operator exactly
-        (convention-agreement verified on phi=x: interior 1, low/high edge 0/1)
-        and avoids a phantom boundary interface on non-symmetric fields
-        (#1602 review).
+        Boundary handling: beyond a wall the neighbour is the boundary node itself, the ghost value of
+        no-flux, so that one-sided difference is zero. A periodic axis takes the node across the seam.
 
         Args:
             phi: Level set function, shape (Nx, Ny, ...)
@@ -507,29 +503,16 @@ class LevelSetEvolver:
         Reference:
             Osher & Fedkiw (2003), Chapter 6.1 - Godunov's Method
         """
-        from mfgarchon.operators.stencils.finite_difference import (
-            gradient_backward,
-            gradient_forward,
-        )
-
-        ndim = phi.ndim
         grad_mag_sq = np.zeros_like(phi)
         pos_mask = velocity > 0
 
-        for d in range(ndim):
+        for d, (n, span) in enumerate(zip(phi.shape, self._spans, strict=True)):
             h = float(self.spacing[d])
-            d_minus = gradient_backward(phi, axis=d, h=h)
-            d_plus = gradient_forward(phi, axis=d, h=h)
-
-            # No-flux (Neumann-ghost) boundary: the backward difference at the low
-            # edge and the forward difference at the high edge each reference a
-            # periodic-wrapped ghost node; under no-flux the ghost equals the
-            # boundary value, so the difference is zero. Without this the wrap
-            # injects a spurious O(1/h) edge gradient (#1602 review).
-            low_edge = tuple(0 if k == d else slice(None) for k in range(ndim))
-            high_edge = tuple(-1 if k == d else slice(None) for k in range(ndim))
-            d_minus[low_edge] = 0.0
-            d_plus[high_edge] = 0.0
+            nodes = np.arange(n)
+            before = np.maximum(nodes - 1, 0) if span is None else (nodes - 1) % span
+            after = np.minimum(nodes + 1, n - 1) if span is None else (nodes + 1) % span
+            d_minus = (phi - np.take(phi, before, axis=d)) / h
+            d_plus = (np.take(phi, after, axis=d) - phi) / h
 
             contrib = np.zeros_like(phi)
             contrib[pos_mask] = np.maximum(d_minus[pos_mask], 0.0) ** 2 + np.minimum(d_plus[pos_mask], 0.0) ** 2
@@ -565,14 +548,19 @@ class LevelSetEvolver:
         """
         from mfgarchon.operators.reconstruction.weno import compute_weno5_derivative_nd
 
-        ndim = phi.ndim
         spacings = [float(s) for s in self.spacing]
 
         grad_mag_sq = np.zeros_like(phi)
 
-        for d in range(ndim):
-            d_minus = compute_weno5_derivative_nd(phi, spacings, axis=d, bias="left")
-            d_plus = compute_weno5_derivative_nd(phi, spacings, axis=d, bias="right")
+        for d, (n, span) in enumerate(zip(phi.shape, self._spans, strict=True)):
+            # The stencil reaches two nodes to each side: across the seam where the axis is periodic
+            beyond = 0 if span is None else 2
+            nodes = np.arange(-beyond, n + beyond)
+            along = np.take(phi, nodes if span is None else nodes % span, axis=d)
+            d_minus, d_plus = (
+                np.take(compute_weno5_derivative_nd(along, spacings, axis=d, bias=bias), nodes[:n] + 2 * beyond, axis=d)
+                for bias in ("left", "right")
+            )
 
             # Godunov flux selection per point
             # V > 0: information from left → max(D-,0)^2 + min(D+,0)^2
@@ -659,6 +647,8 @@ class LevelSetEvolver:
         Evolve level set one time step: φⁿ⁺¹ = φⁿ - dt·V·|∇φ|.
 
         Uses CFL-adaptive substepping to ensure stability even for large dt.
+        Where the last node of a periodic axis repeats the first, phi and the velocity are read at the first
+        node, and phi is written to both.
 
         Args:
             phi: Current level set function, shape (Nx, Ny, ...)
@@ -700,6 +690,8 @@ class LevelSetEvolver:
         if V_array.shape != phi.shape:
             raise ValueError(f"Velocity shape {V_array.shape} doesn't match phi shape {phi.shape}")
 
+        phi_current, V_array = (shared_at_repeated_endpoints(field, self._spans, phi.shape) for field in (phi, V_array))
+
         # CFL check and adaptive substepping
         V_max = np.max(np.abs(V_array))
         cfl = V_max * dt / self.h_min
@@ -714,7 +706,6 @@ class LevelSetEvolver:
             dt_sub = dt
 
         # Evolve via substeps
-        phi_current = phi.copy()
         for _step in range(n_substeps):
             if self.time_integrator == "tvd_rk3":
                 phi_current = self._step_tvd_rk3(phi_current, V_array, dt_sub)

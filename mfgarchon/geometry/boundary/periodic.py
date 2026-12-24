@@ -221,6 +221,24 @@ def repeated_endpoint_mirror(spans: tuple[int | None, ...], multi_idx: tuple[int
     return tuple(mirrored) if duplicated else None
 
 
+def shared_at_repeated_endpoints(
+    values: NDArray, spans: tuple[int | None, ...], shape: tuple[int, ...]
+) -> NDArray[np.floating]:
+    """``values`` on the grid (grid axes leading), each repeated endpoint of an inclusive periodic axis given the value
+    at the node it repeats (#1822, #2841).
+
+    ``spans`` are the grid's periodic spans (`periodic_axis_spans`, #3125). The node is the same point, so it has one
+    value: the first node's is read, and written to both. Where no axis repeats an endpoint ``values`` is returned as
+    is.
+    """
+    if not any(span is not None and span < n for span, n in zip(spans, shape, strict=True)):
+        return values
+    if np.shape(values)[: len(shape)] != tuple(shape):
+        raise ValueError(f"an array of shape {np.shape(values)} does not lead with the grid's shape {tuple(shape)}")
+    nodes = (np.arange(n) if span is None else np.arange(n) % span for span, n in zip(spans, shape, strict=True))
+    return np.asarray(values, dtype=float)[np.ix_(*nodes)]
+
+
 def wrap_displacement(
     delta: NDArray[np.floating],
     periods: dict[int, float],
@@ -483,6 +501,7 @@ __all__ = [
     "periodic_layout",
     "periodic_spans",
     "repeated_endpoint_mirror",
+    "shared_at_repeated_endpoints",
     "wrap_positions",
     "wrap_axis",
     "wrap_displacement",
