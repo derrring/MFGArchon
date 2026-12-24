@@ -1176,7 +1176,7 @@ class HJBFDMSolver(BaseHJBSolver):
             - build_linearized_operator(): the exact derivative, whose transpose the strict-adjoint FP step uses
 
         Raises:
-            NotImplementedError: If the geometry has a periodic axis; the end rows are a wall's (#2911).
+            NotImplementedError: If the geometry has a periodic axis; no entry crosses the seam (#2911).
         """
         periodic = periodic_axes(self.problem.geometry)
         if periodic:
