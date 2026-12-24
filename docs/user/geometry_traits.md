@@ -27,9 +27,10 @@ transport = advection_operator(grid, velocity, bc=bc)(np.ones_like(u))
 ```
 
 Each is a SciPy `LinearOperator`: `op(u)` takes and returns arrays on the grid, and `op @ u.ravel()` works on flat
-vectors. The Laplacian, a gradient component and the advection operator map a field to a field, so they are square and
-can be passed to `scipy.sparse.linalg.gmres`. The divergence takes a vector field, one component per axis along the first
-axis of the array, and returns a field. The Laplacian and the advection operator also have `as_scipy_sparse()`.
+vectors. With a nonzero boundary value, `op(u)` is `op @ u.ravel() + op.boundary_term`, on flat vectors. The Laplacian,
+a gradient component and the advection operator map a field to a field, so they are square and can be passed to
+`scipy.sparse.linalg.gmres`. The divergence takes a vector field, one component per axis along the first axis of the
+array, and returns a field. `as_scipy_sparse()` is the matrix of `@`.
 
 ## The boundary condition is required
 

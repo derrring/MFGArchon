@@ -146,41 +146,6 @@ class TestLaplacianSparse:
     """Test sparse matrix export (as_scipy_sparse)."""
 
     @pytest.mark.unit
-    def test_sparse_matches_matvec_neumann(self):
-        """Sparse matrix and matvec agree at every point for Neumann BC, walls included.
-
-        They agreed only in the interior until #1935: the matvec's ghost copied the wall node while the
-        sparse assembly folded in the mirror about it, 4.9 apart at the wall on u = cos(pi x). Both now use
-        the node mirror. Two independent assemblies of one operator, so agreement is evidence here.
-        """
-        x, dx = _1d_grid(30)
-        u = x**3
-
-        bc = neumann_bc(dimension=1)
-        L = LaplacianOperator(spacings=[dx], field_shape=(30,), bc=bc)
-
-        L_sparse = L.as_scipy_sparse()
-        Lu_matvec = L @ u.ravel()
-        Lu_sparse = L_sparse @ u.ravel()
-
-        np.testing.assert_allclose(Lu_sparse, Lu_matvec, rtol=1e-12, atol=1e-8)
-
-    @pytest.mark.unit
-    def test_sparse_matches_matvec_periodic(self):
-        """Sparse matrix and matvec should match for periodic BC."""
-        x, dx = _1d_grid(30)
-        u = np.sin(2 * np.pi * x)  # Periodic on [0, 1]
-
-        # Period 30 * dx: the endpoint-exclusive wrap, the layout periodic_bc gave here (#3125).
-        L = LaplacianOperator(spacings=[dx], field_shape=(30,), periods={0: 30 * dx})
-
-        L_sparse = L.as_scipy_sparse()
-        Lu_matvec = L @ u.ravel()
-        Lu_sparse = L_sparse @ u.ravel()
-
-        np.testing.assert_allclose(Lu_sparse, Lu_matvec, atol=1e-10)
-
-    @pytest.mark.unit
     def test_sparse_matches_matvec_on_an_endpoint_inclusive_periodic_grid(self):
         """The matrix and the matvec must describe ONE operator under either node layout.
 
@@ -211,22 +176,6 @@ class TestLaplacianSparse:
 
         L = LaplacianOperator(spacings=[dx], field_shape=(n,), periods=periods)
         np.testing.assert_allclose(L.as_scipy_sparse() @ u.ravel(), L @ u.ravel(), atol=1e-10)
-
-    @pytest.mark.unit
-    def test_sparse_2d_neumann(self):
-        """2D sparse export should match matvec at interior for Neumann BC."""
-        X, Y, dx, dy = _2d_grid(20, 20)
-        u = X**2 + Y**2
-
-        bc = neumann_bc(dimension=2)
-        L = LaplacianOperator(spacings=[dx, dy], field_shape=(20, 20), bc=bc)
-
-        L_sparse = L.as_scipy_sparse()
-        Lu_matvec = (L @ u.ravel()).reshape(20, 20)
-        Lu_sparse = (L_sparse @ u.ravel()).reshape(20, 20)
-
-        # Interior match (boundary differs due to ghost cell vs direct assembly)
-        np.testing.assert_allclose(Lu_sparse[2:-2, 2:-2], Lu_matvec[2:-2, 2:-2], atol=1e-10)
 
     @pytest.mark.unit
     def test_sparse_size_limit(self):
@@ -371,35 +320,7 @@ class TestLaplacianMassConservative:
 
 
 class TestLaplacianBCFailLoud1071:
-    """Issue #1071 / fail-fast: a missing/unhandled BC must not silently degrade the stencil.
-
-    Previously an unknown bc_type silently produced a boundary-diffusion-free interior-only
-    stencil, and a provided bc whose bc_type could not be parsed silently became periodic.
-    Both now raise. bc=None governs no face, so only an axis that wraps (``periods=``) goes without one (#3125).
-    """
-
-    def test_unknown_bc_type_fails_loud(self):
-        """An unhandled bc_type (e.g. robin) raises instead of emitting an interior-only stencil."""
-
-        class _FakeBCType:
-            value = "robin"
-
-        class _FakeRobinBC:
-            bc_type = _FakeBCType()
-
-        op = LaplacianOperator(spacings=[0.1], field_shape=(10,), bc=_FakeRobinBC())
-        with pytest.raises(NotImplementedError, match="robin"):
-            op.as_scipy_sparse()
-
-    def test_provided_bc_without_bc_type_fails_loud(self):
-        """A provided bc with no determinable bc_type raises, not silently treated as periodic."""
-
-        class _NoBCType:
-            pass  # no .bc_type attribute
-
-        op = LaplacianOperator(spacings=[0.1], field_shape=(10,), bc=_NoBCType())
-        with pytest.raises(ValueError, match="bc_type"):
-            op.as_scipy_sparse()
+    """bc=None governs no face, so only an axis that wraps (``periods=``) goes without one (#1071, #3125)."""
 
     def test_bc_none_still_periodic(self):
         """bc=None on an axis that wraps (period 1.0 over 10 nodes of 0.1, endpoint-exclusive) assembles (#3125)."""

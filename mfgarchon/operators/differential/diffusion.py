@@ -34,7 +34,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scipy.sparse.linalg import LinearOperator
+
+from mfgarchon.operators.differential.affine import AffineOperator
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -44,7 +45,7 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.boundary import BoundaryConditions
 
 
-class DiffusionOperator(LinearOperator):
+class DiffusionOperator(AffineOperator):
     """
     Unified diffusion operator ∇·(D∇u) for tensor product grids.
 
@@ -242,11 +243,9 @@ class DiffusionOperator(LinearOperator):
             f"Expected scalar, ({d},), ({d},{d}), or {(*self.field_shape, d, d)}."
         )
 
-    def _matvec(self, u_flat: NDArray) -> NDArray:
+    def _apply(self, u_flat: NDArray, bc: BoundaryConditions | None) -> NDArray:
         """
         Apply diffusion operator to flattened field.
-
-        This is the core LinearOperator method required by scipy.
 
         Args:
             u_flat: Flattened field array, shape (N,)
@@ -259,9 +258,9 @@ class DiffusionOperator(LinearOperator):
 
         # Apply diffusion based on coefficient type
         if self._coeff_type == "scalar":
-            result = self._apply_scalar_diffusion(u)
+            result = self._apply_scalar_diffusion(u, bc)
         else:
-            result = self._apply_tensor_diffusion(u)
+            result = self._apply_tensor_diffusion(u, bc)
 
         return result.ravel()
 
@@ -277,16 +276,16 @@ class DiffusionOperator(LinearOperator):
         """
         # Handle already-flattened input
         if u.ndim == 1:
-            return self._matvec(u)
+            return self._apply(u, self.bc)
 
         # Handle field input
         if u.shape != self.field_shape:
             raise ValueError(f"Input shape {u.shape} doesn't match field_shape {self.field_shape}")
 
-        result_flat = self._matvec(u.ravel())
+        result_flat = self._apply(u.ravel(), self.bc)
         return result_flat.reshape(self.field_shape)
 
-    def _apply_scalar_diffusion(self, u: NDArray) -> NDArray:
+    def _apply_scalar_diffusion(self, u: NDArray, bc: BoundaryConditions | None) -> NDArray:
         """
         Apply isotropic diffusion: D·Δu (RFC #1596: coefficient is the diffusion D, not σ;
         no internal squaring — conversion σ→D lives in ``diffusion_from_volatility``).
@@ -296,12 +295,10 @@ class DiffusionOperator(LinearOperator):
         from mfgarchon.operators.stencils.finite_difference import laplacian_with_bc
 
         D = float(self.coefficient)
-        lap = laplacian_with_bc(
-            u, self.spacings, bc=self.bc, time=self.time, geometry=self.geometry, periods=self.periods
-        )
+        lap = laplacian_with_bc(u, self.spacings, bc=bc, time=self.time, geometry=self.geometry, periods=self.periods)
         return D * lap
 
-    def _apply_tensor_diffusion(self, u: NDArray) -> NDArray:
+    def _apply_tensor_diffusion(self, u: NDArray, bc: BoundaryConditions | None) -> NDArray:
         """
         Apply anisotropic diffusion: ∇·(Σ∇u).
 
@@ -315,7 +312,7 @@ class DiffusionOperator(LinearOperator):
         from mfgarchon.utils.numerical.tensor_calculus import diffusion as tensor_calculus_diffusion
 
         return tensor_calculus_diffusion(
-            u, self.coefficient, self.spacings, bc=self.bc, time=self.time, geometry=self.geometry, periods=self.periods
+            u, self.coefficient, self.spacings, bc=bc, time=self.time, geometry=self.geometry, periods=self.periods
         )
 
     def __repr__(self) -> str:

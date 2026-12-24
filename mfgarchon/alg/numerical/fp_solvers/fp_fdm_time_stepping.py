@@ -282,6 +282,23 @@ def _refuse_cap_off_the_implicit_step(boundary_conditions: Any, path: str) -> No
         )
 
 
+def _diffusion_laplacian(geometry: Any, boundary_conditions: Any) -> sparse.csr_matrix:
+    """The Laplacian's matrix for the steps that put it in their system: the strict-adjoint one and the one for a callable
+    drift. They add no boundary term, so walls that do not all carry one condition are refused here, and so are types other
+    than no-flux, Neumann and Dirichlet (#2924). Dirichlet each step refuses itself."""
+    from mfgarchon.operators import laplacian_operator
+
+    if boundary_conditions is not None and len(wrapped_axes(boundary_conditions, geometry)) < geometry.dimension:
+        segment = boundary_conditions.uniform_segment
+        if segment is None or segment.bc_type not in (BCType.NO_FLUX, BCType.NEUMANN, BCType.DIRICHLET):
+            raise NotImplementedError(
+                "FP-FDM's strict-adjoint step and its step for a callable drift take no-flux on all walls, from "
+                "no_flux_bc(dimension=d) or from segments with default_bc=BCType.NO_FLUX beside them. Got "
+                f"{boundary_conditions!r}. The step for a potential takes walls that differ."
+            )
+    return laplacian_operator(geometry, bc=boundary_conditions).as_scipy_sparse()
+
+
 def _refuse_an_inadmissible_cap(boundary_conditions: Any) -> None:
     """Every ``flux_capacity`` the BC carries is one FP-FDM honours, or the BC is refused (#2581, PR 2a): a cap goes on
     a DIRICHLET segment whose value is the number 0, and is a real c that a float holds, finite and >= 0, and not a bool.
@@ -818,8 +835,6 @@ def solve_timestep_explicit_with_drift(
     For full FP no-flux BCs with advection, use no_flux_bc() which properly
     handles mass conservation at boundaries.
     """
-    from mfgarchon.operators import laplacian_operator
-
     shape = M_current.shape
     N_total = int(np.prod(shape))
 
@@ -841,7 +856,7 @@ def solve_timestep_explicit_with_drift(
         d_field = shared_at_repeated_endpoints(
             np.asarray(diffusion_from_volatility(sigma_arr, kind="field")), spans, shape
         )
-        unit = laplacian_operator(geometry, bc=boundary_conditions).as_scipy_sparse()
+        unit = _diffusion_laplacian(geometry, boundary_conditions)
         L_matrix = ito_diffusion({"laplacian": unit}, {"laplacian": d_field})
         A_diffusion = sparse.eye(N_total) / dt - L_matrix
     else:
@@ -852,7 +867,7 @@ def solve_timestep_explicit_with_drift(
         if cached_laplacian is not None:
             L_matrix = cached_laplacian
         else:
-            L_matrix = laplacian_operator(geometry, bc=boundary_conditions).as_scipy_sparse()
+            L_matrix = _diffusion_laplacian(geometry, boundary_conditions)
         A_diffusion = sparse.eye(N_total) / dt - D * L_matrix
 
     # RHS: m^k / dt
@@ -1240,18 +1255,14 @@ def solve_fp_nd_full_system(
     _is_constant_sigma = not callable(getattr(problem, "volatility", None)) and not isinstance(
         getattr(problem, "volatility", None), np.ndarray
     )
-    # Only cache for uniform BCs (LaplacianOperator doesn't support mixed/Dirichlet), and only where the cache's one
-    # reader runs: the explicit step for a callable drift with scalar diffusion (the time loop's second arm). The
-    # implicit step builds its own operator and never reads it.
+    # Only cache for uniform BCs, and only where the cache's one reader runs: the explicit step for a callable drift with
+    # scalar diffusion (the time loop's second arm). The implicit step builds its own operator and never reads it.
     _bc_is_uniform = getattr(boundary_conditions, "is_uniform", False) if boundary_conditions is not None else False
     periods = wrapped_axes(boundary_conditions, grid)
     cacheable = _bc_is_uniform or len(periods) == ndim
     if _is_constant_sigma and cacheable and drift.is_callable() and not use_tensor_diffusion:
         try:
-            from mfgarchon.operators import laplacian_operator
-
-            _L_op = laplacian_operator(grid, bc=boundary_conditions)
-            _cached_laplacian = _L_op.as_scipy_sparse()
+            _cached_laplacian = _diffusion_laplacian(grid, boundary_conditions)
         except (ValueError, AttributeError):
             _cached_laplacian = None  # Fallback: rebuild each step
 

@@ -38,7 +38,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-from scipy.sparse.linalg import LinearOperator
+
+from mfgarchon.operators.differential.affine import AffineOperator
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -52,7 +53,7 @@ if TYPE_CHECKING:
 from mfgarchon.operators.reconstruction.weno import compute_weno5_derivative_1d
 
 
-class PartialDerivOperator(LinearOperator):
+class PartialDerivOperator(AffineOperator):
     """
     Partial derivative operator: ∂u/∂xᵢ.
 
@@ -137,7 +138,11 @@ class PartialDerivOperator(LinearOperator):
         N = int(np.prod(field_shape))
         super().__init__(shape=(N, N), dtype=np.float64)
 
-    def _matvec(self, u_flat: NDArray) -> NDArray:
+    @property
+    def _is_affine(self) -> bool:
+        return self.scheme not in ("upwind", "weno5")
+
+    def _apply(self, u_flat: NDArray, bc: BoundaryConditions | None) -> NDArray:
         """
         Apply ∂u/∂xᵢ to flattened field.
 
@@ -181,7 +186,7 @@ class PartialDerivOperator(LinearOperator):
         from mfgarchon.geometry.boundary import pad_array_with_ghosts
 
         u_work = pad_array_with_ghosts(
-            u, self.bc, ghost_depth=1, time=self.time, spacing=self.spacings, periods=self.periods
+            u, bc, ghost_depth=1, time=self.time, spacing=self.spacings, periods=self.periods
         )
 
         # Compute gradient based on scheme
@@ -215,13 +220,13 @@ class PartialDerivOperator(LinearOperator):
         """
         # Handle already-flattened input
         if u.ndim == 1:
-            return self._matvec(u)
+            return self._apply(u, self.bc)
 
         # Handle field input
         if u.shape != self.field_shape:
             raise ValueError(f"Input shape {u.shape} doesn't match field_shape {self.field_shape}")
 
-        du_flat = self._matvec(u.ravel())
+        du_flat = self._apply(u.ravel(), self.bc)
         return du_flat.reshape(self.field_shape)
 
     def __repr__(self) -> str:

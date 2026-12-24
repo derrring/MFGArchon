@@ -113,11 +113,19 @@ def test_the_adjoint_step_refuses_a_dirichlet_wall(bc):
 
 
 def test_the_adjoint_step_still_runs_on_no_flux():
+    """And refuses faces declared one by one with no ``default_bc``, which have no common condition (#2924)."""
     from scipy import sparse
 
     solver = FPFDMSolver(_problem(no_flux_bc(dimension=1)))
     M_next = solver.solve_fp_step_adjoint_mode(np.ones(N), sparse.csr_matrix((N, N)))
     assert np.all(np.isfinite(M_next))
+
+    faces = [BCSegment(name=face, bc_type=BCType.NO_FLUX, boundary=face) for face in ("x_min", "x_max")]
+    solver = FPFDMSolver(
+        _problem(no_flux_bc(dimension=1)), boundary_conditions=BoundaryConditions(dimension=1, segments=faces)
+    )
+    with pytest.raises(NotImplementedError, match="no-flux on all walls"):
+        solver.solve_fp_step_adjoint_mode(np.ones(N), sparse.csr_matrix((N, N)))
 
 
 def _fall_through(g: float) -> BoundaryConditions:

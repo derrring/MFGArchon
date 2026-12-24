@@ -39,8 +39,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-from scipy.sparse.linalg import LinearOperator
 
+from mfgarchon.operators.differential.affine import AffineOperator
 from mfgarchon.operators.differential.gradient import PartialDerivOperator
 
 if TYPE_CHECKING:
@@ -51,7 +51,7 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.boundary import BoundaryConditions
 
 
-class DirectDerivOperator(LinearOperator):
+class DirectDerivOperator(AffineOperator):
     """
     Directional derivative operator: v·∇u.
 
@@ -163,7 +163,11 @@ class DirectDerivOperator(LinearOperator):
         else:
             raise ValueError(f"Direction must have shape (d,) or (*field_shape, d), got shape {direction.shape}")
 
-    def _matvec(self, u_flat: NDArray) -> NDArray:
+    @property
+    def _is_affine(self) -> bool:
+        return self.scheme not in ("upwind", "weno5")
+
+    def _apply(self, u_flat: NDArray, bc: BoundaryConditions | None) -> NDArray:
         """
         Apply v·∇u to flattened field.
 
@@ -178,7 +182,7 @@ class DirectDerivOperator(LinearOperator):
 
         for i, partial_op in enumerate(self._partial_derivs):
             # Compute ∂u/∂xᵢ
-            du_dxi = partial_op(u)
+            du_dxi = partial_op._apply(u_flat, bc).reshape(self.field_shape)
 
             # Multiply by direction component
             if self._is_constant:
@@ -201,13 +205,13 @@ class DirectDerivOperator(LinearOperator):
         """
         # Handle already-flattened input
         if u.ndim == 1:
-            return self._matvec(u)
+            return self._apply(u, self.bc)
 
         # Handle field input
         if u.shape != self.field_shape:
             raise ValueError(f"Input shape {u.shape} doesn't match field_shape {self.field_shape}")
 
-        du_flat = self._matvec(u.ravel())
+        du_flat = self._apply(u.ravel(), self.bc)
         return du_flat.reshape(self.field_shape)
 
     @property

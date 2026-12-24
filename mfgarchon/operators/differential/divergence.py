@@ -30,7 +30,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.sparse.linalg import LinearOperator
+
+from mfgarchon.operators.differential.affine import AffineOperator
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -40,7 +41,7 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.boundary import BoundaryConditions
 
 
-class DivergenceOperator(LinearOperator):
+class DivergenceOperator(AffineOperator):
     """
     Discrete divergence operator ∇·F for tensor product grids.
 
@@ -153,11 +154,9 @@ class DivergenceOperator(LinearOperator):
         N = int(np.prod(field_shape))
         super().__init__(shape=(N, self.dimension * N), dtype=np.float64)
 
-    def _matvec(self, F_flat: NDArray) -> NDArray:
+    def _apply(self, F_flat: NDArray, bc: BoundaryConditions | None) -> NDArray:
         """
         Apply divergence to flattened vector field.
-
-        This is the core LinearOperator method required by scipy.
 
         Args:
             F_flat: Flattened vector field, shape (dimension × N,)
@@ -183,7 +182,7 @@ class DivergenceOperator(LinearOperator):
         F_work = np.stack(
             [
                 pad_array_with_ghosts(
-                    F[d], self.bc, ghost_depth=1, time=self.time, spacing=self.spacings, periods=self.periods
+                    F[d], bc, ghost_depth=1, time=self.time, spacing=self.spacings, periods=self.periods
                 )
                 for d in range(self.dimension)
             ],
@@ -222,8 +221,7 @@ class DivergenceOperator(LinearOperator):
         if F.shape != expected_shape:
             raise ValueError(f"Vector field shape {F.shape} doesn't match expected {expected_shape}")
 
-        # Apply via _matvec
-        div_F_flat = self._matvec(F.ravel())
+        div_F_flat = self._apply(F.ravel(), self.bc)
         return div_F_flat.reshape(self.field_shape)
 
     def __repr__(self) -> str:

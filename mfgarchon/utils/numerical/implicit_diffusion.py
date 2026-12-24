@@ -44,9 +44,8 @@ from the start (that solver was removed in #1756).
 
 **That is a statement about this module's consumers and NOT about the library.** A separate family
 implements the same wall through ghost padding rather than through a stencil, and is still on the
-half wall: `geometry.boundary` ZeroGradientCalculator, `operators.differential.DiffusionOperator` with a tensor
-(#2801), and `base_hjb._compute_laplacian_1d` -- which is HJB-FDM's residual path. They were consistent with
-the SL/CN family before #2243 and are not now. Filed separately; do not read the paragraph above as
+half wall: `geometry.boundary` ZeroGradientCalculator, and `operators.differential.DiffusionOperator` with a tensor,
+in 1-D and at a Neumann wall in 3-D and above (#2801). They were consistent with the SL/CN family before #2243 and are not now. Filed separately; do not read the paragraph above as
 covering them.
 
 ``half_wall`` REMAINS A NAME, with no caller, and deliberately: it is what makes the pin in
