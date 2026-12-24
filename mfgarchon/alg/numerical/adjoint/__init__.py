@@ -54,7 +54,6 @@ from .diagnostics import (
 # Operators (adjoint-consistent operator construction)
 from .operators import (
     OperatorConfig,
-    OperatorGeometry,
     # Primitive implementations (for direct use)
     build_advection_matrix_1d,
     # Geometry-aware factories (preferred API)
@@ -65,7 +64,6 @@ from .operators import (
     build_diffusion_matrix_from_geometry,
     # Verification utilities
     check_operator_adjoint,
-    get_boundary_indices_from_geometry,
     make_operator_adjoint,
     verify_operator_splitting_adjoint,
 )
@@ -94,8 +92,6 @@ __all__ = [
     # Operators - Geometry-aware (preferred)
     "build_diffusion_matrix_from_geometry",
     "build_advection_matrix_from_geometry",
-    "get_boundary_indices_from_geometry",
-    "OperatorGeometry",
     # Operators - Primitive implementations
     "build_diffusion_matrix",
     "build_diffusion_matrix_1d",

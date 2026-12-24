@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 from .boundary.tolerances import ONWALL_TOL
 from .meshes.mesh_data import MeshVisualizationMode
 from .protocol import GeometryType
+from .protocols.topology import periodic_axes
 from .traits import BoundaryDef, ConnectivityType, StructureType
 
 
@@ -483,47 +484,6 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         n_boundaries = np.sum(near_min | near_max, axis=1)
         return n_boundaries >= 2
 
-    def get_boundary_faces_at_point(
-        self,
-        point: NDArray,
-        tolerance: float = ONWALL_TOL,
-    ) -> list[tuple[int, str]]:
-        """
-        Get list of boundary faces that a point lies on.
-
-        Dimension-agnostic implementation for mixed BC and corner handling.
-
-        Args:
-            point: Single point, shape (d,)
-            tolerance: Distance tolerance for boundary detection
-
-        Returns:
-            List of (dimension, side) tuples:
-            - dimension: 0=x, 1=y, 2=z, ...
-            - side: "min" or "max"
-
-        Example:
-            >>> # Point at corner (0, 0) of [0,1]x[0,1]
-            >>> faces = geometry.get_boundary_faces_at_point([0.0, 0.0])
-            >>> # Returns: [(0, "min"), (1, "min")]
-        """
-        point = np.asarray(point)
-        bounds_result = self.get_bounds()
-
-        if bounds_result is None:
-            return []
-
-        min_coords, max_coords = bounds_result
-        faces = []
-
-        for dim in range(len(point)):
-            if abs(point[dim] - min_coords[dim]) < tolerance:
-                faces.append((dim, "min"))
-            if abs(point[dim] - max_coords[dim]) < tolerance:
-                faces.append((dim, "max"))
-
-        return faces
-
     def project_to_boundary(
         self,
         points: NDArray,
@@ -587,7 +547,8 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         Returns:
             Dictionary mapping region names to region info.
 
-        Default implementation returns axis-aligned boundary regions.
+        Default implementation returns axis-aligned boundary regions, two for each axis that is not periodic: a
+        periodic axis has no end (#2911), so a torus has no region.
         Override for complex domain boundaries.
         """
         bounds_result = self.get_bounds()
@@ -596,9 +557,12 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
 
         min_coords, max_coords = bounds_result
         regions = {}
+        periodic = periodic_axes(self)
 
         axis_names = ["x", "y", "z", "w", "v"]  # Extend as needed
         for d in range(self.dimension):
+            if d in periodic:
+                continue
             axis = axis_names[d] if d < len(axis_names) else f"dim{d}"
             regions[f"{axis}_min"] = {"axis": d, "side": "min", "value": float(min_coords[d])}
             regions[f"{axis}_max"] = {"axis": d, "side": "max", "value": float(max_coords[d])}

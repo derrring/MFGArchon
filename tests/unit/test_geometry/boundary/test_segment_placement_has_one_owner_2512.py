@@ -46,10 +46,6 @@ _NOT_A_SEGMENT = "matches a rival form and reads no segment"
 #: (file, function) -> (site count, why it is allowed).
 ALLOWED = {
     ("mfgarchon/alg/numerical/adjoint/diagnostics.py", "_get_boundary_indices"): (4, f"{_NOT_A_SEGMENT}: index keys"),
-    ("mfgarchon/alg/numerical/adjoint/operators.py", "get_boundary_indices_from_geometry"): (
-        4,
-        f"{_NOT_A_SEGMENT}: index keys",
-    ),
     ("mfgarchon/geometry/base.py", "get_boundary_regions"): (2, f"{_NOT_A_SEGMENT}: a geometry's region table"),
     ("mfgarchon/geometry/graph/network_geometry.py", "get_boundary_regions"): (2, f"{_NOT_A_SEGMENT}: region table"),
     ("mfgarchon/geometry/implicit/point_cloud.py", "get_boundary_regions"): (2, f"{_NOT_A_SEGMENT}: region table"),

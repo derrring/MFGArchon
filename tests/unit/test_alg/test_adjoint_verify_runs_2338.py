@@ -350,10 +350,11 @@ def test_the_operator_follows_the_solvers_resolved_boundary_conditions():
     assert 9 in wrapped, f"wall row 0 touches columns {wrapped} on a ramp; a periodic wall must cross the seam"
 
 
-def test_the_strict_adjoint_operator_refuses_a_periodic_geometry():
+def test_the_hjb_matrices_refuse_a_periodic_geometry():
     """`build_linearized_operator` assembles every boundary row as a no-flux wall's (#1564), so on an axis the
     geometry declares periodic its transpose would move the density as if the seam were a wall, with no error. The
     BC of a torus has no segment for the operator's BC gate to refuse, so it is refused from the geometry (#3125).
+    `build_advection_matrix` has no entry across the seam either (#2911).
     """
     problem = _problem(shape=(21, 11), periodic=True)
     with warnings.catch_warnings():
@@ -361,3 +362,5 @@ def test_the_strict_adjoint_operator_refuses_a_periodic_geometry():
         solver = HJBFDMSolver(problem)
     with pytest.raises(NotImplementedError, match="periodic"):
         solver.build_linearized_operator(np.zeros((21, 11)), np.ones((21, 11)))
+    with pytest.raises(NotImplementedError, match=r"build_advection_matrix: .* axes \[0, 1\] periodic"):
+        solver.build_advection_matrix(np.zeros((21, 11)))
