@@ -4,13 +4,15 @@ Unit tests for Fast Marching Method (FMM).
 These tests verify the FMM solver for the Eikonal equation.
 """
 
+from itertools import product
+
 import pytest
 
 import numpy as np
 
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.grids.tensor_grid import TensorProductGrid
-from mfgarchon.operators.level_set.eikonal import FastMarchingMethod
+from mfgarchon.operators.level_set.eikonal import FastMarchingMethod, godunov_update_nd
 
 
 class TestFMMPointSource:
@@ -172,6 +174,18 @@ class TestFMMGridRefinement:
         # Check convergence: error should halve when grid doubles
         rate = np.log(errors[0] / errors[1]) / np.log(2)
         assert rate > 0.5, f"Convergence rate {rate} < 0.5 (expected ~1.0)"
+
+
+def test_an_axis_that_ties_with_the_solution_does_not_change_it():
+    """#3161: with (T - a1)/h1 = 0.6 and (T - a2)/h2 = 0.8, two axes give T by 0.36 + 0.64 = 1. A further axis whose
+    upwind value is T, or one rounding below, adds nothing. Rounding made the update drop to one axis, a1 + h1."""
+    for h1, h2, a1 in product((0.05, 0.1, 0.2, 0.3, 1.0), (0.05, 0.1, 0.2, 0.3, 1.0), (0.0, 0.1, 0.3, 1.0)):
+        T = a1 + 0.6 * h1
+        for tie in (T, np.nextafter(T, -1)):
+            for further in ([tie], [tie, tie]):
+                neighbours = [(value, np.inf) for value in (a1, T - 0.8 * h2, *further)]
+                spacing = [h1, h2] + [0.1] * len(further)
+                assert godunov_update_nd(neighbours, spacing) == pytest.approx(T, abs=1e-13)
 
 
 class TestFMMSpeed:
