@@ -22,4 +22,4 @@
   that box. Do not use such a result: intersect the domain with the box and solve again.
 - **`CollocationSampler`** samples a subclass of `Hyperrectangle` that keeps its `signed_distance` as the box it is, so
   its points differ from before. It refuses a union, intersection, difference or complement that holds a box with a
-  periodic axis (#2911).
+  periodic axis, and a subclass that has a periodic axis and its own `signed_distance` (#2911).

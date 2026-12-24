@@ -1878,8 +1878,8 @@ class CollocationSampler:
             wrapped = geom._axes_a_leaf_wraps()
             if wrapped:
                 raise NotImplementedError(
-                    f"CollocationSampler: this {type(geom).__name__} holds a box periodic in axes {wrapped}, and points "
-                    "sampled on it would leave its bounding box there. Build it on boxes without periodic axes (#2911)."
+                    f"CollocationSampler: this {type(geom).__name__} holds a box periodic in axes {wrapped}, and no "
+                    "sampler here wraps a point on one. Build it on boxes without periodic axes (#2911)."
                 )
 
         # Check for grid-like geometry (has get_grid_points method)

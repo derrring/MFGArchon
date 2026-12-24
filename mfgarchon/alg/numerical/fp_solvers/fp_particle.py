@@ -131,13 +131,17 @@ class KDEMethod(StrEnum):
     CIC = "cic"  # Cloud-in-Cell: exact mass conservation (Issue #718)
 
 
+def _box_slack(box: np.ndarray) -> float:
+    """How far a domain's bounding box may be from the grid's ``box`` and still count as it, on the grid's scale."""
+    return 1e-12 * max(1.0, float(np.abs(box).max()))
+
+
 def _same_box(domain: ImplicitDomain, dimension: int, bounds: list[tuple[float, float]]) -> bool:
     """Whether ``domain``'s bounding box is the grid's box, to a slack relative to the grid's scale: the one comparison
     the contact loop's box refusal and its owner of the domain read (#2706, #2708)."""
     box = np.asarray(domain.get_bounding_box(), dtype=float).reshape(dimension, 2)
     grid = np.asarray(bounds, dtype=float).reshape(dimension, 2)
-    slack = 1e-12 * max(1.0, float(np.abs(grid).max()))
-    return not bool(np.any(np.abs(grid - box) > slack))
+    return not bool(np.any(np.abs(grid - box) > _box_slack(grid)))
 
 
 class _IndexPreservingTrajectory:
@@ -1192,15 +1196,15 @@ class FPParticleSolver(BaseFPSolver):
                 "absorbs nowhere (`needs_segment_aware_bc`), so preserve_indices and the exit counts would miss them."
             )
         recorded = stepped.positions if n_absorbed == 0 else stepped.positions[~absorbed]
-        # The domain's bounding box is this box, so a domain that lets a particle past it contradicts its own (#2911).
+        # The domain's bounding box is this box to `_box_slack`, and a contact is placed to CONTACT_EPS (#2911).
         past = np.maximum(box[:, 0] - recorded, recorded - box[:, 1]).max(axis=1, initial=-np.inf)
-        past_the_box = past > CONTACT_EPS * float(np.linalg.norm(box[:, 1] - box[:, 0]))
+        past_the_box = past > CONTACT_EPS * float(np.linalg.norm(box[:, 1] - box[:, 0])) + _box_slack(box)
         if past_the_box.any():
             raise RuntimeError(
                 f"FPParticleSolver: {int(past_the_box.sum())} particle(s) ended a step outside the box {box.tolist()}, "
-                f"the first at {recorded[past_the_box][0].tolist()}. The particles' domain, a {type(domain).__name__}, "
-                "contains points outside its own bounding box, so nothing stopped them. Intersect it with "
-                "Hyperrectangle(grid bounds) (#2911)."
+                f"up to {past.max():.3g} from it, the first at {recorded[past_the_box][0].tolist()}. The particles' "
+                f"domain, a {type(domain).__name__}, did not stop them there. If it contains points outside its own "
+                "bounding box, as a ComplementDomain can, intersect it with Hyperrectangle(grid bounds) (#2911)."
             )
         return recorded, (absorbed if use_segment_aware_bc else None), n_absorbed
 
@@ -1279,14 +1283,13 @@ class FPParticleSolver(BaseFPSolver):
         not the grid's box (#2706); and one whose boundary meets a periodic face, since there the rest of a wrapped
         step would start inside the domain's complement (#2704), in d >= 3 any one under a periodic face (#2807); and one
         built on a box with a periodic axis."""
-        # Such a box contains every point along the axis, so a step across it would meet no contact and never wrap.
+        # `Hyperrectangle.signed_distance` has no wall on such an axis: a step across it meets no contact.
         wrapped = self._implicit_domain._axes_a_leaf_wraps()
         if wrapped:
             raise NotImplementedError(
                 f"FPParticleSolver: the particles' domain, a {type(self._implicit_domain).__name__}, holds a box periodic "
-                f"in axes {wrapped}. A periodic axis has no face there, so a particle that crosses it would neither "
-                "wrap nor stop. Build the domain on boxes without periodic axes, and declare them on the grid "
-                "(periodic_dims=) (#2911)."
+                f"in axes {wrapped}. The solver wraps a particle on the axes the grid declares, not on those. Build the "
+                "domain on boxes without periodic axes, and declare them on the grid (periodic_dims=) (#2911)."
             )
         # A step ends at its contacts with the implicit_domain, and a contact reads the BC only on the grid's box (D2's
         # box rule, #2733). A domain reaching past the grid's box lets a particle leave the box with no contact; one

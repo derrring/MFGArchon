@@ -856,7 +856,8 @@ class ImplicitDomain(
         )
 
     def _axes_a_leaf_wraps(self) -> list[int]:
-        """The axes that a box in this domain declares periodic. Such a box contains every point along them (#2911)."""
+        """The axes that a box in this domain declares periodic. `Hyperrectangle.signed_distance` has no wall on them
+        (#2911)."""
         return sorted({axis for leaf in self._leaves() for axis in periodic_axes(leaf)})
 
     def _leaves(self) -> tuple["ImplicitDomain", ...]:

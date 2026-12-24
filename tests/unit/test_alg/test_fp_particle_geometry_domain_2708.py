@@ -248,9 +248,8 @@ def test_a_box_on_the_grid_reaches_no_placement(case):
     ids=["a subclass", "a difference", "an intersection", "a union", "a complement"],
 )
 def test_a_domain_built_on_a_periodic_box_is_refused_before_a_particle_moves(domain):
-    """Such a box contains every point along its periodic axis, so a particle that crosses it may meet no contact: without
-    the refusal the drift toward (1.5, 0.5) records particles outside the grid, with no error, on the subclass, the
-    intersection and the union (#2911)."""
+    """The solver wraps a particle on the axes the grid declares, not on those of a box in the particles' domain, so it
+    refuses such a domain by name before a step (#2911)."""
     grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[21, 21], boundary_conditions=no_flux_bc(2))
     solver = _solver(grid, implicit_domain=domain())
     with pytest.raises(
@@ -267,5 +266,5 @@ def test_a_particle_that_leaves_the_grids_box_is_an_error(domain):
     start = np.column_stack([np.linspace(0.1, 0.4, _N), np.full(_N, 0.5)])
     recorded = _solve(_solver(grid, implicit_domain=domain()), start, [0.5, 0.5])
     assert np.all((recorded >= 0.0) & (recorded <= 1.0))
-    with pytest.raises(RuntimeError, match=r"ended a step outside the box .* contains points outside its own"):
+    with pytest.raises(RuntimeError, match=r"ended a step outside the box"):
         _solve(_solver(grid, implicit_domain=domain()), start, [1.5, 0.5])
