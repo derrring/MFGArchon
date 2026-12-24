@@ -14,12 +14,11 @@
   and mazes in 2-D and 3-D, and a mesh with points in no cell. The text still starts with "initial density mass", so a
   filter on that prefix hides this warning too.
 - Quad and hexahedron meshes have element volumes, so `Model(coupling_cost=...)` binds on them at order 1. **A
-  problem on a mesh is refused when it is built** if a cell has volume 0, if a quad or hexahedron is folded over itself,
+  problem on a mesh is refused when it is built** if a cell has volume 0 or gives one of its corners no positive weight,
   or if its elements are not order-1 lines, triangles, quads, tetrahedra or hexahedra, wedges and 8-node quads among
   them. The FEM solvers refuse the first and the last already; a problem built for another purpose was accepted. A
-  folded cell, such as a quad with a reflex corner, was solved: FEM's diffusion matrix on it has no definite value, since
-  it changes with the quadrature order without settling. Check the order of the cell's nodes, or split it into triangles
-  or tetrahedra.
+  quad or hexahedron with volume that is refused has its nodes in a wrong order or folds far over itself: check the
+  order, or split it into triangles or tetrahedra. Not every wrong order is refused.
 - A generated tetrahedral mesh's volumes, and the `volume_ratio` and volume figures of its quality metrics, can move by
   rounding, at most $1.6 \times 10^{-15}$ relative on three meshes: `MeshData.compute_element_volumes` computes them, and
   `Mesh3D`'s own formula is gone.

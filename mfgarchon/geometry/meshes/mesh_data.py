@@ -176,37 +176,38 @@ class MeshData(_RefusesWritesOnceBuilt):
 
         On a simplex each vertex owns an equal share of the cell; on a quad or a hexahedron, the integral of its
         multilinear function through the cell's own map. The orientation a cell lists its vertices in does not matter.
-        A cell of volume 0, or one folded over itself, is refused. A sliver is measured by the volume
-        its vertices give; the FEM solvers refuse it (`fem.assembly.create_basis`, #1489). The measure is read from the vertices,
-        not from ``element_volumes``, which a caller can set.
+        The measure is read from the vertices, not from ``element_volumes``, which a caller can set.
+
+        A cell that gives one of its corners no positive weight is refused, one of volume 0 among them. This is not a
+        check of the mesh. A sliver is measured by the volume its vertices give, and `fem.assembly.create_basis` refuses
+        it (#1489). A quad with a reflex corner is measured by its true area while its weights stay positive. **A quad or
+        hexahedron whose nodes are listed in a wrong order can pass, and is then measured too small**: every wrong order
+        of a square is refused, but not every one of another quad or of a cube.
         """
         volumes = self._volumes_of_the_cells()
-        bad = np.flatnonzero(~(volumes > 0) | ~np.isfinite(volumes))
-        if bad.size:
-            raise ValueError(
-                f"{bad.size} of the mesh's {volumes.size} {self.element_type} elements have no volume, the first element "
-                f"{bad[0]}, of volume {volumes[bad[0]]}. The mesh has no measure there (#3065). Remove them."
-            )
         if self.element_type in _TENSOR_CORNERS:
             shares = self._tensor_cell_shares()
         else:
             corners = self.elements.shape[1]
             shares = np.repeat(volumes[:, None] / corners, corners, axis=1)
+        bad = np.flatnonzero(~np.all((shares > 0) & np.isfinite(shares), axis=1))
+        if bad.size:
+            raise ValueError(
+                f"{bad.size} of the mesh's {self.num_elements} {self.element_type} elements give a corner no positive "
+                f"weight, the first element {bad[0]}, of volume {volumes[bad[0]]}, so the mesh has no measure there "
+                "(#3065). Remove a cell of volume 0; for another, check the order of its nodes, or split it into simplices."
+            )
         return np.bincount(np.ravel(self.elements), weights=np.ravel(shares), minlength=self.num_vertices)
 
     def _tensor_cell_shares(self) -> NDArray[np.floating]:
         """The integral of each corner's multilinear function over each quad or hexahedron, ``(n_elements, corners)``, by
         the two-point Gauss rule per axis, which is exact for it.
 
-        A cell is refused as folded where its Jacobian changes sign among the Gauss points and the corners, by more than
-        the rounding of its vertices can give: a quad with a straight corner has a Jacobian of 0 there and is not folded.
-        That is every fold of a quad, a quad with a reflex corner among them. Inside a folded cell the Jacobian is 0 along
-        a curve, and the diffusion terms carry its inverse, so FEM's diffusion matrix there changes with the quadrature
-        order without settling, though the cell's area can still come out right. A hexahedron's Jacobian positive at those
-        points is not proof that it is positive in the whole cell."""
+        The Jacobian keeps its sign, taken with the cell's orientation. FEM's mass matrix takes its absolute value at
+        FEM's own points, so the two differ on a cell whose fold reaches one of those: a quad with corners (0, 0),
+        (1, 0), (c, c), (0, 1) has area c, and FEM's matrix sums to 0.480 at c = 0.48, 0.410 at 0.40, 0.337 at 0.30."""
         corners = _TENSOR_CORNERS[self.element_type]
-        gauss = 0.5 + (corners - 0.5) / np.sqrt(3.0)  # one Gauss point near each corner
-        at = np.concatenate([gauss, corners])[:, None, :]  # and the corners, where a quad's Jacobian is extreme
+        at = (0.5 + (corners - 0.5) / np.sqrt(3.0))[:, None, :]  # one Gauss point near each corner
         factors = np.where(corners == 1.0, at, 1.0 - at)  # (points, corners, axes)
         slopes = np.where(corners == 1.0, 1.0, -1.0)
         gradients = np.stack(
@@ -215,19 +216,8 @@ class MeshData(_RefusesWritesOnceBuilt):
         cells = self.vertices[self.elements]
         edges = cells - cells[:, :1]  # from the first corner, so a mesh far from the origin loses nothing
         jacobian = np.linalg.det(np.einsum("eci,pcj->epij", edges, gradients))
-        # What moving each vertex by an ulp or so can change a Jacobian by
-        reach = np.linalg.norm(cells, axis=2).max(axis=1)
-        size = np.linalg.norm(edges, axis=2).max(axis=1)
-        rounding = 16 * self.dimension * np.finfo(float).eps * reach * size ** (self.dimension - 1)
-        folded = np.flatnonzero((jacobian.min(axis=1) < -rounding) & (jacobian.max(axis=1) > rounding))
-        if folded.size:
-            raise ValueError(
-                f"{folded.size} of the mesh's {self.num_elements} {self.element_type} elements fold over themselves, the "
-                f"first element {folded[0]}: its map covers some points twice, and FEM's diffusion matrix on it has no "
-                "definite value (#3065). Check the order of its nodes, or split the cell into simplices."
-            )
-        n = len(corners)
-        return np.abs(jacobian[:, :n]) @ np.prod(factors[:n], axis=2) / n
+        orientation = np.sign(jacobian.sum(axis=1, keepdims=True))
+        return (orientation * jacobian) @ np.prod(factors, axis=2) / len(corners)
 
     def _compute_tensor_cell_volumes(self) -> NDArray[np.floating]:
         """Compute areas of quads or volumes of hexahedra."""

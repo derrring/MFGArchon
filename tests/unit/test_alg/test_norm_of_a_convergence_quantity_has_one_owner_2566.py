@@ -930,9 +930,6 @@ EXCLUDED = {
             ),
         ),
     },
-    "mfgarchon/geometry/meshes/mesh_data.py": {
-        "MeshData._tensor_cell_shares": (GEOMETRY, ("norm", "norm")),
-    },
     "mfgarchon/geometry/meshes/mesh_3d.py": {
         "Mesh3D._compute_circumradius": (GEOMETRY, ("norm",)),
         "Mesh3D._compute_inradius": (GEOMETRY, ("norm",)),

@@ -2745,9 +2745,10 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         from mfgarchon.utils.numerical.quadrature import quadrature_weights_nd
 
         if self.geometry.geometry_type == GeometryType.UNSTRUCTURED_MESH:
+            weights = self.mesh_data.nodal_measure()  # first, so a mesh with a bad cell is refused either way
             if self.mesh_data.points_in_no_cell():
                 return SpatialMeasure.point_average(n)
-            return SpatialMeasure(self.mesh_data.nodal_measure(), "mesh")
+            return SpatialMeasure(weights, "mesh")
 
         # A declared grid without `measure_weights`, 1-D or n-D (`geometry_type`, not `CartesianGrid` inheritance,
         # which the protocol does not ask for).

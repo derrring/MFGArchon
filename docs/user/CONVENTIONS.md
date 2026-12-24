@@ -143,9 +143,8 @@ not claimed for them, and the library does not check it either way.
   source at its collocation points, reads $\delta F/\delta m$ there: $V(x)$, or the grid's quadrature
   applied at $x$. A weak-form HJB solver refuses a problem bound on a grid. Off a grid the HJB solver
   binds it on its own points and weights: HJB-FEM P1 on its dofs with the consistent mass matrix's
-  row sums, on a triangle or tetrahedron mesh or a generated `Mesh1D` (#1642 stage 1b-2). HJB-FEM
-  refuses it at construction at a higher order, and on a mesh with no element volumes, such as a quad
-  or hexahedron mesh; the meshless Galerkin solver, which is experimental (§ *The meshless Galerkin pair is experimental*), refuses it at
+  row sums, on a triangle, quad, tetrahedron or hexahedron mesh or a generated `Mesh1D` (#1642 stage 1b-2, #3065). HJB-FEM
+  refuses it at construction at a higher order; the meshless Galerkin solver, which is experimental (§ *The meshless Galerkin pair is experimental*), refuses it at
   construction. A solver or loop that
   binds none refuses it by name at solve time. On a network it is refused when the problem is built.
 - **`Model(terminal_coupling=...)` is its terminal counterpart G** (#1642). It takes the same
@@ -1647,8 +1646,9 @@ axes and refused. The sequence form is the convention, and library code uses it.
   periodic axis that leaves out its end node. A node outside the bounds by more than a rounding is refused (#2769).
   A `CartesianGrid` of the user's own that gives no `measure_weights` is measured by the same rule and under the same
   name, `grid`. A mesh carries its own measure, `mesh`: `MeshData.nodal_measure`, the integral of each vertex's order-1
-  basis function, which sums to the measure of its cells (#3065). A cell of volume 0 or folded over itself, and an
-  element that is not an order-1 line, triangle, quad, tetrahedron or hexahedron, are refused. A network is measured on its nodes. Another 1-D geometry's nodes are scattered points, measured by
+  basis function, which sums to the measure of its cells (#3065). A cell of volume 0 or that gives a
+  corner no positive weight, and an element that is not an order-1 line, triangle, quad, tetrahedron or hexahedron, are
+  refused. This does not find every quad or hexahedron whose nodes are in a wrong order. A network is measured on its nodes. Another 1-D geometry's nodes are scattered points, measured by
   `uniform-cell`: their average times the length of the bounds, which counts a hole in the domain. In 2-D and 3-D it is
   `point-average`, the average alone, which is not an integral: the initial density's mass is then not known, the user
   is warned so, `initial_mass` holds the average and `mass_conservation_error` is `None`. A mesh with points in no cell,
