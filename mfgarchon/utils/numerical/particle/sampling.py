@@ -490,14 +490,12 @@ class PoissonDiskSampler(MCSampler):
 
         r_squared = r * r
 
-        # The cells a neighbour can be in, each once: round an axis that wraps, else 2 in each direction
+        # The cells a neighbour can be in, each once: round an axis that wraps, else up to the walls
         near = []
         for cell, count, size, wraps in zip(cell_coords, self._grid_shape, cell_size, self._wraps, strict=True):
-            if wraps:
-                reach = int(np.ceil(r / size))
-                near.append({(cell + step) % count for step in range(-reach, reach + 1)})
-            else:
-                near.append(range(max(0, cell - 2), min(count, cell + 3)))
+            reach = int(np.ceil(r / size))
+            cells = range(cell - reach, cell + reach + 1)
+            near.append({c % count for c in cells} if wraps else [c for c in cells if 0 <= c < count])
 
         for neighbor_coords in product(*near):
             # Check if cell contains a point

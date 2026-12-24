@@ -9,6 +9,8 @@
     good `mesh_ratio`, `fill_distance` and `separation_distance`. Do not use a convergence study made with such points.
   - **`max_fill_distance`** and the `"lloyd"` method treated the seam as an edge.
   - **Boundary points** are placed only on axes with walls. They were placed on the seam too.
+- **`PoissonDiskSampler` keeps its smallest distance in 5-D and above**, with walls too. It looked for neighbours too few
+  cells away: in 6-D it left points at 0.41 where 0.45 was asked for.
 - **`compute_mesh_distances`** takes `periodic_dims`, the axes that wrap. Without it, it still measures as if every axis
   has walls (#2911).
 - **`min_separation` with no boundary points** is applied, on each domain the sampler takes. It was ignored without an
