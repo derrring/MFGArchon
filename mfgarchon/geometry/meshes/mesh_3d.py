@@ -511,7 +511,6 @@ class Mesh3D(_MeshGeneratorBase):
 
         # Compute quality metrics
         mesh_data.quality_metrics = self.compute_mesh_quality_3d(mesh_data)
-        mesh_data.element_volumes = self._compute_tetrahedron_volumes(mesh_data.vertices, mesh_data.elements)
 
         self.mesh_data = mesh_data
         return mesh_data
@@ -551,9 +550,7 @@ class Mesh3D(_MeshGeneratorBase):
 
     def compute_mesh_quality_3d(self, mesh_data: MeshData) -> dict[str, float]:
         """Compute 3D mesh quality metrics."""
-        volumes = mesh_data.element_volumes
-        if volumes is None:
-            volumes = self._compute_tetrahedron_volumes(mesh_data.vertices, mesh_data.elements)
+        volumes = mesh_data.compute_element_volumes()
 
         # Radius ratio quality measure for tetrahedra
         quality_ratios: list[float] = []
@@ -581,24 +578,6 @@ class Mesh3D(_MeshGeneratorBase):
             "num_poor_elements": int(np.sum(quality_ratios_array < 0.1)),
             "quality_histogram": np.histogram(quality_ratios_array, bins=10)[0].tolist(),
         }
-
-    def _compute_tetrahedron_volumes(self, vertices: np.ndarray, elements: np.ndarray) -> np.ndarray:
-        """Compute volumes of tetrahedral elements."""
-        volumes = np.zeros(len(elements))
-
-        for i, elem in enumerate(elements):
-            coords = vertices[elem]  # 4x3 array
-
-            # Volume = |det(b-a, c-a, d-a)| / 6
-            v1 = coords[1] - coords[0]
-            v2 = coords[2] - coords[0]
-            v3 = coords[3] - coords[0]
-
-            # Volume using scalar triple product
-            volume = abs(np.dot(v1, np.cross(v2, v3))) / 6.0
-            volumes[i] = volume
-
-        return volumes
 
     def _compute_circumradius(self, coords: np.ndarray) -> float:
         """Compute circumradius of tetrahedron."""

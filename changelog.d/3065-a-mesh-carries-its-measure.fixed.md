@@ -16,4 +16,7 @@
 - Quad and hexahedron meshes have element volumes, so `Model(coupling_cost=...)` binds on them at order 1. **A
   problem on a mesh is refused when it is built** if a cell has volume 0, if a quad or hexahedron is folded over itself,
   or if its elements are not order-1 lines, triangles, quads, tetrahedra or hexahedra, wedges and 8-node quads among
-  them. The FEM solvers refuse the first and the last already; a problem built for another purpose was accepted.
+  them. The FEM solvers refuse the first and the last already; a problem built for another purpose was accepted. A
+  folded cell, such as a quad with a reflex corner, was solved: FEM's diffusion matrix on it has no definite value, since
+  it changes with the quadrature order without settling. Check the order of the cell's nodes, or split it into triangles
+  or tetrahedra.

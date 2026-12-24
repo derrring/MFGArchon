@@ -205,6 +205,7 @@ class TestWhatTheRefusalDoesToCallers:
           weights, and a result that read `integrate` would report another mass than they do;
         - a non-positive initial mass is refused rather than divided by. The build refuses such an ``m_initial``, but a
           solve the FP-output rule stops for a blow-up publishes the FP solver's own output, whose level 0 can be it;
+        - each component of a route is measured on its own problem's domain, which can differ at one iterate shape;
         - scattered 1-D points have equal weights that no solver conserves, so the drift is not measured.
         """
         from mfgarchon import Conditions, MFGProblem, Model
@@ -263,6 +264,28 @@ class TestWhatTheRefusalDoesToCallers:
             FixedPointIterator(blowing, HJBFDMSolver(blowing), _BlowsUpFromAnEmptyLevel(blowing)).solve(
                 max_iterations=3, tolerance=1e-6, verbose=False
             )
+
+        # Components that exchange mass are each measured on their own problem's domain: what [0, 1] loses, [0, 3] gains
+        short, long = (
+            MFGProblem(
+                model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0))),
+                domain=TensorProductGrid(bounds=[(0.0, b)], Nx_points=[9], boundary_conditions=no_flux_bc(dimension=1)),
+                conditions=Conditions(m_initial=lambda x, b=b: 1.0 / b, u_terminal=lambda x: 0.0, T=0.1),
+                Nt=2,
+            )
+            for b in (1.0, 3.0)
+        )
+        lost = np.array([0.0, 0.25, 0.5])[:, None] * np.ones(9)
+        total, each = mass_conservation_error(
+            [1.0 - lost, (1.0 + lost) / 3.0],
+            [short, long],
+            [None, None],
+            invariant=MassInvariant.TOTAL,
+            measured=True,
+            reader="here",
+        )
+        assert total == pytest.approx(0.0, abs=1e-14)
+        assert each == pytest.approx([0.5, 0.5])
 
         with pytest.warns(UserWarning, match="on the uniform-cell measure"):
             scattered = MFGProblem(

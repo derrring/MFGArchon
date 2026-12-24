@@ -176,7 +176,7 @@ class MeshData(_RefusesWritesOnceBuilt):
 
         On a simplex each vertex owns an equal share of the cell; on a quad or a hexahedron, the integral of its
         multilinear function through the cell's own map. The orientation a cell lists its vertices in does not matter.
-        A cell of volume 0, or one folded over itself, has no measure and is refused. A sliver is measured by the volume
+        A cell of volume 0, or one folded over itself, is refused. A sliver is measured by the volume
         its vertices give; the FEM solvers refuse it (`fem.assembly.create_basis`, #1489). The measure is read from the vertices,
         not from ``element_volumes``, which a caller can set.
         """
@@ -200,7 +200,9 @@ class MeshData(_RefusesWritesOnceBuilt):
 
         A cell is refused as folded where its Jacobian changes sign among the Gauss points and the corners, by more than
         the rounding of its vertices can give: a quad with a straight corner has a Jacobian of 0 there and is not folded.
-        That is every fold of a quad. A hexahedron's Jacobian positive at those points is not proof that it is positive
+        That is every fold of a quad, a quad with a reflex corner among them. Inside a folded cell the Jacobian is 0 along
+        a curve, and the diffusion terms carry its inverse, so FEM's diffusion matrix there changes with the quadrature
+        order without settling, though the cell's area can still come out right. A hexahedron's Jacobian positive at those points is not proof that it is positive
         in the whole cell."""
         corners = _TENSOR_CORNERS[self.element_type]
         gauss = 0.5 + (corners - 0.5) / np.sqrt(3.0)  # one Gauss point near each corner
@@ -221,8 +223,8 @@ class MeshData(_RefusesWritesOnceBuilt):
         if folded.size:
             raise ValueError(
                 f"{folded.size} of the mesh's {self.num_elements} {self.element_type} elements fold over themselves, the "
-                f"first element {folded[0]}: its map covers some points twice, so the cell has no measure (#3065). Check "
-                "the order of its nodes."
+                f"first element {folded[0]}: its map covers some points twice, and FEM's diffusion matrix on it has no "
+                "definite value (#3065). Check the order of its nodes, or split the cell into simplices."
             )
         n = len(corners)
         return np.abs(jacobian[:, :n]) @ np.prod(factors[:n], axis=2) / n
