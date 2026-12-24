@@ -17,9 +17,9 @@
   a union, intersection, difference or complement that holds one. A solve on one ran only if no particle came near the
   axis's ends. Build it on boxes without periodic axes and declare the axes on the grid. A plain periodic box passed as
   `implicit_domain=` to a problem whose geometry has walls there is refused too: its axes were ignored.
-- **`FPParticleSolver` raises `RuntimeError` when a particle ends a step outside the grid's box (#2911).** Such particles
-  were recorded without an error on a domain that contains points outside its own bounding box, as a
-  `ComplementDomain` does. Intersect it with the box.
+- **`FPParticleSolver` raises `RuntimeError` when a particle ends a step outside the grid's box (#2911).** A solve
+  on a `ComplementDomain` with a bounding box recorded them without an error, since the domain contains points outside
+  that box. Do not use such a result: intersect the domain with the box and solve again.
 - **`CollocationSampler`** samples a subclass of `Hyperrectangle` that keeps its `signed_distance` as the box it is, so
   its points differ from before. It refuses a union, intersection, difference or complement that holds a box with a
   periodic axis (#2911).
