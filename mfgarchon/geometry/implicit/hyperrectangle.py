@@ -125,8 +125,10 @@ class Hyperrectangle(ImplicitDomain):
 
     def get_boundary_normal(self, x: NDArray[np.float64], eps: float = 1e-6) -> NDArray[np.float64]:
         """`ImplicitDomain.get_boundary_normal`; on a box with a periodic axis, read from the walls: the outward normal
-        of the nearest one, the average of those within ``eps`` of being nearest, and zero on a torus (#2911)."""
-        if not self._periodic_dims:
+        of the nearest one, or the average over the axes whose wall is within ``eps`` of being nearest (the high wall
+        where an axis's two are equally near), and zero on a torus (#2911). A subclass with its own distance keeps the
+        difference."""
+        if not self._periodic_dims or type(self).signed_distance is not Hyperrectangle.signed_distance:
             return super().get_boundary_normal(x, eps)
         low, high = self._walls()
         x = np.asarray(x, dtype=float)

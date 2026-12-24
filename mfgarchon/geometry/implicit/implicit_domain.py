@@ -855,19 +855,9 @@ class ImplicitDomain(
             f"search that steps by phi passes over a feature with nothing raised (#2733 D1)."
         )
 
-    def _axes_that_do_not_end(self) -> list[int]:
-        """The axes along which this domain goes on past its own bounding box: those a box in it declares periodic, and
-        those along which a point of it, moved by the box's width, is in it again, however its phi was written (#2911).
-        Empty for a domain inside its bounding box, as a domain should be."""
-        endless = {axis for leaf in self._leaves() for axis in periodic_axes(leaf)}
-        box = np.asarray(self.get_bounding_box(), dtype=float)
-        points = np.random.default_rng(0).uniform(box[:, 0], box[:, 1], (64, self.dimension))
-        points = points[np.atleast_1d(self.contains(points))]
-        for axis, width in enumerate(box[:, 1] - box[:, 0]):
-            step = width * np.eye(self.dimension)[axis]
-            if np.any(self.contains(np.concatenate([points - step, points + step]))):
-                endless.add(axis)
-        return sorted(endless)
+    def _axes_a_leaf_wraps(self) -> list[int]:
+        """The axes that a box in this domain declares periodic. Such a box contains every point along them (#2911)."""
+        return sorted({axis for leaf in self._leaves() for axis in periodic_axes(leaf)})
 
     def _leaves(self) -> tuple["ImplicitDomain", ...]:
         """The primitives this domain is built from, depth first: the domain itself, unless it is a CSG node."""

@@ -425,6 +425,7 @@ EXCLUDED = {
         "FPFVMSolver._strang_step": (STEP, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/fp_solvers/fp_particle.py": {
+        "FPParticleSolver._finish_step": (GEOMETRY, ("norm",)),
         "FPParticleSolver._refuse_what_the_obstacle_placement_cannot_do": (GEOMETRY, ("norm",)),
         "_same_box": (GEOMETRY, ("max-abs",)),
     },
@@ -922,7 +923,7 @@ EXCLUDED = {
         "TensorProductGrid.get_outward_normal": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/implicit/hyperrectangle.py": {
-        "Hyperrectangle.get_boundary_normals": (GEOMETRY, ("norm",)),
+        "Hyperrectangle.get_boundary_normal": (GEOMETRY, ("norm",)),
     },
     "mfgarchon/geometry/implicit/hypersphere.py": {
         "Hypersphere._face_normal": (GEOMETRY, ("norm",)),

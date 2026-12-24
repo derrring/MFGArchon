@@ -43,19 +43,22 @@ class _ABoxAUserWrote(Hyperrectangle):
     pass
 
 
-class _APhiAUserWrote(ImplicitDomain):
-    """Another domain's phi, which declares no axis of its own."""
-
-    def __init__(self, domain):
-        self.domain = domain
+class _AStripAUserWrote(ImplicitDomain):
+    """0 <= y <= 1 for every x, with the unit square given as its bounding box."""
 
     dimension = 2
 
     def signed_distance(self, x):
-        return self.domain.signed_distance(x)
+        return np.abs(np.asarray(x)[..., 1] - 0.5) - 0.5
 
     def get_bounding_box(self):
-        return self.domain.get_bounding_box()
+        return np.array([[0.0, 1.0], [0.0, 1.0]])
+
+
+def _all_but_a_disc():
+    rest = ComplementDomain(Hypersphere(center=[0.5, 0.9], radius=0.05))
+    rest.set_bounding_box(np.array([[0.0, 1.0], [0.0, 1.0]]))
+    return rest
 
 
 def _box_less_a_periodic_box():
@@ -241,15 +244,28 @@ def test_a_box_on_the_grid_reaches_no_placement(case):
         lambda: IntersectionDomain([_torus(), Hypersphere(center=[0.5, 0.5], radius=5.0)]),
         lambda: UnionDomain([_torus(), Hypersphere(center=[0.5, 0.5], radius=0.2)]),
         lambda: _box_less_a_periodic_box(),
-        lambda: _APhiAUserWrote(_torus()),
     ],
-    ids=["a subclass", "a difference", "an intersection", "a union", "a complement", "a user's phi"],
+    ids=["a subclass", "a difference", "an intersection", "a union", "a complement"],
 )
 def test_a_domain_built_on_a_periodic_box_is_refused_before_a_particle_moves(domain):
     """Such a box contains every point along its periodic axis, so a particle that crosses it may meet no contact: without
     the refusal the drift toward (1.5, 0.5) records particles outside the grid, with no error, on the subclass, the
-    intersection, the union and the user's phi (#2911)."""
+    intersection and the union (#2911)."""
     grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[21, 21], boundary_conditions=no_flux_bc(2))
     solver = _solver(grid, implicit_domain=domain())
-    with pytest.raises(NotImplementedError, match=r"FPParticleSolver: the particles' domain, a .* does not end at"):
+    with pytest.raises(
+        NotImplementedError, match=r"FPParticleSolver: the particles' domain, a .* holds a box periodic in axes"
+    ):
         _solve(solver, _corner_start(), [1.5, 0.5])
+
+
+@pytest.mark.parametrize("domain", [_AStripAUserWrote, _all_but_a_disc])
+def test_a_particle_that_leaves_the_grids_box_is_an_error(domain):
+    """A domain that contains points outside the bounding box it states has no face there to stop a particle, and
+    declares no axis to refuse it by. It solves while no particle crosses, and is named when one does (#2911)."""
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[21, 21], boundary_conditions=no_flux_bc(2))
+    start = np.column_stack([np.linspace(0.1, 0.4, _N), np.full(_N, 0.5)])
+    recorded = _solve(_solver(grid, implicit_domain=domain()), start, [0.5, 0.5])
+    assert np.all((recorded >= 0.0) & (recorded <= 1.0))
+    with pytest.raises(RuntimeError, match=r"ended a step outside the box .* contains points outside its own"):
+        _solve(_solver(grid, implicit_domain=domain()), start, [1.5, 0.5])

@@ -13,9 +13,13 @@
     `project_to_interior` wraps on it by its width and height. On a network with walls,
     the normal at a corner is now the average of its two sides' instead of the first's, and `project_to_boundary` puts a
     point from outside on the network's box, where it could stay outside.
-- **`FPParticleSolver` refuses a domain built on a box with a periodic axis (#2911):** a subclass of `Hyperrectangle`, a
-  union, intersection, difference or complement that holds one, or a user's domain that goes on past its own bounding
-  box. A solve on one ran only if no particle came near the axis's ends. Build it on boxes without periodic axes and declare the axes on the grid. A plain periodic box passed as
+- **`FPParticleSolver` refuses a domain built on a box with a periodic axis (#2911):** a subclass of `Hyperrectangle`, or
+  a union, intersection, difference or complement that holds one. A solve on one ran only if no particle came near the
+  axis's ends. Build it on boxes without periodic axes and declare the axes on the grid. A plain periodic box passed as
   `implicit_domain=` to a problem whose geometry has walls there is refused too: its axes were ignored.
+- **`FPParticleSolver` raises `RuntimeError` when a particle ends a step outside the grid's box (#2911).** Such particles
+  were recorded without an error on a domain that contains points outside its own bounding box, as a
+  `ComplementDomain` does. Intersect it with the box.
 - **`CollocationSampler`** samples a subclass of `Hyperrectangle` that keeps its `signed_distance` as the box it is, so
-  its points differ from before. It refuses the same domains as the particle solver, except such a subclass (#2911).
+  its points differ from before. It refuses a union, intersection, difference or complement that holds a box with a
+  periodic axis (#2911).

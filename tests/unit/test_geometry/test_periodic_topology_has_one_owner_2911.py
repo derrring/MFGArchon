@@ -179,10 +179,14 @@ def test_only_an_axis_that_does_not_wrap_has_walls(spelling):
                 assert not union.get_boundary_normal(ends).any(), name
         if isinstance(domain, Hyperrectangle):
             assert domain.contains(past) == (not walled), name
-            sampled = CollocationSampler(domain).generate_collocation(n_interior=20, n_boundary=12, seed=0).points
+            sampled = (
+                CollocationSampler(domain)
+                .generate_collocation(n_interior=20, n_boundary=12 if walled else 0, seed=0)
+                .points
+            )
             assert np.all((sampled >= 0.0) & (sampled <= np.array([1.0, 2.0]))), name
             if wraps:
-                with pytest.raises(NotImplementedError, match="does not end at its bounding box"):
+                with pytest.raises(NotImplementedError, match="holds a box periodic in axes"):
                     CollocationSampler(DifferenceDomain(domain, Hypersphere(center=[0.5, 1.0], radius=0.2)))
 
                 np.testing.assert_allclose(  # the midline, where the walls are equally near
@@ -224,3 +228,7 @@ def test_a_subclass_with_its_own_distance_is_sampled_by_it():
     domain = _ARoundedBox(np.array([[0.0, 1.0], [0.0, 1.0]]))
     points = CollocationSampler(domain).generate_collocation(n_interior=60, n_boundary=20, seed=0).points
     assert domain.signed_distance(points).max() < 1e-6
+    # Its normal is its own too, on the round corner 30 degrees from the x axis, with an axis declared periodic.
+    outward = np.array([np.cos(np.pi / 6), 0.5])
+    beside_a_seam = _ARoundedBox(np.array([[0.0, 1.0], [0.0, 1.0]]), periodic_dims=(0,))
+    np.testing.assert_allclose(beside_a_seam.get_boundary_normal(0.55 + 0.45 * outward), outward, atol=1e-6)

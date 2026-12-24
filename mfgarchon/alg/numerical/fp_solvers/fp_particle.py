@@ -1192,6 +1192,16 @@ class FPParticleSolver(BaseFPSolver):
                 "absorbs nowhere (`needs_segment_aware_bc`), so preserve_indices and the exit counts would miss them."
             )
         recorded = stepped.positions if n_absorbed == 0 else stepped.positions[~absorbed]
+        # The domain's bounding box is this box, so a domain that lets a particle past it contradicts its own (#2911).
+        past = np.maximum(box[:, 0] - recorded, recorded - box[:, 1]).max(axis=1, initial=-np.inf)
+        past_the_box = past > CONTACT_EPS * float(np.linalg.norm(box[:, 1] - box[:, 0]))
+        if past_the_box.any():
+            raise RuntimeError(
+                f"FPParticleSolver: {int(past_the_box.sum())} particle(s) ended a step outside the box {box.tolist()}, "
+                f"the first at {recorded[past_the_box][0].tolist()}. The particles' domain, a {type(domain).__name__}, "
+                "contains points outside its own bounding box, so nothing stopped them. Intersect it with "
+                "Hyperrectangle(grid bounds) (#2911)."
+            )
         return recorded, (absorbed if use_segment_aware_bc else None), n_absorbed
 
     def _particle_domain(self, box: np.ndarray | None = None) -> ImplicitDomain:
@@ -1270,13 +1280,13 @@ class FPParticleSolver(BaseFPSolver):
         step would start inside the domain's complement (#2704), in d >= 3 any one under a periodic face (#2807); and one
         built on a box with a periodic axis."""
         # Such a box contains every point along the axis, so a step across it would meet no contact and never wrap.
-        endless = self._implicit_domain._axes_that_do_not_end()
-        if endless:
+        wrapped = self._implicit_domain._axes_a_leaf_wraps()
+        if wrapped:
             raise NotImplementedError(
-                f"FPParticleSolver: the particles' domain, a {type(self._implicit_domain).__name__}, does not end at its "
-                f"bounding box along axes {endless}, as a box with a periodic axis does not. A particle that crosses "
-                "it there would neither wrap nor stop. Build the domain on boxes without periodic axes, and declare "
-                "them on the grid (periodic_dims=) (#2911)."
+                f"FPParticleSolver: the particles' domain, a {type(self._implicit_domain).__name__}, holds a box periodic "
+                f"in axes {wrapped}. A periodic axis has no face there, so a particle that crosses it would neither "
+                "wrap nor stop. Build the domain on boxes without periodic axes, and declare them on the grid "
+                "(periodic_dims=) (#2911)."
             )
         # A step ends at its contacts with the implicit_domain, and a contact reads the BC only on the grid's box (D2's
         # box rule, #2733). A domain reaching past the grid's box lets a particle leave the box with no contact; one
