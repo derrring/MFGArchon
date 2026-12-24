@@ -20,3 +20,6 @@
   folded cell, such as a quad with a reflex corner, was solved: FEM's diffusion matrix on it has no definite value, since
   it changes with the quadrature order without settling. Check the order of the cell's nodes, or split it into triangles
   or tetrahedra.
+- A generated tetrahedral mesh's volumes, and the `volume_ratio` and volume figures of its quality metrics, can move by
+  rounding, at most $1.6 \times 10^{-15}$ relative on three meshes: `MeshData.compute_element_volumes` computes them, and
+  `Mesh3D`'s own formula is gone.
