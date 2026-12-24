@@ -177,7 +177,7 @@ def godunov_update_nd(
     The algorithm:
     1. Select upwind neighbor in each dimension (minimum T)
     2. Sort dimensions by upwind value (smallest first)
-    3. Progressively add dimensions until solution is valid
+    3. Add the next dimension while the solution lies above its upwind value
 
     This ensures causality: information flows from known (small T) to unknown.
 

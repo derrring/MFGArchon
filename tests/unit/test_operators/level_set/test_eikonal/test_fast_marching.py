@@ -178,7 +178,7 @@ class TestFMMGridRefinement:
 
 def test_an_axis_that_ties_with_the_solution_does_not_change_it():
     """#3161: with (T - a1)/h1 = 0.6 and (T - a2)/h2 = 0.8, two axes give T by 0.36 + 0.64 = 1. A further axis whose
-    upwind value is T, or one rounding below, adds nothing. Rounding made the update drop to one axis, a1 + h1."""
+    upwind value is T, or one rounding below, adds nothing. Rounding made the update return a one-axis value."""
     for h1, h2, a1 in product((0.05, 0.1, 0.2, 0.3, 1.0), (0.05, 0.1, 0.2, 0.3, 1.0), (0.0, 0.1, 0.3, 1.0)):
         T = a1 + 0.6 * h1
         for tie in (T, np.nextafter(T, -1)):
