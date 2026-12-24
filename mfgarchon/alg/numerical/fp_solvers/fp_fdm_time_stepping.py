@@ -284,17 +284,17 @@ def _refuse_cap_off_the_implicit_step(boundary_conditions: Any, path: str) -> No
 
 def _diffusion_laplacian(geometry: Any, boundary_conditions: Any) -> sparse.csr_matrix:
     """The Laplacian's matrix for the steps that put it in their system: the strict-adjoint one and the one for a callable
-    drift. They add no boundary term, so they take one condition on every wall, no-flux, Neumann or Dirichlet, and any
-    other set of walls is refused here (#2924)."""
+    drift. They add no boundary term, so walls that do not all carry one condition are refused here, and so are types other
+    than no-flux, Neumann and Dirichlet (#2924). Dirichlet each step refuses itself."""
     from mfgarchon.operators import laplacian_operator
 
-    if len(wrapped_axes(boundary_conditions, geometry)) < geometry.dimension:
+    if boundary_conditions is not None and len(wrapped_axes(boundary_conditions, geometry)) < geometry.dimension:
         segment = boundary_conditions.uniform_segment
         if segment is None or segment.bc_type not in (BCType.NO_FLUX, BCType.NEUMANN, BCType.DIRICHLET):
             raise NotImplementedError(
-                "FP-FDM's strict-adjoint step and its step for a callable drift take one condition on all walls: no-flux, "
-                f"Neumann or Dirichlet. Got {boundary_conditions!r}. A potential or a velocity array as the drift takes "
-                "walls that differ."
+                "FP-FDM's strict-adjoint step and its step for a callable drift take no-flux on all walls, from "
+                "no_flux_bc(dimension=d) or from segments with default_bc=BCType.NO_FLUX beside them. Got "
+                f"{boundary_conditions!r}. The step for a potential takes walls that differ."
             )
     return laplacian_operator(geometry, bc=boundary_conditions).as_scipy_sparse()
 

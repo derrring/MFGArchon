@@ -38,7 +38,8 @@ class AffineOperator(LinearOperator):
     @property
     def _bc_at_zero(self) -> BoundaryConditions | None:
         """`self.bc` with every value zero. Under it the stencil is ``@`` itself, where ``op(u) - op(0)`` would leave the
-        rounding of the boundary term in the wall rows."""
+        rounding of the boundary term in the wall rows. To move a segment after a call, assign a new ``bc``: the
+        placements are remembered with the old one."""
         if self.bc is None:
             return None
         return replace(self.bc, segments=[replace(s, value=0.0) for s in self.bc.segments], default_value=0.0)
