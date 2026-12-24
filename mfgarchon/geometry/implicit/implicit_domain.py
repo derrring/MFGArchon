@@ -37,6 +37,7 @@ from mfgarchon.geometry.protocols import (
     SupportsLipschitz,
     SupportsManifold,
 )
+from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.geometry.traits import BoundaryDef, ConnectivityType, StructureType
 from mfgarchon.types.callable_protocols import read_region
 from mfgarchon.utils.mfg_logging import get_logger
@@ -853,6 +854,20 @@ class ImplicitDomain(
             f"phi is refused, not sphere-traced, since phi is never checked to be a distance, and where it is not, a "
             f"search that steps by phi passes over a feature with nothing raised (#2733 D1)."
         )
+
+    def _axes_that_do_not_end(self) -> list[int]:
+        """The axes along which this domain goes on past its own bounding box: those a box in it declares periodic, and
+        those along which a point of it, moved by the box's width, is in it again, however its phi was written (#2911).
+        Empty for a domain inside its bounding box, as a domain should be."""
+        endless = {axis for leaf in self._leaves() for axis in periodic_axes(leaf)}
+        box = np.asarray(self.get_bounding_box(), dtype=float)
+        points = np.random.default_rng(0).uniform(box[:, 0], box[:, 1], (64, self.dimension))
+        points = points[np.atleast_1d(self.contains(points))]
+        for axis, width in enumerate(box[:, 1] - box[:, 0]):
+            step = width * np.eye(self.dimension)[axis]
+            if np.any(self.contains(np.concatenate([points - step, points + step]))):
+                endless.add(axis)
+        return sorted(endless)
 
     def _leaves(self) -> tuple["ImplicitDomain", ...]:
         """The primitives this domain is built from, depth first: the domain itself, unless it is a CSG node."""

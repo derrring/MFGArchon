@@ -6,14 +6,16 @@
     it. `get_boundary_indices` and `get_boundary_info` follow them. `TensorProductGrid.get_outward_normal` raises
     `ValueError` there.
   - **`project_to_interior`** clipped a point past the seam to it, 1.2 to 1.0 on the unit box; it now wraps, to 0.2.
-    **`project_to_boundary`** goes to the nearest wall, and raises `ValueError` where there is none.
+    **`project_to_boundary`** goes to the nearest wall, and raises `ValueError` where there is none. A union,
+    intersection, difference or complement that holds a periodic box contains points past its seam and does not wrap.
   - **`diagnose_adjoint_error`**, given the geometry, no longer counts a difference on the seam as a boundary error.
-  - **A network** takes these methods from the base class. A periodic `GridNetwork` has no boundary. On one with walls,
+  - **A network** takes these methods from the base class. A periodic `GridNetwork` has no boundary, and
+    `project_to_interior` wraps on it by its width and height. On a network with walls,
     the normal at a corner is now the average of its two sides' instead of the first's, and `project_to_boundary` puts a
     point from outside on the network's box, where it could stay outside.
-- **`FPParticleSolver` refuses a domain built on a box with a periodic axis (#2911):** a subclass of `Hyperrectangle`, or
-  a union, intersection, difference or complement that holds one. A solve on one ran only if no particle crossed the
-  axis. Build it on boxes without periodic axes and declare the axes on the grid. A plain periodic box passed as
+- **`FPParticleSolver` refuses a domain built on a box with a periodic axis (#2911):** a subclass of `Hyperrectangle`, a
+  union, intersection, difference or complement that holds one, or a user's domain that goes on past its own bounding
+  box. A solve on one ran only if no particle came near the axis's ends. Build it on boxes without periodic axes and declare the axes on the grid. A plain periodic box passed as
   `implicit_domain=` to a problem whose geometry has walls there is refused too: its axes were ignored.
-- **`CollocationSampler`** treats a subclass of `Hyperrectangle` as the box it is, so its points differ from before. It
-  refuses a union, intersection, difference or complement that holds a box with a periodic axis (#2911).
+- **`CollocationSampler`** samples a subclass of `Hyperrectangle` that keeps its `signed_distance` as the box it is, so
+  its points differ from before. It refuses the same domains as the particle solver, except such a subclass (#2911).

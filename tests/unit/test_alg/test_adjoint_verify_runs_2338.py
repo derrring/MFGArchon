@@ -377,6 +377,7 @@ def test_the_hjb_matrices_refuse_a_periodic_geometry():
     # A difference at a node on the seam alone, column 0 half-way up x: the report has no boundary to blame it on.
     fp, seam = np.zeros((231, 231)), 10 * 11
     fp[seam, seam] = 1.0
-    report = diagnose_adjoint_error(np.zeros((231, 231)), fp, geometry=cylinder)
-    assert report.boundary_error == 0.0
-    assert [face.name for face in report.boundary_details if face.name.startswith("y")] == []
+    for names in (None, ["y_min", "y_max", "x_min", "x_max"]):
+        report = diagnose_adjoint_error(np.zeros((231, 231)), fp, geometry=cylinder, boundary_names=names)
+        assert report.boundary_error == 0.0
+        assert sorted(face.name for face in report.boundary_details) == ["x_max", "x_min"]

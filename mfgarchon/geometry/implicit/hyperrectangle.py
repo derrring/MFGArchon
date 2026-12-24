@@ -101,9 +101,6 @@ class Hyperrectangle(ImplicitDomain):
         self.bounds = bounds
         self._dimension = bounds.shape[0]
         self._periodic_dims = validated_periodic_dims(periodic_dims, self._dimension)
-        periodic = list(self._periodic_dims)
-        self._low_walls, self._high_walls = bounds[:, 0].copy(), bounds[:, 1].copy()
-        self._low_walls[periodic], self._high_walls[periodic] = -np.inf, np.inf
 
     @property
     def dimension(self) -> int:
@@ -118,6 +115,25 @@ class Hyperrectangle(ImplicitDomain):
     def periodic_dimensions(self) -> tuple[int, ...]:
         """The axes this box declares periodic (``periodic_dims=``)."""
         return self._periodic_dims
+
+    def _walls(self) -> tuple[NDArray, NDArray]:
+        low, high = self.bounds[:, 0], self.bounds[:, 1]
+        if not self._periodic_dims:
+            return low, high
+        wraps = np.isin(np.arange(self._dimension), self._periodic_dims)
+        return np.where(wraps, -np.inf, low), np.where(wraps, np.inf, high)
+
+    def get_boundary_normal(self, x: NDArray[np.float64], eps: float = 1e-6) -> NDArray[np.float64]:
+        """`ImplicitDomain.get_boundary_normal`; on a box with a periodic axis, read from the walls: the outward normal
+        of the nearest one, the average of those within ``eps`` of being nearest, and zero on a torus (#2911)."""
+        if not self._periodic_dims:
+            return super().get_boundary_normal(x, eps)
+        low, high = self._walls()
+        x = np.asarray(x, dtype=float)
+        beyond = np.maximum(low - x, x - high)
+        nearest = beyond > beyond.max(axis=-1, keepdims=True) - eps
+        normal = np.where(nearest, np.where(x - high >= low - x, 1.0, -1.0), 0.0)
+        return normal / np.maximum(np.linalg.norm(normal, axis=-1, keepdims=True), 1e-12)
 
     def get_periods(self) -> dict[int, float]:
         """Each periodic axis's period, from the one answer `periodic_axes` (#3125)."""
@@ -182,7 +198,8 @@ class Hyperrectangle(ImplicitDomain):
         points = x.reshape(1, -1) if is_single else x
         if points.shape[1] != self.dimension:
             raise ValueError(f"Point dimension {points.shape[1]} does not match domain dimension {self.dimension}")
-        inside = np.all((points >= self._low_walls) & (points <= self._high_walls), axis=1)
+        low, high = self._walls()
+        inside = np.all((points >= low) & (points <= high), axis=1)
         return bool(inside[0]) if is_single else inside
 
     def signed_distance(self, x: NDArray[np.float64]) -> float | NDArray[np.float64]:
@@ -229,11 +246,13 @@ class Hyperrectangle(ImplicitDomain):
         if x.shape[1] != self.dimension:
             raise ValueError(f"Point dimension {x.shape[1]} does not match domain dimension {self.dimension}")
 
+        low, high = self._walls()
+
         # Distance to lower bounds: a - x (positive if x < a)
-        lower_dist = self._low_walls - x
+        lower_dist = low - x
 
         # Distance to upper bounds: x - b (positive if x > b)
-        upper_dist = x - self._high_walls
+        upper_dist = x - high
 
         # Maximum distance along each dimension
         # If inside on dimension i: max(lower_dist[i], upper_dist[i]) < 0
@@ -265,8 +284,8 @@ class Hyperrectangle(ImplicitDomain):
             raise NotImplementedError(
                 f"segment_intervals on a Hyperrectangle periodic in axes {self._periodic_dims}: a periodic axis has no "
                 f"face to meet, and a segment across it wraps rather than leaves. For obstacles under a periodic outer "
-                f"boundary, build the domain on a box without periodic axes and declare them on the boundary "
-                f"condition, whose periodic faces the particle solver wraps a step at (#2704), in 1-D and 2-D; in 3-D "
+                f"boundary, build the domain on a box without periodic axes and declare them on the "
+                f"grid, whose periodic faces the particle solver wraps a step at (#2704), in 1-D and 2-D; in 3-D "
                 f"and above it refuses obstacles under a periodic face (#2807)."
             )
         lo, hi = self.bounds[:, 0], self.bounds[:, 1]

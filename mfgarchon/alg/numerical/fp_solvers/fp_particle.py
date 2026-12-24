@@ -1270,15 +1270,14 @@ class FPParticleSolver(BaseFPSolver):
         step would start inside the domain's complement (#2704), in d >= 3 any one under a periodic face (#2807); and one
         built on a box with a periodic axis."""
         # Such a box contains every point along the axis, so a step across it would meet no contact and never wrap.
-        for leaf in self._implicit_domain._leaves():
-            wrapped = sorted(periodic_axes(leaf))
-            if wrapped:
-                raise NotImplementedError(
-                    f"FPParticleSolver: the particles' domain, a {type(self._implicit_domain).__name__}, holds a "
-                    f"{type(leaf).__name__} periodic in axes {wrapped}. A periodic axis has no face there, so a "
-                    "particle that crosses it would neither wrap nor stop. Build the domain on boxes without periodic "
-                    "axes, and declare them on the grid (periodic_dims=) (#2911)."
-                )
+        endless = self._implicit_domain._axes_that_do_not_end()
+        if endless:
+            raise NotImplementedError(
+                f"FPParticleSolver: the particles' domain, a {type(self._implicit_domain).__name__}, does not end at its "
+                f"bounding box along axes {endless}, as a box with a periodic axis does not. A particle that crosses "
+                "it there would neither wrap nor stop. Build the domain on boxes without periodic axes, and declare "
+                "them on the grid (periodic_dims=) (#2911)."
+            )
         # A step ends at its contacts with the implicit_domain, and a contact reads the BC only on the grid's box (D2's
         # box rule, #2733). A domain reaching past the grid's box lets a particle leave the box with no contact; one
         # inside it has no surface on the box, so its BC is read nowhere and every contact reflects. Equal boxes give

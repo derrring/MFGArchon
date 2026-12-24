@@ -23,6 +23,7 @@ from mfgarchon.geometry.implicit import (
     DifferenceDomain,
     Hyperrectangle,
     Hypersphere,
+    ImplicitDomain,
     IntersectionDomain,
     UnionDomain,
 )
@@ -40,6 +41,21 @@ def _torus():
 
 class _ABoxAUserWrote(Hyperrectangle):
     pass
+
+
+class _APhiAUserWrote(ImplicitDomain):
+    """Another domain's phi, which declares no axis of its own."""
+
+    def __init__(self, domain):
+        self.domain = domain
+
+    dimension = 2
+
+    def signed_distance(self, x):
+        return self.domain.signed_distance(x)
+
+    def get_bounding_box(self):
+        return self.domain.get_bounding_box()
 
 
 def _box_less_a_periodic_box():
@@ -225,13 +241,15 @@ def test_a_box_on_the_grid_reaches_no_placement(case):
         lambda: IntersectionDomain([_torus(), Hypersphere(center=[0.5, 0.5], radius=5.0)]),
         lambda: UnionDomain([_torus(), Hypersphere(center=[0.5, 0.5], radius=0.2)]),
         lambda: _box_less_a_periodic_box(),
+        lambda: _APhiAUserWrote(_torus()),
     ],
-    ids=["a subclass", "a difference", "an intersection", "a union", "a complement"],
+    ids=["a subclass", "a difference", "an intersection", "a union", "a complement", "a user's phi"],
 )
 def test_a_domain_built_on_a_periodic_box_is_refused_before_a_particle_moves(domain):
-    """Such a box contains every point along its periodic axis, so a particle that crosses it meets no contact: without
-    the refusal the drift toward (1.5, 0.5) records particles outside the grid, with no error (#2911)."""
+    """Such a box contains every point along its periodic axis, so a particle that crosses it may meet no contact: without
+    the refusal the drift toward (1.5, 0.5) records particles outside the grid, with no error, on the subclass, the
+    intersection, the union and the user's phi (#2911)."""
     grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[21, 21], boundary_conditions=no_flux_bc(2))
     solver = _solver(grid, implicit_domain=domain())
-    with pytest.raises(NotImplementedError, match=r"FPParticleSolver: the particles' domain, a .* periodic in axes"):
+    with pytest.raises(NotImplementedError, match=r"FPParticleSolver: the particles' domain, a .* does not end at"):
         _solve(solver, _corner_start(), [1.5, 0.5])

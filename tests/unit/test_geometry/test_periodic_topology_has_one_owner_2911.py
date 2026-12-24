@@ -18,7 +18,7 @@ from mfgarchon.geometry.boundary import BCSegment, BoundaryConditions, no_flux_b
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.collocation import CollocationSampler
 from mfgarchon.geometry.graph.network_geometry import CustomNetwork, GridNetwork
-from mfgarchon.geometry.implicit import DifferenceDomain, Hyperrectangle, Hypersphere
+from mfgarchon.geometry.implicit import DifferenceDomain, Hyperrectangle, Hypersphere, UnionDomain
 from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.operators import laplacian_operator
 
@@ -26,11 +26,11 @@ BOUNDS = [(0.0, 1.0), (0.0, 2.0)]  # different spans per axis, so a period read 
 N = 9
 
 
-def _walls(axes):
+def _walls(axes, dimension=2):
     """No-flux on the faces of ``axes``, one segment per face."""
     faces = [f"{'xy'[axis]}_{side}" for axis in axes for side in ("min", "max")]
     return BoundaryConditions(
-        segments=[BCSegment(name=face, bc_type=BCType.NO_FLUX, boundary=face) for face in faces], dimension=2
+        segments=[BCSegment(name=face, bc_type=BCType.NO_FLUX, boundary=face) for face in faces], dimension=dimension
     )
 
 
@@ -174,15 +174,53 @@ def test_only_an_axis_that_does_not_wrap_has_walls(spelling):
         else:
             with pytest.raises(ValueError, match="no boundary to project onto"):
                 domain.project_to_boundary(past[None])
+            if isinstance(domain, Hyperrectangle):  # a union that holds a torus has no boundary either
+                union = UnionDomain([domain, Hypersphere(center=[0.5, 1.0], radius=0.2)])
+                assert not union.get_boundary_normal(ends).any(), name
         if isinstance(domain, Hyperrectangle):
             assert domain.contains(past) == (not walled), name
             sampled = CollocationSampler(domain).generate_collocation(n_interior=20, n_boundary=12, seed=0).points
             assert np.all((sampled >= 0.0) & (sampled <= np.array([1.0, 2.0]))), name
             if wraps:
-                with pytest.raises(NotImplementedError, match="holds a box with a periodic axis"):
+                with pytest.raises(NotImplementedError, match="does not end at its bounding box"):
                     CollocationSampler(DifferenceDomain(domain, Hypersphere(center=[0.5, 1.0], radius=0.2)))
 
+                np.testing.assert_allclose(  # the midline, where the walls are equally near
+                    np.abs(
+                        Hyperrectangle(np.array([[-1.0, 1.0]] * 2), periodic_dims=wraps).get_boundary_normal(
+                            np.zeros(2)
+                        )
+                    ),
+                    [float(axis in walled) for axis in range(2)],
+                )
+            domain.bounds = np.array([[0.0, 3.0], [0.0, 3.0]])
+            assert domain.contains(past), name
+
     network = GridNetwork(3, 4, periodic=not walled)
+    np.testing.assert_array_equal(network.project_to_interior(np.array([[4, 9]])), [[2, 3]] if walled else [[1, 1]])
+    assert np.any(network.get_boundary_normal(np.array([[0, 0]]))) == bool(walled)
     assert bool(network.get_boundary_regions()) == bool(walled)
     assert network.is_on_boundary(np.zeros((1, 2)))[0] == bool(walled)
     assert CustomNetwork(np.eye(2)[::-1]).get_boundary_regions() == {}  # nodes without positions have no box
+
+
+def test_a_corner_beside_a_periodic_axis_is_mollified_without_it():
+    grid = TensorProductGrid(
+        bounds=[(0.0, 1.0)] * 3, Nx_points=[3] * 3, boundary_conditions=_walls((0, 1), 3), periodic_dims=(2,)
+    )
+    normal = grid.get_boundary_normal(np.array([[0.0, 0.0, 0.5]]), corner_strategy="mollify")
+    np.testing.assert_allclose(normal, [[-np.sqrt(0.5), -np.sqrt(0.5), 0.0]])
+
+
+class _ARoundedBox(Hyperrectangle):
+    """The unit square with corners of radius 0.45: a subclass that is not the box."""
+
+    def signed_distance(self, x):
+        out = np.abs(np.asarray(x) - 0.5) - 0.05
+        return np.linalg.norm(np.maximum(out, 0.0), axis=-1) + np.minimum(out.max(axis=-1), 0.0) - 0.45
+
+
+def test_a_subclass_with_its_own_distance_is_sampled_by_it():
+    domain = _ARoundedBox(np.array([[0.0, 1.0], [0.0, 1.0]]))
+    points = CollocationSampler(domain).generate_collocation(n_interior=60, n_boundary=20, seed=0).points
+    assert domain.signed_distance(points).max() < 1e-6

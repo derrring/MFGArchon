@@ -415,7 +415,7 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         """
         points = np.atleast_2d(points)
         n_points, d = points.shape
-        normals = np.zeros_like(points)
+        normals = np.zeros(points.shape, dtype=np.result_type(points, np.float32))
         bounds_result = self._walls()
 
         if bounds_result is None:

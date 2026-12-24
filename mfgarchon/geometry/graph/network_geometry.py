@@ -787,6 +787,10 @@ class GridNetwork(NetworkGeometry):
             return walls
         return np.full(2, -np.inf), np.full(2, np.inf)
 
+    def _wrapped_into_bounds(self, points: NDArray) -> NDArray:
+        """A periodic network's period counts the edge back to the first node: ``width`` along x, ``height`` along y."""
+        return np.mod(points, [self.width, self.height]) if self.periodic else points
+
     def _get_grid_neighbors(self, i: int, j: int) -> list[tuple[int, int]]:
         """Get grid neighbors with optional periodic boundary conditions."""
         neighbors = []
