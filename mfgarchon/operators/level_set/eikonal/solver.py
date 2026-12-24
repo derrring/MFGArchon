@@ -63,9 +63,9 @@ class EikonalSolver(ABC):
             Solution T with |grad T| = 1/F.
         """
         speed = np.full(self._shape, float(speed)) if np.isscalar(speed) else np.asarray(speed, dtype=np.float64)
-        frozen = np.asarray(frozen_mask, dtype=bool)
-        T = np.where(frozen, np.asarray(frozen_values, dtype=np.float64), np.inf)
-        return self._shared(self._solve_in(np.ones(self._shape, dtype=bool), speed, frozen, T))
+        frozen = self._shared(frozen_mask).astype(bool)
+        T = np.where(frozen, self._shared(np.asarray(frozen_values, dtype=np.float64)), np.inf)
+        return self._shared(self._solve_in(np.ones(self._shape, dtype=bool), self._shared(speed), frozen, T))
 
     def compute_signed_distance(
         self,
@@ -86,7 +86,7 @@ class EikonalSolver(ABC):
         Returns:
             Signed distance function with |grad phi| = 1.
         """
-        phi = phi_initial
+        phi = self._shared(phi_initial)
         frozen, distance = self._initialize_interface(phi, subcell_accuracy)
 
         # Points with phi = 0 exactly are on the interface
@@ -101,7 +101,8 @@ class EikonalSolver(ABC):
         return self._shared(np.where(phi >= 0, T_positive, -T_negative))
 
     def _shared(self, values: NDArray) -> NDArray:
-        """The first node's value at the node that repeats it, which no neighbour reads (`_neighbor`)."""
+        """The first node's value at the node that repeats it. A solver visits that node too, so a field is shared before
+        the solve, and T after it, since no node hands its T on to a repeat (`_neighbor`)."""
         return shared_at_repeated_endpoints(values, self._spans, self._shape)
 
     def _neighbor(self, idx: tuple[int, ...], dim: int, direction: int) -> tuple[int, ...] | None:

@@ -84,7 +84,7 @@ def reinitialize(
                        For FSM method: max sweep cycles (default: 20)
         dtau: For PDE method: pseudo-time step (default: auto = 0.1·min(h))
         tolerance: For PDE method: stop once ||∇φ| - 1| is below it everywhere (default: 0.01)
-                   For FSM method: stop once a cycle changes no distance by as much (default: 1e-10)
+                   For FSM method: stop once a cycle changes no distance by more (default: 1e-10)
         narrow_band_width: For PDE method: only reinitialize |φ| < width
         subcell_accuracy: For FMM/FSM: use subcell interface location (default: True)
 

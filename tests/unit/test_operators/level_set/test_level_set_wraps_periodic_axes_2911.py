@@ -88,6 +88,16 @@ def test_the_distance_runs_across_the_seam():
             arrival = solver.solve(speed[around], np.arange(around.size) == 0, start)
             np.testing.assert_allclose(arrival, times[around], atol=1e-12)
 
+    # What a caller leaves at a node that repeats the first does not count, nor keep the sweeps from converging
+    ring = FastSweepingMethod(_grids(3, 3.0)[0], max_iterations=1)
+    np.testing.assert_array_equal(ring.solve(1.0, np.array([True, True, True, False]), np.zeros(4)), np.zeros(4))
+    np.testing.assert_array_equal(ring.compute_signed_distance(np.array([-1.0, 1, 1, 1])), [-0.5, 0.5, 0.5, -0.5])
+    cylinder = _grids(2, 1.0, np.linspace(0.0, 1.0, 3))[0]
+    source, speed = np.zeros((3, 3), dtype=bool), np.ones((3, 3))
+    source[1, 0], speed[-1] = True, -1.0
+    for solver in (FastMarchingMethod(cylinder), FastSweepingMethod(cylinder)):
+        np.testing.assert_allclose(solver.solve(speed, source, np.zeros((3, 3)))[:, 0], [0.5, 0.0, 0.5], atol=1e-15)
+
     torus = TensorProductGrid(bounds=[(0.0, 0.011)] * 2, Nx_points=[12, 12], periodic_dims=(0, 1))
     phi = np.ones((12, 12))
     phi[7, 3] = -1.0
