@@ -101,6 +101,9 @@ class Hyperrectangle(ImplicitDomain):
         self.bounds = bounds
         self._dimension = bounds.shape[0]
         self._periodic_dims = validated_periodic_dims(periodic_dims, self._dimension)
+        periodic = list(self._periodic_dims)
+        self._low_walls, self._high_walls = bounds[:, 0].copy(), bounds[:, 1].copy()
+        self._low_walls[periodic], self._high_walls[periodic] = -np.inf, np.inf
 
     @property
     def dimension(self) -> int:
@@ -168,7 +171,7 @@ class Hyperrectangle(ImplicitDomain):
         return periodic_distance(points1, points2, self.get_periods())
 
     def contains(self, x: NDArray, tol: float = 0.0) -> bool | NDArray:
-        """Whether point(s) lie in the closed box. At ``tol == 0`` it reads the bounds directly, ``a <= x <= b`` on every
+        """Whether point(s) lie in the closed box, which has no end along a periodic axis. At ``tol == 0`` it reads the bounds directly, ``a <= x <= b`` on every
         axis, which is ``signed_distance(x) <= 0`` exactly: ``a - x <= 0`` holds just when ``a <= x`` in floating point.
         The particle solver's contact loop reads it for every particle at every step (#2733). Another ``tol`` is read
         through `signed_distance`."""
@@ -179,7 +182,7 @@ class Hyperrectangle(ImplicitDomain):
         points = x.reshape(1, -1) if is_single else x
         if points.shape[1] != self.dimension:
             raise ValueError(f"Point dimension {points.shape[1]} does not match domain dimension {self.dimension}")
-        inside = np.all((points >= self.bounds[:, 0]) & (points <= self.bounds[:, 1]), axis=1)
+        inside = np.all((points >= self._low_walls) & (points <= self._high_walls), axis=1)
         return bool(inside[0]) if is_single else inside
 
     def signed_distance(self, x: NDArray[np.float64]) -> float | NDArray[np.float64]:
@@ -188,6 +191,8 @@ class Hyperrectangle(ImplicitDomain):
 
         For a point x and hyperrectangle [a, b]:
             φ(x) = max(max(a - x), max(x - b))
+
+        over the axes that are not periodic (#2911). A torus has no boundary, and φ is -inf there.
 
         Exact Euclidean distance in the interior and on the boundary. In the
         exterior it is the per-axis (Chebyshev) form, a strict lower bound off the
@@ -225,10 +230,10 @@ class Hyperrectangle(ImplicitDomain):
             raise ValueError(f"Point dimension {x.shape[1]} does not match domain dimension {self.dimension}")
 
         # Distance to lower bounds: a - x (positive if x < a)
-        lower_dist = self.bounds[:, 0] - x
+        lower_dist = self._low_walls - x
 
         # Distance to upper bounds: x - b (positive if x > b)
-        upper_dist = x - self.bounds[:, 1]
+        upper_dist = x - self._high_walls
 
         # Maximum distance along each dimension
         # If inside on dimension i: max(lower_dist[i], upper_dist[i]) < 0
@@ -500,44 +505,6 @@ class Hyperrectangle(ImplicitDomain):
         """
         sdf = self.signed_distance(points)
         return np.where(np.abs(sdf) < tolerance)[0].astype(np.int64)
-
-    def get_boundary_normals(
-        self,
-        points: NDArray[np.float64],
-        eps: float = 1e-6,
-    ) -> NDArray[np.float64]:
-        """
-        Compute outward unit normals at boundary points.
-
-        For axis-aligned hyperrectangles, normals are exactly ±1 along
-        coordinate axes. This method uses the SDF gradient for generality.
-
-        Args:
-            points: Boundary points, shape (N, d)
-            eps: Finite difference step for gradient computation
-
-        Returns:
-            Outward unit normals, shape (N, d)
-
-        Note:
-            For points not exactly on the boundary, returns the gradient
-            of the signed distance function (points toward boundary).
-        """
-        # Numerical gradient of SDF
-        N, d = points.shape
-        grad = np.zeros((N, d))
-
-        for dim in range(d):
-            shift = np.zeros(d)
-            shift[dim] = eps
-            sdf_plus = self.signed_distance(points + shift)
-            sdf_minus = self.signed_distance(points - shift)
-            grad[:, dim] = (sdf_plus - sdf_minus) / (2 * eps)
-
-        # Normalize
-        norms = np.linalg.norm(grad, axis=1, keepdims=True)
-        norms = np.maximum(norms, 1e-12)
-        return grad / norms
 
     def __repr__(self) -> str:
         """String representation."""

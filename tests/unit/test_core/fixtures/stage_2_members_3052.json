@@ -45,7 +45,7 @@
 {"path": "alg/numerical/fp_solvers/fp_particle.py", "qualname": "FPParticleSolver._get_grid_params", "type": "TypeError", "members": 1, "raises": 1},
 {"path": "alg/numerical/fp_solvers/fp_particle.py", "qualname": "FPParticleSolver._gpu_density", "type": "AssertionError", "members": 1, "raises": 1},
 {"path": "alg/numerical/fp_solvers/fp_particle.py", "qualname": "FPParticleSolver._refuse_absorbing_off_the_box", "type": "ValueError", "members": 1, "raises": 1},
-{"path": "alg/numerical/fp_solvers/fp_particle.py", "qualname": "FPParticleSolver._refuse_what_the_obstacle_placement_cannot_do", "type": "NotImplementedError", "members": 2, "raises": 2},
+{"path": "alg/numerical/fp_solvers/fp_particle.py", "qualname": "FPParticleSolver._refuse_what_the_obstacle_placement_cannot_do", "type": "NotImplementedError", "members": 2, "raises": 3},
 {"path": "alg/numerical/fp_solvers/fp_particle.py", "qualname": "FPParticleSolver._refuse_what_the_obstacle_placement_cannot_do", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "alg/numerical/fp_solvers/fp_particle.py", "qualname": "FPParticleSolver._solve_fp_system_callable_drift", "type": "NotImplementedError", "members": 1, "raises": 1},
 {"path": "alg/numerical/fp_solvers/fp_particle.py", "qualname": "FPParticleSolver._solve_fp_system_callable_drift", "type": "TypeError", "members": 1, "raises": 2},

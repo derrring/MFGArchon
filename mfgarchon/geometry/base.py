@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
+from .boundary.periodic import wrap_positions
 from .boundary.tolerances import ONWALL_TOL
 from .meshes.mesh_data import MeshVisualizationMode
 from .protocol import GeometryType
@@ -59,6 +60,15 @@ def nearest_point_on_box_boundary(points: NDArray, min_coords: NDArray, max_coor
     result = clipped.copy()
     result[rows, snap_dim] = np.where(snap_to_hi, hi[snap_dim], lo[snap_dim])
     return result
+
+
+def _refuse_without_a_wall(geometry: Geometry, distances: NDArray | float) -> None:
+    """Refuse a projection onto the boundary of a domain that has none: every one of ``distances`` is infinite."""
+    if np.size(distances) and np.all(np.isinf(distances)):
+        raise ValueError(
+            f"project_to_boundary: this {type(geometry).__name__} has no boundary to project onto, because every axis "
+            "that would carry one is periodic (#2911)."
+        )
 
 
 class Geometry(_RefusesWritesOnceBuilt, ABC):
@@ -318,6 +328,27 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         """
         return False
 
+    def _walls(self) -> tuple[NDArray, NDArray] | None:
+        """Where each axis has its two walls: its bounds, or -inf and inf on a periodic axis, which has none (#2911).
+        None where the geometry has no bounds."""
+        bounds = self.get_bounds()
+        if bounds is None:
+            return None
+        low, high = (np.array(bound, dtype=float) for bound in bounds)
+        periodic = list(periodic_axes(self))
+        low[periodic], high[periodic] = -np.inf, np.inf
+        return low, high
+
+    def _wrapped_into_bounds(self, points: NDArray) -> NDArray:
+        """``points`` with each coordinate past the end of a periodic axis moved by whole periods into the bounds."""
+        periodic = list(periodic_axes(self))
+        if not periodic:
+            return points
+        low, high = self.get_bounds()
+        past = np.zeros(points.shape, dtype=bool)
+        past[..., periodic] = ((points < low) | (points > high))[..., periodic]
+        return np.where(past, wrap_positions(points, np.column_stack([low, high]), tuple(periodic)), points)
+
     def is_on_boundary(
         self,
         points: NDArray,
@@ -337,7 +368,7 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         Override for more accurate geometry-specific detection.
         """
         points = np.atleast_2d(points)
-        bounds_result = self.get_bounds()
+        bounds_result = self._walls()
         if bounds_result is None:
             # Unbounded domain - no boundary
             return np.zeros(len(points), dtype=bool)
@@ -385,7 +416,7 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         points = np.atleast_2d(points)
         n_points, d = points.shape
         normals = np.zeros_like(points)
-        bounds_result = self.get_bounds()
+        bounds_result = self._walls()
 
         if bounds_result is None:
             return normals
@@ -430,6 +461,7 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
                     # Treat as if corner is rounded: normal points from corner vertex
                     # toward the point (projected onto boundary)
                     corner_vertex = np.where(near_min[i], min_coords, max_coords)
+                    corner_vertex = np.where(np.isfinite(corner_vertex), corner_vertex, points[i])
                     direction = points[i] - corner_vertex
                     norm = np.linalg.norm(direction)
                     if norm > 1e-12:
@@ -469,7 +501,7 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
             Boolean array of shape (n,) - True if point is near corner/edge
         """
         points = np.atleast_2d(points)
-        bounds_result = self.get_bounds()
+        bounds_result = self._walls()
 
         if bounds_result is None:
             return np.zeros(len(points), dtype=bool)
@@ -497,11 +529,11 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         Returns:
             Array of shape (n, d) - projected points on boundary
 
-        Default implementation projects to nearest axis-aligned boundary.
-        Override for curved or complex boundaries.
+        Default implementation projects to the nearest wall of an axis that is not periodic, and refuses where every
+        axis is. Override for curved or complex boundaries.
         """
-        points = np.atleast_2d(points)
-        bounds_result = self.get_bounds()
+        points = self._wrapped_into_bounds(np.atleast_2d(points))
+        bounds_result = self._walls()
 
         if bounds_result is None:
             return points.copy()
@@ -510,6 +542,7 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         # Single source (Issue #1574): nearest point on the axis-aligned box boundary, correct for
         # interior / exterior / on-boundary. The prior body snapped one coordinate without clipping
         # the others, returning off-boundary points for exterior queries near a corner.
+        _refuse_without_a_wall(self, min_coords)
         return nearest_point_on_box_boundary(points, min_coords, max_coords)
 
     def project_to_interior(
@@ -520,7 +553,7 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         Project points outside the domain back into the interior.
 
         For points already inside, returns them unchanged.
-        For points outside, clips to domain bounds.
+        For points outside, clips to domain bounds, and wraps along a periodic axis.
 
         Args:
             points: Array of shape (n, d) - points to project
@@ -531,8 +564,8 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         Default implementation clips to bounding box.
         Override for non-convex or implicit domains.
         """
-        points = np.atleast_2d(points)
-        bounds_result = self.get_bounds()
+        points = self._wrapped_into_bounds(np.atleast_2d(points))
+        bounds_result = self._walls()
 
         if bounds_result is None:
             return points.copy()
@@ -551,17 +584,16 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         periodic axis has no end (#2911), so a torus has no region.
         Override for complex domain boundaries.
         """
-        bounds_result = self.get_bounds()
+        bounds_result = self._walls()
         if bounds_result is None:
             return {"all": {}}
 
         min_coords, max_coords = bounds_result
         regions = {}
-        periodic = periodic_axes(self)
 
         axis_names = ["x", "y", "z", "w", "v"]  # Extend as needed
         for d in range(self.dimension):
-            if d in periodic:
+            if np.isinf(min_coords[d]):
                 continue
             axis = axis_names[d] if d < len(axis_names) else f"dim{d}"
             regions[f"{axis}_min"] = {"axis": d, "side": "min", "value": float(min_coords[d])}

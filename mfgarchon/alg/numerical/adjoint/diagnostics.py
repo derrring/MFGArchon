@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 import numpy as np
 from scipy import sparse
 
+from mfgarchon.geometry.protocols.topology import periodic_axes
+
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
@@ -211,6 +213,9 @@ def diagnose_adjoint_error(
 
     # Identify boundary indices
     boundary_indices_dict = _get_boundary_indices(grid_shape, dimension, boundary_names)
+    names = list(boundary_indices_dict)  # two per axis, in the order of the axes
+    for axis in periodic_axes(geometry):  # no boundary there (#2911); a geometry of None has no periodic axis
+        del boundary_indices_dict[names[2 * axis]], boundary_indices_dict[names[2 * axis + 1]]
     all_boundary = set()
     for indices in boundary_indices_dict.values():
         all_boundary.update(indices)

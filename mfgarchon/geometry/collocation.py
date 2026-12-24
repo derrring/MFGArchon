@@ -46,6 +46,7 @@ import numpy as np
 # Issue #543: Runtime import for isinstance() checks
 from mfgarchon.geometry.protocol import GeometryProtocol
 from mfgarchon.geometry.protocols import SupportsPeriodic
+from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.utils.mfg_logging import get_logger
 
 if TYPE_CHECKING:
@@ -1833,8 +1834,8 @@ class CollocationSampler:
     Unified collocation sampler for any geometry type.
 
     Automatically selects the appropriate strategy based on geometry type:
-    - TensorProductGrid → CartesianGridCollocation
-    - ImplicitDomain/Hypersphere/Hyperrectangle → ImplicitDomainCollocation
+    - TensorProductGrid, Hyperrectangle → CartesianGridCollocation
+    - ImplicitDomain/Hypersphere → ImplicitDomainCollocation
     - CSG domains → CSGDomainCollocation (delegates to components)
 
     Example:
@@ -1867,8 +1868,17 @@ class CollocationSampler:
         # Check for Hyperrectangle - use CartesianGridCollocation for axis-aligned box
         # This produces evenly-spaced boundary points via linspace, which is critical
         # for GFDM mesh ratio optimization (Issue #711)
-        if type(geom).__name__ == "Hyperrectangle":
+        from mfgarchon.geometry.implicit import Hyperrectangle, ImplicitDomain
+
+        if isinstance(geom, Hyperrectangle):
             return CartesianGridCollocation(geom)
+
+        # A CSG node declares no periodic axis itself, so nothing would wrap a point that leaves its box (#2911).
+        if isinstance(geom, ImplicitDomain) and any(periodic_axes(leaf) for leaf in geom._leaves()):
+            raise NotImplementedError(
+                f"CollocationSampler: this {type(geom).__name__} holds a box with a periodic axis, and points sampled on "
+                "it would leave the box along that axis. Build it on boxes without periodic axes (#2911)."
+            )
 
         # Check for grid-like geometry (has get_grid_points method)
         try:

@@ -16,7 +16,9 @@ from scipy.sparse.csgraph import shortest_path
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BoundaryConditions, no_flux_bc
 from mfgarchon.geometry.boundary.types import BCType
-from mfgarchon.geometry.graph.network_geometry import GridNetwork
+from mfgarchon.geometry.collocation import CollocationSampler
+from mfgarchon.geometry.graph.network_geometry import CustomNetwork, GridNetwork
+from mfgarchon.geometry.implicit import DifferenceDomain, Hyperrectangle, Hypersphere
 from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.operators import laplacian_operator
 
@@ -129,3 +131,58 @@ def test_a_grid_networks_distances_are_the_shortest_paths_on_its_edges():
             network = GridNetwork(width, height, periodic=periodic)
             paths = shortest_path(network.get_adjacency_matrix(), unweighted=True)
             np.testing.assert_array_equal(network.compute_distance_matrix(), paths, err_msg=f"{width}x{height}")
+
+
+class _ABoxAUserWrote(Hyperrectangle):
+    pass
+
+
+@pytest.mark.parametrize("spelling", list(SPELLINGS))
+def test_only_an_axis_that_does_not_wrap_has_walls(spelling):
+    """At one point per axis, on its low end and mid-way along the other: a wall there if and only if the axis does not
+    wrap. The distance, the normal and the projections follow from which axes have walls."""
+    make, wraps = SPELLINGS[spelling]
+    walled = [axis for axis in range(2) if axis not in wraps]
+    ends, past = np.array([[0.0, 1.0], [0.5, 0.0]]), np.array([1.25, 2.5])
+    for domain in (
+        make(),
+        Hyperrectangle(np.array(BOUNDS), periodic_dims=wraps),
+        _ABoxAUserWrote(np.array(BOUNDS), periodic_dims=wraps),
+    ):
+        name = type(domain).__name__
+        assert [axis for axis in range(2) if domain.is_on_boundary(ends)[axis]] == walled, name
+        assert domain.is_near_corner(np.zeros((1, 2)))[0] == (len(walled) == 2), name
+        normals = domain.get_boundary_normal(ends)
+        np.testing.assert_allclose(normals[walled], -np.eye(2)[walled], atol=1e-9, err_msg=name)
+        assert not normals[:, list(wraps)].any(), name
+        beyond = [past[axis] - PERIODS[axis] for axis in walled]
+        assert domain.get_signed_distance(past) == max(beyond, default=-np.inf), name
+        if isinstance(domain, TensorProductGrid):
+            corner = domain.get_boundary_normal(np.zeros((1, 2)), corner_strategy="mollify")
+            assert np.isfinite(corner).all()
+            for axis, face in enumerate(("x_min", "y_min")):
+                for where in ((ends[axis],), (ends[axis], face)):
+                    if axis in walled:
+                        np.testing.assert_array_equal(domain.get_outward_normal(*where), -np.eye(2)[axis])
+                    else:
+                        with pytest.raises(ValueError, match=r"not on boundary|is not a boundary"):
+                            domain.get_outward_normal(*where)
+        inside = [0.25 if 0 in wraps else 1.0, 0.5 if 1 in wraps else 2.0]
+        np.testing.assert_allclose(domain.project_to_interior(past[None])[0], inside, atol=1e-6, err_msg=name)
+        if walled:
+            np.testing.assert_allclose(domain.project_to_boundary(past[None])[0], inside, atol=1e-6, err_msg=name)
+        else:
+            with pytest.raises(ValueError, match="no boundary to project onto"):
+                domain.project_to_boundary(past[None])
+        if isinstance(domain, Hyperrectangle):
+            assert domain.contains(past) == (not walled), name
+            sampled = CollocationSampler(domain).generate_collocation(n_interior=20, n_boundary=12, seed=0).points
+            assert np.all((sampled >= 0.0) & (sampled <= np.array([1.0, 2.0]))), name
+            if wraps:
+                with pytest.raises(NotImplementedError, match="holds a box with a periodic axis"):
+                    CollocationSampler(DifferenceDomain(domain, Hypersphere(center=[0.5, 1.0], radius=0.2)))
+
+    network = GridNetwork(3, 4, periodic=not walled)
+    assert bool(network.get_boundary_regions()) == bool(walled)
+    assert network.is_on_boundary(np.zeros((1, 2)))[0] == bool(walled)
+    assert CustomNetwork(np.eye(2)[::-1]).get_boundary_regions() == {}  # nodes without positions have no box

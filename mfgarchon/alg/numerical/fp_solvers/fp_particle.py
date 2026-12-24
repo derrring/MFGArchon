@@ -1218,7 +1218,8 @@ class FPParticleSolver(BaseFPSolver):
 
         A domain that is exactly a `Hyperrectangle` on the grid's box, in either channel, carries nothing the outer
         boundary condition does not already place, so no domain reaches the placement: a periodic box is a torus, and
-        a box geometry beside an obstacle keyword leaves the keyword to declare the domain. A `Hyperrectangle`
+        a box geometry beside an obstacle keyword leaves the keyword to declare the domain. A box that declares a
+        periodic axis the problem's geometry does not is refused, since nothing would read it. A `Hyperrectangle`
         subclass, or a box that is not the grid's, does reach it, and B1 refuses the second
         (`_refuse_what_the_obstacle_placement_cannot_do`).
 
@@ -1235,7 +1236,16 @@ class FPParticleSolver(BaseFPSolver):
             if domain is None or type(domain) is not Hyperrectangle:
                 return domain
             params = self._get_grid_params()
-            return None if _same_box(domain, params["dimension"], params["bounds"]) else domain
+            if not _same_box(domain, params["dimension"], params["bounds"]):
+                return domain
+            unread = sorted(set(periodic_axes(domain)) - set(periodic_axes(self.problem.geometry)))
+            if unread:
+                raise ValueError(
+                    f"FPParticleSolver: the particles' domain is the grid's box, periodic in axes {unread}, and the "
+                    "problem's geometry has walls there. The particles read the geometry's axes, so this declaration "
+                    "would be ignored: declare the axes on the geometry (periodic_dims=) (#2911)."
+                )
+            return None
 
         geometry = self.problem.geometry
         geometric = placing(geometry) if isinstance(geometry, ImplicitDomain) else None
@@ -1257,7 +1267,18 @@ class FPParticleSolver(BaseFPSolver):
     def _refuse_what_the_obstacle_placement_cannot_do(self, dimension: int, bounds: list[tuple[float, float]]) -> None:
         """What the contact loop cannot do, refused at the start of a solve: an implicit_domain whose bounding box is
         not the grid's box (#2706); and one whose boundary meets a periodic face, since there the rest of a wrapped
-        step would start inside the domain's complement (#2704), in d >= 3 any one under a periodic face (#2807)."""
+        step would start inside the domain's complement (#2704), in d >= 3 any one under a periodic face (#2807); and one
+        built on a box with a periodic axis."""
+        # Such a box contains every point along the axis, so a step across it would meet no contact and never wrap.
+        for leaf in self._implicit_domain._leaves():
+            wrapped = sorted(periodic_axes(leaf))
+            if wrapped:
+                raise NotImplementedError(
+                    f"FPParticleSolver: the particles' domain, a {type(self._implicit_domain).__name__}, holds a "
+                    f"{type(leaf).__name__} periodic in axes {wrapped}. A periodic axis has no face there, so a "
+                    "particle that crosses it would neither wrap nor stop. Build the domain on boxes without periodic "
+                    "axes, and declare them on the grid (periodic_dims=) (#2911)."
+                )
         # A step ends at its contacts with the implicit_domain, and a contact reads the BC only on the grid's box (D2's
         # box rule, #2733). A domain reaching past the grid's box lets a particle leave the box with no contact; one
         # inside it has no surface on the box, so its BC is read nowhere and every contact reflects. Equal boxes give

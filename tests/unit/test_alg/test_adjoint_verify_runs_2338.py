@@ -26,6 +26,7 @@ import pytest
 import numpy as np
 
 from mfgarchon import MFGProblem
+from mfgarchon.alg.numerical.adjoint import diagnose_adjoint_error
 from mfgarchon.alg.numerical.coupling.block_iterators import BlockIterator
 from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
@@ -373,3 +374,9 @@ def test_the_hjb_matrices_refuse_a_periodic_geometry():
             solver.build_linearized_operator(np.zeros((21, 11)), np.ones((21, 11)))
         with pytest.raises(NotImplementedError, match=f"build_advection_matrix: .* axes {axes} periodic"):
             solver.build_advection_matrix(np.zeros((21, 11)))
+    # A difference at a node on the seam alone, column 0 half-way up x: the report has no boundary to blame it on.
+    fp, seam = np.zeros((231, 231)), 10 * 11
+    fp[seam, seam] = 1.0
+    report = diagnose_adjoint_error(np.zeros((231, 231)), fp, geometry=cylinder)
+    assert report.boundary_error == 0.0
+    assert [face.name for face in report.boundary_details if face.name.startswith("y")] == []

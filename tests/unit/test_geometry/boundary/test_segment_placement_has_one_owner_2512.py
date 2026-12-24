@@ -47,7 +47,6 @@ _NOT_A_SEGMENT = "matches a rival form and reads no segment"
 ALLOWED = {
     ("mfgarchon/alg/numerical/adjoint/diagnostics.py", "_get_boundary_indices"): (4, f"{_NOT_A_SEGMENT}: index keys"),
     ("mfgarchon/geometry/base.py", "get_boundary_regions"): (2, f"{_NOT_A_SEGMENT}: a geometry's region table"),
-    ("mfgarchon/geometry/graph/network_geometry.py", "get_boundary_regions"): (2, f"{_NOT_A_SEGMENT}: region table"),
     ("mfgarchon/geometry/implicit/point_cloud.py", "get_boundary_regions"): (2, f"{_NOT_A_SEGMENT}: region table"),
     ("mfgarchon/geometry/boundary/constraints.py", "project"): (4, f"{_NOT_A_SEGMENT}: an obstacle's region mask"),
     ("mfgarchon/geometry/boundary/constraints.py", "is_feasible"): (5, f"{_NOT_A_SEGMENT}: an obstacle's region mask"),

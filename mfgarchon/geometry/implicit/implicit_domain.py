@@ -27,7 +27,7 @@ from types import MappingProxyType
 import numpy as np
 from numpy.typing import NDArray
 
-from mfgarchon.geometry.base import ImplicitGeometry
+from mfgarchon.geometry.base import ImplicitGeometry, _refuse_without_a_wall
 from mfgarchon.geometry.boundary.tolerances import SDF_BOUNDARY_TOL
 from mfgarchon.geometry.protocol import GeometryType
 from mfgarchon.geometry.protocols import (
@@ -356,6 +356,8 @@ class ImplicitDomain(
         # Use canonical implementation from geometry/sdf_gradient.py (Issue #662)
         from mfgarchon.geometry.sdf_gradient import geometry_outward_normal
 
+        if np.all(np.isinf(self.signed_distance(x))):
+            return np.zeros(np.shape(x))  # no boundary, so no normal (#2911): a torus
         return geometry_outward_normal(self.signed_distance, x, eps=eps)
 
     def project_to_boundary(
@@ -393,6 +395,8 @@ class ImplicitDomain(
         if is_single:
             x = x.reshape(1, -1)
 
+        x = self._wrapped_into_bounds(x)
+        _refuse_without_a_wall(self, self.signed_distance(x))
         x_proj = x.copy()
         n_points = x.shape[0]
 
@@ -572,6 +576,7 @@ class ImplicitDomain(
         if is_single:
             points = points.reshape(1, -1)
 
+        points = self._wrapped_into_bounds(points)
         outside = np.atleast_1d(self.signed_distance(points)) > 0
 
         if not np.any(outside):

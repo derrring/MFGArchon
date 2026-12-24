@@ -18,13 +18,34 @@ from mfgarchon.alg.numerical.fp_solvers import FPParticleSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
-from mfgarchon.geometry.implicit import DifferenceDomain, Hyperrectangle, Hypersphere
+from mfgarchon.geometry.implicit import (
+    ComplementDomain,
+    DifferenceDomain,
+    Hyperrectangle,
+    Hypersphere,
+    IntersectionDomain,
+    UnionDomain,
+)
 
 _N = 500
 
 
 def _box():
     return Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]))
+
+
+def _torus():
+    return Hyperrectangle(np.array([[0.0, 1.0], [0.0, 1.0]]), periodic_dims=(0, 1))
+
+
+class _ABoxAUserWrote(Hyperrectangle):
+    pass
+
+
+def _box_less_a_periodic_box():
+    rest = ComplementDomain(Hyperrectangle(np.array([[0.4, 0.6], [0.4, 0.6]]), periodic_dims=(0,)))
+    rest.set_bounding_box(np.array([[0.0, 1.0], [0.0, 1.0]]))
+    return IntersectionDomain([_box(), rest])
 
 
 def _obstacle():
@@ -143,6 +164,8 @@ def test_a_curved_outer_boundary_is_a_boundary_too():
         "a box geometry",
         "a box geometry beside an obstacle keyword",
         "a keyword box on a periodic grid",
+        "a keyword torus on a periodic grid",
+        "a keyword torus on a grid with walls",
         "a keyword box beside an obstacle geometry",
         "a keyword box short of the grid",
     ],
@@ -164,11 +187,20 @@ def test_a_box_on_the_grid_reaches_no_placement(case):
         recorded = _solve(solver, _corner_start(), [0.5, 0.5])
         assert obstacle.contains(recorded).all()
         return
-    if case == "a keyword box on a periodic grid":
+    if case == "a keyword torus on a grid with walls":  # nothing would read its axes (#2911)
+        grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[21, 21], boundary_conditions=no_flux_bc(2))
+        with pytest.raises(ValueError, match=r"periodic in axes \[0, 1\], and the problem's geometry has walls there"):
+            _solver(grid, implicit_domain=_torus())
+        return
+    if case in ("a keyword box on a periodic grid", "a keyword torus on a periodic grid"):
         grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[21, 21], periodic_dims=(0, 1))
         # Every axis wraps by the grid's declaration, so the solver has no BC of its own (#3125).
         solver = FPParticleSolver(
-            _problem(grid), num_particles=_N, seed=1, density_mode="query_only", implicit_domain=_box()
+            _problem(grid),
+            num_particles=_N,
+            seed=1,
+            density_mode="query_only",
+            implicit_domain=_box() if "box" in case else _torus(),
         )
         assert solver._implicit_domain is None
         assert np.isfinite(_solve(solver, _corner_start(), [0.5, 0.5])).all()
@@ -183,3 +215,23 @@ def test_a_box_on_the_grid_reaches_no_placement(case):
     short = Hyperrectangle(np.array([[0.0, 0.8], [0.0, 1.0]]))
     with pytest.raises(ValueError, match=r"is not the grid's box"):
         _solve(_solver(grid, implicit_domain=short), _corner_start() * 0.5, [0.5, 0.5])
+
+
+@pytest.mark.parametrize(
+    "domain",
+    [
+        lambda: _ABoxAUserWrote(np.array([[0.0, 1.0], [0.0, 1.0]]), periodic_dims=(0,)),
+        lambda: DifferenceDomain(_torus(), Hypersphere(center=[0.5, 0.5], radius=0.2)),
+        lambda: IntersectionDomain([_torus(), Hypersphere(center=[0.5, 0.5], radius=5.0)]),
+        lambda: UnionDomain([_torus(), Hypersphere(center=[0.5, 0.5], radius=0.2)]),
+        lambda: _box_less_a_periodic_box(),
+    ],
+    ids=["a subclass", "a difference", "an intersection", "a union", "a complement"],
+)
+def test_a_domain_built_on_a_periodic_box_is_refused_before_a_particle_moves(domain):
+    """Such a box contains every point along its periodic axis, so a particle that crosses it meets no contact: without
+    the refusal the drift toward (1.5, 0.5) records particles outside the grid, with no error (#2911)."""
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[21, 21], boundary_conditions=no_flux_bc(2))
+    solver = _solver(grid, implicit_domain=domain())
+    with pytest.raises(NotImplementedError, match=r"FPParticleSolver: the particles' domain, a .* periodic in axes"):
+        _solve(solver, _corner_start(), [1.5, 0.5])

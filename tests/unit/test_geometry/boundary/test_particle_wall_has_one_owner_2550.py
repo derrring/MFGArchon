@@ -116,7 +116,6 @@ ALLOWED = {
     ("mfgarchon/geometry/graph/maze_utils.py", "compute_adaptive_door_width"): "a maze door's width",
     ("mfgarchon/geometry/base.py", "nearest_point_on_box_boundary"): "geometry API",
     ("mfgarchon/geometry/base.py", "Geometry.project_to_interior"): "geometry API",
-    ("mfgarchon/geometry/graph/network_geometry.py", "NetworkGeometry.project_to_interior"): "geometry API",
     ("mfgarchon/geometry/implicit/point_cloud.py", "PointCloudGeometry.project_to_interior"): "geometry API",
 }
 
