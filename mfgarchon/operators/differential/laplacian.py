@@ -205,7 +205,8 @@ class LaplacianOperator(AffineOperator):
         spans = periodic_spans(self.periods, self.field_shape, self.spacings)
         walls = [d for d in range(ndim) if spans[d] is None]
 
-        bc_type = self.bc.bc_type.value if walls and self.bc.is_uniform else None
+        segment = self.bc.uniform_segment if walls and self.bc is not None else None  # faces that all agree are uniform
+        bc_type = segment.bc_type.value if segment is not None else None
         if walls and bc_type not in ("neumann", "no_flux", "dirichlet"):
             return super()._matrix()
 

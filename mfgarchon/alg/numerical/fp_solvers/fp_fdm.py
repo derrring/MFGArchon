@@ -704,17 +704,16 @@ class FPFDMSolver(BaseFPSolver):
                 "solve_fp_system, which evaluates a callable volatility per time step."
             )
 
-        from mfgarchon.operators import laplacian_operator
-
         bc = self.boundary_conditions
-        # The system below is I/dt + A^T - D with right-hand side m/dt and no Dirichlet row: the Laplacian's
-        # Dirichlet stencil puts g = 0 one cell outside the wall (first order) and drops any other g -- a
-        # uniform 0.7 solved identically to 0 (#2531). Refused rather than solved as something else.
+        # The system below is I/dt + A^T - D with right-hand side m/dt and no Dirichlet row: it would not
+        # hold the wall at g, and it drops g -- a uniform 0.7 solved identically to 0 (#2531). Refused rather than
+        # solved as something else.
         from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
 
         from .fp_fdm_operators import is_boundary_point, ito_diffusion, shared_at_repeated_endpoints
         from .fp_fdm_time_stepping import (
             _declares_dirichlet,
+            _diffusion_laplacian,
             _is_dirichlet_at_point,
             _refuse_cap_off_the_implicit_step,
             _refuse_flux_off_the_implicit_step,
@@ -745,13 +744,13 @@ class FPFDMSolver(BaseFPSolver):
                 periodic_axis_spans(self.problem.geometry),
                 shape,
             )
-            unit = laplacian_operator(self.problem.geometry, bc=bc).as_scipy_sparse()
+            unit = _diffusion_laplacian(self.problem.geometry, bc)
             diffusion_matrix = ito_diffusion({"laplacian": unit}, {"laplacian": d_field})
         else:
             # Scalar (or uniform-array) sigma: scalar D times the (existing) Laplacian.
             scalar_sigma = float(sigma_arr.reshape(-1)[0]) if sigma_arr.ndim > 0 else float(sigma_val)
             D = diffusion_from_volatility(scalar_sigma)
-            L_matrix = laplacian_operator(self.problem.geometry, bc=bc).as_scipy_sparse()
+            L_matrix = _diffusion_laplacian(self.problem.geometry, bc)
             diffusion_matrix = D * L_matrix
 
         # Build full system matrix: (I/dt + A_advection_T - diffusion). The Laplacian has a

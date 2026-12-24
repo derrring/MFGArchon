@@ -25,7 +25,7 @@ LinearOperator Classes:
     All differential operators implement scipy.sparse.linalg.LinearOperator interface:
     - Matrix-vector product: L @ u_flat, the linear part: L(u) adds L.boundary_term, from nonzero boundary values
     - Callable interface: L(u) (preserves field shape)
-    - Operator algebra: L1 + L2, alpha * L, L1 @ L2
+    - Operator algebra: L1 + L2, alpha * L, L1 @ L2, of the linear parts
     - Iterative solvers: gmres(L, b), cg(L, b)
 
 Usage:

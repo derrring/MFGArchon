@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from abc import abstractmethod
 from dataclasses import replace
-from functools import cached_property
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -36,7 +35,7 @@ class AffineOperator(LinearOperator):
     def _apply(self, u_flat: NDArray, bc: BoundaryConditions | None) -> NDArray:
         """The stencil on the flattened field, whose ghosts carry ``bc``: `self.bc`, or its values at zero."""
 
-    @cached_property
+    @property
     def _bc_at_zero(self) -> BoundaryConditions | None:
         """`self.bc` with every value zero. Under it the stencil is ``@`` itself, where ``op(u) - op(0)`` would leave the
         rounding of the boundary term in the wall rows."""
@@ -78,11 +77,12 @@ class AffineOperator(LinearOperator):
     def _matrix(self) -> sparse.csr_matrix:
         """Column by column, by applying the operator to unit vectors."""
         size = self.shape[1]
+        bc = self._bc_at_zero
         rows, cols, vals = [], [], []
         unit = np.zeros(size)
         for j in range(size):
             unit[j] = 1.0
-            column = self._apply(unit, self._bc_at_zero)
+            column = self._apply(unit, bc)
             unit[j] = 0.0
             nonzero = np.flatnonzero(column)
             rows.append(nonzero)

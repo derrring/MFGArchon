@@ -320,12 +320,7 @@ class TestLaplacianMassConservative:
 
 
 class TestLaplacianBCFailLoud1071:
-    """Issue #1071 / fail-fast: a missing/unhandled BC must not silently degrade the stencil.
-
-    Previously an unknown bc_type silently produced a boundary-diffusion-free interior-only
-    stencil, and a provided bc whose bc_type could not be parsed silently became periodic.
-    Both now raise. bc=None governs no face, so only an axis that wraps (``periods=``) goes without one (#3125).
-    """
+    """bc=None governs no face, so only an axis that wraps (``periods=``) goes without one (#1071, #3125)."""
 
     def test_bc_none_still_periodic(self):
         """bc=None on an axis that wraps (period 1.0 over 10 nodes of 0.1, endpoint-exclusive) assembles (#3125)."""

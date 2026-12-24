@@ -8,7 +8,15 @@ import numpy as np
 
 from mfgarchon.alg.numerical.pde_solvers import ImplicitHeatSolver
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.boundary import BCSegment, BCType, dirichlet_bc, mixed_bc, neumann_bc, robin_bc
+from mfgarchon.geometry.boundary import (
+    BCSegment,
+    BCType,
+    BoundaryConditions,
+    dirichlet_bc,
+    mixed_bc,
+    neumann_bc,
+    robin_bc,
+)
 from mfgarchon.operators.differential import (
     AdvectionOperator,
     DiffusionOperator,
@@ -40,6 +48,7 @@ WALLS = {
     "neumann": {"bc": neumann_bc(dimension=2, value=3.0)},
     "robin": {"bc": robin_bc(dimension=2, alpha=1.0, beta=0.5, value=3.0)},
     "mixed": {"bc": _dirichlet_then_neumann(2, (1.0, 1.5), 3.0, 2.0)},
+    "default only": {"bc": BoundaryConditions(dimension=2, default_bc=BCType.DIRICHLET, default_value=3.0)},
     "periodic": {"bc": None, "periods": {0: 1.25, 1: 2.0}},
 }
 
@@ -57,7 +66,10 @@ def test_an_operator_is_its_matrix_plus_a_boundary_term():
             DirectDerivOperator(np.moveaxis(VELOCITY, 0, -1), **grid),
             PartialDerivOperator(direction=1, scheme="one_sided", **grid),
             AdvectionOperator(VELOCITY, scheme="upwind", form="divergence", **grid),
+            AdvectionOperator(VELOCITY, scheme="centered", form="divergence", **grid),
         ]
+        if walls != "mixed":  # a tensor diffusion takes one condition on all walls
+            operators.append(DiffusionOperator(coefficient=np.array([[1.0, 0.3], [0.3, 0.5]]), **grid))
         for op in operators:
             shape = (2, *SHAPE) if isinstance(op, DivergenceOperator) else SHAPE
             u, w = np.random.default_rng(0).normal(size=(2, op.shape[1]))
@@ -75,10 +87,19 @@ def test_an_operator_is_its_matrix_plus_a_boundary_term():
             np.testing.assert_allclose(operators[0].boundary_term, np.add.outer(*at_wall).ravel(), rtol=1e-12)
 
         for scheme in ("upwind", "weno5"):
-            selecting = PartialDerivOperator(direction=0, scheme=scheme, **grid)
-            for ask in (lambda op: op.boundary_term, lambda op: op.as_scipy_sparse()):
-                with pytest.raises(NotImplementedError, match="chooses its stencil from the field"):
-                    ask(selecting)
+            for selecting in (
+                PartialDerivOperator(direction=0, scheme=scheme, **grid),
+                DirectDerivOperator(np.ones(2), scheme=scheme, **grid),
+            ):
+                for ask in (lambda op: op.boundary_term, lambda op: op.as_scipy_sparse()):
+                    with pytest.raises(NotImplementedError, match="chooses its stencil from the field"):
+                        ask(selecting)
+
+    changed = LaplacianOperator(H, SHAPE, bc=dirichlet_bc(dimension=2))
+    field = np.arange(20.0)
+    assert (changed @ field == changed(field)).all()
+    changed.bc = neumann_bc(dimension=2)  # `@` follows the operator's present walls, as the call does
+    assert (changed @ field == changed(field)).all()
 
 
 def test_the_implicit_heat_solver_holds_the_walls_values():
