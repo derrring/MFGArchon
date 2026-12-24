@@ -6,3 +6,5 @@
   `gmsh.model.occ.synchronize()`, before making groups (#3151). Bodies built with gmsh's `geo` kernel are not checked.
 - gmsh can miss an overlap of curved bodies. Such bodies are then neither joined nor refused, and one `fragment` may not be
   enough to join them (#3151).
+- Bodies less than about 3e-7 of the file's unit apart count as touching (#3151). This matters for a geometry of micrometers
+  written in meters.
