@@ -202,8 +202,8 @@ class MeshData(_RefusesWritesOnceBuilt):
         the rounding of its vertices can give: a quad with a straight corner has a Jacobian of 0 there and is not folded.
         That is every fold of a quad, a quad with a reflex corner among them. Inside a folded cell the Jacobian is 0 along
         a curve, and the diffusion terms carry its inverse, so FEM's diffusion matrix there changes with the quadrature
-        order without settling, though the cell's area can still come out right. A hexahedron's Jacobian positive at those points is not proof that it is positive
-        in the whole cell."""
+        order without settling, though the cell's area can still come out right. A hexahedron's Jacobian positive at those
+        points is not proof that it is positive in the whole cell."""
         corners = _TENSOR_CORNERS[self.element_type]
         gauss = 0.5 + (corners - 0.5) / np.sqrt(3.0)  # one Gauss point near each corner
         at = np.concatenate([gauss, corners])[:, None, :]  # and the corners, where a quad's Jacobian is extreme
