@@ -14610,12 +14610,6 @@
     "tests/unit/test_operators/test_laplacian.py::TestLaplacianMassConservative::test_unweighted_column_sums_are_nonzero_and_that_is_not_a_leak": [
       "quadrature_wall_node_counting_measure"
     ],
-    "tests/unit/test_operators/test_laplacian.py::TestLaplacianVariableCoefficient::test_varying_field_2d_column_conservative": [
-      "quadrature_wall_node_counting_measure"
-    ],
-    "tests/unit/test_operators/test_laplacian.py::TestLaplacianVariableCoefficient::test_varying_field_is_column_conservative": [
-      "quadrature_wall_node_counting_measure"
-    ],
     "tests/unit/test_operators/test_point_measure_1642.py::test_a_measure_that_is_not_a_quadrature_on_its_domain_is_refused": [
       "optimal_control_sign",
       "quadrature_wall_node_counting_measure"
@@ -20941,7 +20935,7 @@
       "verify": "check_convergence_criteria(1.0, 1.0, 1e-9, 1e-9, 1e-6)[0]"
     },
     "quadrature_wall_node_counting_measure": {
-      "kill_count": 281,
+      "kill_count": 279,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_gauss_seidel_runs_and_produces_finite_M",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestFictitiousPlayFPDriftConvention::test_fictitious_play_density_is_non_negative",
@@ -21214,8 +21208,6 @@
         "tests/unit/test_operators/test_laplacian.py::TestLaplacianMassConservative::test_conservative_noflux_is_row_conservative_and_w_column_conservative[1]",
         "tests/unit/test_operators/test_laplacian.py::TestLaplacianMassConservative::test_conservative_noflux_is_row_conservative_and_w_column_conservative[2]",
         "tests/unit/test_operators/test_laplacian.py::TestLaplacianMassConservative::test_unweighted_column_sums_are_nonzero_and_that_is_not_a_leak",
-        "tests/unit/test_operators/test_laplacian.py::TestLaplacianVariableCoefficient::test_varying_field_2d_column_conservative",
-        "tests/unit/test_operators/test_laplacian.py::TestLaplacianVariableCoefficient::test_varying_field_is_column_conservative",
         "tests/unit/test_operators/test_point_measure_1642.py::test_a_measure_that_is_not_a_quadrature_on_its_domain_is_refused",
         "tests/unit/test_operators/test_point_measure_1642.py::test_a_v_that_writes_into_its_point_moves_no_point_off_the_nodes",
         "tests/unit/test_operators/test_point_measure_1642.py::test_the_grid_s_domain_is_what_its_measure_integrates_over",
