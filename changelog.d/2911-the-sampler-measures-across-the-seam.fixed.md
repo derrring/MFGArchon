@@ -14,8 +14,9 @@
 - **`compute_mesh_distances`** takes `periodic_dims`, the axes that wrap. Without it, it still measures as if every axis
   has walls (#2911).
 - **`min_separation` with no boundary points** is applied, on each domain the sampler takes. It was ignored without an
-  error. `boundary_margin`, which defaults to `min_separation`, then also keeps points that far from the walls of a
-  domain with a `signed_distance`.
+  error. `boundary_margin`, which defaults to `min_separation`, then also keeps the points sampled that far from the walls
+  of a domain with a `signed_distance`; `max_fill_distance` still adds points down to half of
+  `min_separation` from them.
 - **The boundary count on a box or grid is the count asked for (#2911).** In 3-D it was wrong for more than 8 points:
   12 gave 8, 14 gave 16, and 18 gave 14. A 5-D box had the same fault. A count that cannot be given raises
   `ValueError`: any on a torus, where `generate_collocation` warned and gave none; fewer than the corners, which gave
