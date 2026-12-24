@@ -109,20 +109,18 @@ class SweepRecord:
         ]
 
 
-def _mass_history(M: Any, geometry: Any, reader: str) -> np.ndarray | None:
-    """The total mass at each time level, through the geometry's own integral, or None where it has none (#2145, #2157).
+def _mass_history(M: Any, problem: Any, reader: str) -> np.ndarray | None:
+    """The total mass at each time level, on the problem's own measure, `MFGProblem.spatial_measure`, or None where that
+    is no measure of the domain: a point average (#3065), or ``uniform-cell``, whose equal weights on scattered points no
+    solver conserves.
 
-    `integrate` refuses a geometry with no measure, a single-node axis being the case that exists, and that is no
-    measurement either. A non-positive initial mass is refused: the drift from it is undefined, and the solve that
-    produced it is already wrong.
+    A non-positive initial mass is refused: the drift from it is undefined, and the solve that produced it is already
+    wrong.
     """
-    integrate = getattr(geometry, "integrate", None)
-    if not callable(integrate):
+    measure = problem.spatial_measure()
+    if measure.is_an_average or measure.name == "uniform-cell":
         return None
-    try:
-        mass = np.asarray(integrate(M), dtype=float)
-    except (ValueError, NotImplementedError):
-        return None
+    mass = np.asarray(measure.integrate(M), dtype=float)
     initial_mass = float(mass[0])
     refuse_a_non_finite_read(reader, "the initial density's total mass", {"the initial mass": initial_mass})
     if initial_mass <= 0.0:
@@ -146,7 +144,7 @@ def _drift(mass: np.ndarray) -> float:
 
 def mass_conservation_error(
     Ms: Sequence[Any],
-    geometries: Sequence[Any],
+    problems: Sequence[Any],
     fp_solvers: Sequence[Any],
     *,
     invariant: MassInvariant,
@@ -162,7 +160,7 @@ def mass_conservation_error(
       rule stopped publishes it with its bad values kept (#3002, the approver's ruling E). That component's figure is
       None and the other components' stand; the top level is then None, since the worst drift, or the total's, is not
       known (#3002 class line 6, review 2's code N6);
-    - a geometry with no measure has no total mass.
+    - a problem whose measure is an average has no total mass (`_mass_history`).
 
     An FP solver whose state holds what the grid density discards, the particles still alive, reports its own number
     (`mass_conservation_error_override`, #2188). A total over components cannot combine such a number with the others,
@@ -173,8 +171,8 @@ def mass_conservation_error(
     finite = [bool(np.all(np.isfinite(np.asarray(M, dtype=float)))) for M in Ms]
     overrides = [_override(solver) if ok else None for solver, ok in zip(fp_solvers, finite, strict=True)]
     histories = [
-        None if override is not None or not ok else _mass_history(M, geometry, reader)
-        for M, geometry, override, ok in zip(Ms, geometries, overrides, finite, strict=True)
+        None if override is not None or not ok else _mass_history(M, problem, reader)
+        for M, problem, override, ok in zip(Ms, problems, overrides, finite, strict=True)
     ]
     per_component = [
         None if not ok else override if override is not None else (None if mass is None else _drift(mass))
@@ -255,7 +253,7 @@ def coupled_result(
         Us, Ms = list(U), list(M)
     top, per_component_mass = mass_conservation_error(
         Ms,
-        [problem.geometry for problem in problems],
+        problems,
         fp_solvers,
         invariant=invariant,
         measured=fp_output_available,

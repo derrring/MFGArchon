@@ -45,6 +45,18 @@ class MeshVisualizationMode(Enum):
 _VOLUME_FORMULAS: dict[tuple[str, int], str] = {
     ("triangle", 2): "_compute_triangle_areas",
     ("tetrahedron", 3): "_compute_tetrahedron_volumes",
+    ("line", 1): "_compute_line_lengths",
+    ("quad", 2): "_compute_tensor_cell_volumes",
+    ("hexahedron", 3): "_compute_tensor_cell_volumes",
+}
+
+#: The corners of the unit cell in the order a tensor-product element lists its nodes, scikit-fem's, which the FEM solvers
+#: read ``elements`` in
+_TENSOR_CORNERS: dict[str, NDArray[np.floating]] = {
+    "quad": np.array([[0, 0], [1, 0], [1, 1], [0, 1]], dtype=float),
+    "hexahedron": np.array(
+        [[1, 1, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]], dtype=float
+    ),
 }
 
 
@@ -135,40 +147,94 @@ class MeshData(_RefusesWritesOnceBuilt):
         return (self.element_type, self.dimension) in _VOLUME_FORMULAS
 
     def compute_element_volumes(self) -> NDArray[np.floating]:
-        """Compute element areas (2D) or volumes (3D): the one writer of ``element_volumes``, for an element type
+        """Compute element lengths (1D), areas (2D) or volumes (3D): the one writer of ``element_volumes``, for an element type
         `_VOLUME_FORMULAS` has a formula for. A problem's build calls it, so a mesh a built problem holds has them; for
         another type it raises without writing."""
-        if self.element_volumes is not None:
-            return self.element_volumes
+        if self.element_volumes is None:
+            self.element_volumes = self._volumes_of_the_cells()
+        return self.element_volumes
+
+    def _volumes_of_the_cells(self) -> NDArray[np.floating]:
         if not self.has_a_volume_formula():
             raise NotImplementedError(
                 f"Volume computation not implemented for {self.element_type} elements in {self.dimension}D"
             )
-        self.element_volumes = getattr(self, _VOLUME_FORMULAS[(self.element_type, self.dimension)])()
-        return self.element_volumes
+        return getattr(self, _VOLUME_FORMULAS[(self.element_type, self.dimension)])()
+
+    def points_in_no_cell(self) -> int:
+        """How many vertices no element uses. An order-2 mesh that lists its edge midpoints as vertices has them."""
+        return self.num_vertices - np.unique(self.elements).size
+
+    def nodal_measure(self) -> NDArray[np.floating]:
+        """The mesh's measure at its vertices: the integral of each vertex's order-1 basis function, which sums to the
+        measure of the cells (#3065). A vertex in no cell has none, and reads 0.
+
+        On a simplex each vertex owns an equal share of the cell; on a quad or a hexahedron, the integral of its
+        multilinear function through the cell's own map. The orientation a cell lists its vertices in does not matter.
+        A cell with no volume, or one folded over itself, has no measure and is refused. It is read from the vertices,
+        not from ``element_volumes``, which a caller can set.
+        """
+        volumes = self._volumes_of_the_cells()
+        bad = np.flatnonzero(~(volumes > 0) | ~np.isfinite(volumes))
+        if bad.size:
+            raise ValueError(
+                f"{bad.size} of the mesh's {volumes.size} {self.element_type} elements have no volume, the first element "
+                f"{bad[0]}, of volume {volumes[bad[0]]}. The mesh has no measure there (#3065). Remove them."
+            )
+        if self.element_type in _TENSOR_CORNERS:
+            shares = self._tensor_cell_shares()
+        else:
+            corners = self.elements.shape[1]
+            shares = np.repeat(volumes[:, None] / corners, corners, axis=1)
+        return np.bincount(np.ravel(self.elements), weights=np.ravel(shares), minlength=self.num_vertices)
+
+    def _tensor_cell_shares(self) -> NDArray[np.floating]:
+        """The integral of each corner's multilinear function over each quad or hexahedron, ``(n_elements, corners)``, by
+        the two-point Gauss rule per axis, which is exact for it."""
+        corners = _TENSOR_CORNERS[self.element_type]
+        gauss = 0.5 + (corners - 0.5) / np.sqrt(3.0)  # one Gauss point near each corner
+        at = np.concatenate([gauss, corners])[:, None, :]  # and the corners, where a quad's Jacobian is extreme
+        factors = np.where(corners == 1.0, at, 1.0 - at)  # (points, corners, axes)
+        slopes = np.where(corners == 1.0, 1.0, -1.0)
+        gradients = np.stack(
+            [slopes[:, k] * np.prod(np.delete(factors, k, axis=2), axis=2) for k in range(self.dimension)], axis=2
+        )
+        jacobian = np.linalg.det(np.einsum("eci,pcj->epij", self.vertices[self.elements], gradients))
+        folded = np.flatnonzero((jacobian.min(axis=1) < 0) & (jacobian.max(axis=1) > 0))
+        if folded.size:
+            raise ValueError(
+                f"{folded.size} of the mesh's {self.num_elements} {self.element_type} elements fold over themselves, the "
+                f"first element {folded[0]}: its map covers some points twice, so the cell has no measure (#3065). Check "
+                "the order of its nodes."
+            )
+        n = len(corners)
+        return np.abs(jacobian[:, :n]) @ np.prod(factors[:n], axis=2) / n
+
+    def _compute_tensor_cell_volumes(self) -> NDArray[np.floating]:
+        """Compute areas of quads or volumes of hexahedra."""
+        return self._tensor_cell_shares().sum(axis=1)
+
+    def _compute_line_lengths(self) -> NDArray[np.floating]:
+        """Compute lengths of line elements."""
+        x = self.vertices[:, 0]
+        return np.abs(x[self.elements[:, 1]] - x[self.elements[:, 0]])
 
     def _compute_triangle_areas(self) -> NDArray[np.floating]:
         """Compute areas of triangular elements."""
-        areas = np.zeros(self.num_elements)
-        for i, element in enumerate(self.elements):
-            v0, v1, v2 = self.vertices[element]
-            # 2D triangle area = 0.5 * |x_a*y_b - y_a*x_b|. Only 2D triangles reach here
-            # (see compute_element_volumes' dispatch), so compute the scalar cross explicitly:
-            # numpy 2.x removed np.cross for 2D inputs.
-            a = v1 - v0
-            b = v2 - v0
-            areas[i] = 0.5 * abs(float(a[0] * b[1] - a[1] * b[0]))
-        return areas
+        # 2D triangle area = 0.5 * |x_a*y_b - y_a*x_b|. Only 2D triangles reach here
+        # (see `_VOLUME_FORMULAS`), so compute the scalar cross explicitly:
+        # numpy 2.x removed np.cross for 2D inputs.
+        a, b = self._edges_from_the_first_vertex()
+        return 0.5 * np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])
 
     def _compute_tetrahedron_volumes(self) -> NDArray[np.floating]:
         """Compute volumes of tetrahedral elements."""
-        volumes = np.zeros(self.num_elements)
-        for i, element in enumerate(self.elements):
-            v0, v1, v2, v3 = self.vertices[element]
-            # Volume = (1/6) * |det(v1-v0, v2-v0, v3-v0)|
-            matrix = np.array([v1 - v0, v2 - v0, v3 - v0]).T
-            volumes[i] = abs(np.linalg.det(matrix)) / 6.0
-        return volumes
+        # Volume = (1/6) * |det(v1-v0, v2-v0, v3-v0)|
+        return np.abs(np.linalg.det(np.stack(self._edges_from_the_first_vertex(), axis=2))) / 6.0
+
+    def _edges_from_the_first_vertex(self) -> list[NDArray[np.floating]]:
+        corners = self.vertices[self.elements]
+        return [corners[:, k] - corners[:, 0] for k in range(1, corners.shape[1])]
 
     def to_meshio(self):
         """Convert to meshio format for I/O operations.

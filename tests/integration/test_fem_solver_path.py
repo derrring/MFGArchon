@@ -9,11 +9,9 @@ broken and that this change fixes:
 2. the FP advection operator is mass-conserving (the ``-C^T`` fix),
 3. a pre-built mesh can be injected without gmsh (the ``generate_mesh`` memoization).
 
-Coupled FEM *through ``FixedPointIterator``* is still NOT exercised here: the iterator requires a
-``CartesianGrid`` geometry while the FEM solvers require an unstructured mesh (the last seam of the
-coupled-FEM chain). The other two seams are now closed — the BC accessor returns a real
-``BoundaryConditions`` (seam 1) and ``meshdata_to_skfem`` tags axis-aligned named walls so Dirichlet
-segments resolve (seam 2, #607) — so coupled FEM is exercised via a manual Picard loop below.
+The seams of the coupled-FEM chain are closed: the BC accessor returns a real ``BoundaryConditions`` (seam 1),
+``meshdata_to_skfem`` tags axis-aligned named walls so Dirichlet segments resolve (seam 2, #607), and
+``FixedPointIterator`` takes an unstructured mesh, so coupled FEM is exercised through ``problem.solve``.
 """
 
 from __future__ import annotations
@@ -25,8 +23,8 @@ import numpy as np
 skfem = pytest.importorskip("skfem", reason="scikit-fem required for FEM tests")
 
 
-def _fem_problem(refine: int = 2, mesh=None):
-    """A gmsh-free 2D FEM MFG problem: a skfem built-in mesh injected as MeshData."""
+def _fem_problem(refine: int = 2, mesh=None, side: float = 1.0, m_initial=lambda x: 1.0):
+    """A gmsh-free 2D FEM MFG problem on a square: a skfem built-in mesh injected as MeshData."""
     from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata
     from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
     from mfgarchon.core.mfg_components import MFGComponents
@@ -35,13 +33,13 @@ def _fem_problem(refine: int = 2, mesh=None):
     from mfgarchon.geometry.meshes.mesh_2d import Mesh2D
 
     mesh = skfem.MeshTri.init_sqsymmetric().refined(refine) if mesh is None else mesh
-    geom = Mesh2D(domain_type="rectangle", bounds=(0.0, 1.0, 0.0, 1.0))
+    geom = Mesh2D(domain_type="rectangle", bounds=(0.0, side, 0.0, side))
     geom.mesh_data = skfem_to_meshdata(mesh)
     # BC attaches to the GEOMETRY; MFGProblem(boundary_conditions=) is refused (#2667). The geometry BC accessor
     # then surfaces it to the solver.
     geom.boundary_conditions = no_flux_bc(dimension=2)
     components = MFGComponents(
-        m_initial=lambda x: 1.0,
+        m_initial=m_initial,
         u_terminal=lambda x: 0.0,
         hamiltonian=SeparableHamiltonian(
             control_cost=QuadraticControlCost(control_cost=1.0),
@@ -151,32 +149,31 @@ class TestFEMBoundaryConditionResolution:
         assert np.array_equal(rhs_out, rhs)
 
     def test_coupled_fem_no_flux_runs_and_conserves_mass(self):
-        """First coupled FEM MFG through the real solver classes (manual Picard — the standard
-        FixedPointIterator is still grid-only, seam 3). No-flux ⇒ mass conserved, confirming the
-        -C^T advection fix end-to-end."""
-        from mfgarchon.alg.numerical.fem.assembly import assemble_mass
-        from mfgarchon.alg.numerical.fem.fp_fem_solver import FPFEMSolver
-        from mfgarchon.alg.numerical.fem.hjb_fem_solver import HJBFEMSolver
+        """A coupled FEM solve on a mesh reports the density's mass (#3065). The square has side 2 and uneven triangles,
+        and the density 1 + x, which P1 holds exactly, has mass 8 on it: at no flux every level has it, since the FP
+        advection is the ``-C^T`` form. The report names the measure and says the mass is not 1.
 
-        problem, mesh = _fem_problem()
-        hjb, fp = HJBFEMSolver(problem), FPFEMSolver(problem)
-        n_dof, n_t = fp._basis.N, problem.Nt
-        mass_matrix = assemble_mass(fp._basis)
-        m0 = np.exp(-10 * ((mesh.p[0] - 0.5) ** 2 + (mesh.p[1] - 0.5) ** 2))
-        m0 /= (mass_matrix @ m0).sum()
-        u_sol = np.zeros((n_t + 1, n_dof))
-        m_sol = np.tile(m0, (n_t + 1, 1))
-        for _ in range(8):
-            u_new = np.asarray(hjb.solve_hjb_system(m_sol, np.zeros(n_dof), u_sol))
-            m_new = np.asarray(fp.solve_fp_system(m0, u_new))
-            u_sol = 0.5 * u_sol + 0.5 * u_new
-            m_sol = 0.5 * m_sol + 0.5 * m_new
-        assert np.all(np.isfinite(u_sol))
-        assert np.all(np.isfinite(m_sol))
-        assert np.all(m_sol >= -1e-9)
-        masses = [float((mass_matrix @ m_sol[t]).sum()) for t in range(n_t + 1)]
-        drift = abs(masses[-1] - masses[0]) / masses[0]
-        assert drift < 1e-3, f"no-flux FEM mass drift {drift:.2%} (advection not conservative?)"
+        An order-2 mesh, whose edge midpoints are vertices in no cell, has no measure at each of its points. Its P2 solve
+        runs, the user is told the mass is not known and why, and the result has no mass error rather than a number."""
+        x = 2.0 * np.linspace(0.0, 1.0, 7) ** 1.7
+        mesh = skfem.MeshTri.init_tensor(x, np.linspace(0.0, 2.0, 5))
+        with pytest.warns(UserWarning, match=r"initial density mass 8 on the mesh measure, not 1"):
+            problem, _ = _fem_problem(mesh=mesh, side=2.0, m_initial=lambda x: 1.0 + x[0])
+        assert problem.initial_mass == pytest.approx(8.0, rel=1e-13)
+        result = problem.solve(max_iterations=40, verbose=False)
+        assert np.ptp(result.M[-1]) < 0.9 * np.ptp(result.M[0]), "the density did not move, so nothing was conserved"
+        np.testing.assert_allclose(problem.spatial_measure().integrate(result.M), 8.0, rtol=1e-12)
+        assert 0.0 <= result.mass_conservation_error < 1e-12
+
+        order_2 = skfem.MeshTri2.from_mesh(mesh)
+        outside = order_2.p.shape[1] - mesh.p.shape[1]
+        with pytest.warns(
+            UserWarning,
+            match=rf"initial density mass is not known: {outside} of this Mesh2D's {order_2.p.shape[1]} points are in no",
+        ):
+            problem, _ = _fem_problem(mesh=order_2, side=2.0, m_initial=lambda x: 1.0 + x[0])
+        assert problem.initial_mass_measure == "point-average"
+        assert problem.solve(scheme="fem_p2", max_iterations=3, verbose=False).mass_conservation_error is None
 
 
 @pytest.mark.integration

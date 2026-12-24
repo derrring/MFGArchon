@@ -22,6 +22,7 @@ from scipy.sparse.linalg import LinearOperator
 
 import mfgarchon
 from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.coupling.coupled_result import MassInvariant, mass_conservation_error
 from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.coupling_costs import PotentialCost
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -2122,36 +2123,30 @@ def test_a_volatility_nan_at_a_corner_no_kept_row_reads_solves_as_its_twin():
     assert np.array_equal(nan.M, twin.M)
 
 
-class _MassOfAStackNonFinite(TensorProductGrid):
-    """A user geometry whose measure answers a stack of densities, one per time level, with a non-finite first mass,
-    while it answers one density finitely: construction's own mass check passes, and the iterator's read is reached."""
-
-    def integrate(self, field, *args, **kwargs):
-        out = np.array(super().integrate(field, *args, **kwargs), dtype=float)
-        if out.ndim == 1 and out.size == np.asarray(field).shape[0] and np.asarray(field).ndim > self.dimension:
-            out[0] = NAN
-        return out
-
-
 def test_the_iterator_names_a_non_finite_initial_mass_its_geometry_reports():
-    """The iterator reads the initial mass, the first of the per-step masses the geometry's measure gives, through the
-    owner. Every density entry is finite, so only a geometry the user hands in reaches it (review 1's p8, as a
-    subclass; review 2's mutant INITIAL_MASS_UNREAD)."""
-    grid = _MassOfAStackNonFinite(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=bnd.no_flux_bc(dimension=1))
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message="initial density mass", category=UserWarning)
-        problem = MFGProblem(
-            model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=0.2),
-            domain=grid,
-            conditions=Conditions(
-                m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0]), u_terminal=lambda x: 0.0 * np.asarray(x[0]), T=0.5
-            ),
-            Nt=5,
-        )
-    with pytest.raises(
-        NonFiniteReadError,
-        match=r"FixedPointIterator: the initial mass "
-        + OWN
-        + r": 1 of 1 values, the first nan, at the initial density's total mass",
+    """The result reads the initial mass, the first of the per-step masses the problem's measure gives, through the
+    owner. The build measures ``m_initial`` with the same weights (#3065), so no solve reaches this read non-finite: it
+    is called directly, on a density whose entries are finite and whose sum over a box of length 100 is not (review 2's
+    mutant INITIAL_MASS_UNREAD)."""
+    problem = MFGProblem(
+        model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=0.2),
+        domain=TensorProductGrid(
+            bounds=[(0.0, 100.0)], Nx_points=[11], boundary_conditions=bnd.no_flux_bc(dimension=1)
+        ),
+        conditions=Conditions(m_initial=lambda x: 0.01, u_terminal=lambda x: 0.0, T=0.5),
+        Nt=5,
+    )
+    M = np.full((6, 11), 0.01)
+    M[0] = 1e307
+    with (
+        np.errstate(over="ignore"),
+        pytest.raises(
+            NonFiniteReadError,
+            match=r"FixedPointIterator: the initial mass "
+            + OWN
+            + r": 1 of 1 values, the first inf, at the initial density's total mass",
+        ),
     ):
-        problem.solve(max_iterations=3, verbose=False)
+        mass_conservation_error(
+            [M], [problem], [None], invariant=MassInvariant.EACH, measured=True, reader="FixedPointIterator"
+        )

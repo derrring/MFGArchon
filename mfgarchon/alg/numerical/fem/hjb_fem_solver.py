@@ -100,37 +100,29 @@ class HJBFEMSolver(WeakFormHJBSolver):
         return self._basis
 
     def _coupling_point_measure(self) -> LumpedMassPointMeasure:
-        """P1's dofs, the mesh's vertices in its order, with the consistent mass matrix's row sums as their weights, on
-        the mesh's measure, the sum of its element volumes (#1642 stage 1b-2). ``Model.coupling_cost`` and
-        ``Model.terminal_coupling`` bind on it.
+        """P1's dofs, the mesh's vertices in its order, with the mesh's own measure at them as their weights
+        (``MeshData.nodal_measure``, #3065): the row sums of P1's consistent mass matrix, on the domain whose measure is
+        the sum of the element volumes (#1642 stage 1b-2). ``Model.coupling_cost`` and ``Model.terminal_coupling`` bind
+        on it.
 
-        The element volumes are the mesh's own (``MeshData.compute_element_volumes``): a mesh without them, such as a
-        quad or hexahedron mesh, refuses the cost by name. A mesh declares no periodic axis (``periodic_axes``, #3125), so
+        A mesh declares no periodic axis (``periodic_axes``, #3125), so
         the domain this measure integrates over has none, which the direct quadrature of an interaction cost, Euclidean
         differences of the points, would not see. Higher orders are out of this stage.
         """
-        element = self._mesh_data.element_type
-        try:
-            domain_measure = float(np.sum(self._mesh_data.compute_element_volumes()))
-        except NotImplementedError as unread:
-            raise NotImplementedError(
-                "HJBFEMSolver binds Model(coupling_cost=...) and Model(terminal_coupling=...) on the measure of its "
-                f"mesh, the sum of its element volumes, and this mesh of {element} elements has none: {unread} (#1642 "
-                "stage 1b-2). Triangle and "
-                "tetrahedron meshes, and a generated Mesh1D, have them."
-            ) from unread
         if self.order != 1:
             reason = {
                 "triangle": "On triangles P2's consistent-mass row sums are zero at the vertices, since integral of "
                 "lambda (2 lambda - 1) over a triangle is 0, so they are no positive quadrature. ",
                 "tetrahedron": "On tetrahedra P2's consistent-mass row sums are negative at the vertices, so they are "
                 "no positive quadrature. ",
-            }.get(element, "")
+            }.get(self._mesh_data.element_type, "")
             raise NotImplementedError(
                 f"HJBFEMSolver(order={self.order}) binds Model(coupling_cost=...) and Model(terminal_coupling=...) "
                 f"on P1 only (#1642 stage 1b-2). {reason}Solve with order=1."
             )
-        weights = np.asarray(self._M.sum(axis=1)).ravel()
+        # An order-2 mesh lists its edge midpoints after its vertices, and P1 has no dof there.
+        weights = self._mesh_data.nodal_measure()[: self._disc.n_dof]
+        domain_measure = float(np.sum(self._mesh_data.compute_element_volumes()))
         return LumpedMassPointMeasure(self._disc.dof_coordinates, weights, domain_measure)
 
     # --- P2+ consistent-mass gradient recovery (#1252) -----------------------

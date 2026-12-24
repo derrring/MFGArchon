@@ -15,7 +15,7 @@ density or one population's share.
     `L/n` leaves this file at 7 passed.
 
 That was true and it is the reason the oracle below is written by hand. The reported mass now comes
-from `geometry.integrate`, so computing the expected value the same way would be the identical
+from the grid's own weights, so computing the expected value the same way would be the identical
 tautology one layer along. The weights are therefore spelled out here, from the coordinates. This is
 the one place in the migration where a second derivation of the formula is the point rather than the
 defect -- everywhere else, #2145's owner is called.
@@ -38,10 +38,10 @@ import pytest
 
 import numpy as np
 
-from mfgarchon import MFGProblem
+from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
-from mfgarchon.geometry import TensorProductGrid
+from mfgarchon.geometry import Hyperrectangle, TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 
 
@@ -87,7 +87,7 @@ def _problem(dimension: int, n: int, m0=None) -> MFGProblem:
 def _mass_by_hand(problem: MFGProblem) -> float:
     """The trapezoid weights, written out, deliberately not taken from the owner.
 
-    See the module docstring: the reported value comes from `geometry.integrate`, so an oracle that
+    See the module docstring: the reported value comes from the grid's own weights, so an oracle that
     called it too would cancel exactly as the old `V` did and hold for any weights the grid returns.
     """
     m = np.asarray(problem.m_initial, dtype=float)
@@ -269,6 +269,19 @@ class TestTheThreeTiers:
         messages = [str(w.message) for w in caught if "initial density mass" in str(w.message)]
         assert messages, "tier 3 did not fire on a density whose integral is not 1"
         assert "grid" in messages[0], "the warning must name the measure, not just the number"
+
+        # Where the measure is a point average there is no mass to compare with 1 (#3065): the density 1 on a box of side
+        # 2 has mass 4 and averages 1. The user is told that at this level, and given the average as an average.
+        with pytest.warns(
+            UserWarning, match=r"initial density mass is not known: this Hyperrectangle has no measure.* is 1, which"
+        ):
+            box = MFGProblem(
+                model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0))),
+                domain=Hyperrectangle(np.array([[0.0, 2.0], [0.0, 2.0]])),
+                conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=0.2),
+                Nt=2,
+            )
+        assert (box.initial_mass, box.initial_mass_measure) == (pytest.approx(1.0), "point-average")
 
     def test_tier_3_is_silent_on_a_density_that_already_integrates_to_one(self):
         """The tolerance is not a licence: a correctly normalised density must warn zero times, or

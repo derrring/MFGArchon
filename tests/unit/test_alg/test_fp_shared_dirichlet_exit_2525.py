@@ -108,9 +108,9 @@ def _fem_problem(g: float):
     from mfgarchon.geometry.meshes.mesh_2d import Mesh2D
 
     mesh = skfem.MeshTri.init_sqsymmetric().refined(3)
-    scale = 1.0 / np.mean(_mode(mesh.p[0]))  # unit mass on the point-average measure a mesh is checked with
     geometry = Mesh2D(domain_type="rectangle", bounds=(0.0, 1.0, 0.0, 1.0))
     geometry.mesh_data = skfem_to_meshdata(mesh)
+    scale = 1.0 / float(geometry.mesh_data.nodal_measure() @ _mode(mesh.p[0]))  # unit mass on the mesh's measure
     geometry.boundary_conditions = _exit_on_x_max(2, g)
     return MFGProblem(
         model=Model(hamiltonian=_hamiltonian(), volatility=SIGMA),

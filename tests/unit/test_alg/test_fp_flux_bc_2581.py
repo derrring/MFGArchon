@@ -88,12 +88,8 @@ def _model(sigma: float = SIGMA) -> Model:
 
 
 def _problem(domain, nt: int = NT, t_end: float = T, sigma: float = SIGMA) -> MFGProblem:
-    """Each solve is handed its own density; the problem's is a constant whose mass reads 1 on the domain's measure:
-    the grid's area, Mesh1D's length, 1, and Mesh2D's point average."""
-    if isinstance(domain, (Mesh1D, Mesh2D)):
-        level = 1.0
-    else:
-        level = 1.0 / (LY if domain.dimension == 2 else 1.0)
+    """Each solve is handed its own density; the problem's is a constant of mass 1."""
+    level = 1.0 / (LY if domain.dimension == 2 else 1.0)
     conditions = Conditions(m_initial=lambda x, c=level: c, u_terminal=lambda x: 0.0, T=t_end)
     return MFGProblem(model=_model(sigma), domain=domain, conditions=conditions, Nt=nt)
 

@@ -1,7 +1,7 @@
 """#1642 stage 1b-2: HJB-FEM P1 binds ``Model(coupling_cost=...)`` on its own point measure, its dofs with the consistent
 mass matrix's row sums, and the couplers hand that binding to the HJB source.
 
-- The measure: the dofs, the row sums and the mesh's measure (`LumpedMassPointMeasure`).
+- The measure: the dofs with the mesh's own measure at them (`MeshData.nodal_measure`, #3065), which is the row sums.
 - The plumbing: a linear F = int V m, bound by ``PotentialCost(V)``, against the same V as the Hamiltonian's potential,
   through each call site that passes the binding.
 - An exact shift: a constant kernel c adds ``c * mass * (T - t)`` to u, the mass the P1 interpolant's integral.
@@ -110,28 +110,80 @@ _PICARD = MFGSolverConfig(
 )
 
 
-def test_the_p1_measure_is_the_dofs_with_the_lumped_mass():
+def _uneven(kind):
+    """A mesh of ``[0, 2]^d`` whose cells are uneven: its interior vertices are moved, so no quad is a parallelogram."""
+    make = {
+        "triangle": skfem.MeshTri,
+        "quad": skfem.MeshQuad,
+        "tetrahedron": skfem.MeshTet,
+        "hexahedron": skfem.MeshHex,
+    }
+    d = 2 if kind in ("triangle", "quad") else 3
+    mesh = make[kind].init_tensor(*[np.linspace(0.0, 2.0, 5)] * d)
+    p = mesh.p.copy()
+    inside = np.all((p > 0.0) & (p < 2.0), axis=0)
+    p[:, inside] += np.random.default_rng(0).uniform(-0.1, 0.1, (d, int(inside.sum())))
+    geometry = _mesh(d=d)
+    geometry.mesh_data = skfem_to_meshdata(type(mesh)(p, mesh.t))
+    return geometry
+
+
+@pytest.mark.parametrize("kind", ["triangle", "tetrahedron", "quad", "hexahedron"])
+def test_the_p1_measure_is_the_dofs_with_the_lumped_mass(kind):
     """The binding's points are the P1 dofs, which are the mesh's vertices in the order the problem evaluates
-    ``m_initial`` in; its weights are the consistent mass matrix's row sums; its domain measure is the sum of the
-    element areas, read from the mesh and not from the weights, so element volumes 1% too large are refused by the
-    measure's contract. The arrays are read-only copies, sharing no memory with the basis."""
-    problem = _problem(cost=PotentialCost(lambda x: 0.0))
+    ``m_initial`` in; its weights are the mesh's own measure, which the problem carries too (#3065), and equal the row
+    sums of the consistent mass matrix scikit-fem assembles; its domain measure is the sum of the element volumes, held
+    by the mesh and not read from the weights, so element volumes 1% too large are refused by the measure's contract.
+    The arrays are read-only copies, sharing no memory with the basis.
+
+    Edge midpoints listed after the vertices, in no cell, have measure 0 and are not P1 dofs, so the binding on such a
+    mesh is the same. A cell listed the other way round has the same measure. One with no volume, and a quad folded over itself, are
+    refused by name."""
+    problem = _problem_on(_uneven(kind), cost=PotentialCost(lambda x: 0.0))
     hjb = HJBFEMSolver(problem)
     measure = hjb._coupling_point_measure()
     vertices = np.asarray(problem.geometry.get_spatial_grid(), dtype=float)
     assert np.array_equal(measure.points, vertices)
     assert np.array_equal(hjb.coupling_binding().nodes, vertices)
-    assert np.array_equal(measure.weights, np.asarray(hjb._M.sum(axis=1)).ravel())
+    np.testing.assert_allclose(measure.weights, np.asarray(hjb._M.sum(axis=1)).ravel(), rtol=1e-13, atol=0.0)
+    assert np.array_equal(measure.weights, problem.spatial_measure().weights)
+    assert problem.spatial_measure().name == problem.initial_mass_measure == "mesh"
     assert measure.domain_measure == float(np.sum(problem.geometry.mesh_data.compute_element_volumes()))
-    assert np.isclose(measure.weights.sum(), 1.0, rtol=1e-13, atol=0.0)
+    assert np.isclose(measure.weights.sum(), 2.0 ** vertices.shape[1], rtol=1e-13, atol=0.0)
     for array in (measure.points, measure.weights):
         with pytest.raises(ValueError, match="read-only"):
             array[0] = 0.0
     assert not np.shares_memory(measure.points, hjb.basis.mesh.p)
-    geometry = _mesh()  # the volumes given before a problem holds the mesh (#3092)
+    geometry = _uneven(kind)  # the volumes given before a problem holds the mesh (#3092)
     geometry.mesh_data.element_volumes = 1.01 * geometry.mesh_data.compute_element_volumes()
     with pytest.raises(ValueError, match=r"weights summing to .* not to the domain's measure"):
         HJBFEMSolver(_problem_on(geometry, cost=PotentialCost(lambda x: 0.0)))
+
+    if kind == "triangle":
+        geometry = _uneven(kind)
+        plain = skfem.MeshTri(geometry.mesh_data.vertices.T, geometry.mesh_data.elements.T)
+        geometry.mesh_data = skfem_to_meshdata(skfem.MeshTri2.from_mesh(plain))
+        n = len(measure.weights)
+        at_every_point = geometry.mesh_data.nodal_measure()
+        assert len(at_every_point) == geometry.mesh_data.num_vertices > n
+        assert not at_every_point[n:].any()
+        with_midpoints = HJBFEMSolver(_problem_on(geometry, cost=PotentialCost(lambda x: 0.0)))
+        np.testing.assert_array_equal(with_midpoints._coupling_point_measure().weights, measure.weights)
+
+    mesh = _uneven(kind).mesh_data
+    mirror = {"quad": [3, 2, 1, 0], "hexahedron": [0, 2, 1, 3, 4, 6, 5, 7]}.get(kind)  # hexahedra: swap y and z
+    order = [1, 0, *range(2, mesh.elements.shape[1])] if mirror is None else mirror
+    mesh.elements[0] = mesh.elements[0][order]
+    np.testing.assert_allclose(mesh.nodal_measure(), measure.weights, rtol=1e-13, atol=0.0)
+    if kind == "quad":
+        mesh.elements[0] = mesh.elements[0][[0, 2, 1, 3]]
+        with pytest.raises(
+            ValueError, match=r"1 of the mesh's 16 quad elements fold over themselves, the first element 0"
+        ):
+            mesh.nodal_measure()
+    mesh.vertices[mesh.elements[0]] = mesh.vertices[mesh.elements[0][0]]
+    with pytest.raises(ValueError, match=rf"{kind} elements have no volume, the first element 0"):
+        mesh.nodal_measure()
 
 
 @pytest.mark.parametrize("route", ["problem.solve()", "MultiPopulationIterator", "solve_hjb_system"])
@@ -350,7 +402,7 @@ def test_what_hjb_fem_p1_does_not_bind_is_refused_by_name():
 
     - P2, out of this stage; on triangles its vertex row sums are 0 and on tetrahedra negative, which the message
       says, and on a line, where they are positive (Simpson's weights), it says only the stage;
-    - a quad or hexahedron mesh, at either order, which holds no element volumes to read the domain's measure from;
+    - order 2 on a quad or hexahedron mesh, by the stage;
     - a user cost with ``bind`` alone, by ``bind_on_measure``; ``use_fft=True``, by ``InteractionCost``;
     - a PERIODIC condition, by the BC gate (#1456) before any binding is read;
     - a weak-form subclass whose measure is not its dofs in their order;
@@ -362,16 +414,14 @@ def test_what_hjb_fem_p1_does_not_bind_is_refused_by_name():
     for d, reason in ((1, r"stage 1b-2\)\. Solve with order=1"), (2, "zero at the vertices"), (3, "negative at the")):
         with pytest.raises(NotImplementedError, match=rf"HJBFEMSolver\(order=2\) binds .* P1 only.*{reason}"):
             HJBFEMSolver(_problem(cost=cost, d=d), order=2)
-    for element, d, mesh in (
-        ("quad", 2, skfem.MeshQuad.init_tensor(*[np.linspace(0.0, 1.0, 5)] * 2)),
-        ("hexahedron", 3, skfem.MeshHex.init_tensor(*[np.linspace(0.0, 1.0, 3)] * 3)),
+    for d, mesh in (
+        (2, skfem.MeshQuad.init_tensor(*[np.linspace(0.0, 1.0, 5)] * 2)),
+        (3, skfem.MeshHex.init_tensor(*[np.linspace(0.0, 1.0, 3)] * 3)),
     ):
         geometry = _mesh(d=d)  # the mesh data given before a problem holds the mesh (#3092)
         geometry.mesh_data = skfem_to_meshdata(mesh)
-        problem = _problem_on(geometry, cost=cost)
-        for order in (1, 2):
-            with pytest.raises(NotImplementedError, match=rf"this mesh of {element} elements has none"):
-                HJBFEMSolver(problem, order=order)
+        with pytest.raises(NotImplementedError, match=r"HJBFEMSolver\(order=2\) binds .* P1 only"):
+            HJBFEMSolver(_problem_on(geometry, cost=cost), order=2)
 
     class BindOnly:
         def bind(self, problem):

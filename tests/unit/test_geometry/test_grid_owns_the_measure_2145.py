@@ -15,7 +15,6 @@ import pytest
 
 import numpy as np
 
-from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.boundary.invariants import mass_drift
@@ -198,32 +197,29 @@ class TestWhatTheRefusalDoesToCallers:
                 ),
             )
 
-    def test_the_gate_is_integrate_and_the_non_positive_raise_still_escapes(self):
-        """Two outcomes through one `try`, separated by structure rather than by an exception class.
+    def test_a_result_reads_the_problems_measure_and_the_non_positive_raise_still_escapes(self):
+        """The mass a result reports is the problem's measure's, whose weights are the grid's `measure_weights` (#3065):
 
-        The gate on this block used to be `geometry.volume_element()` -- a different method from the
-        one that supplies the number, and present on exactly the class that has `integrate`, so it
-        was a spelling of "is this a TensorProductGrid" (#2157). It is now `integrate` itself, which
-        is what `MFGProblem` has always gated on.
-
-        The `except` used to be wide enough that the deliberate non-positive-mass `raise ValueError`
-        sat inside it, and a private `_MassNotMeasurableError` existed only to climb out. The try is
-        now narrowed to the `integrate` call and the raise lives outside it, so the sentinel is gone.
-        Both outcomes are exercised here against a real completed solve:
-
-        Mutation -- widen the `except` to `except Exception`, or move the raise back inside the try,
-        and the second half stops raising and returns `None`.
+        - a grid that refuses its weights stops the build, so no other measure answers in its place;
+        - a grid whose own `integrate` disagrees with its weights is not asked. The build and every sweep read the
+          weights, and a result that read `integrate` would report another mass than they do;
+        - a non-positive initial mass is refused rather than divided by. No solve reaches it, since the build refuses
+          such an ``m_initial`` on the same measure, so the owner is called directly;
+        - scattered 1-D points have equal weights that no solver conserves, so the drift is not measured.
         """
+        from mfgarchon import Conditions, MFGProblem, Model
+        from mfgarchon.alg.numerical.coupling.coupled_result import MassInvariant, mass_conservation_error
         from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
         from mfgarchon.core.mfg_components import MFGComponents
-        from mfgarchon.core.mfg_problem import MFGProblem
+        from mfgarchon.geometry.implicit.point_cloud import PointCloudGeometry
         from mfgarchon.types import NumericalScheme
 
-        def _grid_with(**methods):
-            """A grid whose ``methods`` are its class's: a grid a built problem holds refuses a write to one (#3092)."""
-            return type("_Grid", (TensorProductGrid,), methods)
+        def _refuses(*_):
+            raise ValueError("this geometry has no measure")
 
-        def _fresh(grid=TensorProductGrid):
+        def _fresh(**methods):
+            """On a grid whose ``methods`` are its class's: a grid a built problem holds refuses a write (#3092)."""
+            grid = type("_Grid", (TensorProductGrid,), methods)
             return MFGProblem(
                 geometry=grid(bounds=[(0.0, 1.0)], Nx_points=[9], boundary_conditions=no_flux_bc(dimension=1)),
                 Nt=3,
@@ -236,71 +232,33 @@ class TestWhatTheRefusalDoesToCallers:
                 ),
             )
 
-        # Control: the unpatched fixture reports a NUMBER. Without this the two halves below would
-        # both pass on a solve that never reached the block at all.
-        control = _fresh().solve(scheme=NumericalScheme.FDM_UPWIND, max_iterations=2, verbose=False)
-        assert control.mass_conservation_error is not None, (
-            "the gate refused a plain TensorProductGrid -- the two halves below prove nothing"
-        )
-
-        def _refuses(_field):
-            raise ValueError("this geometry has no measure")
-
-        # Since #2555 the change each sweep makes is measured in the problem's measure, whose weights
-        # come from the geometry's `measure_weights` (#1642). So a geometry that cannot give its weights
-        # cannot measure its convergence either. The build measures m_initial with the same weights, so
-        # the geometry's own refusal stops the build, rather than some other measure answering in its
-        # place. The mass block, which reads `integrate`, keeps its narrowed `except` for a solve that
-        # ends before its first measured sweep.
         with pytest.raises(
             ValueError, match=r"cannot measure m_initial on this geometry: this geometry has no measure"
         ):
-            _fresh(_grid_with(measure_weights=lambda self: _refuses(None)))
+            _fresh(measure_weights=_refuses)
 
-        # The narrowed `except` still serves a solve that stops before its first measured sweep: an FP
-        # step that blows the mass up ends the loop first, and the mass block must then report 'not
-        # measured' for a geometry that refuses, not raise from inside the result's construction.
-        from mfgarchon.alg.numerical.coupling.fixed_point_iterator import FixedPointIterator
-        from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-        from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+        plain, unasked = (
+            _fresh(**methods).solve(scheme=NumericalScheme.FDM_UPWIND, max_iterations=2, verbose=False)
+            for methods in ({}, {"integrate": _refuses})
+        )
+        assert plain.mass_conservation_error is not None
+        assert unasked.mass_conservation_error == plain.mass_conservation_error
 
-        class _BlowsUp(FPFDMSolver):
-            def solve_fp_system(
-                self, m_initial, *args, potential_field=None, source_term=None, volatility=None, **kwargs
-            ):
-                assert source_term is None, "this stub cannot honour a source term"
-                assert volatility is None, "this stub cannot honour a volatility field"
-                return 1e6 * np.tile(np.asarray(m_initial, dtype=float), (self.problem.Nt + 1, 1))
-
-        def _solve_blowing_up(integrate):
-            blowing = _fresh(_grid_with(integrate=lambda self, field: integrate(field)))
-            return FixedPointIterator(
-                blowing, HJBFDMSolver(blowing), _BlowsUp(blowing), damping=DampingPolicy.constant(1.0)
-            ).solve(max_iterations=2, tolerance=1e-6)
-
-        def _not_implemented(_field):
-            raise NotImplementedError("this geometry has no measure")
-
-        for refusal in (_refuses, _not_implemented):
-            result = _solve_blowing_up(refusal)
-            assert result.converged is False
-            assert result.mass_conservation_error is None, (
-                "a geometry that cannot integrate must report 'not measured', not a fabricated number"
+        with pytest.raises(ValueError, match="non-positive total mass"):
+            mass_conservation_error(
+                [np.zeros((4, 9))], [_fresh()], [None], invariant=MassInvariant.EACH, measured=True, reader="here"
             )
 
-        # Narrowed means narrowed: an `integrate` that fails for some other reason is a bug to surface.
-        def _broken(_field):
-            raise TypeError("a defect in integrate itself")
-
-        with pytest.raises(TypeError, match="a defect in integrate itself"):
-            _solve_blowing_up(_broken)
-
-        def _reports_zero_mass(field):
-            return np.zeros(np.asarray(field, dtype=float).shape[0])
-
-        wrong = _fresh(_grid_with(integrate=lambda self, field: _reports_zero_mass(field)))
-        with pytest.raises(ValueError, match="non-positive total mass"):
-            wrong.solve(scheme=NumericalScheme.FDM_UPWIND, max_iterations=2, verbose=False)
+        with pytest.warns(UserWarning, match="on the uniform-cell measure"):
+            scattered = MFGProblem(
+                model=Model(hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0))),
+                domain=PointCloudGeometry(np.array([[0.0], [0.1], [0.5], [1.0]])),
+                conditions=Conditions(m_initial=lambda x: 2.0, u_terminal=lambda x: 0.0, T=0.1),
+                Nt=2,
+            )
+        assert mass_conservation_error(
+            [np.ones((3, 4))], [scattered], [None], invariant=MassInvariant.EACH, measured=True, reader="here"
+        ) == (None, [None])
 
 
 def test_a_geometry_with_integrate_and_no_measure_weights_is_refused():
@@ -327,7 +285,7 @@ def test_a_geometry_with_integrate_and_no_measure_weights_is_refused():
 def test_the_measure_covers_the_box_wherever_the_nodes_stop_2769():
     """``measure/cell_centred_grid``: the problem's measure of cos(pi x / 2) + x^2 over [0, 1], exact 2 / pi + 1/3, is
     second order wherever the nodes stop within the bounds, on a `TensorProductGrid`, on a user's grid with no weights
-    of its own (#2850) and on a `Mesh1D`. On the periodic layout the integrand is exp(sin(2 pi x)), exact I_0(1), and
+    of its own (#2850) and on a `Mesh1D`, whichever way round its elements list their ends. On the periodic layout the integrand is exp(sin(2 pi x)), exact I_0(1), and
     the error is round-off."""
     from scipy.special import i0
 
@@ -359,6 +317,11 @@ def test_the_measure_covers_the_box_wherever_the_nodes_stop_2769():
         geometry = Mesh1D(bounds=(0.0, 1.0), num_elements=len(nodes) - 1)
         geometry.generate_mesh()
         return geometry
+
+    line = Mesh1D(bounds=(0.0, 1.0), num_elements=5).generate_mesh()
+    forwards = line.nodal_measure()
+    line.elements[::2] = line.elements[::2, ::-1]
+    np.testing.assert_array_equal(line.nodal_measure(), forwards)
 
     layouts = {
         "on the bounds": lambda n: np.linspace(0.0, 1.0, n),

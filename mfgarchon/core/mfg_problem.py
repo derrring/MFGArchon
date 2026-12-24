@@ -194,6 +194,12 @@ class SpatialMeasure(NamedTuple):
     weights: NDArray
     name: str
 
+    @property
+    def is_an_average(self) -> bool:
+        """Whether :meth:`integrate` gives a field's average over the points, not its integral, so that a density's mass
+        is not known (#3065)."""
+        return self.name == "point-average"
+
     def integrate(self, field: NDArray) -> Any:
         return integrate_on_weights(field, self.weights, f"the {self.name} measure's weights")
 
@@ -2379,7 +2385,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # one that can be silenced and the one a split-population design may move. `mass = 1` is not
         # a law of the FP equation; it conserves whatever it starts with, and split populations each
         # carry a share by design.
-        mass, measure = self._measure_initial_density()
+        mass, spatial_measure = self._measure_initial_density()
+        measure = spatial_measure.name
 
         # TIER 1 -- refuse. One branch, because the other two already have owners upstream and
         # restating them here made a dead branch look load-bearing: a negative density is refused
@@ -2400,7 +2407,27 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # cost: a miscoded `m_initial` never announced itself, and the fix is to report the number
         # rather than to demand a particular one. Naming the measure is not decoration -- a bare
         # number would recreate the invisible convention the report exists to remove.
+        import warnings
+
         from mfgarchon.utils.mfg_logging import get_logger
+
+        if spatial_measure.is_an_average:
+            # No measure, so no mass to report or to compare with 1 (#3065). The user must still see it.
+            mesh = getattr(self, "mesh_data", None)
+            outside = mesh.points_in_no_cell() if mesh is not None else 0
+            why = (
+                f"{outside} of this {type(self.geometry).__name__}'s {self.num_spatial_points} points are in no cell"
+                if outside
+                else f"this {type(self.geometry).__name__} has no measure"
+            )
+            warnings.warn(
+                f"initial density mass is not known: {why}. The density's average over the points is {mass:.6g}, which "
+                "is not its integral (#3065). Check that the density integrates to the mass you intend, then silence "
+                "this warning.",
+                UserWarning,
+                stacklevel=3,
+            )
+            return
 
         get_logger(__name__).info(
             "initial density mass %.6g (%s measure); the library does not rescale it", mass, measure
@@ -2410,8 +2437,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # `warnings.filterwarnings("ignore", message="initial density mass")` when a sub-probability
         # density or a per-population share is intended.
         if abs(mass - 1.0) > self._INITIAL_MASS_TOLERANCE:
-            import warnings
-
             warnings.warn(
                 f"initial density mass {mass:.6g} on the {measure} measure, not 1. The library no "
                 f"longer rescales it (#1887), so the solve runs with this mass and f(m) is "
@@ -2475,9 +2500,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
         **What it cannot see** (#3035). An energy that carries no nodes, such as one a user's cost builds, whose weights
         equal this problem's within the tolerance, is accepted on a grid with other nodes. Another problem's energy, on
-        an identical grid with another V, is accepted. Off a grid the problem holds no weights a solver's binding
-        carries (an HJB-FEM P1 binding's lumped mass differs from ``spatial_measure()`` on the plain mesh), so the
-        weights are not compared there, and a binding from a mesh with the same vertices and the other diagonals is
+        an identical grid with another V, is accepted. Off a grid the weights are not compared,
+        though on a mesh an HJB-FEM P1 binding's are this problem's own (#3065), so a binding from a mesh with the same vertices and the other diagonals is
         accepted.
         """
 
@@ -2692,8 +2716,13 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         refused rather than measured some other way, since its weights cannot be recovered from ``integrate`` short
         of integrating N indicator fields (#1642).
 
-        A grid without ``measure_weights`` and a 1-D mesh are measured under the same name, ``grid``, by the rule
-        `TensorProductGrid` reads: each node owns its part of the domain (`quadrature_weights_1d`, #2769).
+        A grid without ``measure_weights`` is measured under the same name, ``grid``, by the rule `TensorProductGrid`
+        reads: each node owns its part of the domain (`quadrature_weights_1d`, #2769).
+
+        ``mesh`` is a mesh's own measure at its vertices, `MeshData.nodal_measure` (#3065). A mesh with vertices in no
+        cell, such as an order-2 one that lists its edge midpoints, has no such measure at every node and is measured by
+        ``point-average``, as a point cloud and an implicit domain are: a field's average, which is not its integral.
+
         ``uniform-cell`` is for another 1-D geometry, whose nodes are scattered points that own no cell: the average
         over the points times the length of the bounds, which on a domain with a hole counts the hole (#2850).
         """
@@ -2713,7 +2742,12 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         from mfgarchon.geometry import GeometryType
         from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
         from mfgarchon.geometry.protocols.topology import periodic_axes
-        from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d, quadrature_weights_nd
+        from mfgarchon.utils.numerical.quadrature import quadrature_weights_nd
+
+        if self.geometry.geometry_type == GeometryType.UNSTRUCTURED_MESH:
+            if self.mesh_data.points_in_no_cell():
+                return SpatialMeasure.point_average(n)
+            return SpatialMeasure(self.mesh_data.nodal_measure(), "mesh")
 
         # A declared grid without `measure_weights`, 1-D or n-D (`geometry_type`, not `CartesianGrid` inheritance,
         # which the protocol does not ask for).
@@ -2736,13 +2770,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             weights = quadrature_weights_nd(axes, list(zip(*bounds, strict=True)), tuple(periodic_axes(self.geometry)))
             return SpatialMeasure(weights, "grid")
         low, high = (float(bound[0]) for bound in bounds)
-        if self.geometry.geometry_type != GeometryType.UNSTRUCTURED_MESH:
-            return SpatialMeasure(np.full(n, (high - low) / n), "uniform-cell")
-        vertices = np.asarray(self.geometry.get_spatial_grid(), dtype=float).ravel()
-        order = np.argsort(vertices)
-        weights = np.empty(n)
-        weights[order] = quadrature_weights_1d(vertices[order], (low, high))
-        return SpatialMeasure(weights, "grid")
+        return SpatialMeasure(np.full(n, (high - low) / n), "uniform-cell")
 
     def _grid_measure_weights(self) -> Callable[[], NDArray] | None:
         """The geometry's own ``measure_weights``, else None."""
@@ -2824,11 +2852,11 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             return f"set {type(self).__name__}(diffusion=...) to {diffusion}"
         return f"set {type(self).__name__}(volatility=...) to sqrt(2 * {diffusion})"
 
-    def _measure_initial_density(self) -> tuple[float, str]:
-        """The initial density's total mass, and the name of the measure that produced it."""
+    def _measure_initial_density(self) -> tuple[float, SpatialMeasure]:
+        """The initial density's total mass, and the measure that produced it."""
         try:
             measure = self.spatial_measure()
-            return float(measure.integrate(np.asarray(self.m_initial))), measure.name
+            return float(measure.integrate(np.asarray(self.m_initial))), measure
         except ValueError as exc:
             # The measure refuses a one-node axis and a node outside the bounds without naming the geometry or m_initial.
             raise ValueError(
