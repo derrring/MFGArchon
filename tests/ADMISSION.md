@@ -1,13 +1,13 @@
 # Which tests are committed
 
-This is § *Admission* of `AGENTS.md`, moved here whole on 2026-12-24. It binds as that file does, and code, issues and
+This is § *Admission* of `AGENTS.md`, moved here on 2026-12-24. It binds as that file does, and code, issues and
 changelog fragments that cite `AGENTS.md` § *Admission* mean this text. Another section named
 here is in `AGENTS.md` or in `.github/PULL_REQUESTS.md`.
 
 Before a stable version, write few tests; a necessary oracle is exempt (user ruling, 2026-09-10).
 
 **Verifying a change and committing a test are two acts** (user ruling, 2026-12-10). Every change other
-than to prose alone (`AGENTS.md`, this file, text under `docs/`, a changelog fragment, a comment) is verified by a run that would go red if the change were wrong, and that run goes into the evidence
+than to prose alone (`AGENTS.md`, `.github/PULL_REQUESTS.md`, this file, text under `docs/`, a changelog fragment, a comment) is verified by a run that would go red if the change were wrong, and that run goes into the evidence
 comment with its command and sha; a fix whose symptom cannot be reproduced closes instead under
 *Known pin gaps* (§ *Closing out a fix*; § *Review before merge*, Blocker). A committed test is
 one every later change must pass, so before 1.0 a test is committed only in the four classes below.

@@ -139,10 +139,12 @@ one every later change must pass.
 
 **Verifying a change and committing a test are two acts** (user ruling, 2026-12-10). Every change other than to prose
 alone is verified by a run that would go red if the change were wrong, and that run goes into the evidence comment with
-its command and sha. Committing a test is the exception.
+its command and sha; a fix whose symptom cannot be reproduced closes under § *Closing out a fix*. Committing a test is
+the exception.
 
-**The text of this section is `tests/ADMISSION.md`. Read it whole before you add, change or delete a test,
-review a pull request that does, or work on the suite sweep (#3088).** "§ *Admission*" means that text.
+**The text of this section is `tests/ADMISSION.md`. Read it whole before you add, change or delete a test, helper or
+fixture, delete a name the package exports, review a pull request that does either, or work on the suite sweep
+(#3088).** "§ *Admission*" means that text.
 
 ### The dimension must be able to express the property under test
 
@@ -208,7 +210,7 @@ with it in the same pass.
 
 ## Development workflow
 
-A rule here states what to do and why. An incident, a measurement or a figure that supports it stays in the issue or pull request that holds it; a passage here that holds one is rewritten to its rule. A rule in this file that proves wrong, or that costs more than it catches, is revised or deleted as soon as that is seen, not worked around (user ruling, 2026-12-18).
+A rule here or in `.github/PULL_REQUESTS.md` states what to do and why. An incident, a measurement or a figure that supports it stays in the issue or pull request that holds it; a passage that holds one is rewritten to its rule. A rule in this file, `tests/ADMISSION.md` or `.github/PULL_REQUESTS.md` that proves wrong, or that costs more than it catches, is revised or deleted as soon as that is seen, not worked around (user ruling, 2026-12-18).
 
 ### Removal before 1.0 (user rulings, 2026-11-09)
 Before 1.0 nothing is deprecated. A name, parameter, keyword or value the library no longer wants is deleted in the PR that replaces it, with a `removed` changelog fragment naming it and what replaces it. It is not kept behind a warning, an alias, a redirect, or a stub that raises.
@@ -227,9 +229,9 @@ maintainer explicitly chooses a minor release; do not add compatibility shims fo
 
 **The text of these sections is `.github/PULL_REQUESTS.md`: *Local patches are the anti-pattern*, *A PR stays at its
 plan*, *Branches & PRs* with *Review before merge*, *GitHub issue/PR management* with *Before filing an issue*, and
-*Version-bump checklist*. Read it whole before you plan the fix of a defect or the removal of a duplicate, create a
-branch, open, review or merge a pull request, file or close an issue, or bump the version.** A reference to one of them
-as a section of this file means that text.
+*Version-bump checklist*. Read it whole before you plan or approve the fix of a defect or the removal of a duplicate,
+create or delete a branch or a worktree, open, push to, comment on, review or merge a pull request, file, comment on or
+close an issue, or bump the version.** A reference to one of them as a section of this file means that text.
 
 ### Pre-commit / pre-merge checks
 ```bash
