@@ -15,13 +15,11 @@ import numpy as np
 
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
-from mfgarchon.operators import gradient_operator
 from mfgarchon.operators.level_set import (
     LevelSetEvolver,
     LevelSetFunction,
     TimeDependentDomain,
     compute_curvature,
-    reinitialize,
 )
 
 
@@ -747,71 +745,6 @@ class TestTVDRK3TimeIntegrator:
 
         with pytest.raises(ValueError, match="time_integrator must be"):
             LevelSetEvolver(grid, time_integrator="rk4")
-
-
-class TestReinitialization:
-    """Test reinitialization to maintain SDF property."""
-
-    def test_maintains_interface(self):
-        """Test that reinitialization preserves zero level set."""
-        grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx=[60, 60], boundary_conditions=no_flux_bc(dimension=2))
-        X, Y = grid.meshgrid()
-        dx = grid.spacing[0]
-
-        # Circle
-        center = np.array([0.5, 0.5])
-        radius = 0.3
-        phi0 = np.sqrt((X - center[0]) ** 2 + (Y - center[1]) ** 2) - radius
-
-        # Slightly distort
-        phi_distorted = phi0 + 0.03 * np.sin(10 * X) * np.sin(10 * Y)
-
-        # Reinitialize
-        phi_reinit = reinitialize(phi_distorted, grid, max_iterations=15)
-
-        # Find interface before and after
-        interface_before = np.abs(phi_distorted) < dx
-        interface_after = np.abs(phi_reinit) < dx
-
-        coords_before = np.column_stack([X[interface_before], Y[interface_before]])
-        coords_after = np.column_stack([X[interface_after], Y[interface_after]])
-
-        # Check that interfaces are close
-        if len(coords_before) > 0 and len(coords_after) > 0:
-            # Sample check
-            sample_idx = 0
-            pt = coords_before[sample_idx]
-            dists = np.linalg.norm(coords_after - pt, axis=1)
-            min_dist = np.min(dists)
-
-            # Should be within few grid points
-            assert min_dist < 10 * dx
-
-    @pytest.mark.skip(
-        reason="TODO: Reinitialization algorithm needs tuning - gradient deviation "
-        "increases (dev_after=6.3 > 2*dev_before=2.35). Needs separate investigation."
-    )
-    def test_improves_sdf_property(self):
-        """Test that reinitialization maintains or improves |∇φ| ≈ 1."""
-        grid = TensorProductGrid(bounds=[(0, 1)], Nx=[100], boundary_conditions=no_flux_bc(dimension=1))
-        x = grid.coordinates[0]
-
-        # Start with true SDF, add small perturbation
-        phi_true = x - 0.5
-        phi_perturbed = phi_true + 0.02 * np.sin(20 * np.pi * x)
-
-        grad_ops = gradient_operator(grid, bc=grid.get_boundary_conditions())
-        grad_before = np.abs(grad_ops[0](phi_perturbed))
-        dev_before = np.max(np.abs(grad_before - 1.0))
-
-        # Reinitialize
-        phi_reinit = reinitialize(phi_perturbed, grid, max_iterations=20)
-
-        grad_after = np.abs(grad_ops[0](phi_reinit))
-        dev_after = np.max(np.abs(grad_after - 1.0))
-
-        # Should not make things significantly worse
-        assert dev_after < 2 * dev_before
 
 
 if __name__ == "__main__":

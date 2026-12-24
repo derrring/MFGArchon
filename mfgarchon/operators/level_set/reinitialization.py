@@ -62,7 +62,7 @@ def reinitialize(
     method: str = "fmm",
     max_iterations: int = 20,
     dtau: float | None = None,
-    tolerance: float = 0.01,
+    tolerance: float | None = None,
     narrow_band_width: float | None = None,
     subcell_accuracy: bool = True,
 ) -> NDArray[np.float64]:
@@ -70,7 +70,8 @@ def reinitialize(
     Restore signed distance function property: |∇φ| = 1.
 
     Computes a signed distance function that preserves the zero level set
-    of the input while ensuring |∇φ| = 1 everywhere.
+    of the input while ensuring |∇φ| = 1 everywhere. The distance runs across the seam of a periodic
+    axis. Where that axis's last node repeats the first, the first node's value is read, and written to both.
 
     Args:
         phi_initial: Initial level set function, shape (Nx, Ny, ...)
@@ -80,9 +81,10 @@ def reinitialize(
             - "fsm": Fast Sweeping Method (O(N) per sweep, iterative)
             - "pde": PDE-based pseudo-time evolution (legacy, slower)
         max_iterations: For PDE method: max pseudo-time iterations (default: 20)
-                       For FSM method: max sweep cycles (default: 10)
+                       For FSM method: max sweep cycles (default: 20)
         dtau: For PDE method: pseudo-time step (default: auto = 0.1·min(h))
-        tolerance: Convergence tolerance (default: 0.01)
+        tolerance: For PDE method: stop once ||∇φ| - 1| is below it everywhere (default: 0.01)
+                   For FSM method: stop once a cycle changes no distance by more (default: 1e-10)
         narrow_band_width: For PDE method: only reinitialize |φ| < width
         subcell_accuracy: For FMM/FSM: use subcell interface location (default: True)
 
@@ -91,6 +93,7 @@ def reinitialize(
 
     Raises:
         ValueError: If method is unknown or dtau violates CFL (PDE method)
+        ConvergenceError: If max_iterations sweep cycles end before the tolerance is met (FSM method)
 
     Examples:
         >>> # Fast Marching Method (recommended)
@@ -122,9 +125,13 @@ def reinitialize(
     if method == "fmm":
         return _reinitialize_fmm(phi_initial, geometry, subcell_accuracy)
     elif method == "fsm":
-        return _reinitialize_fsm(phi_initial, geometry, max_iterations, tolerance, subcell_accuracy)
+        return _reinitialize_fsm(
+            phi_initial, geometry, max_iterations, 1e-10 if tolerance is None else tolerance, subcell_accuracy
+        )
     elif method == "pde":
-        return _reinitialize_pde(phi_initial, geometry, max_iterations, dtau, tolerance, narrow_band_width)
+        return _reinitialize_pde(
+            phi_initial, geometry, max_iterations, dtau, 0.01 if tolerance is None else tolerance, narrow_band_width
+        )
     else:
         raise ValueError(f"Unknown reinitialization method: {method}. Choose from 'fmm', 'fsm', or 'pde'.")
 
@@ -203,6 +210,11 @@ def _reinitialize_pde(
 
     Evolves phi in pseudo-time via: d(phi)/d(tau) + sign(phi0)(|grad phi| - 1) = 0
     """
+    from mfgarchon.geometry.boundary.periodic import shared_at_repeated_endpoints
+    from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
+
+    phi_initial = shared_at_repeated_endpoints(phi_initial, periodic_axis_spans(geometry), phi_initial.shape)
+
     # Auto-select pseudo-timestep based on CFL
     # Note: Reinitialization requires smaller CFL than regular evolution
     if dtau is None:

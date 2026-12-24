@@ -74,33 +74,6 @@ def ito_diffusion(unit: Mapping[Any, Any], coefficients: Mapping[Any, float | np
     return apply
 
 
-def shared_at_repeated_endpoints(
-    values: np.ndarray, spans: tuple[int | None, ...], shape: tuple[int, ...]
-) -> np.ndarray:
-    """``values`` on the grid (grid axes leading), each repeated endpoint of an inclusive periodic axis given the value
-    at the node it repeats (#1822, #2841).
-
-    ``spans`` are the grid's periodic spans (`periodic_axis_spans`, #3125). The node is the same point, so it has one
-    coefficient; a sigma that differs at its two copies would otherwise reach the unit operator's row for the repeated
-    node and split the seam. Where no axis repeats an endpoint ``values`` is returned as is.
-    """
-    from mfgarchon.geometry.boundary.periodic import repeated_endpoint_mirror
-
-    if not any(span is not None and span < n for span, n in zip(spans, shape, strict=True)):
-        return values
-    if np.shape(values)[: len(shape)] != tuple(shape):
-        raise ValueError(
-            f"a coefficient of shape {np.shape(values)} does not lead with the grid's shape {tuple(shape)}: a "
-            "per-point volatility for one step is spatial, its time axis already read"
-        )
-    shared = np.array(values, dtype=float, copy=True)
-    for idx in np.ndindex(*shape):
-        mirror = repeated_endpoint_mirror(spans, idx)
-        if mirror is not None:
-            shared[idx] = shared[tuple(mirror)]
-    return shared
-
-
 def is_boundary_point(multi_idx: tuple[int, ...], shape: tuple[int, ...], ndim: int) -> bool:
     """Check if a grid point is on the boundary."""
     return any(multi_idx[d] == 0 or multi_idx[d] == shape[d] - 1 for d in range(ndim))

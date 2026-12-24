@@ -708,9 +708,10 @@ class FPFDMSolver(BaseFPSolver):
         # The system below is I/dt + A^T - D with right-hand side m/dt and no Dirichlet row: it would not
         # hold the wall at g, and it drops g -- a uniform 0.7 solved identically to 0 (#2531). Refused rather than
         # solved as something else.
+        from mfgarchon.geometry.boundary.periodic import shared_at_repeated_endpoints
         from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
 
-        from .fp_fdm_operators import is_boundary_point, ito_diffusion, shared_at_repeated_endpoints
+        from .fp_fdm_operators import is_boundary_point, ito_diffusion
         from .fp_fdm_time_stepping import (
             _declares_dirichlet,
             _diffusion_laplacian,

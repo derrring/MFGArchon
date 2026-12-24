@@ -69,7 +69,7 @@ from mfgarchon.geometry.boundary.applicator_base import (
     LinearConstraint,
 )
 from mfgarchon.geometry.boundary.conditions import BoundaryConditions, bound_to, wrapped_axes
-from mfgarchon.geometry.boundary.periodic import repeated_endpoint_mirror
+from mfgarchon.geometry.boundary.periodic import repeated_endpoint_mirror, shared_at_repeated_endpoints
 from mfgarchon.geometry.boundary.types import BCType, BoundaryFace, segment_value
 from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
 from mfgarchon.geometry.protocols.topology import periodic_axes
@@ -98,7 +98,7 @@ from .fp_fdm_alg_divergence_centered import (
 )
 from .fp_fdm_alg_divergence_upwind import add_interior_entries_divergence_upwind
 from .fp_fdm_bc import add_boundary_no_flux_entries_divergence_upwind
-from .fp_fdm_operators import is_boundary_point, ito_diffusion, shared_at_repeated_endpoints
+from .fp_fdm_operators import is_boundary_point, ito_diffusion
 
 logger = get_logger(__name__)
 
