@@ -12,4 +12,3 @@
     `TensorProductGrid` on the same box: the trajectories are the same.
   - Except in `FPParticleSolver`, which also runs without a grid, a geometry of your own that has the traits of a grid
     but is not a `CartesianGrid` is now a `TypeError` that names it.
-  - The protocol `OperatorGeometry` no longer asks for `get_grid_spacing`, which nothing reads through it.

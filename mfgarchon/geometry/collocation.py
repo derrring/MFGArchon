@@ -46,7 +46,6 @@ import numpy as np
 # Issue #543: Runtime import for isinstance() checks
 from mfgarchon.geometry.protocol import GeometryProtocol
 from mfgarchon.geometry.protocols import SupportsPeriodic
-from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.utils.mfg_logging import get_logger
 
 if TYPE_CHECKING:
@@ -342,19 +341,14 @@ class CartesianGridCollocation(BaseCollocationStrategy):
         """
         Sample boundary points on faces of Cartesian domain.
 
-        Distributes points across the two faces of each axis that is not periodic, with explicit corner inclusion.
-        A periodic axis has no face (#2911), so a torus gives no point.
+        Distributes points across all 2*d faces, with explicit corner inclusion.
         """
         bounds = self._get_bounds()
         d = self.dimension
         rng = np.random.RandomState(seed)
-        periodic = periodic_axes(self.geometry)
-        walled = [dim for dim in range(d) if dim not in periodic]
-        if not walled:
-            return np.zeros((0, d)), np.zeros((0, d)), np.zeros(0, dtype=int)
 
-        # Allocate points per face
-        n_faces = 2 * len(walled)
+        # Allocate points per face (2*d faces total)
+        n_faces = 2 * d
         remainder = n_points % n_faces
 
         all_points = []
@@ -362,9 +356,9 @@ class CartesianGridCollocation(BaseCollocationStrategy):
         all_region_ids = []
 
         # Add corners first (always include)
-        corners = self._generate_corners(bounds, walled)
+        corners = self._generate_corners(bounds)
         n_corners = len(corners)
-        corner_normals = self._compute_corner_normals(corners, bounds, walled)
+        corner_normals = self._compute_corner_normals(corners, bounds)
 
         all_points.append(corners)
         all_normals.append(corner_normals)
@@ -376,10 +370,12 @@ class CartesianGridCollocation(BaseCollocationStrategy):
         if n_remaining > 0:
             points_per_face = n_remaining // n_faces
 
-            for k, dim in enumerate(walled):
+            region_id = 0
+            for dim in range(d):
                 for side in [0, 1]:  # min, max
-                    n_face = points_per_face + (1 if 2 * k + side < remainder else 0)
+                    n_face = points_per_face + (1 if region_id < remainder else 0)
                     if n_face <= 0:
+                        region_id += 1
                         continue
 
                     face_pts = self._sample_face(dim, side, n_face, bounds, rng)
@@ -388,7 +384,9 @@ class CartesianGridCollocation(BaseCollocationStrategy):
 
                     all_points.append(face_pts)
                     all_normals.append(np.tile(normal, (len(face_pts), 1)))
-                    all_region_ids.append(np.full(len(face_pts), 2 * dim + side))
+                    all_region_ids.append(np.full(len(face_pts), region_id))
+
+                    region_id += 1
 
         points = np.vstack(all_points)
         normals = np.vstack(all_normals)
@@ -396,27 +394,25 @@ class CartesianGridCollocation(BaseCollocationStrategy):
 
         return points, normals, region_ids
 
-    def _generate_corners(self, bounds: list[tuple[float, float]], walled: list[int]) -> NDArray:
-        """The vertices of the domain's box, one for the two that a periodic axis identifies."""
+    def _generate_corners(self, bounds: list[tuple[float, float]]) -> NDArray:
+        """Generate all corner vertices of the domain."""
         from itertools import product
 
         d = len(bounds)
         corners = []
-        for indices in product(*([0, 1] if dim in walled else [0] for dim in range(d))):
+        for indices in product([0, 1], repeat=d):
             corner = [bounds[dim][idx] for dim, idx in enumerate(indices)]
             corners.append(corner)
         return np.array(corners)
 
-    def _compute_corner_normals(
-        self, corners: NDArray, bounds: list[tuple[float, float]], walled: list[int]
-    ) -> NDArray:
-        """The average of the normals of the walls that meet at each corner."""
+    def _compute_corner_normals(self, corners: NDArray, bounds: list[tuple[float, float]]) -> NDArray:
+        """Compute averaged normals at corners."""
         d = len(bounds)
         normals = np.zeros_like(corners)
 
         for i, corner in enumerate(corners):
             normal = np.zeros(d)
-            for dim in walled:
+            for dim in range(d):
                 if np.isclose(corner[dim], bounds[dim][0]):
                     normal[dim] -= 1.0
                 elif np.isclose(corner[dim], bounds[dim][1]):
