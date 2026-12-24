@@ -837,13 +837,11 @@ def solve_timestep_explicit_with_drift(
     # Step 1: implicit diffusion (I/dt - L_D) m* = m^k/dt, mass-conservative no-flux stencil.
     if varying_sigma:
         # Per-point sigma (#1183), as Ito diffusion Delta(D m) (#2841): the unit mass-conservative Laplacian acting on
-        # D m, so w^T L = 0 (the weighted statement since #2145) carries over to any D. It replaced, under NO_FLUX, the
-        # face-averaged div(D grad m), which conserved mass too but is the FP of another SDE; on a periodic grid
-        # LaplacianOperator read no coefficient_field, so the step had diffused with D = 1 whatever sigma was.
+        # D m, so w^T L = 0 (the weighted statement since #2145) carries over to any D.
         d_field = shared_at_repeated_endpoints(
             np.asarray(diffusion_from_volatility(sigma_arr, kind="field")), spans, shape
         )
-        unit = laplacian_operator(geometry, bc=boundary_conditions, mass_conservative=True).as_scipy_sparse()
+        unit = laplacian_operator(geometry, bc=boundary_conditions).as_scipy_sparse()
         L_matrix = ito_diffusion({"laplacian": unit}, {"laplacian": d_field})
         A_diffusion = sparse.eye(N_total) / dt - L_matrix
     else:
@@ -854,7 +852,7 @@ def solve_timestep_explicit_with_drift(
         if cached_laplacian is not None:
             L_matrix = cached_laplacian
         else:
-            L_matrix = laplacian_operator(geometry, bc=boundary_conditions, mass_conservative=True).as_scipy_sparse()
+            L_matrix = laplacian_operator(geometry, bc=boundary_conditions).as_scipy_sparse()
         A_diffusion = sparse.eye(N_total) / dt - D * L_matrix
 
     # RHS: m^k / dt
@@ -1252,9 +1250,7 @@ def solve_fp_nd_full_system(
         try:
             from mfgarchon.operators import laplacian_operator
 
-            # mass_conservative=True: cached implicit-FP diffusion matrix must conserve mass
-            # at no-flux walls (control-volume-weighted column conservation, wᵀL = 0; #1184/#2145).
-            _L_op = laplacian_operator(grid, bc=boundary_conditions, mass_conservative=True)
+            _L_op = laplacian_operator(grid, bc=boundary_conditions)
             _cached_laplacian = _L_op.as_scipy_sparse()
         except (ValueError, AttributeError):
             _cached_laplacian = None  # Fallback: rebuild each step

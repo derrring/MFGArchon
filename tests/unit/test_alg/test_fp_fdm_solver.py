@@ -1293,7 +1293,7 @@ class TestFPFDMSolverCallableDrift:
 
 class TestVaryingSigmaExplicitDriftPerPoint:
     """Issue #1183: the explicit-drift FP path now solves a per-point variable-coefficient
-    diffusion (face-averaged D(x)=sigma(x)^2/2 in a conservative FV Laplacian) instead of
+    diffusion (Delta(D m) with D(x)=sigma(x)^2/2, #2841) instead of
     collapsing a spatially varying volatility to its mean. A non-uniform sigma is honored per
     point (low-sigma regions under-diffuse) AND mass is conserved -- no warning. A uniform
     array sigma uses the scalar path unchanged (also no warning)."""

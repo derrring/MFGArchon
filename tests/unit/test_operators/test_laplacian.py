@@ -313,7 +313,7 @@ class TestLaplacianValidation:
 
 class TestLaplacianMassConservative:
     """Issue #1184: the no-flux sparse Laplacian used as the implicit FP system matrix must
-    be COLUMN-conservative (1ᵀL = 0) or the diffusion solve leaks mass at the walls."""
+    conserve the trapezoid mass (wᵀL = 0, #2145) or the diffusion solve leaks mass at the walls."""
 
     @staticmethod
     def _sums(L):
@@ -324,21 +324,13 @@ class TestLaplacianMassConservative:
     def test_unweighted_column_sums_are_nonzero_and_that_is_not_a_leak(self):
         """`1^T L != 0` at the walls, and #2145 is the finding that this was never the defect.
 
-        This test asserted the opposite: that the nonzero unweighted column sum "is the leak the
-        flag exists to fix". `1^T L = 0` is column conservation under UNIFORM weights -- it says the
+        `1^T L = 0` is column conservation under UNIFORM weights -- it says the
         operator conserves `sum(m)`, and on an endpoint-inclusive grid `sum(m)` is not the mass. The
         wall lies ON the end node, which owns half a cell, so the measure is the trapezoid and the
         statement that matters is `w^T L = 0`. Measured, 1-D n=41 and 2-D n=11:
 
             max|1^T L|    1.600e+03    2.000e+02
             max|w^T L|    9.379e-14    2.051e-15
-
-        Both branches of `mass_conservative` are exactly conservative -- for different measures --
-        and the branch that conserved the right one was the branch documented as leaking. What it
-        cost to believe otherwise: the FV branch divided its wall rows by a full cell, which is
-        #1904's "converges to HALF the true value" and #1935's wall order 0.00 against 2.00, and the
-        flag's docstring recorded that halving as "the cost of 1st-order wall accuracy" -- a price
-        paid for conservation that the correct volume gives for free.
         """
         n, h = 51, 1.0 / 50
         rmax, cmax, A = self._sums(LaplacianOperator([h], (n,), bc=no_flux_bc(dimension=1)))
@@ -360,7 +352,7 @@ class TestLaplacianMassConservative:
         n = 41 if dim == 1 else 11
         h = 1.0 / (n - 1)
         bc = no_flux_bc(dimension=dim)
-        L = LaplacianOperator([h] * dim, (n,) * dim, bc=bc, mass_conservative=True)
+        L = LaplacianOperator([h] * dim, (n,) * dim, bc=bc)
         rmax, _, A = self._sums(L)
         w = _control_volumes(n, h, dim)
         assert rmax < 1e-10, f"{dim}D row sums must be 0, got {rmax:.2e}"
@@ -376,77 +368,6 @@ class TestLaplacianMassConservative:
         assert float(np.max(np.abs(WA - WA.T))) < 1e-10, (
             f"{dim}D no-flux Laplacian must be self-adjoint in the control-volume inner product"
         )
-
-    def test_default_unchanged_by_flag_off(self):
-        """mass_conservative=False (default) is byte-identical to the pre-#1184 stencil:
-        diag -2/h², wall interior-neighbor +2/h² (regression-lock)."""
-        n, h = 7, 0.25
-        A = LaplacianOperator([h], (n,), bc=no_flux_bc(dimension=1)).as_scipy_sparse().toarray()
-        h2 = h**2
-        assert A[0, 0] == pytest.approx(-2.0 / h2)
-        assert A[0, 1] == pytest.approx(2.0 / h2)  # ghost-mirror, not the FV +1/h²
-        assert A[-1, -1] == pytest.approx(-2.0 / h2)
-        assert A[-1, -2] == pytest.approx(2.0 / h2)
-        assert A[3, 3] == pytest.approx(-2.0 / h2)  # interior unchanged
-        assert A[3, 2] == pytest.approx(1.0 / h2)
-
-
-class TestLaplacianVariableCoefficient:
-    """Variable-coefficient diffusion via coefficient_field (Issue #1183): face-averaged
-    D_{i+1/2} baked into the conservative FV stencil, so ∇·(D(x)∇·) is column-conservative
-    even for varying D (a point-value D_i·Δ would leak)."""
-
-    def test_constant_field_equals_scalar_times_unit(self):
-        """A constant coefficient_field D0 equals D0 * (unit Laplacian), bit-for-bit."""
-        n, h, d0 = 21, 1.0 / 20, 0.5
-        bc = no_flux_bc(dimension=1)
-        unit = LaplacianOperator([h], (n,), bc=bc, mass_conservative=True).as_scipy_sparse().toarray()
-        baked = (
-            LaplacianOperator([h], (n,), bc=bc, mass_conservative=True, coefficient_field=np.full(n, d0))
-            .as_scipy_sparse()
-            .toarray()
-        )
-        np.testing.assert_allclose(baked, d0 * unit, atol=1e-14)
-
-    def test_varying_field_is_column_conservative(self):
-        """`w^T L = 0` for a spatially varying D (a point-value scheme would not vanish).
-
-        The measure moved with #2145: the face-averaged flux telescopes against the CONTROL VOLUMES,
-        which are the trapezoid weights, not against uniform ones. Measured here: max|1^T L| = 72,
-        max|w^T L| = 4.130e-15.
-        """
-        n, h = 41, 1.0 / 40
-        x = np.linspace(0.0, 1.0, n)
-        d_field = np.where(x < 0.5, 0.02**2 / 2, 0.30**2 / 2)
-        A = (
-            LaplacianOperator([h], (n,), bc=no_flux_bc(dimension=1), mass_conservative=True, coefficient_field=d_field)
-            .as_scipy_sparse()
-            .toarray()
-        )
-        assert np.max(np.abs(_control_volumes(n, h, 1) @ A)) < 1e-12
-
-    def test_varying_field_2d_column_conservative(self):
-        n, h = 11, 1.0 / 10
-        d_field = np.outer(0.1 + np.linspace(0, 1, n), np.ones(n))
-        A = (
-            LaplacianOperator(
-                [h, h], (n, n), bc=no_flux_bc(dimension=2), mass_conservative=True, coefficient_field=d_field
-            )
-            .as_scipy_sparse()
-            .toarray()
-        )
-        assert np.max(np.abs(_control_volumes(n, h, 2) @ A)) < 1e-11
-
-    def test_coefficient_field_requires_mass_conservative(self):
-        """coefficient_field is only assembled in the conservative branch -> reject otherwise."""
-        with pytest.raises(ValueError, match="mass_conservative"):
-            LaplacianOperator([0.1], (5,), bc=no_flux_bc(dimension=1), coefficient_field=np.ones(5))
-
-    def test_coefficient_field_shape_validated(self):
-        with pytest.raises(ValueError, match=r"\(7,\)"):
-            LaplacianOperator(
-                [0.1], (5,), bc=no_flux_bc(dimension=1), mass_conservative=True, coefficient_field=np.ones(7)
-            )
 
 
 class TestLaplacianBCFailLoud1071:
