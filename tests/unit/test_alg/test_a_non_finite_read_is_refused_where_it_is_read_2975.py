@@ -2158,5 +2158,5 @@ def test_the_iterator_names_a_non_finite_initial_mass_its_geometry_reports():
         ),
     ):
         FixedPointIterator(problem, HJBFDMSolver(problem), BlowsUpOnTheSecond(problem)).solve(
-            max_iterations=3, tolerance=1e-12, verbose=False
+            max_iterations=3, tolerance=1e-6, verbose=False
         )

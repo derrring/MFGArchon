@@ -261,7 +261,7 @@ class TestWhatTheRefusalDoesToCallers:
         blowing = _fresh()
         with pytest.raises(ValueError, match="non-positive total mass"):
             FixedPointIterator(blowing, HJBFDMSolver(blowing), _BlowsUpFromAnEmptyLevel(blowing)).solve(
-                max_iterations=3, tolerance=1e-12, verbose=False
+                max_iterations=3, tolerance=1e-6, verbose=False
             )
 
         with pytest.warns(UserWarning, match="on the uniform-cell measure"):
