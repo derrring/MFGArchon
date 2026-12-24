@@ -4,9 +4,9 @@ Implicit solver for the heat equation using theta method.
 Solves: ∂T/∂t = α ∂²T/∂x² (1D) or ∂T/∂t = α ∇²T (nD)
 
 Uses theta-method time discretization:
-    (I - θ·α·dt·L)·T^{n+1} = (I + (1-θ)·α·dt·L)·T^n + dt·f^{n+θ}
+    (I - θ·α·dt·L)·T^{n+1} = (I + (1-θ)·α·dt·L)·T^n + dt·α·b + dt·f^{n+θ}
 
-Where:
+Where L·T + b is the discrete Laplacian, b coming from the walls' values, and:
     - θ = 0.5: Crank-Nicolson (2nd-order accurate, unconditionally stable)
     - θ = 1.0: Backward Euler (1st-order accurate, more stable)
     - θ = 0.0: Forward Euler (explicit, CFL-limited)
@@ -110,17 +110,8 @@ class ImplicitHeatSolver:
 
         self.laplacian_op = laplacian_operator(grid, bc=bc)
 
-        # Convert LinearOperator to sparse matrix for direct solver
-        # (scipy.sparse.linalg.splu requires sparse matrix, not LinearOperator)
-        if hasattr(self.laplacian_op, "get_matrix"):
-            # Use explicit matrix if available
-            self.laplacian_matrix = self.laplacian_op.get_matrix()
-        else:
-            # Fallback: convert LinearOperator to matrix via matvec
-            N = grid.num_spatial_points
-            I_dense = np.eye(N)
-            L_dense = np.array([self.laplacian_op @ col for col in I_dense.T]).T
-            self.laplacian_matrix = sp.csr_matrix(L_dense)
+        self.laplacian_matrix = self.laplacian_op.as_scipy_sparse()
+        self.boundary_term = alpha * self.laplacian_op.boundary_term  # what the walls' values add to dT/dt
 
         # Precompute system matrices
         self._build_system_matrices()
@@ -189,8 +180,10 @@ class ImplicitHeatSolver:
             self._build_solver_for_dt(dt)
             self._last_dt = dt
 
-        # Right-hand side: (I + (1-θ)·α·dt·L)·T^n
-        rhs = self.identity_matrix @ T_flat + (1.0 - self.theta) * dt * (self.alpha_L @ T_flat)
+        # Right-hand side: (I + (1-θ)·α·dt·L)·T^n + dt·α·b, with b the boundary term
+        rhs = (
+            self.identity_matrix @ T_flat + (1.0 - self.theta) * dt * (self.alpha_L @ T_flat) + dt * self.boundary_term
+        )
 
         # Add forcing term if present: dt·f^{n+θ}
         if self.forcing is not None:

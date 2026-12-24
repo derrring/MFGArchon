@@ -39,12 +39,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-from scipy.sparse.linalg import LinearOperator
+
+from mfgarchon.operators.differential.affine import AffineOperator
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    import scipy.sparse as sparse
     from numpy.typing import NDArray
 
     from mfgarchon.geometry.boundary import BoundaryConditions
@@ -71,7 +71,7 @@ def velocity_boundary_conditions(bc: BoundaryConditions) -> BoundaryConditions:
     return replace(bc, segments=segments, default_bc=default, default_value=0.0)
 
 
-class AdvectionOperator(LinearOperator):
+class AdvectionOperator(AffineOperator):
     """
     Discrete advection operator for tensor product grids.
 
@@ -256,11 +256,9 @@ class AdvectionOperator(LinearOperator):
         N = int(np.prod(field_shape))
         super().__init__(shape=(N, N), dtype=np.float64)
 
-    def _matvec(self, m_flat: NDArray) -> NDArray:
+    def _apply(self, m_flat: NDArray, bc: BoundaryConditions | None) -> NDArray:
         """
         Apply advection to flattened scalar field.
-
-        This is the core LinearOperator method required by scipy.
 
         Args:
             m_flat: Flattened scalar field, shape (N,)
@@ -290,8 +288,9 @@ class AdvectionOperator(LinearOperator):
         from mfgarchon.geometry.boundary import pad_array_with_ghosts
 
         m_work = pad_array_with_ghosts(
-            m, self.bc, ghost_depth=1, time=self.time, spacing=self.spacings, periods=self.periods
+            m, bc, ghost_depth=1, time=self.time, spacing=self.spacings, periods=self.periods
         )
+        # The velocity is padded alike for every `bc`: its ghosts are part of the matrix (#2924).
         # Only the upwind selection reads the ghost velocity's sign; centered keeps the padding it had.
         v_bc = velocity_boundary_conditions(self.bc) if self.scheme == "upwind" else self.bc
         v_work = np.stack(
@@ -443,78 +442,8 @@ class AdvectionOperator(LinearOperator):
         if m.shape != self.field_shape:
             raise ValueError(f"Field shape {m.shape} doesn't match expected {self.field_shape}")
 
-        # Apply via _matvec
-        adv_m_flat = self._matvec(m.ravel())
+        adv_m_flat = self._apply(m.ravel(), self.bc)
         return adv_m_flat.reshape(self.field_shape)
-
-    def as_scipy_sparse(self, max_grid_size: int = 100_000) -> sparse.spmatrix:
-        """
-        Convert operator to scipy sparse matrix (CSR format).
-
-        Each column is the operator applied to a unit vector, so the matrix is the operator exactly
-        when the operator is linear in the field. Both schemes are, under homogeneous boundary
-        conditions: upwinding selects by the sign of the fixed velocity (#2309). A nonzero boundary
-        value -- Dirichlet, Neumann or Robin -- makes the operator affine, ``op(0) != 0``, and the
-        matrix is then not the operator for either scheme (#2318). With ``v = 1 + 2x``, ``m = sin(2 pi x) + 2``
-        on 9 points, divergence form, ``max|A @ m - op(m)|`` is 136 centered and 272 upwind under
-        ``dirichlet(1.0)``. Before #2309 the upwind selection read the sign of the field, the operator
-        was nonlinear, and this method refused ``scheme="upwind"`` (#1981).
-
-        Args:
-            max_grid_size: Maximum allowed grid size (default 100,000).
-                Raises ValueError if exceeded.
-
-        Returns:
-            Sparse CSR matrix ``A`` with ``A @ m == op(m)`` to rounding under homogeneous boundary
-            conditions.
-
-        Raises:
-            ValueError: If grid too large (N > max_grid_size)
-
-        Example:
-            >>> adv_op = AdvectionOperator(v, spacings=[0.1], field_shape=(100,), bc=bc)
-            >>> A_adv = adv_op.as_scipy_sparse()
-            >>> print(f"Sparsity: {A_adv.nnz / (100*100) * 100:.1f}%")
-
-        Notes:
-            - Returns CSR format for efficient matrix-vector products
-            - Slower than direct assembly (O(N²) vs O(N))
-        """
-        import scipy.sparse as sparse
-
-        N = int(np.prod(self.field_shape))
-
-        if max_grid_size < N:
-            raise ValueError(
-                f"Grid size {N} exceeds max_grid_size={max_grid_size}. "
-                f"For large grids, use matrix-free methods (LinearOperator interface) instead."
-            )
-
-        # Build matrix by evaluating operator on unit vectors
-        # This is robust and automatically correct for all schemes/BCs
-        rows = []
-        cols = []
-        vals = []
-
-        for j in range(N):
-            # Create j-th unit vector
-            e_j = np.zeros(N, dtype=np.float64)
-            e_j[j] = 1.0
-
-            # Apply operator: A @ e_j = j-th column of A
-            col_j = self._matvec(e_j)
-
-            # Extract nonzeros (threshold for numerical stability)
-            nz_mask = np.abs(col_j) > 1e-14
-            nz_indices = np.where(nz_mask)[0]
-
-            if len(nz_indices) > 0:
-                rows.extend(nz_indices.tolist())
-                cols.extend([j] * len(nz_indices))
-                vals.extend(col_j[nz_indices].tolist())
-
-        # Build COO matrix and convert to CSR for efficient operations
-        return sparse.coo_matrix((vals, (rows, cols)), shape=(N, N)).tocsr()
 
     def __repr__(self) -> str:
         """String representation of operator."""

@@ -1240,9 +1240,8 @@ def solve_fp_nd_full_system(
     _is_constant_sigma = not callable(getattr(problem, "volatility", None)) and not isinstance(
         getattr(problem, "volatility", None), np.ndarray
     )
-    # Only cache for uniform BCs (LaplacianOperator doesn't support mixed/Dirichlet), and only where the cache's one
-    # reader runs: the explicit step for a callable drift with scalar diffusion (the time loop's second arm). The
-    # implicit step builds its own operator and never reads it.
+    # Only cache for uniform BCs, and only where the cache's one reader runs: the explicit step for a callable drift with
+    # scalar diffusion (the time loop's second arm). The implicit step builds its own operator and never reads it.
     _bc_is_uniform = getattr(boundary_conditions, "is_uniform", False) if boundary_conditions is not None else False
     periods = wrapped_axes(boundary_conditions, grid)
     cacheable = _bc_is_uniform or len(periods) == ndim

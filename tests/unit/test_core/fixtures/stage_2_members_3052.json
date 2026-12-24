@@ -273,7 +273,6 @@
 {"path": "operators/differential/diffusion.py", "qualname": "DiffusionOperator._process_coefficient", "type": "ValueError", "members": 2, "raises": 2},
 {"path": "operators/differential/gradient.py", "qualname": "PartialDerivOperator.__call__", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "operators/differential/laplacian.py", "qualname": "LaplacianOperator.__init__", "type": "ValueError", "members": 2, "raises": 2},
-{"path": "operators/differential/laplacian.py", "qualname": "LaplacianOperator._build_sparse_laplacian_direct", "type": "ValueError", "members": 1, "raises": 2},
 {"path": "operators/interaction/convolution.py", "qualname": "ConvolutionCouplingOperator.__init__", "type": "ValueError", "members": 8, "raises": 8},
 {"path": "operators/interaction/convolution.py", "qualname": "ConvolutionCouplingOperator._grid_weights", "type": "ValueError", "members": 2, "raises": 2},
 {"path": "operators/interaction/energy_functionals.py", "qualname": "CombinedEnergy.__init__", "type": "ValueError", "members": 2, "raises": 2},

@@ -27,7 +27,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import scipy.sparse as sparse
-from scipy.sparse.linalg import LinearOperator
+
+from mfgarchon.operators.differential.affine import AffineOperator
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.boundary import BoundaryConditions
 
 
-class LaplacianOperator(LinearOperator):
+class LaplacianOperator(AffineOperator):
     """
     Discrete Laplacian operator Δu = ∇²u for tensor product grids.
 
@@ -65,7 +66,7 @@ class LaplacianOperator(LinearOperator):
         >>> Lu_flat = L @ u_flat
         >>>
         >>> # Apply via callable (preserves field shape)
-        >>> Lu = L(u)  # Same as (L @ u.ravel()).reshape(u.shape)
+        >>> Lu = L(u)  # (L @ u.ravel() + L.boundary_term).reshape(u.shape)
         >>>
         >>> # Use with iterative solvers
         >>> from scipy.sparse.linalg import gmres
@@ -141,11 +142,9 @@ class LaplacianOperator(LinearOperator):
         N = int(np.prod(field_shape))
         super().__init__(shape=(N, N), dtype=np.float64)
 
-    def _matvec(self, u_flat: NDArray) -> NDArray:
+    def _apply(self, u_flat: NDArray, bc: BoundaryConditions | None) -> NDArray:
         """
         Apply Laplacian to flattened field.
-
-        This is the core LinearOperator method required by scipy.
 
         Args:
             u_flat: Flattened field array, shape (N,)
@@ -160,7 +159,7 @@ class LaplacianOperator(LinearOperator):
         u = u_flat.reshape(self.field_shape)
 
         # Apply Laplacian using stencil with BC handling
-        Lu = laplacian_with_bc(u, self.spacings, bc=self.bc, time=self.time, periods=self.periods)
+        Lu = laplacian_with_bc(u, self.spacings, bc=bc, time=self.time, periods=self.periods)
 
         # Return flattened
         return Lu.ravel()
@@ -169,7 +168,7 @@ class LaplacianOperator(LinearOperator):
         """
         Apply Laplacian to field (preserves shape).
 
-        This method allows using the operator as L(u) in addition to L @ u.ravel().
+        The walls' values are included; L @ u.ravel() is the linear part alone (`AffineOperator`).
         Automatically handles reshaping.
 
         Args:
@@ -185,99 +184,30 @@ class LaplacianOperator(LinearOperator):
         """
         # Handle already-flattened input
         if u.ndim == 1:
-            return self._matvec(u)
+            return self._apply(u, self.bc)
 
         # Handle field input
         if u.shape != self.field_shape:
             raise ValueError(f"Input shape {u.shape} doesn't match field_shape {self.field_shape}")
 
-        Lu_flat = self._matvec(u.ravel())
+        Lu_flat = self._apply(u.ravel(), self.bc)
         return Lu_flat.reshape(self.field_shape)
 
-    def as_scipy_sparse(self) -> sparse.spmatrix:
-        """
-        Export Laplacian as scipy sparse matrix (Issue #597 Milestone 2).
-
-        This method enables using the Laplacian operator in implicit time-stepping
-        schemes that require matrix representations (e.g., FP solver).
-
-        Implementation uses direct sparse assembly with correct one-sided stencils
-        at Neumann boundaries to match coefficient folding behavior.
-
-        Returns:
-            Sparse CSR matrix representation of Laplacian operator
-
-        Example:
-            >>> L_op = LaplacianOperator(spacings=[0.1, 0.1], field_shape=(50, 50), bc=bc)
-            >>> L_matrix = L_op.as_scipy_sparse()
-            >>> # Use in implicit scheme: (I - dt*D*L) @ u = rhs
-            >>> import scipy.sparse as sp
-            >>> A = sp.eye(2500) - 0.01 * 0.5 * L_matrix
-
-        Notes:
-            - Returns CSR format for efficient matrix-vector products
-            - BC handling via direct sparse assembly (matches coefficient folding)
-            - Neumann BC: Uses one-sided stencils at boundaries
-            - A periodic axis (periods=): wrapped indices
-            - For large grids (N > 100k), raises ValueError
-
-        Raises:
-            ValueError: If grid too large (N > 100k points)
-        """
-
-        N = int(np.prod(self.field_shape))
-
-        # Threshold for sparse construction
-        if N > 100_000:
-            raise ValueError(
-                f"Grid size {N} too large for current as_scipy_sparse() implementation. "
-                f"Use matrix-free methods (LinearOperator interface) instead."
-            )
-
-        # Use direct sparse assembly for correct BC handling
-        return self._build_sparse_laplacian_direct()
-
-    def _build_sparse_laplacian_direct(self) -> sparse.spmatrix:
-        """
-        Build sparse Laplacian via vectorized assembly with correct BC handling.
-
-        Issue #928: Replaced point-by-point Python loop with NumPy vectorized
-        index computation. Assembly cost: O(ndim) NumPy operations instead of
-        O(N * ndim) Python operations.
-
-        For each dimension d, computes strides and masks for interior/boundary
-        points, then assembles all (row, col, val) triples via array operations.
-
-        Returns:
-            Sparse CSR matrix with correct boundary stencils
-        """
+    def _matrix(self) -> sparse.csr_matrix:
+        """Assembled directly for periodic axes and for walls of one type, Neumann, no-flux or Dirichlet. For other walls
+        the base class goes column by column. On a periodic axis whose last node repeats the first, the matrix reads the
+        first, so it agrees with ``@`` on the fields that have the same value at both."""
         from mfgarchon.geometry.boundary.periodic import periodic_spans
 
-        N = int(np.prod(self.field_shape))
+        N = self.shape[1]
         ndim = len(self.field_shape)
         # How many distinct nodes each periodic axis wraps over, the layout decided by its one owner (#3125).
         spans = periodic_spans(self.periods, self.field_shape, self.spacings)
         walls = [d for d in range(ndim) if spans[d] is None]
 
-        # Determine BC type, which only the axes that do not wrap read
-        bc_type = None
-        if walls and self.bc is None:
-            raise ValueError(
-                f"LaplacianOperator: axis {walls[0]} is not periodic (periods={self.periods}) and no bc governs its "
-                "faces. Pass the boundary conditions of the faces, or the axis's period in periods=."
-            )
-        if walls:
-            try:
-                bc_type = self.bc.bc_type.value if hasattr(self.bc.bc_type, "value") else str(self.bc.bc_type)
-            except (AttributeError, ValueError) as e:
-                # Issue #1071 / fail-fast: a PROVIDED bc whose bc_type cannot be determined is refused
-                # rather than read as some other wall (that would solve a different boundary than the
-                # caller specified). Surface it.
-                raise ValueError(
-                    f"LaplacianOperator: could not determine bc_type from the provided bc "
-                    f"({type(self.bc).__name__}): {e}. A BoundaryConditions exposing a single bc_type "
-                    f"is required for the faces of axes {walls}."
-                ) from e
+        bc_type = self.bc.bc_type.value if walls and self.bc.is_uniform else None
+        if walls and bc_type not in ("neumann", "no_flux", "dirichlet"):
+            return super()._matrix()
 
         # All flat indices
         all_idx = np.arange(N)
@@ -369,25 +299,7 @@ class LaplacianOperator(LinearOperator):
                 cols_list.append(all_idx[interior] + stride)
                 vals_list.append(np.full(int(interior.sum()), 1.0 / h2))
 
-                # Boundary: only interior-side neighbor +1/h² (ghost omitted)
-                rows_list.append(all_idx[at_min])
-                cols_list.append(all_idx[at_min] + stride)
-                vals_list.append(np.full(int(at_min.sum()), 1.0 / h2))
-
-                rows_list.append(all_idx[at_max])
-                cols_list.append(all_idx[at_max] - stride)
-                vals_list.append(np.full(int(at_max.sum()), 1.0 / h2))
-
-            else:
-                # Issue #1071 / fail-fast: an unhandled bc_type previously produced an
-                # interior-only stencil — boundary rows with NO diffusion entries, i.e. a
-                # silently under-constrained boundary (wrong physics, no error). Surface it.
-                raise NotImplementedError(
-                    f"LaplacianOperator does not implement bc_type={bc_type!r}. Supported: "
-                    "'neumann'/'no_flux', 'dirichlet', and a periodic axis through periods=. It will not "
-                    "silently emit a boundary-diffusion-free interior-only stencil for an "
-                    "unhandled BC (Issue #1071, fail-fast)."
-                )
+                # A wall row is -2/h² alone: the ghost is 2v - u_inner, so u_inner cancels and 2v/h² is the boundary term
 
         # Single concatenation + single sparse construction
         rows = np.concatenate(rows_list)
