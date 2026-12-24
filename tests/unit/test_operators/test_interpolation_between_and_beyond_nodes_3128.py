@@ -42,7 +42,20 @@ def test_a_point_beyond_the_nodes_is_refused():
     grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=bc)
     u = 1 + grid.coordinates[0]
     on_the_walls = np.array([[-1e-17], [0.0], [1.0], [1 + 1e-15], [np.float32(1.0000001)]])
-    np.testing.assert_allclose(InterpolationOperator(grid, on_the_walls)(u), [1, 1, 2, 2, 2])
+    np.testing.assert_array_equal(InterpolationOperator(grid, on_the_walls)(u), [1, 1, 2, 2, 2])
+    assert InterpolationOperator(grid, np.zeros((0, 1)))(u).shape == (0,)
+    u_unknown_at_one_node = np.where(np.arange(11) == 1, np.nan, u)
+    assert InterpolationOperator(grid, [[0.0]])(u_unknown_at_one_node) == [1.0]
+
+    # Gaps of 0.1 and 0.9: the end node's value at 9e-4 of the end's own gap, a refusal at 1.1e-3.
+    graded = TensorProductGrid(
+        bounds=[(0.0, 1.0)],
+        Nx_points=[3],
+        spacing_type="custom",
+        custom_coordinates=[[0.0, 0.1, 1.0]],
+        boundary_conditions=bc,
+    )
+    np.testing.assert_array_equal(InterpolationOperator(graded, [[-9e-5], [1 + 8.1e-4]])([5, 6, 7]), [5, 7])
 
     inside_the_walls = TensorProductGrid(
         bounds=[(0.0, 1.0)],
@@ -53,13 +66,20 @@ def test_a_point_beyond_the_nodes_is_refused():
     )
     for on, points, message in (
         (grid, [[0.5], [1.05], [1.2]], "2 of 3 points lie beyond the last node of axis 0, at 1.0, by up to 0.2"),
-        (grid, [[-0.05]], "before the first node of axis 0"),
+        (graded, [[-1.1e-4], [-9e-5]], "1 of 2 points lie before the first node of axis 0"),
+        (graded, [[1 + 9.9e-4]], "beyond the last node of axis 0"),
         (inside_the_walls, [[0.99]], "beyond the last node of axis 0"),
         (grid, [[0.5], [np.nan], [np.inf]], "2 of 3 points are not finite"),
         (grid, [0.5], "must have shape"),
+        (grid, [[0.5, 0.5]], "must have shape"),
     ):
         with pytest.raises(ValueError, match=message):
             InterpolationOperator(on, np.array(points))
+
+    with pytest.raises(ValueError, match="The field has shape"):
+        InterpolationOperator(grid, [[0.5]])(u[1:])
+    with pytest.raises(TypeError, match="needs a CartesianGrid"):
+        InterpolationOperator(object(), [[0.5]])
 
     wider = TensorProductGrid(bounds=[(0.0, 1.5)], Nx_points=[11], boundary_conditions=bc)
     with pytest.raises(ValueError, match="beyond the last node"):

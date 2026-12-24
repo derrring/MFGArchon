@@ -48,7 +48,7 @@ def quadrature_weights_1d(
 
     So an end node ON the wall owns half a cell, as in the trapezoid rule and as on ``TensorProductGrid``'s default
     axes; a cell-centred one owns a full cell, and so does each end of a periodic axis that leaves out its last node.
-    A node past the wall is refused, unless it is past by at most `beyond_the_allowance`'s 1e-3 of the gap: that is a
+    A node past the wall is refused, unless it is past by no more than `beyond_the_allowance`: that is a
     rounded node on the wall, and its weight gives up the overhang, so the sum still holds.
 
     ``sum(f) * dx`` is a different functional: with nodes on the walls it gives each end node a full cell reaching

@@ -23,8 +23,8 @@ class InterpolationOperator(LinearOperator):
 
     ``points`` has shape (N, dimension), so the operator has shape (N, number of nodes). The spacing may differ from node
     to node. On an axis that is not periodic a point beyond the first or the last node is refused, also where the domain
-    reaches further than the nodes. One beyond by at most 1e-3 of the gap to the next node takes the end node's value
-    (`beyond_the_allowance`). A periodic axis wraps, across the gap between its last node and the period too, and an axis
+    reaches further than the nodes. One beyond by at most 1e-3 of the gap to the next node, or the single-precision
+    rounding of the coordinate if that is larger, takes the end node's value (`beyond_the_allowance`). A periodic axis wraps, across the gap between its last node and the period too, and an axis
     that repeats its first node reads the first.
 
     Example:
@@ -51,11 +51,13 @@ class InterpolationOperator(LinearOperator):
         for axis, coordinates in enumerate(geometry.coordinates):
             along = np.asarray(coordinates, dtype=float)
             node, weight = _between_nodes(along, points[:, axis], axis, periods.get(axis), spans[axis])
-            columns = (columns[:, :, None] * len(along) + node[:, None, :]).reshape(len(points), -1)
-            weights = (weights[:, :, None] * weight[:, None, :]).reshape(len(points), -1)
-        rows = np.repeat(np.arange(len(points)), columns.shape[1])
+            corners = (len(points), 2 * columns.shape[1])
+            columns = (columns[:, :, None] * len(along) + node[:, None, :]).reshape(corners)
+            weights = (weights[:, :, None] * weight[:, None, :]).reshape(corners)
+        row_ends = np.arange(len(points) + 1) * columns.shape[1]
         shape = (len(points), int(np.prod(self.field_shape)))
-        self._matrix = sparse.csr_matrix((weights.ravel(), (rows, columns.ravel())), shape=shape)
+        self._matrix = sparse.csr_matrix((weights.ravel(), columns.ravel(), row_ends), shape=shape)
+        self._matrix.sum_duplicates()
         self._matrix.eliminate_zeros()
         super().__init__(shape=shape, dtype=np.float64)
 
@@ -94,8 +96,8 @@ def _between_nodes(
             if outside.any():
                 raise ValueError(
                     f"{int(outside.sum())} of {len(x)} points lie {which} node of axis {axis}, at {end}, by up to "
-                    f"{float(beyond.max()):.3g}, where 1e-3 of the gap to the next node is allowed. A field on the grid "
-                    "has no value there. Drop those points, or use a grid whose nodes reach them."
+                    f"{float(beyond.max()):.3g}, where 1e-3 of the gap to the next node, or single-precision rounding, is "
+                    "allowed. A field on the grid has no value there. Drop those points, or use a grid whose nodes reach them."
                 )
         x = np.clip(x, nodes[0], nodes[-1])
         if len(nodes) == 1:
