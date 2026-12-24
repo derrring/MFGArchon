@@ -63,7 +63,7 @@ class EikonalSolver(ABC):
             Solution T with |grad T| = 1/F.
         """
         speed = np.full(self._shape, float(speed)) if np.isscalar(speed) else np.asarray(speed, dtype=np.float64)
-        frozen = self._shared(frozen_mask).astype(bool)
+        frozen = self._shared(np.asarray(frozen_mask, dtype=bool)).astype(bool)
         T = np.where(frozen, self._shared(np.asarray(frozen_values, dtype=np.float64)), np.inf)
         return self._shared(self._solve_in(np.ones(self._shape, dtype=bool), self._shared(speed), frozen, T))
 
