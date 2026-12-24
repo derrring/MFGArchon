@@ -427,7 +427,7 @@ EXCLUDED = {
     "mfgarchon/alg/numerical/fp_solvers/fp_particle.py": {
         "FPParticleSolver._finish_step": (GEOMETRY, ("norm",)),
         "FPParticleSolver._refuse_what_the_obstacle_placement_cannot_do": (GEOMETRY, ("norm",)),
-        "_same_box": (GEOMETRY, ("max-abs",)),
+        "_box_slack": (GEOMETRY, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/fp_solvers/fp_particle_bc.py": {
         "_offset_landings": (GEOMETRY, ("norm",)),
