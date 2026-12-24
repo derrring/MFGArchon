@@ -2,13 +2,13 @@
 Interpolation and Projection Operators for MFGarchon.
 
 This module provides:
-    - InterpolationOperator: Grid-to-particle interpolation
+    - InterpolationOperator: A grid field's values at arbitrary points
     - GeometryProjector: Solution projection between geometries
     - ProjectionRegistry: Registry for projection methods
 
 Usage:
     >>> from mfgarchon.operators.interpolation import InterpolationOperator
-    >>> interp = InterpolationOperator(grid_points, query_points)
+    >>> interp = InterpolationOperator(grid, points)
     >>> u_at_particles = interp(u_grid)
 """
 

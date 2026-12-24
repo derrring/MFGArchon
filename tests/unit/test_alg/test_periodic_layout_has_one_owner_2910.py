@@ -213,8 +213,6 @@ def _user_grid(d, n, nodes):
         def get_boundary_handler(self, *args, **kwargs):
             raise NotImplementedError
 
-        get_interpolator = get_boundary_handler
-
         def __getattr__(self, name):
             if name.startswith("__"):
                 raise AttributeError(name)

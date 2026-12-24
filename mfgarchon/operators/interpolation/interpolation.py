@@ -1,272 +1,108 @@
-"""
-Interpolation operator for tensor product grids.
-
-This module provides LinearOperator implementation of grid interpolation
-for structured grids, wrapping scipy's RegularGridInterpolator.
-
-Mathematical Background:
-    Interpolation evaluates a grid function at arbitrary query points:
-        u_interp(x_query) = ∑ᵢ wᵢ(x_query) · u_grid[i]
-
-    where wᵢ are interpolation weights computed from:
-        - **Linear** (1st-order): Trilinear in 3D, bilinear in 2D
-        - **Cubic** (3rd-order): Tricubic in 3D, bicubic in 2D
-
-    Properties:
-        - **Linearity**: Interpolation is a linear operation
-        - **Locality**: Each query point depends only on nearby grid points
-        - **Conservation** (for piecewise constant): ∫u_interp dx = ∫u_grid dx
-
-    Applications in MFG:
-        - **Semi-Lagrangian**: Interpolate at foot-of-characteristic points
-        - **Particle methods**: Transfer from grid to particles
-        - **Post-processing**: Evaluate solution at specific locations
-
-References:
-    - Press et al (2007): Numerical Recipes, Ch. 3 (Interpolation)
-    - Burden & Faires (2010): Numerical Analysis, Ch. 3
-    - Falcone & Ferretti (1998): Semi-Lagrangian schemes for HJB
-
-Created: 2026-01-17 (Issue #595 Phase 2 - Operator Refactoring)
-Part of: Geometry Operator LinearOperator Migration
-"""
+"""Linear interpolation of a grid field at arbitrary points, as a matrix (#3128)."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scipy.interpolate import RegularGridInterpolator
+from scipy import sparse
 from scipy.sparse.linalg import LinearOperator
+
+from mfgarchon.geometry.base import CartesianGrid
+from mfgarchon.geometry.boundary.periodic import wrap_axis
+from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
+from mfgarchon.geometry.protocols.topology import periodic_axes
+from mfgarchon.utils.numerical.quadrature import beyond_the_allowance
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 
 class InterpolationOperator(LinearOperator):
-    """
-    Discrete interpolation operator for tensor product grids.
+    """The values of a field on ``geometry``, a `CartesianGrid`, at ``points``, linear between the nodes on each axis.
 
-    Implements scipy.sparse.linalg.LinearOperator interface for grid-to-point
-    interpolation. Given a field defined on a regular grid, evaluates it at
-    arbitrary query points via linear combination of grid values.
+    ``points`` has shape (N, dimension), so the operator has shape (N, number of nodes). The spacing may differ from node
+    to node. On an axis that is not periodic a point beyond the first or the last node is refused, also where the domain
+    reaches further than the nodes. One beyond by at most 1e-3 of the gap to the next node, or the single-precision
+    rounding of the coordinate if that is larger, takes the end node's value (`beyond_the_allowance`). A periodic axis wraps, across the gap between its last node and the period too, and an axis
+    that repeats its first node reads the first.
 
-    **Mathematical Context**:
-        Interpolation is a LINEAR operation:
-            I(αu + βv) = αI(u) + βI(v)
-
-        For each query point x_q, interpolated value is:
-            u(x_q) = ∑ᵢ wᵢ(x_q) · u[i]
-
-        where weights wᵢ depend only on grid geometry and query point location,
-        NOT on field values.
-
-    **Operator Shape**:
-        Input:  Grid field u flattened to shape (N,) where N = ∏(Nx, Ny, ...)
-        Output: Values at query points, shape (num_query,)
-        Operator shape: (num_query, N)
-
-        **Note**: This is a NON-SQUARE operator (unlike Laplacian, Divergence)
-
-    **Performance**:
-        Each _matvec call creates a new RegularGridInterpolator (scipy limitation).
-        For repeated use with same field, caching at higher level is recommended.
-
-    Attributes:
-        grid_points: Tuple of 1D arrays defining grid coordinates (x, y, z, ...)
-        query_points: Points at which to interpolate, shape (num_query, dimension)
-        order: Interpolation order (1=linear, 3=cubic)
-        extrapolation_mode: Handling of out-of-bounds points
-        field_shape: Shape of grid fields (Nx, Ny, ...) inferred from grid_points
-        shape: Operator shape (num_query, N)
-        dtype: Data type (float64)
-
-    Usage:
-        >>> # Create operator for specific query points
-        >>> x = np.linspace(0, 1, 50)
-        >>> y = np.linspace(0, 1, 50)
-        >>> grid_points = (x, y)
-        >>> query_pts = np.array([[0.5, 0.5], [0.25, 0.75]])
-        >>> interp_op = InterpolationOperator(
-        ...     grid_points=grid_points,
-        ...     query_points=query_pts,
-        ...     order=1
-        ... )
-        >>>
-        >>> # Apply via matrix-vector product
-        >>> u_flat = u.ravel()
-        >>> u_query_flat = interp_op @ u_flat  # Shape: (2,)
-        >>>
-        >>> # Apply via callable (preserves grid shape)
-        >>> u_query = interp_op(u)  # Input: (50, 50), Output: (2,)
-
-    Example (Semi-Lagrangian):
-        >>> import numpy as np
+    Example:
         >>> from mfgarchon.operators import InterpolationOperator
-        >>>
-        >>> # Grid setup
-        >>> Nx, Ny = 100, 100
-        >>> x = np.linspace(0, 1, Nx)
-        >>> y = np.linspace(0, 1, Ny)
-        >>> grid_points = (x, y)
-        >>>
-        >>> # Semi-Lagrangian: backtrack characteristics by velocity × dt
-        >>> dt = 0.01
-        >>> v = np.random.rand(2, Nx, Ny)  # Velocity field
-        >>> X, Y = np.meshgrid(x, y, indexing='ij')
-        >>> foot_points_x = (X - dt * v[0]).ravel()
-        >>> foot_points_y = (Y - dt * v[1]).ravel()
-        >>> foot_points = np.column_stack([foot_points_x, foot_points_y])
-        >>>
-        >>> # Create interpolation operator for foot points
-        >>> interp_op = InterpolationOperator(
-        ...     grid_points=grid_points,
-        ...     query_points=foot_points,
-        ...     order=1
-        ... )
-        >>>
-        >>> # Interpolate u at foot points
-        >>> u = np.random.rand(Nx, Ny)
-        >>> u_foot = interp_op(u)  # Shape: (Nx*Ny,)
-        >>> u_next = u_foot.reshape(Nx, Ny)
+        >>> at_particles = InterpolationOperator(grid, particles)
+        >>> u_at_particles = at_particles(u)
     """
 
-    def __init__(
-        self,
-        grid_points: tuple[NDArray, ...],
-        query_points: NDArray,
-        order: int = 1,
-        extrapolation_mode: Literal["constant", "nearest", "boundary"] = "boundary",
-    ):
-        """
-        Initialize interpolation operator.
-
-        Args:
-            grid_points: Tuple of 1D arrays defining grid coordinates
-                Example: (x, y, z) where x, y, z are 1D arrays
-            query_points: Points at which to interpolate, shape (num_query, dimension)
-            order: Interpolation order
-                - 1: Linear (bilinear in 2D, trilinear in 3D)
-                - 3: Cubic (bicubic in 2D, tricubic in 3D)
-            extrapolation_mode: Handling for out-of-bounds points
-                - "constant": Use NaN for points outside grid
-                - "nearest": Use nearest boundary value
-                - "boundary": Project to boundary and interpolate
-
-        Raises:
-            ValueError: If order not in {1, 3}
-            ValueError: If query_points.shape[1] != len(grid_points)
-        """
-        self.grid_points = grid_points
-        self.query_points = query_points
-        self.order = order
-        self.extrapolation_mode = extrapolation_mode
-
-        # Infer field shape and dimension
-        self.field_shape = tuple(len(g) for g in grid_points)
-        self.dimension = len(grid_points)
-
-        # Validate query_points shape
-        if query_points.ndim != 2:
-            raise ValueError(f"query_points must be 2D array, got shape {query_points.shape}")
-
-        num_query = query_points.shape[0]
-        if query_points.shape[1] != self.dimension:
-            raise ValueError(
-                f"query_points dimension {query_points.shape[1]} doesn't match grid dimension {self.dimension}"
+    def __init__(self, geometry: CartesianGrid, points: NDArray):
+        if not isinstance(geometry, CartesianGrid):
+            raise TypeError(
+                f"InterpolationOperator needs a CartesianGrid, and got a {type(geometry).__name__}, which has no axes of "
+                "nodes to interpolate along."
             )
+        self.field_shape = tuple(geometry.get_grid_shape())
+        points = np.asarray(points, dtype=float)
+        if points.ndim != 2 or points.shape[1] != len(self.field_shape):
+            raise ValueError(f"points must have shape (N, {len(self.field_shape)}), got {points.shape}")
+        if not np.isfinite(points).all():
+            raise ValueError(f"{int((~np.isfinite(points)).any(axis=1).sum())} of {len(points)} points are not finite")
 
-        # Validate order
-        if order not in (1, 3):
-            raise ValueError(f"order must be 1 (linear) or 3 (cubic), got {order}")
-
-        # Map order to scipy method
-        self._method = {1: "linear", 3: "cubic"}[order]
-
-        # Configure extrapolation
-        if extrapolation_mode == "constant":
-            self._fill_value = None  # scipy uses NaN by default
-            self._bounds_error = False
-        elif extrapolation_mode in ("nearest", "boundary"):
-            # scipy's fill_value=None with bounds_error=False gives nearest extrapolation
-            self._fill_value = None
-            self._bounds_error = False
-        else:
-            raise ValueError(
-                f"Unknown extrapolation_mode: {extrapolation_mode}. Use 'constant', 'nearest', or 'boundary'."
-            )
-
-        # Compute operator shape
-        # Input: grid field (N,) where N = ∏field_shape
-        # Output: query values (num_query,)
-        N = int(np.prod(self.field_shape))
-        super().__init__(shape=(num_query, N), dtype=np.float64)
+        periods, spans = periodic_axes(geometry), periodic_axis_spans(geometry)
+        columns, weights = np.zeros((len(points), 1), dtype=int), np.ones((len(points), 1))
+        for axis, coordinates in enumerate(geometry.coordinates):
+            along = np.asarray(coordinates, dtype=float)
+            node, weight = _between_nodes(along, points[:, axis], axis, periods.get(axis), spans[axis])
+            corners = (len(points), 2 * columns.shape[1])
+            columns = (columns[:, :, None] * len(along) + node[:, None, :]).reshape(corners)
+            weights = (weights[:, :, None] * weight[:, None, :]).reshape(corners)
+        row_ends = np.arange(len(points) + 1) * columns.shape[1]
+        shape = (len(points), int(np.prod(self.field_shape)))
+        self._matrix = sparse.csr_matrix((weights.ravel(), columns.ravel(), row_ends), shape=shape)
+        self._matrix.sum_duplicates()
+        self._matrix.eliminate_zeros()
+        super().__init__(shape=shape, dtype=np.float64)
 
     def _matvec(self, u_flat: NDArray) -> NDArray:
-        """
-        Interpolate grid field at query points.
+        return self._matrix @ u_flat
 
-        This is the core LinearOperator method required by scipy.
+    def _rmatvec(self, values: NDArray) -> NDArray:
+        return self._matrix.T @ values
 
-        Args:
-            u_flat: Flattened grid field, shape (N,)
-
-        Returns:
-            Interpolated values at query points, shape (num_query,)
-
-        Note:
-            This creates a new RegularGridInterpolator on each call (scipy limitation).
-            For performance-critical code with repeated interpolation, consider
-            caching the operator or using sparse matrix representation.
-        """
-        # Reshape to grid
-        u = u_flat.reshape(self.field_shape)
-
-        # Create interpolator
-        # Note: Cannot cache because field values change
-        interpolator = RegularGridInterpolator(
-            self.grid_points,
-            u,
-            method=self._method,
-            bounds_error=self._bounds_error,
-            fill_value=self._fill_value,
-        )
-
-        # Interpolate at query points
-        return interpolator(self.query_points)
+    def as_scipy_sparse(self) -> sparse.csr_matrix:
+        """The matrix of ``@``."""
+        return self._matrix.copy()
 
     def __call__(self, u: NDArray) -> NDArray:
-        """
-        Interpolate grid field at query points (convenience method).
+        """The values at the points, shape (N,), of a field of the grid's shape or flattened."""
+        u = np.asarray(u)
+        if u.shape not in (self.field_shape, (self.shape[1],)):
+            raise ValueError(f"The field has shape {u.shape}, and the grid {self.field_shape}")
+        return self._matrix @ u.ravel()
 
-        Args:
-            u: Grid field, shape (Nx, Ny, ...)
 
-        Returns:
-            Interpolated values at query points, shape (num_query,)
-
-        Example:
-            >>> interp_op = InterpolationOperator(grid_points, query_pts, order=1)
-            >>> u = np.random.rand(50, 50)
-            >>> u_query = interp_op(u)  # Shape: (num_query,)
-        """
-        # Validate input shape
-        if u.shape != self.field_shape:
-            raise ValueError(f"Field shape {u.shape} doesn't match grid shape {self.field_shape}")
-
-        # Apply via _matvec
-        return self._matvec(u.ravel())
-
-    def __repr__(self) -> str:
-        """String representation of operator."""
-        num_query = self.query_points.shape[0]
-        return (
-            f"InterpolationOperator(\n"
-            f"  dimension={self.dimension},\n"
-            f"  field_shape={self.field_shape},\n"
-            f"  num_query_points={num_query},\n"
-            f"  order={self.order} ({'linear' if self.order == 1 else 'cubic'}),\n"
-            f"  extrapolation='{self.extrapolation_mode}',\n"
-            f"  operator_shape={self.shape}\n"
-            f")"
-        )
+def _between_nodes(
+    nodes: NDArray, x: NDArray, axis: int, period: float | None, span: int | None
+) -> tuple[NDArray[Any], NDArray[Any]]:
+    """The two nodes around each ``x`` on one axis, and the weight of each: arrays of shape (N, 2)."""
+    if period is not None:
+        x = wrap_axis(x, nodes[0], nodes[0] + period)
+        nodes = np.append(nodes[:span], nodes[0] + period)
+    elif len(x):
+        for end, neighbour, beyond, which in (
+            (nodes[0], nodes[1:2], nodes[0] - x, "before the first"),
+            (nodes[-1], nodes[-2:-1], x - nodes[-1], "beyond the last"),
+        ):
+            half_gap = float(abs(neighbour[0] - end)) / 2 if len(neighbour) else 0.0
+            outside = (beyond > 0) & beyond_the_allowance(beyond, end, half_gap)
+            if outside.any():
+                raise ValueError(
+                    f"{int(outside.sum())} of {len(x)} points lie {which} node of axis {axis}, at {end}, by up to "
+                    f"{float(beyond.max()):.3g}, where 1e-3 of the gap to the next node, or single-precision rounding, is "
+                    "allowed. A field on the grid has no value there. Drop those points, or use a grid whose nodes reach them."
+                )
+        x = np.clip(x, nodes[0], nodes[-1])
+        if len(nodes) == 1:
+            return np.zeros((len(x), 2), dtype=int), np.tile([1.0, 0.0], (len(x), 1))
+    left = np.clip(np.searchsorted(nodes, x, side="right") - 1, 0, len(nodes) - 2)
+    share = (x - nodes[left]) / (nodes[left + 1] - nodes[left])
+    right = left + 1 if span is None else (left + 1) % span
+    return np.stack([left, right], axis=1), np.stack([1 - share, share], axis=1)

@@ -18,10 +18,9 @@ Demonstrates using FEM unstructured mesh for one solver and regular grid for ano
 
 import numpy as np
 
-from mfgarchon import MFGProblem
 from mfgarchon.geometry import Mesh2D, TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
-from mfgarchon.operators import ProjectionRegistry
+from mfgarchon.operators import GeometryProjector, InterpolationOperator, ProjectionRegistry
 
 
 def demonstrate_fem_mesh_projection_basic():
@@ -62,17 +61,8 @@ def demonstrate_fem_mesh_projection_basic():
     if mesh_data:
         print(f"Mesh vertices: {mesh_data.num_vertices:,}")
 
-    # Create dual geometry problem
-    print("\nCreating MFG problem with dual geometries...")
-    problem = MFGProblem(
-        hjb_geometry=grid,  # Regular grid for HJB
-        fp_geometry=mesh,  # FEM mesh for FP
-        time_domain=(1.0, 50),
-        volatility=0.1,
-    )
-
-    # Check projection methods
-    projector = problem.geometry_projector
+    # The regular grid carries the HJB, the mesh the FP
+    projector = GeometryProjector(hjb_geometry=grid, fp_geometry=mesh)
     print("\nProjection methods selected:")
     print(f"  Grid→Mesh (HJB→FP): {projector.hjb_to_fp_method}")
     print(f"  Mesh→Grid (FP→HJB): {projector.fp_to_hjb_method}")
@@ -175,8 +165,6 @@ def register_specialized_fem_projections():
         """
         Project from regular grid to FEM mesh using bilinear interpolation.
 
-        This is already optimal - grid's built-in interpolator is efficient.
-
         Args:
             grid_geo: Source regular grid
             mesh_geo: Target FEM mesh
@@ -185,14 +173,7 @@ def register_specialized_fem_projections():
         Returns:
             Values at mesh vertices (N_vertices,)
         """
-        # Get mesh vertex positions
-        vertices = mesh_geo.get_spatial_grid()  # (N_vertices, 2)
-
-        # Use grid's built-in interpolator (bilinear)
-        interpolator = grid_geo.get_interpolator()
-        mesh_values = interpolator(grid_values, vertices)
-
-        return mesh_values
+        return InterpolationOperator(grid_geo, mesh_geo.get_spatial_grid())(grid_values)
 
     print("✓ Registered specialized projections:")
     print("  - Mesh2D → TensorProductGrid: Delaunay interpolation")
@@ -228,11 +209,8 @@ def demonstrate_fem_mesh_projection_optimized():
         print("[WARN]  Gmsh not available - skipping optimized demonstration")
         return
 
-    # Create problem (will now use registered specialized projections)
-    print("\nCreating MFG problem with optimized projections...")
-    problem = MFGProblem(hjb_geometry=grid, fp_geometry=mesh, time_domain=(1.0, 50), diffusion=0.1)
-
-    projector = problem.geometry_projector
+    # Uses the projections registered above
+    projector = GeometryProjector(hjb_geometry=grid, fp_geometry=mesh)
     print("\nProjection methods selected:")
     print(f"  Grid→Mesh: {projector.hjb_to_fp_method}")
     print(f"  Mesh→Grid: {projector.fp_to_hjb_method}")

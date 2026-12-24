@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 
 import numpy as np
 
+from mfgarchon.operators.interpolation.interpolation import InterpolationOperator
 from mfgarchon.types.held import _RefusesWritesOnceBuilt, fill_cache
 from mfgarchon.utils.mfg_logging import get_logger
 
@@ -409,19 +410,8 @@ class GeometryProjector(_RefusesWritesOnceBuilt):
             raise ValueError(f"Unknown FP→HJB projection method: {self.fp_to_hjb_method}")
 
     def _interpolate_grid_to_points(self, values_on_grid: NDArray, target_points: NDArray) -> NDArray:
-        """
-        Interpolate grid values to arbitrary points.
-
-        Uses linear/bilinear/trilinear interpolation for Cartesian grids.
-        """
-        from mfgarchon.geometry.base import CartesianGrid
-
-        if not isinstance(self.hjb_geometry, CartesianGrid):
-            raise ValueError("Source geometry must be CartesianGrid for grid interpolation")
-
-        # Get interpolation function from geometry
-        interpolator = self.hjb_geometry.get_interpolator()
-        return interpolator(values_on_grid, target_points)
+        """`InterpolationOperator` from the HJB grid to the points."""
+        return InterpolationOperator(self.hjb_geometry, target_points)(values_on_grid)
 
     def _interpolate_grid_to_grid(self, values_on_source_grid: NDArray) -> NDArray:
         """Interpolate from one grid to another grid (possibly different resolution)."""
@@ -1073,9 +1063,6 @@ def _grid_to_mesh_interpolation(grid_geo: Any, mesh_geo: Any, grid_values: NDArr
     """
     Project from regular grid to FEM mesh using bilinear/trilinear interpolation.
 
-    This is optimal - grid's built-in interpolator is already efficient for
-    evaluating at arbitrary points.
-
     Mathematical Formulation:
         For grid with bilinear/trilinear basis functions φ_i(x):
         u(v_j) = ∑_i u_i φ_i(v_j)  where v_j are mesh vertices
@@ -1090,10 +1077,10 @@ def _grid_to_mesh_interpolation(grid_geo: Any, mesh_geo: Any, grid_values: NDArr
         Values at mesh vertices (N_vertices,)
 
     Notes:
-        - Uses grid's built-in RegularGridInterpolator
+        - Uses `InterpolationOperator`
         - Complexity: O(log N) per query with regular grid structure
         - Bilinear (2D) or trilinear (3D) interpolation
-        - Points outside grid domain use fill_value=0.0
+        - A vertex beyond the grid's nodes is refused
 
     Examples:
         >>> from mfgarchon.geometry import TensorProductGrid, Mesh2D
@@ -1103,16 +1090,7 @@ def _grid_to_mesh_interpolation(grid_geo: Any, mesh_geo: Any, grid_values: NDArr
         >>> U_grid = ...  # Values on grid
         >>> U_mesh = _grid_to_mesh_interpolation(grid, mesh, U_grid)
     """
-    # Get mesh vertex positions
-    vertices = mesh_geo.get_spatial_grid()  # (N_vertices, dimension)
-
-    # Use grid's built-in interpolator (bilinear/trilinear)
-    interpolator = grid_geo.get_interpolator()
-
-    # Evaluate at mesh vertices
-    mesh_values = interpolator(grid_values, vertices)
-
-    return mesh_values
+    return InterpolationOperator(grid_geo, mesh_geo.get_spatial_grid())(grid_values)
 
 
 # Automatic registration of FEM mesh projections if scipy available
