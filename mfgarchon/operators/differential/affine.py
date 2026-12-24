@@ -61,12 +61,7 @@ class AffineOperator(LinearOperator):
         return self._apply(u_flat, self._bc_at_zero if self._is_affine else self.bc)
 
     def as_scipy_sparse(self, max_grid_size: int = 100_000) -> sparse.csr_matrix:
-        """The matrix of ``@``, for implicit steps. Raises ValueError for more than ``max_grid_size`` columns.
-
-        Example:
-            >>> A = sp.eye(op.shape[0]) - dt * op.as_scipy_sparse()
-            >>> u_next = spsolve(A, u.ravel() + dt * op.boundary_term)
-        """
+        """The matrix of ``@``, for implicit steps. Raises ValueError for more than ``max_grid_size`` columns."""
         if self.shape[1] > max_grid_size:
             raise ValueError(
                 f"Grid size {self.shape[1]} exceeds max_grid_size={max_grid_size}. "

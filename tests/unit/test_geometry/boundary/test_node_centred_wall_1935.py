@@ -33,7 +33,7 @@ from mfgarchon.operators import laplacian_operator
 def _wall_and_interior_errors(n: int, bc, u, lap_true) -> tuple[float, float]:
     grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=bc)
     x = grid.coordinates[0]
-    lap = np.asarray(laplacian_operator(grid, bc=grid.get_boundary_conditions()) @ u(x)).ravel()
+    lap = laplacian_operator(grid, bc=grid.get_boundary_conditions())(u(x))
     e = np.abs(lap - lap_true(x))
     return max(e[0], e[-1]), float(e[1:-1].max())
 
