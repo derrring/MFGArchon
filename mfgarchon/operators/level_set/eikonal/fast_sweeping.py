@@ -43,12 +43,13 @@ from __future__ import annotations
 from itertools import product
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from mfgarchon.operators.level_set.eikonal.solver import EikonalSolver
 from mfgarchon.utils.exceptions import ConvergenceError
 from mfgarchon.utils.mfg_logging import get_logger
 
 if TYPE_CHECKING:
-    import numpy as np
     from numpy.typing import NDArray
 
     from mfgarchon.geometry.grids.tensor_grid import TensorProductGrid
@@ -90,7 +91,7 @@ class FastSweepingMethod(EikonalSolver):
         Args:
             geometry: Grid providing spacing and structure.
             max_iterations: Max sweep cycles (default: 10, usually 2-3 suffice).
-            tolerance: Stop when max(|T_new - T_old|) < tolerance.
+            tolerance: Stop when max(|T_new - T_old|) <= tolerance.
         """
         super().__init__(geometry)
         self.max_iterations = max_iterations
@@ -107,11 +108,12 @@ class FastSweepingMethod(EikonalSolver):
         T: NDArray[np.float64],
     ) -> NDArray[np.float64]:
         open_nodes = region & ~frozen
+        max_change = np.inf
         for iteration in range(self.max_iterations):
             # All 2^d sweeps, each through every point
             max_change = max(self._single_sweep(T, speed, open_nodes, d) for d in self._sweep_directions)
             logger.debug(f"FSM iteration {iteration}: max change = {max_change:.2e}")
-            if max_change < self.tolerance:
+            if max_change <= self.tolerance:
                 return T
         raise ConvergenceError(
             "fast sweeping",

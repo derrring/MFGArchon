@@ -120,11 +120,7 @@ def reinitialize(
         - Simple, convex domains
         - When memory is constrained (no heap)
     """
-    from mfgarchon.geometry.boundary.periodic import shared_at_repeated_endpoints
-    from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
-
     method = method.lower()
-    phi_initial = shared_at_repeated_endpoints(phi_initial, periodic_axis_spans(geometry), tuple(geometry.Nx_points))
 
     if method == "fmm":
         return _reinitialize_fmm(phi_initial, geometry, subcell_accuracy)
@@ -214,6 +210,11 @@ def _reinitialize_pde(
 
     Evolves phi in pseudo-time via: d(phi)/d(tau) + sign(phi0)(|grad phi| - 1) = 0
     """
+    from mfgarchon.geometry.boundary.periodic import shared_at_repeated_endpoints
+    from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
+
+    phi_initial = shared_at_repeated_endpoints(phi_initial, periodic_axis_spans(geometry), phi_initial.shape)
+
     # Auto-select pseudo-timestep based on CFL
     # Note: Reinitialization requires smaller CFL than regular evolution
     if dtau is None:

@@ -9,6 +9,7 @@ import numpy as np
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.operators.level_set import LevelSetEvolver, reinitialize
+from mfgarchon.operators.level_set.eikonal import FastMarchingMethod, FastSweepingMethod
 from mfgarchon.utils.exceptions import ConvergenceError
 
 
@@ -78,11 +79,22 @@ def test_the_distance_runs_across_the_seam():
             distance = reinitialize(np.where(around == 3, -1.0, 1.0), grid, method=method)
             np.testing.assert_allclose(distance, expected[around], atol=1e-12, err_msg=method)
 
+        # A front from the node at the seam, by a speed F: each step costs h/F at the node it reaches
+        speed = 1.0 + 0.5 * np.sin(2 * np.pi * np.arange(cells) / cells)
+        cost = np.concatenate([[0.0], 1 / (cells * speed[1:])])
+        times = 0.5 + np.minimum(np.cumsum(cost), np.concatenate([[0.0], np.cumsum(cost[:0:-1])[::-1]]))
+        start = np.full(around.size, 0.5, dtype=np.float32)
+        for solver in (FastMarchingMethod(grid), FastSweepingMethod(grid)):
+            arrival = solver.solve(speed[around], np.arange(around.size) == 0, start)
+            np.testing.assert_allclose(arrival, times[around], atol=1e-12)
+
     torus = TensorProductGrid(bounds=[(0.0, 0.011)] * 2, Nx_points=[12, 12], periodic_dims=(0, 1))
     phi = np.ones((12, 12))
     phi[7, 3] = -1.0
     marched, swept = (reinitialize(phi, torus, method=method) for method in ("fmm", "fsm"))
     np.testing.assert_allclose(swept, marched, atol=1e-14)
     assert np.abs(reinitialize(phi, torus, method="fsm", tolerance=0.01) - marched).max() > 1e-6
-    with pytest.raises(ConvergenceError, match="max_iterations allows"):
-        reinitialize(phi, torus, method="fsm", max_iterations=2)
+    np.testing.assert_array_equal(reinitialize(phi, torus, method="fsm", tolerance=0.0), swept)
+    for cycles in (0, 2):
+        with pytest.raises(ConvergenceError, match="max_iterations allows"):
+            reinitialize(phi, torus, method="fsm", max_iterations=cycles)
