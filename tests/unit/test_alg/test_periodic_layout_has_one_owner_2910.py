@@ -7,8 +7,8 @@ The oracles of the approved plan (#2910, issuecomment-6724735013), stage 1:
   (endpoint-inclusive), and n where it is distinct (endpoint-exclusive);
 - twin nodes equal: on an endpoint-inclusive grid every FP solver returns node 0 and its repeat equal, from a value
   field whose repeat differs from node 0 (#2909 review 3, SF5).
-A cell red at stage 1's head is ``xfail(strict=True)`` naming the stage that moves its reader. When it turns green its
-strict XPASS fails the run and prints the reason, which says what to do.
+FP-Particle's row is ``xfail(strict=True)``: its density does not close at the seam, which is #2804 and not a matter of
+who decides the layout. When it turns green its strict XPASS fails the run and prints the reason, which says what to do.
 """
 
 import warnings
@@ -28,12 +28,6 @@ from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
 from tests.conftest import periodic_user_grid
 
 N = 9
-STAGE_2 = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="remove this xfail: stage 2 of #2910/#2911 moved this reader to the layout owner, so it now agrees",
-)
-
 
 #: domain -> (the grid's keywords besides its bounds and nodes, the span the rule gives on each axis of an
 #: endpoint-inclusive 9 x 9 grid). "uniform" is the torus, keyed as before #3125, when a uniform periodic BC declared it.
@@ -134,7 +128,19 @@ class _Problem:
 
 @pytest.mark.parametrize(
     "solver",
-    ["FP-FDM", "FP-FVM", "FP-SL", pytest.param("FP-Particle", marks=STAGE_2)],
+    [
+        "FP-FDM",
+        "FP-FVM",
+        "FP-SL",
+        pytest.param(
+            "FP-Particle",
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=AssertionError,
+                reason="remove this xfail: #2804 is fixed, and the particle density now closes at the seam",
+            ),
+        ),
+    ],
 )
 def test_every_fp_solver_returns_twin_nodes_equal(solver):
     problem, n = _problem_1d(), 21
