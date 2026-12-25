@@ -6,9 +6,9 @@ used across the entire test suite.
 """
 
 import contextlib
+import functools
 import importlib.metadata
 import importlib.util
-import functools
 import logging
 import os
 import platform
