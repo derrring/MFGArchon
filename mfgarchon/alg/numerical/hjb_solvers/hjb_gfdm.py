@@ -50,6 +50,7 @@ from .base_hjb import (
     checked_inner_tolerance,
     hjb_residual_norm,
     hjb_step_threshold,
+    is_a_root_up_to_rounding,
 )
 
 logger = get_logger(__name__)
@@ -2882,6 +2883,13 @@ class HJBGFDMSolver(BaseHJBSolver):
             return field
         return float(field[point_idx])
 
+    def _diffusion_size(self) -> float:
+        """The largest absolute row sum of this solver's ``D Laplacian``."""
+        if self._D_lap is None:
+            self._build_differentiation_matrices()
+        rows = np.asarray(abs(self._D_lap).sum(axis=1)).ravel()
+        return float(np.max(diffusion_from_volatility(self._sigma_for_assembly(), kind="field") * rows))
+
     def _sigma_for_assembly(self) -> float | np.ndarray:
         """Return the single solve-level volatility consumed by every assembly path."""
         if self.llf_augmentation and self._llf_sigma_eff is not None:
@@ -3850,6 +3858,17 @@ class HJBGFDMSolver(BaseHJBSolver):
                 # Fallback to dense solver
                 logger.warning(f"Sparse solver failed in Newton iteration (using dense fallback): {e}")
                 delta_u = np.linalg.lstsq(jacobian_bc.toarray(), -residual_bc, rcond=None)[0]
+
+            if is_a_root_up_to_rounding(
+                u_current,
+                r0_norm,
+                self._measure.l2(delta_u),
+                threshold,
+                self._measure,
+                float(self.problem.dt),
+                diffusion_size=self._diffusion_size(),
+            ):
+                break
 
             # Backtracking line search (Armijo). The Newton direction `delta_u`
             # is a descent direction for `½‖r‖²`, but the natural step `α=1`

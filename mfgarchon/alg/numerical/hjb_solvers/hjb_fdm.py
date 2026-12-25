@@ -815,13 +815,31 @@ class HJBFDMSolver(BaseHJBSolver):
                     residual = residual - source_term
                 return np.where(wall, U - g_wall, residual)
 
+            diffusion_size = base_hjb.grid_diffusion_size(
+                [_volatility_at_n(self.problem, volatility_at_n)] * self.dimension
+                if volatility_tensor_at_n is None
+                else list(np.diag(volatility_tensor_at_n)),
+                self.spacing,
+            )
+
+            def arrived(U: NDArray, residual_norm: float, correction: NDArray) -> bool:
+                return base_hjb.is_a_root_up_to_rounding(
+                    U,
+                    residual_norm,
+                    self.measure.l2(correction),
+                    threshold,
+                    self.measure,
+                    self.dt,
+                    diffusion_size=diffusion_size,
+                )
+
             # Issue #669: Newton-to-Value-Iteration adaptive fallback
             newton_failed = False
             newton_error: Exception | None = None
             # Evaluated inside the handlers below, so an error F raises at U^{n+1} is taken as Newton's (#1885)
             try:
                 threshold = self._step_threshold(U_next, F(U_next), wall)
-                U_solution, info = self.nonlinear_solver.solve(F, U_guess, tolerance=threshold)
+                U_solution, info = self.nonlinear_solver.solve(F, U_guess, tolerance=threshold, arrived=arrived)
                 newton_failed = not info.converged
             except NotImplementedError:
                 # Unsupported residual operations are a capability refusal, not a

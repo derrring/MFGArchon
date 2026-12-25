@@ -377,6 +377,7 @@ class NewtonSolver(NonlinearSolver):
         converged: Callable[[NDArray, NDArray], tuple[bool, str]] | None = None,
         *,
         tolerance: float | None = None,
+        arrived: Callable[[NDArray, float, NDArray], bool] | None = None,
     ) -> tuple[NDArray, SolverInfo]:
         """
         Solve F(x) = 0 using Newton's method.
@@ -390,6 +391,8 @@ class NewtonSolver(NonlinearSolver):
                 ``None`` keeps the norm test.
             tolerance: This solve's bound on ``||F(x)||``, in place of the solver's own (#1885). A solver built with
                 ``tolerance=None`` refuses a norm test that hands it none.
+            arrived: Optional second verdict ``(x, ||F(x)||, correction) -> bool``, asked of an iterate the first one
+                refuses, once its Newton correction is known. True reports that iterate converged and leaves it there.
 
         Returns:
             x: Solution (same shape as x0)
@@ -406,7 +409,7 @@ class NewtonSolver(NonlinearSolver):
             stop = residual_norm <= bound if converged is None else converged(run.x, F_current)[0]
             if stop:
                 return run.converged(iteration, residual_norm)
-            stopped = run.step(F_current, residual_norm, iteration)
+            stopped = run.step(F_current, residual_norm, iteration, arrived)
             if stopped is not None:
                 return stopped
         return run.exhausted()
@@ -630,9 +633,15 @@ class NewtonRun:
             jacobian_evals=self.jacobian_evals,
         )
 
-    def step(self, F_current: NDArray, residual_norm: float, iteration: int) -> tuple[Any, SolverInfo] | None:
-        """One Newton step from the iterate, whose residual is ``F_current``: the Jacobian, the linear solve, the line
-        search and the divergence guard. Returns a named stop, or None after moving the iterate."""
+    def step(
+        self,
+        F_current: NDArray,
+        residual_norm: float,
+        iteration: int,
+        arrived: Callable[[NDArray, float, NDArray], bool] | None = None,
+    ) -> tuple[Any, SolverInfo] | None:
+        """One Newton step from the iterate, whose residual is ``F_current``: the Jacobian, the linear solve, `solve`'s
+        ``arrived``, the line search and the divergence guard. Returns a named stop, or None after moving the iterate."""
         solver = self.solver
         # Compute Jacobian
         if self.jac_func is not None:
@@ -664,6 +673,8 @@ class NewtonRun:
 
         # Solve linear system: J δx = -F
         delta_x = solver._solve_linear_system(J, -F_current.flatten(), self.original_shape)
+        if arrived is not None and arrived(self.x, residual_norm, delta_x):
+            return self.converged(iteration, residual_norm)
 
         # Line search (on by default; Issue #1745)
         if solver.line_search:

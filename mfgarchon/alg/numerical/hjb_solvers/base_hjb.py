@@ -19,7 +19,7 @@ from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read, run_a_nami
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     from mfgarchon.core.mfg_problem import CouplingBinding
     from mfgarchon.geometry.boundary import BoundaryConditions, ConstraintProtocol
@@ -758,10 +758,7 @@ def compute_hjb_residual(
 
     # Time derivative: (U_n_current - U_{n+1})/dt
     # Notebook FnU[i] += -(Ukp1_np1[i] - Ukp1_n[i])/dt;  (U_n - U_{n+1})/dt
-    if abs(dt) < 1e-14:
-        if not np.allclose(U_n_current_newton_iterate, U_n_plus_1_from_hjb_step, rtol=1e-9, atol=1e-9):
-            pass
-    else:
+    if abs(dt) >= 1e-14:
         time_deriv_term = (U_n_current_newton_iterate - U_n_plus_1_from_hjb_step) / dt
         if not np.all(np.isfinite(time_deriv_term)):
             Phi_U[:] = np.nan
@@ -798,10 +795,6 @@ def compute_hjb_residual(
         numerical_hamiltonian=numerical_hamiltonian,
         periods=periods,
     )
-
-    # For m-coupling term, original notebook passed gradUkn, gradUknim1 (from prev Picard iter)
-    # but mdmH_withM itself didn't use them. We'll pass an empty dict for now.
-    U_n_derivatives_for_m_coupling: dict[str, Any] = {}  # Not used by MFGProblem's term
 
     # Issue #789: Batch Hamiltonian path — single H_class() call replaces per-point loop
     # unless the caller asks for the per-point path or the problem has no Hamiltonian object.
@@ -887,9 +880,7 @@ def compute_hjb_residual(
             Phi_U[i] += hamiltonian_val
 
         # m-coupling term (Issue #673: always None, kept for API compatibility)
-        m_coupling_term = problem.get_hjb_residual_m_coupling_term(
-            M_density_at_n_plus_1, U_n_derivatives_for_m_coupling, i, t_idx_n
-        )
+        m_coupling_term = problem.get_hjb_residual_m_coupling_term(M_density_at_n_plus_1, {}, i, t_idx_n)
         if m_coupling_term is not None:
             if np.isnan(m_coupling_term) or np.isinf(m_coupling_term):
                 Phi_U[i] = float("nan")
@@ -1605,6 +1596,42 @@ def hjb_step_threshold(
     return float(relative + floor)
 
 
+def grid_diffusion_size(volatilities: Sequence[float | np.ndarray], spacing: Sequence[float]) -> float:
+    """`is_a_root_up_to_rounding`'s ``diffusion_size`` on a grid: 4 sum_i max_x D_i(x) / h_i^2, D_i = sigma_i^2 / 2.
+    ``volatilities`` holds one sigma_i per axis, a scalar or a value per node."""
+    return float(
+        sum(
+            4.0 * np.max(diffusion_from_volatility(sigma, kind="field")) / h**2
+            for sigma, h in zip(volatilities, spacing, strict=True)
+        )
+    )
+
+
+def is_a_root_up_to_rounding(
+    u: np.ndarray,
+    residual_norm: float,
+    correction_norm: float,
+    threshold: float,
+    measure: SpatialMeasure,
+    dt: float,
+    *,
+    diffusion_size: float,
+) -> bool:
+    """Whether a Newton iterate ``u`` whose residual is over the step's bound tau_n is a root all the same.
+
+    ``u`` is stored in doubles, so ``D Laplacian`` of it is off by up to about r eps ||u|| however well the step is
+    solved, r being the operator's largest absolute row sum, ``diffusion_size``. Both conditions are needed:
+
+    - The residual is over tau_n by no more than that rounding. Without this one, a small correction would pass for a
+      root whatever the residual, as a stalled iteration's does (#1745).
+    - ``correction_norm``, the L2 norm of Newton's correction from ``u`` over the nodes the residual's norm reads, is
+      within dt tau_n, the error in u that tau_n stands for (CONVENTIONS, § *The measure*, *What a tolerance bounds*).
+      Without this one, an error in u of up to dt r eps ||u|| would pass.
+    """
+    rounding = np.finfo(float).eps * diffusion_size * measure.l2(u)
+    return residual_norm <= threshold + rounding and correction_norm <= dt * threshold
+
+
 def newton_hjb_step(
     U_n_current_newton_iterate: np.ndarray,  # U_new_n_tmp in notebook
     U_n_plus_1_from_hjb_step: np.ndarray,  # U_new_np1 in notebook
@@ -1806,6 +1833,10 @@ def solve_hjb_timestep_newton(
         problem,
     )
 
+    diffusion_size = grid_diffusion_size(
+        [_volatility_at_n(problem, volatility_at_n)], problem.geometry.get_grid_spacing()
+    )
+
     final_residual_norm = np.inf
     converged = False
     stop_reason = "iteration budget exhausted"
@@ -1842,11 +1873,17 @@ def solve_hjb_timestep_newton(
         # iterate's residual described a point nobody received, up to 8.5x better than the truth).
         final_residual_norm = residual_norm
 
-        # Issue #1745: convergence is tested on the RESIDUAL, not on the step. A small step does not
-        # imply a root -- a stalled iteration produces one, and so does a large Jacobian. Measured before
-        # that change, on 1-D FDM_UPWIND solves, the step criterion accepted iterates whose HJB residual
-        # was 59-77x the requested tolerance at N=21 and 267-402x at N=41, worse under refinement.
-        if residual_norm <= threshold:
+        # Convergence is tested on the residual. A small step alone does not imply a root: a stalled iteration
+        # produces one, and so does a large Jacobian (#1745). The step is read only where rounding explains the residual.
+        if residual_norm <= threshold or is_a_root_up_to_rounding(
+            U_n_current_newton_iterate,
+            residual_norm,
+            step_norm,
+            threshold,
+            problem.spatial_measure(),
+            float(problem.dt),
+            diffusion_size=diffusion_size,
+        ):
             converged = True
             break
 

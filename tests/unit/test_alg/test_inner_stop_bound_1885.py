@@ -296,6 +296,31 @@ def test_a_step_whose_oscillations_vanish_stops_on_the_arithmetics_floor(monkeyp
     assert all(r > 0 for r in reads[1::2]), "a step left no rounding residual, so tau = 0 would also stop it"
 
 
+def test_a_residual_that_rounding_holds_over_the_bound_does_not_hide_an_error():
+    """The HJB alone, with a terminal cost of 0.1 cos(2 pi x) and the same plus 1e6: the second U is the first plus 1e6.
+    At 401 nodes the rounding of U, times 4 D / h^2, holds every residual over the bound (#3183), so the stop reads the
+    Newton correction. Read as a wider bound on the residual, that rounding admits an error of 1e-4 of U's oscillation."""
+    c, n, Nt = 1e6, 401, 20
+    problem = MFGProblem(
+        model=Model(
+            hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)), volatility=1.0
+        ),
+        domain=TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[n], boundary_conditions=no_flux_bc(dimension=1)),
+        conditions=Conditions(u_terminal=lambda x: 0.0 * np.asarray(x[0]), m_initial=lambda x: 1.0 + 0.0 * x[0], T=1.0),
+        Nt=Nt,
+    )
+    terminal = 0.1 * np.cos(2 * np.pi * np.linspace(0.0, 1.0, n))
+    ones, zeros = np.ones((Nt + 1, n)), np.zeros((Nt + 1, n))
+    zero, large = HJBFDMSolver(problem), HJBFDMSolver(problem)
+    large.on_inner_failure = "record"
+    U = zero.solve_hjb_system(M_density=ones, U_terminal=terminal, U_coupling_prev=zeros)
+    U_large = large.solve_hjb_system(M_density=ones, U_terminal=terminal + c, U_coupling_prev=zeros)
+    failures = large.inner_solve_failures()
+    assert not failures, f"{len(failures)} of {Nt} steps refused a root"
+    error = np.abs(U_large - c - U).max() / 0.1
+    assert error <= 1e-5, f"U is off by {error:.1e} of its oscillation"
+
+
 # -------------------------------------------------------------------------------------- the fixed point's walls
 
 
@@ -303,7 +328,7 @@ def test_the_fixed_points_norm_is_newtons_on_the_walls_as_on_p(monkeypatch):
     problem = _problem(2, 9, dirichlet_bc(value=0.5, dimension=2))
     grabbed = {}
 
-    def newton(self, F, x0, jacobian=None, converged=None, *, tolerance=None):
+    def newton(self, F, x0, *, tolerance=None, arrived=None):
         grabbed["F"], grabbed["x0"] = F, np.array(x0, dtype=float)
         raise _Captured()
 

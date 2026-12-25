@@ -129,12 +129,13 @@ def _solve(
     steps = []
     inner = solver.nonlinear_solver.solve
 
-    def spy(F, U0, *, tolerance):
+    def spy(F, U0, *, tolerance, arrived=None):
         with warnings.catch_warnings():
             # NewtonSolver warns at stacklevel 2, which this wrapper would become. The warning is hjb_fdm's
             # and is recorded under that file; this test is not about it.
             warnings.filterwarnings("ignore", message="JAX autodiff failed", category=RuntimeWarning)
-            root, info = inner(F, U0, tolerance=tolerance)
+            verdict = {} if arrived is None else {"arrived": arrived}  # the fixed point's solver takes none
+            root, info = inner(F, U0, tolerance=tolerance, **verdict)
         steps.append((np.array(root, copy=True), info))
         return root, info
 
@@ -215,7 +216,7 @@ def test_the_value_iteration_fallback_also_returns_g_at_a_dirichlet_node(monkeyp
     solver, X, Y = _solver(dirichlet_bc(dimension=2, value=0.4))
     solver.on_inner_failure = "fallback"
     failed = SolverInfo(converged=False, iterations=1, residual=1.0, residual_history=[1.0])
-    solver.nonlinear_solver.solve = lambda F, U0, tolerance: (U0, failed)
+    solver.nonlinear_solver.solve = lambda F, U0, tolerance, arrived: (U0, failed)
     u_T = _terminal(X, Y)
     shape = (NT + 1, N, N)
     with pytest.warns(UserWarning, match="Falling back to Value Iteration"):
