@@ -17,7 +17,7 @@
   - Measured at 375122e5: `laplacian_with_bc` and `LaplacianOperator`, given a Dirichlet `g(t) = 0.25 + t` and no
     time, read g(0) in silence. They now refuse it, and with `time=0.5` give what the constant 0.75 gives.
 - **Twelve private HJB-FDM and base-HJB helpers take their time as a required keyword** (#2512, row B2): every library
-  caller passes it, and `scripts/validation/hjb_1d_bc_gradient.py` passes `time=0.0`. They are
+  caller passes it. They are
   `_one_sided_differences_1d`, `_compute_gradient_array_1d` and `_compute_laplacian_1d`, and on `HJBFDMSolver`
   `_solve_single_timestep`, `_compute_gradients_nd`, `_one_sided_differences_nd`, `_evaluate_hamiltonian_nd`,
   `_evaluate_hamiltonian_vectorized`, `_build_advection_matrix_1d` and `_nd`, and `_build_linearized_operator_1d` and

@@ -64,12 +64,12 @@ def _problem() -> MFGProblem:
 def _newton_step_by_definition(problem, bc, preset: str) -> np.ndarray:
     residual = np.asarray(
         compute_hjb_residual(
-            _STATE, np.zeros(_N), _M, problem, 5, None, 0.3, True, bc=bc, numerical_hamiltonian=preset
+            _STATE, np.zeros(_N), _M, problem, 5, False, 0.3, True, bc=bc, numerical_hamiltonian=preset
         ),
         dtype=float,
     )
     jacobian = compute_hjb_jacobian(
-        _STATE, _STATE, _M, problem, 5, None, 0.3, True, bc=bc, numerical_hamiltonian=preset
+        _STATE, _STATE, _M, problem, 5, False, 0.3, True, bc=bc, numerical_hamiltonian=preset
     )
     return _STATE + sparse.linalg.spsolve(jacobian, -residual)
 
@@ -79,7 +79,7 @@ def test_the_step_is_the_newton_step_of_its_own_preset(preset: str):
     problem = _problem()
     bc = problem.geometry.get_boundary_conditions()
     taken, _step_norm, _residual_norm = newton_hjb_step(
-        _STATE, np.zeros(_N), _STATE, _M, problem, 5, None, 0.3, True, bc=bc, numerical_hamiltonian=preset
+        _STATE, np.zeros(_N), _STATE, _M, problem, 5, False, 0.3, True, bc=bc, numerical_hamiltonian=preset
     )
     expected = _newton_step_by_definition(problem, bc, preset)
     other = "rouy_tourin" if preset == "engquist_osher" else "engquist_osher"

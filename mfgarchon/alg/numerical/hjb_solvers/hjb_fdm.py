@@ -264,9 +264,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 - 'fallback': retry a failed nD Newton step with value iteration, and record if that fails too. On
                   the 1-D Newton and the nD fixed point, which have no fallback, it records as 'record' does.
             analytic_jacobian: Which 1D Newton path the solve takes.
-                - None (default): the batch path on the NumPy backend, the per-point path
-                  on any other.
-                - True: the batch path; NumPy backend only (raises otherwise).
+                - None (default) or True: the batch path.
                 - False: the per-point path.
                 The batch path evaluates the Hamiltonian on every node in one call, for the
                 residual and for the analytic (chain-rule) Jacobian, O(Nx) per Newton step. The
@@ -280,31 +278,25 @@ class HJBFDMSolver(BaseHJBSolver):
                 no-flux and periodic) both converged on the same 19, to the same answer within
                 1.2e-12 and in the same number of Picard iterations, and both failed on the
                 other 8. The batch path was 6.4-11.6x faster.
-            backend: 'numpy', 'torch', or None
+            backend: 'numpy' or None, which are the same. The solver computes on NumPy and refuses any other (#2844).
         """
         import warnings
 
         super().__init__(problem)
         grid = require_uniform_grid(problem.geometry, "HJBFDMSolver")
 
-        # Initialize backend
+        # The solver computes on NumPy (#2844). "torch" and "jax" are refused before a backend is made, so neither package
+        # has to be installed; `create_backend` owns the other names.
         from mfgarchon.backends import NumPyBackend, create_backend
 
-        self.backend = create_backend(backend or "numpy")
-
-        # The batch analytic path in compute_hjb_jacobian is gated on backend is None; routing
-        # single-pop solves through it (effective_backend=None in solve_hjb_system) swaps the
-        # O(Nx^2) FD-assembled Jacobian for the O(Nx) chain-rule one (#1607, default since #1884).
-        # NumPy-only: the None path assumes numpy arrays (no to_numpy), so an explicit True fails
-        # loud rather than silently mis-running torch/jax, and the default picks it only on NumPy.
-        # isinstance (not a class-name string) so a NumPyBackend subclass counts as NumPy.
-        on_numpy = isinstance(self.backend, NumPyBackend)
-        self._analytic_jacobian = on_numpy if analytic_jacobian is None else bool(analytic_jacobian)
-        if self._analytic_jacobian and not on_numpy:
-            raise ValueError(
-                "analytic_jacobian=True is a NumPy-only inner-Newton Jacobian assembly "
-                f"(got backend={type(self.backend).__name__}); use the default backend='numpy'."
+        if backend in ("torch", "jax") or not isinstance(create_backend(backend or "numpy"), NumPyBackend):
+            raise NotImplementedError(
+                f"HJBFDMSolver computes on NumPy and cannot use backend={backend!r}. Leave `backend` out, or pass "
+                "backend='numpy' (#2844)."
             )
+
+        # The batch path, with the O(Nx) chain-rule Jacobian, is the default (#1607, #1884).
+        self._analytic_jacobian = True if analytic_jacobian is None else bool(analytic_jacobian)
 
         # Validate and store advection scheme
         valid_schemes = {"gradient_centered", "gradient_upwind"}
@@ -498,7 +490,7 @@ class HJBFDMSolver(BaseHJBSolver):
                     f"you mean (Issue #2036)."
                 )
         # Issue #1071: the multi-population cross-density trajectory is consumed only by the batch
-        # Hamiltonian path (compute_hjb_residual at backend=None); the nD path's per-timestep
+        # Hamiltonian path (compute_hjb_residual); the nD path's per-timestep
         # evaluation is not yet validated for it, so restrict to 1D.
         if cross_density is not None and self.dimension != 1:
             raise NotImplementedError(
@@ -534,13 +526,12 @@ class HJBFDMSolver(BaseHJBSolver):
                 with suppress(AttributeError):
                     logger.debug(f"[DEBUG Issue #542] BC has {len(bc.segments)} segments")
 
-            # backend=None selects the batch Hamiltonian path: the batch residual and the O(Nx) analytic
-            # Jacobian. Issue #1071: a multi-population cross-density trajectory forces it, since the per-point
+            # The batch Hamiltonian path is the batch residual and the O(Nx) analytic Jacobian. Issue #1071: a multi-population cross-density trajectory forces it, since the per-point
             # problem.H() fallback receives only a scalar own-population density. #1607/#1884: the analytic
             # Jacobian, the NumPy default, takes it for a single population too. That path agrees with the
             # per-point one only for a Hamiltonian that evaluates every node correctly at once, so a single-
             # population solve checks that once, and refuses one that does not (#1884).
-            effective_backend = None if (cross_density is not None or self._analytic_jacobian) else self.backend
+            per_point = cross_density is None and not self._analytic_jacobian
 
             # Use optimized 1D solver with BC-aware computation (Issue #542 fix)
             U_solution = base_hjb.solve_hjb_system_backward(
@@ -550,7 +541,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 problem=self.problem,
                 max_newton_iterations=self.max_newton_iterations,
                 newton_tolerance=self.newton_tolerance,
-                backend=effective_backend,
+                per_point=per_point,
                 volatility=volatility,
                 volatility_kind=volatility_kind,
                 use_upwind=self.use_upwind,

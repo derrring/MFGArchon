@@ -1,13 +1,13 @@
 """The 1-D HJB Jacobian is the derivative of the residual it linearises, including at a periodic wrap (#1834).
 
-`compute_hjb_jacobian`'s FD fallback -- the default `HJBFDMSolver` path, since its backend is not None -- took
+`compute_hjb_jacobian`'s FD fallback -- the default `HJBFDMSolver` path until #1884 -- took
 row i's neighbours as ``(i - 1) % Nx`` and ``(i + 1) % Nx``. On the endpoint-inclusive periodic grid a
 `TensorProductGrid` builds, node Nx-1 is node 0, so the residual's ghost for row 0 is ``U[Nx-2]`` and for row
 Nx-1 is ``U[1]``. The `% Nx` columns were never those, and the Hamiltonian half of both wrap entries was
 missing: ``J[0, 19] = -18`` against a residual derivative of ``-155.7`` on #1822's fixture at 6c0610d2, and
 Newton stalled.
 
-Both presets of #2313's numerical Hamiltonian are covered: the FD-fallback arm is the default production path, and it
+Both presets of #2313's numerical Hamiltonian are covered: the FD-fallback arm
 reads the preset through its own gradient of the perturbed state.
 
 Oracle: the definition of a Jacobian. Each column of the central finite difference of `compute_hjb_residual`
@@ -25,7 +25,6 @@ import numpy as np
 
 import mfgarchon.alg.numerical.hjb_solvers.base_hjb as bh
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.backends import create_backend
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
@@ -82,7 +81,6 @@ def test_the_jacobian_is_the_derivative_of_the_residual(
     bc = problem.geometry.get_boundary_conditions()
     bounds = problem.geometry.get_bounds()
     domain_bounds = np.array([[bounds[0][0], bounds[1][0]]])
-    backend = create_backend("numpy") if assembly == "fd_fallback" else None
     worst = 0.0
     for state in _states(identify_endpoints=boundary == "periodic"):
 
@@ -94,7 +92,7 @@ def test_the_jacobian_is_the_derivative_of_the_residual(
                     _M,
                     problem,
                     5,
-                    None,
+                    False,
                     0.3,
                     upwind,
                     bc=bc,
@@ -112,7 +110,7 @@ def test_the_jacobian_is_the_derivative_of_the_residual(
             _M,
             problem,
             5,
-            backend,
+            assembly == "fd_fallback",
             0.3,
             upwind,
             bc=bc,

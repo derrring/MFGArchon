@@ -902,16 +902,8 @@ class TestBoundaryGradientBCAware1384:
 
     @staticmethod
     def _legacy_periodic_grad(U, dx):
-        """The pre-fix per-point gradient (legacy %Nx wraparound), for discrimination."""
-        from mfgarchon.alg.numerical.hjb_solvers import base_hjb
-
-        Nx = len(U)
-        return np.array(
-            [
-                base_hjb._calculate_derivatives(U, i, dx, Nx, upwind=False, precomputed_gradient=None)[(1,)]
-                for i in range(Nx)
-            ]
-        )
+        """The pre-fix gradient, a central difference that wraps at both ends, for discrimination."""
+        return (np.roll(U, -1) - np.roll(U, 1)) / (2 * dx)
 
     def test_boundary_gradient_is_bc_aware_not_periodic(self):
         """Mechanism: for non-periodic BC the boundary momentum differs materially from the

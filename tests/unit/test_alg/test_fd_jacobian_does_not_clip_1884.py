@@ -10,9 +10,8 @@ eps = 1e-7 at |U| about 2e6. The threshold sits between the two.
 
 Oracle: a two-sided difference of `compute_hjb_residual`, computed without reference to the Jacobian code.
 The Hamiltonian is quadratic, so the residual is quadratic in U and a central difference is exact up to
-round-off; the tolerance is relative to the row's scale. Both are called with a NumPy backend, which is
-what routes the Jacobian to the FD fallback (the analytic block, the default since #1884, is reached with
-`backend=None` and is pinned by `test_hjb_jacobian_advection_1896.py`).
+round-off; the tolerance is relative to the row's scale. Both are called with `per_point=True`, which is
+what routes the Jacobian to the FD fallback (the analytic block, the default since #1884, is pinned by `test_hjb_jacobian_advection_1896.py`).
 """
 
 from __future__ import annotations
@@ -23,7 +22,6 @@ import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import compute_hjb_jacobian, compute_hjb_residual
-from mfgarchon.backends import NumPyBackend
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
@@ -53,7 +51,6 @@ def test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip(per
         Nt=10,
     )
     bc = problem.geometry.get_boundary_conditions()
-    backend = NumPyBackend()
     m = np.ones(NX)
     # |p| up to 3.6e6, over the old clip limit at most nodes; the sine keeps the upwind side varying.
     u = 2.0e6 * np.sin(np.pi * X) / np.pi + 1.0e5 * np.sin(6 * np.pi * X)
@@ -61,11 +58,11 @@ def test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip(per
 
     def residual(state):
         return np.asarray(
-            compute_hjb_residual(state, u_next, m, problem, 5, backend, None, upwind, bc=bc, domain_bounds=BOUNDS),
+            compute_hjb_residual(state, u_next, m, problem, 5, True, None, upwind, bc=bc, domain_bounds=BOUNDS),
             dtype=float,
         )
 
-    jacobian = compute_hjb_jacobian(u, u, m, problem, 5, backend, None, upwind, bc=bc, domain_bounds=BOUNDS).toarray()
+    jacobian = compute_hjb_jacobian(u, u, m, problem, 5, True, None, upwind, bc=bc, domain_bounds=BOUNDS).toarray()
     eps = 1.0
     oracle = np.column_stack([(residual(u + eps * e) - residual(u - eps * e)) / (2 * eps) for e in np.eye(NX)])
     error = np.abs(jacobian - oracle) / np.abs(oracle).max(axis=1, keepdims=True)

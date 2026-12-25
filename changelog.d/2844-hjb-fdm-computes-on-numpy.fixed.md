@@ -1,0 +1,5 @@
+- **`HJBFDMSolver` refuses `backend="torch"` and `backend="jax"`, and any other backend that is not NumPy** (Issue #2844). It computes on NumPy. Leave `backend` out, or pass `"numpy"`.
+  - **In 1-D, torch tensors with `backend="torch"` gave wrong value functions with no error on periodic and no-flux grids; recompute such results.** On 21 nodes they differed from the NumPy solve by 0.03 to 0.2, for terminal values of size 0.3. The residual took differences round a ring of the first and last nodes, whatever the boundary condition. On Dirichlet grids the answer was right, and is refused now too. With `backend` left out, the same tensors give the right answer on each of these grids.
+  - NumPy arrays with either backend failed in 1-D with a `TypeError`.
+  - In 2-D the option had no effect, so no 2-D result changes.
+- **With `analytic_jacobian=False`, the gradient on a grid of spacing below $10^{-14}$ is 0, as on the default path** (Issue #2844). It was NaN.

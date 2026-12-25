@@ -764,7 +764,7 @@ def test_an_override_array_is_read_where_it_decides_the_diffusion_branch():
 
 
 def test_the_per_point_residual_names_the_term_it_read():
-    """A1: HJBFDMSolver(analytic_jacobian=False) on NumPyBackend takes the per-point residual, whose naming was off."""
+    """A1: HJBFDMSolver(analytic_jacobian=False) takes the per-point residual, whose naming was off."""
     from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
     from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 

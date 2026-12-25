@@ -81,8 +81,6 @@ def benchmark_backend(backend_name: str, problem):
                 from mfgarchon.backends import create_backend
 
                 solver.backend = create_backend(backend_name)
-                if hasattr(solver.hjb_solver, "backend"):
-                    solver.hjb_solver.backend = solver.backend
                 if hasattr(solver.fp_solver, "backend"):
                     solver.fp_solver.backend = solver.backend
             except ImportError as e:
@@ -221,8 +219,6 @@ def main():
 
         solver = create_standard_solver(problem)
         solver.backend = create_backend("torch", device="mps")
-        if hasattr(solver.hjb_solver, "backend"):
-            solver.hjb_solver.backend = solver.backend
         if hasattr(solver.fp_solver, "backend"):
             solver.fp_solver.backend = solver.backend
 

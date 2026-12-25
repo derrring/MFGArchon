@@ -1,7 +1,7 @@
 {
   "_comment": "Every keyword argument in a docstring example must be a real parameter of the callee it names.",
-  "checked": 968,
-  "blocks": 530,
+  "checked": 950,
+  "blocks": 518,
   "findings": [
     "mfgarchon.geometry.protocol.detect_geometry_type: NetworkGeometry(n_nodes=...)",
     "mfgarchon.geometry.protocol.detect_geometry_type: NetworkGeometry(topology=...)",

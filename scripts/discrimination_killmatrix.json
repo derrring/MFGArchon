@@ -4961,13 +4961,10 @@
       "terminal_condition_pinned_at_initial_index",
       "fp_initial_condition_written_at_final_index"
     ],
-    "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_rejects_non_numpy_backend": [
+    "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_chooses_the_path": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_routes_backend_none": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_the_default_is_analytic_on_numpy_and_does_not_refuse_another_backend": [
+    "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_the_default_is_the_batch_path": [
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[21]": [
@@ -16781,7 +16778,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3637,
+      "kill_count": 3636,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -18012,10 +18009,9 @@
         "tests/unit/test_alg/test_harmonic_is_fictitious_play_2415.py::test_hybrid_mode_records_the_u_map_residual",
         "tests/unit/test_alg/test_hjb_1071_control_cost_lambda.py::test_base_helper_is_shared_across_solvers",
         "tests/unit/test_alg/test_hjb_1071_control_cost_lambda.py::test_control_cost_lambda_derived_from_hamiltonian_not_placeholder",
+        "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_chooses_the_path",
         "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_matches_fd_solution",
-        "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_rejects_non_numpy_backend",
-        "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_routes_backend_none",
-        "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_the_default_is_analytic_on_numpy_and_does_not_refuse_another_backend",
+        "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_the_default_is_the_batch_path",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[21]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[41]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[81]",
