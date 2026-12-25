@@ -1,7 +1,7 @@
 - **HJB-FEM P1 binds `Model(terminal_coupling=...)` on its own discretization** (#1642, stage 1b's G line). On a mesh
   the problem declares G and binds none: `problem.declared_terminal_coupling` holds it, and `terminal_energy` is None
   there. `HJBFEMSolver(order=1)` binds it at construction on the point measure it binds F on, its dofs with the
-  consistent mass matrix's row sums, and returns it from `terminal_binding()`.
+  integral of each one's basis function, and returns it from `terminal_binding()`.
   - `MFGProblem.terminal_value(m_T, binding=, reader=)` reads that binding off a grid. It refuses by name, naming the
     reader:
     - no binding;

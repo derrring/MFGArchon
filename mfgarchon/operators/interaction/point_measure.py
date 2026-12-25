@@ -7,8 +7,8 @@ every cost binds through one route:
 
 - ``GridPointMeasure`` (``mfgarchon.core.coupling_costs``): a problem's grid nodes in the grid's C order, with the
   problem's measure (its trapezoid weights);
-- ``LumpedMassPointMeasure`` (``alg.numerical.fem``): HJB-FEM P1's dofs with its consistent-mass row sums, which
-  ``HJBFEMSolver`` binds the cost on (stage 1b-2);
+- ``LumpedMassPointMeasure`` (``alg.numerical.fem``): HJB-FEM P1's dofs with the mesh's own measure at them, which
+  ``HJBFEMSolver`` binds the cost on (stage 1b-2, #3065);
 - a collocation cloud's points with their clipped Voronoi cells (#2761, item 7).
 
 `bind_on_measure` is the one place a measure is put to use. It checks the measure's contract and refuses a cost
@@ -27,8 +27,8 @@ if TYPE_CHECKING:
 
     from .energy_functionals import EnergyFunctional
 
-# The weights must sum to the domain's measure within this relative tolerance. A grid's trapezoid weights and a P1
-# space's consistent-mass row sums meet it up to round-off.
+# The weights must sum to the domain's measure within this relative tolerance. A grid's trapezoid weights and a mesh's
+# own measure at its vertices meet it up to round-off.
 WEIGHT_SUM_RTOL = 1e-9
 
 

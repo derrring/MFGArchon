@@ -1646,7 +1646,7 @@ axes and refused. The sequence form is the convention, and library code uses it.
   periodic axis that leaves out its end node. A node outside the bounds by more than a rounding is refused (#2769).
   A `CartesianGrid` of the user's own that gives no `measure_weights` is measured by the same rule and under the same
   name, `grid`. A mesh carries its own measure, `mesh`: `MeshData.nodal_measure`, the integral of each vertex's order-1
-  basis function, which sums to the measure of its cells (#3065). A cell of volume 0 or that gives a
+  basis function, which sums to the measure of its cells (#3065). A cell whose computed volume is 0 or that gives a
   corner no positive weight, and an element that is not an order-1 line, triangle, quad, tetrahedron or hexahedron, are
   refused, and so are triangles in 3-D. This does not find every quad or hexahedron whose nodes are in a wrong order. A network is measured on its nodes. Another 1-D geometry's nodes are scattered points, measured by
   `uniform-cell`: their average times the length of the bounds, which counts a hole in the domain. In 2-D and 3-D it is
@@ -2099,8 +2099,8 @@ An accessor, each other public name (`route_inputs.ACCESSORS`), gives no solve a
 one is the user's own; assigned on a built problem it is refused as any public name is.
 
 *Not yet met (#2429): `Model(lagrangian=...)` cannot yet be assembled; `coupling_cost` and
-`terminal_coupling` bind only on a `TensorProductGrid` and through HJB-FEM P1 on a simplex mesh
-(#1642); and `Model`
+`terminal_coupling` bind only on a `TensorProductGrid` and through HJB-FEM P1 on a triangle, quad,
+tetrahedron or hexahedron mesh or a generated `Mesh1D` (#1642, #3065); and `Model`
 defaults the volatility to `0.1` where the legacy constructor gives `0.0`. There is no stationary (ergodic) problem: `ErgodicConditions`, which
 declared one that no `MFGProblem` accepted, is removed (#2648).*
 

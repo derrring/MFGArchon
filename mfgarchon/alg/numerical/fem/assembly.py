@@ -93,7 +93,7 @@ def create_basis(mesh: skfem.Mesh, order: int = 1) -> skfem.Basis:
             f"{bad.size} degenerate mesh element(s) with near-zero measure: e.g. element {int(bad[0])} "
             f"has measure {measures[bad[0]]:.3e} vs a max of {scale:.3e}. Zero-area / collinear / "
             f"coincident-node elements produce NaN stiffness and mass entries silently under assembly "
-            f"(Issue #1489). Remove the degenerate / sliver elements from the mesh."
+            f"(Issue #1489). Mesh that part again."
         )
     return basis
 

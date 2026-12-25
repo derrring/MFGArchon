@@ -1,7 +1,7 @@
-"""#1642 stage 1b-2: HJB-FEM P1 binds ``Model(coupling_cost=...)`` on its own point measure, its dofs with the consistent
-mass matrix's row sums, and the couplers hand that binding to the HJB source.
+"""#1642 stage 1b-2: HJB-FEM P1 binds ``Model(coupling_cost=...)`` on its own point measure, its dofs with the mesh's own
+measure at them, and the couplers hand that binding to the HJB source.
 
-- The measure: the dofs with the mesh's own measure at them (`MeshData.nodal_measure`, #3065), which is the row sums.
+- The measure: the dofs with the mesh's own measure at them (`MeshData.nodal_measure`, #3065).
 - The plumbing: a linear F = int V m, bound by ``PotentialCost(V)``, against the same V as the Hamiltonian's potential,
   through each call site that passes the binding.
 - An exact shift: a constant kernel c adds ``c * mass * (T - t)`` to u, the mass the P1 interpolant's integral.

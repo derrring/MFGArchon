@@ -14,17 +14,20 @@
   and mazes in 2-D and 3-D, and a mesh with points in no cell. The text still starts with "initial density mass", so a
   filter on that prefix hides this warning too.
 - Quad and hexahedron meshes have element volumes, so `Model(coupling_cost=...)` binds on them at order 1. **A
-  problem on a mesh is refused when it is built** if a cell has volume 0 or gives one of its corners no positive weight,
-  or if its elements are not order-1 lines, triangles, quads, tetrahedra or hexahedra. Wedges, pyramids, polygons,
-  8-node quads and triangles in 3-D are refused so.
-  - The FEM solvers refused those elements already, and a cell of volume 0, up to rounding when it is the whole mesh.
-    Such a problem could be built for another purpose, and now cannot.
+  problem on a mesh is refused when it is built** if a cell's computed volume is 0 or a cell gives one of its corners no
+  positive weight, or if its elements are not order-1 lines, triangles, quads, tetrahedra or hexahedra. Wedges,
+  pyramids, polygons, 8-node quads and triangles in 3-D are refused so.
+  - The FEM solvers did not take those elements either, nor a cell below $10^{-12}$ of the largest one, such as a flat
+    cell among others. A problem on such a mesh could be built for another purpose. Now it is refused, except where a
+    flat cell's computed volume rounds to a little above 0: the mesh is then measured with that volume, and FEM refuses
+    it as before.
   - **A mesh with a quad or hexahedron that has its nodes in a wrong order or folds far over itself could be solved, and
-    its problem is now refused.** Check the order of the nodes first; if it is right, split the cell into triangles or
-    tetrahedra. Not every wrong order is refused.
+    its problem is now refused.** Check the order of its nodes first; otherwise mesh that part again. Not every wrong
+    order is refused.
 - **On a quad or hexahedron folded so far that FEM's quadrature points see it, `mass_conservation_error` includes a gap
   between two measures:** FEM's mass takes the Jacobian's absolute value and the mesh's measure its sign (#3172). On the
-  unit square cut into two quads along $(1,0), (c,c), (0,1)$ it is 0.021 at $c = 0.40$ and at rounding at $c = 0.48$.
+  unit square cut into two quads along $(1,0), (c,c), (0,1)$, whose measure is 1, FEM's order-1 mass matrix sums to 1.010
+  at $c = 0.40$ and to 1 up to rounding at $c = 0.48$. How much of that gap the error shows depends on the problem.
 - A generated tetrahedral mesh's volumes, and the `volume_ratio` and volume figures of its quality metrics, can move by
   rounding, at most $1.6 \times 10^{-15}$ relative on three meshes: `MeshData.compute_element_volumes` computes them, and
   `Mesh3D`'s own formula is gone.

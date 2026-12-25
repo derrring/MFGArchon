@@ -162,8 +162,8 @@ class MeshData(_RefusesWritesOnceBuilt):
             raise NotImplementedError(
                 f"Volume computation not implemented for {self.element_type} elements in {self.dimension}D with "
                 f"{self.elements.shape[1]} nodes each, so the mesh has no measure (#3065). There is a formula for order-1 "
-                "lines in 1D, triangles and quads in 2D, and tetrahedra and hexahedra in 3D: split or convert the mesh "
-                "into those."
+                "lines in 1D, triangles and quads in 2D, and tetrahedra and hexahedra in 3D: mesh "
+                "the domain with those."
             )
         return getattr(self, _VOLUME_FORMULAS[self._formula_key()])()
 
@@ -179,11 +179,11 @@ class MeshData(_RefusesWritesOnceBuilt):
         multilinear function through the cell's own map. The orientation a cell lists its vertices in does not matter.
         The measure is read from the vertices, not from ``element_volumes``, which a caller can set.
 
-        A cell that gives one of its corners no positive, finite weight is refused, one of volume 0 among them. This is
-        not a check of the mesh. A sliver is measured by the volume its vertices give, and `fem.assembly.create_basis` refuses
-        it (#1489). A quad with a reflex corner is measured by its true area while its weights stay positive. **A quad or
-        hexahedron whose nodes are listed in a wrong order can pass, and is then measured too small**: every wrong order
-        of a square is refused, but not every one of another quad or of a cube.
+        A cell that gives one of its corners no positive, finite weight is refused, one whose computed volume is 0 among
+        them. This is not a check of the mesh. A sliver is measured by the volume its vertices give, and
+        `fem.assembly.create_basis` refuses it (#1489). A quad with a reflex corner is measured by its true area while
+        its weights stay positive. **A quad or hexahedron whose nodes are listed in a wrong order can pass, and is then
+        measured too small**: every wrong order of a square is refused, but not every one of another quad or of a cube.
         """
         volumes = self._volumes_of_the_cells()
         if self.element_type in _TENSOR_CORNERS:
@@ -193,16 +193,10 @@ class MeshData(_RefusesWritesOnceBuilt):
             shares = np.repeat(volumes[:, None] / corners, corners, axis=1)
         bad = np.flatnonzero(~np.all((shares > 0) & np.isfinite(shares), axis=1))
         if bad.size:
-            flat = {1: "at one point", 2: "on one line", 3: "on one plane"}[self.dimension]
-            remedy = (
-                "Check the order of its nodes first. If the order is right, the cell may fold far over itself: split it "
-                f"into simplices. Remove it only if all its nodes lie {flat}."
-                if self.element_type in _TENSOR_CORNERS
-                else f"A cell whose nodes all lie {flat} has no volume: remove it."
-            )
             raise ValueError(
                 f"{bad.size} of the mesh's {self.num_elements} {self.element_type} elements give a corner no positive, "
-                f"finite weight, the first element {bad[0]}, so the mesh has no measure there (#3065). {remedy}"
+                f"finite weight, the first element {bad[0]}, so the mesh has no measure there (#3065). "
+                "On a quad or a hexahedron, check the order of its nodes first. Otherwise mesh that part again."
             )
         return np.bincount(np.ravel(self.elements), weights=np.ravel(shares), minlength=self.num_vertices)
 
