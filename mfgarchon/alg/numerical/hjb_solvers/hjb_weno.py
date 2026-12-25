@@ -92,8 +92,9 @@ class HJBWENOSolver(BaseHJBSolver):
     the speed at every gradient between them. For another H they need not.
 
     The scheme is not monotone. With no potential, u should stay between the extremes of u_T. On data that vary from node
-    to node, or a kink the grid does not resolve, it can leave them, at walls by several times their range. A smaller
-    step does not help; a grid that resolves the data does (measured, #3174).
+    to node, or a kink the grid does not resolve, it can leave them. A smaller step does not help; a grid that
+    resolves the data does (measured, #3174). At no-flux walls the excess on data that vary from node to node is larger, up
+    to several times their range, because the ghost fill extrapolates them (#3175).
 
     Performance Guide:
     - Use "weno5" for general problems and benchmarking

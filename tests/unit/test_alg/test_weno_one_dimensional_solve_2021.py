@@ -12,7 +12,7 @@ import pytest
 import numpy as np
 
 from mfgarchon.alg.numerical.hjb_solvers.hjb_weno import HJBWENOSolver
-from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.core.hamiltonian import HamiltonianBase, QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.geometry import TensorProductGrid
@@ -20,7 +20,7 @@ from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.utils.non_finite_read import NonFiniteReadError
 
 
-def _solver(dim, n, nt, horizon, control_cost=1.0, sigma=0.3, periodic=False, **terms):
+def _solver(dim, n, nt, horizon, control_cost=1.0, sigma=0.3, periodic=False, hamiltonian=None, **terms):
     axes = {"periodic_dims": tuple(range(dim))} if periodic else {"boundary_conditions": no_flux_bc(dimension=dim)}
     return HJBWENOSolver(
         MFGProblem(
@@ -31,10 +31,21 @@ def _solver(dim, n, nt, horizon, control_cost=1.0, sigma=0.3, periodic=False, **
             components=MFGComponents(
                 m_initial=lambda x: 1.0,
                 u_terminal=lambda x: 0.0,
-                hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=control_cost), **terms),
+                hamiltonian=hamiltonian
+                or SeparableHamiltonian(QuadraticControlCost(control_cost=control_cost), **terms),
             ),
         )
     )
+
+
+class _CheaperControlLater(HamiltonianBase):
+    """H = (1 + t) |p|^2 / 2."""
+
+    def __call__(self, t, x, p, m):
+        return 0.5 * (1 + t) * np.sum(p**2, axis=-1)
+
+    def dp(self, t, x, p, m):
+        return (1 + t) * p
 
 
 def _solve(solver, u_terminal):
@@ -55,16 +66,17 @@ def test_a_constant_term_of_the_hamiltonian_enters_once(dim, terms):
 
 
 @pytest.mark.parametrize(
-    ("dim", "cost", "sigma", "data"), [(1, 0.03, 0.3, "smooth"), (2, 0.03, 0.3, "smooth"), (2, 1.0, 0.01, "random")]
+    ("dim", "cost", "sigma", "seed"), [(1, 0.03, 0.3, None), (2, 0.03, 0.3, None), (2, 1.0, 0.01, 1), (2, 1.0, 0.01, 5)]
 )
-def test_the_solution_keeps_to_the_range_of_its_terminal_data(dim, cost, sigma, data):
+def test_the_solution_keeps_to_the_range_of_its_terminal_data(dim, cost, sigma, seed):
     """With no potential, the exact u stays between the extremes of u_T (comparison with constants); the scheme, which is
     not monotone, does on these data. At control cost 0.03 the old step bound returned NaN in both dimensions. On the
-    random data a Lax-Friedrichs speed read at the mean of the one-sided gradients leaves the range by 0.08."""
-    n = {1: 41, 2: 17 if data == "random" else 9}[dim]
+    random data a Lax-Friedrichs speed read at the mean of the one-sided gradients leaves the range by 0.08 (seed 1), and
+    one read at p_minus alone by 0.003 (seed 5)."""
+    n = {1: 41, 2: 9 if seed is None else 17}[dim]
     solver = _solver(dim, n, 2, 0.3, control_cost=cost, sigma=sigma, periodic=True)
-    if data == "random":
-        u_terminal = np.random.default_rng(1).uniform(-1, 1, (n, n))
+    if seed is not None:
+        u_terminal = np.random.default_rng(seed).uniform(-1, 1, (n, n))
         u_terminal[-1], u_terminal[:, -1] = u_terminal[0], u_terminal[:, 0]
         u_terminal[-1, -1] = u_terminal[0, 0]
     else:
@@ -95,3 +107,8 @@ def test_the_step_bound_adds_the_axes_rates_and_has_no_floor():
     assert alpha[0] > 1.0
     assert alpha[1] < 1e-12
     assert HJBWENOSolver(solver.problem, cfl_number=1.0).cfl_number == 0.5
+    # The speed is read at the stage's time.
+    solver = _solver(2, 11, 6, 0.2, hamiltonian=_CheaperControlLater())
+    u = np.tile(np.cos(np.pi * np.linspace(0, 1, 11))[:, None], (1, 11))
+    at_0, at_2 = (solver._hjb_rhs(u, np.ones((11, 11)), t)[1][0] for t in (0.0, 2.0))
+    assert at_2 == pytest.approx(3 * at_0, rel=1e-12)
