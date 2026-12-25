@@ -41,18 +41,17 @@ from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
-from mfgarchon.core.derivatives import DerivativeTensors, to_multi_index_dict
+from mfgarchon.core.hamiltonian import checked_control
 from mfgarchon.geometry.boundary.applicator_fdm import PreallocatedGhostBuffer
 from mfgarchon.geometry.boundary.types import BCType
-from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
 from mfgarchon.operators.differential.constructors import require_uniform_grid
-from mfgarchon.operators.stencils.finite_difference import gradient_central_on_axis
 from mfgarchon.types.callable_protocols import evaluate_solver_source
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 from mfgarchon.utils.pde_coefficients import resolve_volatility_override, scalar_volatility
 
 from .base_hjb import BaseHJBSolver
+from .h_eval import eval_dH_dp_batch, eval_H_batch
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -61,11 +60,14 @@ if TYPE_CHECKING:
 
 WenoVariant = Literal["weno5", "weno-z", "weno-m", "weno-js"]
 
-# Dimension-dependent stability limits (Issue #967)
-# Advection CFL: for Strang/Godunov splitting, stable CFL ~ 0.5/d.
-_CFL_CAP_1D: float = 0.5
-# Diffusion: forward Euler stability limit 0.5/2^d (conservative halving per dimension).
-_DIFFUSION_CAP_1D: float = 0.25
+# The largest `cfl_number` and `diffusion_stability_factor` the step uses. They hold in every dimension, because the
+# step bound adds the rates of the axes (`_stable_step`, #3174).
+_CFL_CAP: float = 0.5
+_DIFFUSION_CAP: float = 0.25
+# How far past the bound of a later stage a sub-step may reach before it is redone. The caps leave this room: at twice
+# the bound the advection number is at most 1 and the diffusion number sigma^2 dt / h^2 at most 1/2, where `tvd_rk3` is
+# still stable. `explicit_euler` is not, over many such steps, but no sub-step starts longer than its own bound.
+_REDO_FACTOR: float = 2.0
 
 
 class HJBWENOSolver(BaseHJBSolver):
@@ -86,31 +88,22 @@ class HJBWENOSolver(BaseHJBSolver):
     1. WENO spatial reconstruction with variant-specific weights
     2. Central differences for diffusion term -(σ²/2)Δu
     3. TVD-RK3 or explicit Euler time integration
-    4. Hamiltonian splitting for nonlinear terms
-    5. Dimensional splitting (Strang/Godunov) for multi-dimensional problems
+    4. One unsplit step in every dimension (#3174): each stage reads H once per node, at the full gradient, the node's
+       coordinates and the stage's time, with a Lax-Friedrichs term per axis
 
-    Dimensional Splitting for Multi-D:
-        For 2D/3D problems, uses operator splitting to reduce to 1D sweeps:
-        - Strang splitting (default): X → Y → X (2nd order accurate)
-        - Godunov splitting: X → Y (1st order accurate)
+    The Lax-Friedrichs speed of an axis, which also bounds the step, is the largest ``|dH/dp_d|`` over the nodes, read
+    at the left- and at the right-biased gradient. For an H that is convex in p and a sum over the axes, the two bound
+    the speed at every gradient between them. For another H they need not. On smooth data with little diffusion, the
+    dissipation of reading it at both rather than at their mean costs up to 9% more error on the cases measured (#3174).
 
-        **Isotropy Assumption**: Dimensional splitting works best when the Hamiltonian
-        is approximately isotropic (no strong directional preference).
+    For an H that is not convex in p, the answer can depend on ``cfl_number``. In 43 cases with H = cos(3p)/k it was off by
+    up to 81% of its range at the default 0.3, and by at most 3% at 0.1. Solve again with a smaller one and compare.
 
-        ✅ Works excellently for:
-        - Standard MFG: H = (1/2)|∇u|² - V(x) - F(m) (isotropic, default)
-        - Isotropic control costs: H = (1/p)|∇u|^p + ...
-        - Smooth solutions with moderate CFL numbers
-
-        ⚠️ May introduce larger errors for:
-        - Anisotropic Hamiltonians: H = (1/2)∇u·Q·∇u with Q ≠ I
-        - Traffic/network problems with directional flow
-        - Strong cross-derivative coupling
-
-        For anisotropic problems, consider:
-        1. Run convergence tests (solve with Δt, Δt/2, Δt/4)
-        2. Use smaller CFL number (reduce from 0.3 to 0.1-0.2)
-        3. Alternative: HJBFDMSolver (no splitting) or HJBSemiLagrangianSolver
+    The scheme is not monotone. With no potential, u should stay between the extremes of u_T. On data the grid does not
+    resolve, such as values that vary from node to node or a kink, it can leave them. A smaller step does not help; a grid
+    that resolves the data does (measured, #3174). At no-flux walls the excess on such data is larger, up to 95 times
+    their range in the cases measured, because the ghost fill extrapolates them (#3175). A forcing the grid does not
+    resolve can carry u off in the same way.
 
     Performance Guide:
     - Use "weno5" for general problems and benchmarking
@@ -147,26 +140,20 @@ class HJBWENOSolver(BaseHJBSolver):
         weno_z_parameter: float = 1.0,
         weno_m_parameter: float = 1.0,
         time_integration: str = "tvd_rk3",
-        splitting_method: str = "strang",
         max_substeps: int = 10000,
     ):
         """
         Initialize WENO family HJB solver with multi-dimensional support.
 
-        Automatically detects problem dimension and applies appropriate WENO schemes:
-        - 1D: Direct WENO reconstruction
-        - 2D/3D: Dimensional splitting approach with WENO in each direction
-
         Args:
             problem: MFG problem instance (1D, 2D, 3D, or high-dimensional)
             weno_variant: WENO scheme variant ("weno5", "weno-z", "weno-m", "weno-js")
-            cfl_number: CFL number for advection terms (typically 0.1-0.5 for 1D, 0.1-0.3 for 2D+)
-            diffusion_stability_factor: Stability factor for diffusion (typically 0.25 for 1D, 0.125 for 2D+)
+            cfl_number: CFL number for advection terms (typically 0.1-0.5). The step uses at most 0.5
+            diffusion_stability_factor: Stability factor for diffusion (typically 0.25). The step uses at most 0.25
             weno_epsilon: WENO smoothness parameter (typically 1e-6)
             weno_z_parameter: WENO-Z τ parameter for enhanced resolution (typically 1.0)
             weno_m_parameter: WENO-M mapping parameter for critical points (typically 1.0)
             time_integration: Time integration scheme ("tvd_rk3", "explicit_euler")
-            splitting_method: Dimensional splitting method for 2D+ ("strang", "godunov")
             max_substeps: Safety cap on CFL/diffusion-stable sub-steps per backward time
                 interval (Issue #1180). Each interval is sub-stepped until the full ``dt``
                 is covered; the solve fails loud if this cap is hit (mirrors the
@@ -181,7 +168,6 @@ class HJBWENOSolver(BaseHJBSolver):
             raise ValueError(f"Unknown WENO variant: {weno_variant}")
 
         self.weno_variant = weno_variant
-        self.splitting_method = splitting_method
 
         # Detect problem dimension
         self.dimension = self._detect_problem_dimension()
@@ -189,7 +175,7 @@ class HJBWENOSolver(BaseHJBSolver):
         self._volatility = scalar_volatility(problem.volatility, consumer="HJBWENOSolver")
         self.hjb_method_name = f"{self.dimension}D-WENO-{weno_variant.upper()}"
 
-        # Store raw parameters for validation, then adjust for dimension
+        # Store raw parameters for validation, then cap them
         self.cfl_number = cfl_number
         self.diffusion_stability_factor = diffusion_stability_factor
         self.weno_epsilon = weno_epsilon
@@ -198,12 +184,9 @@ class HJBWENOSolver(BaseHJBSolver):
         self.time_integration = time_integration
         self.max_substeps = max_substeps
 
-        # Validate user-provided parameters before dimension adjustment
         self._validate_parameters()
-
-        # Apply dimension-dependent stability caps
-        self.cfl_number = self._adjust_cfl_for_dimension(cfl_number)
-        self.diffusion_stability_factor = self._adjust_diffusion_factor_for_dimension(diffusion_stability_factor)
+        self.cfl_number = min(cfl_number, _CFL_CAP)
+        self.diffusion_stability_factor = min(diffusion_stability_factor, _DIFFUSION_CAP)
 
         # Setup dimension-specific grid information
         self._setup_dimensional_grid()
@@ -211,9 +194,6 @@ class HJBWENOSolver(BaseHJBSolver):
         # Setup ghost cell buffer for boundary handling (composition pattern)
         # WENO5 requires 2 ghost cells on each side for the 5-point stencil
         self._setup_ghost_buffer()
-
-        # Setup WENO coefficients (shared across variants)
-        self._setup_weno_coefficients()
 
     def _validate_parameters(self) -> None:
         """Validate all solver parameters."""
@@ -235,9 +215,6 @@ class HJBWENOSolver(BaseHJBSolver):
                 f"but never applied in the WENO-M mapping. Only the default 1.0 is supported."
             )
 
-        if self.splitting_method not in ["strang", "godunov"]:
-            raise ValueError(f"Unknown splitting method: {self.splitting_method}")
-
     def _detect_problem_dimension(self) -> int:
         """Detect spatial dimension from geometry (unified interface, NO hasattr)."""
         # Primary: geometry.dimension (standard for all modern problems)
@@ -256,42 +233,13 @@ class HJBWENOSolver(BaseHJBSolver):
             "Cannot determine problem dimension. Ensure problem has 'geometry' with 'dimension' attribute."
         )
 
-    def _adjust_cfl_for_dimension(self, base_cfl: float) -> float:
-        """Adjust CFL number based on problem dimension for stability.
-
-        For dimensional splitting, the stable CFL scales as ~1/d.
-        Cap = _CFL_CAP_1D / dimension.
-        """
-        cap = _CFL_CAP_1D / self.dimension
-        return min(base_cfl, cap)
-
-    def _adjust_diffusion_factor_for_dimension(self, base_factor: float) -> float:
-        """Adjust diffusion stability factor based on problem dimension.
-
-        For forward Euler diffusion with splitting, the stable factor
-        halves per added dimension: _DIFFUSION_CAP_1D / 2^(d-1).
-        """
-        cap = _DIFFUSION_CAP_1D / (2 ** (self.dimension - 1))
-        return min(base_factor, cap)
-
     def _setup_dimensional_grid(self) -> None:
         """Setup grid information from geometry (standard interface, NO hasattr)."""
         # Use standard geometry interface - all modern problems support this
         geometry = self.problem.geometry
         self.num_grid_points = list(geometry.get_grid_shape())
         self.grid_spacing = list(geometry.get_grid_spacing())
-        self._spans = periodic_axis_spans(geometry)
-
-        # Backward compatibility: set _x, _y, _z attributes for internal WENO code
-        if self.dimension >= 1:
-            self.num_grid_points_x = self.num_grid_points[0]
-            self.grid_spacing_x = self.grid_spacing[0]
-        if self.dimension >= 2:
-            self.num_grid_points_y = self.num_grid_points[1]
-            self.grid_spacing_y = self.grid_spacing[1]
-        if self.dimension >= 3:
-            self.num_grid_points_z = self.num_grid_points[2]
-            self.grid_spacing_z = self.grid_spacing[2]
+        self._nodes = np.asarray(geometry.get_spatial_grid())
 
     def _setup_ghost_buffer(self) -> None:
         """
@@ -330,7 +278,7 @@ class HJBWENOSolver(BaseHJBSolver):
         domain_bounds = self._get_domain_bounds()
 
         # Single nD ghost buffer for every dimension. update_ghosts() fills ghosts
-        # on all axes; each directional sweep reads the BC-correct line along its
+        # on all axes; each axis' derivatives read the BC-correct line along their
         # axis from the padded buffer (Issue #1200 -- replaces the former
         # per-dimension special-casing and the multi-D None placeholder).
         self.ghost_buffer = PreallocatedGhostBuffer(
@@ -382,387 +330,113 @@ class HJBWENOSolver(BaseHJBSolver):
 
         return np.array(bounds)
 
-    def _setup_weno_coefficients(self) -> None:
-        """Setup WENO reconstruction coefficients (shared across variants)."""
-        # Optimal linear weights
-        self.d_plus = np.array([3 / 10, 3 / 5, 1 / 10])  # d₀, d₁, d₂ for positive reconstruction
-        self.d_minus = np.array([1 / 10, 3 / 5, 3 / 10])  # d₀, d₁, d₂ for negative reconstruction
-
-        # Stencil coefficients for polynomial reconstruction
-        # Positive reconstruction coefficients (left-to-right bias)
-        self.c_plus = np.array(
-            [
-                [1 / 3, -7 / 6, 11 / 6],  # S₀: u_{i-2}, u_{i-1}, u_i
-                [-1 / 6, 5 / 6, 1 / 3],  # S₁: u_{i-1}, u_i, u_{i+1}
-                [1 / 3, 5 / 6, -1 / 6],  # S₂: u_i, u_{i+1}, u_{i+2}
-            ]
-        )
-
-        # Negative reconstruction coefficients (right-to-left bias).
-        # Each row is dotted (in _weno_reconstruction) against the reversed
-        # sub-stencil slice, so the value ordering below matches that dot:
-        # the k-th comment lists values in the same order as the coefficients.
-        self.c_minus = np.array(
-            [
-                [-1 / 6, 5 / 6, 1 / 3],  # S₀: u_i, u_{i-1}, u_{i-2}
-                [1 / 3, 5 / 6, -1 / 6],  # S₁: u_{i+1}, u_i, u_{i-1}
-                [1 / 3, -7 / 6, 11 / 6],  # S₂: u_{i+2}, u_{i+1}, u_i
-            ]
-        )
-
-    def _compute_weno_weights(self, values: np.ndarray, i: int) -> tuple[np.ndarray, np.ndarray]:
+    def solve_hjb_step(self, u_current: np.ndarray, m_current: np.ndarray, dt: float, time: float) -> np.ndarray:
         """
-        Compute WENO weights using the selected variant.
+        One backward step of length ``dt``, in any dimension.
+
+        ``dt`` is taken as handed and no step is redone: the caller has to keep it within the stable step at every
+        stage. A flat ``u_current`` gives no warning, since its speed is 0 until the forcing has built a gradient.
+        ``solve_hjb_system`` does both.
 
         Args:
-            values: Array of function values
-            i: Grid point index
-
-        Returns:
-            (w_plus, w_minus): WENO weights for upwind and downwind reconstruction
-        """
-        # Extract safe stencil values
-        n = len(values)
-        i_safe = max(2, min(i, n - 3))  # Ensure valid 5-point stencil
-        u = values[i_safe - 2 : i_safe + 3]  # 5-point stencil: u_{i-2} to u_{i+2}
-
-        # Compute smoothness indicators (same for all variants)
-        beta = self._compute_smoothness_indicators(u)
-
-        # Select weight calculation based on variant
-        if self.weno_variant == "weno5" or self.weno_variant == "weno-js":
-            w_plus = self._compute_classic_weights(beta, self.d_plus)
-            w_minus = self._compute_classic_weights(beta[::-1], self.d_minus)
-        elif self.weno_variant == "weno-z":
-            tau = self._compute_tau_indicator(u)
-            w_plus = self._compute_z_weights(beta, tau, self.d_plus)
-            w_minus = self._compute_z_weights(beta[::-1], tau, self.d_minus)
-        elif self.weno_variant == "weno-m":
-            w_plus = self._compute_mapped_weights(beta, self.d_plus)
-            w_minus = self._compute_mapped_weights(beta[::-1], self.d_minus)
-        else:
-            raise ValueError(f"Unknown WENO variant: {self.weno_variant}")
-
-        return w_plus, w_minus
-
-    def _compute_smoothness_indicators(self, u: np.ndarray) -> np.ndarray:
-        """
-        Compute WENO smoothness indicators β for 3-point sub-stencils.
-
-        Args:
-            u: 5-point stencil values [u_{i-2}, u_{i-1}, u_i, u_{i+1}, u_{i+2}]
-
-        Returns:
-            β: Array of 3 smoothness indicators [β₀, β₁, β₂]
-        """
-        # Sub-stencil S₀: u_{i-2}, u_{i-1}, u_i
-        beta_0 = (13 / 12) * (u[0] - 2 * u[1] + u[2]) ** 2 + (1 / 4) * (u[0] - 4 * u[1] + 3 * u[2]) ** 2
-
-        # Sub-stencil S₁: u_{i-1}, u_i, u_{i+1}
-        beta_1 = (13 / 12) * (u[1] - 2 * u[2] + u[3]) ** 2 + (1 / 4) * (u[1] - u[3]) ** 2
-
-        # Sub-stencil S₂: u_i, u_{i+1}, u_{i+2}
-        beta_2 = (13 / 12) * (u[2] - 2 * u[3] + u[4]) ** 2 + (1 / 4) * (3 * u[2] - 4 * u[3] + u[4]) ** 2
-
-        return np.array([beta_0, beta_1, beta_2])
-
-    def _compute_classic_weights(self, beta: np.ndarray, d: np.ndarray) -> np.ndarray:
-        """
-        Compute classic WENO5/WENO-JS weights.
-
-        Args:
-            beta: Smoothness indicators [β₀, β₁, β₂]
-            d: Linear weights [d₀, d₁, d₂]
-
-        Returns:
-            w: Classic WENO nonlinear weights [w₀, w₁, w₂]
-        """
-        # Classic WENO weight formula
-        alpha = d / (self.weno_epsilon + beta) ** 2
-        w = alpha / np.sum(alpha)
-        return w
-
-    def _compute_tau_indicator(self, u: np.ndarray) -> float:
-        """
-        Compute global smoothness indicator τ for WENO-Z scheme.
-
-        Args:
-            u: 5-point stencil values [u_{i-2}, u_{i-1}, u_i, u_{i+1}, u_{i+2}]
-
-        Returns:
-            τ: Global smoothness indicator
-        """
-        # WENO-Z τ₅ indicator using 4th-order differences
-        tau = abs(u[0] - 4 * u[1] + 6 * u[2] - 4 * u[3] + u[4])
-        return tau
-
-    def _compute_z_weights(self, beta: np.ndarray, tau: float, d: np.ndarray) -> np.ndarray:
-        """
-        Compute WENO-Z weights with τ modification for enhanced resolution.
-
-        Args:
-            beta: Smoothness indicators [β₀, β₁, β₂]
-            tau: Global smoothness indicator
-            d: Linear weights [d₀, d₁, d₂]
-
-        Returns:
-            w: WENO-Z nonlinear weights [w₀, w₁, w₂]
-        """
-        # WENO-Z enhancement with τ-based modification
-        tau_modified = (tau / (beta + self.weno_epsilon)) ** self.weno_z_parameter
-        alpha = d * (1.0 + tau_modified)
-        w = alpha / np.sum(alpha)
-        return w
-
-    def _compute_mapped_weights(self, beta: np.ndarray, d: np.ndarray) -> np.ndarray:
-        """
-        Compute WENO-M mapped weights for better critical point handling.
-
-        Args:
-            beta: Smoothness indicators [β₀, β₁, β₂]
-            d: Linear weights [d₀, d₁, d₂]
-
-        Returns:
-            w: WENO-M mapped weights [w₀, w₁, w₂]
-        """
-        # Compute classic weights first
-        alpha_classic = d / (self.weno_epsilon + beta) ** 2
-        w_classic = alpha_classic / np.sum(alpha_classic)
-
-        # Apply mapping function for better critical point behavior
-        # Henrick mapping: g(ω) = ω(d + d²/ω - d) / (d + d²/ω - 1)
-        w_mapped = np.zeros_like(w_classic)
-        for k in range(len(d)):
-            if w_classic[k] > self.weno_epsilon:
-                g_w = w_classic[k] * (d[k] + d[k] ** 2 / w_classic[k] - d[k]) / (d[k] + d[k] ** 2 / w_classic[k] - 1.0)
-                w_mapped[k] = max(g_w, 0.0)  # Ensure positivity
-            else:
-                w_mapped[k] = 0.0
-
-        # Renormalize
-        w_sum = np.sum(w_mapped)
-        if w_sum > self.weno_epsilon:
-            w_mapped /= w_sum
-        else:
-            w_mapped = d  # Fallback to linear weights
-
-        return w_mapped
-
-    def _weno_reconstruction(self, values: np.ndarray, i: int) -> tuple[float, float]:
-        """
-        Perform WENO reconstruction to get left and right interface values.
-
-        Args:
-            values: Array of cell-centered values
-            i: Interface index (between cells i and i+1)
-
-        Returns:
-            (u_left, u_right): Reconstructed values at interface
-        """
-        # Get WENO weights using selected variant
-        w_plus, w_minus = self._compute_weno_weights(values, i)
-
-        # Extract stencil for reconstruction
-        n = len(values)
-        i_safe = max(2, min(i, n - 3))
-        u = values[i_safe - 2 : i_safe + 3]
-
-        # Reconstruct using weighted combination of sub-stencil polynomials
-        u_left = 0.0
-        u_right = 0.0
-
-        for k in range(3):
-            # Left reconstruction (positive direction)
-            u_left += w_plus[k] * np.dot(self.c_plus[k], u[k : k + 3])
-
-            # Right reconstruction (negative direction) - fix indexing
-            if k == 0:
-                u_vals = u[2::-1]  # [u2, u1, u0]
-            elif k == 1:
-                u_vals = u[3:0:-1]  # [u3, u2, u1]
-            else:  # k == 2
-                u_vals = u[4:1:-1]  # [u4, u3, u2]
-
-            u_right += w_minus[k] * np.dot(self.c_minus[k], u_vals)
-
-        return u_left, u_right
-
-    def solve_hjb_step(
-        self, u_current: np.ndarray, m_current: np.ndarray, dt: float, time: float | None = None
-    ) -> np.ndarray:
-        """
-        Solve one 1D backward time step of the HJB equation (axis 0).
-
-        Multi-dimensional sweeps call ``_solve_hjb_step_axis`` directly with the
-        target axis; this is the public 1D entry point.
-
-        Args:
-            u_current: Current value function
-            m_current: Current density
+            u_current: Current value function, one value per grid node
+            m_current: Current density, likewise
             dt: Time step size
-            time: The time the step starts from, the later end of the interval: each stage reads the boundary
-                value at its own time from it (#2605). With none, a value that declares ``t`` is refused.
+            time: The time the step starts from, the later end of the interval. Each stage reads the Hamiltonian and
+                the boundary value at its own time from it (#2605, #3022).
 
         Returns:
             u_new: Updated value function after one time step
         """
-        return self._solve_hjb_step_axis(u_current, m_current, dt, axis=0, t_now=time)
+        self._refuse_another_shape(u_current=u_current, m_current=m_current)
+        k1, _ = self._hjb_rhs(u_current, m_current, time)
+        return self._advance(u_current, k1, m_current, dt, time)[0]
 
-    def _solve_hjb_step_axis(
+    def _advance(
         self,
         u: np.ndarray,
+        k1: np.ndarray,
         m: np.ndarray,
         dt: float,
-        axis: int,
-        source_fn: Callable | None = None,
-        t_now: float | None = None,
-    ) -> np.ndarray:
-        """One backward time step of the 1D HJB operator along ``axis``.
+        t_now: float,
+        source_fn: Callable[[float], np.ndarray] | None = None,
+    ) -> tuple[np.ndarray, float]:
+        """Advance ``u`` by ``dt`` backward from ``t_now``, with ``k1`` the right-hand side already read there.
 
-        The spatial discretisation (HJ-WENO5 derivatives + Lax-Friedrichs
-        numerical Hamiltonian + central diffusion) is supplied by
-        ``_compute_hjb_rhs_axis``; this method only advances it in time. Used for
-        the 1D solve (axis 0) and for every direction of the multi-D
-        dimensional split.
+        Returns the new values and the longest step the stages after the first allow, which the caller judges.
+
+        Each stage reads H, the boundary value and the source at its own time (#1991, #2605, #3022): backward marching
+        mirrors the forward SSP-RK3 stage times t, t + dt, t + dt/2 into t, t - dt, t - dt/2. A source added after the
+        step would be explicit Euler for the source, and first order.
         """
-
-        # Issue #1991: the MMS forcing must enter each SSP-RK3 stage at that stage's own time,
-        # not be added once after the step. Added afterwards it is explicit Euler for the source
-        # and caps the whole scheme at O(dt) -- measured: the error halved with dt at fixed dx
-        # (1.445e-3 -> 9.16e-5 over 16x refinement, EOC 1.00), hiding the spatial order the study
-        # exists to measure. Backward marching mirrors the forward SSP-RK3 stage times
-        # t, t + dt, t + dt/2 into t, t - dt, t - dt/2.
-        # The boundary value is read on the same clock (#2605): each stage's ghosts at that stage's time. With no
-        # `t_now`, a value that declares t is refused at the ghost fill; a constant needs none.
-        def src(dt_offset):
-            if source_fn is None:
-                return 0.0
-            return np.asarray(source_fn(t_now + dt_offset), dtype=float).reshape(u.shape)
-
-        def rhs(field, dt_offset):
-            return self._compute_hjb_rhs_axis(field, m, axis, None if t_now is None else t_now + dt_offset)
-
         if self.time_integration == "tvd_rk3":
-            # Stage 1
-            k1 = rhs(u, 0.0) + src(0.0)
             u1 = u + dt * k1
-            # Stage 2
-            k2 = rhs(u1, -dt) + src(-dt)
+            k2, alpha_2 = self._hjb_rhs(u1, m, t_now - dt, source_fn)
             u2 = (3 / 4) * u + (1 / 4) * u1 + (1 / 4) * dt * k2
-            # Stage 3
-            k3 = rhs(u2, -0.5 * dt) + src(-0.5 * dt)
-            return (1 / 3) * u + (2 / 3) * u2 + (2 / 3) * dt * k3
+            k3, alpha_3 = self._hjb_rhs(u2, m, t_now - 0.5 * dt, source_fn)
+            u_new = (1 / 3) * u + (2 / 3) * u2 + (2 / 3) * dt * k3
+            return u_new, min(self._stable_step(alpha_2), self._stable_step(alpha_3))
         elif self.time_integration == "explicit_euler":
-            return u + dt * (rhs(u, 0.0) + src(0.0))
+            return u + dt * k1, float("inf")
         else:
             raise ValueError(f"Unknown time integration: {self.time_integration}")
 
-    def _evaluate_hamiltonian(self, x_idx: int, m_val: float, grad: float, direction: tuple[int, ...] = (1,)) -> float:
+    def _hjb_rhs(
+        self,
+        u: np.ndarray,
+        m: np.ndarray,
+        time: float,
+        source_fn: Callable[[float], np.ndarray] | None = None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """``-du/dt`` at every node and the speed of each axis, in any dimension (#3174).
+
+            -du/dt = -H(t, x, (p_minus + p_plus)/2, m) + sum_d (alpha_d/2) (p_plus_d - p_minus_d)
+                     + (sigma^2/2) Lap u + source
+
+        ``p_minus`` / ``p_plus`` hold the Osher-Shu HJ-WENO5 one-sided derivatives of all axes, and ``alpha_d``, the
+        Lax-Friedrichs speed, is the largest ``|dH/dp_d|`` over the nodes at either of them. The Lax-Friedrichs term
+        damps the high-frequency modes a central difference amplifies (#1200), and is O(h^5) where the field is smooth.
         """
-        Evaluate the Hamiltonian at a point using problem.H() interface.
-
-        This method calls problem.H() if available, falling back to the default
-        quadratic MFG Hamiltonian H = |p|²/2 + m*p for backward compatibility.
-
-        Note: For dimensional splitting, only the partial gradient in the current
-        direction is provided. This assumes separable/isotropic Hamiltonians.
-
-        Args:
-            x_idx: Grid index for spatial position
-            m_val: Density value at this point
-            grad: Gradient value (partial derivative in the specified direction)
-            direction: Derivative direction tuple, e.g., (1,) for x, (0,1) for y
-
-        Returns:
-            Hamiltonian value H(x, grad, m)
-        """
-        # Build partial gradient vector from direction
-        # direction (1,) = x, (0,1) = y, (0,0,1) = z
-        dimension = len(direction)
-        grad_vector = np.zeros(dimension)
-        # Find which dimension has the non-zero entry
-        for i, d in enumerate(direction):
-            if d == 1:
-                grad_vector[i] = grad
-                break
-
-        # Build DerivativeTensors
-        derivs = DerivativeTensors.from_gradient(grad_vector)
-
-        # Try to use problem.H() interface with DerivativeTensors (NO hasattr per CLAUDE.md)
-        try:
-            return self.problem.H(x_idx, m_val, derivs=derivs)
-        except TypeError:
-            # Legacy: convert to multi-index dict format
-            try:
-                legacy_derivs = to_multi_index_dict(derivs)
-                return self.problem.H(x_idx, m_val, derivs=legacy_derivs)
-            except (TypeError, AttributeError):
-                pass
-        except AttributeError:
-            pass
-
-        # Issue #1071 / fail-fast: do NOT silently fall back to a hardcoded Hamiltonian
-        # H = 0.5*|p|^2 + m*p. That substitutes the WRONG physics (a specific LQ-congestion
-        # model) for whatever the caller actually defined, returning a plausible-but-incorrect
-        # solution with no error — the silent-fallback class this codebase forbids.
-        raise ValueError(
-            "HJB WENO: no Hamiltonian available (problem.H is absent / raised). Provide a "
-            "problem exposing H, e.g. MFGProblem(components=MFGComponents(hamiltonian=...)). "
-            "The solver will not silently substitute the LQ default H=0.5*|p|^2 + m*p "
-            "(Issue #1071, fail-fast)."
-        )
-
-    def _compute_hjb_rhs_axis(self, u: np.ndarray, m: np.ndarray, axis: int, time: float | None) -> np.ndarray:
-        """Right-hand side of the HJB equation along a single ``axis``.
-
-        Implements the monotone Hamilton-Jacobi discretisation (Issue #1200):
-
-            RHS = -Hhat(p_minus, p_plus) + D * d^2u/dx_axis^2
-
-        where ``p_minus`` / ``p_plus`` are the Osher-Shu HJ-WENO5 one-sided nodal
-        derivatives along ``axis`` and ``Hhat`` is the global Lax-Friedrichs
-        numerical Hamiltonian
-
-            Hhat = H((p_minus + p_plus)/2) - (alpha/2) * (p_plus - p_minus),
-            alpha = max |dH/dp|.
-
-        The LF viscosity (proportional to ``p_plus - p_minus ~ dx * u_xx``) damps
-        the high-frequency modes the previous central-difference scheme amplified,
-        while staying O(h^5) where the field is smooth. ``D = sigma^2/2``. Works in
-        any dimension: the field is padded on every axis and differentiated along
-        ``axis`` only, so this single operator serves both the 1D solve and each
-        direction of the multi-D dimensional split.
-        """
-        dx = self.grid_spacing[axis]
         g = self.ghost_depth
-
-        # BC-aware ghost padding on every axis, the boundary value read at the stage's `time` (#2605); the line
-        # along `axis` is then exact.
+        # BC-aware ghost padding on every axis, the boundary value read at the stage's `time` (#2605)
         self.ghost_buffer.interior[:] = u
         self.ghost_buffer.update_ghosts(time=time)
         u_padded = self.ghost_buffer.padded
 
-        # One-sided HJ-WENO5 derivatives along `axis`.
-        p_minus, p_plus = self._weno5_hj_derivatives(u_padded, axis, dx)
+        p_minus = np.empty((u.size, self.dimension))
+        p_plus = np.empty((u.size, self.dimension))
+        laplacian = np.zeros(u.shape)
+        for axis, h in enumerate(self.grid_spacing):
+            left, right = self._weno5_hj_derivatives(u_padded, axis, h)
+            p_minus[:, axis], p_plus[:, axis] = left.ravel(), right.ravel()
+            # The line along `axis` with its nearest ghosts, the other axes restricted to the interior
+            line = [slice(g, -g)] * self.dimension
+            line[axis] = slice(g - 1, 1 - g)
+            laplacian += np.diff(u_padded[tuple(line)], n=2, axis=axis) / h**2
 
-        # Central second derivative along `axis` (ghost cells make it valid everywhere).
-        # Restrict non-swept axes to interior so u_aa is interior-shaped on all axes.
-        interior = [slice(g, -g)] * u_padded.ndim
-        interior[axis] = slice(None)
-        ua = np.moveaxis(u_padded[tuple(interior)], axis, -1)
-        n = ua.shape[-1] - 2 * g
-        u_aa = (ua[..., g + 1 : g + 1 + n] - 2.0 * ua[..., g : g + n] + ua[..., g - 1 : g - 1 + n]) / dx**2
-        u_aa = np.moveaxis(u_aa, -1, axis)
+        H_class, m_flat = self.problem.hamiltonian_class, np.ravel(m)
+        h_mid = eval_H_batch(H_class, self._nodes, m_flat, 0.5 * (p_minus + p_plus), time)
+        speeds = [
+            checked_control(
+                eval_dH_dp_batch(H_class, self._nodes, m_flat, p, time),
+                p,
+                reader="HJBWENOSolver",
+                source=H_class,
+                m=m_flat,
+                method="evaluate_dp",
+            )
+            for p in (p_minus, p_plus)
+        ]
+        refuse_a_non_finite_read(
+            "HJBWENOSolver", f"the stage at t={time:g}", {"the Hamiltonian": h_mid, "its derivative in p": speeds}
+        )
+        alpha = np.abs(speeds).max(axis=(0, 1))
 
-        # Per-direction Hamiltonian value at the averaged momentum + LF dissipation.
-        p_mid = 0.5 * (p_minus + p_plus)
-        direction = tuple(1 if d == axis else 0 for d in range(self.dimension))
-        h_mid, alpha = self._directional_hamiltonian_and_speed(m, p_mid, direction, axis)
-        h_hat = h_mid - 0.5 * alpha * (p_plus - p_minus)
-
-        diffusion = diffusion_from_volatility(self._volatility)
-        return -h_hat + diffusion * u_aa
+        h_hat = h_mid - 0.5 * (p_plus - p_minus) @ alpha
+        rhs = -h_hat.reshape(u.shape) + diffusion_from_volatility(self._volatility) * laplacian
+        if source_fn is not None:
+            rhs = rhs + np.asarray(source_fn(time), dtype=float).reshape(u.shape)
+        return rhs, alpha
 
     def _weno5_hj_derivatives(self, u_padded: np.ndarray, axis: int, dx: float) -> tuple[np.ndarray, np.ndarray]:
         """Osher-Shu HJ-WENO5 one-sided nodal derivatives along ``axis``.
@@ -843,46 +517,18 @@ class HJBWENOSolver(BaseHJBSolver):
 
         return alpha / np.sum(alpha, axis=-1, keepdims=True)
 
-    def _directional_hamiltonian_and_speed(
-        self, m: np.ndarray, p_mid: np.ndarray, direction: tuple[int, ...], axis: int
-    ) -> tuple[np.ndarray, float]:
-        """Per-node Hamiltonian ``H(p_mid)`` and global LF speed ``alpha = max|dH/dp|``.
+    def _stable_step(self, alpha: np.ndarray) -> float:
+        """The longest stable step for the axes' speeds ``alpha``: an unsplit explicit step adds the advection and the
+        diffusion rates of all axes. With neither, there is no limit.
 
-        Reuses ``_evaluate_hamiltonian`` (dimensional-splitting convention: only the
-        derivative along ``axis`` is non-zero). ``alpha`` is estimated by a central
-        finite difference of ``H`` in ``p``; over-estimating it only adds
-        dissipation, so the bound is safe. ``x_idx`` is the index along the swept
-        axis, matching the pre-#1200 per-direction operators.
+        There is no floor: a step raised above the bound would run unstably, where without one a solve that needs too
+        many steps reaches ``max_substeps`` and says so.
         """
-        h_mid = np.empty_like(p_mid)
-        speed = np.empty_like(p_mid)
-        eps = 1e-7
-        for idx in np.ndindex(p_mid.shape):
-            x_idx = idx[axis]
-            m_val = float(m[idx])
-            p = float(p_mid[idx])
-            h_mid[idx] = self._evaluate_hamiltonian(x_idx, m_val, p, direction=direction)
-            h_plus = self._evaluate_hamiltonian(x_idx, m_val, p + eps, direction=direction)
-            h_minus = self._evaluate_hamiltonian(x_idx, m_val, p - eps, direction=direction)
-            speed[idx] = abs((h_plus - h_minus) / (2.0 * eps))
-        alpha = float(np.max(speed)) if speed.size else 0.0
-        return h_mid, alpha
-
-    def _compute_dt_stable_1d(self, u: np.ndarray, m: np.ndarray) -> float:
-        """Compute stable time step based on CFL and diffusion stability."""
-        dx = getattr(self.problem, "Dx", self.grid_spacing_x)
-
-        # CFL condition for advection terms
-        max_speed = np.max(np.abs(gradient_central_on_axis(u, 0, dx, self._spans[0], 1))) + 1e-10
-        dt_cfl = self.cfl_number * dx / max_speed
-
-        # Stability condition for diffusion term
-        dt_diffusion = self.diffusion_stability_factor * dx**2 / self._volatility**2
-
-        # Take minimum for stability
-        dt_stable = min(dt_cfl, dt_diffusion)
-
-        return max(dt_stable, 1e-10)  # Ensure positive time step
+        h = np.asarray(self.grid_spacing)
+        advection = np.sum(alpha / h) / self.cfl_number
+        diffusion = 2 * diffusion_from_volatility(self._volatility) * np.sum(1 / h**2) / self.diffusion_stability_factor
+        rate = float(advection + diffusion)
+        return 1.0 / rate if rate > 0.0 else float("inf")
 
     def solve_hjb_system(
         self,
@@ -896,16 +542,15 @@ class HJBWENOSolver(BaseHJBSolver):
         """
         Solve the complete HJB system using WENO spatial discretization.
 
-        Automatically dispatches to appropriate dimensional solver based on detected problem dimension:
-        - 1D: Direct WENO reconstruction
-        - 2D/3D/nD: Dimensional splitting with WENO in each direction
-
         Args:
             M_density: Density m(t,x) from FP solver
             U_terminal: Terminal condition u(T,x)
             U_coupling_prev: Value function from previous coupling iteration
             volatility: Optional volatility override. Honoured only when it is the scalar read at
                 construction; any other value is refused (Issue #1316).
+            source_term: ``source_term(t, x) -> array``, the forcing ``r_u`` of
+                ``-u_t - (sigma^2/2) Lap u + H(x, grad u, m) = r_u``, with ``x`` a coordinate tuple per the contract in
+                :mod:`base_hjb`. Each stage reads it at its own time.
             volatility_kind: "field" or "tensor" for an array volatility (#2378).
 
         Returns:
@@ -919,7 +564,7 @@ class HJBWENOSolver(BaseHJBSolver):
             {"U_terminal": U_terminal},
         )
         # Issue #1316: this solver takes one scalar volatility from the problem at construction
-        # (self._volatility) and uses it in the diffusion CFL bound and in every sweep. A
+        # (self._volatility) and uses it in the diffusion CFL bound and in every stage. A
         # volatility that differs from it is refused, not accepted and ignored, which would
         # solve HJB with one diffusion while FP uses another. An equal scalar override is a no-op;
         # equality is by value, never by identity with problem.volatility (#2378 part 2a).
@@ -944,248 +589,75 @@ class HJBWENOSolver(BaseHJBSolver):
             raise ValueError("U_terminal is required")
         if U_coupling_prev is None:
             raise ValueError("U_coupling_prev is required")
+        self._refuse_another_shape(U_terminal=U_terminal, **{"each time level of M_density": M_density[0]})
 
-        # Dispatch to dimensional solvers (using internal variable names)
-        if source_term is not None and self.dimension != 1:
-            from mfgarchon.alg.numerical.coupling.source_composition import hjb_source_fields
+        source_fn = None
+        if source_term is not None:
 
-            declared = hjb_source_fields(self.problem)
-            fields = f" (the problem declares {', '.join(declared)})" if declared else ""
-            raise NotImplementedError(
-                f"HJBWENOSolver: source_term{fields} is threaded through the 1D path only; this problem is "
-                f"{self.dimension}D. The multi-D path is a dimensional split, so a source added in "
-                f"each axis sweep would be applied {self.dimension} times per step. Accepting it "
-                f"here would silently solve the wrong problem, which is the failure Issue #1424 "
-                f"names. Tracked in Issue #1991."
+            def source_fn(t: float) -> np.ndarray:
+                return evaluate_solver_source(source_term, t=t, x=self._nodes, dimension=self.dimension)
+
+        n_time_points = M_density.shape[0]
+        dt = self.problem.T / (n_time_points - 1)
+        U_solved = np.zeros((n_time_points, *self.num_grid_points))
+        U_solved[-1] = U_terminal
+        for t_idx in range(n_time_points - 2, -1, -1):
+            U_solved[t_idx] = self._advance_full_interval(
+                U_solved[t_idx + 1], M_density[t_idx], dt, (t_idx + 1) * dt, source_fn
             )
-        if self.dimension == 1:
-            return self._solve_hjb_system_1d(M_density, U_terminal, U_coupling_prev, source_term)
-        # ONE owner for every d >= 2 (#2021). There were three: `_solve_hjb_system_2d`, `_3d` and
-        # `_nd`, the same backward loop written out three times, differing only in slice notation
-        # (`[:, :]` / `[:, :, :]` / `[...]`, and the last covers the others), in logging, and in
-        # THREE DIFFERENT SOURCES for one array shape -- 2d read `self.num_grid_points_*`, 3d read
-        # `M_density.shape[1:]`, nd read `U_terminal.shape`, with nothing checking they agree.
-        #
-        # The 3D copy did not run AT ALL: its first statement called `self._get_logger()`, which
-        # exists nowhere in the MRO, so `HJBWENOSolver` in 3D raised AttributeError immediately and
-        # always had. No test exercised it -- 23 test files mention WENO and none is 3-D -- which is
-        # what a duplicated path with no oracle looks like from the outside: green.
-        return self._solve_hjb_system_nd(M_density, U_terminal, U_coupling_prev)
+        return U_solved
 
-    def _advance_full_interval(self, u_current, m_current, dt, dt_stable_fn, step_fn):
-        """Sub-step ``step_fn`` until the full physical interval ``dt`` is covered (Issue #1180).
+    def _refuse_another_shape(self, **fields: np.ndarray) -> None:
+        """An array of another shape would be broadcast, or read in another node order, without an error."""
+        for name, values in fields.items():
+            if np.shape(values) != tuple(self.num_grid_points):
+                raise ValueError(
+                    f"HJBWENOSolver: {name} has shape {np.shape(values)}, and the grid has {tuple(self.num_grid_points)}"
+                )
 
-        WENO is explicit, so a single step is limited to the CFL/diffusion-stable ``dt_stable``,
-        often ``<< dt`` in a diffusion-limited regime. Stepping only once per backward interval
-        (the pre-#1180 behavior) advanced physical time by ``dt_stable`` while recording it as a
-        full ``dt`` -- the value function was silently near-frozen at the terminal condition.
-        Here each interval accumulates CFL-stable sub-steps, recomputing ``dt_stable`` on the
-        evolving field each sub-step, until the whole ``dt`` is integrated.
+    def _advance_full_interval(
+        self,
+        u: np.ndarray,
+        m: np.ndarray,
+        dt: float,
+        t_now: float,
+        source_fn: Callable[[float], np.ndarray] | None,
+    ) -> np.ndarray:
+        """March ``u`` backward over the whole interval ``dt`` from ``t_now``, in stable sub-steps (#1180).
 
-        ``dt_stable_fn(u, m) -> float`` returns the stable step; ``step_fn(u, m, dt_sub) -> u``
-        advances one sub-step (a complete directional-split sweep in 2D/3D/nD). Happy path
-        ``dt_stable >= dt``: exactly one step of size ``dt`` (byte-identical to the prior
-        single-step code). Fails loud at ``max_substeps`` rather than silently truncating.
+        A sub-step starts at the bound of its first stage. The gradient can grow within it: from a flat ``u`` the first
+        speed is 0, and the forcing builds a gradient by the next stage. So a sub-step longer than ``_REDO_FACTOR``
+        times the bound at any later stage, or at its end, is redone at half its length. A forcing that is zero at every
+        stage time is not seen, which for ``explicit_euler`` is the start alone; the outer interval has to resolve it. The
+        right-hand side at the end is the next sub-step's first stage, so it costs one more evaluation per interval.
+
+        A stage that reads a non-finite value raises. A redone sub-step counts towards ``max_substeps``, at which this
+        fails loud rather than returning a solution that stopped short of the interval's end.
         """
         t_remaining = dt
-        u = u_current
         n_sub = 0
+        k1, alpha = self._hjb_rhs(u, m, t_now, source_fn)
+        dt_stable = self._stable_step(alpha)
+        dt_sub = min(dt_stable, t_remaining)
         while t_remaining > 1e-14 * dt and n_sub < self.max_substeps:
-            dt_sub = min(dt_stable_fn(u, m_current), t_remaining)
-            u = step_fn(u, m_current, dt_sub)
-            t_remaining -= dt_sub
             n_sub += 1
+            u_new, dt_stages = self._advance(u, k1, m, dt_sub, t_now, source_fn)
+            k_end, alpha = self._hjb_rhs(u_new, m, t_now - dt_sub, source_fn)
+            dt_stable = self._stable_step(alpha)
+            if dt_sub > _REDO_FACTOR * min(dt_stages, dt_stable):
+                dt_sub /= 2
+                continue
+            u, k1 = u_new, k_end
+            t_now -= dt_sub
+            t_remaining -= dt_sub
+            dt_sub = min(dt_stable, t_remaining)
         if t_remaining > 1e-12 * dt:
             raise ValueError(
                 f"WENO HJB: hit max_substeps={self.max_substeps} with {t_remaining:.3e} of "
-                f"dt={dt:.3e} uncovered (last dt_stable={dt_stable_fn(u, m_current):.3e}). "
+                f"dt={dt:.3e} uncovered (last dt_stable={dt_stable:.3e}). "
                 "The CFL/diffusion limit is extreme for this grid; raise max_substeps or coarsen."
             )
         return u
-
-    def _step_nd_split(self, u: np.ndarray, m: np.ndarray, dt: float, t_now: float) -> np.ndarray:
-        """One dimensional-split step of size ``dt`` (Strang or Godunov), any dim, backward from ``t_now``.
-
-        Each axis is advanced by the single unified operator ``_solve_hjb_step_axis``
-        (Issue #1200). Strang splitting sweeps axes ``0..d-2`` at half step, the last
-        axis ``d-1`` at full step, then ``0..d-2`` again at half step (second-order in
-        time); Godunov sweeps each axis once at full step (first-order). Each sweep reads the boundary value
-        over the interval it covers (#2605): Strang's first half steps over [t_now, t_now - dt/2], its full step
-        over [t_now, t_now - dt], its second half steps over [t_now - dt/2, t_now - dt]; Godunov's every sweep
-        over [t_now, t_now - dt].
-        """
-        if self.splitting_method == "strang":
-            u_temp = u.copy()
-            for dim_idx in range(self.dimension - 1):
-                u_temp = self._solve_hjb_step_axis(u_temp, m, dt / 2, dim_idx, t_now=t_now)
-            u_temp = self._solve_hjb_step_axis(u_temp, m, dt, self.dimension - 1, t_now=t_now)
-            for dim_idx in range(self.dimension - 2, -1, -1):
-                u_temp = self._solve_hjb_step_axis(u_temp, m, dt / 2, dim_idx, t_now=t_now - dt / 2)
-            return u_temp
-        u_new = u.copy()
-        for dim_idx in range(self.dimension):
-            u_new = self._solve_hjb_step_axis(u_new, m, dt, dim_idx, t_now=t_now)
-        return u_new
-
-    def _solve_hjb_system_1d(
-        self,
-        M_density_evolution_from_FP: np.ndarray,
-        U_final_condition_at_T: np.ndarray,
-        U_from_prev_picard: np.ndarray,
-        source_term: Callable | None = None,
-    ) -> np.ndarray:
-        """Solve 1D HJB system (original implementation).
-
-        ``source_term(t, x) -> array`` is the MMS forcing ``r_u`` of
-        ``-u_t - (sigma^2/2) u_xx + H(x, u_x, m) = r_u``, with ``x`` a coordinate tuple per the
-        contract in :mod:`base_hjb`. It enters as a *rate* in each RK stage and is multiplied by
-        the sub-step there, evaluated at that sub-step's own physical time, so the clock has to
-        advance with the sub-steps rather than per interval.
-        """
-        # Extract dimensions from input
-        # M_density has shape (n_time_points, Nx) where n_time_points = problem.Nt + 1
-        n_time_points = M_density_evolution_from_FP.shape[0]
-        Nx = self.num_grid_points_x
-        dt = self.problem.T / (n_time_points - 1)  # n_time_points - 1 intervals
-
-        # Initialize solution array - same shape as input
-        U_solved = np.zeros((n_time_points, Nx))
-
-        # Set final condition (last time index)
-        U_solved[-1, :] = U_final_condition_at_T
-        if source_term is not None:
-            # evaluate_solver_source takes the points as (N, d) and hands a body a coordinate tuple,
-            # and both existing implementations get them from the geometry. Building a bare (N,)
-            # linspace here would make one manufactured source unrunnable across two solvers,
-            # which defeats the point of a shared MMS channel.
-            x_grid = self.problem.geometry.get_spatial_grid()
-            forcing = lambda tt: evaluate_solver_source(source_term, t=tt, x=x_grid, dimension=self.problem.dimension)  # noqa: E731
-
-        # Backward time integration
-        for t_idx in range(n_time_points - 2, -1, -1):
-            # Current density at this time
-            m_current = M_density_evolution_from_FP[t_idx, :]
-
-            # Current value function (start with final condition)
-            u_current = U_solved[t_idx + 1, :].copy()
-
-            # Sub-step over the full interval dt under the CFL/diffusion limit (Issue #1180).
-            # `_advance_full_interval` marches backward from the later endpoint of this interval, so the clock
-            # starts at (t_idx + 1) * dt and decreases by each accepted sub-step: the source's clock (the step
-            # returns u + dt_sub * k with k = -u_t, so the forcing enters with the same sign as k) and the
-            # boundary value's (#2605).
-            clock = [(t_idx + 1) * dt]
-            source_fn = forcing if source_term is not None else None
-
-            def step_fn(u, m, dt_sub, _clock=clock, _source=source_fn):
-                u_next = self._solve_hjb_step_axis(u, m, dt_sub, 0, source_fn=_source, t_now=_clock[0])
-                _clock[0] -= dt_sub
-                return u_next
-
-            U_solved[t_idx, :] = self._advance_full_interval(
-                u_current, m_current, dt, self._compute_dt_stable_1d, step_fn
-            )
-
-        return U_solved
-
-    def _solve_hjb_system_nd(
-        self,
-        M_density_evolution_from_FP: np.ndarray,
-        U_final_condition_at_T: np.ndarray,
-        U_from_prev_picard: np.ndarray,
-    ) -> np.ndarray:
-        """
-        Solve nD HJB system using dimensional splitting (for dimensions > 3).
-
-        Uses generalized dimensional splitting approach that works for arbitrary dimensions.
-        This is the dimension-agnostic implementation that extends WENO to 4D, 5D, etc.
-
-        Args:
-            M_density_evolution_from_FP: Density evolution m(t,x0,x1,...,xn)
-            U_final_condition_at_T: Terminal condition u(T,x0,x1,...,xn)
-            U_from_prev_picard: Value function from previous Picard iteration
-
-        Returns:
-            U_solved: Complete solution u(t,x0,x1,...,xn) over time domain
-        """
-        # Extract dimensions from input
-        # M_density has shape (n_time_points, *spatial) where n_time_points = problem.Nt + 1
-        n_time_points = M_density_evolution_from_FP.shape[0]
-
-        # Initialize solution array with time dimension
-        # Shape: (n_time_points, spatial_dims...) - same as input
-        spatial_shape = U_final_condition_at_T.shape
-        U_solved = np.zeros((n_time_points, *spatial_shape))
-
-        # Set final condition (last time index)
-        U_solved[-1, ...] = U_final_condition_at_T
-
-        # Get time step - n_time_points - 1 intervals
-        dt = self.problem.T / (n_time_points - 1)
-
-        # Solve backward in time
-        for time_idx in range(n_time_points - 2, -1, -1):
-            u_current = U_solved[time_idx + 1, ...]
-            m_current = M_density_evolution_from_FP[time_idx, ...]
-
-            # Sub-step the full directional-split sequence over the whole interval dt (#1180), on a clock that
-            # starts at the interval's later end and decreases by each accepted sub-step (#2605)
-            clock = [(time_idx + 1) * dt]
-
-            def split_step(u, m, dt_sub, _clock=clock):
-                u_next = self._step_nd_split(u, m, dt_sub, _clock[0])
-                _clock[0] -= dt_sub
-                return u_next
-
-            U_solved[time_idx, ...] = self._advance_full_interval(
-                u_current, m_current, dt, self._compute_dt_stable_nd, split_step
-            )
-
-        return U_solved
-
-    def _compute_dt_stable_nd(self, u: np.ndarray, m: np.ndarray) -> float:
-        """
-        Compute stable time step for nD problem based on CFL and diffusion stability.
-
-        Args:
-            u: Value function array (shape: [n0, n1, ..., nd])
-            m: Density array (shape: [n0, n1, ..., nd])
-
-        Returns:
-            dt_stable: Maximum stable time step
-        """
-        # Semantics taken from the deleted `_compute_dt_stable_3d`, which was the CORRECTED copy of
-        # the three (#2021). Two differences, both deliberate:
-        #
-        #   - ZERO GRADIENT gets an explicit branch rather than an epsilon. Adding 1e-10 to the
-        #     speed hides the case instead of naming it; the 3D copy's comment records that the
-        #     pre-fix version left `self.dt` unset here.
-        #   - NO FLOOR. The deleted `max(dt_stable, 1e-10)` said "Ensure positive time step", but
-        #     positivity is not the property required. When the diffusion-limited step is genuinely
-        #     below 1e-10 the floor returns a step ABOVE the stability bound -- measured, 1e-10
-        #     against a true limit of 3.906250e-15 at sigma = 1e7, a factor of 25,600 -- and the
-        #     solve then runs unstably. Without it, `_advance_full_interval` reaches its
-        #     `max_substeps` guard and fails loud, which is the behaviour that path documents.
-        #
-        # Reachability of that floor, so the change is not oversold: it needs
-        # `diffusion_stability_factor * h^2 / sigma^2 < 1e-10`, i.e. `sigma > h * 5e4` at the default
-        # factor -- sigma > 5000 at h = 0.1. Not reachable on a grid an explicit scheme can afford.
-        # The floor is removed because it converts a loud failure into a silent one, not because it
-        # was firing.
-        dt_cfl_list = []
-        dt_diffusion_list = []
-        sigma_sq = self._volatility**2
-
-        for axis in range(self.dimension):
-            u_grad = gradient_central_on_axis(u, axis, self.grid_spacing[axis], self._spans[axis], 1)
-            max_speed = float(np.max(np.abs(u_grad))) if u_grad.size else 0.0
-            if max_speed > 1e-12:
-                dt_cfl_list.append(self.cfl_number * self.grid_spacing[axis] / max_speed)
-            dt_diffusion_list.append(self.diffusion_stability_factor * self.grid_spacing[axis] ** 2 / sigma_sq)
-
-        # No gradient anywhere -> no CFL limit; the diffusion bound governs.
-        dt_cfl = min(dt_cfl_list) if dt_cfl_list else float("inf")
-        return min(dt_cfl, min(dt_diffusion_list))
 
     def get_variant_info(self) -> dict[str, str]:
         """

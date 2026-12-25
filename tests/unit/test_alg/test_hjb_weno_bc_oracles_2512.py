@@ -1,10 +1,9 @@
 """HJB-WENO against exact solutions, on every boundary condition it declares, in 1-D and 2-D (#3057, #2512 (a)).
 
-The solver is ``HJBWENOSolver(problem)`` on its default configuration: WENO5 reconstruction, CFL 0.3, TVD-RK3, Strang
-splitting in 2-D, and explicit sub-steps that the diffusion limit sets inside each outer step. Its order is 2:
-- In 1-D there is no split, so the cap is the central difference for diffusion. The outer dt plays no part: at n = 161,
-  Nt = 80, 160 and 320 give errors equal to five digits on all three 1-D cells.
-- In 2-D both the central diffusion and Strang's split are second order.
+The solver is ``HJBWENOSolver(problem)`` on its default configuration: WENO5 reconstruction, CFL 0.3, TVD-RK3, and
+explicit sub-steps that the diffusion limit sets inside each outer step. Its order is 2, that of the central difference
+for diffusion. The outer dt plays no part: at n = 161, Nt = 80, 160 and 320 give errors equal to five digits on all
+three 1-D cells.
 
 The ratio bands are HJB-FDM's shifted by one in rate. FDM's 1-D band (1.6, 2.6) is rate (p - 0.32, p + 0.38) at p = 1,
 which gives (3.2, 5.2) at p = 2; its 2-D band (1.5, 2.5) gives (3.0, 5.0). The wall, seam and level assertions are
@@ -19,7 +18,7 @@ HJB-FDM's (``test_hjb_fdm_bc_oracles_2512.py``, imported by basename). WENO has 
 Neumann and no-flux are asymptotic at (81, 161), within 4%, and take it. Periodic is still rising there, so it takes
 (161, 321) and is ``slow``.
 
-**2-D: source-free Cole-Hopf solutions,** because the multi-D path refuses a source term (#3062, pinned in ``test_weno_mms_order_1991.py``). With
+**2-D: source-free Cole-Hopf solutions,** since the multi-D path refused a source term when they were written (#3062). With
 H = |p|^2 / 2, u = -2 D log w solves -u_t + |grad u|^2 / 2 - D lap u = 0 exactly whenever w > 0 solves w_t + D lap w = 0.
 w is a sum of separable heat modes; on a wall du/dn = -2 D (dw/dn) / w, so no-flux is dw/dn = 0 (cosine modes), and
 Neumann du/dn = g is the Robin condition dw/dn = -(g / 2D) w, met by every term when every axis factor meets it. The
@@ -32,9 +31,9 @@ the order no-flux uniform, no-flux per face, periodic, Neumann uniform, Neumann 
   2.77 -> 3.56 -> 3.71, 9.07 -> 5.30 -> 4.99, 5.02 -> 6.33 -> 4.58; 672 to 756 s a cell at 81 x 33.
 - n x n, (11, 21, 41) / Nt (2, 4, 8): 2.89 -> 4.40, 3.68 -> 3.95, 2.91 -> 3.76, 8.35 -> 4.61, 6.01 -> 3.09; 287 to 313 s
   a cell at n = 41.
-The 2-D cells take the last ladder's (21, 41) / Nt (4, 8), and are ``slow``. **Regime unconfirmed:** only no-flux per
-face has its two ratios within 10% of each other, and the Neumann per-face pair, 3.09, sits just inside the band. A
-third level is owed when #1411's analytic speed makes (41, 81) affordable.
+The 2-D cells take the last ladder's (21, 41) / Nt (4, 8). The times above are the dimensional split's. The unsplit step
+(#3174) gives every record of these cells to within 1%, a pair of levels in at most 9 s, and (41, 81) / Nt (8, 16)
+confirms the regime: the ratios are 4.14, 3.99, 3.98, 4.03 and 3.87, in the same order.
 
 **The Neumann per-face pair's low ratio comes from its y_max face under the default WENO weights** (#3064 review 1, S1;
 the runs, their commands and their sha are in #3057 comments 7498237123 and 7500385706). That face converges at 1.611
@@ -268,12 +267,7 @@ CELLS: dict[str, Cell] = {
     ),
     "periodic_uniform_2d": Cell(lambda: None, CH_PERIODIC, S2, **LADDER_2D, seam=True),
 }
-# The cells whose call can pass the suite's 900 s (pytest.ini, and nightly.yml's --timeout=900) on a slow runner: at
-# most 447 s on a normal night, and 870 to 900 s on 12-20's unit-shard runner, which killed two (#3117). Their 1800 s is
-# above 447 s times 2.65, the upper decile of that night's slowdown test by test (1185 s), and inside the nightly job's
-# 300 minutes, of which that night's unit shard used 8458 s. Cutting their cost is #3106.
-STATED_TIMEOUT = {name for name in CELLS if name.endswith("_2d")}
-SLOW = {"periodic_1d"} | STATED_TIMEOUT
+SLOW = {"periodic_1d"} | {name for name in CELLS if name.endswith("_2d")}
 
 
 # Errors at t = 0 per level, and each wall-carrying cell's largest second-order slope miss at the finest level, measured
@@ -334,8 +328,6 @@ def _type_of(name: str) -> str:
 
 
 def _cell_param(name: str):
-    if name in STATED_TIMEOUT:
-        return pytest.param(name, marks=[pytest.mark.slow, pytest.mark.timeout(1800)])
     return pytest.param(name, marks=pytest.mark.slow) if name in SLOW else name
 
 

@@ -152,7 +152,7 @@ def _coupling_part(energy: EnergyFunctional, nodes: NDArray, m_t: NDArray, x: ND
             f"it evaluates only at the {len(nodes)} points it was bound on, in their order; this HJB evaluation "
             f"passes {len(points)} other points, such as HJB-GFDM's collocation points. Give the energy a "
             "flat_derivative_at (PointwiseFlatDerivative, in mfgarchon.operators.interaction.energy_functionals), or "
-            "solve with a solver that evaluates at the grid's nodes -- HJB-FDM, HJB-SL, or HJB-WENO in 1-D (#1642)."
+            "solve with a solver that evaluates at the grid's nodes -- HJB-FDM, HJB-SL, or HJB-WENO (#1642)."
         )
     values = np.asarray(energy.flat_derivative_at(flat, points, t=t), dtype=float)
     if values.shape != (len(points),):

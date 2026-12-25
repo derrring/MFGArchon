@@ -41,5 +41,5 @@ name, `M_initial`, on the base and every implementation]**. Solvers without `**k
 untouched: an unnamed parameter there already raises `TypeError`, which is loud.
 
 A solver that cannot support a parameter still names it and raises inside. That is what
-`HJBWENOSolver` does for multi-D `source_term`, and it is the honest shape: refusal is a behaviour,
+`HJBWENOSolver` does for an array `volatility` (#3174 replaced the example), and it is the honest shape: refusal is a behaviour,
 an absent signature is not.

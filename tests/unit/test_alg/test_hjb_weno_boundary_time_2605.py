@@ -21,9 +21,8 @@ stage at the step's start time also gave second order, with errors 0.68 times th
 keeps the time error far below the spatial one, so this oracle does not discriminate between the two stage-time
 conventions. It discriminates t = 0 from either.
 
-**Clock, with no source.** The 1-D loop kept a clock only with a source, and the multi-D path, a dimensional split,
-takes none (#1991). So the ordinary path has no exact solution here, and its case pins the clock: the value is read
-over [0, T] and nowhere else, at both ends, in 1-D and under each split.
+**Clock, with no source.** The ordinary path has no exact solution here, and its case pins the clock: the value is
+read over [0, T] and nowhere else, at both ends, in 1-D and 2-D.
 """
 
 from __future__ import annotations
@@ -107,11 +106,9 @@ def test_a_time_dependent_neumann_value_converges_at_second_order():
     assert np.log2(errors[1] / errors[2]) > 1.8, errors
 
 
-@pytest.mark.parametrize(
-    ("d", "splitting"), [(1, "strang"), (2, "strang"), (2, "godunov")], ids=["1-D", "2-D Strang", "2-D Godunov"]
-)
-def test_every_path_reads_the_value_over_the_whole_interval(d, splitting):
-    """With no source: the 1-D loop, which kept no clock without one, and the dimensional split under each method."""
+@pytest.mark.parametrize("d", [1, 2], ids=["1-D", "2-D"])
+def test_every_path_reads_the_value_over_the_whole_interval(d):
+    """With no source, in 1-D and 2-D."""
     times = []
 
     def g(t):
@@ -120,7 +117,7 @@ def test_every_path_reads_the_value_over_the_whole_interval(d, splitting):
 
     n = 9
     shape = (n,) * d
-    solver = HJBWENOSolver(_problem(neumann_bc(dimension=d, value=g), d=d, n=n), splitting_method=splitting)
+    solver = HJBWENOSolver(_problem(neumann_bc(dimension=d, value=g), d=d, n=n))
     times.clear()
     solver.solve_hjb_system(
         M_density=np.ones((NT + 1, *shape)), U_terminal=np.zeros(shape), U_coupling_prev=np.zeros((NT + 1, *shape))

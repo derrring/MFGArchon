@@ -342,7 +342,7 @@ class BaseHJBSolver(BaseNumericalSolver):
     #
     # Fires at class-definition time, so an offending solver cannot be imported rather than failing
     # at some caller far away. A solver that cannot support a parameter still NAMES it and raises
-    # inside -- that is what HJBWENOSolver does for multi-D `source_term`, and it is the honest
+    # inside -- that is what HJBWENOSolver does for an array `volatility`, and it is the honest
     # shape: refusal is a behaviour, not an absent signature.
     _GUARDED_PARAMETERS = ("source_term", "volatility")
 

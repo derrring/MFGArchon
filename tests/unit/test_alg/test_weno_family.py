@@ -53,13 +53,6 @@ class TestWenoFamilySolver:
         domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[33], boundary_conditions=no_flux_bc(dimension=1))
         return MFGProblem(geometry=domain, T=0.1, Nt=10, volatility=0.1, components=_default_components())
 
-    @pytest.fixture
-    def test_values(self) -> np.ndarray:
-        """Create test array for WENO weight computation."""
-        # Simple polynomial for testing: u(x) = x^2
-        x = np.linspace(0, 1, 21)
-        return x**2
-
     def test_all_variants_available(self, simple_problem):
         """Test that all WENO variants can be instantiated."""
         variants = ["weno5", "weno-z", "weno-m", "weno-js"]
@@ -99,53 +92,6 @@ class TestWenoFamilySolver:
         with pytest.raises(ValueError, match="WENO-Z parameter"):
             HJBWENOSolver(simple_problem, weno_z_parameter=0.0)
 
-    def test_tau_indicator_computation(self, simple_problem, test_values):
-        """Test global smoothness indicator τ for WENO-Z."""
-        solver = HJBWENOSolver(simple_problem, weno_variant="weno-z")
-
-        u_stencil = test_values[8:13]  # 5-point stencil
-        tau = solver._compute_tau_indicator(u_stencil)
-
-        # τ should be non-negative and finite
-        assert tau >= 0
-        assert np.isfinite(tau)
-
-    def test_weight_computation_variants(self, simple_problem, test_values):
-        """Test weight computation for different WENO variants."""
-        variants = ["weno5", "weno-z", "weno-m", "weno-js"]
-
-        for variant in variants:
-            solver = HJBWENOSolver(simple_problem, weno_variant=variant)
-
-            w_plus, w_minus = solver._compute_weno_weights(test_values, 10)
-
-            # Weights should sum to 1
-            assert np.allclose(np.sum(w_plus), 1.0), f"Failed for {variant}"
-            assert np.allclose(np.sum(w_minus), 1.0), f"Failed for {variant}"
-
-            # Weights should be non-negative
-            assert all(w_plus >= 0), f"Failed for {variant}"
-            assert all(w_minus >= 0), f"Failed for {variant}"
-
-            # Should have 3 weights each
-            assert len(w_plus) == 3
-            assert len(w_minus) == 3
-
-    def test_weno_reconstruction(self, simple_problem, test_values):
-        """Test WENO reconstruction produces reasonable results."""
-        solver = HJBWENOSolver(simple_problem, weno_variant="weno5")
-
-        # Test reconstruction at interior point
-        u_left, u_right = solver._weno_reconstruction(test_values, 10)
-
-        # Both should be finite
-        assert np.isfinite(u_left)
-        assert np.isfinite(u_right)
-
-        # For smooth data, left and right values should be similar
-        # but not necessarily identical due to stencil asymmetry
-        assert abs(u_left - u_right) < 10.0  # Reasonable bound
-
     def test_time_integration_methods(self, simple_problem):
         """Both time integrators run, are actually dispatched, and reproduce the flat-field closed form.
 
@@ -169,12 +115,12 @@ class TestWenoFamilySolver:
         for method in methods:
             solver = HJBWENOSolver(simple_problem, weno_variant="weno5", time_integration=method)
 
-            u_new = solver.solve_hjb_step(u_current, m_current, dt)
+            u_new = solver.solve_hjb_step(u_current, m_current, dt, time=dt)
             assert np.isfinite(u_new).all()
             results[method] = u_new
 
             # Flat-field closed form: u + dt*m at every node, both integrators.
-            u_flat = solver.solve_hjb_step(np.full(Nx, 2.0), m_current, dt)
+            u_flat = solver.solve_hjb_step(np.full(Nx, 2.0), m_current, dt, time=dt)
             np.testing.assert_allclose(u_flat - 2.0, dt / Nx, atol=1e-12)
 
         # Dispatch is real: RK3 and forward Euler differ by 3.30e-03 here, 12% of the step
@@ -208,7 +154,7 @@ class TestWenoFamilySolver:
         u_test = np.sin(2 * np.pi * x)
         m_test = np.ones_like(u_test) / len(u_test)
 
-        dt_stable = solver._compute_dt_stable_1d(u_test, m_test)
+        dt_stable = solver._stable_step(solver._hjb_rhs(u_test, m_test, 0.0)[1])
 
         # Should be positive and finite
         assert dt_stable > 0
@@ -232,7 +178,7 @@ class TestWenoFamilySolver:
         results = {}
         for variant in variants:
             solver = HJBWENOSolver(simple_problem, weno_variant=variant)
-            u_result = solver.solve_hjb_step(u_initial, m_initial, dt)
+            u_result = solver.solve_hjb_step(u_initial, m_initial, dt, time=dt)
             results[variant] = u_result
 
         # All results should be finite
@@ -257,7 +203,7 @@ class TestWenoFamilySolver:
         m = np.ones_like(u) / len(u)
         dt = 0.001
 
-        u_new = solver.solve_hjb_step(u, m, dt)
+        u_new = solver.solve_hjb_step(u, m, dt, time=dt)
 
         assert u_new.shape == u.shape
         assert np.isfinite(u_new).all()
@@ -500,14 +446,14 @@ class TestWenoTimeSubstepping:
         prob = self._problem()
         solver = HJBWENOSolver(problem=prob, weno_variant="weno5")
         n_time = prob.Nt + 1
-        Nx = solver.num_grid_points_x
+        Nx = solver.num_grid_points[0]
         x = np.linspace(0.0, 1.0, Nx)
         U_T = 0.5 * (x - 0.5) ** 2
         m_row = np.ones(Nx) / Nx
         M = np.tile(m_row, (n_time, 1))
         U_prev = np.tile(U_T, (n_time, 1))
 
-        U = solver._solve_hjb_system_1d(M, U_T, U_prev)
+        U = solver.solve_hjb_system(M, U_T, U_prev)
         moved = np.linalg.norm(U[0] - U[-1])
 
         # Reference: the same kernel substepped continuously over the full horizon T.
@@ -515,8 +461,8 @@ class TestWenoTimeSubstepping:
         t = 0.0
         guard = 0
         while t < prob.T - 1e-12 and guard < 100_000:
-            ds = min(solver._compute_dt_stable_1d(u, m_row), prob.T - t)
-            u = solver.solve_hjb_step(u, m_row, ds)
+            ds = min(solver._stable_step(solver._hjb_rhs(u, m_row, prob.T - t)[1]), prob.T - t)
+            u = solver.solve_hjb_step(u, m_row, ds, time=prob.T - t)
             t += ds
             guard += 1
         moved_ref = np.linalg.norm(u - U_T)
@@ -527,16 +473,16 @@ class TestWenoTimeSubstepping:
         )
 
     def test_single_step_when_dt_below_stable_is_byte_identical(self):
-        """Happy path: when dt <= dt_stable the substep helper does exactly one step of size dt,
-        byte-identical to the pre-#1180 single-step code (dt_stable_fn returns a huge value)."""
+        """When dt <= dt_stable the interval is one step of size dt, bit for bit."""
         prob = self._problem(Nx=11, T=0.01, Nt=5, sigma=0.05)
         solver = HJBWENOSolver(problem=prob, weno_variant="weno5")
         x = np.linspace(0.0, 1.0, 11)
         u = np.cos(np.pi * x)
         m = np.ones(11) / 11
         dt = 0.002
-        one_step = solver.solve_hjb_step(u, m, dt)
-        via_helper = solver._advance_full_interval(u, m, dt, lambda uu, mm: 1e9, solver.solve_hjb_step)
+        one_step = solver.solve_hjb_step(u, m, dt, time=dt)
+        assert solver._stable_step(solver._hjb_rhs(u, m, dt)[1]) > dt
+        via_helper = solver._advance_full_interval(u, m, dt, dt, None)
         np.testing.assert_array_equal(via_helper, one_step)
 
     def test_fails_loud_at_max_substeps(self):
@@ -548,8 +494,7 @@ class TestWenoTimeSubstepping:
         u = np.cos(np.pi * np.linspace(0.0, 1.0, 11))
         m = np.ones(11) / 11
         with pytest.raises(ValueError, match="max_substeps"):
-            # 3 substeps of 0.01 cover 0.03 << dt=1.0 -> uncovered -> raise
-            solver._advance_full_interval(u, m, 1.0, lambda uu, mm: 0.01, lambda uu, mm, dd: uu)
+            solver._advance_full_interval(u, m, 1.0, 1.0, None)
 
 
 class TestWenoHJDerivativeCorrectness:
@@ -660,8 +605,7 @@ class TestWenoHJDerivativeCorrectness:
 
 
 class TestWeno2DSolve:
-    """The dimensional-split multi-D path is now a real WENO5 sweep, not the former
-    ``np.gradient`` placeholder (Issue #1200)."""
+    """The multi-D step takes WENO5 derivatives on every axis, not the former ``np.gradient`` placeholder (#1200)."""
 
     def _problem_2d(self, n):
         H = SeparableHamiltonian(
@@ -694,12 +638,8 @@ class TestWeno2DSolve:
         assert np.max(np.abs(U)) < 10.0
 
     def test_2d_split_symmetry(self):
-        """An x<->y symmetric problem yields a near-symmetric value function: both
-        axes are now advanced by the *same* WENO5 operator. The former placeholder
-        (x = WENO, y = np.gradient) produced an O(1) directional bias; here the only
-        asymmetry is the Strang-split axis-swap error, O(dt^2) ~ 3e-4 here. We assert
-        the relative asymmetry is well below 1% (a placeholder-class bug would be
-        comparable to the field amplitude)."""
+        """An x<->y symmetric problem yields a value function symmetric to rounding: one unsplit step treats the axes
+        alike (#3174). The former placeholder (x = WENO, y = np.gradient) gave an O(1) bias, and the split 3e-4."""
         n = 21
         prob = self._problem_2d(n)
         solver = HJBWENOSolver(prob, weno_variant="weno5")
@@ -713,7 +653,7 @@ class TestWeno2DSolve:
 
         U = solver.solve_hjb_system(M_density, U_terminal, U_prev)
         asymmetry = np.max(np.abs(U[0] - U[0].T))
-        assert asymmetry < 1e-2 * np.max(np.abs(U[0])), (
+        assert asymmetry < 1e-12 * np.max(np.abs(U[0])), (
             f"value function not axis-symmetric (directional-bias regression): "
             f"asymmetry={asymmetry:.3e}, max|U|={np.max(np.abs(U[0])):.3e}"
         )
@@ -736,8 +676,8 @@ class TestWeno2DSolve:
         ('would need adaptation for different grid spacing'). Here problem B is problem A
         with both axes swapped (domain, grid, and terminal data all transposed). Because
         the Hamiltonian/diffusion are isotropic, the correct solver must satisfy
-        U_B = U_A.T up to the O(dt^2) Strang axis-swap error. A spacing mix-up (e.g. the
-        y-sweep using dx_x) breaks this by O(1) -- it shifts U by ~50% of its amplitude
+        U_B = U_A.T to rounding. A spacing mix-up (e.g. the
+        y-derivative using dx_x) breaks this by O(1) -- it shifts U by ~50% of its amplitude
         on this 1-vs-2 aspect-ratio grid."""
         nx, ny = 21, 31
         # A: x in [0,1] (fine), y in [0,2] (coarse); B: axes swapped.
@@ -756,8 +696,7 @@ class TestWeno2DSolve:
 
         diff = np.max(np.abs(U_B[0] - U_A[0].T))
         amp = np.max(np.abs(U_A[0]))
-        # O(dt^2) Strang asymmetry only; a per-axis-spacing bug would be ~0.5*amp.
-        assert diff < 5e-2 * amp, f"per-axis spacing not honoured: diff={diff:.3e}, amp={amp:.3e}"
+        assert diff < 1e-12 * amp, f"per-axis spacing not honoured: diff={diff:.3e}, amp={amp:.3e}"
 
 
 def test_weno_bc_resolved_via_inherited_single_source():

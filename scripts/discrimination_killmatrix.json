@@ -6753,12 +6753,6 @@
     "tests/unit/test_alg/test_hjb_weno_boundary_time_2605.py::test_every_path_reads_the_value_over_the_whole_interval[1-D]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_hjb_weno_boundary_time_2605.py::test_every_path_reads_the_value_over_the_whole_interval[2-D Godunov]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_weno_boundary_time_2605.py::test_every_path_reads_the_value_over_the_whole_interval[2-D Strang]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_howard_refuses_undecomposable_hamiltonian_2011.py::test_a_separable_hamiltonian_is_not_refused": [
       "optimal_control_sign"
     ],
@@ -10625,9 +10619,6 @@
     "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_stability_time_step_computation": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_tau_indicator_computation": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_time_integration_methods": [
       "optimal_control_sign"
     ],
@@ -10635,12 +10626,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_variant_performance_consistency": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_weight_computation_variants": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_weno_reconstruction": [
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-js]": [
@@ -10733,25 +10718,7 @@
       "optimal_control_sign",
       "grid_spacing_uses_point_count"
     ],
-    "tests/unit/test_alg/test_weno_mms_order_1991.py::test_source_term_is_refused_rather_than_dropped_in_multi_d": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_weno_mms_order_1991.py::test_weno_accepts_a_source_term_at_all": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_weno_one_dimensional_solve_2021.py::test_the_2d_solve_still_reproduces_the_pre_consolidation_output": [
-      "diffusion_scalar_2x",
-      "optimal_control_sign",
-      "grid_spacing_uses_point_count",
-      "bc_uniform_dispatch_reads_as_mixed"
-    ],
-    "tests/unit/test_alg/test_weno_one_dimensional_solve_2021.py::test_the_3d_solve_runs_at_all": [
-      "diffusion_scalar_2x",
-      "optimal_control_sign",
-      "grid_spacing_uses_point_count",
-      "bc_uniform_dispatch_reads_as_mixed"
-    ],
-    "tests/unit/test_alg/test_weno_one_dimensional_solve_2021.py::test_the_cfl_step_has_no_floor_and_names_the_zero_gradient_case": [
       "optimal_control_sign"
     ],
     "tests/unit/test_capability_matrix.py::test_a_baselined_cell_that_stopped_passing_is_not_called_recovered": [
@@ -12923,9 +12890,6 @@
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_is_refused_on_a_mesh_and_on_a_network": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[Dx]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[H]": [
       "optimal_control_sign"
     ],
@@ -13266,9 +13230,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_a_retired_running_cost_is_advised_into_the_conditional_hamiltonian": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[Dx]": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[H]": [
@@ -14818,11 +14779,9 @@
       "verify": "bc_type_to_geometric_operation('no_flux') == 'clamp'"
     },
     "bc_uniform_dispatch_reads_as_mixed": {
-      "kill_count": 6,
+      "kill_count": 4,
       "killed": [
         "tests/unit/test_alg/test_weno_ghost_order.py::test_weno_ghost_cells_work",
-        "tests/unit/test_alg/test_weno_one_dimensional_solve_2021.py::test_the_2d_solve_still_reproduces_the_pre_consolidation_output",
-        "tests/unit/test_alg/test_weno_one_dimensional_solve_2021.py::test_the_3d_solve_runs_at_all",
         "tests/unit/test_geometry/test_poly_extrapolation.py::test_order_3_dirichlet_1d",
         "tests/unit/test_geometry/test_poly_extrapolation.py::test_order_3_neumann_1d",
         "tests/unit/test_geometry/test_poly_extrapolation.py::test_order_5_neumann_both_boundaries_accurate"
@@ -14882,7 +14841,7 @@
       "verify": "float(diffusion_from_volatility(np.array([2.0]), kind='field')[0]) == 4.0"
     },
     "diffusion_scalar_2x": {
-      "kill_count": 342,
+      "kill_count": 340,
       "killed": [
         "tests/integration/test_diffusion_magnitude_gate.py::test_adi_diffusion_magnitude[1]",
         "tests/integration/test_diffusion_magnitude_gate.py::test_adi_diffusion_magnitude[2]",
@@ -15173,8 +15132,6 @@
         "tests/unit/test_alg/test_weak_form_fp_explicit_bc_2532.py::test_a_tag_holding_no_facet_is_refused_and_the_advice_runs[hjb-shared]",
         "tests/unit/test_alg/test_weak_form_volatility.py::test_diffusion_coefficient_converts_sigma_to_D",
         "tests/unit/test_alg/test_weno_mms_order_1991.py::test_diffusion_dominated_order_is_two",
-        "tests/unit/test_alg/test_weno_one_dimensional_solve_2021.py::test_the_2d_solve_still_reproduces_the_pre_consolidation_output",
-        "tests/unit/test_alg/test_weno_one_dimensional_solve_2021.py::test_the_3d_solve_runs_at_all",
         "tests/unit/test_convention_agreement.py::TestSigmaToDiffusionAgreement::test_backend_literal_equals_single_source[0.1]",
         "tests/unit/test_convention_agreement.py::TestSigmaToDiffusionAgreement::test_backend_literal_equals_single_source[0.7]",
         "tests/unit/test_convention_agreement.py::TestSigmaToDiffusionAgreement::test_backend_literal_equals_single_source[1.0]",
@@ -16181,7 +16138,7 @@
       "verify": "TensorProductGrid(bounds=[(0.0, 1.0)], Nx=[10], boundary_conditions=no_flux_bc(dimension=1)).Nx_points == [10]"
     },
     "grid_spacing_uses_point_count": {
-      "kill_count": 191,
+      "kill_count": 189,
       "killed": [
         "tests/integration/test_three_mode_api.py::TestSafeMode::test_safe_mode_sl_linear",
         "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline",
@@ -16330,8 +16287,6 @@
         "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_polynomial_exactness",
         "tests/unit/test_alg/test_weno_mms_order_1991.py::test_advection_dominated_order_reaches_weno5",
         "tests/unit/test_alg/test_weno_mms_order_1991.py::test_diffusion_dominated_order_is_two",
-        "tests/unit/test_alg/test_weno_one_dimensional_solve_2021.py::test_the_2d_solve_still_reproduces_the_pre_consolidation_output",
-        "tests/unit/test_alg/test_weno_one_dimensional_solve_2021.py::test_the_3d_solve_runs_at_all",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_every_state_the_owner_reads_is_one_each_scheme_hands[1-D, Nt 1, the Hamiltonian's sources, wall, costs-SL_CUBIC]",
         "tests/unit/test_core/test_a_non_finite_source_is_refused_where_it_enters_2974.py::test_every_state_the_owner_reads_is_one_each_scheme_hands[1-D, Nt 1, the Hamiltonian's sources, wall, costs-SL_LINEAR]",
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_a_terminal_coupling_solves_the_linear_quadratic_game",
@@ -16778,7 +16733,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3636,
+      "kill_count": 3625,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -18474,8 +18429,6 @@
         "tests/unit/test_alg/test_hjb_sl_neumann_substep_2141.py::test_the_default_path_sub_steps_carry_the_neumann_value",
         "tests/unit/test_alg/test_hjb_weno_boundary_time_2605.py::test_a_time_dependent_neumann_value_converges_at_second_order",
         "tests/unit/test_alg/test_hjb_weno_boundary_time_2605.py::test_every_path_reads_the_value_over_the_whole_interval[1-D]",
-        "tests/unit/test_alg/test_hjb_weno_boundary_time_2605.py::test_every_path_reads_the_value_over_the_whole_interval[2-D Godunov]",
-        "tests/unit/test_alg/test_hjb_weno_boundary_time_2605.py::test_every_path_reads_the_value_over_the_whole_interval[2-D Strang]",
         "tests/unit/test_alg/test_howard_refuses_undecomposable_hamiltonian_2011.py::test_a_separable_hamiltonian_is_not_refused",
         "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_a_coupled_solve_is_not_converged_over_a_failed_inner_step[1-block gauss-seidel]",
         "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_a_coupled_solve_is_not_converged_over_a_failed_inner_step[1-fixed point]",
@@ -19482,12 +19435,9 @@
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_invalid_variant_raises_error",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_parameter_validation",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_stability_time_step_computation",
-        "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_tau_indicator_computation",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_time_integration_methods",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_variant_info_retrieval",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_variant_performance_consistency",
-        "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_weight_computation_variants",
-        "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_weno_reconstruction",
         "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-js]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-m]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-z]",
@@ -19514,11 +19464,7 @@
         "tests/unit/test_alg/test_weno_ghost_order.py::test_weno_uses_high_order_ghosts",
         "tests/unit/test_alg/test_weno_mms_order_1991.py::test_advection_dominated_order_reaches_weno5",
         "tests/unit/test_alg/test_weno_mms_order_1991.py::test_diffusion_dominated_order_is_two",
-        "tests/unit/test_alg/test_weno_mms_order_1991.py::test_source_term_is_refused_rather_than_dropped_in_multi_d",
         "tests/unit/test_alg/test_weno_mms_order_1991.py::test_weno_accepts_a_source_term_at_all",
-        "tests/unit/test_alg/test_weno_one_dimensional_solve_2021.py::test_the_2d_solve_still_reproduces_the_pre_consolidation_output",
-        "tests/unit/test_alg/test_weno_one_dimensional_solve_2021.py::test_the_3d_solve_runs_at_all",
-        "tests/unit/test_alg/test_weno_one_dimensional_solve_2021.py::test_the_cfl_step_has_no_floor_and_names_the_zero_gradient_case",
         "tests/unit/test_capability_matrix.py::test_a_baselined_cell_that_stopped_passing_is_not_called_recovered",
         "tests/unit/test_capability_matrix.py::test_axis_one_failure_is_not_masked_by_an_axis_two_verdict",
         "tests/unit/test_capability_matrix.py::test_axis_two_aborts_when_its_own_seam_does_not_fire",
@@ -20131,7 +20077,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_input_set_on_the_problem_is_its_own[H]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_input_set_on_the_problem_is_its_own[get_u_terminal]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_is_refused_on_a_mesh_and_on_a_network",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[Dx]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[H]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[coupling_energy]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[create_conditional_problem]",
@@ -20245,7 +20190,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_the_declaration_is_read_when_the_route_is_built",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_the_shapes_whose_outcome_is_more_than_a_build",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_a_retired_running_cost_is_advised_into_the_conditional_hamiltonian",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[Dx]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[H]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[coupling_energy]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[dH_dm]",

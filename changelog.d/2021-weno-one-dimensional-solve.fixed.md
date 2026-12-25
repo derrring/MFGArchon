@@ -12,8 +12,8 @@ the outside: green. 3-D now runs.
 
 Six rivals deleted: the two extra solves, the two one-line `_step_*_split` delegators, and the two
 extra CFL steps. Implementation count for those three families drops 8 → 3 (`_1d` and `_nd` for the
-solve and the CFL step, one `_step_nd_split`). The 1-D path stays separate on purpose: it is not a
-dimensional split and is the only one carrying `source_term`.
+solve and the CFL step, one `_step_nd_split`). #3174 then removed the split and
+left one loop, one step and one step bound for every dimension.
 
 **The surviving CFL step takes the deleted 3-D copy's semantics, which were the corrected ones.**
 Zero gradient gets an explicit branch rather than an epsilon, and the `max(dt_stable, 1e-10)` floor
@@ -24,8 +24,7 @@ unstably, where without it `_advance_full_interval` reaches its `max_substeps` g
 
 Not oversold: that floor needs `sigma > h * 5e4` to fire, i.e. `sigma > 5000` at `h = 0.1`, which no
 grid an explicit scheme can afford will reach. It is removed because it converts a loud failure into
-a silent one, not because it was firing. `_compute_dt_stable_1d` still carries it, and a test records
-that rather than letting the change widen silently into a path this consolidation does not own.
+a silent one, not because it was firing. #3174 removed it from the 1-D step as well.
 
 Pinned against the **pre-consolidation** output, captured before the rivals were deleted — comparing
 the paths against each other afterwards would be tautological, since they are now the same code. The
