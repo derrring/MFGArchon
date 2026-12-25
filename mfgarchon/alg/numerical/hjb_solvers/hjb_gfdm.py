@@ -1893,6 +1893,8 @@ class HJBGFDMSolver(BaseHJBSolver):
         if self._D_grad is None:
             self._build_differentiation_matrices()
 
+        # The matrices' rows sum to 0 only up to rounding, which a constant in u would multiply
+        u = u - np.mean(u)
         grad_u = np.column_stack([D @ u for D in self._D_grad])
         lap_u = self._D_lap @ u
 

@@ -299,7 +299,7 @@ def test_a_step_whose_oscillations_vanish_stops_on_the_arithmetics_floor(monkeyp
 def test_a_residual_that_rounding_holds_over_the_bound_does_not_hide_an_error():
     """The HJB alone, with a terminal cost of 0.1 cos(2 pi x) and the same plus 1e6: the second U is the first plus 1e6.
     At 401 nodes the rounding of U, times 4 D / h^2, holds every residual over the bound (#3183), so the stop reads the
-    Newton correction. Read as a wider bound on the residual, that rounding admits an error of 1e-4 of U's oscillation."""
+    Newton correction. Read as a wider bound on the residual, that rounding admits an error of 5e-5 of U's oscillation."""
     c, n, Nt = 1e6, 401, 20
     problem = MFGProblem(
         model=Model(

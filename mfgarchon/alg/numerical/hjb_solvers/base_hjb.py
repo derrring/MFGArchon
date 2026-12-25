@@ -1739,7 +1739,6 @@ def newton_hjb_step(
         return U_n_current_newton_iterate, np.inf, residual_norm
     if current_delta_u_norm > max_delta_u_norm and current_delta_u_norm > 1e-9:
         delta_U = delta_U * (max_delta_u_norm / current_delta_u_norm)
-        l2_error_of_step = float(measure.l2(delta_U))
 
     U_n_next_newton_iterate = U_n_current_newton_iterate + delta_U
 
