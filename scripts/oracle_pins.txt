@@ -124,7 +124,8 @@ oracle hjb_weno/no_flux_2d  slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_25
 oracle hjb_weno/periodic_1d slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]
 oracle hjb_weno/periodic_2d slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]
 pin    hjb_weno/coverage      tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py::test_every_declared_bc_type_has_a_cell_in_both_dimensions
-pin    hjb_weno/source_refused tests/unit/test_alg/test_weno_mms_order_1991.py::test_source_term_is_refused_rather_than_dropped_in_multi_d
+pin    hjb_weno/source_enters_once tests/unit/test_alg/test_weno_mms_order_1991.py::test_a_2d_solution_varying_in_both_axes_and_time_is_reproduced[sum over axes-source]
+pin    hjb_weno/source_enters_once tests/unit/test_alg/test_weno_mms_order_1991.py::test_a_2d_solution_varying_in_both_axes_and_time_is_reproduced[cross term-source]
 pin    hjb_weno/whole_file    slow:tests/unit/test_alg/test_hjb_weno_bc_oracles_2512.py
 
 # FP-FDM: 14 cells. Dirichlet is two cells: as an exit (a shared Dirichlet, m = 0) and as a prescribed
