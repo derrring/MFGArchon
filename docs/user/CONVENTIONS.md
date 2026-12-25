@@ -1771,10 +1771,12 @@ index to a node it does not belong to. GFDM's stop, its Armijo merit, its $\tau_
 **The weak-form Newton path** (`WeakFormHJBSolver`, which `HJBFEMSolver` and the experimental `MeshlessGalerkinHJBSolver`
 take with `use_newton=True`; § *The meshless Galerkin pair is experimental*) stops on the same bound, with its last
 Newton correction $\delta$ over $\Delta t$ in the residual's place: $\lVert \delta/\Delta t\rVert \le \tau_n$, where the
-first correction over $\Delta t$ stands for $F_n(U^{n+1})$. To first order $-\delta$ is the error of the iterate it
-corrects, which $\Delta t\,\lVert F_n\rVert$ estimates, and it needs no $M^{-1}$. $P$ is the dofs that no condensed Dirichlet
-condition holds; a held dof takes its value before the first correction, which is 0 there. The bound certifies the
-iterate before the last correction, and the solver returns the one after it. On FEM order 1 the measure is the
+first correction over $\Delta t$ stands for $F_n(U^{n+1})$. It needs no $M^{-1}$. Where the Jacobian is exact, $-\delta$ is to
+first order the error of the iterate it corrects, which $\Delta t\,\lVert F_n\rVert$ estimates. At order 2 above 1-D and with
+streamline diffusion the Jacobian is approximate, and $-\delta$ is a part of that error: Newton converges linearly
+there, and the error can be a few times $\lVert\delta\rVert$. $P$ is the dofs that no condensed Dirichlet condition holds; a
+held dof takes its value before the first correction, which is 0 there. The bound judges the iterate before the last
+correction, and the solver returns the one after it. On FEM order 1 the measure is the
 problem's; at order 2 and on the meshless solver it is the point average over the dofs. The order-2 basis integrates to
 0 at a triangle's vertices, so its own weights are not a measure of them (#3169).
 

@@ -17,8 +17,8 @@ that hold the PDE,
 - **The degenerate step** (pin 6): both oscillations vanish, so ``tau_n = rho_n``, and the step still stops.
 - **The fixed point's walls** (pin 9): the norm the fixed point hands its solver, applied to ``G(u) - u``, is Newton's
   ``||F_n(u)||``, on Dirichlet walls as on ``P``.
-- **The weak form** (#3065): the bound and the norm are the hand ones with ``delta / dt`` in the residual's place, and a
-  solve in other units of u gives the same answer.
+- **The weak form** (#3065): the bound, the norm and the correction the step ends at are the hand ones, with
+  ``delta / dt`` in the residual's place, and a solve in other units of u gives the same answer.
 - **The contracts** (pin 10): the tolerance's refusal of an infinite value on each of its five readers, ``rows``,
   GFDM's measure, and the generic solvers' bound per solve.
 - Every comparison here passes ``abs=0``: ``pytest.approx`` given only ``rel`` keeps an absolute tolerance of 1e-12,
@@ -31,6 +31,8 @@ that hold the PDE,
 """
 
 from __future__ import annotations
+
+from itertools import pairwise
 
 import pytest
 
@@ -366,24 +368,29 @@ def _weak_form_solve(path: str, *, Nt: int, s: float = 1.0, **kwargs):
     return solver, np.asarray(solver.solve_hjb_system(density, u_terminal(x.T), use_newton=True, **kwargs))
 
 
-@pytest.mark.filterwarnings("ignore:.*did not converge:RuntimeWarning")  # two corrections are not enough, on purpose
+# A budget of a few corrections is not enough, on purpose.
+@pytest.mark.filterwarnings("ignore:.*did not converge:RuntimeWarning")
 @pytest.mark.parametrize("path", WEAK_FORMS)
 def test_the_weak_form_stop_reads_the_hand_bound_and_norm(path):
-    """The first step's record after two corrections: the norm of the last one over dt, and the bound with the first one
-    over dt in the residual's place. The solve given one correction tells the two apart. P1 reads the mesh's weights,
-    the others 1/n; FEM's rows leave out the two ends, which the meshless solver's weak condition does not replace."""
+    """The first step under budgets of 1 to 6 corrections, whose differences are its corrections. The record under a
+    budget of 2 holds the norm of the second one over dt, and the bound with the first one over dt in the residual's
+    place. The step ends at the first correction whose norm is within that bound. P1 reads the mesh's weights, the
+    others 1/n; FEM's rows leave out the two ends, which the meshless solver's weak condition does not replace."""
     dt, rtol = 0.25, 1e-7
-    _, once = _weak_form_solve(path, Nt=2, max_newton_iterations=1, newton_tolerance=rtol)
-    solver, twice = _weak_form_solve(path, Nt=2, max_newton_iterations=2, newton_tolerance=rtol)
-    n = once.shape[1]
+    runs = [_weak_form_solve(path, Nt=2, max_newton_iterations=k, newton_tolerance=rtol) for k in range(1, 7)]
+    n = runs[0][1].shape[1]
     w = _hand_weights(1, n) if path == "P1" else np.full(n, 1.0 / n)
-    rows = np.full(n, True) if path == "meshless" else ~np.isin(solver.dof_points[:, 0], (0.0, 1.0))
-    first, last = (once[1] - once[2]) / dt, (twice[1] - once[1]) / dt
-    (record,) = (failure for failure in solver.inner_solve_failures() if failure.t_idx == 1)
-    assert record.residual == pytest.approx(_hand_l2(last, w), rel=1e-9, abs=0)
-    assert record.tolerance == pytest.approx(
-        _hand_bound(once[2], first, w, rows, rtol=rtol, dt=dt, T=0.5), rel=1e-9, abs=0
-    )
+    rows = np.full(n, True) if path == "meshless" else ~np.isin(runs[0][0].dof_points[:, 0], (0.0, 1.0))
+    iterates = [runs[0][1][2], *(U[1] for _, U in runs)]
+    rates = [(after - before) / dt for before, after in pairwise(iterates)]
+    bound = _hand_bound(iterates[0], rates[0], w, rows, rtol=rtol, dt=dt, T=0.5)
+    norms = [_hand_l2(rate, w) for rate in rates]
+
+    (record,) = (failure for failure in runs[1][0].inner_solve_failures() if failure.t_idx == 1)
+    assert record.residual == pytest.approx(norms[1], rel=1e-9, abs=0)
+    assert record.tolerance == pytest.approx(bound, rel=1e-9, abs=0)
+    last = max(k for k, norm in enumerate(norms) if norm > 0.0)
+    assert norms[last] <= bound < norms[last - 1]
 
 
 @pytest.mark.parametrize("path", WEAK_FORMS)

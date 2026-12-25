@@ -275,7 +275,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
         t: float,
         rhs_coupling: NDArray,
         tolerance: float,
-        max_iterations: int = 30,
+        max_iterations: int,
         t_idx: int = -1,
     ) -> NDArray:
         """One HJB timestep via Newton iteration (supports semismooth H). A step that exhausts ``max_iterations``
@@ -286,11 +286,13 @@ class WeakFormHJBSolver(BaseHJBSolver):
         Jacobian: J = M_t/dt + D*K + sum_d M @ diag(dH/dp_d) @ G_d.
 
         Stop: ``||delta / dt||`` within `hjb_step_threshold`'s bound at rtol ``tolerance``, with ``delta`` the last
-        correction. ``-delta`` is the error, to first order, of the iterate it corrects, which that bound estimates by
-        ``dt`` times the nodal residual F_n, so ``delta / dt`` takes the residual's place. It needs no inverse of the
-        mass matrix. In the bound, the first correction over ``dt`` stands for F_n(U_next). A condensed Dirichlet dof
-        takes its value before that correction, which is 0 there, and is not among the rows of ``osc_P``: a jump of
-        the wall data enters the bound only through what it moves inside.
+        correction. That bound estimates an iterate's error by ``dt`` times its nodal residual F_n. ``-delta`` is that
+        error to first order where J is exact, and a part of it where J is not (order 2 above 1-D, whose gradient term
+        J approximates, and streamline diffusion, which J holds at the last iterate). So ``delta / dt`` takes the
+        residual's place, with no inverse of the mass matrix.
+        In the bound, the first correction over ``dt`` stands for F_n(U_next). A condensed Dirichlet dof takes its value
+        before that correction, which is 0 there, and is not among the rows of ``osc_P``: at the step where the wall
+        data jump, the jump enters the bound only through what it moves inside.
         """
         self._build_gradient_operators()
 
@@ -344,8 +346,13 @@ class WeakFormHJBSolver(BaseHJBSolver):
                 dtype=float,
             )
 
+            # K takes a constant to 0, so one is taken out of U first: the rounding of K @ U, which grows as the mesh is
+            # refined, then has the size of U's variation and not of U.
             residual = (
-                (self._M_time / dt) @ (U_current - U_next) + D * (self._K @ U_current) + self._M @ H_vals - rhs_coupling
+                (self._M_time / dt) @ (U_current - U_next)
+                + D * (self._K @ (U_current - U_current.mean()))
+                + self._M @ H_vals
+                - rhs_coupling
             )
             if weak_bc:
                 residual = residual + A_extra @ U_current
@@ -430,7 +437,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
         volatility: float | NDArray | None = None,
         source_term: Callable | None = None,
         use_newton: bool | None = None,
-        max_newton_iterations: int = 30,
+        max_newton_iterations: int = 100,
         newton_tolerance: float | None = None,
         # Deprecated names
         M_density_evolution_from_FP: NDArray | None = None,
@@ -454,7 +461,9 @@ class WeakFormHJBSolver(BaseHJBSolver):
         constructor's ``use_newton`` on the meshless-Galerkin solver.
 
         ``newton_tolerance`` is the Newton stop's relative tolerance, the rtol of `base_hjb.hjb_step_threshold`, as on
-        FDM and GFDM; None takes its default. The Picard branch has no inner stop and refuses nothing here.
+        FDM and GFDM; None takes its default. ``max_newton_iterations`` is a step's budget of corrections. With
+        streamline diffusion Newton converges linearly, and one step can take several tens. The Picard branch has no inner
+        stop and reads neither.
 
         ``M_density`` and ``U_terminal`` are required: both branches read them. ``U_coupling_prev`` is required on
         the Picard branch, which evaluates H at its gradient, and unused by the Newton inner solver. Each used to
