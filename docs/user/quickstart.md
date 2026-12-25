@@ -152,7 +152,7 @@ A: By default, FDM upwind with Picard fixed-point coupling. Use `problem.solve(s
 if result.converged:
     print(f"Converged in {result.iterations} iterations")
 else:
-    print("Did not converge — increase max_iterations, or pass config=MFGSolverConfig(picard=PicardConfig(damping=DampingPolicy.constant(0.1))), all three from mfgarchon.config")
+    print("Did not converge — increase max_iterations")
 ```
 
 **Q: Where do I get help?**

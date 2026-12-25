@@ -143,15 +143,16 @@ if __name__ == "__main__":
     result2 = problem2.solve(verbose=False)
     print(f"sigma=0.3: converged={result2.converged}, error={result2.max_error:.2e}")
 
-    # Swap the Conditions component (same model, same domain)
+    # Swap the Conditions component (same model, same domain). A longer horizon couples u and m more
+    # strongly and needs more sweeps than the default 100.
     cond2 = Conditions(
         u_terminal=lambda x: (x[0] - 0.5) ** 2,
         m_initial=lambda x: gaussian(x) / mass,
-        T=0.5,
+        T=2.0,
     )
     problem3 = problem.with_conditions(cond2)
-    result3 = problem3.solve(verbose=False)
-    print(f"T=0.5: converged={result3.converged}, error={result3.max_error:.2e}")
+    result3 = problem3.solve(max_iterations=200, verbose=False)
+    print(f"T=2.0: converged={result3.converged}, error={result3.max_error:.2e}")
     print()
 
     # ==============================================================================
