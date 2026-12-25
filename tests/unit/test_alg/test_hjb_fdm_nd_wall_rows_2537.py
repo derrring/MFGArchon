@@ -14,8 +14,6 @@ the resolver the ghosts use, so a face is Dirichlet in the rows exactly when it 
 
 from __future__ import annotations
 
-import warnings
-
 import pytest
 
 import numpy as np
@@ -130,11 +128,7 @@ def _solve(
     inner = solver.nonlinear_solver.solve
 
     def spy(F, U0, *, tolerance):
-        with warnings.catch_warnings():
-            # NewtonSolver warns at stacklevel 2, which this wrapper would become. The warning is hjb_fdm's
-            # and is recorded under that file; this test is not about it.
-            warnings.filterwarnings("ignore", message="JAX autodiff failed", category=RuntimeWarning)
-            root, info = inner(F, U0, tolerance=tolerance)
+        root, info = inner(F, U0, tolerance=tolerance)
         steps.append((np.array(root, copy=True), info))
         return root, info
 

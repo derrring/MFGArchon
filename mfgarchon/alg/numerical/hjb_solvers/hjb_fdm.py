@@ -12,6 +12,7 @@ References:
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any, Literal, get_args
 
 import numpy as np
@@ -19,6 +20,7 @@ import numpy as np
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_dH_dp_batch, eval_H_batch
 from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
 from mfgarchon.geometry.boundary.conditions import wrapped_axes
+from mfgarchon.geometry.boundary.periodic import periodic_spans
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.operators.differential.constructors import gradient_operator, laplacian_operator, require_uniform_grid
@@ -374,7 +376,8 @@ class HJBFDMSolver(BaseHJBSolver):
                     max_iterations=self.max_newton_iterations,
                     tolerance=None,
                     sparse=True,
-                    jacobian=None,  # Use automatic finite differences
+                    use_jax_autodiff=False,  # JAX cannot trace the residual, which is NumPy's
+                    jacobian_pattern=self._nodes_a_residual_row_reads(),
                     norm=lambda F: base_hjb.hjb_residual_norm(F, self.measure),
                 )
 
@@ -390,6 +393,21 @@ class HJBFDMSolver(BaseHJBSolver):
         self._validate_bc_support(self.get_boundary_conditions())
 
     # _detect_dimension() inherited from BaseNumericalSolver (Issue #633)
+
+    def _nodes_a_residual_row_reads(self) -> sparse.csr_matrix:
+        """Nonzero at (i, j) where the n-D step's residual at node i may read u at node j: i itself and the next node
+        either side of it on each axis, across the seam of a periodic one. A wall's ghost reads nothing further."""
+        import scipy.sparse as sparse
+
+        spans = periodic_spans(periodic_axes(self.problem.geometry), self.shape, self.spacing)
+        reads = sparse.csr_matrix((self.N_total, self.N_total))
+        for axis, (n, span) in enumerate(zip(self.shape, spans, strict=True)):
+            line = sparse.diags([1.0, 1.0, 1.0], [-1, 0, 1], shape=(n, n)).tolil()
+            if span is not None:
+                line[0, span - 1] = line[n - 1, n % span] = 1.0
+            before, after = (sparse.eye(math.prod(nodes)) for nodes in (self.shape[:axis], self.shape[axis + 1 :]))
+            reads += sparse.kron(sparse.kron(before, line), after)
+        return reads
 
     def _get_laplacian_op(self):
         """Get (or create) cached Laplacian operator for diffusion term."""
