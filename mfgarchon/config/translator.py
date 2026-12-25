@@ -36,8 +36,7 @@ still threads nothing, so callers relying on solver defaults are unaffected.
 
 BackendConfig.type threading
 -----------------------------
-config.backend.type is threaded to solvers that accept a ``backend`` kwarg
-(HJBFDMSolver, FixedPointIterator).  BackendConfig.device and .precision are
+config.backend.type is threaded to FixedPointIterator.  BackendConfig.device and .precision are
 not yet mapped; non-default values raise NotImplementedError (Refs #1155).
 
 LoggingConfig
@@ -450,7 +449,7 @@ def fp_config_to_kwargs(
 def backend_config_to_kwargs(backend_cfg: BackendConfig) -> dict[str, Any]:
     """Map BackendConfig to solver constructor kwargs.
 
-    BackendConfig.type is threaded to solvers that accept a ``backend`` kwarg.
+    BackendConfig.type is threaded to FixedPointIterator, the one route that reads it.
     BackendConfig.device and .precision are not yet mapped; non-default values
     raise NotImplementedError (Refs #1155).
 
@@ -534,7 +533,7 @@ def translate_solver_config(
     fp_kwargs : dict
         Kwargs for FP solver constructor.
     backend_kwargs : dict
-        Backend kwarg for both HJB solver and FixedPointIterator.
+        Backend kwarg for FixedPointIterator.
     """
     hjb_kwargs = hjb_config_to_kwargs(config.hjb, scheme)
     fp_kwargs = fp_config_to_kwargs(config.fp, scheme)

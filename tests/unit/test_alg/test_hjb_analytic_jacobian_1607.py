@@ -49,8 +49,9 @@ def _tiny_problem(Nx: int = 13, Nt: int = 6) -> MFGProblem:
     )
 
 
-def _per_point_reads(monkeypatch, **options) -> dict[str, int]:
-    """How often one Picard sweep reads H at a single node, ``problem.H()``, in the residual and in the Jacobian."""
+def _per_point_reads(monkeypatch, **options) -> dict[str, float]:
+    """How often an assembly reads H at a single node, ``problem.H()``, per call and node of one Picard sweep: 1 in a
+    per-point residual, and at least 2, a difference, in a per-point Jacobian."""
     import mfgarchon.alg.numerical.hjb_solvers.base_hjb as base_hjb
 
     reads = {"compute_hjb_residual": 0, "compute_hjb_jacobian": 0}
@@ -84,7 +85,7 @@ def _per_point_reads(monkeypatch, **options) -> dict[str, int]:
             max_iterations=1, tolerance=1e-6, verbose=False
         )
     assert all(calls.values()), "the sweep must assemble the residual and the Jacobian"
-    return reads
+    return {name: reads[name] / (calls[name] * p.geometry.get_grid_shape()[0]) for name in reads}
 
 
 def test_the_default_is_the_batch_path(monkeypatch):
@@ -101,15 +102,16 @@ def test_analytic_jacobian_chooses_the_path(monkeypatch):
     on = _per_point_reads(monkeypatch, analytic_jacobian=True)
     off = _per_point_reads(monkeypatch, analytic_jacobian=False)
     assert on == {"compute_hjb_residual": 0, "compute_hjb_jacobian": 0}
-    assert all(off.values()), off
+    assert off["compute_hjb_residual"] == 1.0
+    assert off["compute_hjb_jacobian"] >= 2.0
 
 
 @pytest.mark.parametrize("name", ["torch", "jax", "another"])
 def test_a_backend_the_solver_does_not_compute_on_is_refused(monkeypatch, name):
-    """#2844: with "torch", 1-D tensors gave wrong values on periodic and no-flux grids with no error, and in 2-D the
+    """#2844: with "torch", 1-D tensors gave wrong values with no error on every grid but a Dirichlet one, and in 2-D the
     option had no effect. No backend is made for the two known names, so neither package has to be installed."""
     monkeypatch.setitem(backends._BACKENDS, "another", type("AnotherBackend", (), {}))
-    with pytest.raises(NotImplementedError, match=f"computes on NumPy and cannot use backend='{name}'"):
+    with pytest.raises(NotImplementedError, match=f"backend='{name}'"):
         HJBFDMSolver(_tiny_problem(), backend=name)
 
 

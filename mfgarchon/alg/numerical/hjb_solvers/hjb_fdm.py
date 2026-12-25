@@ -526,11 +526,10 @@ class HJBFDMSolver(BaseHJBSolver):
                 with suppress(AttributeError):
                     logger.debug(f"[DEBUG Issue #542] BC has {len(bc.segments)} segments")
 
-            # The batch Hamiltonian path is the batch residual and the O(Nx) analytic Jacobian. Issue #1071: a multi-population cross-density trajectory forces it, since the per-point
-            # problem.H() fallback receives only a scalar own-population density. #1607/#1884: the analytic
-            # Jacobian, the NumPy default, takes it for a single population too. That path agrees with the
-            # per-point one only for a Hamiltonian that evaluates every node correctly at once, so a single-
-            # population solve checks that once, and refuses one that does not (#1884).
+            # The batch path: the batch residual and the O(Nx) analytic Jacobian, the default (#1607, #1884). A
+            # multi-population cross-density trajectory forces it, since the per-point problem.H() receives only a
+            # scalar own-population density (#1071). The two paths agree for a Hamiltonian that evaluates every node
+            # correctly at once, which the problem checks when it takes one (#2875, #2901).
             per_point = cross_density is None and not self._analytic_jacobian
 
             # Use optimized 1D solver with BC-aware computation (Issue #542 fix)
