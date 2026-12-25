@@ -445,7 +445,8 @@ class Hyperrectangle(ImplicitDomain):
 
         Args:
             n_interior: Number of interior collocation points
-            n_boundary: Number of boundary collocation points (0 for interior only)
+            n_boundary: Number of boundary collocation points (0 for interior only). The box gives exactly this many or
+                raises ValueError: a torus has no boundary, and a box needs one for each corner.
             method: Sampling method:
                 - "lloyd" (default): CVT/Lloyd relaxation for quasi-uniform points
                 - "sobol": Quasi-random low-discrepancy sequence
@@ -484,7 +485,8 @@ class Hyperrectangle(ImplicitDomain):
             ... )
 
         See Also:
-            - mfgarchon.geometry.meshes.mesh_distances.compute_mesh_distances for quality verification
+            - mfgarchon.geometry.meshes.mesh_distances.compute_mesh_distances for quality verification; give it this
+              box's ``periodic_dims``
         """
         from mfgarchon.geometry.collocation import CollocationSampler
 

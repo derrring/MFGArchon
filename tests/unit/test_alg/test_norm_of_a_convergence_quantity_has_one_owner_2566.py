@@ -886,26 +886,6 @@ EXCLUDED = {
                 "norm",
             ),
         ),
-        "_lloyd_relaxation_interior_only": (
-            GEOMETRY,
-            (
-                "max-abs",
-                "norm",
-                "norm",
-                "norm",
-                "norm",
-            ),
-        ),
-        "_lloyd_relaxation_pass": (
-            GEOMETRY,
-            (
-                "max-abs",
-                "norm",
-                "norm",
-                "norm",
-                "norm",
-            ),
-        ),
         "_optimize_mesh_ratio_interior": (
             GEOMETRY,
             (
