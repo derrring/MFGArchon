@@ -44,7 +44,9 @@ import numpy as np
 from mfgarchon.core.derivatives import DerivativeTensors, to_multi_index_dict
 from mfgarchon.geometry.boundary.applicator_fdm import PreallocatedGhostBuffer
 from mfgarchon.geometry.boundary.types import BCType
+from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
 from mfgarchon.operators.differential.constructors import require_uniform_grid
+from mfgarchon.operators.stencils.finite_difference import gradient_central_on_axis
 from mfgarchon.types.callable_protocols import evaluate_solver_source
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
@@ -278,6 +280,7 @@ class HJBWENOSolver(BaseHJBSolver):
         geometry = self.problem.geometry
         self.num_grid_points = list(geometry.get_grid_shape())
         self.grid_spacing = list(geometry.get_grid_spacing())
+        self._spans = periodic_axis_spans(geometry)
 
         # Backward compatibility: set _x, _y, _z attributes for internal WENO code
         if self.dimension >= 1:
@@ -870,7 +873,7 @@ class HJBWENOSolver(BaseHJBSolver):
         dx = getattr(self.problem, "Dx", self.grid_spacing_x)
 
         # CFL condition for advection terms
-        max_speed = np.max(np.abs(np.gradient(u, dx))) + 1e-10
+        max_speed = np.max(np.abs(gradient_central_on_axis(u, 0, dx, self._spans[0], 1))) + 1e-10
         dt_cfl = self.cfl_number * dx / max_speed
 
         # Stability condition for diffusion term
@@ -1174,7 +1177,7 @@ class HJBWENOSolver(BaseHJBSolver):
         sigma_sq = self._volatility**2
 
         for axis in range(self.dimension):
-            u_grad = np.gradient(u, self.grid_spacing[axis], axis=axis)
+            u_grad = gradient_central_on_axis(u, axis, self.grid_spacing[axis], self._spans[axis], 1)
             max_speed = float(np.max(np.abs(u_grad))) if u_grad.size else 0.0
             if max_speed > 1e-12:
                 dt_cfl_list.append(self.cfl_number * self.grid_spacing[axis] / max_speed)

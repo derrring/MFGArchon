@@ -146,14 +146,49 @@ def test_the_heat_kernel_oracle_can_fail(name):
     )
 
 
-@pytest.mark.parametrize("name", sorted(SOLVERS))
+def _tensor_solve_of_translated_data(cells):
+    """FP-FDM's final density over the distinct nodes of a 10 x 12 torus, with an anisotropic full-tensor volatility and
+    a value function, from data translated by ``cells`` cells along both axes."""
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[11, 13], periodic_dims=(0, 1))
+    problem = MFGProblem(
+        geometry=grid,
+        T=0.1,
+        Nt=40,
+        volatility=np.array([[0.3, 0.1], [0.1, 0.25]]),
+        volatility_kind="tensor",
+        components=MFGComponents(
+            m_initial=lambda x: 1.0,
+            u_terminal=lambda x: 0.0,
+            hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
+        ),
+    )
+    X, Y = (
+        2 * np.pi * (z + cells / n)
+        for z, n in zip(np.meshgrid(*grid.coordinates, indexing="ij"), (10, 12), strict=True)
+    )
+    U = 0.3 * np.sin(X) + 0.3 * np.sin(Y + 1.0) + 0.1 * np.sin(X) * np.sin(Y)
+    m = FPFDMSolver(problem).solve_fp_system(
+        1.0 + 0.5 * np.cos(X) * np.cos(Y), potential_field=np.stack([U] * 41), show_progress=False
+    )
+    return np.asarray(m)[-1][:-1, :-1]
+
+
+@pytest.mark.parametrize("name", [*sorted(SOLVERS), "FPFDMSolver, tensor volatility"])
 def test_a_periodic_solve_translates_rigidly(name):
     """The advection half, which a zero-drift oracle cannot reach at all.
 
     The wrap face is only exercised when mass actually crosses it. The velocity is handed over
     directly rather than derived from a potential: a constant drift cannot come from a periodic U
     (``U = -v x`` jumps at the seam), so deriving it would measure the fixture's own artefact.
+
+    FP-FDM's tensor step does derive its velocity from U, so there the data are what is translated: a torus has no
+    marked node, and data moved by whole cells give the density moved by as many. A gradient of U taken one-sided at the
+    seam missed this by 0.18 (#2910).
     """
+    if name == "FPFDMSolver, tensor volatility":
+        moved = np.roll(_tensor_solve_of_translated_data(3), (3, 3), (0, 1))
+        np.testing.assert_allclose(moved, _tensor_solve_of_translated_data(0), rtol=0, atol=1e-12)
+        return
     velocity = 0.4
     errors = []
     for nx in (41, 81):
@@ -249,9 +284,9 @@ def test_the_fvm_wrap_face_velocity_is_the_face_between_the_last_cell_and_the_fi
     """Pinned on the kernel, because end-to-end nothing can see it.
 
     On an inclusive axis the wrap face is `alpha_int[span-1]` -- the face between cell `span-1` and
-    the node that IS cell 0. The caller's `alpha_wrap` is built from nodes `N-1` and `0`, which are
-    one point, so it is the velocity AT that node rather than averaged across the face: an O(h)
-    error at exactly one face.
+    the node that IS cell 0. An `alpha_wrap` built from nodes `N-1` and `0`, which are one point, is
+    the velocity AT that node rather than averaged across the face: an O(h) error at exactly one face.
+    So an axis that repeats its node takes no `alpha_wrap`, and one given is refused (#2910).
 
     It survives every end-to-end check, and that is not an oversight to fix by widening them.
     Both choices are *consistent* -- each face velocity is shared by the two cells that touch it --
@@ -264,9 +299,11 @@ def test_the_fvm_wrap_face_velocity_is_the_face_between_the_last_cell_and_the_fi
     n_full, span = 6, 5
     m = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 1.0])  # cell 5 repeats cell 0
     alpha_int = np.array([0.1, 0.2, 0.3, 0.4, 0.9])  # the last entry IS the wrap face
-    wrong_wrap = np.array(-7.0)  # what an exclusive-layout caller would supply; must be ignored
+    wrong_wrap = np.array(-7.0)  # what an exclusive-layout caller would supply
 
-    div = axis_flux_divergence(m, alpha_int, 0, 1.0, "upwind", "periodic", wrong_wrap, span=span)
+    with pytest.raises(ValueError, match="the last cell repeats cell 0, and alpha_wrap is given"):
+        axis_flux_divergence(m, alpha_int, 0, 1.0, "upwind", "periodic", wrong_wrap, span=span)
+    div = axis_flux_divergence(m, alpha_int, 0, 1.0, "upwind", "periodic", None, span=span)
 
     # Upwind, all velocities positive: F_{i+1/2} = alpha_i * m_i, and the wrap face carries
     # alpha_int[span-1] * m[span-1] into cell 0.

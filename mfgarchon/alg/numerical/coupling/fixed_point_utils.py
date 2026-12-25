@@ -18,6 +18,7 @@ import numpy as np
 from mfgarchon.core.hamiltonian import HEvalState, _population_rows, checked_control
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
 from mfgarchon.operators.differential.constructors import require_uniform_grid
+from mfgarchon.operators.stencils.finite_difference import gradient_central_on_axis
 from mfgarchon.utils.convergence.convergence_metrics import refuse_non_finite_change
 from mfgarchon.utils.mfg_logging import get_logger
 
@@ -591,16 +592,6 @@ def _density_at_faces(m: np.ndarray, across: np.ndarray) -> np.ndarray:
     return 0.5 * (m[..., : across.size] + m[..., across])
 
 
-def _centred_gradient(u: np.ndarray, axis: int, dx: float, span: int | None) -> np.ndarray:
-    """The centred difference of u along ``axis`` at every node: `np.gradient`'s on an axis that does not wrap, with
-    second-order one-sided ends where the axis has three nodes or more and first-order ones on an axis of two, and
-    across the wrap through `periodic_axis_spans`' span on one that does (#2904)."""
-    if span is None:
-        return np.gradient(u, dx, axis=axis, edge_order=2 if u.shape[axis] >= 3 else 1)
-    nodes = np.arange(u.shape[axis])
-    return (np.take(u, (nodes + 1) % span, axis=axis) - np.take(u, (nodes - 1) % span, axis=axis)) / (2.0 * dx)
-
-
 def compute_fp_velocity_field(
     problem: MFGProblem,
     U: np.ndarray,
@@ -660,7 +651,7 @@ def compute_fp_velocity_field(
             (`checked_control`, #2875).
         NotImplementedError: handed no BC, when the problem's shared BC has a Neumann value that is not zero or a
             Robin condition; when the grid is periodic on some axes only; on a 1-D grid that wraps with its last node
-            distinct from node 0, whose wrap face this does not build yet (#2910); and in nD, when
+            distinct from node 0, whose n face velocities FP-FVM would read at the nodes (#2910); and in nD, when
             ``cross_density[n]`` does not hold exactly one value per node.
     """
     from mfgarchon.alg.numerical.fp_solvers.fp_fdm_time_stepping import _refuse_partial_periodic
@@ -687,16 +678,18 @@ def compute_fp_velocity_field(
             f"({type(geometry).__name__}) has no tensor grid of that shape to place it on (#2756)."
         )
 
-    # The layout of each wrapping axis, from its one owner on any Cartesian grid (#2910). The 1-D faces built below
-    # number n - 1, which an axis whose last node is distinct from node 0 wraps across n of; in 2-D and 3-D this builds
-    # that wrap.
+    # The layout of each wrapping axis, from its one owner on any Cartesian grid (#2910). In 1-D an axis whose last node
+    # is distinct from node 0 has n faces, and an FP solver that takes n values in 1-D (FP-FVM) reads them at the nodes,
+    # so that layout is refused; in 2-D and 3-D this builds that wrap.
     grid_shape = tuple(int(n) for n in geometry.get_grid_shape())
     spans = list(periodic_axis_spans(geometry))
     if len(grid_shape) == 1 and spans[0] == grid_shape[0]:
         raise NotImplementedError(
             "compute_fp_velocity_field: this 1-D grid wraps with its last node distinct from node 0 (the "
-            f"endpoint-exclusive layout), so its wrap has {grid_shape[0]} faces, and the 1-D faces this builds number "
-            f"{grid_shape[0] - 1}. Building the wrap face is stage 2 of #2910."
+            f"endpoint-exclusive layout), so it has {grid_shape[0]} faces, one per node, and {grid_shape[0]} face "
+            "velocities cannot be told from velocities at the nodes. Use a grid whose last node repeats node 0, as "
+            "TensorProductGrid's default does, or, with a quadratic control cost, pass the value function to the FP "
+            "solver (`potential_field`) (#2910)."
         )
 
     if ndim == 1:
@@ -763,7 +756,10 @@ def compute_fp_velocity_field(
                 m_nodes = stacked.reshape(spatial_shape)
             else:
                 m_nodes = M[n] if n < M.shape[0] else M[-1]
-            centred = [_centred_gradient(u, e, grid_spacing[e], spans[e]) for e in range(ndim)]
+            centred = [
+                gradient_central_on_axis(u, e, grid_spacing[e], spans[e], 2 if spatial_shape[e] >= 3 else 1)
+                for e in range(ndim)
+            ]
             for d in range(ndim):
                 # The faces that exist along d: every node but the last on an axis that does not wrap, and the span's
                 # distinct nodes on one that does, so each face sits inside the domain (#2904, #2910).
