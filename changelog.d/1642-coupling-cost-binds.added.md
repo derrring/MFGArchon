@@ -19,8 +19,7 @@
     - a coupling cost on a network (#2045, #1472). The message names
       `NetworkHamiltonian(node_potential_func=...)`.
   - Which fields declare a problem's HJB source now has one owner, `hjb_source_fields`. The grid couplers,
-    `GraphMFGSolver`, `BaseHJBSolver.solve`'s refusal and multi-D WENO's refusal read it, so each refusal names
-    `coupling_cost` too.
+    `GraphMFGSolver` and `BaseHJBSolver.solve`'s refusal read it, so each refusal names `coupling_cost` too.
   - `create_lions_source` and `create_nonlocal_source` read an n-D grid's density slice, with weights per node or
     one scalar weight. They refused every 2-D array as a time trajectory, so the route the plain-`F` refusal names
     failed on 2-D grids, and the message sent the user looking for a trajectory they had not passed.

@@ -65,8 +65,8 @@ WenoVariant = Literal["weno5", "weno-z", "weno-m", "weno-js"]
 _CFL_CAP: float = 0.5
 _DIFFUSION_CAP: float = 0.25
 # How far past the bound of a later stage a sub-step may reach before it is redone. The caps leave this room: at twice
-# the bound the advection number is at most 1 and the diffusion number sigma^2 dt / h^2 at most 1/2, where the explicit
-# step is still stable.
+# the bound the advection number is at most 1 and the diffusion number sigma^2 dt / h^2 at most 1/2, where `tvd_rk3` is
+# still stable. `explicit_euler` is not, over many such steps, but no sub-step starts longer than its own bound.
 _REDO_FACTOR: float = 2.0
 
 
@@ -98,8 +98,9 @@ class HJBWENOSolver(BaseHJBSolver):
 
     The scheme is not monotone. With no potential, u should stay between the extremes of u_T. On data the grid does not
     resolve, such as values that vary from node to node or a kink, it can leave them. A smaller step does not help; a grid
-    that resolves the data does (measured, #3174). At no-flux walls the excess on such data is larger, up to several times
-    their range, because the ghost fill extrapolates them (#3175).
+    that resolves the data does (measured, #3174). At no-flux walls the excess on such data is larger, up to 95 times
+    their range in the cases measured, because the ghost fill extrapolates them (#3175). A forcing the grid does not
+    resolve can carry u off in the same way.
 
     Performance Guide:
     - Use "weno5" for general problems and benchmarking
@@ -624,8 +625,8 @@ class HJBWENOSolver(BaseHJBSolver):
         A sub-step starts at the bound of its first stage. The gradient can grow within it: from a flat ``u`` the first
         speed is 0, and the forcing builds a gradient by the next stage. So a sub-step longer than ``_REDO_FACTOR``
         times the bound at any later stage, or at its end, is redone at half its length. A forcing that is zero at every
-        one of those times is not seen; the outer interval has to resolve it. The right-hand side at the end is the next
-        sub-step's first stage, so it costs one more evaluation per interval.
+        stage time is not seen, which for ``explicit_euler`` is the start alone; the outer interval has to resolve it. The
+        right-hand side at the end is the next sub-step's first stage, so it costs one more evaluation per interval.
 
         A stage that reads a non-finite value raises. A redone sub-step counts towards ``max_substeps``, at which this
         fails loud rather than returning a solution that stopped short of the interval's end.

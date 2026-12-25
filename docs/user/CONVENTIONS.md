@@ -759,8 +759,8 @@ Stated limits:
   step's own failure stands under #2644's policy, as before. The naming does not build a Jacobian the step did not
   build; how the HJB namings ask the step is #2993's.
 
-Not read here yet (#2975, stage 2): FP-SL, HJB-FEM, the weak-form FP, WENO, GFDM, Howard and the meshless solvers
-(experimental, § *The meshless Galerkin pair is experimental*) beyond their doors; HJB-SL's source in either dimension (`_source_increment`, added after the value update), its
+Not read here yet (#2975, stage 2): FP-SL, HJB-FEM, the weak-form FP, GFDM, Howard and the meshless solvers
+(experimental, § *The meshless Galerkin pair is experimental*) beyond their doors; HJB-WENO's source, which it refuses only at the next stage and under the Hamiltonian's name; HJB-SL's source in either dimension (`_source_increment`, added after the value update), its
 one-dimensional path and its stochastic, Carlini–Silva and DPP steps; and a constraint's obstacle, which HJB-FDM's
 projection reads after the step. There a non-finite value reaches the solution and comes back non-finite, or the solve
 raises naming something else.

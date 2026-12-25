@@ -116,20 +116,22 @@ def test_the_step_bound_adds_the_axes_rates_and_has_no_floor():
     assert alpha[1] < 1e-12
     capped = HJBWENOSolver(solver.problem, cfl_number=1.0, diffusion_stability_factor=0.5)
     assert (capped.cfl_number, capped.diffusion_stability_factor) == (0.5, 0.25)
-    # The gradient a potential a cos(w t + b) sum_d cos(pi x_d) builds from a flat u_T within one sub-step counts too: the
-    # value at a coarse outer step is the one at a fine outer step. A bound read at the first stage alone gave -8.2, 1.0,
-    # -745 and -1455 in the first four rows (#3174 review 1); one that skips the stages between start and end misses the
-    # fifth by 0.04.
-    for dim, n, sigma, cost, a, w, b, nt, scheme in (
-        (1, 41, 0.01, 1.0, 1.0, 0.0, 0.0, 1, "tvd_rk3"),
-        (1, 41, 0.01, 1.0, 1.0, 0.0, 0.0, 1, "explicit_euler"),
-        (1, 21, 0.05, 0.1, 10.0, 0.0, 0.0, 5, "tvd_rk3"),
-        (2, 7, 0.1, 0.1, 10.0, 0.0, 0.0, 5, "tvd_rk3"),
-        (1, 21, 0.01, 0.5, 7.0, 63.4, 5.6, 5, "tvd_rk3"),
+    # The gradient a potential a cos(w t + b) sum_d cos(k pi x_d) builds from a flat u_T within one sub-step counts too:
+    # the value at a coarse outer step is the one at a fine outer step. A bound read at the first stage alone gave -8.2,
+    # 1.0, -745 and -1455 in the first four rows (#3174 review 1). The last three miss by 0.03, 4.9 and 0.04 where the
+    # second stage, the end of the sub-step or the third stage is not judged.
+    for dim, n, sigma, cost, a, w, b, k, nt, scheme in (
+        (1, 41, 0.01, 1.0, 1.0, 0.0, 0.0, 1, 1, "tvd_rk3"),
+        (1, 41, 0.01, 1.0, 1.0, 0.0, 0.0, 1, 1, "explicit_euler"),
+        (1, 21, 0.05, 0.1, 10.0, 0.0, 0.0, 1, 5, "tvd_rk3"),
+        (2, 7, 0.1, 0.1, 10.0, 0.0, 0.0, 1, 5, "tvd_rk3"),
+        (1, 21, 0.01, 0.5, 7.0, 63.4, 5.6, 1, 5, "tvd_rk3"),
+        (1, 21, 0.005, 1.0, 5.0, np.pi, -np.pi / 2, 1, 1, "tvd_rk3"),
+        (1, 21, 0.01, 0.5, 1.0, 56.6896, 1.4901, 2, 1, "tvd_rk3"),
     ):
 
-        def potential(t, x, a=a, w=w, b=b):
-            return a * np.cos(w * t + b) * sum(np.cos(np.pi * np.asarray(c)) for c in x)
+        def potential(t, x, a=a, w=w, b=b, k=k):
+            return a * np.cos(w * t + b) * sum(np.cos(k * np.pi * np.asarray(c)) for c in x)
 
         coarse, fine = (
             _solve(
