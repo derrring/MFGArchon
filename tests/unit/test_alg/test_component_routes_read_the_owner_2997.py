@@ -23,7 +23,7 @@ from mfgarchon.alg.numerical.coupling.multi_population_iterator import MultiPopu
 from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwitchingIterator
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
-from mfgarchon.config.damping import DampingPolicy, FieldDamping
+from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.coupling_costs import InteractionCost, PotentialCost
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.multi_population import MultiPopulationProblem
@@ -121,7 +121,7 @@ def _uncoupled(route, problems, damping, sweeps, tolerance, lifted=False):
     return r
 
 
-_ADAPTIVE = DampingPolicy(U=FieldDamping(theta=1.0, adaptive=True), M=FieldDamping(theta=1.0, adaptive=True))
+_AITKEN = DampingPolicy.aitken(1.0)
 
 
 @pytest.mark.parametrize("route", ROUTES)
@@ -130,21 +130,21 @@ _ADAPTIVE = DampingPolicy(U=FieldDamping(theta=1.0, adaptive=True), M=FieldDampi
     [
         ("default, 12 sweeps", None, 1.0, 12, 1e-12, False),
         ("default, a first sweep that passes", None, 1.0, 1, 1e9, False),
-        ("adaptive", _ADAPTIVE, 5.0, 8, 1e-12, False),
+        ("adaptive", _AITKEN, 5.0, 8, 1e-12, False),
         ("default, an FP whose level 0 is not m(0)", None, 1.0, 4, 1e-12, True),
     ],
 )
 def test_each_component_takes_fixed_points_path(route, case, damping, coupling, sweeps, tolerance, lifted):
     """Two components with nothing coupling them: each one's iterate is FixedPoint's on its own problem, bit for bit, at
-    every sweep count run here, under the route's default policy and under an adaptive one.
+    every sweep count run here, under the route's default policy and under Aitken relaxation.
 
     That is every concern the owners decide, read on the component axis: U's cold start, u(T) in every row (ruling 3);
     both fields damped from the first sweep (ruling 2); U's terminal row written back to the u(T) its sweep's HJB solve
     was given, which moves here with m(T) on Graph and RegimeSwitching; level 0 written back to m(0), seen only through
     an FP whose level 0 is not m(0), since FP-FDM's is; the first sweep judged (the approver's ruling of 2026-11-25); and
-    one damping run per component, each field adapting on that component's own history (rulings 5 and 9). At coupling 5
-    and theta 1 adaptation moves FixedPoint's path within eight sweeps; the control checks that it does, on the first
-    component's problem. At 4cd1803f the default case differs on all three routes (U by 8.5e-4 on Graph after 12
+    one damping run per component, Aitken's factor read off that component's own corrections (rulings 5 and 9). At
+    coupling 5 it moves FixedPoint's path from the undamped one within eight sweeps; the control checks that it does, on
+    the first component's problem. At 4cd1803f the default case differs on all three routes (U by 8.5e-4 on Graph after 12
     sweeps), and RegimeSwitching's first sweep does not stop.
 
     The result is FixedPoint's too, read on the component axis (stage 1c's K = 1 contract): each component's histories
@@ -174,7 +174,7 @@ def test_each_component_takes_fixed_points_path(route, case, damping, coupling, 
                 plain = FixedPointIterator(p, HJBFDMSolver(p), FPFDMSolver(p), damping=DampingPolicy.constant(1.0))
                 plain = plain.solve(max_iterations=sweeps, tolerance=tolerance, verbose=False)
                 assert not np.array_equal(plain.U, references[0].U), (
-                    "the control: adaptation must move FixedPoint's path"
+                    "the control: Aitken relaxation must move FixedPoint's path"
                 )
             problems = [_problem(c, terminal_coupled=terminal_coupled, coupling=coupling) for c in centres]
             result = _uncoupled(route, problems, damping, sweeps, tolerance, lifted)
@@ -231,9 +231,9 @@ def test_a_warm_up_sweep_that_meets_the_criteria_ends_newtons_solve(inner):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         p = _problem(0.3, terminal_coupled=True)
-        fixed = FixedPointIterator(p, HJBFDMSolver(p, **cap), FPFDMSolver(p)).solve(
-            max_iterations=12, tolerance=1e-2, verbose=False
-        )
+        fixed = FixedPointIterator(
+            p, HJBFDMSolver(p, **cap), FPFDMSolver(p), damping=DampingPolicy.constant(0.5)
+        ).solve(max_iterations=12, tolerance=1e-2, verbose=False)
         q = _problem(0.3, terminal_coupled=True)
         newton = NewtonMFGSolver(q, HJBFDMSolver(q, **cap), FPFDMSolver(q), picard_warmup=12).solve(
             max_iterations=30, tolerance=1e-2, verbose=False

@@ -11,8 +11,8 @@ hands over:
   holds one array per field, so its components share one time grid and one shape.
 - `coupled_result`: the `SolverResult`, U and M with a leading component axis on a route that has one.
 
-What only one route decides, such as Newton's counters or FixedPoint's Anderson flag, it hands over as metadata of its
-own.
+What only one route decides, such as Newton's counters or FixedPoint's damping schedules, it hands over as metadata
+of its own.
 """
 
 from __future__ import annotations

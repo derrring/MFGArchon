@@ -3,7 +3,6 @@ Fixed Point Iterator
 
 Modern fixed-point iterator for MFG systems with full feature support:
 - Config-based parameter management with backward compatibility
-- Anderson acceleration for faster convergence
 - Backend support (GPU/CPU)
 - Structured SolverResult output (tuple output for legacy compatibility)
 """
@@ -54,7 +53,6 @@ class FixedPointIterator(BaseCouplingIterator):
 
     Features:
     - Config-based parameter management with backward compatibility
-    - Optional Anderson acceleration for faster convergence
     - GPU/CPU backend support
     - Structured SolverResult output (tuple output for legacy compatibility)
     - Warm start support
@@ -65,8 +63,9 @@ class FixedPointIterator(BaseCouplingIterator):
         hjb_solver: HJB solver instance
         fp_solver: FP solver instance
         config: Configuration object (preferred modern approach)
-        damping: U's and M's damping, a `DampingPolicy` (#2997), Anderson acceleration on U among its options;
-            None is ``DampingPolicy.constant(0.5)``
+        damping: How U and M are damped, a `DampingPolicy` (#2997); None is ``DampingPolicy.aitken(0.5)``, Aitken
+            relaxation. There is no proof that it converges for a nonlinear map, and a solve that does not converge
+            says ``converged=False``.
         backend: Backend NAME (resolved via ``create_backend``) or a backend OBJECT, or None.
             Only backends whose arrays the loop can write into carry a solve -- jax and
             torch are refused at allocation, naming #1922 (see ``iteration_state.allocate_iterate``).
@@ -98,8 +97,8 @@ class FixedPointIterator(BaseCouplingIterator):
     ):
         """
         Args:
-            damping: How U and M are damped, one `DampingPolicy` per field (#2997); None is
-                ``DampingPolicy.constant(0.5)``. A solve's config that sets ``PicardConfig.damping`` decides it instead; a
+            damping: How U and M are damped, a `DampingPolicy` (#2997); None is
+                ``DampingPolicy.aitken(0.5)``. A solve's config that sets ``PicardConfig.damping`` decides it instead; a
                 damping given both here and in that config is refused at the solve.
         """
         super().__init__(problem)
@@ -187,7 +186,7 @@ class FixedPointIterator(BaseCouplingIterator):
                 MeasureField snapshot for sensitivity analysis. The resulting
                 GridMeasureField is attached to SolverResult.metadata["measure_field"].
                 Each snapshot stores (ParticleMeasure from M_k, U_k). Default False.
-            track_rate_history: If True, record each sweep's M damping rate in
+            track_rate_history: If True, record each update's M damping factor in
                 SolverResult.metadata["learning_rate_history"]. Default False.
             absolute_tolerance: If given, the absolute L2 change must also fall below it (#2555)
             verbose: Show the progress display; unstated, the terminal decides (``should_show_progress``). A config's
@@ -229,7 +228,7 @@ class FixedPointIterator(BaseCouplingIterator):
         final_tolerance = setting("tolerance", tolerance, 1e-6)
         final_absolute_tolerance = setting("absolute_tolerance", absolute_tolerance, None)
         verbose = setting("verbose", verbose, should_show_progress(None))
-        policy = setting("damping", self.damping, DampingPolicy.constant(0.5), "the constructor's damping=")
+        policy = setting("damping", self.damping, DampingPolicy.aitken(0.5), "the constructor's damping=")
 
         # Issue #1081: Picard cannot converge below the inner solve's floor. Both bounds are
         # relative: the HJB newton_tolerance bounds the error each inner step adds to u against
@@ -258,10 +257,10 @@ class FixedPointIterator(BaseCouplingIterator):
         # pair's DOF count on an unstructured mesh (#1489 S6), checked against the geometry there.
         state = self._iteration_state()
         # #2250: the owner's allocation refuses a backend that cannot carry a solve; it reads self.backend here, so a
-        # backend assigned after construction, as this repository's own acceleration example does, is checked too.
+        # backend assigned after construction is checked too.
         self.U, self.M = state.start(self.backend)
 
-        # The damping this solve applies, with its own adapted bases, histories and Anderson memory (#2997)
+        # The damping this solve applies, with its own theta history and Aitken corrections (#2997)
         run = DampingRun(policy)
 
         # One driver loop for every coupled route (#3002 stage 2a): the Gauss-Seidel sweep map, then the damping
@@ -292,7 +291,7 @@ class FixedPointIterator(BaseCouplingIterator):
         measure_field = driver.measure_field
 
         # FixedPoint's own metadata; the fields every route has are the result owner's (#2997)
-        metadata: dict[str, Any] = {"anderson_used": policy.anderson is not None}
+        metadata: dict[str, Any] = {}
 
         # Issue #719 Phase 2: Record schedule info
         if policy.U.schedule != "constant" or policy.M.schedule != "constant":
@@ -303,14 +302,6 @@ class FixedPointIterator(BaseCouplingIterator):
             metadata["measure_field"] = measure_field
         if driver.rates is not None:
             metadata["learning_rate_history"] = driver.rates
-
-        if policy.U.adaptive or policy.M.adaptive:
-            metadata["adaptive_damping"] = {
-                "enabled": True,
-                "damping_history": run.adapted,
-                "final_theta_U": run.base("U"),
-                "final_theta_M": run.base("M"),
-            }
 
         # Issue #688: Validate final solver output
         from mfgarchon.utils.validation.runtime import validate_solver_output

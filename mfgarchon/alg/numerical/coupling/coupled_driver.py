@@ -38,7 +38,6 @@ import numpy as np
 
 from mfgarchon.config.core import validate_budget, validate_tolerance
 from mfgarchon.utils.convergence import sweep_change
-from mfgarchon.utils.mfg_logging import get_logger
 
 from .base_mfg import call_handed
 from .coupled_result import DensityRecord, MassInvariant, SweepRecord
@@ -64,8 +63,6 @@ if TYPE_CHECKING:
     from .damping_run import DampingRun
     from .iteration_state import IterationState
     from .mfg_residual import MFGResidual
-
-logger = get_logger(__name__)
 
 
 @dataclass
@@ -153,13 +150,9 @@ class FixedPointStep:
         return U_new, M_new
 
     def advance(self, k: int, U_in: NDArray, M_in: NDArray, evaluation: Evaluation) -> tuple[NDArray, NDArray]:
-        """The next iterate: the damping, the write-back (level 0 to m(0), U's last row to this evaluation's u(T)), and an
-        adaptive field's adaptation on its own history, from this sweep's change (#2997)."""
+        """The next iterate: the damping, then the write-back (level 0 to m(0), U's last row to this evaluation's u(T))."""
         U_next, M_next = self.run.update(k, U_in, evaluation.U_new, M_in, evaluation.M_new)
-        U_next, M_next = self.state.write_back(U_next, M_next, evaluation.U_terminal)
-        for message in self.run.observe(k, evaluation.metrics):
-            logger.warning(message)
-        return U_next, M_next
+        return self.state.write_back(U_next, M_next, evaluation.U_terminal)
 
 
 class ResidualMap:
@@ -219,7 +212,7 @@ class CoupledDriver:
             verdict is then read at that iterate (#1684, #2886). True and None continue.
         verbose: Whether the progress display shows.
         track_measure_field: Record each sweep's iterate as a measure-field snapshot (#956); a `CartesianGrid` only.
-        track_rates: Record each sweep's M damping rate.
+        track_rates: Record each update's M damping factor.
     """
 
     def __init__(
@@ -385,8 +378,6 @@ class CoupledDriver:
         for _ in range(budget):
             k = self.sweeps
             started = time.time()
-            if self.rates is not None:
-                self.rates.append(step.run.theta("M", k))
             evaluation = self.evaluate(k, step, U, M)
             self.sweeps += 1
             ran += 1
@@ -394,6 +385,8 @@ class CoupledDriver:
                 U, M = evaluation.published
                 return Outcome(U, M, "diverged", ran, detail={"sweep": k})
             U, M = step.advance(k, U, M, evaluation)
+            if self.rates is not None:
+                self.rates.append(step.run.thetas["M"][-1])
             self.density.updates += 1
             stop = updated_iterate_stop([U], [M], producer="by the sweep's update", site=step.site, iteration=k)
             if stop is not None:

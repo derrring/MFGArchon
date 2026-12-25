@@ -49,8 +49,6 @@ names the shapes it covers and does not claim more.
 
 **Excluded, by qualified name, each pinned below:**
 - `check_convergence_criteria`, the verdict's owner.
-- `AndersonAccelerator.update`. Its residual norm and its stagnation test decide how to mix: restart,
-  skip, safeguard. They do not decide whether the outer loop has converged.
 - `refuse_what_the_doors_cannot_pair`, the multi-population iterator's refusal of populations on different
   grids (#2335). Its max-abs is the gap between two populations' node coordinates, printed in the refusal,
   not a change between iterates.
@@ -107,7 +105,6 @@ RIVAL_METRICS = frozenset(
 EXCLUDED_FUNCTIONS = frozenset(
     {
         ((COUPLING / "fixed_point_utils.py").as_posix(), "check_convergence_criteria"),
-        ((COUPLING / "anderson_acceleration.py").as_posix(), "AndersonAccelerator.update"),
         ((COUPLING / "multi_population_iterator.py").as_posix(), "refuse_what_the_doors_cannot_pair"),
     }
 )
@@ -437,14 +434,6 @@ def test_each_exclusion_names_a_live_scope():
 @pytest.mark.parametrize(
     ("module", "anchor", "planted"),
     [
-        # another method of the excluded Anderson function's class
-        ("anderson_acceleration.py", "    def reset(self):", _function("_planted", "    ", "self, a, b")),
-        # a function nested inside the excluded one
-        ("anderson_acceleration.py", "        residual_flat = f_flat - x_flat", _function("_planted", "        ")),
-        # an `update` of another class in the same module
-        ("anderson_acceleration.py", None, "class _Other:\n" + _function("update", "    ", "self, a, b")),
-        # the same qualified name in another module
-        ("fixed_point_iterator.py", None, "class AndersonAccelerator:\n" + _function("update", "    ", "self, a, b")),
         # a function of the same name as the verdict's owner, in another module
         ("fixed_point_iterator.py", None, _function("check_convergence_criteria")),
         # another function in the module of the excluded grid refusal

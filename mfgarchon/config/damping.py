@@ -4,20 +4,31 @@ The policy is data and lives here, in the configuration layer, so that ``PicardC
 coupling package applies it to a solve (`mfgarchon.alg.numerical.coupling.damping_run.DampingRun`).
 
 A sweep maps the iterate ``(U_old, M_old)`` to the map's output ``(U_new, M_new)``; the next iterate of each field is
-``theta_k * new + (1 - theta_k) * old``. `FieldDamping` decides ``theta_k`` for one field, and `DampingPolicy` holds
-one for U and one for M, with Anderson acceleration as an option on U. The two fields are independent: what U's policy
-decides never reads M's history, and the other way round.
+``theta_k * new + (1 - theta_k) * old``. A `DampingPolicy` decides ``theta_k`` in one of two ways.
 
-``theta_k`` for a field with base ``theta``, floor ``floor`` and sweep ``k`` (0-based):
+**By schedule**, one `FieldDamping` for U and one for M, fixed before the solve. ``theta_k`` for a field with base
+``theta``, floor ``floor`` and sweep ``k`` (0-based):
 
 - ``schedule``: ``"constant"`` gives ``theta``; ``"harmonic"`` ``theta / (k + 1)``; ``"sqrt"``
   ``theta / sqrt(k + 1)``; ``"polynomial"`` ``theta / (k + 1)**0.6``; ``"exponential"`` ``theta**(k + 1)``; a callable
   ``f`` gives ``theta * f(k)``. Each decaying one is clamped below at ``floor``; ``"constant"`` is not. ``"none"``
   takes the map's output whole (``theta_k = 1``): the field is not damped.
-- ``adaptive``: the base ``theta`` reacts to the field's own relative change after each sweep. It decays by
-  ``adaptive_decay`` (not below ``floor``) when the change grows by more than 1.2 times, and recovers by 1.05 (not above
-  the initial ``theta``) after three decreasing sweeps (#583). The schedule then applies to the adapted base.
 - ``first_sweep``: ``"damped"`` applies the above at ``k = 0``; ``"whole"`` takes the map's output whole at ``k = 0``.
+
+**By Aitken relaxation** (`DampingPolicy.aitken`), one ``theta_k`` for U and M together, read off the last two sweeps.
+With ``f_k`` sweep ``k``'s correction, the map's output minus its input, each field in units of its output's size:
+
+    theta_k = -theta_{k-1} <f_{k-1}, f_k - f_{k-1}> / ||f_k - f_{k-1}||^2,    theta_0 = ``aitken_start``.
+
+This is recursion (53) of arXiv 1312.5561, the relaxation of partitioned fluid-structure solvers.
+
+- Where the iteration swings with one factor ``-lambda``, it finds the damping that stops the swing, ``1/(1 + lambda)``,
+  at the second sweep.
+- ``theta_k`` stays in [`AITKEN_FLOOR`, 1], so each iterate is an average of the map's outputs and the start: as
+  non-negative as they are, with their mass.
+- Where the formula gives 0 or less, the correction grew without changing sign, which no damping cures, and
+  ``theta_k`` is 1.
+- There is no proof that it converges for a nonlinear map. A solve that does not converge says ``converged=False``.
 """
 
 from __future__ import annotations
@@ -32,6 +43,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 SCHEDULES = ("none", "constant", "harmonic", "sqrt", "polynomial", "exponential")
+
+#: The least ``theta_k`` of Aitken relaxation.
+AITKEN_FLOOR: float = 1e-3
 
 
 def scheduled_theta(schedule: str | Callable[[int], float], theta: float, k: int, floor: float) -> float:
@@ -59,14 +73,12 @@ def scheduled_theta(schedule: str | Callable[[int], float], theta: float, k: int
 
 @dataclass(frozen=True)
 class FieldDamping:
-    """One field's damping: its base ``theta`` in (0, 1], ``schedule``, ``floor``, whether it adapts, and its first
-    sweep (the module docstring states the rule)."""
+    """One field's damping by schedule: its base ``theta`` in (0, 1], ``schedule``, ``floor`` and first sweep (the
+    module docstring states the rule)."""
 
     theta: float = 0.5
     schedule: str | Callable[[int], float] = "constant"
     floor: float = 0.05
-    adaptive: bool = False
-    adaptive_decay: float = 0.5
     first_sweep: Literal["damped", "whole"] = "damped"
 
     def __post_init__(self) -> None:
@@ -76,66 +88,60 @@ class FieldDamping:
             raise ValueError(f"FieldDamping: schedule must be one of {SCHEDULES} or a callable, got {self.schedule!r}")
         if not 0.0 <= self.floor <= 1.0:
             raise ValueError(f"FieldDamping: floor must be in [0, 1], got {self.floor!r}")
-        if not isinstance(self.adaptive, (bool, np.bool_)):
-            raise TypeError(f"FieldDamping: adaptive must be a bool, got {self.adaptive!r}")
-        object.__setattr__(self, "adaptive", bool(self.adaptive))
-        if not 0.0 < self.adaptive_decay < 1.0:
-            raise ValueError(f"FieldDamping: adaptive_decay must be in (0, 1), got {self.adaptive_decay!r}")
         if self.first_sweep not in ("damped", "whole"):
             raise ValueError(f"FieldDamping: first_sweep must be 'damped' or 'whole', got {self.first_sweep!r}")
 
 
 @dataclass(frozen=True)
-class AndersonOptions:
-    """Anderson acceleration on U: the accelerator's memory ``depth`` (at least 1) and mixing ``beta`` in (0, 1]."""
-
-    depth: int = 5
-    beta: float = 1.0
-
-    def __post_init__(self) -> None:
-        if isinstance(self.depth, bool) or not isinstance(self.depth, numbers.Integral) or self.depth < 1:
-            raise ValueError(f"AndersonOptions: depth must be an int >= 1, got {self.depth!r}")
-        self._check_mixing()
-
-    def _check_mixing(self) -> None:
-        """``beta``, the accelerator's mixing, in (0, 1]. It is named like a Robin coefficient, so #2512's coefficient scan
-        allows this method by name, and only this one."""
-        if isinstance(self.beta, (bool, np.bool_)):
-            raise ValueError(f"AndersonOptions: beta must be a real number in (0, 1], not a bool, got {self.beta!r}")
-        if not isinstance(self.beta, numbers.Real) or not 0.0 < self.beta <= 1.0:
-            raise ValueError(f"AndersonOptions: beta must be a real number in (0, 1], got {self.beta!r}")
-
-
-@dataclass(frozen=True)
 class DampingPolicy:
-    """U's and M's damping (`FieldDamping` each), and Anderson acceleration on U or None. With Anderson set, U's next
-    iterate is the accelerator's, so U's `FieldDamping` is not read; M's still is."""
+    """U's and M's damping: by schedule, a `FieldDamping` each, or by Aitken relaxation from ``aitken_start``, one factor
+    for both (the module docstring states both rules). Aitken relaxation reads neither `FieldDamping`, so a policy that
+    sets one beside ``aitken_start`` is refused."""
 
     U: FieldDamping = field(default_factory=FieldDamping)
     M: FieldDamping = field(default_factory=FieldDamping)
-    anderson: AndersonOptions | None = None
+    aitken_start: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.aitken_start is None:
+            return
+        if isinstance(self.aitken_start, (bool, np.bool_)) or not isinstance(self.aitken_start, numbers.Real):
+            raise ValueError(f"DampingPolicy: aitken_start must be a number in (0, 1], got {self.aitken_start!r}")
+        if not 0.0 < self.aitken_start <= 1.0:
+            raise ValueError(f"DampingPolicy: aitken_start must be in (0, 1], got {self.aitken_start!r}")
+        if not (self.U == self.M == FieldDamping()):
+            raise ValueError(
+                "DampingPolicy: aitken_start gives U and M one factor per sweep and reads no FieldDamping, so it takes "
+                f"no U or M beside it; got U={self.U!r}, M={self.M!r}"
+            )
 
     @classmethod
     def from_mapping(cls, mapping: dict[str, Any]) -> DampingPolicy:
         """The policy a mapping states, as ``PicardConfig.to_yaml`` writes it: ``U`` and ``M`` each a `FieldDamping`'s
-        keywords, and ``anderson`` an `AndersonOptions`' keywords or null. A key outside these is refused by name."""
-        unknown = sorted(set(mapping) - {"U", "M", "anderson"})
+        keywords, and ``aitken_start`` a number or null. A key outside these is refused by name."""
+        unknown = sorted(set(mapping) - {"U", "M", "aitken_start"})
         if unknown:
-            raise ValueError(f"DampingPolicy: a policy states U, M and anderson, not {unknown}")
+            raise ValueError(f"DampingPolicy: a policy states U, M and aitken_start, not {unknown}")
         try:
-            anderson = mapping.get("anderson")
             return cls(
                 U=FieldDamping(**mapping.get("U", {})),
                 M=FieldDamping(**mapping.get("M", {})),
-                anderson=None if anderson is None else AndersonOptions(**anderson),
+                aitken_start=mapping.get("aitken_start"),
             )
         except TypeError as exc:
             raise ValueError(f"DampingPolicy: {exc}") from exc
 
     @classmethod
     def constant(cls, theta: float = 0.5, theta_M: float | None = None) -> DampingPolicy:
-        """``theta`` on U, and ``theta_M`` (``theta`` when None) on M, every sweep: FixedPoint's default at 0.5."""
+        """``theta`` on U, and ``theta_M`` (``theta`` when None) on M, every sweep. At 0.5 it is the default of the block,
+        graph, regime-switching and multi-population iterators, and of Newton's warm-up."""
         return cls(U=FieldDamping(theta=theta), M=FieldDamping(theta=theta if theta_M is None else theta_M))
+
+    @classmethod
+    def aitken(cls, start: float = 0.5) -> DampingPolicy:
+        """Aitken relaxation, ``start`` at the first sweep: the default of `FixedPointIterator`, which `MFGProblem.solve`
+        runs."""
+        return cls(aitken_start=start)
 
     @classmethod
     def fictitious_play(

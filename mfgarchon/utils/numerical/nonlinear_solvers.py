@@ -15,7 +15,6 @@ All solvers are dimension-agnostic and preserve array shapes.
 References:
     - Bertsekas (2012): Dynamic Programming and Optimal Control
     - Nocedal & Wright (2006): Numerical Optimization
-    - Walker & Ni (2011): Anderson acceleration for fixed-point iterations
 """
 
 from __future__ import annotations
@@ -146,7 +145,6 @@ class FixedPointSolver(NonlinearSolver):
     Notes:
         - Works for any array shape (scalars, vectors, matrices, tensors)
         - Damping recommended for stability (ω ≈ 0.5-0.8)
-        - Use Anderson acceleration for faster convergence
     """
 
     def __init__(

@@ -19,26 +19,24 @@ H = SeparableHamiltonian(
     coupling=lambda m: 0.1 * m,
     coupling_dm=lambda m: 0.1 * np.ones_like(m),
 )
-# At Model's default volatility 0.1 this problem does not converge under the default Picard
-# settings; MFGSolverConfig(picard=PicardConfig(damping=DampingPolicy.constant(0.2))) makes it converge there.
-model = Model(hamiltonian=H, volatility=0.2)
+model = Model(hamiltonian=H, volatility=0.1)
 
-# 2. The data: terminal value, initial density and horizon
-conditions = Conditions(
-    u_terminal=lambda x: np.zeros_like(x[0]),
-    # Integrates to 0.702328 on this grid, not 1. The library measures the mass, names the
-    # measure, and warns -- but does not rescale your density (#1887): whether the initial
-    # mass should be 1 is your modelling decision. To make it one, divide by
-    # `domain.integrate(...)`, and note that this changes the problem -- the coupling f(m)
-    # is then evaluated at 1.4238x these values.
-    m_initial=lambda x: np.exp(-5 * (x[0] - 0.5) ** 2),
-    T=1.0,
-)
-
-# 3. The domain, with its boundary conditions
+# 2. The domain, with its boundary conditions
 domain = TensorProductGrid(
     bounds=[(0.0, 1.0)], Nx_points=[51],
     boundary_conditions=neumann_bc(dimension=1),
+)
+
+# 3. The data: terminal value, initial density and horizon
+def bump(x):
+    return np.exp(-5 * (x[0] - 0.5) ** 2)
+
+mass = domain.integrate(bump(domain.meshgrid()))
+
+conditions = Conditions(
+    u_terminal=lambda x: np.zeros_like(x[0]),
+    m_initial=lambda x: bump(x) / mass,  # the library does not rescale a density to mass 1
+    T=1.0,
 )
 
 # 4. Assemble and solve
@@ -110,7 +108,7 @@ from mfgarchon.types import NumericalScheme
 result = problem.solve(scheme=NumericalScheme.FDM_UPWIND)
 
 # With custom parameters
-result = problem.solve(max_iterations=200, tolerance=1e-8, verbose=True)
+result = problem.solve(max_iterations=200, tolerance=1e-5, verbose=True)
 ```
 
 ### Results

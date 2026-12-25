@@ -9,7 +9,7 @@
 
   **A blanket refusal of anything but `None`/`"numpy"` was measured and rejected**, not merely
   proposed: a `NumPyBackend` **object** solved correctly on the pre-fix tree, and
-  `examples/basic/solvers/acceleration_comparison.py` assigns one post-construction, so refusing
+  `examples/basic/solvers/acceleration_comparison.py`, since deleted (#3181), assigned one post-construction, so refusing
   objects would have been a capability regression rather than a fix. `resolve_backend` (in
   `base_mfg.py`) resolves a string via `create_backend`, passes a `BaseBackend` instance through
   untouched, and raises `TypeError` on anything else — called once at construction (fail fast on an

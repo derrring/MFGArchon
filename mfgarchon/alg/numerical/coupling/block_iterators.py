@@ -503,7 +503,7 @@ class BlockIterator(BaseCouplingIterator):
                 False stops the solve, True or None continues (#2886)
             track_measure_field: If True, store each iterate as a MeasureField snapshot in
                 SolverResult.metadata["measure_field"] (#956)
-            track_rate_history: If True, record each sweep's M damping rate in
+            track_rate_history: If True, record each update's M damping factor in
                 SolverResult.metadata["learning_rate_history"]
 
         Returns:

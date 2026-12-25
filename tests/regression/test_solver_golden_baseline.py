@@ -28,6 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
+from mfgarchon.config import DampingPolicy, MFGSolverConfig, PicardConfig
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
@@ -151,9 +152,11 @@ def _make_lq_problem(control_cost: float = 1.0) -> MFGProblem:
 
 
 def _solve(problem: MFGProblem):
+    """Three sweeps at a constant damping of 0.5: the baseline is of the two solvers, not of the default damping."""
+    config = MFGSolverConfig(picard=PicardConfig(damping=DampingPolicy.constant(0.5)))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return problem.solve(max_iterations=3, tolerance=1e-12, verbose=False)
+        return problem.solve(max_iterations=3, tolerance=1e-12, verbose=False, config=config)
 
 
 def test_coupled_solve_matches_golden_baseline():

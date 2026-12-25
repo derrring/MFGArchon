@@ -54,7 +54,6 @@ from mfgarchon.config.core import validate_budget, validate_tolerance
 from mfgarchon.config.damping import DampingPolicy, damping_argument
 from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.utils.convergence import sweep_change, worst_sweep_change
-from mfgarchon.utils.mfg_logging import get_logger
 
 from .coupled_result import DensityRecord, MassInvariant, SweepRecord, coupled_result, refuse_components_off_one_grid
 from .damping_run import DampingRun
@@ -71,7 +70,6 @@ if TYPE_CHECKING:
     from mfgarchon.core.regime_switching import RegimeSwitchingConfig
     from mfgarchon.utils.solver_result import SolverResult
 
-logger = get_logger(__name__)
 
 # Largest q_k*T for which the diagonal integrating factor of Issue #1681 is accurate in
 # float64. exp(50) is ~5e21: the source spans 21 orders across the horizon, which still
@@ -141,8 +139,9 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
         the density, each regime's in its own problem's measure; the change is the sweep's output before
         damping against its input (default 1e-5; docs/user/CONVENTIONS.md § 9, #2555).
     damping : DampingPolicy | None
-        Each regime's damping of U and M, a `DampingPolicy` (#2997), applied per regime: every regime's fields adapt
-        on their own history. None is ``DampingPolicy.constant(0.5)``: both fields damped from the first sweep.
+        Each regime's damping of U and M, a `DampingPolicy` (#2997), applied per regime: under Aitken
+        relaxation every regime has its own factor. None is ``DampingPolicy.constant(0.5)``: both fields damped from
+        the first sweep.
     update_scheme : Literal["jacobi", "gauss_seidel"]
         Update order for regimes (default "gauss_seidel").
         Gauss-Seidel uses already-updated v^j for j < k (faster convergence).
@@ -497,7 +496,7 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
             U_k, M_k = state.start()
             Us_full.append(U_k)
             Ms.append(M_k)
-        # One damping run per regime: each regime's fields adapt on that regime's own history (#2997 rulings 5 and 9).
+        # One damping run per regime: Aitken relaxation reads that regime's own corrections (#2997 rulings 5 and 9).
         runs = [DampingRun(self.damping) for state in states]
 
         record = SweepRecord(K)
@@ -637,8 +636,6 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
             for k in range(K):
                 U_k, M_k = runs[k].update(iteration, Us_full[k], Us_new[k], Ms[k], Ms_new[k])
                 Us_new[k], Ms_new[k] = states[k].write_back(U_k, M_k, terminals[k])
-                for message in runs[k].observe(iteration, per_regime[k]):
-                    logger.warning(f"RegimeSwitchingIterator[regime {k}]: {message}")
             density.updates += 1
             # The post-update rule every coupled route reads (#3002 class line 1); a stop publishes the iterate it judged
             stop = updated_iterate_stop(

@@ -55,7 +55,6 @@ from mfgarchon.core.mfg_problem import _call_problem_source
 from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 from mfgarchon.types.callable_protocols import evaluate_solver_source
 from mfgarchon.utils.convergence import sweep_change, worst_sweep_change
-from mfgarchon.utils.mfg_logging import get_logger
 
 from .coupled_result import DensityRecord, MassInvariant, SweepRecord, coupled_result, refuse_components_off_one_grid
 from .damping_run import DampingRun
@@ -72,8 +71,6 @@ if TYPE_CHECKING:
     from mfgarchon.alg.numerical.hjb_solvers.base_hjb import BaseHJBSolver
     from mfgarchon.core.mfg_problem import MFGProblem
     from mfgarchon.utils.solver_result import SolverResult
-
-logger = get_logger(__name__)
 
 
 class GraphMFGSolver(BaseCouplingIterator):
@@ -106,8 +103,8 @@ class GraphMFGSolver(BaseCouplingIterator):
         the density, each node's in its own problem's measure; the change is the sweep's output before
         damping against its input (default 1e-5; docs/user/CONVENTIONS.md § 9, #2555).
     damping : DampingPolicy | None
-        Each node's damping of U and M, a `DampingPolicy` (#2997), applied per node: every node's fields adapt on
-        their own history. None is ``DampingPolicy.constant(0.5)``.
+        Each node's damping of U and M, a `DampingPolicy` (#2997), applied per node: under Aitken
+        relaxation every node has its own factor. None is ``DampingPolicy.constant(0.5)``.
     absolute_tolerance : float | None
         If given, the largest absolute L2 change must also fall below it (default None).
 
@@ -225,7 +222,7 @@ class GraphMFGSolver(BaseCouplingIterator):
             U_k, M_k = state.start()
             Us_full.append(U_k)
             Ms.append(M_k)
-        # One damping run per node: each node's fields adapt on that node's own history (#2997 rulings 5 and 9).
+        # One damping run per node: Aitken relaxation reads that node's own corrections (#2997 rulings 5 and 9).
         runs = [DampingRun(self.damping) for state in states]
 
         record = SweepRecord(N)
@@ -340,8 +337,6 @@ class GraphMFGSolver(BaseCouplingIterator):
             for k in range(N):
                 U_k, M_k = runs[k].update(iteration, Us_full[k], Us_new[k], Ms[k], Ms_new[k])
                 Us_new[k], Ms_new[k] = states[k].write_back(U_k, M_k, terminals[k])
-                for message in runs[k].observe(iteration, per_node[k]):
-                    logger.warning(f"GraphMFGSolver[node {k}]: {message}")
             density.updates += 1
             # The post-update rule every coupled route reads (#3002 class line 1); a stop publishes the iterate it judged
             stop = updated_iterate_stop(

@@ -769,9 +769,9 @@ def test_a_component_route_reads_an_off_grid_terminal_coupling_through_each_comp
     assert result.iterations == 5
     for k in range(2):
         alone = _g_problem("G")
-        fixed = FixedPointIterator(alone, HJBFEMSolver(alone), FPFEMSolver(alone)).solve(
-            max_iterations=5, tolerance=1e-14, verbose=False
-        )
+        fixed = FixedPointIterator(
+            alone, HJBFEMSolver(alone), FPFEMSolver(alone), damping=DampingPolicy.constant(0.5)
+        ).solve(max_iterations=5, tolerance=1e-14, verbose=False)
         assert np.array_equal(np.asarray(result.U[k]), fixed.U), f"component {k}'s U"
         assert np.array_equal(np.asarray(result.M[k]), fixed.M), f"component {k}'s M"
 

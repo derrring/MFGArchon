@@ -56,7 +56,7 @@
   revised after review). A backend *object* is passed through and a *name* is resolved via
   `create_backend` — a `NumPyBackend` object solved end to end before this change, so refusing it
   would have been a capability regression, and the repository's own
-  `examples/basic/solvers/acceleration_comparison.py` assigns one. Whether the allocated array can
+  `examples/basic/solvers/acceleration_comparison.py`, since deleted (#3181), assigned one. Whether the allocated array can
   be **written** is checked at the allocation, in `allocate_state_arrays`, not in the constructor:
   `self.backend` is a public attribute that callers assign *after* construction, so a constructor
   guard cannot see that path and — with the allocation branch present — would silently ignore it.

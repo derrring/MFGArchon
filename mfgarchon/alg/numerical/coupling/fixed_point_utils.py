@@ -339,7 +339,7 @@ def preserve_initial_condition(
     """
     Preserve initial condition for density after updates.
 
-    After damping or Anderson acceleration, M[0, :] may be modified,
+    After damping, M[0, :] may be modified,
     but the initial condition must remain fixed.
 
     Args:
@@ -364,7 +364,7 @@ def preserve_terminal_condition(
     """
     Preserve terminal condition for value function after updates.
 
-    After damping or Anderson acceleration, U[-1, :] may be modified, but it must be the terminal value of
+    After damping, U[-1, :] may be modified, but it must be the terminal value of
     the HJB solve this sweep made.
 
     Args:
@@ -561,8 +561,8 @@ def updated_iterate_stop(
     """``'diverged_nan'`` when an iterate a coupled solve carries forward is not finite, else None: one rule on every
     coupled route, after every update (#3002 class line 1, review 2's code N1).
 
-    ``U`` and ``M`` hold each component's iterate as ``producer`` left it: a fixed-point sweep's damping (a schedule
-    or Anderson) and its write-back, or a Newton step. The FP-output rule reads T's outputs, and an update can make a
+    ``U`` and ``M`` hold each component's iterate as ``producer`` left it: a fixed-point sweep's damping and its
+    write-back, or a Newton step. The FP-output rule reads T's outputs, and an update can make a
     non-finite iterate of finite ones, as a damping schedule that returns inf does. On a stop the caller publishes the
     iterate this judged, its bad values kept (the approver's ruling E)."""
     if all(np.all(np.isfinite(u)) for u in U) and all(np.all(np.isfinite(m)) for m in M):

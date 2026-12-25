@@ -70,26 +70,16 @@ if __name__ == "__main__":
     # Step 3: Define the Conditions (problem data)
     # ==============================================================================
 
-    # You will see a warning here, and it is not a mistake -- it is the library telling you something
-    # true about the density below. That Gaussian integrates to about 0.25 on this domain, not 1, and
-    # the library does NOT rescale it for you (Issue #1887): it measures the mass, says which measure
-    # it used, and leaves your data alone. Whether the initial mass should be 1 is YOUR modelling
-    # decision, not the library's -- a sub-probability density or one population's share is a
-    # perfectly good initial condition, and silently normalising would hide a miscoded `m_initial`
-    # exactly when you most need to see it.
-    #
-    # If you want a probability density, divide by the integral before handing it over:
-    #     x    = domain.coordinates[0]
-    #     m0   = np.exp(-50 * (x - 0.5) ** 2)
-    #     mass = float(domain.integrate(m0))          # 0.250663 here
-    #     m_initial = lambda x: np.exp(-50 * (x[0] - 0.5) ** 2) / mass
-    # `domain.integrate` is the grid's own measure. It is not `sum(m) * dx` -- the wall lies ON the
-    # first and last node, so those two own half a cell each (Issue #2145). Note that this changes
-    # the problem: the coupling f(m) is then evaluated at four times these values, and this tutorial
-    # is left unnormalised so that its numbers stay comparable with the ones printed below.
+    # A Gaussian, divided by its integral over the grid: a probability density. The library takes the
+    # density as given and warns if its mass is not 1; it does not rescale it.
+    def gaussian(x):
+        return np.exp(-50 * (x[0] - 0.5) ** 2)
+
+    mass = domain.integrate(gaussian(domain.meshgrid()))
+
     conditions = Conditions(
         u_terminal=lambda x: (x[0] - 0.5) ** 2,  # Agents want to be at x = 0.5
-        m_initial=lambda x: np.exp(-50 * (x[0] - 0.5) ** 2),  # Start near center
+        m_initial=lambda x: gaussian(x) / mass,  # Start near center
         T=1.0,  # Time horizon
     )
 
@@ -135,9 +125,7 @@ if __name__ == "__main__":
     print()
 
     # Mass conservation check
-    dx = domain.get_grid_spacing()[0]
-    total_mass = np.sum(result.M[-1, :]) * dx
-    print(f"Final mass (should be ~1.0): {total_mass:.6f}")
+    print(f"Final mass (should be ~1.0): {domain.integrate(result.M[-1]):.6f}")
     print()
 
     # ==============================================================================
@@ -155,14 +143,15 @@ if __name__ == "__main__":
     result2 = problem2.solve(verbose=False)
     print(f"sigma=0.3: converged={result2.converged}, error={result2.max_error:.2e}")
 
-    # Swap the Conditions component (same model, same domain)
+    # Swap the Conditions component (same model, same domain). A longer horizon couples u and m more
+    # strongly and needs more sweeps than the default 100.
     cond2 = Conditions(
         u_terminal=lambda x: (x[0] - 0.5) ** 2,
-        m_initial=lambda x: np.exp(-50 * (x[0] - 0.5) ** 2),
+        m_initial=lambda x: gaussian(x) / mass,
         T=2.0,
     )
     problem3 = problem.with_conditions(cond2)
-    result3 = problem3.solve(verbose=False)
+    result3 = problem3.solve(max_iterations=200, verbose=False)
     print(f"T=2.0: converged={result3.converged}, error={result3.max_error:.2e}")
     print()
 

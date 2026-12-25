@@ -193,7 +193,7 @@ def _smoke_problem_2d():
     steps keep it near a second.~~ [CORRECTED 2026-09-15, #1745] It is not the 1-D fixture in 2-D.
     Five things differ: the Gaussian is ``exp(-30 |x - 1/2|^2)`` against ``exp(-10 (x - 1/2)^2)``, T is 0.2 against
     1.0, Nt is 6 against 10, sigma is 0.4 against 0.0, and the grid is 11x11 against 21. Both
-    initial peaks are 1.0. Each 2-D cell converges in 18 sweeps.
+    initial peaks are 1.0. The 2-D cells converge in 7 or 8 sweeps.
     """
     from mfgarchon import MFGProblem
     from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -290,9 +290,6 @@ def _solved(art: dict) -> bool:
     drift field it is handed, converged or not -- #1871 recorded the field for exactly that reason
     and left it out of the verdict, and #1865 then required any 2-D restatement to assert
     convergence or stop claiming the configuration solves.
-
-    It moves under the coupling: deleting f(m) makes `fdm_upwind` and `sl_linear` converge in ONE
-    sweep against five, and a 10x coupling stops `fvm_vs_fdm/agreement` converging at all.
 
     ~~It is also the only field measured to depend on the coupling ... while every other recorded
     field stays put.~~ [CORRECTED 2026-08-11] That was asserted from measuring this field alone. A
@@ -546,7 +543,7 @@ def _mass_conservation_2d_cell(scheme_name: str):
     2.2e-16 in one dimension and not run at all in two with the matrix reporting nothing.
 
     **Budget.** 40 sweeps at tolerance 1e-4, the budget this file's other converging cells use. At 3
-    sweeps all four cells were red on `picard_converged` alone; at this budget all four converge in 18.
+    sweeps all four cells were red on `picard_converged` alone; at this budget all four converge, in 7 or 8.
 
     **Why a budget is not enough.** Raised alone, it leaves all four cells PASS with f(m) deleted and
     with its sign flipped, and `--self-test` then fails, naming fdm_upwind_2d and sl_linear_2d as
@@ -1173,13 +1170,10 @@ def print_report(results: dict) -> None:
 # recorded it as inert. Its independence claim is weaker than it reads -- two discretisations
 # agreeing on an uncoupled problem is not the same statement -- but the cell does have a coupling
 # it can feel.
-# Emptied by #1887. `fvm_muscl/mass_conservation` was inert on the coupling because the constructor
-# rescaled every initial density to mass 1, so the fixture's coupling strength was pinned whatever
-# the caller wrote. With the rescale gone the cell's density carries the mass the fixture actually
-# specifies, the coupling moves with it, and the self-test sees the cell go red under injected
-# coupling drift. Removed here rather than left listed: a name in this set is a claim that the cell
-# CANNOT feel its coupling, and that claim is now false.
-COUPLING_INERT_BASELINE: set[str] = set()
+# `fvm_muscl/mass_conservation` is here because its verdict reads the mass, which the FP step keeps for any f, and whether
+# the coupled solve converged, which it does on this fixture for every member of the family, 10 times the coupling
+# included. What sees the scheme's coupling is `fvm_muscl_2d/mass_conservation`, which reads the HJB residual.
+COUPLING_INERT_BASELINE: set[str] = {"fvm_muscl/mass_conservation"}
 
 
 def _seam_probes():

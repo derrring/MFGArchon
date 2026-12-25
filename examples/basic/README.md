@@ -34,7 +34,6 @@ Domain and geometry examples:
 ### [solvers/](solvers/)
 Solver method comparisons:
 - **`policy_iteration_lq_demo.py`** - Policy iteration for LQ problems
-- **`acceleration_comparison.py`** - JAX vs NumPy acceleration
 
 ### [utilities/](utilities/)
 Tools and utilities:
@@ -52,9 +51,8 @@ Tools and utilities:
 2. **API**: `core_infrastructure/solve_mfg_demo.py` - Main solver interface
 3. **2D**: `geometry/2d_crowd_motion_fdm.py` - Multi-dimensional problems
 4. **Customize**: `core_infrastructure/custom_hamiltonian_derivs_demo.py` - Custom Hamiltonians
-5. **Performance**: `solvers/acceleration_comparison.py` - Optimization techniques
-6. **I/O**: `utilities/hdf5_save_load_demo.py` - Save/load results
-7. **Advanced**: `utilities/common_noise_lq_demo.py` - Stochastic MFG
+5. **I/O**: `utilities/hdf5_save_load_demo.py` - Save/load results
+6. **Advanced**: `utilities/common_noise_lq_demo.py` - Stochastic MFG
 
 ---
 
