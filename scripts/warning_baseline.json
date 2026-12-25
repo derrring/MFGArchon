@@ -14,6 +14,7 @@
     "scipy-blas": "blas"
   },
   "identities": [
+    "README.md\tUserWarning\tinitial density mass N.N on the grid mea",
     "mfgarchon/alg/numerical/gfdm_components/gfdm_strategies.py\tUserWarning\tHybrid neighborhood: N/N points (N.N%) h",
     "mfgarchon/alg/numerical/gfdm_components/gfdm_strategies.py\tUserWarning\tUpwind stencil: N/N points (N.N%) had in",
     "mfgarchon/alg/numerical/hjb_solvers/hjb_fdm.py\tRuntimeWarning\tJAX autodiff failed: TracerArrayConversi",

@@ -15,7 +15,7 @@ def test_the_readme_example_converges_and_the_crowd_spreads():
     interval, since the walls only hold mass back, so more than that is the drift's, outward."""
     section = README.read_text(encoding="utf-8").split("### Your First MFG Solution", 1)[1]
     names: dict = {}
-    exec(section.split("```python\n", 1)[1].split("```", 1)[0], names)
+    exec(compile(section.split("```python\n", 1)[1].split("```", 1)[0], str(README), "exec"), names)
     result, problem = names["result"], names["problem"]
     assert result.converged
 
