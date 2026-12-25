@@ -190,9 +190,6 @@ COEFFICIENT_READS_ALLOWED = {
     # Classifiers of a segment, which read no number: validation.
     ("mfgarchon/geometry/boundary/conditions.py", "validate_values"): "a None check",
     # Attributes named alpha or beta that are not Robin coefficients.
-    ("mfgarchon/alg/numerical/coupling/anderson_acceleration.py", "_compute_aa_step_qr"): "Anderson's damping",
-    ("mfgarchon/alg/numerical/coupling/anderson_acceleration.py", "update"): "Anderson's damping",
-    ("mfgarchon/config/damping.py", "_check_mixing"): "Anderson's mixing, AndersonOptions' own check",
     ("mfgarchon/alg/numerical/pde_solvers/implicit_heat.py", "__repr__"): "a diffusivity",
     ("mfgarchon/alg/numerical/pde_solvers/implicit_heat.py", "_build_system_matrices"): "a diffusivity",
     ("mfgarchon/alg/numerical/pde_solvers/implicit_heat.py", "get_cfl_number"): "a diffusivity",

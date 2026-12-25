@@ -1544,14 +1544,12 @@
       "mass_drift_reported_as_deviation_from_one",
       "picard_criterion_reads_as_or",
       "engquist_osher_derivative_drops_the_forward_branch",
-      "hjb_marches_forward_in_time",
       "fp_initial_condition_written_at_final_index"
     ],
     "tests/unit/test_alg/test_component_routes_read_the_owner_2997.py::test_each_component_takes_fixed_points_path[adaptive-damping2-5.0-8-1e-12-False-MultiPopulationIterator]": [
       "optimal_control_sign",
       "picard_criterion_reads_as_or",
       "engquist_osher_derivative_drops_the_forward_branch",
-      "hjb_marches_forward_in_time",
       "fp_initial_condition_written_at_final_index"
     ],
     "tests/unit/test_alg/test_component_routes_read_the_owner_2997.py::test_each_component_takes_fixed_points_path[adaptive-damping2-5.0-8-1e-12-False-RegimeSwitchingIterator]": [
@@ -1559,7 +1557,6 @@
       "mass_drift_reported_as_deviation_from_one",
       "picard_criterion_reads_as_or",
       "engquist_osher_derivative_drops_the_forward_branch",
-      "hjb_marches_forward_in_time",
       "fp_initial_condition_written_at_final_index"
     ],
     "tests/unit/test_alg/test_component_routes_read_the_owner_2997.py::test_each_component_takes_fixed_points_path[default, 12 sweeps-None-1.0-12-1e-12-False-GraphMFGSolver]": [
@@ -2019,8 +2016,7 @@
     ],
     "tests/unit/test_alg/test_damping_policy_2997.py::test_each_route_adapts_as_fixed_point_does": [
       "optimal_control_sign",
-      "picard_criterion_reads_as_or",
-      "fp_initial_condition_written_at_final_index"
+      "picard_criterion_reads_as_or"
     ],
     "tests/unit/test_alg/test_dirichlet_value_at_its_level_2512.py::test_fem_reads_a_dirichlet_value_at_its_level[fp-1]": [
       "optimal_control_sign"
@@ -15631,7 +15627,7 @@
       "verify": "_tensor_naming() == \"ValueError\""
     },
     "fp_initial_condition_written_at_final_index": {
-      "kill_count": 283,
+      "kill_count": 282,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_gauss_seidel_runs_and_produces_finite_M",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestFictitiousPlayFPDriftConvention::test_fictitious_play_density_is_non_negative",
@@ -15709,7 +15705,6 @@
         "tests/unit/test_alg/test_coupling_change_is_measured_once_2555.py::test_problem_solve_threads_the_absolute_bound[keyword]",
         "tests/unit/test_alg/test_coupling_change_is_measured_once_2555.py::test_problem_solve_threads_the_absolute_bound[nt_reentry]",
         "tests/unit/test_alg/test_coupling_change_is_measured_once_2555.py::test_the_absolute_bound_reaches_the_callback_and_config_paths",
-        "tests/unit/test_alg/test_damping_policy_2997.py::test_each_route_adapts_as_fixed_point_does",
         "tests/unit/test_alg/test_fp_capped_exit_2581.py::test_a_capped_face_off_axis_0_lets_out_c_times_its_measure",
         "tests/unit/test_alg/test_fp_capped_exit_2581.py::test_the_cap_releases_as_its_queue_drains_and_the_switch_time_converges",
         "tests/unit/test_alg/test_fp_capped_exit_2581.py::test_the_record_closes_the_mass_beside_a_free_exit_and_a_flux_wall",
@@ -16358,7 +16353,7 @@
       "verify": "_nd_start_on_a_nan_iterate() != \"NonFiniteReadError\""
     },
     "hjb_marches_forward_in_time": {
-      "kill_count": 76,
+      "kill_count": 73,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestFictitiousPlayFPDriftConvention::test_pre_fix_drift_field_produces_wrong_M",
         "tests/integration/test_coupling_source_reaches_every_loop_2207.py::test_each_population_solves_with_its_own_source[source_term_hjb]",
@@ -16379,9 +16374,6 @@
         "tests/unit/test_alg/test_component_routes_read_the_owner_2997.py::test_a_2d_solve_whose_data_vary_along_one_axis_is_the_1d_solve[MultiPopulationIterator-along y]",
         "tests/unit/test_alg/test_component_routes_read_the_owner_2997.py::test_a_2d_solve_whose_data_vary_along_one_axis_is_the_1d_solve[RegimeSwitchingIterator-along x]",
         "tests/unit/test_alg/test_component_routes_read_the_owner_2997.py::test_a_2d_solve_whose_data_vary_along_one_axis_is_the_1d_solve[RegimeSwitchingIterator-along y]",
-        "tests/unit/test_alg/test_component_routes_read_the_owner_2997.py::test_each_component_takes_fixed_points_path[adaptive-damping2-5.0-8-1e-12-False-GraphMFGSolver]",
-        "tests/unit/test_alg/test_component_routes_read_the_owner_2997.py::test_each_component_takes_fixed_points_path[adaptive-damping2-5.0-8-1e-12-False-MultiPopulationIterator]",
-        "tests/unit/test_alg/test_component_routes_read_the_owner_2997.py::test_each_component_takes_fixed_points_path[adaptive-damping2-5.0-8-1e-12-False-RegimeSwitchingIterator]",
         "tests/unit/test_alg/test_constraint_projected_per_step_2036.py::test_a_y_independent_2d_solve_reproduces_the_1d_solve",
         "tests/unit/test_alg/test_constraint_projected_per_step_2036.py::test_each_returned_step_is_the_projection_of_one_step_from_the_next",
         "tests/unit/test_alg/test_fp_drift_from_optimal_control_2900.py::test_on_the_widened_set_an_own_control_solves_as_the_library_hamiltonian_it_describes[1-D FLUX 0.2 on x_max]",

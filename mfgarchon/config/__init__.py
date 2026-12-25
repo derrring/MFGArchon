@@ -44,7 +44,7 @@ from .core import (
     PicardConfig,
     SolverConfig,  # Backward compatibility alias for MFGSolverConfig
 )
-from .damping import AndersonOptions, DampingPolicy, FieldDamping
+from .damping import DampingPolicy, FieldDamping
 
 # YAML I/O
 from .io import load_solver_config, save_solver_config, validate_yaml_config
@@ -86,7 +86,6 @@ __all__ = [
     "PicardConfig",
     "DampingPolicy",
     "FieldDamping",
-    "AndersonOptions",
     "BackendConfig",
     "LoggingConfig",
     # Method configs (unified)

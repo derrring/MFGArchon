@@ -138,17 +138,6 @@ ALLOWED = {
     "mfgarchon/alg/numerical/continuation/homotopy.py": {
         "HomotopyContinuation._corrector": (STAGES_3_AND_4, ("max-abs",)),
     },
-    "mfgarchon/alg/numerical/coupling/anderson_acceleration.py": {
-        "AndersonAccelerator.update": (
-            STAGES_3_AND_4,
-            (
-                "norm",
-                "norm",
-                "norm",
-                "norm",
-            ),
-        ),
-    },
     "mfgarchon/alg/numerical/coupling/mfg_residual.py": {
         "MFGResidual.compute_residual_norm": (
             STAGES_3_AND_4,
@@ -396,6 +385,9 @@ EXCLUDED = {
     },
     "mfgarchon/alg/numerical/coupling/coupled_result.py": {
         "_drift": (REPORT, ("max-abs",)),
+    },
+    "mfgarchon/alg/numerical/coupling/damping_run.py": {
+        "DampingRun._aitken_theta": (STEP, ("inner product", "norm")),
     },
     "mfgarchon/alg/numerical/coupling/fixed_point_utils.py": {
         "compute_fp_velocity_field": (OPERATOR, ("weighted accumulation",)),

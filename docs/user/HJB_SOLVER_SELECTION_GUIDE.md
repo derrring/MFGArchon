@@ -245,30 +245,21 @@ solver = HJBFDMSolver(
 
 ## Advanced Features
 
-### Anderson Acceleration (MFG Level)
+### Damping of the Outer Iteration (MFG Level)
 
-For the **outer Picard iteration** (not HJB timestep):
+The **outer Picard iteration** (not the HJB timestep) is damped by Aitken relaxation by default: one factor for $u$ and
+$m$, computed at every sweep from the last two. To set the damping yourself, pass a policy:
 
 ```python
 from mfgarchon.alg.numerical.coupling import FixedPointIterator
-from mfgarchon.config.damping import AndersonOptions, DampingPolicy, FieldDamping
+from mfgarchon.config import DampingPolicy
 
-mfg_solver = FixedPointIterator(
-    problem, hjb_solver, fp_solver,
-    damping=DampingPolicy(
-        U=FieldDamping(theta=0.5),
-        M=FieldDamping(theta=0.5),        # Still damp M for positivity
-        anderson=AndersonOptions(depth=5),  # Anderson on U; memory depth 3-10 typical
-    ),
-)
+mfg_solver = FixedPointIterator(problem, hjb_solver, fp_solver, damping=DampingPolicy.constant(0.1))
 ```
 
-**What it does**:
-- Accelerates **U** (value function) convergence
-- Still uses damping on **M** (density) to preserve positivity and mass
-- Typically 2-5x speedup on outer Picard iteration
+`docs/user/CONVENTIONS.md` states the policies and which iterator defaults to which.
 
-**Implementation**: `DampingRun.update` in `mfgarchon/alg/numerical/coupling/damping_run.py` (#2997)
+**Implementation**: `DampingRun.update` in `mfgarchon/alg/numerical/coupling/damping_run.py`
 
 ### Custom Jacobian (Advanced)
 
@@ -322,7 +313,7 @@ solver = HJBFDMSolver(problem, solver_type="newton")
 **Solutions**:
 1. **Check CFL condition**: dt too large causes oscillations
 2. **Refine grid**: Better resolution may help
-3. **Use Anderson** (for outer Picard, not HJB timestep)
+3. **Set the outer damping** (`damping=`, for the outer Picard, not the HJB timestep)
 4. **Check problem conditioning**: Rescale if needed
 
 ### Out of Memory (2D/3D Newton)

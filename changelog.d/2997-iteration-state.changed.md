@@ -9,8 +9,6 @@
     Newton instead of being refused.
   - The Block iterators' `error_history_U` and `error_history_M` are the absolute L2 change per sweep, as on every
     route; the relative change is in their metadata.
-  - FixedPoint's adaptive damping with M's theta unset adapts each field on its own history; M's theta no longer
-    follows U's adaptation.
   - Fictitious play's `"constant"` schedule is alpha0 itself, not 0.5 alpha0.
   - A route built with a damping and solved from a config that sets none keeps its constructor's damping whole. On
     `main`, FixedPoint beside any config took `relaxation` and `relaxation_schedule` from the config, and M's theta

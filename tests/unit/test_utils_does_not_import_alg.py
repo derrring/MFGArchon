@@ -102,8 +102,4 @@ def test_a_lazy_shim_cannot_restore_a_deleted_import_path():
 
     # Positive control: the canonical paths MUST import, or the loop above passes because the
     # package is broken rather than because the shims are gone.
-    for path in (
-        "mfgarchon.alg.numerical.gfdm_components.gfdm_strategies",
-        "mfgarchon.alg.numerical.coupling.anderson_acceleration",
-    ):
-        importlib.import_module(path)
+    importlib.import_module("mfgarchon.alg.numerical.gfdm_components.gfdm_strategies")

@@ -399,8 +399,8 @@ def test_two_configs_in_one_solve(driver):
 
 
 def test_problem_solve_with_nothing_given_reads_what_it_read_at_the_base(driver):
-    """`problem.solve()` reads 100 sweeps, 1e-06, no absolute tolerance, verbose True and constant(0.5), as at
-    ba5186a8 (#2922 plan v3, § 2.3; the approver's condition)."""
+    """`problem.solve()` reads 100 sweeps, 1e-06, no absolute tolerance and verbose True, as at ba5186a8 (#2922 plan v3,
+    § 2.3; the approver's condition), and Aitken relaxation (#3181)."""
     _run(lambda: _problem().solve())
     assert (driver["budget"], driver["tolerance"], driver["absolute_tolerance"], driver["verbose"]) == (
         100,
@@ -408,7 +408,7 @@ def test_problem_solve_with_nothing_given_reads_what_it_read_at_the_base(driver)
         None,
         True,
     )
-    assert driver["damping"] == DampingPolicy.constant(0.5)
+    assert driver["damping"] == DampingPolicy.aitken(0.5)
 
 
 def test_a_route_whose_unset_config_yields_reads_the_routes_own_default(driver):

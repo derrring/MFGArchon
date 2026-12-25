@@ -117,7 +117,7 @@ print(f"Converged: {result.converged} in {result.iterations} iterations")
 - **Semi-Lagrangian Adjoint** - Structure-preserving forward splatting
 
 ### Coupling Methods
-- **Fixed-Point (Picard)** - With Anderson acceleration and adaptive damping
+- **Fixed-Point (Picard)** - Damped by Aitken relaxation, or by a constant or decaying factor
 - **Fictitious Play** - Decaying learning rates for potential games
 - **Block Iterators** - Jacobi and Gauss-Seidel with true adjoint mode
 - **Newton** - Quadratic convergence near solution

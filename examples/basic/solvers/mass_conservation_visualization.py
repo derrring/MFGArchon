@@ -30,7 +30,7 @@ def main():
     print("=" * 80)
     print("FAST MASS CONSERVATION TEST")
     print("=" * 80)
-    print("\nReduced parameters (no Anderson acceleration available):")
+    print("\nReduced parameters:")
     print("  - Coarse grid: 26 spatial × 26 temporal")
     print("  - Fewer particles: 500")
     print("  - Limited iterations: 30")
@@ -201,9 +201,6 @@ CONCLUSION
 ✅ Mass conservation achieved
 ✅ KDE normalization enforces ∫m=1
 ✅ Stochastic fluctuations normal
-
-NOTE: No Anderson acceleration
-      (not yet implemented)
 """
 
     ax.text(0.05, 0.95, stats_text, transform=ax.transAxes, fontsize=9, verticalalignment="top", family="monospace")

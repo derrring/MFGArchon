@@ -3011,7 +3011,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             absolute_tolerance: If given, the absolute L2 change must also fall below it (unstated:
                 None, no absolute criterion; #2555)
             verbose: Show solver progress (unstated: True)
-            config: Optional MFGSolverConfig for advanced configuration. Each of the four settings
+            config: Optional MFGSolverConfig for advanced configuration. ``config.picard.damping`` is how
+                the fixed-point iterate is damped (unstated: Aitken relaxation, which has no convergence
+                proof for a nonlinear map; ``mfgarchon.config.damping``, #3181). Each of the four settings
                 above, and ``damping``, comes from its one statement: the argument, or the field the
                 caller set in ``config.picard``; one given both ways is refused by name, equal or not,
                 and the config is not written into (#2922). ``config.hjb`` / ``config.fp`` fields the
@@ -3235,7 +3237,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # ─────────────────────────────────────────────────────────────────────
         # Create fixed-point iterator with selected/validated solvers
         # ─────────────────────────────────────────────────────────────────────
-        # Issue #1155: thread the backend from config to the iterator. Its damping, Anderson included, is the one this
+        # Issue #1155: thread the backend from config to the iterator. Its damping is the one this
         # route read above through the settings' owner, handed as damping= (#2997, #2922).
         from mfgarchon.config.translator import (
             backend_config_to_kwargs,

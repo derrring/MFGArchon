@@ -81,7 +81,7 @@ class TestBackendSelectionIsResolvedOrRefused:
     @pytest.mark.parametrize("iterator_cls", ITERATORS, ids=lambda c: c.__name__)
     def test_a_backend_object_is_passed_through_unchanged(self, iterator_cls):
         """A NumPyBackend object solved end to end before this change, so refusing it would be
-        a capability regression rather than a fix -- `acceleration_comparison.py` passes one."""
+        a capability regression rather than a fix."""
         backend = create_backend("numpy")
         it = _iterator(iterator_cls, backend)
         assert it.backend is backend
@@ -124,8 +124,7 @@ class TestBackendSelectionIsResolvedOrRefused:
     def test_an_unwritable_backend_is_refused_at_allocation_with_a_reason(self):
         """The check lives at the allocation, not the constructor, and that is load-bearing.
 
-        ``self.backend`` is a plain public attribute and this repository's own example
-        (``examples/basic/solvers/acceleration_comparison.py``) assigns to it AFTER
+        ``self.backend`` is a plain public attribute, so a caller can assign to it AFTER
         construction. A constructor-only guard cannot see that path, and with the allocation
         branch present it would silently ignore the assigned backend -- the exact
         wrong-config-silently-ignored failure #2250 exists to remove.

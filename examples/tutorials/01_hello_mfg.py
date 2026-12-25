@@ -135,9 +135,8 @@ if __name__ == "__main__":
     print()
 
     # Mass conservation check
-    dx = domain.get_grid_spacing()[0]
-    total_mass = np.sum(result.M[-1, :]) * dx
-    print(f"Final mass (should be ~1.0): {total_mass:.6f}")
+    print(f"Mass at t=0: {domain.integrate(result.M[0]):.6f}")
+    print(f"Mass at t=T: {domain.integrate(result.M[-1]):.6f}")
     print()
 
     # ==============================================================================

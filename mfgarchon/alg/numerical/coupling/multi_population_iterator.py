@@ -126,9 +126,9 @@ class MultiPopulationIterator:
     fp_solvers : list[BaseFPSolver]
         One FP solver per population.
     damping : DampingPolicy | None
-        Each population's damping of U and M, a `DampingPolicy` (#2997), applied per population: every population's
-        fields adapt on their own history. None is ``DampingPolicy.constant(0.5)``: both fields damped from the first
-        sweep.
+        Each population's damping of U and M, a `DampingPolicy` (#2997), applied per population: under
+        Aitken relaxation every population has its own factor. None is ``DampingPolicy.constant(0.5)``: both fields
+        damped from the first sweep.
 
     Examples
     --------
@@ -255,7 +255,7 @@ class MultiPopulationIterator:
             U_k, M_k = state.start()
             U.append(U_k)
             M.append(M_k)
-        # One damping run per population: each population's fields adapt on its own history (#2997 rulings 5 and 9).
+        # One damping run per population: Aitken relaxation reads its own corrections (#2997 rulings 5 and 9).
         runs = [DampingRun(self.damping) for state in states]
 
         from mfgarchon.utils.convergence import sweep_change, worst_sweep_change
@@ -458,8 +458,6 @@ class MultiPopulationIterator:
             for k in range(K):
                 U_k, M_k = runs[k].update(iteration, U_old[k], U_map[k], M_old[k], M_map[k])
                 U[k], M[k] = states[k].write_back(U_k, M_k, terminals[k])
-                for message in runs[k].observe(iteration, per_population[k]):
-                    logger.warning(f"MultiPopulationIterator[population {k}]: {message}")
             density.updates += 1
             # The post-update rule every coupled route reads (#3002 class line 1); a stop publishes the iterate it judged
             stop = updated_iterate_stop(

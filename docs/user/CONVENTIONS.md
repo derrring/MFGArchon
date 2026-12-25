@@ -1466,11 +1466,16 @@ On the coupling-level API — `MFGProblem.solve`, the coupling iterators, `Picar
 `NetworkHJBSolver(tolerance=)` and `HJBHowardSolver(max_iter=, tol=)` are inner-loop settings. What the
 outer and the Newton tolerance bound is in § *The measure*, *What a tolerance bounds*.
 
-The fixed-point damping is `damping=`, a `DampingPolicy` (`mfgarchon.config.damping`): one `FieldDamping` for U and
-one for M, each with its theta, schedule, floor, adaptation and first-sweep rule, and Anderson acceleration on U.
+The fixed-point damping is `damping=`, a `DampingPolicy` (`mfgarchon.config.damping`), of two kinds. By schedule: one
+`FieldDamping` for U and one for M, each with its theta, schedule, floor and first-sweep rule. By Aitken relaxation,
+`DampingPolicy.aitken()`: one factor for U and M together, read off the last two sweeps' corrections.
+**Aitken relaxation is the default of `FixedPointIterator`, and so of `problem.solve()` (#3181).** There is no proof that
+it converges for a nonlinear map, and a solve that does not converge says `converged=False`. The Gauss-Seidel and Jacobi
+block iterators, `GraphMFGSolver`, `RegimeSwitchingIterator`, `MultiPopulationIterator` and the warm-up of
+`NewtonMFGSolver` keep a constant 0.5, and `FictitiousPlayIterator` its harmonic average.
 `FixedPointIterator`, the Block iterators, `FictitiousPlayIterator`, `NewtonMFGSolver`, `GraphMFGSolver`,
 `RegimeSwitchingIterator` and `MultiPopulationIterator` take it (#2997). The last three apply it to each component, node,
-regime or population, whose fields adapt on that component's own history.
+regime or population: under Aitken relaxation each one has its own factor, from its own corrections.
 `PicardConfig.damping` holds one for a solve run from a config, on the two routes whose solve takes one,
 `FixedPointIterator` and `FictitiousPlayIterator`: set, it decides; left None, the default, the route keeps its own; a
 damping given to both the constructor and the config is refused. The Block iterators and `NewtonMFGSolver` take no
@@ -2189,8 +2194,9 @@ method surface*), are not removed yet.
 | `MFGProblem(gamma=)` | the Hamiltonian's `coupling=` (with `coupling_dm=`). It was stored and nothing read it (#2554) |
 | `problem.f_potential`, `problem.gamma` | nothing: they held the two inputs above (#2554) |
 | `damping_factor`, `damping_factor_M`, and a number as `damping=` | `damping=`, a `DampingPolicy` (#2997), on every route that takes it |
-| `relaxation`, `relaxation_M`, `relaxation_schedule`, `relaxation_schedule_M`, `adaptive_relaxation`, `adaptive_relaxation_decay`, `adaptive_relaxation_min`, `use_anderson`, `anderson_depth`, `anderson_beta` (FixedPointIterator); `relaxation`, `relaxation_M` (the Block iterators); `learning_rate_schedule`, `initial_learning_rate`, `min_learning_rate`, `damp_value_function` (FictitiousPlayIterator); `picard_damping` (NewtonMFGSolver); `relaxation` (MultiPopulationIterator) | that route's constructor `damping=`, a `DampingPolicy` (#2997) |
-| `PicardConfig`'s `relaxation`, `relaxation_M`, `relaxation_schedule`, `relaxation_schedule_M`, `adaptive_relaxation`, `anderson_memory` | `PicardConfig.damping`, a `DampingPolicy`, which `FixedPointIterator` and `FictitiousPlayIterator` read (#2997) |
+| `relaxation`, `relaxation_M`, `relaxation_schedule`, `relaxation_schedule_M` (FixedPointIterator); `relaxation`, `relaxation_M` (the Block iterators); `learning_rate_schedule`, `initial_learning_rate`, `min_learning_rate`, `damp_value_function` (FictitiousPlayIterator); `picard_damping` (NewtonMFGSolver); `relaxation` (MultiPopulationIterator) | that route's constructor `damping=`, a `DampingPolicy` (#2997) |
+| `PicardConfig`'s `relaxation`, `relaxation_M`, `relaxation_schedule`, `relaxation_schedule_M` | `PicardConfig.damping`, a `DampingPolicy`, which `FixedPointIterator` and `FictitiousPlayIterator` read (#2997) |
+| `adaptive_relaxation`, `adaptive_relaxation_decay`, `adaptive_relaxation_min`, `use_anderson`, `anderson_depth`, `anderson_beta` (FixedPointIterator); `PicardConfig`'s `adaptive_relaxation`, `anderson_memory`; `AndersonAccelerator` | nothing: Aitken relaxation, the default, adapts the damping to the solve (#3181) |
 | `MFGComponents(u_final=)` | `u_terminal=` |
 | `velocity_field=` on `FPFDMSolver.solve_fp_system` | `drift_field=` |
 | `m_initial_condition=`, `m_initial=` | `M_initial=` |

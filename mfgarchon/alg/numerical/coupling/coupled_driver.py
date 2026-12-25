@@ -38,7 +38,6 @@ import numpy as np
 
 from mfgarchon.config.core import validate_budget, validate_tolerance
 from mfgarchon.utils.convergence import sweep_change
-from mfgarchon.utils.mfg_logging import get_logger
 
 from .base_mfg import call_handed
 from .coupled_result import DensityRecord, MassInvariant, SweepRecord
@@ -64,8 +63,6 @@ if TYPE_CHECKING:
     from .damping_run import DampingRun
     from .iteration_state import IterationState
     from .mfg_residual import MFGResidual
-
-logger = get_logger(__name__)
 
 
 @dataclass
@@ -153,13 +150,9 @@ class FixedPointStep:
         return U_new, M_new
 
     def advance(self, k: int, U_in: NDArray, M_in: NDArray, evaluation: Evaluation) -> tuple[NDArray, NDArray]:
-        """The next iterate: the damping, the write-back (level 0 to m(0), U's last row to this evaluation's u(T)), and an
-        adaptive field's adaptation on its own history, from this sweep's change (#2997)."""
+        """The next iterate: the damping, then the write-back (level 0 to m(0), U's last row to this evaluation's u(T))."""
         U_next, M_next = self.run.update(k, U_in, evaluation.U_new, M_in, evaluation.M_new)
-        U_next, M_next = self.state.write_back(U_next, M_next, evaluation.U_terminal)
-        for message in self.run.observe(k, evaluation.metrics):
-            logger.warning(message)
-        return U_next, M_next
+        return self.state.write_back(U_next, M_next, evaluation.U_terminal)
 
 
 class ResidualMap:

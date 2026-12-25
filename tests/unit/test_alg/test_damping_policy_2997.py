@@ -18,7 +18,7 @@ from mfgarchon.alg.numerical.coupling.newton_mfg_solver import NewtonMFGSolver
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.config import MFGSolverConfig, PicardConfig
-from mfgarchon.config.damping import AndersonOptions, DampingPolicy, FieldDamping
+from mfgarchon.config.damping import DampingPolicy, FieldDamping
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
@@ -28,7 +28,7 @@ _U_OLD, _U_NEW, _M_OLD, _M_NEW = (_RNG.random((3, 5)) for _ in range(4))
 _POLICIES = [
     FieldDamping(schedule="none"),
     FieldDamping(theta=0.3),
-    FieldDamping(theta=0.8, schedule="harmonic", adaptive=True),
+    FieldDamping(theta=0.8, schedule="harmonic"),
     FieldDamping(theta=0.6, first_sweep="whole"),
 ]
 
@@ -52,14 +52,31 @@ def test_one_fields_policy_does_not_move_the_others_iterate(k):
     assert len(U_own) > 1, "the control: U's own iterate must move with U's policy"
 
 
-def test_an_adaptive_field_reads_only_its_own_history():
-    """The user's ruling (i): U's change grows 1.6x at the third sweep while M's falls, so U's base decays to 0.4 and
-    M's stays 0.8. A mutation-verified convention pin: M adapting on U's history fails it."""
-    run = DampingRun(DampingPolicy(U=FieldDamping(theta=0.8, adaptive=True), M=FieldDamping(theta=0.8, adaptive=True)))
-    for k, (change_U, change_M) in enumerate([(1.0, 1.0), (0.5, 0.9), (0.8, 0.8)]):
-        run.observe(k, {"l2distu_rel": change_U, "l2distm_rel": change_M})
-    assert run.base("U") == pytest.approx(0.4)
-    assert run.base("M") == 0.8
+def test_aitken_relaxation_is_its_recursion_on_a_linear_map():
+    """An external oracle, the recursion worked by hand in exact fractions on the diagonal map ``x -> x* + J (x - x*)``,
+    ``J = diag(-3, -1/3)``, U the first entry and M the second, both 0 with ``x* = 1`` at the start.
+
+    Sweep 0: outputs (4, 4/3), corrections (4, 4/3), theta 1/2, iterate (2, 2/3).
+
+    Sweep 1: outputs (-2, 10/9), corrections (-4, 4/9). In units of the outputs' sizes, 2 and 10/9, the changes are
+    (-4, -4/5) and the last corrections (2, 6/5), so ``theta_1 = 1/2 (8 + 24/25) / (16 + 16/25) = 7/26``, and the
+    iterate is (12/13, 92/117).
+
+    Sweep 2: outputs (16/13, 376/351), corrections (4/13, 100/351). In units of 16/13 and 376/351, the changes are
+    (7/2, -7/47) and the last corrections (-13/4, 39/94), so
+    ``theta_2 = 7/26 (91/8 + 273/4418) / (49/4 + 49/2209) = 2221/8852``, and the iterate is
+    (28777/28769, 666313/776763)."""
+
+    def output(U, M):
+        return 1.0 - 3.0 * (U - 1.0), 1.0 - (M - 1.0) / 3.0
+
+    run = DampingRun(DampingPolicy.aitken(0.5))
+    U, M = np.zeros((1, 1)), np.zeros((1, 1))
+    for k in range(3):
+        U_new, M_new = output(U, M)
+        U, M = run.update(k, U, U_new, M, M_new)
+    assert run.thetas["U"] == run.thetas["M"] == pytest.approx([1 / 2, 7 / 26, 2221 / 8852], rel=1e-13)
+    assert (U.item(), M.item()) == pytest.approx((28777 / 28769, 666313 / 776763), rel=1e-13)
 
 
 _FACTORS = {
@@ -110,10 +127,10 @@ def test_the_first_sweep_whole_then_the_schedule():
     ids=["none", "first sweep whole", "constant 1", "harmonic from 1"],
 )
 def test_the_next_iterate_is_never_an_input_array(field):
-    """Each way theta_k reaches 1 at k = 0, and Anderson on U: the next iterate shares no memory with an input, since the
+    """Each way theta_k reaches 1 at k = 0, Aitken relaxation from 1 among them: the next iterate shares no memory with an input, since the
     write-back edits it in place while the caller still measures the map's output (#2997 review 1). A
     mutation-verified convention pin: returning ``U_new`` or ``M_new`` itself at theta 1 fails the first four cases."""
-    for policy in (DampingPolicy(U=field, M=field), DampingPolicy(M=field, anderson=AndersonOptions())):
+    for policy in (DampingPolicy(U=field, M=field), DampingPolicy.aitken(1.0)):
         U, M = DampingRun(policy).update(0, _U_OLD, _U_NEW, _M_OLD, _M_NEW)
         for out in (U, M):
             assert not any(np.shares_memory(out, given) for given in (_U_OLD, _U_NEW, _M_OLD, _M_NEW))
@@ -121,7 +138,7 @@ def test_the_next_iterate_is_never_an_input_array(field):
 
 def _strongly_coupled():
     """Coupling 5 at theta 1 on seven nodes: the undamped iteration's relative change grows past 1.2x, M's at the second
-    sweep (1.57x) and U's at the third (1.34x), so both adaptive fields decay within five sweeps. The density's mass on
+    sweep (1.57x) and U's at the third (1.34x), so Aitken relaxation from 1 damps from the second sweep. The density's mass on
     the grid is 1, and the outer tolerance is the HJB solver's Newton tolerance, so neither solve warns."""
     return MFGProblem(
         model=Model(
@@ -150,18 +167,14 @@ def _ten_sweeps(route, damping):
 
 
 def test_each_route_adapts_as_fixed_point_does():
-    """Ruling 9 on every route: at theta 1 on a strongly coupled problem the four routes take one path, so with both
-    fields adaptive each route's first ten changes are FixedPoint's, bit for bit. The control: FixedPoint's own changes
-    move with adaptation, from the fourth sweep, after M's base decays at the second and U's at the third. A
-    mutation-verified convention pin: a route that never observes, adapts on another measure, or applies a decay at the
-    sweep it observed fails it; ten sweeps, since FictitiousPlay adapting on its averaged belief parts from FixedPoint
-    only at the eighth (#2997 review 2)."""
-    adaptive = FieldDamping(theta=1.0, adaptive=True)
-    policy = DampingPolicy(U=adaptive, M=adaptive)
+    """Aitken relaxation from 1 gives the four routes that share a sweep map one path: each route's first ten changes are
+    FixedPoint's, bit for bit. The control: FixedPoint's own changes are not those of the undamped iteration. A
+    mutation-verified convention pin: a route that hands the damping another input than its sweep's fails it."""
+    policy = DampingPolicy.aitken(1.0)
     reference = _ten_sweeps(FixedPointIterator, policy)
     assert not np.array_equal(reference, _ten_sweeps(FixedPointIterator, DampingPolicy.constant(1.0)))
     for route in (BlockGaussSeidelIterator, FictitiousPlayIterator, NewtonMFGSolver):
-        assert np.array_equal(_ten_sweeps(route, policy), reference), f"{route.__name__} adapts unlike FixedPoint"
+        assert np.array_equal(_ten_sweeps(route, policy), reference), f"{route.__name__} damps unlike FixedPoint"
 
 
 @pytest.mark.parametrize("route", [FixedPointIterator, FictitiousPlayIterator])

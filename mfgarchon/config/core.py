@@ -151,9 +151,9 @@ class BaseConfig(BaseModel):
     """Base for every configuration model in this package: unknown fields are an error.
 
     Inherit from this, not from ``BaseModel``. Pydantic ignores extras by default, so a config
-    class that inherited ``BaseModel`` would let ``PicardConfig(anderson_acceleration=True)``
-    construct cleanly, drop the field, and leave ``damping`` without Anderson -- Anderson off while
-    the caller just asked for it, nothing raised. Under ``BaseConfig`` it raises, which is what
+    class that inherited ``BaseModel`` would let ``PicardConfig(relaxation=0.2)``
+    construct cleanly, drop the field, and leave ``damping`` unset -- the default damping while
+    the caller just asked for another, nothing raised. Under ``BaseConfig`` it raises, which is what
     ``test_unknown_fields_are_rejected_1766.py`` pins. Same fail-fast rule as dead solver knobs
     (#1426, #1766).
     """
@@ -255,10 +255,11 @@ class PicardConfig(BaseConfig):
         If set, the absolute L2 change must also fall below it. None (default) compares no absolute
         quantity (#2555).
     damping : DampingPolicy | None
-        How U and M are damped, one policy per field (#2997): their base thetas, schedules, floors, adaptation and
-        first sweep, and Anderson acceleration on U. ``mfgarchon.config.damping`` states the rule. It is read by the
-        routes whose solve takes a config, ``FixedPointIterator`` and ``FictitiousPlayIterator``, and by
-        ``problem.solve()``: unset, it leaves the route's own damping, its constructor's ``damping=``; a policy set here
+        How U and M are damped (#2997): by a schedule for each, or by Aitken relaxation, one factor for both.
+        ``mfgarchon.config.damping`` states the rules. It is read by the routes whose solve takes a config,
+        ``FixedPointIterator`` and ``FictitiousPlayIterator``, and by ``problem.solve()``: unset, it leaves the route's
+        own damping, its constructor's ``damping=`` or its default, which is Aitken relaxation for ``problem.solve()``
+        and ``FixedPointIterator`` and the harmonic average for ``FictitiousPlayIterator``; a policy set here
         decides instead, and a damping given both here and at the constructor refuses the solve (the user's ruling of
         2026-11-24). The Block iterators and ``NewtonMFGSolver`` take no config; their damping is the constructor's alone.
     verbose : bool
