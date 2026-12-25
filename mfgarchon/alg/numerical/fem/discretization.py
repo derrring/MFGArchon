@@ -36,11 +36,12 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class LumpedMassPointMeasure:
-    """A finite-element space's dofs as a point measure (`PointMeasure`, #1642 stage 1b-2): each dof with its consistent
-    mass matrix's row sum, ``integral phi_i``, as its weight, on the mesh's measure, the sum of its element volumes.
+    """A finite-element space's dofs as a point measure (`PointMeasure`, #1642 stage 1b-2): each dof with
+    ``integral phi_i`` as its weight, on the mesh's measure, the sum of its element volumes.
 
-    For P1 every row sum is positive and the row sums sum to the mesh's measure, by the partition of unity; the
-    quadrature they make is the lumped mass. The arrays are held as read-only float64 copies.
+    For P1 every weight is positive and the weights sum to the mesh's measure, by the partition of unity. They equal the
+    consistent mass matrix's row sums, and the quadrature they make is the lumped mass, where no cell's fold reaches one
+    of FEM's quadrature points (#3172). The arrays are held as read-only float64 copies.
     """
 
     points: NDArray

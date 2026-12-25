@@ -2,7 +2,7 @@
   triangle or tetrahedron mesh, or on a generated `Mesh1D`, can now carry a coupling cost. Before, the problem refused
   it when it was built.
   - The measure is `LumpedMassPointMeasure`, in `mfgarchon.alg.numerical.fem.discretization`. Each dof, which for P1
-    is a mesh vertex, has its consistent-mass row sum, the integral of its basis function, as its weight. The domain's
+    is a mesh vertex, has the integral of its basis function as its weight. The domain's
     measure is the sum of the element volumes. `HJBFEMSolver(order=1)` binds the cost on this measure through
     `bind_on_measure` when it is constructed.
   - `BaseHJBSolver.coupling_binding()` returns that binding, and None for a solver that binds none of its own. The
@@ -26,8 +26,6 @@
 - **Refused by name:**
   - `HJBFEMSolver(order=2)` with a coupling cost. On triangles its vertex row sums are 0, and on tetrahedra they are
     negative.
-  - HJB-FEM with a coupling cost on a mesh whose `MeshData` has no element volumes to read the domain's measure
-    from: quad and hexahedron meshes, unless their `element_volumes` are set.
   - A user's cost without `bind_on`.
   - `InteractionCost(use_fft=True)`.
 - HJB-FEM already refused a PERIODIC condition at construction (#1456), so this measure never integrates over a

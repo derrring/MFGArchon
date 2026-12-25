@@ -22,6 +22,9 @@ from scipy.sparse.linalg import LinearOperator
 
 import mfgarchon
 from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.coupling import FixedPointIterator
+from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
+from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.config.damping import DampingPolicy
 from mfgarchon.core.coupling_costs import PotentialCost
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -2122,36 +2125,38 @@ def test_a_volatility_nan_at_a_corner_no_kept_row_reads_solves_as_its_twin():
     assert np.array_equal(nan.M, twin.M)
 
 
-class _MassOfAStackNonFinite(TensorProductGrid):
-    """A user geometry whose measure answers a stack of densities, one per time level, with a non-finite first mass,
-    while it answers one density finitely: construction's own mass check passes, and the iterator's read is reached."""
-
-    def integrate(self, field, *args, **kwargs):
-        out = np.array(super().integrate(field, *args, **kwargs), dtype=float)
-        if out.ndim == 1 and out.size == np.asarray(field).shape[0] and np.asarray(field).ndim > self.dimension:
-            out[0] = NAN
-        return out
-
-
 def test_the_iterator_names_a_non_finite_initial_mass_its_geometry_reports():
-    """The iterator reads the initial mass, the first of the per-step masses the geometry's measure gives, through the
-    owner. Every density entry is finite, so only a geometry the user hands in reaches it (review 1's p8, as a
-    subclass; review 2's mutant INITIAL_MASS_UNREAD)."""
-    grid = _MassOfAStackNonFinite(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=bnd.no_flux_bc(dimension=1))
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message="initial density mass", category=UserWarning)
-        problem = MFGProblem(
-            model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=0.2),
-            domain=grid,
-            conditions=Conditions(
-                m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0]), u_terminal=lambda x: 0.0 * np.asarray(x[0]), T=0.5
-            ),
-            Nt=5,
-        )
-    with pytest.raises(
-        NonFiniteReadError,
-        match=r"FixedPointIterator: the initial mass "
-        + OWN
-        + r": 1 of 1 values, the first nan, at the initial density's total mass",
+    """The result reads the initial mass, the first of the per-step masses the problem's measure gives, through the
+    owner. A solve reaches that read non-finite when the FP-output rule stops it for a blow-up: it then publishes the FP
+    solver's own output, whose level 0 is not m(0). Here the second evaluation returns finite entries of 1e307, whose sum
+    over a box of length 100 is not finite (review 2's mutant INITIAL_MASS_UNREAD)."""
+    problem = MFGProblem(
+        model=Model(hamiltonian=SeparableHamiltonian(QuadraticControlCost(control_cost=1.0)), volatility=0.2),
+        domain=TensorProductGrid(
+            bounds=[(0.0, 100.0)], Nx_points=[11], boundary_conditions=bnd.no_flux_bc(dimension=1)
+        ),
+        conditions=Conditions(m_initial=lambda x: 0.01, u_terminal=lambda x: 0.0, T=0.5),
+        Nt=5,
+    )
+
+    class BlowsUpOnTheSecond(FPFDMSolver):
+        calls = 0
+
+        def solve_fp_system(self, *args, potential_field=None, source_term=None, volatility=None, **kwargs):
+            assert source_term is None, "this stub cannot honour a source term"
+            assert volatility is None, "this stub cannot honour a volatility field"
+            self.calls += 1
+            return np.full((6, 11), 0.02 if self.calls == 1 else 1e307)
+
+    with (
+        np.errstate(over="ignore"),
+        pytest.raises(
+            NonFiniteReadError,
+            match=r"FixedPointIterator: the initial mass "
+            + OWN
+            + r": 1 of 1 values, the first inf, at the initial density's total mass",
+        ),
     ):
-        problem.solve(max_iterations=3, verbose=False)
+        FixedPointIterator(problem, HJBFDMSolver(problem), BlowsUpOnTheSecond(problem)).solve(
+            max_iterations=3, tolerance=1e-6, verbose=False
+        )

@@ -99,7 +99,7 @@ class Mesh1D(UnstructuredMesh):
         )
 
         # Compute element lengths
-        mesh_data.element_volumes = self._compute_element_lengths(vertices, elements)
+        mesh_data.compute_element_volumes()
 
         self.mesh_data = mesh_data
         return mesh_data
@@ -171,10 +171,6 @@ class Mesh1D(UnstructuredMesh):
             element_tags[mask] = tag
 
         return element_tags
-
-    def _compute_element_lengths(self, vertices: np.ndarray, elements: np.ndarray) -> np.ndarray:
-        """Compute lengths of line elements."""
-        return np.abs(vertices[elements[:, 1]] - vertices[elements[:, 0]])
 
     @property
     def bounds(self) -> tuple[np.ndarray, np.ndarray]:

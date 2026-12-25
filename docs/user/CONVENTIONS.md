@@ -142,10 +142,9 @@ not claimed for them, and the library does not check it either way.
   `source_term_hjb`. On a `TensorProductGrid` the problem binds it. HJB-GFDM, which evaluates its
   source at its collocation points, reads $\delta F/\delta m$ there: $V(x)$, or the grid's quadrature
   applied at $x$. A weak-form HJB solver refuses a problem bound on a grid. Off a grid the HJB solver
-  binds it on its own points and weights: HJB-FEM P1 on its dofs with the consistent mass matrix's
-  row sums, on a triangle or tetrahedron mesh or a generated `Mesh1D` (#1642 stage 1b-2). HJB-FEM
-  refuses it at construction at a higher order, and on a mesh with no element volumes, such as a quad
-  or hexahedron mesh; the meshless Galerkin solver, which is experimental (§ *The meshless Galerkin pair is experimental*), refuses it at
+  binds it on its own points and weights: HJB-FEM P1 on its dofs with the mesh's own
+  measure, on a triangle, quad, tetrahedron or hexahedron mesh or a generated `Mesh1D` (#1642 stage 1b-2, #3065). HJB-FEM
+  refuses it at construction at a higher order; the meshless Galerkin solver, which is experimental (§ *The meshless Galerkin pair is experimental*), refuses it at
   construction. A solver or loop that
   binds none refuses it by name at solve time. On a network it is refused when the problem is built.
 - **`Model(terminal_coupling=...)` is its terminal counterpart G** (#1642). It takes the same
@@ -1645,10 +1644,16 @@ axes and refused. The sequence form is the convention, and library code uses it.
   each end node a full cell and over-counts by $\tfrac{dx}{2}(m_0 + m_N)$. Each node owns its part of the
   domain between its bounds: half a cell for an end node on the wall, a full cell for a cell-centred one or on a
   periodic axis that leaves out its end node. A node outside the bounds by more than a rounding is refused (#2769).
-  A `CartesianGrid` of the user's own that gives no `measure_weights`, and a `Mesh1D`, are measured by the same rule and under the same name,
-  `grid`. A network is measured on its nodes. Another 1-D geometry's nodes are scattered points, measured by
+  A `CartesianGrid` of the user's own that gives no `measure_weights` is measured by the same rule and under the same
+  name, `grid`. A mesh carries its own measure, `mesh`: `MeshData.nodal_measure`, the integral of each vertex's order-1
+  basis function, which sums to the measure of its cells (#3065). A cell whose computed volume is 0 or that gives a
+  corner no positive weight, and an element that is not an order-1 line, triangle, quad, tetrahedron or hexahedron, are
+  refused, and so are triangles in 3-D. This does not find every quad or hexahedron whose nodes are in a wrong order. A network is measured on its nodes. Another 1-D geometry's nodes are scattered points, measured by
   `uniform-cell`: their average times the length of the bounds, which counts a hole in the domain. In 2-D and 3-D it is
-  `point-average`, the average alone. `MFGProblem.spatial_measure()` makes that choice, once
+  `point-average`, the average alone, which is not an integral: the initial density's mass is then not known, the user
+  is warned so, `initial_mass` holds the average and `mass_conservation_error` is `None`. A mesh with points in no cell,
+  such as an order-2 one that lists its edge midpoints, is measured by `point-average` too (#3169, #3170).
+  `MFGProblem.spatial_measure()` makes that choice, once
   per problem (#2555). It returns the measure as per-node `weights`, and its `integrate` is their
   weighted sum in every branch. A consumer that needs the weights reads them there rather than
   rebuilding them, and a geometry with an `integrate` but no `measure_weights` is refused (#1642).
@@ -1707,7 +1712,7 @@ This convention does not govern them (#2573).
 
 **The norm of a convergence quantity has one owner**: `SpatialMeasure`'s `l1`, `l2` and `linf`, on the
 measure `MFGProblem.spatial_measure()` returns and under the name it gives that measure: `grid`,
-`uniform-cell`, `point-average` or `node-sum` (#2566), which § *The measure* defines. Each reduces the trailing spatial axes, so a
+`mesh`, `uniform-cell`, `point-average` or `node-sum` (#2566), which § *The measure* defines. Each reduces the trailing spatial axes, so a
 `(time, *spatial)` history gives one value per time row; `linf` is $\max|f|$ over the measure's nodes. Code
 below `core` cannot import the measure and takes the norm from its caller, as `sweep_change` takes `l2=`.
 Each criterion that reads it, with its quantity:
@@ -1720,10 +1725,10 @@ Each criterion that reads it, with its quantity:
   figure per component;
 - the inner HJB stop below: the residual through `l2`, and its bound through `osc` and `l2` (#1885).
 
+The coupled routes' reported mass drift is not a criterion. It is read on the same measure, through `integrate` (#3065).
+
 *Not yet met (#2566): the other iterations' own stops, the reports and public utilities that compute a norm
-of their own, $W_1$ and the test oracles are its stages 3 and 4 (#3067). The coupled routes' reported mass drift (`coupled_result._drift`) reads
-a mass history whose source, and on a mesh whose measure, #3065 decides.
-`tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py` allows each by qualified
+of their own, $W_1$ and the test oracles are its stages 3 and 4 (#3067). `tests/unit/test_alg/test_norm_of_a_convergence_quantity_has_one_owner_2566.py` allows each by qualified
 name, with the stage that removes it, and fails on a place it has not classified.*
 
 **The inner Newton tolerance bounds the stop's share of $u$'s error relative to $u$'s oscillation.** A step
@@ -1763,8 +1768,8 @@ index to a node it does not belong to. GFDM's stop, its Armijo merit, its $\tau_
 
 **The weak-form Newton path** (`WeakFormHJBSolver`, which `HJBFEMSolver` and the experimental `MeshlessGalerkinHJBSolver`
 take with `use_newton=True`; § *The meshless Galerkin pair is experimental*) stops on the mass-matrix norm of the Newton step instead, against its own `newton_tolerance`, an
-absolute bound with its own default of $10^{-6}$: its residual's consistent norm needs $M^{-1}$, and the mesh's
-measure is #3065's.
+absolute bound with its own default of $10^{-6}$: its residual's consistent norm needs $M^{-1}$. Whether it takes
+the problem's measure is #3065's second stage.
 
 ### A kernel density bandwidth is a factor
 
@@ -2094,8 +2099,8 @@ An accessor, each other public name (`route_inputs.ACCESSORS`), gives no solve a
 one is the user's own; assigned on a built problem it is refused as any public name is.
 
 *Not yet met (#2429): `Model(lagrangian=...)` cannot yet be assembled; `coupling_cost` and
-`terminal_coupling` bind only on a `TensorProductGrid` and through HJB-FEM P1 on a simplex mesh
-(#1642); and `Model`
+`terminal_coupling` bind only on a `TensorProductGrid` and through HJB-FEM P1 on a triangle, quad,
+tetrahedron or hexahedron mesh or a generated `Mesh1D` (#1642, #3065); and `Model`
 defaults the volatility to `0.1` where the legacy constructor gives `0.0`. There is no stationary (ergodic) problem: `ErgodicConditions`, which
 declared one that no `MFGProblem` accepted, is removed (#2648).*
 

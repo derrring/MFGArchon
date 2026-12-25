@@ -104,7 +104,7 @@ OWNER = {
 
 #: The issue that holds each remaining member.
 STAGES_3_AND_4 = "#3067"  # the other iterations' stops, the reports, the public utilities, W1 and the oracles
-MESH_MEASURE = "#3065"  # the measure on a mesh, which also decides `_mass_history`'s source, `geometry.integrate`
+MESH_MEASURE = "#3065"  # the measure on a mesh; its second stage is the weak-form Newton stop
 
 #: The reason classes an exclusion names.
 GEOMETRY = "geometry: a point set, a normal, a distance or a mesh, not u, m or a residual of them"
@@ -149,9 +149,6 @@ ALLOWED = {
                 "norm",
             ),
         ),
-    },
-    "mfgarchon/alg/numerical/coupling/coupled_result.py": {
-        "_drift": (MESH_MEASURE, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/coupling/mfg_residual.py": {
         "MFGResidual.compute_residual_norm": (
@@ -400,6 +397,9 @@ EXCLUDED = {
     },
     "mfgarchon/alg/numerical/adjoint/verification.py": {
         "compute_adjoint_error_profile": (OPERATOR, ("norm",)),
+    },
+    "mfgarchon/alg/numerical/coupling/coupled_result.py": {
+        "_drift": (REPORT, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/coupling/fixed_point_utils.py": {
         "compute_fp_velocity_field": (OPERATOR, ("weighted accumulation",)),
@@ -1793,7 +1793,7 @@ def test_each_component_routes_blow_up_figure_is_the_weights_level_mass(route, m
 _MEASURES = [
     SpatialMeasure(np.random.default_rng(1).uniform(0.01, 0.2, shape), name)
     for shape in ((13,), (7, 9))
-    for name in ("grid", "uniform-cell", "point-average", "node-sum")
+    for name in ("grid", "mesh", "uniform-cell", "point-average", "node-sum")
 ]
 
 
@@ -1810,7 +1810,7 @@ def test_the_owners_norms_of_a_history_are_its_weights_per_time_row(measure):
     np.testing.assert_array_equal(measure.linf(f), np.max(np.abs(f), axis=rows))
 
 
-@pytest.mark.parametrize("measure", _MEASURES[::4], ids=lambda m: f"{m.weights.ndim}d")
+@pytest.mark.parametrize("measure", _MEASURES[::5], ids=lambda m: f"{m.weights.ndim}d")
 @pytest.mark.parametrize("how", ["broadcasts", "does not broadcast"])
 @pytest.mark.parametrize("norm", ["integrate", "l1", "l2", "linf"])
 def test_each_owner_norm_refuses_a_field_not_shaped_like_its_weights(measure, how, norm):

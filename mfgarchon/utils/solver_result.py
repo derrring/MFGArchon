@@ -42,7 +42,8 @@ class SolverResult:
         policy: Optimal control policy alpha*(t, x) as callable (Issue #875)
         mass_conservation_error: max|mass(t)/mass(0) - 1| over time steps -- the drift from the
             initial mass, not the deviation from 1.0 (Issue #875, #1672), or None
-            when no solver on this path measured it (Issue #1672). ``None`` and ``0.0`` are
+            when no solver on this path measured it (Issue #1672), or when the problem has no measure
+            its solver conserves, a point average or scattered 1-D points (#3065). ``None`` and ``0.0`` are
             different statements: the second says the solve conserved mass exactly, and for
             three years every solve reported it because the field defaulted to ``0.0`` and
             the coupling path had no writer. For boundary conditions that remove mass --
