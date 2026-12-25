@@ -91,10 +91,10 @@ class HJBWENOSolver(BaseHJBSolver):
     at the left- and at the right-biased gradient. For an H that is convex in p and a sum over the axes, the two bound
     the speed at every gradient between them. For another H they need not.
 
-    The scheme is not monotone. With no potential, u should stay between the extremes of u_T. On data that vary from node
-    to node, or a kink the grid does not resolve, it can leave them. A smaller step does not help; a grid that
-    resolves the data does (measured, #3174). At no-flux walls the excess on data that vary from node to node is larger, up
-    to several times their range, because the ghost fill extrapolates them (#3175).
+    The scheme is not monotone. With no potential, u should stay between the extremes of u_T. On data the grid does not
+    resolve, such as values that vary from node to node or a kink, it can leave them. A smaller step does not help; a grid
+    that resolves the data does (measured, #3174). At no-flux walls the excess on such data is larger, up to several times
+    their range, because the ghost fill extrapolates them (#3175).
 
     Performance Guide:
     - Use "weno5" for general problems and benchmarking
