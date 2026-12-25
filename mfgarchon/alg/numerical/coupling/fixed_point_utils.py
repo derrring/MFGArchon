@@ -651,7 +651,7 @@ def compute_fp_velocity_field(
             (`checked_control`, #2875).
         NotImplementedError: handed no BC, when the problem's shared BC has a Neumann value that is not zero or a
             Robin condition; when the grid is periodic on some axes only; on a 1-D grid that wraps with its last node
-            distinct from node 0, whose wrap face this does not build yet (#2910); and in nD, when
+            distinct from node 0, whose n face velocities FP-FVM would read at the nodes (#2910); and in nD, when
             ``cross_density[n]`` does not hold exactly one value per node.
     """
     from mfgarchon.alg.numerical.fp_solvers.fp_fdm_time_stepping import _refuse_partial_periodic
@@ -687,9 +687,9 @@ def compute_fp_velocity_field(
         raise NotImplementedError(
             "compute_fp_velocity_field: this 1-D grid wraps with its last node distinct from node 0 (the "
             f"endpoint-exclusive layout), so it has {grid_shape[0]} faces, one per node, and {grid_shape[0]} face "
-            "velocities cannot be told from velocities at the nodes. Pass the value function to the FP solver "
-            "(`potential_field`), or use a grid whose last node repeats node 0, as TensorProductGrid's default does "
-            "(#2910)."
+            "velocities cannot be told from velocities at the nodes. Use a grid whose last node repeats node 0, as "
+            "TensorProductGrid's default does, or, with a quadratic control cost, pass the value function to the FP "
+            "solver (`potential_field`) (#2910)."
         )
 
     if ndim == 1:

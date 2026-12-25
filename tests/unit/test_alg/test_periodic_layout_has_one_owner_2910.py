@@ -180,6 +180,10 @@ def _solve(problem, mesh, solver):
         if name == "FP-FVM"
         else FPFDMSolver(problem)
     )
+    if "nodes" in how:
+        nodal = np.stack([0.5 * np.cos(2 * np.pi * x + 0.7) for x in mesh], axis=-1)
+        drift = np.stack([nodal[..., 0] if len(mesh) == 1 else nodal] * (problem.Nt + 1))
+        return np.asarray(fp.solve_fp_system(m0, drift_field=drift, show_progress=False))
     if "value" in how:
         return np.asarray(fp.solve_fp_system(m0, potential_field=U, show_progress=False))
     velocity = compute_fp_velocity_field(problem, U, M, _QUADRATIC)
@@ -202,7 +206,14 @@ EXCLUSIVE_LIMITS = {
     + [
         (d, solver)
         for d in (1, 2)
-        for solver in ("HJB-FDM", "HJB-WENO", "HJB-SL", "FP-FVM, value, upwind", "FP-FVM, value, muscl")
+        for solver in (
+            "HJB-FDM",
+            "HJB-WENO",
+            "HJB-SL",
+            "FP-FVM, value, upwind",
+            "FP-FVM, value, muscl",
+            "FP-FVM, nodes, upwind",
+        )
     ],
 )
 def test_one_torus_in_two_layouts_gives_one_density(dimension, solver):
@@ -225,7 +236,7 @@ def test_one_torus_in_two_layouts_gives_one_density(dimension, solver):
         return
     shared = (slice(None), *[slice(0, n)] * dimension)
     np.testing.assert_allclose(_solve(_on(exclusive), mesh, route)[shared], oracle[shared], rtol=0, atol=1e-10)
-    if dimension == 1 and solver.startswith("FP-FVM"):
+    if dimension == 1 and solver.startswith("FP-FVM, value"):
         # The builder's n faces of the inclusive grid, the seam's among them, are the ones FP-FVM forms from U.
         faces = _solve(_on(grid), np.meshgrid(*grid.coordinates, indexing="ij"), route.replace("value", "velocity"))
         np.testing.assert_allclose(faces, oracle, rtol=0, atol=1e-12)

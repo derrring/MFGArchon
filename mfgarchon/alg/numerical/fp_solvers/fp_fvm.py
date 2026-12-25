@@ -414,7 +414,7 @@ class FPFVMSolver(BaseFPSolver):
                     raise NotImplementedError(
                         f"FPFVMSolver: this periodic grid's last node is distinct from node 0, so it has {n} faces, and "
                         f"a face-centered drift_field of {n - 1} leaves out the one between them. Pass the velocity at "
-                        f"the {n} nodes, shape (Nt, {n})."
+                        f"the {n} nodes, shape (Nt + 1, {n})."
                     )
                 alpha_wrap.append(None)
                 return alpha_faces, alpha_wrap
@@ -544,7 +544,8 @@ class FPFVMSolver(BaseFPSolver):
             Initial cell averages ``m(0, x)``, shape ``(*spatial_shape)``.
         drift_field : np.ndarray | None
             Advective velocity ``alpha(t, x)`` (node-centered). 1D shape ``(Nt+1, Nx)``;
-            nD shape ``(Nt+1, *spatial, ndim)``. Averaged to faces. Mutually exclusive with
+            nD shape ``(Nt+1, *spatial, ndim)``. Averaged to faces. In 1D also face-centered, ``(Nt+1, Nx-1)``,
+            except on a periodic grid whose last node is distinct from node 0. Mutually exclusive with
             ``potential_field``.
         volatility : float | np.ndarray | None
             SDE volatility ``sigma`` (``D = sigma^2/2``). ``None`` uses ``problem.volatility``.

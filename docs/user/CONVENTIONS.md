@@ -799,8 +799,7 @@ Two channels, and each FP solver declares which one it reads (`_drift_convention
   accurate at the face where the axis has three nodes or more, and first order where it has two. The
   builder refuses a periodic axis whose period and spacing fit neither layout (`periodic_layout`), and
   a grid periodic on some axes only. On a 1-D grid it also refuses a wrapping axis of $n$ nodes whose last
-  node is distinct from node 0: its wrap has $n$ faces, one more than the $n - 1$ it builds, until
-  stage 2 of #2910.
+  node is distinct from node 0: it has $n$ faces, and FP-FVM reads $n$ values as velocities at the nodes (#2910).
 - **A separable $H$ not as the library ships it** (#2900, #2914; `drift_is_the_control_costs` is
   false) is not driven by $-c\,\nabla u$. A solver that reads `optimal_control` gets it as $u$, as
   any separable $H$. A solver that forms $-c\,\nabla u$ gets it as a velocity only on a closed
@@ -1591,12 +1590,14 @@ $L/h = n$, the last node one cell short of the period (`ENDPOINT_EXCLUSIVE`). An
 another grid, or an array that already holds ghost nodes. `periodic_spans`, and a grid's `periodic_axis_spans`, read
 it, so a grid whose axes differ in layout spans each axis by its own.
 
-The endpoint-exclusive layout reaches a solver only through a user's own grid. HJB-FDM, HJB-WENO, FP-FDM and FP-FVM
-solve on it, and `test_one_torus_in_two_layouts_gives_one_density` holds each to its answer on the inclusive grid of
-the same torus. Two refuse it by name (#2910):
+The endpoint-exclusive layout can be solved only on a user's own grid class: a `TensorProductGrid` holds it as
+`custom_coordinates`, which the grid solvers refuse. HJB-FDM, HJB-WENO, FP-FDM and FP-FVM solve on it, and `test_one_torus_in_two_layouts_gives_one_density` holds each to its answer on the inclusive grid of
+the same torus. These refuse it (#2910):
 - `HJBSemiLagrangianSolver`, whose interpolation and diffusion sweeps take the last node as node 0 again;
 - the FP velocity builder in 1-D, where an exclusive axis has $n$ faces, and FP-FVM reads $n$ values as velocities at
-  the nodes. Pass the value function instead.
+  the nodes. A quadratic control cost can use the value function instead (`potential_field`); any other needs a grid
+  that repeats its first node;
+- `FPSLSolver`, which refuses any grid that is not a `TensorProductGrid`.
 
 *Not yet met:* HJB-FDM's residual on tensors of the torch backend wraps every axis as endpoint-exclusive (#2844).
 
