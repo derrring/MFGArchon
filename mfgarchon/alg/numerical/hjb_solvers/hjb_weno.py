@@ -64,6 +64,10 @@ WenoVariant = Literal["weno5", "weno-z", "weno-m", "weno-js"]
 # step bound adds the rates of the axes (`_stable_step`, #3174).
 _CFL_CAP: float = 0.5
 _DIFFUSION_CAP: float = 0.25
+# How far past the bound of a later stage a sub-step may reach before it is redone. The caps leave this room: at twice
+# the bound the advection number is at most 1 and the diffusion number sigma^2 dt / h^2 at most 1/2, where the explicit
+# step is still stable.
+_REDO_FACTOR: float = 2.0
 
 
 class HJBWENOSolver(BaseHJBSolver):
@@ -89,7 +93,8 @@ class HJBWENOSolver(BaseHJBSolver):
 
     The Lax-Friedrichs speed of an axis, which also bounds the step, is the largest ``|dH/dp_d|`` over the nodes, read
     at the left- and at the right-biased gradient. For an H that is convex in p and a sum over the axes, the two bound
-    the speed at every gradient between them. For another H they need not.
+    the speed at every gradient between them. For another H they need not. On smooth data with little diffusion, the
+    dissipation of reading it at both rather than at their mean costs up to 9% more error on the cases measured (#3174).
 
     The scheme is not monotone. With no potential, u should stay between the extremes of u_T. On data the grid does not
     resolve, such as values that vary from node to node or a kink, it can leave them. A smaller step does not help; a grid
@@ -533,7 +538,9 @@ class HJBWENOSolver(BaseHJBSolver):
         """
         One backward step of length ``dt``, in any dimension.
 
-        ``dt`` is taken as handed: a caller keeps it within ``_stable_step``, as ``solve_hjb_system`` does.
+        ``dt`` is taken as handed and no step is redone: the caller has to keep it within the stable step at every
+        stage. A flat ``u_current`` gives no warning, since its speed is 0 until the forcing has built a gradient.
+        ``solve_hjb_system`` does both.
 
         Args:
             u_current: Current value function, one value per grid node
@@ -545,8 +552,9 @@ class HJBWENOSolver(BaseHJBSolver):
         Returns:
             u_new: Updated value function after one time step
         """
+        self._refuse_another_shape(u_current=u_current, m_current=m_current)
         k1, _ = self._hjb_rhs(u_current, m_current, time)
-        return self._advance(u_current, k1, m_current, dt, time)
+        return self._advance(u_current, k1, m_current, dt, time)[0]
 
     def _advance(
         self,
@@ -556,8 +564,10 @@ class HJBWENOSolver(BaseHJBSolver):
         dt: float,
         t_now: float,
         source_fn: Callable[[float], np.ndarray] | None = None,
-    ) -> np.ndarray:
+    ) -> tuple[np.ndarray, float]:
         """Advance ``u`` by ``dt`` backward from ``t_now``, with ``k1`` the right-hand side already read there.
+
+        Returns the new values and the longest step the stages after the first allow, which the caller judges.
 
         Each stage reads H, the boundary value and the source at its own time (#1991, #2605, #3022): backward marching
         mirrors the forward SSP-RK3 stage times t, t + dt, t + dt/2 into t, t - dt, t - dt/2. A source added after the
@@ -565,12 +575,13 @@ class HJBWENOSolver(BaseHJBSolver):
         """
         if self.time_integration == "tvd_rk3":
             u1 = u + dt * k1
-            k2, _ = self._hjb_rhs(u1, m, t_now - dt, source_fn)
+            k2, alpha_2 = self._hjb_rhs(u1, m, t_now - dt, source_fn)
             u2 = (3 / 4) * u + (1 / 4) * u1 + (1 / 4) * dt * k2
-            k3, _ = self._hjb_rhs(u2, m, t_now - 0.5 * dt, source_fn)
-            return (1 / 3) * u + (2 / 3) * u2 + (2 / 3) * dt * k3
+            k3, alpha_3 = self._hjb_rhs(u2, m, t_now - 0.5 * dt, source_fn)
+            u_new = (1 / 3) * u + (2 / 3) * u2 + (2 / 3) * dt * k3
+            return u_new, min(self._stable_step(alpha_2), self._stable_step(alpha_3))
         elif self.time_integration == "explicit_euler":
-            return u + dt * k1
+            return u + dt * k1, float("inf")
         else:
             raise ValueError(f"Unknown time integration: {self.time_integration}")
 
@@ -782,6 +793,7 @@ class HJBWENOSolver(BaseHJBSolver):
             raise ValueError("U_terminal is required")
         if U_coupling_prev is None:
             raise ValueError("U_coupling_prev is required")
+        self._refuse_another_shape(U_terminal=U_terminal, **{"each time level of M_density": M_density[0]})
 
         source_fn = None
         if source_term is not None:
@@ -799,6 +811,14 @@ class HJBWENOSolver(BaseHJBSolver):
             )
         return U_solved
 
+    def _refuse_another_shape(self, **fields: np.ndarray) -> None:
+        """An array of another shape would be broadcast, or read in another node order, without an error."""
+        for name, values in fields.items():
+            if np.shape(values) != tuple(self.num_grid_points):
+                raise ValueError(
+                    f"HJBWENOSolver: {name} has shape {np.shape(values)}, and the grid has {tuple(self.num_grid_points)}"
+                )
+
     def _advance_full_interval(
         self,
         u: np.ndarray,
@@ -809,19 +829,32 @@ class HJBWENOSolver(BaseHJBSolver):
     ) -> np.ndarray:
         """March ``u`` backward over the whole interval ``dt`` from ``t_now``, in stable sub-steps (#1180).
 
-        Each sub-step is bounded by the speeds its own first stage read. Fails loud at ``max_substeps`` rather than
-        returning a solution that stopped short of the interval's end.
+        A sub-step starts at the bound of its first stage. The gradient can grow within it: from a flat ``u`` the first
+        speed is 0, and the forcing builds a gradient by the next stage. So a sub-step longer than ``_REDO_FACTOR``
+        times the bound at any later stage, or at its end, is redone at half its length. A forcing that is zero at every
+        one of those times is not seen; the outer interval has to resolve it. The right-hand side at the end is the next
+        sub-step's first stage, so it costs one more evaluation per interval.
+
+        A stage that reads a non-finite value raises. A redone sub-step counts towards ``max_substeps``, at which this
+        fails loud rather than returning a solution that stopped short of the interval's end.
         """
         t_remaining = dt
         n_sub = 0
+        k1, alpha = self._hjb_rhs(u, m, t_now, source_fn)
+        dt_stable = self._stable_step(alpha)
+        dt_sub = min(dt_stable, t_remaining)
         while t_remaining > 1e-14 * dt and n_sub < self.max_substeps:
-            k1, alpha = self._hjb_rhs(u, m, t_now, source_fn)
+            n_sub += 1
+            u_new, dt_stages = self._advance(u, k1, m, dt_sub, t_now, source_fn)
+            k_end, alpha = self._hjb_rhs(u_new, m, t_now - dt_sub, source_fn)
             dt_stable = self._stable_step(alpha)
-            dt_sub = min(dt_stable, t_remaining)
-            u = self._advance(u, k1, m, dt_sub, t_now, source_fn)
+            if dt_sub > _REDO_FACTOR * min(dt_stages, dt_stable):
+                dt_sub /= 2
+                continue
+            u, k1 = u_new, k_end
             t_now -= dt_sub
             t_remaining -= dt_sub
-            n_sub += 1
+            dt_sub = min(dt_stable, t_remaining)
         if t_remaining > 1e-12 * dt:
             raise ValueError(
                 f"WENO HJB: hit max_substeps={self.max_substeps} with {t_remaining:.3e} of "

@@ -20,11 +20,11 @@ from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.utils.non_finite_read import NonFiniteReadError
 
 
-def _solver(dim, n, nt, horizon, control_cost=1.0, sigma=0.3, periodic=False, hamiltonian=None, **terms):
+def _solver(dim, n, nt, horizon, control_cost=1.0, sigma=0.3, periodic=False, hamiltonian=None, last=None, **terms):
     axes = {"periodic_dims": tuple(range(dim))} if periodic else {"boundary_conditions": no_flux_bc(dimension=dim)}
     return HJBWENOSolver(
         MFGProblem(
-            geometry=TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, **axes),
+            geometry=TensorProductGrid(bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * (dim - 1) + [last or n], **axes),
             T=horizon,
             Nt=nt,
             volatility=sigma,
@@ -66,19 +66,21 @@ def test_a_constant_term_of_the_hamiltonian_enters_once(dim, terms):
 
 
 @pytest.mark.parametrize(
-    ("dim", "cost", "sigma", "seed"), [(1, 0.03, 0.3, None), (2, 0.03, 0.3, None), (2, 1.0, 0.01, 1), (2, 1.0, 0.01, 5)]
+    ("dim", "cost", "sigma", "seed"),
+    [(1, 0.03, 0.3, None), (2, 0.03, 0.3, None), (2, 1.0, 0.01, 1), (2, 1.0, 0.01, 5), (2, 1.0, 0.01, -5)],
 )
 def test_the_solution_keeps_to_the_range_of_its_terminal_data(dim, cost, sigma, seed):
     """With no potential, the exact u stays between the extremes of u_T (comparison with constants); the scheme, which is
     not monotone, does on these data. At control cost 0.03 the old step bound returned NaN in both dimensions. On the
     random data a Lax-Friedrichs speed read at the mean of the one-sided gradients leaves the range by 0.08 (seed 1), and
-    one read at p_minus alone by 0.003 (seed 5)."""
+    one read at p_minus alone, or at p_plus alone on the reflected data, by 0.003 (seed 5)."""
     n = {1: 41, 2: 9 if seed is None else 17}[dim]
     solver = _solver(dim, n, 2, 0.3, control_cost=cost, sigma=sigma, periodic=True)
     if seed is not None:
-        u_terminal = np.random.default_rng(seed).uniform(-1, 1, (n, n))
+        u_terminal = np.random.default_rng(abs(seed)).uniform(-1, 1, (n, n))
         u_terminal[-1], u_terminal[:, -1] = u_terminal[0], u_terminal[:, 0]
         u_terminal[-1, -1] = u_terminal[0, 0]
+        u_terminal = u_terminal if seed > 0 else u_terminal[::-1, ::-1]
     else:
         u_terminal = sum(np.meshgrid(*[np.cos(2 * np.pi * np.linspace(0.0, 1.0, n))] * dim, indexing="ij"))
     u = _solve(solver, u_terminal)
@@ -86,13 +88,19 @@ def test_the_solution_keeps_to_the_range_of_its_terminal_data(dim, cost, sigma, 
     assert u.min() >= u_terminal.min() - 1e-12
 
 
-def test_a_non_finite_density_is_refused_at_the_stage_that_reads_it():
-    """It would enter u through the coupling and come back as NaN with no error (#2975)."""
-    solver = _solver(2, 7, 4, 0.2, coupling=lambda m: m, coupling_dm=lambda m: 1.0)
-    m = np.ones((5, 7, 7))
+def test_a_non_finite_or_misshapen_array_is_refused():
+    """A NaN density would enter u through the coupling (#2975). One with its axes swapped solved to another answer, and a
+    terminal row was broadcast (#3174 review 1)."""
+    solver = _solver(2, 7, 4, 0.2, coupling=lambda m: m, coupling_dm=lambda m: 1.0, last=9)
+    u, m = np.zeros((7, 9)), np.ones((5, 7, 9))
+    for density, terminal in ((m.transpose(0, 2, 1), u), (m, np.zeros(9)), (m, np.float64(0.0))):
+        with pytest.raises(ValueError, match="the grid has"):
+            solver.solve_hjb_system(M_density=density, U_terminal=terminal, U_coupling_prev=0 * m)
+    with pytest.raises(ValueError, match="m_current has shape"):
+        solver.solve_hjb_step(u, m[0].T, 0.01, 0.1)
     m[2, 3, 3] = np.nan
     with pytest.raises(NonFiniteReadError, match=r"the Hamiltonian is non-finite.*t=0\.15"):
-        solver.solve_hjb_system(M_density=m, U_terminal=np.zeros((7, 7)), U_coupling_prev=np.zeros_like(m))
+        solver.solve_hjb_system(M_density=m, U_terminal=u, U_coupling_prev=np.zeros_like(m))
 
 
 def test_the_step_bound_adds_the_axes_rates_and_has_no_floor():
@@ -106,7 +114,37 @@ def test_the_step_bound_adds_the_axes_rates_and_has_no_floor():
     _, alpha = solver._hjb_rhs(np.tile(np.cos(np.pi * np.linspace(0, 1, 11))[:, None], (1, 11)), np.ones((11, 11)), 0.0)
     assert alpha[0] > 1.0
     assert alpha[1] < 1e-12
-    assert HJBWENOSolver(solver.problem, cfl_number=1.0).cfl_number == 0.5
+    capped = HJBWENOSolver(solver.problem, cfl_number=1.0, diffusion_stability_factor=0.5)
+    assert (capped.cfl_number, capped.diffusion_stability_factor) == (0.5, 0.25)
+    # The gradient a potential a cos(w t + b) sum_d cos(pi x_d) builds from a flat u_T within one sub-step counts too: the
+    # value at a coarse outer step is the one at a fine outer step. A bound read at the first stage alone gave -8.2, 1.0,
+    # -745 and -1455 in the first four rows (#3174 review 1); one that skips the stages between start and end misses the
+    # fifth by 0.04.
+    for dim, n, sigma, cost, a, w, b, nt, scheme in (
+        (1, 41, 0.01, 1.0, 1.0, 0.0, 0.0, 1, "tvd_rk3"),
+        (1, 41, 0.01, 1.0, 1.0, 0.0, 0.0, 1, "explicit_euler"),
+        (1, 21, 0.05, 0.1, 10.0, 0.0, 0.0, 5, "tvd_rk3"),
+        (2, 7, 0.1, 0.1, 10.0, 0.0, 0.0, 5, "tvd_rk3"),
+        (1, 21, 0.01, 0.5, 7.0, 63.4, 5.6, 5, "tvd_rk3"),
+    ):
+
+        def potential(t, x, a=a, w=w, b=b):
+            return a * np.cos(w * t + b) * sum(np.cos(np.pi * np.asarray(c)) for c in x)
+
+        coarse, fine = (
+            _solve(
+                HJBWENOSolver(
+                    _solver(dim, n, steps, 1.0, cost, sigma, potential=potential).problem, time_integration=scheme
+                ),
+                np.zeros((n,) * dim),
+            )[0]
+            for steps in (nt, 40 if w == 0.0 else 100)
+        )
+        np.testing.assert_allclose(coarse, fine, atol=1e-2)
+    # A redone sub-step counts towards max_substeps: here the first three are all redone, and nothing is covered.
+    strong = _solver(1, 21, 1, 1.0, 0.1, 0.05, potential=lambda t, x: 10.0 * np.cos(np.pi * x[0]))
+    with pytest.raises(ValueError, match=r"max_substeps=3 with 1\.000e\+00 of dt=1\.000e\+00"):
+        _solve(HJBWENOSolver(strong.problem, max_substeps=3), np.zeros(21))
     # The speed is read at the stage's time.
     solver = _solver(2, 11, 6, 0.2, hamiltonian=_CheaperControlLater())
     u = np.tile(np.cos(np.pi * np.linspace(0, 1, 11))[:, None], (1, 11))
