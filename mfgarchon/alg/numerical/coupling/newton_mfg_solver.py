@@ -241,7 +241,7 @@ class NewtonMFGSolver(BaseCouplingIterator):
                 of False stops the solve, True or None continues (#2886)
             track_measure_field: If True, store each warm-up iterate as a MeasureField snapshot in
                 SolverResult.metadata["measure_field"] (#956)
-            track_rate_history: If True, record each warm-up sweep's M damping rate in
+            track_rate_history: If True, record each warm-up update's M damping factor in
                 SolverResult.metadata["learning_rate_history"]
 
         Returns:

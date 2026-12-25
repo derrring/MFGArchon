@@ -212,7 +212,7 @@ class CoupledDriver:
             verdict is then read at that iterate (#1684, #2886). True and None continue.
         verbose: Whether the progress display shows.
         track_measure_field: Record each sweep's iterate as a measure-field snapshot (#956); a `CartesianGrid` only.
-        track_rates: Record each sweep's M damping rate.
+        track_rates: Record each update's M damping factor.
     """
 
     def __init__(

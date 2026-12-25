@@ -186,7 +186,7 @@ class FixedPointIterator(BaseCouplingIterator):
                 MeasureField snapshot for sensitivity analysis. The resulting
                 GridMeasureField is attached to SolverResult.metadata["measure_field"].
                 Each snapshot stores (ParticleMeasure from M_k, U_k). Default False.
-            track_rate_history: If True, record each sweep's M damping rate in
+            track_rate_history: If True, record each update's M damping factor in
                 SolverResult.metadata["learning_rate_history"]. Default False.
             absolute_tolerance: If given, the absolute L2 change must also fall below it (#2555)
             verbose: Show the progress display; unstated, the terminal decides (``should_show_progress``). A config's

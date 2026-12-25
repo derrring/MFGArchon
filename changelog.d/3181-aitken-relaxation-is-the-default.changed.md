@@ -3,8 +3,8 @@
   factor for $u$ and $m$ at every sweep, from the last two sweeps. The two examples now start from a density of mass 1
   and converge in 21 and 58 sweeps.
   - It is `DampingPolicy.aitken(start=0.5)`, on every route that takes `damping=`. There is no proof that it converges for
-    a nonlinear map, and a solve that does not converge says `converged=False`. Where a game has more than one
-    equilibrium, it can end at another one than the constant 0.5 did.
+    a nonlinear map, and a solve that does not converge says `converged=False`. Where the discretised problem has more
+    than one solution, it can end at another one than the constant 0.5 did.
   - To keep the old default, pass `damping=DampingPolicy.constant(0.5)`, or set it as `PicardConfig.damping`.
   - The block iterators, `GraphMFGSolver`, `RegimeSwitchingIterator`, `MultiPopulationIterator` and the warm-up of
     `NewtonMFGSolver` keep the constant 0.5, and `FictitiousPlayIterator` its harmonic average.
