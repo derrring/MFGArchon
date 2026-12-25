@@ -96,6 +96,9 @@ class HJBWENOSolver(BaseHJBSolver):
     the speed at every gradient between them. For another H they need not. On smooth data with little diffusion, the
     dissipation of reading it at both rather than at their mean costs up to 9% more error on the cases measured (#3174).
 
+    For an H that is not convex in p, the answer can depend on ``cfl_number``. In 43 cases with H = cos(3p)/k it was off by
+    up to 81% of its range at the default 0.3, and by at most 3% at 0.1. Solve again with a smaller one and compare.
+
     The scheme is not monotone. With no potential, u should stay between the extremes of u_T. On data the grid does not
     resolve, such as values that vary from node to node or a kink, it can leave them. A smaller step does not help; a grid
     that resolves the data does (measured, #3174). At no-flux walls the excess on such data is larger, up to 95 times
