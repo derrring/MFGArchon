@@ -9,8 +9,7 @@
     first contact with the boundary (#2733's fragment).
   - `ImplicitDomain.project_to_interior` no longer returns a point outside the domain. This changes it for every
     caller that reaches it with an `ImplicitDomain`: the deprecated
-    `apply_boundary_conditions("reflecting")`, and in `geometry/boundary/applicator_meshfree.py`
-    `ParticleReflector.reflect` (`reflection_type="simple"`) and `ParticleReflector._elastic_reflect`.
+    `apply_boundary_conditions("reflecting")`.
     (`MeshfreeApplicator._apply_reflecting_bc` falls back to it only for a geometry without bounds, which an
     `ImplicitDomain` never is: #2693.)
     - It projects onto the boundary along the SDF normal and steps inside by `tolerance`, or by up to

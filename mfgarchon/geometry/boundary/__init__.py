@@ -146,7 +146,6 @@ def __getattr__(name: str):
         "create_interpolation_applicator": ("applicator_interpolation", "create_interpolation_applicator"),
         # Meshfree
         "MeshfreeApplicator": ("applicator_meshfree", "MeshfreeApplicator"),
-        "ParticleReflector": ("applicator_meshfree", "ParticleReflector"),
         "SDFParticleBCHandler": ("applicator_meshfree", "SDFParticleBCHandler"),
         # Particle
         "ParticleApplicator": ("applicator_particle", "ParticleApplicator"),

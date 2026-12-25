@@ -131,13 +131,17 @@ class KDEMethod(StrEnum):
     CIC = "cic"  # Cloud-in-Cell: exact mass conservation (Issue #718)
 
 
+def _box_slack(box: np.ndarray) -> float:
+    """How far a domain's bounding box may be from the grid's ``box`` and still count as it, on the grid's scale."""
+    return 1e-12 * max(1.0, float(np.abs(box).max()))
+
+
 def _same_box(domain: ImplicitDomain, dimension: int, bounds: list[tuple[float, float]]) -> bool:
     """Whether ``domain``'s bounding box is the grid's box, to a slack relative to the grid's scale: the one comparison
     the contact loop's box refusal and its owner of the domain read (#2706, #2708)."""
     box = np.asarray(domain.get_bounding_box(), dtype=float).reshape(dimension, 2)
     grid = np.asarray(bounds, dtype=float).reshape(dimension, 2)
-    slack = 1e-12 * max(1.0, float(np.abs(grid).max()))
-    return not bool(np.any(np.abs(grid - box) > slack))
+    return not bool(np.any(np.abs(grid - box) > _box_slack(grid)))
 
 
 class _IndexPreservingTrajectory:
@@ -1192,6 +1196,16 @@ class FPParticleSolver(BaseFPSolver):
                 "absorbs nowhere (`needs_segment_aware_bc`), so preserve_indices and the exit counts would miss them."
             )
         recorded = stepped.positions if n_absorbed == 0 else stepped.positions[~absorbed]
+        # The domain's bounding box is this box to `_box_slack`, and a contact is placed to CONTACT_EPS (#2911).
+        past = np.maximum(box[:, 0] - recorded, recorded - box[:, 1]).max(axis=1, initial=-np.inf)
+        past_the_box = past > CONTACT_EPS * float(np.linalg.norm(box[:, 1] - box[:, 0])) + _box_slack(box)
+        if past_the_box.any():
+            raise RuntimeError(
+                f"FPParticleSolver: {int(past_the_box.sum())} particle(s) ended a step outside the box {box.tolist()}, "
+                f"up to {past.max():.3g} from it, the first at {recorded[past_the_box][0].tolist()}. The particles' "
+                f"domain, a {type(domain).__name__}, did not stop them there. If it contains points outside its own "
+                "bounding box, as a ComplementDomain can, intersect it with Hyperrectangle(grid bounds) (#2911)."
+            )
         return recorded, (absorbed if use_segment_aware_bc else None), n_absorbed
 
     def _particle_domain(self, box: np.ndarray | None = None) -> ImplicitDomain:
@@ -1218,7 +1232,8 @@ class FPParticleSolver(BaseFPSolver):
 
         A domain that is exactly a `Hyperrectangle` on the grid's box, in either channel, carries nothing the outer
         boundary condition does not already place, so no domain reaches the placement: a periodic box is a torus, and
-        a box geometry beside an obstacle keyword leaves the keyword to declare the domain. A `Hyperrectangle`
+        a box geometry beside an obstacle keyword leaves the keyword to declare the domain. A box that declares a
+        periodic axis the problem's geometry does not is refused, since nothing would read it. A `Hyperrectangle`
         subclass, or a box that is not the grid's, does reach it, and B1 refuses the second
         (`_refuse_what_the_obstacle_placement_cannot_do`).
 
@@ -1235,7 +1250,16 @@ class FPParticleSolver(BaseFPSolver):
             if domain is None or type(domain) is not Hyperrectangle:
                 return domain
             params = self._get_grid_params()
-            return None if _same_box(domain, params["dimension"], params["bounds"]) else domain
+            if not _same_box(domain, params["dimension"], params["bounds"]):
+                return domain
+            unread = sorted(set(periodic_axes(domain)) - set(periodic_axes(self.problem.geometry)))
+            if unread:
+                raise ValueError(
+                    f"FPParticleSolver: the particles' domain is the grid's box, periodic in axes {unread}, and the "
+                    "problem's geometry has walls there. The particles read the geometry's axes, so this declaration "
+                    "would be ignored: declare the axes on the geometry (periodic_dims=) (#2911)."
+                )
+            return None
 
         geometry = self.problem.geometry
         geometric = placing(geometry) if isinstance(geometry, ImplicitDomain) else None
@@ -1257,7 +1281,16 @@ class FPParticleSolver(BaseFPSolver):
     def _refuse_what_the_obstacle_placement_cannot_do(self, dimension: int, bounds: list[tuple[float, float]]) -> None:
         """What the contact loop cannot do, refused at the start of a solve: an implicit_domain whose bounding box is
         not the grid's box (#2706); and one whose boundary meets a periodic face, since there the rest of a wrapped
-        step would start inside the domain's complement (#2704), in d >= 3 any one under a periodic face (#2807)."""
+        step would start inside the domain's complement (#2704), in d >= 3 any one under a periodic face (#2807); and one
+        built on a box with a periodic axis."""
+        # `Hyperrectangle.signed_distance` has no wall on such an axis: a step across it meets no contact.
+        wrapped = self._implicit_domain._axes_a_leaf_wraps()
+        if wrapped:
+            raise NotImplementedError(
+                f"FPParticleSolver: the particles' domain, a {type(self._implicit_domain).__name__}, holds a box periodic "
+                f"in axes {wrapped}. The solver wraps a particle on the axes the grid declares, not on those. Build the "
+                "domain on boxes without periodic axes, and declare them on the grid (periodic_dims=) (#2911)."
+            )
         # A step ends at its contacts with the implicit_domain, and a contact reads the BC only on the grid's box (D2's
         # box rule, #2733). A domain reaching past the grid's box lets a particle leave the box with no contact; one
         # inside it has no surface on the box, so its BC is read nowhere and every contact reflects. Equal boxes give

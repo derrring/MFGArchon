@@ -24,7 +24,11 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 import numpy as np
 from scipy import sparse
 
+from mfgarchon.geometry.protocols.topology import periodic_axes
+
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from numpy.typing import NDArray
 
 
@@ -210,7 +214,8 @@ def diagnose_adjoint_error(
             grid_shape = tuple([side] * dimension)
 
     # Identify boundary indices
-    boundary_indices_dict = _get_boundary_indices(grid_shape, dimension, boundary_names)
+    # A geometry of None has no periodic axis.
+    boundary_indices_dict = _get_boundary_indices(grid_shape, dimension, boundary_names, set(periodic_axes(geometry)))
     all_boundary = set()
     for indices in boundary_indices_dict.values():
         all_boundary.update(indices)
@@ -291,6 +296,7 @@ def _get_boundary_indices(
     grid_shape: tuple[int, ...],
     dimension: int,
     boundary_names: list[str] | None = None,
+    periodic: Collection[int] = (),
 ) -> dict[str, list[int]]:
     """
     Get boundary indices for each boundary face (truly dimension-agnostic).
@@ -303,6 +309,7 @@ def _get_boundary_indices(
         grid_shape: Grid shape tuple (N0, N1, ..., Nd-1)
         dimension: Spatial dimension
         boundary_names: Override default boundary names
+        periodic: The axes that wrap, which have no boundary: their names map to no index (#2911)
 
     Returns:
         Dict mapping boundary names to flat indices (row-major/C ordering)
@@ -328,6 +335,8 @@ def _get_boundary_indices(
 
         # Check each dimension
         for d in range(dimension):
+            if d in periodic:
+                continue
             axis = _get_axis_name(d, dimension)
             if multi_idx[d] == 0:
                 result[f"{axis}_min"].append(flat_idx)

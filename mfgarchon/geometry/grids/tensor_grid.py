@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
-from mfgarchon.geometry.base import CartesianGrid, nearest_point_on_box_boundary
+from mfgarchon.geometry.base import CartesianGrid, _refuse_without_a_wall, nearest_point_on_box_boundary
 from mfgarchon.geometry.boundary.periodic import periodic_distance, periodic_spans, wrap_positions
 from mfgarchon.geometry.boundary.tolerances import ONWALL_TOL
 from mfgarchon.geometry.protocol import GeometryType
@@ -958,6 +958,7 @@ class TensorProductGrid(
                 raise ValueError(f"Unknown dimension name: {dim_name}")
 
             dim_idx = dim_names.index(dim_name)
+            self._refuse_the_face_of_a_periodic_axis(dim_idx, boundary_name)
             if side == "min":
                 normals[:, dim_idx] = -1.0
             elif side == "max":
@@ -967,7 +968,7 @@ class TensorProductGrid(
         else:
             # Infer boundary from point location
             tolerance = ONWALL_TOL
-            min_coords, max_coords = self.get_bounds()
+            min_coords, max_coords = self._walls()
 
             for i, point in enumerate(points):
                 # Detect which boundaries this point is on
@@ -1003,6 +1004,10 @@ class TensorProductGrid(
             return normals[0]
         return normals
 
+    def _refuse_the_face_of_a_periodic_axis(self, axis: int, boundary_name: str) -> None:
+        if axis in self.periodic_dimensions:
+            raise ValueError(f"{boundary_name} is not a boundary: axis {axis} of this grid is periodic (#2911).")
+
     def project_to_boundary(
         self,
         points: NDArray,
@@ -1032,8 +1037,9 @@ class TensorProductGrid(
         if single_point:
             points = points.reshape(1, -1)
 
+        points = self._wrapped_into_bounds(points)
         projected = points.copy()
-        min_coords, max_coords = self.get_bounds()
+        min_coords, max_coords = self._walls()
 
         if boundary_name is not None:
             # Project to specific boundary
@@ -1043,6 +1049,7 @@ class TensorProductGrid(
                 dim_names += [f"x{i}" for i in range(len(dim_names), self._dimension)]
 
             dim_idx = dim_names.index(dim_name)
+            self._refuse_the_face_of_a_periodic_axis(dim_idx, boundary_name)
             if side == "min":
                 projected[:, dim_idx] = min_coords[dim_idx]
             elif side == "max":
@@ -1052,6 +1059,7 @@ class TensorProductGrid(
             # Geometry default: the nearest point on the axis-aligned box boundary. The prior loop
             # snapped by the ORIGINAL point's unbounded-plane distance, so exterior points landed
             # non-nearest ([1.2, 0.1] -> [1.0, 0.0] instead of [1.0, 0.1]).
+            _refuse_without_a_wall(self, min_coords)
             projected = nearest_point_on_box_boundary(points, min_coords, max_coords)
 
         if single_point:
@@ -1066,7 +1074,7 @@ class TensorProductGrid(
         """
         Project points from outside domain into interior.
 
-        For rectangular domains, clamps to [xmin + tol, xmax - tol] × ...
+        For rectangular domains, clamps to [xmin + tol, xmax - tol] × ..., and wraps along a periodic axis.
 
         Args:
             points: Points to project, shape (num_points, dimension) or (dimension,)
@@ -1086,8 +1094,8 @@ class TensorProductGrid(
         if single_point:
             points = points.reshape(1, -1)
 
-        min_coords, max_coords = self.get_bounds()
-        projected = np.clip(points, min_coords + tolerance, max_coords - tolerance)
+        min_coords, max_coords = self._walls()
+        projected = np.clip(self._wrapped_into_bounds(points), min_coords + tolerance, max_coords - tolerance)
 
         if single_point:
             return projected[0]
@@ -1103,6 +1111,7 @@ class TensorProductGrid(
         Uses box SDF formula:
             φ(x) = max(max(xmin - x), max(x - xmax))
 
+        over the axes that are not periodic; -inf where every axis is.
         Negative inside, zero on boundary, positive outside.
 
         Args:
@@ -1123,7 +1132,7 @@ class TensorProductGrid(
         if single_point:
             points = points.reshape(1, -1)
 
-        min_coords, max_coords = self.get_bounds()
+        min_coords, max_coords = self._walls()
 
         # Box SDF: φ(x) = max(max(xmin - x), max(x - xmax))
         dist_from_min = min_coords - points  # Positive if outside min boundary

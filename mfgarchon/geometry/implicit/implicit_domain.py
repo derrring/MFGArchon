@@ -27,7 +27,7 @@ from types import MappingProxyType
 import numpy as np
 from numpy.typing import NDArray
 
-from mfgarchon.geometry.base import ImplicitGeometry
+from mfgarchon.geometry.base import ImplicitGeometry, _refuse_without_a_wall
 from mfgarchon.geometry.boundary.tolerances import SDF_BOUNDARY_TOL
 from mfgarchon.geometry.protocol import GeometryType
 from mfgarchon.geometry.protocols import (
@@ -37,6 +37,7 @@ from mfgarchon.geometry.protocols import (
     SupportsLipschitz,
     SupportsManifold,
 )
+from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.geometry.traits import BoundaryDef, ConnectivityType, StructureType
 from mfgarchon.types.callable_protocols import read_region
 from mfgarchon.utils.mfg_logging import get_logger
@@ -356,6 +357,8 @@ class ImplicitDomain(
         # Use canonical implementation from geometry/sdf_gradient.py (Issue #662)
         from mfgarchon.geometry.sdf_gradient import geometry_outward_normal
 
+        if np.all(np.isinf(self.signed_distance(x))):
+            return np.zeros(np.shape(x))  # no boundary, so no normal (#2911): a torus
         return geometry_outward_normal(self.signed_distance, x, eps=eps)
 
     def project_to_boundary(
@@ -393,6 +396,8 @@ class ImplicitDomain(
         if is_single:
             x = x.reshape(1, -1)
 
+        x = self._wrapped_into_bounds(x)
+        _refuse_without_a_wall(self, self.signed_distance(x))
         x_proj = x.copy()
         n_points = x.shape[0]
 
@@ -572,6 +577,7 @@ class ImplicitDomain(
         if is_single:
             points = points.reshape(1, -1)
 
+        points = self._wrapped_into_bounds(points)
         outside = np.atleast_1d(self.signed_distance(points)) > 0
 
         if not np.any(outside):
@@ -848,6 +854,11 @@ class ImplicitDomain(
             f"phi is refused, not sphere-traced, since phi is never checked to be a distance, and where it is not, a "
             f"search that steps by phi passes over a feature with nothing raised (#2733 D1)."
         )
+
+    def _axes_a_leaf_wraps(self) -> list[int]:
+        """The axes that a box in this domain declares periodic. `Hyperrectangle.signed_distance` has no wall on them
+        (#2911)."""
+        return sorted({axis for leaf in self._leaves() for axis in periodic_axes(leaf)})
 
     def _leaves(self) -> tuple["ImplicitDomain", ...]:
         """The primitives this domain is built from, depth first: the domain itself, unless it is a CSG node."""

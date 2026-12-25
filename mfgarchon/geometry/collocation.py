@@ -1833,8 +1833,8 @@ class CollocationSampler:
     Unified collocation sampler for any geometry type.
 
     Automatically selects the appropriate strategy based on geometry type:
-    - TensorProductGrid → CartesianGridCollocation
-    - ImplicitDomain/Hypersphere/Hyperrectangle → ImplicitDomainCollocation
+    - TensorProductGrid, Hyperrectangle → CartesianGridCollocation
+    - ImplicitDomain/Hypersphere → ImplicitDomainCollocation
     - CSG domains → CSGDomainCollocation (delegates to components)
 
     Example:
@@ -1867,8 +1867,20 @@ class CollocationSampler:
         # Check for Hyperrectangle - use CartesianGridCollocation for axis-aligned box
         # This produces evenly-spaced boundary points via linspace, which is critical
         # for GFDM mesh ratio optimization (Issue #711)
-        if type(geom).__name__ == "Hyperrectangle":
+        from mfgarchon.geometry.implicit import Hyperrectangle, ImplicitDomain
+
+        # A subclass that writes its own distance is not the box.
+        if isinstance(geom, Hyperrectangle) and type(geom).signed_distance is Hyperrectangle.signed_distance:
             return CartesianGridCollocation(geom)
+
+        # Nothing here would wrap a point that leaves the domain's bounding box along a periodic axis (#2911).
+        if isinstance(geom, ImplicitDomain):
+            wrapped = geom._axes_a_leaf_wraps()
+            if wrapped:
+                raise NotImplementedError(
+                    f"CollocationSampler: this {type(geom).__name__} holds a box periodic in axes {wrapped}, and no "
+                    "sampler here wraps a point on one. Build it on boxes without periodic axes (#2911)."
+                )
 
         # Check for grid-like geometry (has get_grid_points method)
         try:
