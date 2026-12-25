@@ -157,7 +157,6 @@ def test_residual_byte_identical_to_inline_assembly():
         m,
         problem,
         t_idx_n=0,
-        backend=None,
         volatility_at_n=sigma,
         use_upwind=True,
         bc=bc,
@@ -197,7 +196,6 @@ def test_jacobian_byte_identical_to_inline_assembly():
         m,
         problem,
         t_idx_n=0,
-        backend=None,
         volatility_at_n=sigma,
         use_upwind=True,
         bc=bc,
@@ -331,7 +329,6 @@ def test_residual_path_triggers_zero_dp_evals():
         m,
         problem,
         t_idx_n=0,
-        backend=None,
         volatility_at_n=0.3,
         use_upwind=True,
         bc=bc,
@@ -359,7 +356,6 @@ def test_jacobian_path_triggers_zero_extra_H_evals():
         m,
         problem,
         t_idx_n=0,
-        backend=None,
         volatility_at_n=0.3,
         use_upwind=True,
         bc=bc,
@@ -373,9 +369,9 @@ def test_jacobian_path_triggers_zero_extra_H_evals():
 def test_full_solve_invocation_split():
     """Gate (b) over one full solve: both primitives exercised, never cross-contaminated.
 
-    The migrated batch residual/Jacobian path runs with ``backend=None`` (the pure
-    BC-aware NumPy path the multi-pop solves use), so the full backward Newton solve
-    is driven through ``solve_hjb_system_backward(backend=None)``. The two base_hjb
+    The migrated batch residual/Jacobian path is the default of
+    ``solve_hjb_system_backward``, and the one the multi-pop solves use, so the full
+    backward Newton solve is driven through it. The two base_hjb
     assembly functions are wrapped so every primitive call is attributed to its path:
     over the full solve (Newton + line search) the residual must contribute ZERO
     ``evaluate_dp`` calls and the Jacobian ZERO ``evaluate_H`` calls.
@@ -415,7 +411,6 @@ def test_full_solve_invocation_split():
             np.zeros(nx),
             np.zeros((nt, nx)),
             problem,
-            backend=None,
             use_upwind=True,
             bc=bc,
             domain_bounds=None,

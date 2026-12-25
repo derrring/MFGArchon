@@ -53,23 +53,6 @@
       "sentinel_symbol": "hjb_residual_norm"
     },
     {
-      "name": "periodic_wrap_modulo",
-      "quantity": "where the periodic wrap sits -- per-site (i +/- 1) % Nx index arithmetic",
-      "owner": "NONE YET. Intended: the grid's PeriodicGridConvention / the BC-aware operator. Tracked as #1896 item 2.",
-      "pattern": "% *Nx",
-      "include": [
-        "mfgarchon/**/*.py"
-      ],
-      "exclude": [
-        "mfgarchon/alg/neural/**",
-        "mfgarchon/alg/reinforcement/**"
-      ],
-      "sentinel_file": "mfgarchon/alg/numerical/hjb_solvers/base_hjb.py",
-      "count": 6,
-      "note": "Hardcodes the exclusive convention (wrap at (0, Nx-1)) at every site. ENDPOINT_INCLUSIVE, which TensorProductGrid uses, puts the wrap at (0, Nx-2) instead -- so these sites and the grid disagree about which nodes are the same physical point. #1895 hit this three times in a row while extracting the Jacobian's BC bands. This entry has no owner yet, so its anchor is _calculate_derivatives(), the densest concentration of sites rather than an owner: _calculate_derivatives() holds 6 of these sites (12 until #1834 removed the FD-fallback Jacobian's two, 10 since), so the anchor trips on PARTIAL consolidation, not only full: fixing just those six exits 2 on unambiguous half-progress. That is a fact about this anchor, not an argument for it -- when it fires, move sentinel_symbol to a surviving site (the fp_fdm.py block) rather than retire the entry. Retirement is right only when the quantity really is fully single-sourced, because an entry left sitting at 0 reads clean forever. Uncounted by design: `np.roll` periodic wraps (9 code sites when counted, of which the `J_L_for_spdiags` / `J_U_for_spdiags` pair in base_hjb.compute_hjb_jacobian and the `J_L_shifted` / `J_U_shifted` pair in hjb_fdm.py are the Jacobian band shifts and the rest are Voronoi polygon shifts) -- too noisy to ratchet, so this entry does not cover them.",
-      "sentinel_symbol": "_calculate_derivatives"
-    },
-    {
       "name": "wall_drift_from_scalar_coupling",
       "quantity": "the advective velocity at a cell face or wall, v = -c * grad(U)",
       "owner": "none yet: the resolution step of #3123",

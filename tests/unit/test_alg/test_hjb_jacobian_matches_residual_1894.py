@@ -19,7 +19,6 @@ import numpy as np
 
 from mfgarchon import MFGProblem
 from mfgarchon.alg.numerical.hjb_solvers.base_hjb import compute_hjb_jacobian, compute_hjb_residual
-from mfgarchon.backends import create_backend
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.geometry import TensorProductGrid
@@ -50,7 +49,6 @@ def _directional_error(sigma: float, nx: int = 21, eps: float = 1e-6):
     problem = _problem(sigma, nx)
     bc = problem.geometry.boundary_conditions
     bounds = np.array([[0.0, 1.0]])
-    backend = create_backend("numpy")
 
     x = np.linspace(0.0, 1.0, nx)
     u = -3.0 * np.exp(-8 * (x - 0.5) ** 2)
@@ -58,11 +56,11 @@ def _directional_error(sigma: float, nx: int = 21, eps: float = 1e-6):
     m = np.exp(-10 * (x - 0.5) ** 2)
     m /= m.sum() * (1.0 / (nx - 1))
 
-    jac = compute_hjb_jacobian(u, u, m, problem, 5, backend, None, True, bc=bc, domain_bounds=bounds).toarray()
+    jac = compute_hjb_jacobian(u, u, m, problem, 5, True, None, True, bc=bc, domain_bounds=bounds).toarray()
 
     def residual(state):
         return np.asarray(
-            compute_hjb_residual(state, u_next, m, problem, 5, backend, None, True, bc=bc, domain_bounds=bounds),
+            compute_hjb_residual(state, u_next, m, problem, 5, True, None, True, bc=bc, domain_bounds=bounds),
             dtype=float,
         )
 

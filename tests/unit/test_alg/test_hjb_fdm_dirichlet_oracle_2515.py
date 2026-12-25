@@ -13,6 +13,9 @@ What this pins and what it does not. The solution was already right to first ord
 #2515 fixed the `converged` claim, which `test_hjb_bc_enforcement_1900.py`'s law pins. This test pins
 the boundary VALUE reaching the solution: dropping g from the wall row (u_wall = 0) gives an
 O(1) error that does not fall with h.
+
+On a box of length L, with sigma L and H = L^2 |p|^2/2 in place of sigma and |p|^2/2, the solution is u(t, x / L). A
+spacing below 1e-14 dropped the gradient and the diffusion without an error (#2844).
 """
 
 import pytest
@@ -38,22 +41,21 @@ def _u(t, x):
     return G + np.exp(-D * K**2 * (T - t)) * np.sin(K * x)
 
 
-def _source(t, x):
-    u_x = np.exp(-D * K**2 * (T - t)) * K * np.cos(K * np.asarray(x[0], dtype=float))
-    return 0.5 * u_x**2
+def _error(nx: int, analytic_jacobian: bool, length: float) -> tuple[float, np.ndarray]:
+    def _source(t, x):
+        u_x = np.exp(-D * K**2 * (T - t)) * K * np.cos(K * np.asarray(x[0], dtype=float) / length)
+        return 0.5 * u_x**2
 
-
-def _error(nx: int, analytic_jacobian: bool) -> tuple[float, np.ndarray]:
     grid = TensorProductGrid(
-        bounds=[(0.0, 1.0)], Nx_points=[nx], boundary_conditions=dirichlet_bc(dimension=1, value=G)
+        bounds=[(0.0, length)], Nx_points=[nx], boundary_conditions=dirichlet_bc(dimension=1, value=G)
     )
     comps = MFGComponents(
-        m_initial=lambda x: np.ones_like(np.asarray(x[0], dtype=float)),
+        m_initial=lambda x: np.ones_like(np.asarray(x[0], dtype=float)) / length,
         u_terminal=lambda x: 0.0,
-        hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
+        hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0 / length**2)),
     )
-    problem = MFGProblem(geometry=grid, T=T, Nt=NT, volatility=SIGMA, components=comps)
-    x = grid.coordinates[0]
+    problem = MFGProblem(geometry=grid, T=T, Nt=NT, volatility=SIGMA * length, components=comps)
+    x = np.asarray(grid.coordinates[0]) / length
     solver = HJBFDMSolver(problem, analytic_jacobian=analytic_jacobian)
     U = solver.solve_hjb_system(
         M_density=np.ones((NT + 1, nx)),
@@ -68,13 +70,17 @@ def _error(nx: int, analytic_jacobian: bool) -> tuple[float, np.ndarray]:
     return float(np.abs(U0 - _u(0.0, x)).max()), U0
 
 
-@pytest.mark.parametrize("analytic_jacobian", [True, False], ids=["vectorised", "per_point"])
-def test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order(analytic_jacobian: bool):
+@pytest.mark.parametrize(
+    ("analytic_jacobian", "length"),
+    [(True, 1.0), (False, 1.0), (True, 4e-14), (False, 4e-14)],
+    ids=["vectorised", "per_point", "vectorised, tiny box", "per_point, tiny box"],
+)
+def test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order(analytic_jacobian: bool, length: float):
     """Both residual exits: `analytic_jacobian=False` takes the per-point residual loop, which carries
     its own copy of the wall-row substitution's call; without it that path's error grew to 2.5e+03 -> 6.8e+03."""
     errors = []
     for nx in (41, 81, 161):
-        err, U0 = _error(nx, analytic_jacobian)
+        err, U0 = _error(nx, analytic_jacobian, length)
         assert U0[0] == G, f"left wall {U0[0]} against g = {G}"
         assert U0[-1] == G, f"right wall {U0[-1]} against g = {G}"
         errors.append(err)

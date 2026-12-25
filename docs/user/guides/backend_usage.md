@@ -343,7 +343,7 @@ backend = create_backend("numba")
 |:---------|:-------------|:-------|
 | Particle methods (< 10k) | PyTorch (CPU) | Vectorized KDE |
 | Particle methods (> 50k) | PyTorch (MPS/CUDA) | GPU acceleration |
-| Standard FDM/FEM | PyTorch/JAX | Vectorized operations |
+| `HJBFDMSolver` | NumPy | The only one it takes; it refuses `"torch"` and `"jax"` |
 | AMR solvers | **Numba** | Imperative mesh ops |
 | Neural networks | PyTorch | RL infrastructure |
 | Auto-differentiation | PyTorch/JAX | Built-in AD |

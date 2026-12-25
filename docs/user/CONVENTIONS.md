@@ -955,10 +955,9 @@ Who builds one:
 - **HJB-WENO** builds one per point per Hamiltonian evaluation on its default path.
 - **HJB-GFDM** builds them only with `monotonicity_scheme="joint_socp"`; its
   default batch path passes gradient arrays of shape `(N, d)`.
-- **HJB-FDM** never builds one. It evaluates $H$ in one batch on gradient arrays: in every dimension on
-  the NumPy backend, and in $d \ge 2$ on any backend. Its 1-D residual and Jacobian call `problem.H()`
-  per point, with the legacy dict `{(0,): u, (1,): p}`, only on another backend or with
-  `analytic_jacobian=False` (#1884). A Hamiltonian evaluated in batch must give, at every node, what it
+- **HJB-FDM** never builds one. It computes on NumPy (#2844) and evaluates $H$ in one batch on gradient arrays, in
+  every dimension. Its 1-D residual and Jacobian call `problem.H()` per point, with the legacy dict
+  `{(0,): u, (1,): p}`, only with `analytic_jacobian=False` (#1884). A Hamiltonian evaluated in batch must give, at every node, what it
   gives at that node alone; `0.5*p[0]**2` does not, since in batch `p[0]` is node 0's momentum. A problem
   checks this when it takes the Hamiltonian (§ *Callable signatures*) and refuses such a Hamiltonian. Write it row-wise,
   as in `0.5*np.sum(p**2, axis=-1)`.

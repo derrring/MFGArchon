@@ -1,4 +1,4 @@
-`HJBFDMSolver`'s 1-D Newton step now takes the batch path by default on the NumPy backend (#1884): the Hamiltonian is evaluated on every node in one call, and the Jacobian is the analytic (chain-rule) one. `analytic_jacobian` now defaults to `None`, meaning "batch on NumPy, per-point elsewhere". `True` and `False` keep their meaning.
+`HJBFDMSolver`'s 1-D Newton step now takes the batch path by default (#1884): the Hamiltonian is evaluated on every node in one call, and the Jacobian is the analytic (chain-rule) one. `analytic_jacobian` now defaults to `None`, which takes the batch path. `True` and `False` keep their meaning.
 
 The per-point path it replaces assembles the Jacobian by finite differences, O(Nx^2) per Newton step. #1607 kept the batch path opt-in because it converged on fewer problems; that no longer reproduces.
 

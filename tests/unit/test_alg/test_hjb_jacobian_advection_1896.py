@@ -15,9 +15,9 @@ Why it hid, beyond that: `use_upwind=True` is the default, and under no-flux upw
 row is EMPTY while the BC forces p=0 there, so `dH/dp` multiplies the spurious diagonal away. The
 one configuration the capability fixture runs is the one configuration that masks the defect.
 
-The analytic block is reached only when `backend is None`, which `HJBFDMSolver` passes on NumPy by
-default since #1884 (`analytic_jacobian`, #1607). Passing a NumPy backend routes to the per-point FD fallback instead -- a different code
-path, whose agreement says nothing about this one. Every test here passes `backend=None`.
+The analytic block is the default since #1884 (`analytic_jacobian`, #1607). `per_point=True` routes to the per-point FD
+fallback instead -- a different code path, whose agreement says nothing about this one. Every test here passes
+`per_point=False`.
 """
 
 from __future__ import annotations
@@ -118,7 +118,7 @@ def _residual(problem, bc, m, upwind: bool, numerical_hamiltonian: str = DEFAULT
                 m,
                 problem,
                 5,
-                None,
+                False,
                 None,
                 upwind,
                 bc=bc,
@@ -138,7 +138,7 @@ def _jacobian(problem, bc, m, u, upwind: bool, numerical_hamiltonian: str = DEFA
         m,
         problem,
         5,
-        None,
+        False,
         None,
         upwind,
         bc=bc,
@@ -414,14 +414,14 @@ def test_a_volatility_field_does_not_disturb_the_advection_block(bc_name: str):
     problem, bc, m = _fixture(bc_name)
     sigma_field = 0.2 + 0.3 * np.sin(np.pi * X) ** 2
     u = SMOOTH_STATES["bump_off_node"]
-    jac = compute_hjb_jacobian(u, u, m, problem, 5, None, sigma_field, True, bc=bc, domain_bounds=BOUNDS).toarray()
+    jac = compute_hjb_jacobian(u, u, m, problem, 5, False, sigma_field, True, bc=bc, domain_bounds=BOUNDS).toarray()
     assert not np.allclose(jac, np.eye(NX) / problem.dt), "the Jacobian collapsed to (1/dt)*I"
 
     u_next = np.zeros(NX)
 
     def residual(state):
         return np.asarray(
-            compute_hjb_residual(state, u_next, m, problem, 5, None, sigma_field, True, bc=bc, domain_bounds=BOUNDS),
+            compute_hjb_residual(state, u_next, m, problem, 5, False, sigma_field, True, bc=bc, domain_bounds=BOUNDS),
             dtype=float,
         )
 
@@ -568,12 +568,12 @@ def test_a_time_dependent_boundary_reaches_the_advection_block(upwind: bool):
     def residual(state):
         return np.asarray(
             compute_hjb_residual(
-                state, u_next, m, problem, 5, None, None, upwind, bc=bc, domain_bounds=BOUNDS, current_time=t
+                state, u_next, m, problem, 5, False, None, upwind, bc=bc, domain_bounds=BOUNDS, current_time=t
             ),
             dtype=float,
         )
 
     jac = compute_hjb_jacobian(
-        u, u, m, problem, 5, None, None, upwind, bc=bc, domain_bounds=BOUNDS, current_time=t
+        u, u, m, problem, 5, False, None, upwind, bc=bc, domain_bounds=BOUNDS, current_time=t
     ).toarray()
     assert float(np.abs(jac - _fd_columns(residual, u)).max()) < 1e-5

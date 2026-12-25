@@ -1,0 +1,2 @@
+- **`compute_hjb_residual`, `compute_hjb_jacobian`, `newton_hjb_step`, `solve_hjb_timestep_newton` and `solve_hjb_system_backward` take `per_point` in place of `backend`** (Issue #2844), in the same position. `per_point=False`, the default, is what `backend=None` was; `per_point=True` is what a NumPy backend was.
+- **`backend_aware_copy`, `backend_aware_assign` and `has_nan_or_inf` are removed from `mfgarchon.backends.compat`** (Issue #2844), and so is the attribute `HJBFDMSolver.backend`. Nothing in the library reads them any more.

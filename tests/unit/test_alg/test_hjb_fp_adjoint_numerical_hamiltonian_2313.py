@@ -148,7 +148,7 @@ def _hamiltonian_columns(solver, problem, u, m, preset: str) -> np.ndarray:
     def hamiltonian(state: np.ndarray) -> np.ndarray:
         if u.ndim == 1:
             residual = compute_hjb_residual(
-                state, np.zeros(total), m.ravel(), problem, 5, None, 0.0, True,
+                state, np.zeros(total), m.ravel(), problem, 5, False, 0.0, True,
                 bc=problem.geometry.get_boundary_conditions(), numerical_hamiltonian=preset,
             )  # fmt: skip
             return np.asarray(residual, dtype=float) - state / problem.dt
