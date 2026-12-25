@@ -287,9 +287,9 @@ class WeakFormHJBSolver(BaseHJBSolver):
 
         Stop: ``||delta / dt||`` within `hjb_step_threshold`'s bound at rtol ``tolerance``, with ``delta`` the last
         correction. That bound estimates an iterate's error by ``dt`` times its nodal residual F_n. ``-delta`` is that
-        error to first order where J is exact, and a part of it where J is not (order 2 above 1-D, whose gradient term
-        J approximates, and streamline diffusion, which J holds at the last iterate). So ``delta / dt`` takes the
-        residual's place, with no inverse of the mass matrix.
+        error less the error the correction leaves, so ``delta / dt`` takes the residual's place, with no inverse of
+        the mass matrix. What it leaves is of second order where J is exact. It is a share of the error where J is not
+        (order 2 above 1-D, whose gradient term J approximates, and streamline diffusion, whose operator J holds fixed).
         In the bound, the first correction over ``dt`` stands for F_n(U_next). A condensed Dirichlet dof takes its value
         before that correction, which is 0 there, and is not among the rows of ``osc_P``: at the step where the wall
         data jump, the jump enters the bound only through what it moves inside.

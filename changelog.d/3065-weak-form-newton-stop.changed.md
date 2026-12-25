@@ -5,7 +5,7 @@
   off by 4 times the range of $u$, with no error raised. **An explicit value is reinterpreted without an error, and a
   value that is not a finite number greater than 0 is refused.** The default is $10^{-6}$ as before.
 - **The weak-form Newton solve takes up to 100 corrections a step by default,** where `max_newton_iterations` was 30: with
-  streamline diffusion it converges linearly, and the relative bound is the tighter one where $u$ is of order 1. On two
-  sets of random problems the corrections per step rose there from 6.1 and 6.5 to 8.7 and 11.6 on average; without
-  streamline diffusion they rose by 0.3 to 1.1 on average. A step that fails costs up to 100 corrections before it says
-  so. The Picard branch, the default on both solvers, has no inner stop and does not change.
+  streamline diffusion it converges linearly, and the relative bound is the tighter one where $u$ is of order 1. In random
+  problems a step took a few corrections more than before there, and without streamline diffusion about one more. A step
+  that fails costs up to 100 corrections before it says so. The Picard branch, the default on both solvers, has no inner
+  stop and does not change.

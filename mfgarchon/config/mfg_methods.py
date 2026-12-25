@@ -35,8 +35,8 @@ class NewtonConfig(BaseConfig):
     max_iterations : int
         Maximum number of Newton iterations (default: 10)
     tolerance : float
-        The HJB solver's ``newton_tolerance``: on FDM, GFDM and the weak-form Newton path, the inner stop's tolerance
-        relative to u's oscillation (docs/user/CONVENTIONS.md § *The measure*, *What a tolerance bounds*).
+        The HJB solver's ``newton_tolerance``: on FDM and GFDM, the inner stop's relative tolerance on a step's
+        residual against u's oscillation (docs/user/CONVENTIONS.md § *The measure*, *What a tolerance bounds*).
         This default is the library's one statement of it, which ``base_hjb.DEFAULT_NEWTON_TOLERANCE`` reads
         (default: 1e-6)
     relaxation : float
