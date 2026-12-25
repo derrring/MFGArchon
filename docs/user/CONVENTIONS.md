@@ -951,7 +951,7 @@ multi-index dict `{(1, 0): u_x, ...}`, which is still live. The adapter reduces 
 
 Who builds one:
 
-- **HJB-WENO** builds one per point per Hamiltonian evaluation on its default path.
+- **HJB-WENO** never builds one. It evaluates $H$ and $\partial H/\partial p$ in one batch per stage, on gradient arrays.
 - **HJB-GFDM** builds them only with `monotonicity_scheme="joint_socp"`; its
   default batch path passes gradient arrays of shape `(N, d)`.
 - **HJB-FDM** never builds one. It computes on NumPy (#2844) and evaluates $H$ in one batch on gradient arrays, in
@@ -1447,8 +1447,8 @@ The FP solver's first argument is `M_initial` on every solver.
 *Not yet met (#2429): `WeakFormHJBSolver.solve_hjb_system` still accepts the pre-v0.12 names
 `M_density_evolution_from_FP`, `U_final_condition_at_T` and `U_from_prev_picard` for `M_density`,
 `U_terminal` and `U_coupling_prev`, with no warning; `base_hjb.solve_hjb_system_backward`
-(`M_density_from_prev_picard`, `U_final_condition_at_T`, `U_from_prev_picard`) and HJB-WENO's private
-per-dimension solvers still use these parameter names.*
+(`M_density_from_prev_picard`, `U_final_condition_at_T`, `U_from_prev_picard`)
+still uses these parameter names.*
 
 **Solver-method array parameters and results are uppercase** (`U`, `M`, `U_terminal`, `M_density`,
 `M_initial`, `SolverResult.U`, `SolverResult.M`); scalars and configuration are lowercase. The channel

@@ -622,8 +622,7 @@ EXCLUDED = {
         ),
     },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_weno.py": {
-        "HJBWENOSolver._compute_dt_stable_1d": (STEP, ("max-abs",)),
-        "HJBWENOSolver._compute_dt_stable_nd": (STEP, ("max-abs",)),
+        "HJBWENOSolver._hjb_rhs": (STEP, ("max-abs",)),
     },
     "mfgarchon/alg/numerical/meshless_galerkin/discretization.py": {
         "MeshlessGalerkinDiscretization.streamline_diffusion": (OPERATOR, ("sum of squares",)),

@@ -78,7 +78,6 @@ INPUTS: dict[str, str] = {
     "spatial_measure": "the domain",
     "domain_type": "the domain",
     "is_network": "the domain",
-    "Dx": "the domain",
     "get_diffusion_coefficient_field": "the volatility",
     "volatility": "the volatility",
     "volatility_kind": "the volatility",
@@ -131,6 +130,7 @@ RETIRED_NAMES: dict[str, str] = {
     "f": "the running cost",  # the CLI's sample problem
     "sigma": "the volatility",  # the CLI's sample problem
     "setup_components": "the components",  # the two benchmarks and the HJB solver guide
+    "Dx": "the domain",  # HJB-WENO's 1-D step bound, its only reader, until #3174
 }
 
 # Each public name of an MFGProblem that is not an input: an accessor, whose override is the user's own and no route

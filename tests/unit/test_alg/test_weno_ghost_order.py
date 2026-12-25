@@ -84,7 +84,7 @@ def test_weno_ghost_cells_work():
     solver = HJBWENOSolver(problem)
 
     # Test ghost cell update with smooth function
-    x = np.linspace(0.0, 1.0, solver.num_grid_points_x)
+    x = np.linspace(0.0, 1.0, solver.num_grid_points[0])
     u = x**3  # Cubic function
 
     # Update ghost cells
@@ -96,7 +96,7 @@ def test_weno_ghost_cells_work():
     # distance, so the nearest ghost is the tight accuracy gate; the farther ones
     # only need to stay bounded (Issue #1200 bumped the depth 2 -> 3).
     g = solver.ghost_depth
-    dx = 1.0 / (solver.num_grid_points_x - 1)
+    dx = 1.0 / (solver.num_grid_points[0] - 1)
 
     ghosts = [solver.ghost_buffer.padded[k] for k in range(g)]
     assert np.all(np.isfinite(ghosts)), f"ghost cells must be finite, got {ghosts}"

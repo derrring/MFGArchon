@@ -1,0 +1,3 @@
+- **`HJBWENOSolver(splitting_method=)` is removed** (Issue #3174): the step is no longer split, so there is nothing to choose. Drop the argument.
+- **`HJBWENOSolver.solve_hjb_step` requires `time`** (Issue #3174), the time the step starts from. Without it a Hamiltonian that depends on time was read at $t = 0$.
+- **`cfl_number` and `diffusion_stability_factor` of `HJBWENOSolver` are capped at 0.5 and 0.25 in every dimension** (Issue #3174). The caps were divided by the dimension, or halved for each axis past the first; the step bound now adds the axes instead.

@@ -118,7 +118,7 @@ def run_weno_variant_comparison() -> dict[str, dict]:
             n_steps = min(50, problem.Nt)  # Limit for demo purposes
 
             for step in range(n_steps):
-                u_current = solver.solve_hjb_step(u_current, m_current, dt)
+                u_current = solver.solve_hjb_step(u_current, m_current, dt, time=problem.T - step * dt)
 
                 # Simple density update (not full MFG coupling for this demo)
                 if step % 10 == 0:

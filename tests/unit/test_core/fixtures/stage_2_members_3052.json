@@ -106,7 +106,7 @@
 {"path": "alg/numerical/hjb_solvers/hjb_sl_adi.py", "qualname": "adi_diffusion_step", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "alg/numerical/hjb_solvers/hjb_sl_characteristics.py", "qualname": "trace_characteristic_backward_nd", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "alg/numerical/hjb_solvers/hjb_sl_interpolation.py", "qualname": "interpolate_value_nd", "type": "ValueError", "members": 1, "raises": 1},
-{"path": "alg/numerical/hjb_solvers/hjb_weno.py", "qualname": "HJBWENOSolver.solve_hjb_system", "type": "NotImplementedError", "members": 1, "raises": 2},
+{"path": "alg/numerical/hjb_solvers/hjb_weno.py", "qualname": "HJBWENOSolver.solve_hjb_system", "type": "NotImplementedError", "members": 1, "raises": 1},
 {"path": "alg/numerical/meshless_galerkin/discretization.py", "qualname": "discretization_from_cloud", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "alg/numerical/meshless_galerkin/fp_solver.py", "qualname": "MeshlessGalerkinFPSolver._gradient_operators", "type": "LinAlgError", "members": 1, "raises": 1},
 {"path": "alg/numerical/meshless_galerkin/fp_solver.py", "qualname": "MeshlessGalerkinFPSolver._validate_bc_support", "type": "NotImplementedError", "members": 1, "raises": 1},

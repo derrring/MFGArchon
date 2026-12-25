@@ -849,7 +849,7 @@ RULED_KINDS = {
     "the coupling costs": ("declared_coupling_cost", "coupling_energy", "declared_terminal_coupling", "terminal_energy"),
     "the initial density": ("get_m_initial",),
     "the terminal condition": ("get_u_terminal", "terminal_value"),
-    "the domain": ("get_boundary_conditions", "spatial_measure", "domain_type", "is_network", "Dx"),
+    "the domain": ("get_boundary_conditions", "spatial_measure", "domain_type", "is_network"),
     "the volatility": ("get_diffusion_coefficient_field", "volatility", "volatility_kind", "nu", "diffusion"),
     "the choice of solver": ("validate_solver_type",),
     "the common noise": ("has_common_noise", "sample_noise_path", "create_conditional_problem"),
@@ -858,7 +858,7 @@ RULED_RETIRED = {
     "terminal_cost": "the terminal condition", "hamiltonian": "the Hamiltonian", "g": "the terminal condition",
     "rho0": "the initial density",
     "initial_density": "the initial density", "f": "the running cost", "sigma": "the volatility",
-    "setup_components": "the components",
+    "setup_components": "the components", "Dx": "the domain",
 }  # fmt: skip
 # The input each kind's advice must name
 ADVICE_NAMES = {

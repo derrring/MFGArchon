@@ -5,9 +5,8 @@ WHY THIS IS NOT A SIGNATURE AUDIT
 `inspect.signature` answers "does this callable name the parameter", which is a coarser question
 than "does a source reach the discretisation". Two ways it diverges, both live in this repo:
 
-- `HJBWENOSolver` NAMES `source_term` and still refuses it in multi-D (`hjb_weno.py`), because the
-  multi-D path is a dimensional split and a source added per axis sweep would be applied `d` times.
-  A signature census counts it as reachable.
+- `HJBWENOSolver` named `source_term` and refused it in multi-D until #3174. A signature census counted it as
+  reachable.
 - Four solvers declare `**kwargs` and swallow the parameter whole. A census keyed on "does not
   raise TypeError" counts THOSE as reachable too.
 
@@ -229,9 +228,7 @@ def _hjb_weno():
     m = np.tile(np.ones(_N) / _N, (p.Nt + 1, 1))
     u = np.zeros((p.Nt + 1, _N))
     s = HJBWENOSolver(p)
-    # 1-D ONLY. `hjb_weno.py` refuses `source_term` for every d >= 2, deliberately: the multi-D
-    # path is a dimensional split, so a source added per axis sweep would be applied d times.
-    # This row therefore says nothing about WENO in 2-D, where the correct verdict is "refuses".
+    # 1-D; `test_weno_mms_order_1991.py` holds the source in 2-D (#3062).
     return lambda f: s.solve_hjb_system(m, np.zeros(_N), u, **({"source_term": f} if f else {}))
 
 
@@ -296,7 +293,7 @@ _CASES = [
     # Added 2026-08-21. These eight were in the population and outside _CASES, so the file's
     # headline covered 6 of 21 concrete solvers while reading as though it covered the channel.
     ("HJBGFDMSolver", _hjb_gfdm, "honours"),
-    ("HJBWENOSolver", _hjb_weno, "honours"),  # 1-D only -- see the factory
+    ("HJBWENOSolver", _hjb_weno, "honours"),
     ("FPFVMSolver", _fp_fvm, "honours"),
     # 2026-09-01 (#2198): was "refuses". HJBSemiLagrangianSolver now honours a source on its
     # operator-splitting path -- the default diffusion_method="adi", which this driver exercises.

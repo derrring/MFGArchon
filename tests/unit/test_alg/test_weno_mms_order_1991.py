@@ -80,7 +80,7 @@ import pytest
 import numpy as np
 
 from mfgarchon.alg.numerical.hjb_solvers import HJBWENOSolver
-from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.core.hamiltonian import HamiltonianBase, QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
 from mfgarchon.core.mfg_problem import MFGProblem
 from mfgarchon.geometry import TensorProductGrid
@@ -107,21 +107,12 @@ def _source(t, x, sigma):
     return -u_t - 0.5 * sigma**2 * u_xx + 0.5 * u_x**2
 
 
-def _problem(nx, nt, sigma, dimension=1):
-    bounds = [(0.0, L)] * dimension
-    grid = TensorProductGrid(
-        bounds=bounds, Nx_points=[nx] * dimension, boundary_conditions=no_flux_bc(dimension=dimension)
-    )
-    if dimension == 1:
-        m_initial = lambda x: np.ones_like(np.asarray(x[0], dtype=float)) / L  # noqa: E731
-        u_terminal = lambda x: _u_exact(T, x[0])  # noqa: E731
-    else:
-        m_initial = lambda x: np.ones_like(np.asarray(x[0], dtype=float)) / (L * L)  # noqa: E731
-        u_terminal = lambda x: np.zeros_like(np.asarray(x[0], dtype=float))  # noqa: E731
+def _problem(nx, nt, sigma):
+    grid = TensorProductGrid(bounds=[(0.0, L)], Nx_points=[nx], boundary_conditions=no_flux_bc(dimension=1))
     comps = MFGComponents(
         hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
-        m_initial=m_initial,
-        u_terminal=u_terminal,
+        m_initial=lambda x: np.ones_like(np.asarray(x[0], dtype=float)) / L,
+        u_terminal=lambda x: _u_exact(T, x[0]),
     )
     return MFGProblem(geometry=grid, components=comps, T=T, Nt=nt, volatility=sigma)
 
@@ -194,19 +185,66 @@ def test_advection_dominated_order_reaches_weno5():
     assert order > 4.0, f"HJ-WENO5 should clear 4th order in the advection-dominated regime, got {order:.2f}"
 
 
-def test_source_term_is_refused_rather_than_dropped_in_multi_d():
-    """The multi-D path is a dimensional split, so a source added per axis sweep would be
-    applied `dimension` times per step. Refusing beats silently solving the wrong problem."""
-    problem = _problem(nx=11, nt=5, sigma=1.0, dimension=2)
-    solver = HJBWENOSolver(problem)
-    m = np.ones((6, 11, 11)) / (L * L)
-    u_T = np.zeros((11, 11))
-    with pytest.raises(NotImplementedError, match="1991"):
-        solver.solve_hjb_system(
-            M_density=m,
-            U_terminal=u_T,
-            U_coupling_prev=np.tile(u_T, (6, 1, 1)),
-            # Shape-correct even though it is never called: a scalar return is not a valid
-            # source under the base contract, and the test should not model an unsupported call.
-            source_term=lambda t, x: np.zeros(np.shape(x[0])),
+W = np.pi  # no symmetry about the middle of the box, so a node read elsewhere shows
+
+
+class _WithPotential(HamiltonianBase):
+    """H = |p|^2/2 + cross p1 p2 + V(t, x), V left out when it is None. With a cross term H is no sum over the axes."""
+
+    def __init__(self, cross, potential):
+        super().__init__()
+        self._cross, self._potential = cross, potential
+
+    def __call__(self, t, x, p, m):
+        kinetic = 0.5 * np.sum(p**2, axis=-1) + self._cross * p[..., 0] * p[..., 1]
+        return kinetic if self._potential is None else kinetic + self._potential(t, x)
+
+    def dp(self, t, x, p, m):
+        return p + self._cross * p[..., ::-1]
+
+
+def _u_2d(t, x, y):
+    return 0.1 * (1 + np.sin(9 * t)) * np.cos(W * x) * np.cos(W * y) + 0.1 * np.cos(9 * t) * np.cos(W * x)
+
+
+def _forcing_2d(t, x, cross, sigma):
+    """``-u_t - (sigma^2/2) Lap u + |grad u|^2/2 + cross u_x u_y`` of ``_u_2d``."""
+    x, y = (np.asarray(c, dtype=float) for c in x)
+    a, b = 0.1 * (1 + np.sin(9 * t)), 0.1 * np.cos(9 * t)
+    both, one = np.cos(W * x) * np.cos(W * y), np.cos(W * x)
+    u_t = 0.9 * np.cos(9 * t) * both - 0.9 * np.sin(9 * t) * one
+    u_x, u_y = -W * np.sin(W * x) * (a * np.cos(W * y) + b), -W * a * np.cos(W * x) * np.sin(W * y)
+    lap = -(W**2) * (2 * a * both + b * one)
+    return -u_t - 0.5 * sigma**2 * lap + 0.5 * (u_x**2 + u_y**2) + cross * u_x * u_y
+
+
+@pytest.mark.parametrize("route", ["source", "potential"])
+@pytest.mark.parametrize("cross", [0.0, 0.9], ids=["sum over axes", "cross term"])
+def test_a_2d_solution_varying_in_both_axes_and_time_is_reproduced(route, cross):
+    """#3174, #3022, #3062: the forcing depends on t, x and y and enters as a source or as H's potential, V = -forcing.
+    The split added a potential once per axis, read it at another node and at t = 0, and refused a source; its error at
+    n = 11 was 0.28. At sigma = 0.01 the reconstruction sets the rate on these grids, as in 1-D."""
+    sigma, horizon, nt, errors = 0.01, 0.1, 2, []
+    for n in (11, 21):
+        potential = None if route == "source" else (lambda t, x: -_forcing_2d(t, x, cross, sigma))
+        problem = MFGProblem(
+            geometry=TensorProductGrid(
+                bounds=[(0.0, 1.0)] * 2, Nx_points=[n, n], boundary_conditions=no_flux_bc(dimension=2)
+            ),
+            components=MFGComponents(
+                hamiltonian=_WithPotential(cross, potential), m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0
+            ),
+            T=horizon,
+            Nt=nt,
+            volatility=sigma,
         )
+        X = np.meshgrid(np.linspace(0.0, 1.0, n), np.linspace(0.0, 1.0, n), indexing="ij")
+        U = HJBWENOSolver(problem).solve_hjb_system(
+            M_density=np.ones((nt + 1, n, n)),
+            U_terminal=_u_2d(horizon, *X),
+            U_coupling_prev=np.zeros((nt + 1, n, n)),
+            source_term=(lambda t, x: _forcing_2d(t, x, cross, sigma)) if route == "source" else None,
+        )
+        errors.append(np.abs(U[0] - _u_2d(0.0, *X)).max())
+    assert np.log2(errors[0] / errors[1]) > 4.0, errors
+    assert errors[1] < 1e-5, errors
