@@ -11,7 +11,6 @@ A cell red at stage 1's head is ``xfail(strict=True)`` naming the stage that mov
 strict XPASS fails the run and prints the reason, which says what to do.
 """
 
-import functools
 import warnings
 
 import pytest
@@ -24,9 +23,9 @@ from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPFVMSolver, FPParti
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBSemiLagrangianSolver, HJBWENOSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.geometry.base import CartesianGrid
-from mfgarchon.geometry.boundary import BoundaryConditions, no_flux_bc
+from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
+from tests.conftest import periodic_user_grid
 
 N = 9
 STAGE_2 = pytest.mark.xfail(
@@ -152,95 +151,6 @@ def test_every_fp_solver_returns_twin_nodes_equal(solver):
     np.testing.assert_allclose(M[:, 0], M[:, -1], atol=1e-12 * np.abs(M).max())
 
 
-def _user_grid(d, n, nodes):
-    """A Cartesian grid that is not a `TensorProductGrid`: on [0, 1) per axis, the n nodes x = k / n, plus x = 1 when
-    ``nodes`` is "inclusive". Every axis is periodic, through the grid it falls through to, and its BC conditions no
-    face.
-
-    It answers its own index maps and point count. Members it does not define fall through to an inclusive
-    `TensorProductGrid` of (n + 1)^d nodes; on an exclusive grid an index map read from there would give that grid's
-    answer, so the grid checks its own before it is used (#2916 review 2, B1)."""
-    m = n if nodes == "exclusive" else n + 1
-    h = 1.0 / n
-    axis = np.arange(m) * h
-    inner = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n + 1] * d, periodic_dims=tuple(range(d)))
-    mesh = np.meshgrid(*[axis] * d, indexing="ij")
-
-    class UserGrid(CartesianGrid):
-        dimension = property(lambda self: d)
-        geometry_type = property(lambda self: inner.geometry_type)
-        num_spatial_points = property(lambda self: m**d)
-        coordinates = property(lambda self: tuple([axis] * d))
-        bounds = property(lambda self: [(0.0, 1.0)] * d)
-        Nx_points = property(lambda self: [m] * d)
-        spacing = property(lambda self: [h] * d)
-
-        def get_spatial_grid(self):
-            return np.stack([g.ravel() for g in mesh], axis=1)
-
-        def get_bounds(self):
-            return np.zeros(d), np.ones(d)
-
-        def get_problem_config(self):
-            shape = (m,) * d
-            bounds = [(0.0, 1.0)] * d
-            return {"num_spatial_points": m**d, "spatial_shape": shape, "spatial_bounds": bounds,
-                    "spatial_discretization": [m] * d, "legacy_1d_attrs": None}  # fmt: skip
-
-        def get_grid_shape(self):
-            return (m,) * d
-
-        def get_grid_spacing(self):
-            return [h] * d
-
-        def get_boundary_conditions(self):
-            return BoundaryConditions(dimension=d)
-
-        def measure_weights(self, *args, **kwargs):
-            """h per node; a repeated end node shares its h with the first."""
-            w = np.full(m, h)
-            if nodes == "inclusive":
-                w[[0, -1]] = h / 2
-            return functools.reduce(np.multiply.outer, [w] * d)
-
-        def total_points(self):
-            return m**d
-
-        def get_index(self, multi_index):
-            return int(np.ravel_multi_index(tuple(int(i) for i in multi_index), (m,) * d))
-
-        def get_multi_index(self, flat_index):
-            return tuple(int(i) for i in np.unravel_index(int(flat_index), (m,) * d))
-
-        def get_collocation_points(self):
-            return self.get_spatial_grid()
-
-        def get_boundary_handler(self, *args, **kwargs):
-            raise NotImplementedError
-
-        def __getattr__(self, name):
-            if name.startswith("__"):
-                raise AttributeError(name)
-            return getattr(inner, name)
-
-    traits = set().union(*(getattr(base, "__protocol_attrs__", set()) for base in TensorProductGrid.__mro__))
-    for name in sorted(traits - set(UserGrid.__dict__)):
-        member = getattr(TensorProductGrid, name, None)
-        if isinstance(member, property):
-            setattr(UserGrid, name, property(lambda self, name=name: getattr(inner, name)))
-        else:
-            setattr(UserGrid, name, lambda self, *a, name=name, **k: getattr(inner, name)(*a, **k))
-    grid = UserGrid()
-    assert grid.total_points() == m**d == grid.get_spatial_grid().shape[0]
-    points = grid.get_spatial_grid()
-    for flat in range(m**d):
-        index = grid.get_multi_index(flat)
-        assert grid.get_index(index) == flat
-        np.testing.assert_array_equal(points[flat], [axis[i] for i in index])
-    assert grid.get_multi_index(m**d - 1) == (m - 1,) * d
-    return grid, mesh
-
-
 _QUADRATIC = SeparableHamiltonian(QuadraticControlCost(control_cost=1.0))
 
 
@@ -299,7 +209,7 @@ def test_one_torus_in_two_layouts_gives_one_density(dimension, solver):
     """The oracle of the exclusive layout, one torus in two layouts (#2916 review 1, approver's ruling on item 3): the
     n nodes x = k / n of an exclusive user grid are the first n of an inclusive TensorProductGrid of n + 1 nodes, so on
     them a solver's answer must agree, or the exclusive grid is refused by name (`EXCLUSIVE_LIMITS`). "value" and
-    "velocity" are FP-FDM's two routes. The user grid answers its own index maps (`_user_grid`)."""
+    "velocity" are FP-FDM's two routes. The user grid answers its own index maps (`periodic_user_grid`)."""
     n = {1: 20, 2: 8, 3: 4}[dimension]
     grid = TensorProductGrid(
         bounds=[(0.0, 1.0)] * dimension,
@@ -308,7 +218,7 @@ def test_one_torus_in_two_layouts_gives_one_density(dimension, solver):
     )
     route = f"FP-FDM, {solver}" if solver in ("value", "velocity") else solver
     oracle = _solve(_on(grid), np.meshgrid(*grid.coordinates, indexing="ij"), route)
-    exclusive, mesh = _user_grid(dimension, n, "exclusive")
+    exclusive, mesh = periodic_user_grid(dimension, n, "exclusive")
     if (dimension, solver) in EXCLUSIVE_LIMITS:
         with pytest.raises(NotImplementedError, match=EXCLUSIVE_LIMITS[dimension, solver]):
             _solve(_on(exclusive), mesh, route)

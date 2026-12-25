@@ -8,6 +8,7 @@ used across the entire test suite.
 import contextlib
 import importlib.metadata
 import importlib.util
+import functools
 import logging
 import os
 import platform
@@ -1254,3 +1255,95 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
         # pytest's entire summary line -- the run ended at [100%] and a traceback, with both tests
         # passing and no way to tell from the output.
         print(f"\nwarning census NOT written to {out}: {exc}")
+
+
+def periodic_user_grid(d, n, nodes):
+    """A Cartesian grid that is not a `TensorProductGrid`: on [0, 1) per axis, the n nodes x = k / n, plus x = 1 when
+    ``nodes`` is "inclusive". Every axis is periodic, through the grid it falls through to, and its BC conditions no
+    face.
+
+    It answers its own index maps and point count. Members it does not define fall through to an inclusive
+    `TensorProductGrid` of (n + 1)^d nodes; on an exclusive grid an index map read from there would give that grid's
+    answer, so the grid checks its own before it is used (#2916 review 2, B1)."""
+    from mfgarchon.geometry.base import CartesianGrid
+    from mfgarchon.geometry.boundary import BoundaryConditions
+
+    m = n if nodes == "exclusive" else n + 1
+    h = 1.0 / n
+    axis = np.arange(m) * h
+    inner = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n + 1] * d, periodic_dims=tuple(range(d)))
+    mesh = np.meshgrid(*[axis] * d, indexing="ij")
+
+    class UserGrid(CartesianGrid):
+        dimension = property(lambda self: d)
+        geometry_type = property(lambda self: inner.geometry_type)
+        num_spatial_points = property(lambda self: m**d)
+        coordinates = property(lambda self: tuple([axis] * d))
+        bounds = property(lambda self: [(0.0, 1.0)] * d)
+        Nx_points = property(lambda self: [m] * d)
+        spacing = property(lambda self: [h] * d)
+
+        def get_spatial_grid(self):
+            return np.stack([g.ravel() for g in mesh], axis=1)
+
+        def get_bounds(self):
+            return np.zeros(d), np.ones(d)
+
+        def get_problem_config(self):
+            shape = (m,) * d
+            bounds = [(0.0, 1.0)] * d
+            return {"num_spatial_points": m**d, "spatial_shape": shape, "spatial_bounds": bounds,
+                    "spatial_discretization": [m] * d, "legacy_1d_attrs": None}  # fmt: skip
+
+        def get_grid_shape(self):
+            return (m,) * d
+
+        def get_grid_spacing(self):
+            return [h] * d
+
+        def get_boundary_conditions(self):
+            return BoundaryConditions(dimension=d)
+
+        def measure_weights(self, *args, **kwargs):
+            """h per node; a repeated end node shares its h with the first."""
+            w = np.full(m, h)
+            if nodes == "inclusive":
+                w[[0, -1]] = h / 2
+            return functools.reduce(np.multiply.outer, [w] * d)
+
+        def total_points(self):
+            return m**d
+
+        def get_index(self, multi_index):
+            return int(np.ravel_multi_index(tuple(int(i) for i in multi_index), (m,) * d))
+
+        def get_multi_index(self, flat_index):
+            return tuple(int(i) for i in np.unravel_index(int(flat_index), (m,) * d))
+
+        def get_collocation_points(self):
+            return self.get_spatial_grid()
+
+        def get_boundary_handler(self, *args, **kwargs):
+            raise NotImplementedError
+
+        def __getattr__(self, name):
+            if name.startswith("__"):
+                raise AttributeError(name)
+            return getattr(inner, name)
+
+    traits = set().union(*(getattr(base, "__protocol_attrs__", set()) for base in TensorProductGrid.__mro__))
+    for name in sorted(traits - set(UserGrid.__dict__)):
+        member = getattr(TensorProductGrid, name, None)
+        if isinstance(member, property):
+            setattr(UserGrid, name, property(lambda self, name=name: getattr(inner, name)))
+        else:
+            setattr(UserGrid, name, lambda self, *a, name=name, **k: getattr(inner, name)(*a, **k))
+    grid = UserGrid()
+    assert grid.total_points() == m**d == grid.get_spatial_grid().shape[0]
+    points = grid.get_spatial_grid()
+    for flat in range(m**d):
+        index = grid.get_multi_index(flat)
+        assert grid.get_index(index) == flat
+        np.testing.assert_array_equal(points[flat], [axis[i] for i in index])
+    assert grid.get_multi_index(m**d - 1) == (m - 1,) * d
+    return grid, mesh

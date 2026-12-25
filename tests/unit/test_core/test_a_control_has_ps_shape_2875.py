@@ -91,13 +91,9 @@ def _components(h, dim=1):
     )
 
 
-def _grid_problem(h, n, dim=1, periodic=False):
-    """``periodic``: the grid declares every axis periodic (#3125); otherwise every face is a wall."""
+def _grid_problem(h, n, dim=1):
     grid = TensorProductGrid(
-        bounds=[(0.0, 1.0)] * dim,
-        Nx_points=[n] * dim,
-        boundary_conditions=None if periodic else no_flux_bc(dimension=dim),
-        periodic_dims=tuple(range(dim)) if periodic else None,
+        bounds=[(0.0, 1.0)] * dim, Nx_points=[n] * dim, boundary_conditions=no_flux_bc(dimension=dim)
     )
     return MFGProblem(geometry=grid, T=T, Nt=NT, volatility=SIGMA, components=_components(h, dim))
 
@@ -138,16 +134,20 @@ def _particle(h):
     return solver.solve_fp_system(_m0(x), potential_field=_u(x), show_progress=False)
 
 
-def _fvm(h, periodic=False):
+def _fvm(h, problem=None):
     from mfgarchon.alg.numerical.fp_solvers.fp_fvm import FPFVMSolver
 
-    problem = _grid_problem(h, 15, periodic=periodic)
+    problem = problem or _grid_problem(h, 15)
     x = problem.geometry.coordinates[0]
     return FPFVMSolver(problem).solve_fp_system(_m0(x), potential_field=_u(x), show_progress=False)
 
 
 def _fvm_periodic(h):
-    return _fvm(h, periodic=True)
+    """On a grid whose last node does not repeat node 0: only there is the wrap face one besides the others (#2910)."""
+    from tests.conftest import periodic_user_grid
+
+    grid, _ = periodic_user_grid(1, 15, "exclusive")
+    return _fvm(h, MFGProblem(geometry=grid, T=T, Nt=NT, volatility=SIGMA, components=_components(h, 1)))
 
 
 def _network_problem(form):

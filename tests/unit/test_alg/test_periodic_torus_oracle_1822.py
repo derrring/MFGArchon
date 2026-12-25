@@ -301,7 +301,7 @@ def test_the_fvm_wrap_face_velocity_is_the_face_between_the_last_cell_and_the_fi
     alpha_int = np.array([0.1, 0.2, 0.3, 0.4, 0.9])  # the last entry IS the wrap face
     wrong_wrap = np.array(-7.0)  # what an exclusive-layout caller would supply
 
-    with pytest.raises(ValueError, match="alpha_wrap is given for a periodic axis whose last cell repeats cell 0"):
+    with pytest.raises(ValueError, match="the last cell repeats cell 0, and alpha_wrap is given"):
         axis_flux_divergence(m, alpha_int, 0, 1.0, "upwind", "periodic", wrong_wrap, span=span)
     div = axis_flux_divergence(m, alpha_int, 0, 1.0, "upwind", "periodic", None, span=span)
 

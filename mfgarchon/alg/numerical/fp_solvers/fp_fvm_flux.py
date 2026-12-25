@@ -123,10 +123,11 @@ def _axis_layout(
     periodic = bc_type == "periodic"
     n_full = mm.shape[-1]
     repeats = periodic and span is not None and span < n_full
-    if repeats and alpha_wrap is not None:
+    if periodic and repeats != (alpha_wrap is None):
         raise ValueError(
-            "alpha_wrap is given for a periodic axis whose last cell repeats cell 0: the wrap face is the last of "
-            "alpha_int there."
+            "a periodic axis takes alpha_wrap exactly where its last cell is distinct from cell 0: where it repeats "
+            f"cell 0, the wrap face is the last of alpha_int. Here the last cell {'repeats' if repeats else 'is distinct from'} "
+            f"cell 0, and alpha_wrap is {'missing' if alpha_wrap is None else 'given'}."
         )
     if repeats:
         # Drop the repeated cell; the face that leads to it is the wrap face.
@@ -138,8 +139,6 @@ def _axis_layout(
     faces = np.zeros((*mm.shape[:-1], n + 1), dtype=float)
     faces[..., 1:n] = ai
     if periodic:
-        if alpha_wrap is None:
-            raise ValueError("alpha_wrap is required for a periodic axis whose last cell is distinct from cell 0.")
         aw = np.moveaxis(alpha_wrap, axis, -1) if alpha_wrap.ndim == m.ndim else alpha_wrap
         # alpha_wrap has the axis removed; broadcast onto the leading dims of mm[..., 0].
         aw = np.asarray(aw, dtype=float)
