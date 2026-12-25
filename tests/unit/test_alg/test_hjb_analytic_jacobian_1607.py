@@ -6,7 +6,7 @@ multi-population solves use; ``analytic_jacobian=False`` takes the per-point pat
 
 Pinned invariants:
   1. The default (``analytic_jacobian=None``) is the batch path (#1884).
-  2. The flag actually ROUTES: True -> ``per_point=False``, False -> ``per_point=True``. This discriminates the flag
+  2. The flag actually ROUTES: only ``analytic_jacobian=False`` reads H one node at a time. This discriminates the flag
      being a silent no-op -- the equivalence test below cannot (both paths agree, so a dead flag
      still "agrees"). Reverting the gate in hjb_fdm.py to ignore self._analytic_jacobian makes THIS
      test fail while leaving the equivalence test green.
@@ -49,40 +49,59 @@ def _tiny_problem(Nx: int = 13, Nt: int = 6) -> MFGProblem:
     )
 
 
-def _paths_taken(monkeypatch, **options) -> list:
-    """``per_point`` as each backward solve of one Picard sweep receives it."""
+def _per_point_reads(monkeypatch, **options) -> dict[str, int]:
+    """How often one Picard sweep reads H at a single node, ``problem.H()``, in the residual and in the Jacobian."""
     import mfgarchon.alg.numerical.hjb_solvers.base_hjb as base_hjb
 
-    seen: list = []
-    original = base_hjb.solve_hjb_system_backward
+    reads = {"compute_hjb_residual": 0, "compute_hjb_jacobian": 0}
+    calls = dict(reads)
+    inside: list[str] = []
 
-    def _spy(*args, **kwargs):
-        seen.append(kwargs["per_point"])
-        return original(*args, **kwargs)
+    def _counted(name, original):
+        def _call(*args, **kwargs):
+            calls[name] += 1
+            inside.append(name)
+            try:
+                return original(*args, **kwargs)
+            finally:
+                inside.pop()
 
-    monkeypatch.setattr(base_hjb, "solve_hjb_system_backward", _spy)
-    p = _tiny_problem()
-    FixedPointIterator(p, HJBFDMSolver(p, **options), FPFDMSolver(p)).solve(
-        max_iterations=1, tolerance=1e-6, verbose=False
-    )
-    monkeypatch.setattr(base_hjb, "solve_hjb_system_backward", original)
-    assert seen, "the HJB backward solver must be called at least once"
-    return seen
+        return _call
+
+    read_at_a_node = MFGProblem.H
+
+    def _read(self, *args, **kwargs):
+        if inside:
+            reads[inside[-1]] += 1
+        return read_at_a_node(self, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(MFGProblem, "H", _read)
+        for name in reads:
+            patch.setattr(base_hjb, name, _counted(name, getattr(base_hjb, name)))
+        p = _tiny_problem()
+        FixedPointIterator(p, HJBFDMSolver(p, **options), FPFDMSolver(p)).solve(
+            max_iterations=1, tolerance=1e-6, verbose=False
+        )
+    assert all(calls.values()), "the sweep must assemble the residual and the Jacobian"
+    return reads
 
 
 def test_the_default_is_the_batch_path(monkeypatch):
     """#1884: the default takes the batch path, with the analytic Jacobian."""
-    assert not any(_paths_taken(monkeypatch))
+    assert _per_point_reads(monkeypatch) == {"compute_hjb_residual": 0, "compute_hjb_jacobian": 0}
 
 
 def test_analytic_jacobian_chooses_the_path(monkeypatch):
-    """The flag must actually ROUTE the solve. Spy on the kwarg to pin the wiring directly.
+    """The flag must actually ROUTE the solve, down to both assemblies.
 
     DISCRIMINATING (the reason this test exists): the equivalence test below passes even if the flag is
     a silent no-op, because a dead flag leaves both solvers on one path -> they trivially "agree." A
     no-op is the likelier regression than a wrong-operator wiring."""
-    assert not any(_paths_taken(monkeypatch, analytic_jacobian=True))
-    assert all(_paths_taken(monkeypatch, analytic_jacobian=False))
+    on = _per_point_reads(monkeypatch, analytic_jacobian=True)
+    off = _per_point_reads(monkeypatch, analytic_jacobian=False)
+    assert on == {"compute_hjb_residual": 0, "compute_hjb_jacobian": 0}
+    assert all(off.values()), off
 
 
 @pytest.mark.parametrize("name", ["torch", "jax", "another"])
