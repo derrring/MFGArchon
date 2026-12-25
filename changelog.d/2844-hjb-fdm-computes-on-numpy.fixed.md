@@ -3,4 +3,4 @@
   - NumPy arrays with either backend failed in 1-D with a `TypeError`.
   - In 2-D the option had no effect, so no 2-D result changes.
   - With `analytic_jacobian=False`, a step that overflowed failed with an `AttributeError` about the backend. It now goes to `on_inner_failure`, as on the default path.
-- **With `analytic_jacobian=False`, the gradient on a grid of spacing below $10^{-14}$ is 0, as on the default path** (Issue #2844). It was NaN.
+- **`HJBFDMSolver` solves on a 1-D grid whose spacing is below $10^{-14}$** (Issue #2844). It dropped the gradient and the diffusion there: the default path returned a wrong value function with no error, and `analytic_jacobian=False` raised `NonFiniteReadError`. Recompute a result on such a grid. A problem posed on a box of length $10^{-3}$ to $10^{-100}$ now gives its answer on a box of length 1 to 2.4e-14. A spacing of 0, or one whose square underflows, raises.

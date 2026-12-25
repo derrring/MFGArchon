@@ -232,7 +232,7 @@ def _compute_gradient_array_1d(
         Issue #625: Migrated from tensor_calculus to operators/stencils.
     """
     Nx = len(U_array)
-    if Nx <= 1 or abs(Dx) < 1e-14:
+    if Nx <= 1:
         return np.zeros(Nx)
 
     # `Dx` is threaded so the buffer does not fall back to dx = 1.0, which applied an
@@ -277,7 +277,7 @@ def _compute_laplacian_1d(
         Laplacian array of shape (Nx,) with d^2u/dx^2 at each point
     """
     Nx = len(U_array)
-    if Nx <= 1 or abs(Dx) < 1e-14:
+    if Nx <= 1:
         return np.zeros(Nx)
 
     # Delegate to unified stencil infrastructure (Issue #639)
@@ -770,7 +770,7 @@ def compute_hjb_residual(
 
     # Diffusion term: -(sigma^2/2) * (U_n_current)_xx
     # Notebook FnU[i] += - ((sigma**2)/2.) * (Ukp1_n[i+1]-2*Ukp1_n[i]+Ukp1_n[i-1])/(dx**2)
-    if abs(dx) > 1e-14 and Nx > 1:
+    if Nx > 1:
         # BC-aware Laplacian (Issue #542 fix)
         U_xx = _compute_laplacian_1d(
             U_n_current_newton_iterate,
@@ -1381,7 +1381,7 @@ def compute_hjb_jacobian(
         return sparse.diags([np.full(Nx, np.nan)], [0], shape=(Nx, Nx)).tocsr()
 
     # Extracted once: the diffusion block applies it, and the FD fallback reads the periodic wrap columns from it.
-    _lap_bands = _bc_laplacian_bands(Nx, dx, bc, current_time, periods) if abs(dx) > 1e-14 and Nx > 1 else None
+    _lap_bands = _bc_laplacian_bands(Nx, dx, bc, current_time, periods) if Nx > 1 else None
 
     # Time derivative part: d/dU_n_current[j] of (U_n_current[i] - U_{n+1}[i])/dt
     if abs(dt) > 1e-14:
@@ -1389,7 +1389,7 @@ def compute_hjb_jacobian(
 
     # Diffusion part: d/dU_n_current[j] of -(sigma^2/2) * (U_n_current)_xx[i]
     # NumPy broadcasts scalar σ automatically to match array shapes
-    if abs(dx) > 1e-14 and Nx > 1:
+    if Nx > 1:
         # d/dU_j of -D*(L U)_i is -D*L[i,j], with D = sigma^2/2 and L the SAME operator the
         # residual applies. Restating L's interior stencil here left both end rows wrong by
         # 1/dx^2 -- exactly proportional to sigma^2, absent at sigma=0, which is why every
@@ -1418,13 +1418,13 @@ def compute_hjb_jacobian(
     # Issue #1071: the multi-pop cross-density (cross_density_at_n) is honored only on the batch
     # dp() path; the per-point problem.H() fallback below would silently drop the coupling.
     H_class = problem.hamiltonian_class
-    if cross_density_at_n is not None and (per_point or H_class is None or abs(dx) <= 1e-14 or Nx <= 1):
+    if cross_density_at_n is not None and (per_point or H_class is None or Nx <= 1):
         raise NotImplementedError(
             "Multi-population cross-coupling requires the batch Jacobian path "
             "(per_point=False, Nx>1); the per-point problem.H() fallback cannot honor the "
             "cross-density coupling and would silently decouple (Issue #1071)."
         )
-    if not per_point and H_class is not None and abs(dx) > 1e-14 and Nx > 1:
+    if not per_point and H_class is not None and Nx > 1:
         # Compute BC-aware gradient for stencil direction
         precomputed_grad = _compute_gradient_array_1d(
             U_n_np,
