@@ -11,6 +11,7 @@ Issue #773 (FEM); Issue #1131 Phase 2 (factored onto WeakFormHJBSolver).
 
 from __future__ import annotations
 
+from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -28,7 +29,7 @@ from .mesh_adapter import meshdata_to_skfem
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
-    from mfgarchon.core.mfg_problem import MFGProblem
+    from mfgarchon.core.mfg_problem import MFGProblem, SpatialMeasure
 
 logger = get_logger(__name__)
 
@@ -125,6 +126,13 @@ class HJBFEMSolver(WeakFormHJBSolver):
         weights = self._mesh_data.nodal_measure()[: self._disc.n_dof]
         domain_measure = float(np.sum(self._mesh_data.compute_element_volumes()))
         return LumpedMassPointMeasure(self._disc.dof_coordinates, weights, domain_measure)
+
+    @cached_property
+    def _stop_measure(self) -> SpatialMeasure:
+        """P1's dofs are the mesh's vertices, so the stop reads the problem's own measure. A mesh that lists edge
+        midpoints too has more nodes than P1 has dofs; the base's point average serves there, and at order 2."""
+        measure = self.problem.spatial_measure()
+        return measure if measure.weights.shape == (self._n_dof,) else super()._stop_measure
 
     # --- P2+ consistent-mass gradient recovery (#1252) -----------------------
     def _build_gradient_operators(self) -> None:

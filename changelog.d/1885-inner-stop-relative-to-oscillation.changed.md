@@ -8,8 +8,7 @@
   double precision's limit. The default, 1e-6, is unchanged; an explicit value is reinterpreted without an error.
   This replaces the absolute bound on `||F||_2 * sqrt(dx)` that the § 9 entry on the Newton tolerance and #1878's
   entry on `hjb_residual_norm` describe, and on n-D FDM and GFDM an unscaled `||F||_2`. `docs/user/CONVENTIONS.md`
-  § *The measure*, *What a tolerance bounds*, states the stop; the weak-form Newton path keeps its own absolute step
-  criterion.
+  § *The measure*, *What a tolerance bounds*, states the stop. The weak-form Newton path takes the same bound (#3065).
 - **A `newton_tolerance` that is not a finite number greater than 0 is refused** with a `ValueError`, on each of
   those paths, by `base_hjb.checked_inner_tolerance` (#1885). GFDM stored it unchecked, and FDM's check let NaN
   through.

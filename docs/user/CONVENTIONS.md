@@ -1754,7 +1754,8 @@ $\lVert U\rVert$, so $U$'s constant mode lags (#2573). The norm is the measure's
 `base_hjb.hjb_residual_norm` on every path, and the line searches' merits and the 1-D step cap read it too; the
 2026-10-08 ruling settled the norm and its owner (#2429 comment 6056719248, C2), and the 2026-12-10 ruling settled
 the form (#1885). `base_hjb.hjb_step_threshold` forms $\tau_n$, and `base_hjb.checked_inner_tolerance` refuses a
-`newton_tolerance` that is not a finite number greater than 0, on 1-D and n-D FDM and on GFDM.
+`newton_tolerance` that is not a finite number greater than 0, on 1-D and n-D FDM, on GFDM and on the weak-form
+Newton path.
 
 **The fixed-point path** recovers $F_n(u)$ from $G(u) - u$ row by row, $-(G(u) - u)/\Delta t$ on $P$ and
 $-(G(u) - u)$ on the replaced rows, and stops on the same $\lVert F_n(u)\rVert \le \tau_n$. The bound certifies the
@@ -1768,9 +1769,16 @@ included, it is the point-average measure over the collocation points, weights $
 index to a node it does not belong to. GFDM's stop, its Armijo merit, its $\tau_n$ and its failure record read it.
 
 **The weak-form Newton path** (`WeakFormHJBSolver`, which `HJBFEMSolver` and the experimental `MeshlessGalerkinHJBSolver`
-take with `use_newton=True`; § *The meshless Galerkin pair is experimental*) stops on the mass-matrix norm of the Newton step instead, against its own `newton_tolerance`, an
-absolute bound with its own default of $10^{-6}$: its residual's consistent norm needs $M^{-1}$. Whether it takes
-the problem's measure is #3065's second stage.
+take with `use_newton=True`; § *The meshless Galerkin pair is experimental*) stops on the same bound, with its last
+Newton correction $\delta$ over $\Delta t$ in the residual's place: $\lVert \delta/\Delta t\rVert \le \tau_n$, where the
+first correction over $\Delta t$ stands for $F_n(U^{n+1})$. It needs no $M^{-1}$: $-\delta$ is the error of the iterate it
+corrects, which $\Delta t\,\lVert F_n\rVert$ estimates, less the error it leaves. What it leaves is of second order where the
+Jacobian is exact. At order 2 above 1-D and with streamline diffusion the Jacobian is approximate, Newton converges
+linearly, and what it leaves is a share of the error. $P$ is the dofs that no condensed Dirichlet condition holds; a
+held dof takes its value before the first correction, which is 0 there. The bound judges the iterate before the last
+correction, and the solver returns the one after it. On FEM order 1 the measure is the
+problem's; at order 2 and on the meshless solver it is the point average over the dofs. The order-2 basis integrates to
+0 at a triangle's vertices, so its own weights are not a measure of them (#3169).
 
 ### A kernel density bandwidth is a factor
 
