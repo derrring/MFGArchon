@@ -38,8 +38,8 @@ if __name__ == "__main__":
         return Model(hamiltonian=hamiltonian, volatility=sigma)
 
     conditions = Conditions(
-        # Integrates to 0.250663 on this 51-point grid, not 1 -- the same density tutorials 01
-        # and 04 use. The library measures the mass, names the measure, and warns, but does
+        # Integrates to 0.250663 on this 51-point grid, not 1 -- the same density as in
+        # tutorial 04. The library measures the mass, names the measure, and warns, but does
         # not rescale it (#1887): whether the initial mass should be 1 is your modelling
         # decision. Dividing by `grid.integrate(...)` would evaluate the coupling f(m) at
         # 3.9894x these values, which is a different problem, so this tutorial leaves it be.

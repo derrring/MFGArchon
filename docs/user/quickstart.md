@@ -40,22 +40,22 @@ H = SeparableHamiltonian(
 )
 model = Model(hamiltonian=H, volatility=0.1)
 
-# 2. The data: terminal value, initial density and horizon
-conditions = Conditions(
-    u_terminal=lambda x: np.zeros_like(x[0]),
-    # Integrates to 0.702328 on this grid, not 1. The library measures the mass, names the
-    # measure, and warns -- but does not rescale your density (#1887): whether the initial
-    # mass should be 1 is your modelling decision. To make it one, divide by
-    # `domain.integrate(...)`, and note that this changes the problem -- the coupling f(m)
-    # is then evaluated at 1.4238x these values.
-    m_initial=lambda x: np.exp(-5 * (x[0] - 0.5) ** 2),
-    T=1.0,
-)
-
-# 3. The domain, with its boundary conditions
+# 2. The domain, with its boundary conditions
 domain = TensorProductGrid(
     bounds=[(0.0, 1.0)], Nx_points=[51],
     boundary_conditions=neumann_bc(dimension=1),
+)
+
+# 3. The data: terminal value, initial density and horizon
+def bump(x):
+    return np.exp(-5 * (x[0] - 0.5) ** 2)
+
+mass = domain.integrate(bump(domain.meshgrid()))
+
+conditions = Conditions(
+    u_terminal=lambda x: np.zeros_like(x[0]),
+    m_initial=lambda x: bump(x) / mass,  # the library does not rescale a density to mass 1
+    T=1.0,
 )
 
 # 4. Assemble and solve
@@ -72,7 +72,7 @@ print(f"M shape: {result.M.shape}")  # density, same shape
 ```python
 result = problem.solve(
     max_iterations=200,
-    tolerance=1e-8,
+    tolerance=1e-5,  # below 1e-6, tighten the HJB solver's newton_tolerance with it
     verbose=True,
 )
 ```
@@ -92,9 +92,14 @@ domain_2d = TensorProductGrid(
 )
 
 # In 2D x holds two coordinates, and each condition returns one number per point
+def bump_2d(x):
+    return np.exp(-5 * sum((xi - 0.5) ** 2 for xi in x))
+
+mass_2d = domain_2d.integrate(bump_2d(domain_2d.meshgrid()))
+
 conditions_2d = Conditions(
     u_terminal=lambda x: 0.0,
-    m_initial=lambda x: np.exp(-5 * sum((xi - 0.5) ** 2 for xi in x)),
+    m_initial=lambda x: bump_2d(x) / mass_2d,
     T=1.0,
 )
 
