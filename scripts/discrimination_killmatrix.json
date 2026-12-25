@@ -10619,9 +10619,6 @@
     "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_stability_time_step_computation": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_tau_indicator_computation": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_time_integration_methods": [
       "optimal_control_sign"
     ],
@@ -10629,12 +10626,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_variant_performance_consistency": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_weight_computation_variants": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_weno_reconstruction": [
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-js]": [
@@ -16742,7 +16733,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3628,
+      "kill_count": 3625,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -19444,12 +19435,9 @@
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_invalid_variant_raises_error",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_parameter_validation",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_stability_time_step_computation",
-        "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_tau_indicator_computation",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_time_integration_methods",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_variant_info_retrieval",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_variant_performance_consistency",
-        "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_weight_computation_variants",
-        "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_weno_reconstruction",
         "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-js]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-m]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-z]",

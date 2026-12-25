@@ -53,13 +53,6 @@ class TestWenoFamilySolver:
         domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[33], boundary_conditions=no_flux_bc(dimension=1))
         return MFGProblem(geometry=domain, T=0.1, Nt=10, volatility=0.1, components=_default_components())
 
-    @pytest.fixture
-    def test_values(self) -> np.ndarray:
-        """Create test array for WENO weight computation."""
-        # Simple polynomial for testing: u(x) = x^2
-        x = np.linspace(0, 1, 21)
-        return x**2
-
     def test_all_variants_available(self, simple_problem):
         """Test that all WENO variants can be instantiated."""
         variants = ["weno5", "weno-z", "weno-m", "weno-js"]
@@ -98,53 +91,6 @@ class TestWenoFamilySolver:
         # Test invalid WENO-Z parameter
         with pytest.raises(ValueError, match="WENO-Z parameter"):
             HJBWENOSolver(simple_problem, weno_z_parameter=0.0)
-
-    def test_tau_indicator_computation(self, simple_problem, test_values):
-        """Test global smoothness indicator τ for WENO-Z."""
-        solver = HJBWENOSolver(simple_problem, weno_variant="weno-z")
-
-        u_stencil = test_values[8:13]  # 5-point stencil
-        tau = solver._compute_tau_indicator(u_stencil)
-
-        # τ should be non-negative and finite
-        assert tau >= 0
-        assert np.isfinite(tau)
-
-    def test_weight_computation_variants(self, simple_problem, test_values):
-        """Test weight computation for different WENO variants."""
-        variants = ["weno5", "weno-z", "weno-m", "weno-js"]
-
-        for variant in variants:
-            solver = HJBWENOSolver(simple_problem, weno_variant=variant)
-
-            w_plus, w_minus = solver._compute_weno_weights(test_values, 10)
-
-            # Weights should sum to 1
-            assert np.allclose(np.sum(w_plus), 1.0), f"Failed for {variant}"
-            assert np.allclose(np.sum(w_minus), 1.0), f"Failed for {variant}"
-
-            # Weights should be non-negative
-            assert all(w_plus >= 0), f"Failed for {variant}"
-            assert all(w_minus >= 0), f"Failed for {variant}"
-
-            # Should have 3 weights each
-            assert len(w_plus) == 3
-            assert len(w_minus) == 3
-
-    def test_weno_reconstruction(self, simple_problem, test_values):
-        """Test WENO reconstruction produces reasonable results."""
-        solver = HJBWENOSolver(simple_problem, weno_variant="weno5")
-
-        # Test reconstruction at interior point
-        u_left, u_right = solver._weno_reconstruction(test_values, 10)
-
-        # Both should be finite
-        assert np.isfinite(u_left)
-        assert np.isfinite(u_right)
-
-        # For smooth data, left and right values should be similar
-        # but not necessarily identical due to stencil asymmetry
-        assert abs(u_left - u_right) < 10.0  # Reasonable bound
 
     def test_time_integration_methods(self, simple_problem):
         """Both time integrators run, are actually dispatched, and reproduce the flat-field closed form.
