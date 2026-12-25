@@ -1627,6 +1627,9 @@ def is_a_root_up_to_rounding(
     - ``correction_norm``, the L2 norm of Newton's correction from ``u`` over the nodes the residual's norm reads, is
       within dt tau_n, the error in u that tau_n stands for (CONVENTIONS, § *The measure*, *What a tolerance bounds*).
       Without this one, an error in u of up to dt r eps ||u|| would pass.
+
+    It holds for an operator that cancels a constant in u, as a grid's differences do. Rows that sum to 0 only up to
+    rounding, as GFDM's weights do, put that constant into the residual and the correction alike, and neither sees it.
     """
     rounding = np.finfo(float).eps * diffusion_size * measure.l2(u)
     return residual_norm <= threshold + rounding and correction_norm <= dt * threshold

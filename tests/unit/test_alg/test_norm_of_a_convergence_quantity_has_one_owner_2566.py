@@ -576,7 +576,6 @@ EXCLUDED = {
         ),
     },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_gfdm.py": {
-        "HJBGFDMSolver._diffusion_size": (OPERATOR, ("sum of abs",)),
         "HJBGFDMSolver._maybe_warn_dmp": (OPERATOR, ("norm",)),
         "HJBGFDMSolver._solve_backward_howard._kinetic_ref": (OBJECTIVE, ("inner product",)),
     },

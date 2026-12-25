@@ -1757,9 +1757,9 @@ the form (#1885). `base_hjb.hjb_step_threshold` forms $\tau_n$, and `base_hjb.ch
 `newton_tolerance` that is not a finite number greater than 0, on 1-D and n-D FDM, on GFDM and on the weak-form
 Newton path.
 
-**FDM's and GFDM's Newton steps have a second way to stop,** for an iterate whose residual is over $\tau_n$ by rounding
+**FDM's Newton steps have a second way to stop,** for an iterate whose residual is over $\tau_n$ by rounding
 alone. $u$ is stored in doubles, so $D\,\Delta_h u$ is off by up to about $\varepsilon\,r\,\lVert u\rVert$ at any iterate,
-$r$ being $D\,\Delta_h$'s largest absolute row sum: $4 \sum_i \max_x D_{ii}(x)/h_i^2$ on a grid. The step stops at $u$ if
+$r = 4 \sum_i \max_x D_{ii}(x)/h_i^2$ being $D\,\Delta_h$'s largest absolute row sum. The step stops at $u$ if
 $\lVert F_n(u)\rVert \le \tau_n + \varepsilon\,r\,\lVert u\rVert$ and the Newton correction $\delta$ from $u$ satisfies
 $\lVert\delta\rVert \le \Delta t\,\tau_n$, the error in $u$ that $\tau_n$ stands for (`base_hjb.is_a_root_up_to_rounding`).
 Where $\rho_n$ binds, as above, it and not the tolerance sets the accuracy, and a step that stops there still says that
