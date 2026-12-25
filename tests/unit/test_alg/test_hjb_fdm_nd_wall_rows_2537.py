@@ -157,9 +157,11 @@ def test_a_converged_step_returns_the_root_it_certified(arm: str):
     for k, (root, info) in enumerate(steps):
         assert info.converged, f"{arm}: step {k} did not converge; the law has nothing to bind"
         returned = U[NT - 1 - k]
-        assert np.array_equal(returned, root), (
-            f"{arm}: step {k} returned an array that differs from Newton's root by "
-            f"{np.abs(returned - root).max():.3e}; something wrote to it after the solve"
+        # The step solves for U less one constant (`base_hjb.level_of_a_step`), so the two differ by it at every node
+        moved = np.ptp(returned - root)
+        assert moved <= 4 * np.finfo(float).eps * np.abs(returned).max(), (
+            f"{arm}: step {k} returned Newton's root moved by amounts that differ by {moved:.3e} from node to node; "
+            f"something wrote to it after the solve"
         )
 
 

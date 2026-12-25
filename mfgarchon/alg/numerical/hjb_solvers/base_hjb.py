@@ -21,6 +21,8 @@ from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from numpy.typing import ArrayLike
+
     from mfgarchon.core.mfg_problem import CouplingBinding
     from mfgarchon.geometry.boundary import BoundaryConditions, ConstraintProtocol
 
@@ -1594,7 +1596,8 @@ def hjb_step_threshold(
     complement of those the path's boundary writer replaces (None for every row). The norm, ``osc`` and ``osc_P`` are
     ``measure``'s, ``osc_P`` in the measure restricted to P. dt and T are the problem's. The first term scales with U and
     no constant added to U changes it; the second is the arithmetic's floor, F's terms including U^n / dt, with eps
-    double precision's and kappa `ARITHMETIC_FLOOR_FACTOR`. What the bound certifies is stated in CONVENTIONS,
+    double precision's and kappa `ARITHMETIC_FLOOR_FACTOR`. A step that solves for U less a constant hands U^{n+1} less
+    it, so that the floor is its own arithmetic's (`level_of_a_step`). What the bound certifies is stated in CONVENTIONS,
     § *The measure*, *What a tolerance bounds*.
     """
     dt, horizon = float(problem.dt), float(problem.T)
@@ -1603,6 +1606,23 @@ def hjb_step_threshold(
     relative = rtol * (measure.osc(u) + dt * measure.osc(f, rows=pde_rows)) / horizon
     floor = ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * (measure.l2(u) + dt * measure.l2(f)) / dt
     return float(relative + floor)
+
+
+def level_of_a_step(u_next: np.ndarray, residual_at_u_next: np.ndarray, reads_u: ArrayLike, dt: float) -> float:
+    """The constant c that a Newton step takes out of u: it solves for U^n - c from U^{n+1} - c, and adds c to the answer.
+
+    F_n reads u through its differences, apart from the time difference, so this is the same step. In doubles it is a
+    better one: u is rounded at the size of its values, and the diffusion multiplies that rounding by up to 4 D / h^2.
+    The fixed point needs none: at its default relaxation it converges only where 4 D / h^2 is at most about 1 / dt, and
+    there the stop's floor, 100 eps ||u|| / dt, is above that rounding.
+
+    c is the mean of U^{n+1} - dt F_n(U^{n+1}), an estimate of U^n. The mean of U^{n+1} alone leaves in the unknown what
+    the step adds to every node, dt times the running cost, and its rounding.
+    c is 0 where a row of F_n reads u itself, as a Dirichlet wall's does: ``reads_u`` holds the caller's flags for that.
+    """
+    if np.any(reads_u) or not np.all(np.isfinite(residual_at_u_next)):
+        return 0.0
+    return float(np.mean(u_next - dt * residual_at_u_next))
 
 
 def newton_hjb_step(
@@ -1797,10 +1817,17 @@ def solve_hjb_timestep_newton(
     )
     U_next = np.asarray(U_n_plus_1_from_hjb_step, dtype=float)
     wall, _ = dirichlet_wall_rows(bc, U_next.shape, current_time, problem.geometry)
+    from mfgarchon.geometry.boundary.types import BCType
+
+    # `HJBFDMSolver` refuses a Robin wall; a direct caller of this step can hand one, and its ghost reads u
+    robin = bc is not None and BCType.ROBIN in (bc.default_bc, *(segment.bc_type for segment in bc.segments))
+    level = level_of_a_step(U_next, residual_at_start, wall | robin, float(problem.dt))
+    U_n_plus_1_from_hjb_step = U_next - level
+    U_n_current_newton_iterate = U_n_plus_1_from_hjb_step.copy()
     threshold = hjb_step_threshold(
         newton_tolerance,
         problem.spatial_measure(),
-        U_next,
+        U_n_plus_1_from_hjb_step,
         residual_at_start,
         ~wall,
         problem,
@@ -1933,8 +1960,6 @@ def solve_hjb_timestep_newton(
     # BC-aware Laplacian uses ghost cells for derivatives, but boundary values must be explicitly set.
     # A periodic axis has no face to set (#3125).
     if bc is not None and 0 not in wrapped_axes(bc, problem.geometry):
-        from mfgarchon.geometry.boundary.types import BCType
-
         # Grid spacing from the geometry that owns it, not re-derived here. The re-derivation
         # divided the domain span by the POINT count where the interval count is meant, giving
         # 1/21 against a true 1/20 at Nx=21 -- off by Nx/(Nx-1), and worse on coarse grids. It was
@@ -2022,7 +2047,7 @@ def solve_hjb_timestep_newton(
                 f"Supported types: DIRICHLET, NEUMANN, NO_FLUX, ROBIN."
             )
 
-    return U_n_current_newton_iterate
+    return U_n_current_newton_iterate + level
 
 
 def solve_hjb_system_backward(

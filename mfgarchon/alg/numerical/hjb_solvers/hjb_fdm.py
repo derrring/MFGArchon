@@ -799,6 +799,7 @@ class HJBFDMSolver(BaseHJBSolver):
             )
 
         used_fallback = False
+        level = 0.0
         threshold: float | None = None
         if self.solver_type == "fixed_point":
             # Define fixed-point map G: u → u
@@ -838,7 +839,10 @@ class HJBFDMSolver(BaseHJBSolver):
             newton_error: Exception | None = None
             # Evaluated inside the handlers below, so an error F raises at U^{n+1} is taken as Newton's (#1885)
             try:
-                threshold = self._step_threshold(U_next, F(U_next), wall)
+                residual_at_U_next = F(U_next)
+                level = base_hjb.level_of_a_step(U_next, residual_at_U_next, wall, self.dt)
+                U_next, U_guess = U_next - level, U_guess - level
+                threshold = self._step_threshold(U_next, residual_at_U_next, wall)
                 U_solution, info = self.nonlinear_solver.solve(F, U_guess, tolerance=threshold)
                 newton_failed = not info.converged
             except NotImplementedError:
@@ -925,6 +929,8 @@ class HJBFDMSolver(BaseHJBSolver):
                     measure=measure,
                 )
             )
+
+        U_solution = U_solution + level
 
         # Apply variational inequality constraint via projection (Issue #591)
         if constraint is not None:
