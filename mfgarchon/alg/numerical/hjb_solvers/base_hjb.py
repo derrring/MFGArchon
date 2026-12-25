@@ -1833,9 +1833,9 @@ def solve_hjb_timestep_newton(
         problem,
     )
 
-    diffusion_size = grid_diffusion_size(
-        [_volatility_at_n(problem, volatility_at_n)], problem.geometry.get_grid_spacing()
-    )
+    # The geometry's own spacing: the span over the number of nodes is not it (#1900)
+    dx = float(problem.geometry.get_grid_spacing()[0])
+    diffusion_size = grid_diffusion_size([_volatility_at_n(problem, volatility_at_n)], [dx])
 
     final_residual_norm = np.inf
     converged = False
@@ -1971,14 +1971,6 @@ def solve_hjb_timestep_newton(
     # A periodic axis has no face to set (#3125).
     if bc is not None and 0 not in wrapped_axes(bc, problem.geometry):
         from mfgarchon.geometry.boundary.types import BCType
-
-        # Grid spacing from the geometry that owns it, not re-derived here. The re-derivation
-        # divided the domain span by the POINT count where the interval count is meant, giving
-        # 1/21 against a true 1/20 at Nx=21 -- off by Nx/(Nx-1), and worse on coarse grids. It was
-        # inert under no-flux (it multiplied g = 0) and live for Robin, where it enters the
-        # denominator `alpha + beta/dx`. Third known site of the node-count/interval-count
-        # confusion (#1889, #1896 item 8); asking the owner is what stops a fourth. (#1900)
-        dx = float(problem.geometry.get_grid_spacing()[0])
 
         # Left boundary - Issue #638: Use _get_bc_info_1d for Robin BC support
         left_type, left_value, left_alpha, left_beta = _get_bc_info_1d(bc, "left", current_time, problem.geometry)

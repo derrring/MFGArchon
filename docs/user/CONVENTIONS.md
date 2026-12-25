@@ -1762,6 +1762,8 @@ alone. $u$ is stored in doubles, so $D\,\Delta_h u$ is off by up to about $\vare
 $r$ being $D\,\Delta_h$'s largest absolute row sum: $4 \sum_i \max_x D_{ii}(x)/h_i^2$ on a grid. The step stops at $u$ if
 $\lVert F_n(u)\rVert \le \tau_n + \varepsilon\,r\,\lVert u\rVert$ and the Newton correction $\delta$ from $u$ satisfies
 $\lVert\delta\rVert \le \Delta t\,\tau_n$, the error in $u$ that $\tau_n$ stands for (`base_hjb.is_a_root_up_to_rounding`).
+Where $\rho_n$ binds, as above, it and not the tolerance sets the accuracy, and a step that stops there still says that
+it converged.
 
 **The fixed-point path** recovers $F_n(u)$ from $G(u) - u$ row by row, $-(G(u) - u)/\Delta t$ on $P$ and
 $-(G(u) - u)$ on the replaced rows, and stops on the same $\lVert F_n(u)\rVert \le \tau_n$. The bound certifies the

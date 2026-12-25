@@ -3828,6 +3828,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         threshold = hjb_step_threshold(
             self.newton_tolerance, self._measure, u_n_plus_1, residual_at_start, self._pde_rows(), self.problem
         )
+        diffusion_size = self._diffusion_size()
         for _newton_iter in range(self.max_newton_iterations):
             if _newton_iter:
                 derivs, residual, _, r0_norm = _residual(u_current)
@@ -3866,7 +3867,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 threshold,
                 self._measure,
                 float(self.problem.dt),
-                diffusion_size=self._diffusion_size(),
+                diffusion_size=diffusion_size,
             ):
                 break
 
