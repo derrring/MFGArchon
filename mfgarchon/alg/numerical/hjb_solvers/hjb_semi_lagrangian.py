@@ -656,8 +656,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         logger_local.warning("=" * 60)
         logger_local.warning(
             "RECOMMENDATION: Gradient clipping is a SAFETY NET, not a solution. "
-            "Damp the coupled iteration more (damping= in FixedPointIterator) "
-            "or use weaker coupling to prevent gradient amplification at the source."
+            "Use weaker coupling to prevent gradient amplification at the source."
         )
 
     def _clip_gradient_with_monitoring(

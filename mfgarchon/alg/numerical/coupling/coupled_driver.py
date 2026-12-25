@@ -378,8 +378,6 @@ class CoupledDriver:
         for _ in range(budget):
             k = self.sweeps
             started = time.time()
-            if self.rates is not None:
-                self.rates.append(step.run.theta("M", k))
             evaluation = self.evaluate(k, step, U, M)
             self.sweeps += 1
             ran += 1
@@ -387,6 +385,8 @@ class CoupledDriver:
                 U, M = evaluation.published
                 return Outcome(U, M, "diverged", ran, detail={"sweep": k})
             U, M = step.advance(k, U, M, evaluation)
+            if self.rates is not None:
+                self.rates.append(step.run.thetas["M"][-1])
             self.density.updates += 1
             stop = updated_iterate_stop([U], [M], producer="by the sweep's update", site=step.site, iteration=k)
             if stop is not None:

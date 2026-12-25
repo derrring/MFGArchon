@@ -291,9 +291,6 @@ def _solved(art: dict) -> bool:
     and left it out of the verdict, and #1865 then required any 2-D restatement to assert
     convergence or stop claiming the configuration solves.
 
-    It moves under the coupling: deleting f(m) makes `fdm_upwind` and `sl_linear` converge in ONE
-    sweep against five, and a 10x coupling stops `fvm_vs_fdm/agreement` converging at all.
-
     ~~It is also the only field measured to depend on the coupling ... while every other recorded
     field stays put.~~ [CORRECTED 2026-08-11] That was asserted from measuring this field alone. A
     full-artifact diff over the family shows `min_density` moving in FOUR cells against this field's
