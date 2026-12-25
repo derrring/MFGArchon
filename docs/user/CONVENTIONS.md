@@ -1599,8 +1599,6 @@ the same torus. These refuse it (#2910):
   that repeats its first node;
 - `FPSLSolver`, which refuses any grid that is not a `TensorProductGrid`.
 
-*Not yet met:* HJB-FDM's residual on tensors of the torch backend wraps every axis as endpoint-exclusive (#2844).
-
 ### Spatial parameters are per-axis sequences
 
 A spatial quantity is a sequence with one entry per axis whatever the dimension: `Nx_points=[101]` in
