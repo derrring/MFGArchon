@@ -17,7 +17,9 @@ that hold the PDE,
 - **The degenerate step** (pin 6): both oscillations vanish, so ``tau_n = rho_n``, and the step still stops.
 - **The fixed point's walls** (pin 9): the norm the fixed point hands its solver, applied to ``G(u) - u``, is Newton's
   ``||F_n(u)||``, on Dirichlet walls as on ``P``.
-- **The contracts** (pin 10): the tolerance's refusal of an infinite value on each of its four readers, ``rows``,
+- **The weak form** (#3065): the bound and the norm are the hand ones with ``delta / dt`` in the residual's place, and a
+  solve in other units of u gives the same answer.
+- **The contracts** (pin 10): the tolerance's refusal of an infinite value on each of its five readers, ``rows``,
   GFDM's measure, and the generic solvers' bound per solve.
 - Every comparison here passes ``abs=0``: ``pytest.approx`` given only ``rel`` keeps an absolute tolerance of 1e-12,
   under which rho_n, about 1e-13 on these cases, cannot be seen.
@@ -35,13 +37,16 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.fem import HJBFEMSolver
 from mfgarchon.alg.numerical.hjb_solvers import base_hjb, hjb_gfdm
 from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
+from mfgarchon.alg.numerical.meshless_galerkin.hjb_solver import MeshlessGalerkinHJBSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_problem import SpatialMeasure
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BCSegment, BCType, dirichlet_bc, mixed_bc, neumann_bc, no_flux_bc
+from mfgarchon.geometry.meshes.mesh_1d import Mesh1D
 from mfgarchon.utils.numerical import nonlinear_solvers as nls
 
 pytestmark = pytest.mark.filterwarnings("ignore:initial density mass")
@@ -324,6 +329,72 @@ def test_the_fixed_points_norm_is_newtons_on_the_walls_as_on_p(monkeypatch):
     assert abs(every_row - newtons) > 1e-3 * newtons, "the walls do not separate the rival; the case is void"
 
 
+# --------------------------------------------------------------------------------------------------- the weak form
+
+WEAK_FORMS = ("P1", "P2", "meshless")
+
+
+def _weak_form_solve(path: str, *, Nt: int, s: float = 1.0, **kwargs):
+    """(solver, U): one HJB solve by Newton on [0, 1], u held at its terminal value at both ends. ``s`` multiplies the
+    terminal data and the control cost, so U is ``s`` times the U of ``s = 1``."""
+
+    def u_terminal(x):
+        return s * (np.cos(np.pi * np.asarray(x[0], dtype=float)) + 0.5 * np.asarray(x[0], dtype=float))
+
+    bc = dirichlet_bc(value=lambda t, x: u_terminal(x), dimension=1)
+    if path == "meshless":
+        domain = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[11], boundary_conditions=bc)
+    else:
+        domain = Mesh1D(bounds=(0.0, 1.0), num_elements=10)
+        domain.generate_mesh()
+        domain.boundary_conditions = bc
+    problem = MFGProblem(
+        model=Model(
+            hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=5 * s)), volatility=0.5
+        ),
+        domain=domain,
+        conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=u_terminal, T=0.5),
+        Nt=Nt,
+    )
+    if path == "meshless":
+        solver = MeshlessGalerkinHJBSolver(problem, np.linspace(0.0, 1.0, 11)[:, None], delta=0.35)
+    else:
+        solver = HJBFEMSolver(problem, order=int(path[1]))
+    solver.on_inner_failure = "record"
+    x = solver.dof_points
+    density = np.ones((Nt + 1, len(x)))
+    return solver, np.asarray(solver.solve_hjb_system(density, u_terminal(x.T), use_newton=True, **kwargs))
+
+
+@pytest.mark.filterwarnings("ignore:.*did not converge:RuntimeWarning")  # two corrections are not enough, on purpose
+@pytest.mark.parametrize("path", WEAK_FORMS)
+def test_the_weak_form_stop_reads_the_hand_bound_and_norm(path):
+    """The first step's record after two corrections: the norm of the last one over dt, and the bound with the first one
+    over dt in the residual's place. The solve given one correction tells the two apart. P1 reads the mesh's weights,
+    the others 1/n; FEM's rows leave out the two ends, which the meshless solver's weak condition does not replace."""
+    dt, rtol = 0.25, 1e-7
+    _, once = _weak_form_solve(path, Nt=2, max_newton_iterations=1, newton_tolerance=rtol)
+    solver, twice = _weak_form_solve(path, Nt=2, max_newton_iterations=2, newton_tolerance=rtol)
+    n = once.shape[1]
+    w = _hand_weights(1, n) if path == "P1" else np.full(n, 1.0 / n)
+    rows = np.full(n, True) if path == "meshless" else ~np.isin(solver.dof_points[:, 0], (0.0, 1.0))
+    first, last = (once[1] - once[2]) / dt, (twice[1] - once[1]) / dt
+    (record,) = (failure for failure in solver.inner_solve_failures() if failure.t_idx == 1)
+    assert record.residual == pytest.approx(_hand_l2(last, w), rel=1e-9, abs=0)
+    assert record.tolerance == pytest.approx(
+        _hand_bound(once[2], first, w, rows, rtol=rtol, dt=dt, T=0.5), rel=1e-9, abs=0
+    )
+
+
+@pytest.mark.parametrize("path", WEAK_FORMS)
+def test_the_weak_form_newton_solve_is_the_same_in_other_units_of_u(path):
+    """An absolute bound of 1e-6 on delta stopped the solve at s = 1e-6 after one correction, off a root."""
+    solver, U = _weak_form_solve(path, Nt=4)
+    assert not solver.inner_solve_failures()
+    for s in (1e-6, 1e6):
+        assert np.abs(_weak_form_solve(path, Nt=4, s=s)[1] / s - U).max() < 1e-10
+
+
 # --------------------------------------------------------------------------------------------------- the contracts
 
 
@@ -347,11 +418,19 @@ def _readers(problem):
         "solve_hjb_system_backward": lambda tol: base_hjb.solve_hjb_system_backward(
             density, terminal, density * 0.0, problem, max_newton_iterations=1, newton_tolerance=tol
         ),
+        "WeakFormHJBSolver": lambda tol: _weak_form_solve("P1", Nt=1, newton_tolerance=tol),
     }
 
 
 @pytest.mark.parametrize(
-    "reader", ["HJBFDMSolver", "HJBGFDMSolver", "solve_hjb_timestep_newton", "solve_hjb_system_backward"]
+    "reader",
+    [
+        "HJBFDMSolver",
+        "HJBGFDMSolver",
+        "solve_hjb_timestep_newton",
+        "solve_hjb_system_backward",
+        "WeakFormHJBSolver",
+    ],
 )
 def test_each_reader_of_the_tolerance_refuses_it_by_its_one_owner(reader):
     problem = _problem(1, 11, no_flux_bc(dimension=1))

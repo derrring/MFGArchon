@@ -104,7 +104,6 @@ OWNER = {
 
 #: The issue that holds each remaining member.
 STAGES_3_AND_4 = "#3067"  # the other iterations' stops, the reports, the public utilities, W1 and the oracles
-MESH_MEASURE = "#3065"  # the measure on a mesh; its second stage is the weak-form Newton stop
 
 #: The reason classes an exclusion names.
 GEOMETRY = "geometry: a point set, a normal, a distance or a mesh, not u, m or a residual of them"
@@ -190,9 +189,6 @@ ALLOWED = {
     },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_semi_lagrangian.py": {
         "HJBSemiLagrangianSolver.solve_hjb_system": (STAGES_3_AND_4, ("norm",)),
-    },
-    "mfgarchon/alg/numerical/weak_form_hjb_solver.py": {
-        "WeakFormHJBSolver._solve_timestep_newton": (MESH_MEASURE, ("sqrt",)),
     },
     "mfgarchon/alg/optimization/optimal_transport/sinkhorn_solver.py": {
         "SinkhornMFGSolver._check_mfg_convergence": (STAGES_3_AND_4, ("norm",)),
@@ -1193,7 +1189,7 @@ def test_each_place_is_named_once_by_qualified_name():
             for label, shapes in places.values():
                 assert label, rel
                 assert shapes, rel
-    issues = {STAGES_3_AND_4, MESH_MEASURE}
+    issues = {STAGES_3_AND_4}
     assert {issue for places in ALLOWED.values() for issue, _ in places.values()} == issues
     reasons = {GEOMETRY, OPERATOR, INPUT, STEP, OBJECTIVE, DENSITY, PRIMITIVE, REPORT}
     assert {reason for places in EXCLUDED.values() for reason, _ in places.values()} <= reasons

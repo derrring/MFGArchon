@@ -18,13 +18,21 @@ Issue #1131 Phase 2.
 
 from __future__ import annotations
 
+from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import spsolve
 
-from mfgarchon.alg.numerical.hjb_solvers.base_hjb import BaseHJBSolver, InnerSolveFailure, checked_inner_budget
+from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
+    BaseHJBSolver,
+    InnerSolveFailure,
+    checked_inner_budget,
+    checked_inner_tolerance,
+    hjb_residual_norm,
+    hjb_step_threshold,
+)
 from mfgarchon.alg.numerical.weak_form_discretization import time_mass
 from mfgarchon.types.callable_protocols import coordinate_tuple, evaluate_solver_source
 from mfgarchon.utils.mfg_logging import get_logger
@@ -38,7 +46,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from mfgarchon.alg.numerical.weak_form_discretization import WeakFormDiscretization
-    from mfgarchon.core.mfg_problem import CouplingBinding, MFGProblem
+    from mfgarchon.core.mfg_problem import CouplingBinding, MFGProblem, SpatialMeasure
     from mfgarchon.operators.interaction.point_measure import PointMeasure
 
 logger = get_logger(__name__)
@@ -250,6 +258,14 @@ class WeakFormHJBSolver(BaseHJBSolver):
         """
         return self._M @ sparse.diags(dH_dp_d) @ self._G_grad[d]
 
+    @cached_property
+    def _stop_measure(self) -> SpatialMeasure:
+        """The measure the Newton stop reads, one weight per dof. The point average here: these dofs are not the
+        problem's nodes, and P2's basis integrates to 0 at a triangle's vertices. HJB-FEM P1 overrides it."""
+        from mfgarchon.core.mfg_problem import SpatialMeasure
+
+        return SpatialMeasure.point_average(self._n_dof)
+
     def _solve_timestep_newton(
         self,
         U_next: NDArray,
@@ -258,8 +274,8 @@ class WeakFormHJBSolver(BaseHJBSolver):
         dt: float,
         t: float,
         rhs_coupling: NDArray,
+        tolerance: float,
         max_iterations: int = 30,
-        tolerance: float = 1e-6,
         t_idx: int = -1,
     ) -> NDArray:
         """One HJB timestep via Newton iteration (supports semismooth H). A step that exhausts ``max_iterations``
@@ -268,6 +284,13 @@ class WeakFormHJBSolver(BaseHJBSolver):
         Residual: F(U) = (M_t/dt)(U - U_next) + D*K*U + M*H(grad U) - rhs_coupling, with M_t the time mass
         (``_M_time``: lumped for P1 FEM, #2845) and M the consistent mass.
         Jacobian: J = M_t/dt + D*K + sum_d M @ diag(dH/dp_d) @ G_d.
+
+        Stop: ``||delta / dt||`` within `hjb_step_threshold`'s bound at rtol ``tolerance``, with ``delta`` the last
+        correction. ``-delta`` is the error, to first order, of the iterate it corrects, which that bound estimates by
+        ``dt`` times the nodal residual F_n, so ``delta / dt`` takes the residual's place. It needs no inverse of the
+        mass matrix. In the bound, the first correction over ``dt`` stands for F_n(U_next). A condensed Dirichlet dof
+        takes its value before that correction, which is 0 there, and is not among the rows of ``osc_P``: a jump of
+        the wall data enters the bound only through what it moves inside.
         """
         self._build_gradient_operators()
 
@@ -303,7 +326,8 @@ class WeakFormHJBSolver(BaseHJBSolver):
 
         from mfgarchon.core.hamiltonian import checked_control
 
-        delta_norm = np.inf
+        pde_rows = np.zeros(N, dtype=bool)
+        pde_rows[interior] = True
         for k in range(max_iterations):
             p_nodal = np.column_stack([self._apply_gradient_operator(d, U_current) for d in range(dim)])  # (N, dim)
 
@@ -359,19 +383,22 @@ class WeakFormHJBSolver(BaseHJBSolver):
 
             U_current += delta
 
-            delta_norm = np.sqrt(np.abs(delta @ (self._M @ delta)))
-            if delta_norm < tolerance:
-                logger.debug(f"Newton converged in {k + 1} iterations (norm={delta_norm:.2e})")
+            rate = delta / dt
+            if k == 0:
+                threshold = hjb_step_threshold(tolerance, self._stop_measure, U_next, rate, pde_rows, self.problem)
+            rate_norm = hjb_residual_norm(rate, self._stop_measure)
+            if rate_norm <= threshold:
+                logger.debug(f"Newton converged in {k + 1} iterations (norm={rate_norm:.2e})")
                 break
         else:
             self._inner_solve_failed(
                 InnerSolveFailure(
                     t_idx=t_idx,
-                    residual=float(delta_norm),
-                    tolerance=float(tolerance),
+                    residual=rate_norm,
+                    tolerance=threshold,
                     steps=max_iterations,
                     reason="Newton iteration budget exhausted",
-                    measure="the M-norm of the last Newton correction, sqrt(delta^T M delta)",
+                    measure="||delta / dt|| of the last Newton correction delta",
                 )
             )
 
@@ -404,7 +431,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
         source_term: Callable | None = None,
         use_newton: bool | None = None,
         max_newton_iterations: int = 30,
-        newton_tolerance: float = 1e-6,
+        newton_tolerance: float | None = None,
         # Deprecated names
         M_density_evolution_from_FP: NDArray | None = None,
         U_final_condition_at_T: NDArray | None = None,
@@ -425,6 +452,9 @@ class WeakFormHJBSolver(BaseHJBSolver):
 
         ``use_newton=None`` takes the solver's default, ``_use_newton_default``: Picard here, and the
         constructor's ``use_newton`` on the meshless-Galerkin solver.
+
+        ``newton_tolerance`` is the Newton stop's relative tolerance, the rtol of `base_hjb.hjb_step_threshold`, as on
+        FDM and GFDM; None takes its default. The Picard branch has no inner stop and refuses nothing here.
 
         ``M_density`` and ``U_terminal`` are required: both branches read them. ``U_coupling_prev`` is required on
         the Picard branch, which evaluates H at its gradient, and unused by the Newton inner solver. Each used to
@@ -451,6 +481,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
             max_newton_iterations = checked_inner_budget(
                 max_newton_iterations, "max_newton_iterations", type(self).__name__
             )
+            newton_tolerance = checked_inner_tolerance(newton_tolerance, "newton_tolerance", type(self).__name__)
             self._begin_inner_solve_record()
         else:
             self._inner_solve_failures = None
