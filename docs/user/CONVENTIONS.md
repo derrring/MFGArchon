@@ -696,6 +696,10 @@ Where a value is judged:
   - the source by its part: `source_term_hjb`, `coupling_cost`, `nonlocal_operator`.
 
   A row non-finite with every read finite is a failed step, and #2644's policy reports it;
+- **the Hamiltonian's `dp`, on two or more dimensions**, where that step's Jacobian reads it: at a node that is not
+  Dirichlet, with $p$ finite there and the residual finite everywhere. A $\partial_p H$ written so that it divides 0 by
+  0 at $p = 0$, such as $p/\lvert p\rvert^{1/2}$ for $H = \lvert p\rvert^{3/2}/1.5$, is refused at the first such
+  node. Return its value there, 0 for this $H$, or leave `dp` out, and the library differences $H$;
 - **FP-FDM's and FP-FVM's time step**, on a step whose result is non-finite. The step's reads, in the order it reads
   them: the velocity (`drift_field`, or the optimal control the coupling hands), $U$ (`potential_field`) or a callable
   drift's output; the volatility or its tensor; the source. The step runs again with every non-finite entry set to 0,
@@ -1748,14 +1752,17 @@ $\Delta t\,\lVert F_n\rVert$, and a stable backward sweep accumulates about $T \
 about rtol to $u$'s error relative to its oscillation. **The stop is scale- and gauge-invariant:** scaling $u$ scales
 $\tau_n$, and a constant added to $u$, from a source, a running cost or a terminal cost, moves neither oscillation,
 since it reaches $F_n$ only on $P$ and uniformly there.
-$\rho_n = 100\,\varepsilon\,(\lVert U^{n+1}\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$, with
-$\varepsilon$ double precision's, holds the bound above rounding where both oscillations vanish. It grows with a
-constant, and binds, the threshold then being $\rho_n$, once $u$'s size exceeds
-$\mathrm{rtol}\,\Delta t/(100\,\varepsilon\,T)$ times its oscillation: $2.3 \times 10^6$ at rtol $10^{-6}$ and
-$N_t = 20$, a constant of about $10^6$ on #1885's case. That is double precision's limit, not the stop's. **The solve
-as a whole is not gauge-invariant, in three places:** 1-D FDM's Newton step cap is absolute (#3076); n-D FDM's
-finite-difference Jacobian perturbs $u$ by an absolute $10^{-7}$ (#3077); and the outer Picard stop is relative to
-$\lVert U\rVert$, so $U$'s constant mode lags (#2573). The norm is the measure's `l2`, through
+$\rho_n = 100\,\varepsilon\,(\lVert U^{n+1} - c\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$, with
+$\varepsilon$ double precision's, holds the bound above rounding where both oscillations vanish. FDM's and GFDM's
+Newton steps solve for $u - c$, with $c = c_0 - \Delta t\,\overline{F_n(c_0)}$ and $c_0 = \overline{U^{n+1}}$ taken as
+a constant field (`base_hjb.level_of_a_step`), so that a constant in $u$ enters neither the bound nor the rounding
+that the diffusion multiplies by $4D/h^2$. A constant in the running cost enters the bound by what one step adds, in
+$\Delta t\,\lVert F_n\rVert$. Where a wall is Dirichlet a row reads $u$ itself, and there, as with
+`solver_type="fixed_point"` and in the weak form, $c = 0$:
+$\rho_n$ then grows with a constant, and binds once $u$'s size exceeds $\mathrm{rtol}\,\Delta t/(100\,\varepsilon\,T)$
+times its oscillation, $2.3 \times 10^6$ at rtol $10^{-6}$ and $N_t = 20$. **The solve as a whole is not
+gauge-invariant, in two places:** 1-D FDM's Newton step cap is absolute (#3076), and the outer Picard stop is relative
+to $\lVert U\rVert$, so $U$'s constant mode lags (#2573). The norm is the measure's `l2`, through
 `base_hjb.hjb_residual_norm` on every path, and the line searches' merits and the 1-D step cap read it too; the
 2026-10-08 ruling settled the norm and its owner (#2429 comment 6056719248, C2), and the 2026-12-10 ruling settled
 the form (#1885). `base_hjb.hjb_step_threshold` forms $\tau_n$, and `base_hjb.checked_inner_tolerance` refuses a

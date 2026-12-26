@@ -38,6 +38,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
+import scipy.sparse as sparse
 
 from mfgarchon.operators.differential.affine import AffineOperator
 
@@ -207,6 +208,25 @@ class PartialDerivOperator(AffineOperator):
 
         # Extract the interior
         return du_dxi[(slice(1, -1),) * len(self.field_shape)].ravel()
+
+    def _matrix(self) -> sparse.csr_matrix:
+        """One application per node of the axis, not per column: a derivative along an axis reads only its own grid line, so
+        one field that is 1 on a plane across the axis gives that column of every line."""
+        nodes = np.arange(self.shape[1]).reshape(self.field_shape)
+        bc = self._bc_at_zero
+        rows, cols, vals = [], [], []
+        for j in range(self.field_shape[self.direction]):
+            plane = np.take(nodes, [j], axis=self.direction)
+            unit = np.zeros(self.shape[1])
+            unit[plane.ravel()] = 1.0
+            values = self._apply(unit, bc)
+            nonzero = np.flatnonzero(values)
+            rows.append(nonzero)
+            cols.append(np.broadcast_to(plane, self.field_shape).ravel()[nonzero])
+            vals.append(values[nonzero])
+        return sparse.coo_matrix(
+            (np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), self.shape
+        ).tocsr()
 
     def __call__(self, u: NDArray) -> NDArray:
         """
