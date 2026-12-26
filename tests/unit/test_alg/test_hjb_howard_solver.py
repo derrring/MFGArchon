@@ -137,7 +137,6 @@ def _make_gfdm_solver(pts, bdry, geom, problem, stencil=JointSOCP(), k_neighbors
             boundary_indices=bdry,
             delta=1.5,
             k_neighbors=k_neighbors,
-            derivative_method="taylor",
             taylor_order=2,
             weight_function="wendland",
             collocation_geometry=geom,
@@ -195,7 +194,7 @@ def test_howard_runs_without_socp_stencils_and_says_so():
     """#2066: the gate refused for operators Howard can obtain elsewhere.
 
     Howard needs `D_lap`, `D_grad` and an interior/boundary split. None is SOCP-specific:
-    `get_derivative_weights` on the live TaylorOperator/LocalRBFOperator returns the SAME dict keys
+    `get_derivative_weights` on the live TaylorOperator returns the SAME dict keys
     the SOCP object does -- `neighbor_indices`, `grad_weights`, `lap_weights`,
     `center_idx_in_neighbors` -- which is the entire contract `_build_dlap_from_socp` consumes.
 
@@ -749,7 +748,6 @@ def _make_nonlq_solver(hamiltonian, inner_solver, *, LX=1.0, n_int=15, sigma=0.4
             boundary_indices=bdry,
             delta=1.5,
             k_neighbors=7,
-            derivative_method="taylor",
             taylor_order=2,
             weight_function="wendland",
             collocation_geometry=geom,
@@ -834,7 +832,6 @@ def _make_howard_gfdm_with_bc(bc, sigma=0.3, Nt=5):
             boundary_indices=bdry,
             delta=1.5,
             k_neighbors=5,
-            derivative_method="taylor",
             taylor_order=2,
             weight_function="wendland",
             collocation_geometry=geom,
@@ -939,7 +936,6 @@ def _make_geom_sourced_gfdm_1d(bc, inner_solver="howard"):
             boundary_indices=bdry,
             delta=1.5,
             k_neighbors=8,
-            derivative_method="taylor",
             taylor_order=2,
             weight_function="wendland",
             collocation_geometry=geom,
@@ -984,7 +980,6 @@ def test_gfdm_explicit_param_bc_not_refreshed():
             boundary_indices=bdry,
             delta=1.5,
             k_neighbors=8,
-            derivative_method="taylor",
             taylor_order=2,
             weight_function="wendland",
             collocation_geometry=geom,

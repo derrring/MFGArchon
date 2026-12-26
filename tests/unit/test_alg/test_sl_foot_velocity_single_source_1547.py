@@ -66,21 +66,19 @@ def _congestion(gamma: float = GAMMA):
 
 
 @pytest.mark.parametrize("control_cost", [1.0, 2.5])
-@pytest.mark.parametrize("characteristic_solver", [None, "rk4"])
-def test_quadratic_case_is_unchanged(control_cost, characteristic_solver):
+def test_quadratic_case_is_unchanged(control_cost):
     """For a quadratic cost the Hamiltonian's dH/dp IS p/lambda, so routing changes nothing.
 
     This is the byte-identity half of the consolidation: the fix may only repair the
     Hamiltonians the hardcode got wrong, never perturb the one it got right.
     """
     hamiltonian = SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=control_cost))
-    kwargs = {} if characteristic_solver is None else {"characteristic_solver": characteristic_solver}
 
-    result = _solve(HJBSemiLagrangianSolver, hamiltonian, nx=41, nt=10, **kwargs)
+    result = _solve(HJBSemiLagrangianSolver, hamiltonian, nx=41, nt=10)
 
     assert np.isfinite(result).all()
     # alpha* = -grad(u)/lambda exactly; the analytic dp returns p/lambda from the same float.
-    solver = HJBSemiLagrangianSolver(_problem(hamiltonian, 41, 10), **kwargs)
+    solver = HJBSemiLagrangianSolver(_problem(hamiltonian, 41, 10))
     p_probe = np.linspace(-2.0, 2.0, 41).reshape(-1, 1)
     dp = solver._characteristic_foot_velocity(solver.x_grid.reshape(-1, 1), np.ones(41), p_probe, 0.0).reshape(-1)
     assert np.allclose(dp, p_probe.reshape(-1) / control_cost, rtol=0, atol=0), (

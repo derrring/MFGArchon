@@ -195,7 +195,7 @@ def _disc(bc: BoundaryConditions):
     from mfgarchon.alg.numerical.fem.mesh_adapter import skfem_to_meshdata
     from mfgarchon.geometry.meshes.mesh_2d import Mesh2D
 
-    geometry = Mesh2D(domain_type="circle", bounds=(-1.0, 1.0, -1.0, 1.0))
+    geometry = Mesh2D(domain_type="circle")
     geometry.mesh_data = skfem_to_meshdata(skfem.MeshTri.init_circle(3))
     geometry.boundary_conditions = bc
     return geometry

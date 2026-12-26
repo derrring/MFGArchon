@@ -245,8 +245,6 @@ def _map_gfdm_to_hjb_kwargs(gfdm_cfg: Any, kwargs: dict[str, Any]) -> None:
         kwargs["weight_function"] = gfdm_cfg.weight_function
     if "weight_scale" in gfdm_cfg.model_fields_set:
         kwargs["weight_scale"] = gfdm_cfg.weight_scale
-    if "congestion_mode" in gfdm_cfg.model_fields_set:
-        kwargs["congestion_mode"] = gfdm_cfg.congestion_mode
 
     # Neighborhood sub-config
     if "mode" in gfdm_cfg.neighborhood.model_fields_set:
@@ -260,14 +258,6 @@ def _map_gfdm_to_hjb_kwargs(gfdm_cfg: Any, kwargs: dict[str, Any]) -> None:
     if "max_delta_multiplier" in gfdm_cfg.neighborhood.model_fields_set:
         kwargs["max_delta_multiplier"] = gfdm_cfg.neighborhood.max_delta_multiplier
 
-    # Derivative sub-config
-    if "method" in gfdm_cfg.derivative.model_fields_set:
-        kwargs["derivative_method"] = gfdm_cfg.derivative.method
-    if "rbf_kernel" in gfdm_cfg.derivative.model_fields_set:
-        kwargs["rbf_kernel"] = gfdm_cfg.derivative.rbf_kernel
-    if "rbf_poly_degree" in gfdm_cfg.derivative.model_fields_set:
-        kwargs["rbf_poly_degree"] = gfdm_cfg.derivative.rbf_poly_degree
-
     # Boundary accuracy sub-config
     if "local_coordinate_rotation" in gfdm_cfg.boundary_accuracy.model_fields_set:
         kwargs["use_local_coordinate_rotation"] = gfdm_cfg.boundary_accuracy.local_coordinate_rotation
@@ -279,19 +269,8 @@ def _map_gfdm_to_hjb_kwargs(gfdm_cfg: Any, kwargs: dict[str, Any]) -> None:
 
 def _map_sl_to_hjb_kwargs(sl_cfg: Any, kwargs: dict[str, Any]) -> None:
     """Map explicitly-set SLConfig fields to HJBSemiLagrangianSolver kwargs (in-place)."""
-    _rk_map: dict[int, str] = {1: "explicit_euler", 2: "rk2", 4: "rk4"}
-
     if "interpolation_method" in sl_cfg.model_fields_set:
         kwargs["interpolation_method"] = sl_cfg.interpolation_method
-
-    if "rk_order" in sl_cfg.model_fields_set:
-        if sl_cfg.rk_order in _rk_map:
-            kwargs["characteristic_solver"] = _rk_map[sl_cfg.rk_order]
-        else:
-            raise NotImplementedError(
-                f"config.hjb.sl.rk_order={sl_cfg.rk_order} is not in supported "
-                f"values {list(_rk_map.keys())}. Refs #1155."
-            )
 
     if "cfl_number" in sl_cfg.model_fields_set and sl_cfg.cfl_number is not None:
         # The pair factory hands the HJB half's cfl_target to the FP half (#1880, #2448).

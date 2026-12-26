@@ -10,8 +10,7 @@ Architecture Overview:
 ---------------------
     DifferentialOperator (ABC)
     ├── TaylorOperator     - Standard GFDM (Taylor polynomial + WLS)
-    ├── UpwindOperator     - Flow-biased stencils for advection
-    └── RBFOperator        - RBF-FD variant (future)
+    └── UpwindOperator     - Flow-biased stencils for advection
 
     BoundaryHandler (ABC)
     ├── DirectCollocationHandler  - Row Replacement (recommended)
@@ -76,12 +75,6 @@ ZERO_TOL = 1e-14
 # SVD singular value cutoff for rank determination
 SVD_TOL = 1e-12
 
-# Regularization added to matrices for stability
-REGULARIZATION = 1e-12
-
-# Pseudoinverse rcond parameter
-PINV_RCOND = 1e-10
-
 # Condition number threshold for the "ill-conditioned" *diagnostic warning*
 # (Issue #1084). This is WARN-ONLY: `_validate_stencils` never rejects a stencil
 # for ill-conditioning (it returns valid=True regardless, see the comment at the
@@ -126,7 +119,7 @@ class DifferentialOperator(ABC):
     NOT for weak-form methods (FEM, FVM) which require element stiffness matrices.
 
     The key property is that derivatives are computed as weighted sums over a local
-    stencil. Implementations differ in what the weights multiply -- raw values
+    stencil. Implementations may differ in what the weights multiply -- raw values
     `u(x_j)`, or deviations `u(x_j) - u(x_i)` -- so the form is not shared and the
     caller owes a row closure. See `get_derivative_weights` for the contract; writing
     one of the two forms here as if it were universal is what Issue #2081 was about.
@@ -186,7 +179,7 @@ class DifferentialOperator(ABC):
         """
         Get derivative sensitivity weights for matrix assembly.
 
-        The caller owes the row closure. Implementations differ in whether
+        The caller owes the row closure. Implementations may differ in whether
         their weights multiply raw values or deviations from the center:
 
             raw value:  d|_i = sum_j w_j u_j          (row already sums to 0)
@@ -195,7 +188,7 @@ class DifferentialOperator(ABC):
         Both are returned under the same keys, so the key set does not tell
         them apart -- the contract is the **sum rule**, not the keys.
         ``TaylorOperator`` and ``UpwindOperator`` return deviation weights at their
-        default ``taylor_order=2``; ``LocalRBFOperator`` returns raw-value weights.
+        default ``taylor_order=2``.
         At ``taylor_order=1`` the basis carries no second-order term, so
         ``lap_weights`` is identically zero and its sum is 0.0 -- an absent Laplacian,
         not the raw-value convention, and the gradient still needs the closure.
@@ -866,10 +859,7 @@ class TaylorOperator(DifferentialOperator):
                     )
             if n_issues > 3:
                 msg_lines.append(f"  ... and {n_issues - 3} more")
-            msg_lines.append(
-                "  Fix: Increase k_neighbors, use weight_function='gaussian' (no compact "
-                "support), or use LocalRBFOperator."
-            )
+            msg_lines.append("  Fix: Increase k_neighbors, or use weight_function='gaussian' (no compact support).")
             warnings.warn("\n".join(msg_lines), UserWarning, stacklevel=3)
 
         if ill_conditioned_points:
@@ -1335,7 +1325,7 @@ class TaylorOperator(DifferentialOperator):
         if interior_stats["count"] > 0 and interior_stats["ill_conditioned_rate"] > 0.1:
             diagnosis_parts.append(
                 f"Interior points also have issues ({interior_stats['ill_conditioned_rate']:.0%} ill-conditioned). "
-                "Consider: (1) increasing base delta, (2) using RBF-FD instead of Taylor."
+                "Consider increasing base delta."
             )
 
         if not diagnosis_parts:
@@ -1459,608 +1449,6 @@ class UpwindOperator(TaylorOperator):
                 UserWarning,
                 stacklevel=2,
             )
-
-
-# =============================================================================
-# LocalRBFOperator: RBF-FD with PHS + Polynomial Augmentation
-# =============================================================================
-
-
-class LocalRBFOperator(DifferentialOperator):
-    """
-    Local RBF-FD operator with Polyharmonic Splines and polynomial augmentation.
-
-    This is the modern RBF-FD approach (Fornberg & Flyer, 2015):
-    - Uses LOCAL stencils (like GFDM), not global interpolation
-    - PHS basis: phi(r) = r^m (no shape parameter to tune)
-    - Polynomial augmentation ensures polynomial reproduction up to degree p
-
-    Mathematical Formulation:
-    ------------------------
-    For each point x_i with k neighbors, solve the augmented system:
-
-        [Phi  P ] [lambda]   [u    ]
-        [P^T  0 ] [  c   ] = [0    ]
-
-    where:
-        Phi_jk = phi(||x_j - x_k||) = r_jk^m  (PHS matrix)
-        P_jl = p_l(x_j)                       (polynomial terms)
-
-    Derivative weights come from differentiating the interpolant:
-        s(x) = sum_j lambda_j phi(||x - x_j||) + sum_l c_l p_l(x)
-
-    Key Properties:
-    - No shape parameter (unlike Gaussian/Wendland)
-    - Polynomial reproduction up to degree p
-    - Conditionally positive definite (requires augmentation)
-    - Optimal convergence: O(h^{p+1}) for smooth functions
-
-    Row Sum Properties:
-    ------------------
-    RBF-FD gradient weights should sum to zero (translation invariance).
-    At boundary points with asymmetric stencils, this may be violated.
-
-    Unlike TaylorOperator, RBF-FD computes individual Hessian diagonal
-    components (d²u/dx_k²) directly, not by splitting the Laplacian.
-    This gives correct second derivatives even for anisotropic functions.
-
-    Common Configurations:
-    - PHS m=3, poly p=2: Cubic accuracy (recommended for 2D)
-    - PHS m=5, poly p=4: Quintic accuracy (higher cost)
-    - Rule: p >= (m-1)/2 for positive definiteness
-
-    References:
-    - Fornberg, B., Flyer, N. (2015). "A Primer on Radial Basis Functions"
-    - Flyer, N., et al. (2016). "On the role of polynomials in RBF-FD"
-
-    Example:
-        >>> op = LocalRBFOperator(points, kernel="phs3", poly_degree=2)
-        >>> grad = op.gradient(u)
-        >>> lap = op.laplacian(u)
-    """
-
-    def __init__(
-        self,
-        points: np.ndarray,
-        delta: float = 0.1,
-        kernel: str = "phs3",
-        poly_degree: int = 2,
-        k_neighbors: int | None = None,
-        neighborhood_mode: str = "hybrid",
-    ):
-        """
-        Initialize local RBF-FD operator.
-
-        Args:
-            points: Collocation points, shape (n_points, dimension)
-            delta: Neighborhood radius (also shape parameter for non-PHS kernels)
-            kernel: RBF kernel type:
-                - "phs1", "phs3", "phs5", "phs7": Polyharmonic splines (no shape param)
-                - "gaussian": Gaussian RBF
-                - "wendland_c0", "wendland_c2", "wendland_c4", "wendland_c6": Wendland
-                - "multiquadric": sqrt(1 + (r/delta)^2)
-            poly_degree: Polynomial augmentation degree p (required for PHS,
-                         optional but recommended for others)
-            k_neighbors: Number of neighbors (auto-computed if None)
-            neighborhood_mode: "radius", "knn", or "hybrid"
-        """
-        self._points = np.asarray(points)
-        self._n_points, self._dimension = self._points.shape
-        self.delta = delta
-        self.poly_degree = poly_degree
-        self.neighborhood_mode = neighborhood_mode
-
-        self.kernel_name = kernel
-
-        # Create kernel object (unified interface via factory)
-        self._kernel = create_kernel(kernel, dimension=self._dimension)
-
-        # Count polynomial terms: C(d+p, p) = (d+p)! / (d! p!)
-        self.n_poly_terms = self._count_poly_terms(self._dimension, poly_degree)
-
-        # Minimum neighbors = PHS stencil size + polynomial terms
-        min_neighbors = self.n_poly_terms + 1
-        if k_neighbors is None:
-            self.k_neighbors = max(min_neighbors + 2, 2 * self.n_poly_terms)
-        else:
-            self.k_neighbors = max(k_neighbors, min_neighbors)
-
-        # Build polynomial multi-indices
-        self.poly_indices = self._build_poly_indices()
-
-        # Precompute neighborhoods
-        self._build_neighborhoods()
-
-        # Precompute RBF-FD weights and validate
-        self._build_rbf_weights()
-        self._validate_stencils()
-
-    @property
-    def n_points(self) -> int:
-        return self._n_points
-
-    @property
-    def dimension(self) -> int:
-        return self._dimension
-
-    @property
-    def points(self) -> np.ndarray:
-        return self._points
-
-    @property
-    def multi_indices(self) -> list[tuple[int, ...]]:
-        """Return multi-indices for derivatives that can be computed.
-
-        LocalRBFOperator computes first derivatives (gradient) and second
-        derivatives (Laplacian). Returns indices for order 1 and 2.
-        """
-        indices: list[tuple[int, ...]] = []
-        # First derivatives: (1,0,0...), (0,1,0...), etc.
-        for k in range(self._dimension):
-            multi_idx = tuple(1 if j == k else 0 for j in range(self._dimension))
-            indices.append(multi_idx)
-        # Second derivatives: (2,0,0...), (0,2,0...), etc.
-        for k in range(self._dimension):
-            multi_idx = tuple(2 if j == k else 0 for j in range(self._dimension))
-            indices.append(multi_idx)
-        return indices
-
-    def _count_poly_terms(self, d: int, p: int) -> int:
-        """Count polynomial terms: C(d+p, p)."""
-        from math import comb
-
-        return comb(d + p, p)
-
-    def _build_poly_indices(self) -> list[tuple[int, ...]]:
-        """Generate polynomial multi-indices up to degree p."""
-        d, p = self._dimension, self.poly_degree
-        indices: list[tuple[int, ...]] = []
-
-        def generate(current: list[int], remaining_dims: int, remaining_order: int):
-            if remaining_dims == 0:
-                if sum(current) <= p:
-                    indices.append(tuple(current))
-                return
-            for i in range(remaining_order + 1):
-                generate([*current, i], remaining_dims - 1, remaining_order - i)
-
-        generate([], d, p)
-        indices.sort(key=lambda beta: (sum(beta), beta))
-        return indices
-
-    def _build_neighborhoods(self):
-        """Build neighborhood structure (same as TaylorOperator)."""
-        tree = cKDTree(self._points)
-        self.neighborhoods: list[dict] = []
-        self._hybrid_expanded_count = 0
-
-        for i in range(self._n_points):
-            if self.neighborhood_mode == "knn":
-                distances, neighbor_indices = tree.query(self._points[i], k=self.k_neighbors)
-                neighbor_indices = np.array(neighbor_indices)
-                distances = np.array(distances)
-            elif self.neighborhood_mode == "radius":
-                neighbor_indices = tree.query_ball_point(self._points[i], self.delta)
-                neighbor_indices = np.array(neighbor_indices)
-                neighbor_points = self._points[neighbor_indices]
-                distances = np.linalg.norm(neighbor_points - self._points[i], axis=1)
-            else:
-                # Hybrid mode
-                neighbor_indices = tree.query_ball_point(self._points[i], self.delta)
-                neighbor_indices = np.array(neighbor_indices)
-
-                if len(neighbor_indices) < self.k_neighbors:
-                    distances, neighbor_indices = tree.query(self._points[i], k=self.k_neighbors)
-                    neighbor_indices = np.array(neighbor_indices)
-                    distances = np.array(distances)
-                    self._hybrid_expanded_count += 1
-                else:
-                    neighbor_points = self._points[neighbor_indices]
-                    distances = np.linalg.norm(neighbor_points - self._points[i], axis=1)
-
-            neighbor_points = self._points[neighbor_indices]
-            self.neighborhoods.append(
-                {
-                    "indices": neighbor_indices,
-                    "points": neighbor_points,
-                    "distances": distances,
-                    "size": len(neighbor_indices),
-                }
-            )
-
-    def _build_rbf_weights(self):
-        """Precompute RBF-FD weights for gradient and Laplacian."""
-        self.rbf_weights: list[dict | None] = []
-
-        for i in range(self._n_points):
-            neighborhood = self.neighborhoods[i]
-            n_neighbors = neighborhood["size"]
-            n_poly = self.n_poly_terms
-
-            if n_neighbors < n_poly:
-                self.rbf_weights.append(None)
-                continue
-
-            neighbor_points = neighborhood["points"]
-            center = self._points[i]
-
-            # Shift to local coordinates
-            local_coords = neighbor_points - center
-
-            # Build RBF matrix Phi (n x n)
-            Phi = self._build_rbf_matrix(local_coords)
-
-            # Build polynomial matrix P (n x m)
-            P = self._build_poly_matrix(local_coords)
-
-            # Augmented system: [Phi, P; P^T, 0]
-            n = n_neighbors
-            m = n_poly
-            A_aug = np.zeros((n + m, n + m))
-            A_aug[:n, :n] = Phi
-            A_aug[:n, n:] = P
-            A_aug[n:, :n] = P.T
-
-            # Regularization for stability
-            A_aug[:n, :n] += REGULARIZATION * np.eye(n)
-
-            try:
-                # Compute condition number before taking pseudoinverse
-                # Use SVD for accurate condition number
-                S = np.linalg.svd(A_aug, compute_uv=False)
-                if S[-1] > ZERO_TOL:
-                    cond = S[0] / S[-1]
-                else:
-                    cond = np.inf
-
-                A_inv = np.linalg.pinv(A_aug, rcond=PINV_RCOND)
-            except np.linalg.LinAlgError:
-                self.rbf_weights.append(None)
-                continue
-
-            # Compute derivative weights at center (x=0)
-            # For gradient: d/dx_k [phi(r)] at r=0, d/dx_k [p_l(x)] at x=0
-            # For Laplacian: Delta[phi(r)] at r=0, Delta[p_l(x)] at x=0
-
-            grad_weights = np.zeros((self._dimension, n_neighbors))
-            hess_diag_weights = np.zeros((self._dimension, n_neighbors))
-            lap_weights = np.zeros(n_neighbors)
-
-            # Precompute kernel derivatives at all neighbor distances
-            distances = neighborhood["distances"]
-            dphi_dr = np.zeros(n_neighbors)
-            d2phi_dr2 = np.zeros(n_neighbors)
-
-            for j in range(n_neighbors):
-                r = distances[j]
-                if r > ZERO_TOL:
-                    _, dphi = self._kernel.evaluate_with_derivative(r, self.delta)
-                    dphi_dr[j] = float(dphi)
-                    # Compute d²φ/dr² from Laplacian: Δφ = d²φ/dr² + (d-1)/r * dφ/dr
-                    lap_phi = self._kernel.laplacian(r, self.delta, self._dimension)
-                    d2phi_dr2[j] = float(lap_phi) - (self._dimension - 1) / r * dphi_dr[j]
-
-            for k in range(self._dimension):
-                # RHS for d/dx_k: derivative of RBF and polynomials at center
-                rhs_grad = np.zeros(n + m)
-
-                # d/dx_k phi(||x - x_j||) at x=0
-                # d phi/dx_k = d phi/dr * (x_k - x_j_k) / r = d phi/dr * (-local_j_k) / r
-                for j in range(n_neighbors):
-                    r = distances[j]
-                    if r > ZERO_TOL:
-                        rhs_grad[j] = dphi_dr[j] * (-local_coords[j, k]) / r
-
-                # d/dx_k p_idx(x) at x=0
-                for poly_idx, alpha in enumerate(self.poly_indices):
-                    if alpha[k] >= 1:
-                        # Derivative of x^alpha w.r.t. x_k at origin
-                        # Only non-zero if alpha = e_k (unit vector)
-                        if sum(alpha) == 1 and alpha[k] == 1:
-                            rhs_grad[n + poly_idx] = 1.0
-
-                # Solve for gradient weights
-                weights = A_inv @ rhs_grad
-                grad_weights[k, :] = weights[:n_neighbors]
-
-                # RHS for d²/dx_k²: second derivative of RBF and polynomials at center
-                # d²φ/dx_k² = d²φ/dr² * (x_k/r)² + dφ/dr * (r² - x_k²) / r³
-                rhs_hess = np.zeros(n + m)
-
-                for j in range(n_neighbors):
-                    r = distances[j]
-                    if r > ZERO_TOL:
-                        xk = local_coords[j, k]
-                        rhs_hess[j] = d2phi_dr2[j] * (xk / r) ** 2 + dphi_dr[j] * (r**2 - xk**2) / r**3
-
-                # d²/dx_k² p_idx(x) at x=0: only non-zero if alpha = 2*e_k
-                for poly_idx, alpha in enumerate(self.poly_indices):
-                    if alpha[k] == 2 and sum(alpha) == 2:
-                        rhs_hess[n + poly_idx] = 2.0
-
-                # Solve for Hessian diagonal weights
-                weights_hess = A_inv @ rhs_hess
-                hess_diag_weights[k, :] = weights_hess[:n_neighbors]
-
-            # Laplacian = sum of Hessian diagonal (verify consistency)
-            lap_weights = hess_diag_weights.sum(axis=0)
-
-            # Cross-derivative weights (off-diagonal Hessian)
-            # For d²u/dx_k dx_dim2 (k != dim2):
-            # d²φ/dx_k dx_dim2 = d²φ/dr² * (x_k/r)(x_dim2/r) + dφ/dr * (-x_k x_dim2 / r³)
-            hess_cross_weights = {}  # Map (k, dim2) -> weights array, k < dim2
-
-            for k in range(self._dimension):
-                for dim2 in range(k + 1, self._dimension):
-                    rhs_cross = np.zeros(n + m)
-
-                    for j in range(n_neighbors):
-                        r = distances[j]
-                        if r > ZERO_TOL:
-                            xk = local_coords[j, k]
-                            x2 = local_coords[j, dim2]
-                            rhs_cross[j] = d2phi_dr2[j] * (xk / r) * (x2 / r) + dphi_dr[j] * (-xk * x2 / r**3)
-
-                    # d²/dx_k dx_dim2 p(x) at x=0: only non-zero if alpha has 1 in both k and dim2
-                    for idx_poly, alpha in enumerate(self.poly_indices):
-                        if alpha[k] == 1 and alpha[dim2] == 1 and sum(alpha) == 2:
-                            rhs_cross[n + idx_poly] = 1.0
-
-                    weights_cross = A_inv @ rhs_cross
-                    hess_cross_weights[(k, dim2)] = weights_cross[:n_neighbors]
-
-            # Find center index in neighbors
-            center_idx = -1
-            for idx, n_idx in enumerate(neighborhood["indices"]):
-                if n_idx == i:
-                    center_idx = idx
-                    break
-
-            self.rbf_weights.append(
-                {
-                    "neighbor_indices": neighborhood["indices"],
-                    "grad_weights": grad_weights,
-                    "hess_diag_weights": hess_diag_weights,
-                    "hess_cross_weights": hess_cross_weights,
-                    "lap_weights": lap_weights,
-                    "center_idx_in_neighbors": center_idx,
-                    "A_inv": A_inv,
-                    "condition_number": cond,
-                }
-            )
-
-    def _build_rbf_matrix(self, local_coords: np.ndarray) -> np.ndarray:
-        """Build RBF matrix Phi_ij = phi(||x_i - x_j||) using unified kernel."""
-        n = len(local_coords)
-        Phi = np.zeros((n, n))
-
-        for i in range(n):
-            for j in range(n):
-                r = np.linalg.norm(local_coords[i] - local_coords[j])
-                Phi[i, j] = self._kernel(r, self.delta)
-
-        return Phi
-
-    def _build_poly_matrix(self, local_coords: np.ndarray) -> np.ndarray:
-        """Build polynomial matrix P_ij = p_j(x_i)."""
-        n = len(local_coords)
-        m = self.n_poly_terms
-        P = np.zeros((n, m))
-        for i in range(n):
-            for poly_idx, alpha in enumerate(self.poly_indices):
-                term = 1.0
-                for d in range(self._dimension):
-                    if alpha[d] > 0:
-                        term *= local_coords[i, d] ** alpha[d]
-                P[i, poly_idx] = term
-        return P
-
-    def _validate_stencils(self) -> bool:
-        """
-        Validate stencil quality after RBF-FD weight construction.
-
-        Checks that all points have valid RBF-FD weights. Unlike TaylorOperator,
-        LocalRBFOperator uses PHS kernels without compact support, so weight
-        computation rarely fails. Issues typically indicate insufficient neighbors.
-
-        Returns:
-            True if all stencils are valid, False if any failed.
-
-        Notes:
-            Minimum neighbors needed: n_poly_terms = C(d+p, p)
-            where d = dimension, p = poly_degree.
-
-            Examples (poly_degree=2):
-              1D: 3 neighbors,  2D: 6 neighbors,  3D: 10 neighbors
-        """
-        import warnings
-
-        failed_points = []
-        for i in range(self._n_points):
-            if self.rbf_weights[i] is None:
-                n_neighbors = self.neighborhoods[i]["size"]
-                failed_points.append((i, n_neighbors))
-
-        if failed_points:
-            n_issues = len(failed_points)
-            examples = failed_points[:3]
-            msg_lines = [
-                f"LocalRBFOperator: {n_issues}/{self._n_points} points failed weight computation.",
-                f"  Minimum neighbors needed: {self.n_poly_terms} "
-                f"(for poly_degree={self.poly_degree} in {self._dimension}D)",
-            ]
-            for idx, n_neighbors in examples:
-                msg_lines.append(f"  Point {idx}: {n_neighbors} neighbors < {self.n_poly_terms} required")
-            if n_issues > 3:
-                msg_lines.append(f"  ... and {n_issues - 3} more")
-            msg_lines.append("  Fix: Increase k_neighbors or delta to capture more neighbors.")
-
-            warnings.warn("\n".join(msg_lines), UserWarning, stacklevel=3)
-            return False
-
-        return True
-
-    def gradient(self, u: np.ndarray) -> np.ndarray:
-        """Compute gradient at all points."""
-        grad = np.zeros((self._n_points, self._dimension))
-
-        for i in range(self._n_points):
-            weights = self.rbf_weights[i]
-            if weights is None:
-                continue
-
-            neighbor_indices = weights["neighbor_indices"]
-            grad_weights = weights["grad_weights"]
-            u_neighbors = u[neighbor_indices]
-
-            for k in range(self._dimension):
-                grad[i, k] = np.dot(grad_weights[k], u_neighbors)
-
-        return grad
-
-    def laplacian(self, u: np.ndarray) -> np.ndarray:
-        """Compute Laplacian at all points."""
-        lap = np.zeros(self._n_points)
-
-        for i in range(self._n_points):
-            weights = self.rbf_weights[i]
-            if weights is None:
-                continue
-
-            neighbor_indices = weights["neighbor_indices"]
-            lap_weights = weights["lap_weights"]
-            u_neighbors = u[neighbor_indices]
-
-            lap[i] = np.dot(lap_weights, u_neighbors)
-
-        return lap
-
-    def get_derivative_weights(self, point_idx: int) -> dict | None:
-        """Get derivative weights for matrix assembly.
-
-        **Raw-value convention**: these weights multiply ``u_j`` directly and
-        the row already sums to zero, unlike ``TaylorOperator``'s. The base
-        class's closure is a no-op here, not an error -- consumers may apply it
-        unconditionally.
-        """
-        return self.rbf_weights[point_idx]
-
-    def get_neighborhood(self, point_idx: int) -> dict:
-        """Get neighborhood data for a point."""
-        return self.neighborhoods[point_idx]
-
-    def get_taylor_data(self, point_idx: int) -> dict | None:
-        """Get Taylor-like data for compatibility with HJBGFDMSolver.
-
-        LocalRBFOperator doesn't use Taylor expansion, but provides this method
-        for API compatibility. Returns RBF weights formatted as Taylor-like data.
-        """
-        weights = self.rbf_weights[point_idx]
-        if weights is None:
-            return None
-
-        # Return in Taylor-compatible format (minimal data needed)
-        return {
-            "A": None,  # No Taylor matrix
-            "W": None,
-            "sqrt_W": None,
-            "U": None,
-            "S": np.array([1.0]),  # Dummy singular values
-            "Vt": None,
-            "rank": 1,
-        }
-
-    def approximate_derivatives_at_point(self, u: np.ndarray, point_idx: int) -> dict[tuple[int, ...], float]:
-        """
-        Compute derivatives at a single point using RBF-FD weights.
-
-        Returns first derivatives (gradient), diagonal second derivatives
-        (Hessian diagonal), and cross-derivatives (off-diagonal Hessian).
-
-        Args:
-            u: Function values at all points
-            point_idx: Index of point where derivatives are computed
-
-        Returns:
-            Dict mapping multi-indices to derivative values:
-            - (1,0,...) for ∂u/∂x₁
-            - (0,1,...) for ∂u/∂x₂
-            - (2,0,...) for ∂²u/∂x₁²
-            - (0,2,...) for ∂²u/∂x₂²
-            - (1,1,...) for ∂²u/∂x₁∂x₂ (cross-derivative)
-        """
-        weights = self.rbf_weights[point_idx]
-        if weights is None:
-            return {}
-
-        neighbor_indices = weights["neighbor_indices"]
-        u_neighbors = u[neighbor_indices]
-        grad_weights = weights["grad_weights"]
-        hess_diag_weights = weights["hess_diag_weights"]
-        hess_cross_weights = weights.get("hess_cross_weights", {})
-
-        result: dict[tuple[int, ...], float] = {}
-
-        # First derivatives (gradient components)
-        for k in range(self._dimension):
-            multi_idx = tuple(1 if j == k else 0 for j in range(self._dimension))
-            result[multi_idx] = float(np.dot(grad_weights[k], u_neighbors))
-
-        # Second derivatives (Hessian diagonal components)
-        for k in range(self._dimension):
-            multi_idx = tuple(2 if j == k else 0 for j in range(self._dimension))
-            result[multi_idx] = float(np.dot(hess_diag_weights[k], u_neighbors))
-
-        # Cross-derivatives (off-diagonal Hessian components)
-        for (k, dim2), cross_weights in hess_cross_weights.items():
-            # Build multi-index with 1 at positions k and dim2
-            multi_idx_list = [0] * self._dimension
-            multi_idx_list[k] = 1
-            multi_idx_list[dim2] = 1
-            multi_idx = tuple(multi_idx_list)
-            result[multi_idx] = float(np.dot(cross_weights, u_neighbors))
-
-        return result
-
-    def get_condition_numbers(self) -> dict:
-        """
-        Get condition number statistics across all stencils.
-
-        Returns:
-            Dictionary with:
-            - 'values': array of condition numbers (inf for failed points)
-            - 'min': minimum condition number
-            - 'max': maximum finite condition number
-            - 'mean': mean of finite condition numbers
-            - 'median': median of finite condition numbers
-            - 'n_ill_conditioned': count where cond > 1e12
-            - 'n_failed': count where cond = inf (construction failed)
-
-        Notes:
-            For RBF-FD, condition number measures the sensitivity of the
-            augmented RBF+polynomial system. High values indicate:
-            - Near-singular RBF matrix (neighbors too far or too close)
-            - Polynomial terms nearly linearly dependent on RBF terms
-        """
-        cond_numbers = []
-        for weights in self.rbf_weights:
-            if weights is None:
-                cond_numbers.append(np.inf)
-            else:
-                cond_numbers.append(weights.get("condition_number", np.inf))
-
-        values = np.array(cond_numbers)
-        finite_values = values[np.isfinite(values)]
-
-        return {
-            "values": values,
-            "min": float(np.min(finite_values)) if len(finite_values) > 0 else np.inf,
-            "max": float(np.max(finite_values)) if len(finite_values) > 0 else np.inf,
-            "mean": float(np.mean(finite_values)) if len(finite_values) > 0 else np.inf,
-            "median": float(np.median(finite_values)) if len(finite_values) > 0 else np.inf,
-            "n_ill_conditioned": int(np.sum(values > 1e12)),
-            "n_failed": int(np.sum(np.isinf(values))),
-        }
 
 
 # =============================================================================
@@ -2270,7 +1658,7 @@ class OperatorConfig:
     making it easy to pass configuration through solver initialization.
 
     Attributes:
-        method: Operator type ("direct", "upwind", "rbf")
+        method: Operator type ("direct", "upwind")
         delta: Neighborhood radius
         taylor_order: Order of Taylor expansion
         weight_function: Weight function type
@@ -2624,7 +2012,6 @@ def create_operator(
 
     - **TaylorOperator** ("direct"/"taylor"): Standard GFDM, no special parameters
     - **UpwindOperator** ("upwind"): Requires velocity_field for stencil bias
-    - **LocalRBFOperator** ("rbf"/"rbf-fd"): Local RBF-FD with PHS + poly augmentation
 
     Args:
         points: Collocation points, shape (n_points, dimension)
@@ -2632,17 +2019,12 @@ def create_operator(
         method: Operator type:
             - "direct" or "taylor": Standard GFDM (TaylorOperator)
             - "upwind": Flow-biased stencils (UpwindOperator)
-            - "rbf" or "rbf-fd": Local RBF-FD (LocalRBFOperator)
         velocity_field: Velocity/drift at each point, shape (n_points, dimension).
             REQUIRED for "upwind" method. The velocity determines which neighbors
             are "upstream" and should receive higher weights.
         **kwargs: Additional arguments passed to operator constructor:
             - taylor_order: Order of Taylor expansion (1 or 2, default 2)
             - weight_function: "wendland", "gaussian", or "uniform"
-            - kernel: RBF kernel for "rbf" method (default "phs3"):
-                "phs1", "phs3", "phs5", "phs7", "gaussian", "wendland_c2",
-                "wendland_c4", "multiquadric"
-            - poly_degree: Polynomial degree for "rbf" method (default 2)
             - k_neighbors: Min neighbors (auto-computed if None)
             - neighborhood_mode: "radius", "knn", or "hybrid"
 
@@ -2679,22 +2061,8 @@ def create_operator(
             )
         return UpwindOperator(points, velocity_field, delta=delta, **kwargs)
 
-    elif method in ("rbf", "rbf-fd", "local_rbf"):
-        # Extract RBF-specific kwargs
-        kernel = kwargs.pop("kernel", "phs3")
-        poly_degree = kwargs.pop("poly_degree", 2)
-        return LocalRBFOperator(
-            points,
-            delta=delta,
-            kernel=kernel,
-            poly_degree=poly_degree,
-            **kwargs,
-        )
-
     else:
-        raise ValueError(
-            f"Unknown operator method: '{method}'. Valid options: 'direct', 'taylor', 'upwind', 'rbf', 'rbf-fd'."
-        )
+        raise ValueError(f"Unknown operator method: '{method}'. Valid options: 'direct', 'taylor', 'upwind'.")
 
 
 def create_bc_handler(

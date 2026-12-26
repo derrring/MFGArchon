@@ -10,10 +10,7 @@ The characteristic equation is:
 For standard MFG with quadratic Hamiltonian H = |p|²/2 + f(m):
     dX/dt = -P, so X(t-dt) = X(t) - P*dt
 
-Supported integration methods:
-- explicit_euler: First-order Euler method
-- rk2: Second-order midpoint method
-- rk4: Fourth-order Runge-Kutta (via scipy.solve_ivp)
+The velocity is held constant over the step: explicit Euler, first order in dt.
 
 Module structure per issue #392:
     hjb_sl_characteristics.py - Characteristic tracing for semi-Lagrangian solver
@@ -30,7 +27,6 @@ from __future__ import annotations
 import warnings
 
 import numpy as np
-from scipy.integrate import solve_ivp
 
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 
@@ -128,11 +124,8 @@ def trace_characteristic_backward_1d(
     x_current: float,
     p_optimal: float,
     dt: float,
-    method: str = "explicit_euler",
     use_jax: bool = False,
     jax_solve_fn: object | None = None,
-    ode_rtol: float = 1e-6,
-    ode_atol: float = 1e-8,
 ) -> float:
     """
     Trace characteristic backward in time for 1D problems.
@@ -144,11 +137,8 @@ def trace_characteristic_backward_1d(
         x_current: Current spatial position (scalar)
         p_optimal: Optimal control value (scalar)
         dt: Time step size
-        method: Integration method ('explicit_euler', 'rk2', 'rk4')
         use_jax: Whether to use JAX acceleration
         jax_solve_fn: JAX solve function if available
-        ode_rtol: Relative tolerance for solve_ivp (rk4 method). Default 1e-6.
-        ode_atol: Absolute tolerance for solve_ivp (rk4 method). Default 1e-8.
 
     Returns:
         Departure point X(t-dt)
@@ -160,41 +150,7 @@ def trace_characteristic_backward_1d(
     if use_jax and jax_solve_fn is not None:
         return float(jax_solve_fn(x_scalar, p_scalar, dt))
 
-    if method == "explicit_euler":
-        # First-order: X(t-dt) = X(t) - p*dt
-        x_departure = x_scalar - p_scalar * dt
-
-    elif method == "rk2":
-        # Second-order Runge-Kutta (midpoint method)
-        # For characteristic dx/dt = -p(x), this reduces to
-        # X(t-dt) = X(t) - p(X(t))*dt for constant velocity field
-        # k1 = -p_scalar
-        # x_mid = x_scalar + 0.5 * dt * k1  # Could use for spatially varying p
-        # For now, use same velocity (assumes locally constant field)
-        x_departure = x_scalar - p_scalar * dt
-
-    elif method == "rk4":
-        # Fourth-order Runge-Kutta using scipy.solve_ivp
-        # More robust than hand-coded RK4, uses adaptive stepping
-        def velocity_field(t, x):
-            # Characteristic equation: dx/dt = -p (constant velocity assumption)
-            return -p_scalar
-
-        sol = solve_ivp(
-            velocity_field,
-            t_span=[0, dt],
-            y0=[x_scalar],
-            method="RK45",
-            rtol=ode_rtol,
-            atol=ode_atol,
-        )
-        x_departure = sol.y[0, -1]
-
-    else:
-        # Default to explicit Euler
-        x_departure = x_scalar - p_scalar * dt
-
-    return x_departure
+    return x_scalar - p_scalar * dt
 
 
 def trace_characteristic_backward_nd(
@@ -202,9 +158,6 @@ def trace_characteristic_backward_nd(
     p_optimal: np.ndarray,
     dt: float,
     dimension: int,
-    method: str = "explicit_euler",
-    ode_rtol: float = 1e-6,
-    ode_atol: float = 1e-8,
 ) -> np.ndarray:
     """
     Trace characteristic backward in time for nD problems.
@@ -217,9 +170,6 @@ def trace_characteristic_backward_nd(
         p_optimal: Optimal control value, shape (dimension,)
         dt: Time step size
         dimension: Spatial dimension
-        method: Integration method ('explicit_euler', 'rk2', 'rk4')
-        ode_rtol: Relative tolerance for solve_ivp (rk4 method). Default 1e-6.
-        ode_atol: Absolute tolerance for solve_ivp (rk4 method). Default 1e-8.
 
     Returns:
         Departure point X(t-dt), shape (dimension,)
@@ -230,38 +180,7 @@ def trace_characteristic_backward_nd(
     if len(x_vec) != dimension or len(p_vec) != dimension:
         raise ValueError(f"x_current and p_optimal must have {dimension} components, got {len(x_vec)} and {len(p_vec)}")
 
-    if method == "explicit_euler":
-        # Vector Euler: X(t-dt) = X(t) - P*dt
-        x_departure = x_vec - p_vec * dt
-
-    elif method == "rk2":
-        # Vector RK2 (midpoint method)
-        # k1 = -p_vec
-        # x_mid = x_vec + 0.5 * dt * k1  # Could interpolate velocity here
-        # For now, use same velocity (assumes locally constant field)
-        x_departure = x_vec - p_vec * dt
-
-    elif method == "rk4":
-        # Vector RK4 using scipy.solve_ivp
-        def velocity_field(t, x):
-            # Characteristic equation: dX/dt = -P (constant velocity assumption)
-            return -p_vec
-
-        sol = solve_ivp(
-            velocity_field,
-            t_span=[0, dt],
-            y0=x_vec,
-            method="RK45",
-            rtol=ode_rtol,
-            atol=ode_atol,
-        )
-        x_departure = sol.y[:, -1]
-
-    else:
-        # Default to explicit Euler
-        x_departure = x_vec - p_vec * dt
-
-    return x_departure
+    return x_vec - p_vec * dt
 
 
 def apply_boundary_conditions_1d(

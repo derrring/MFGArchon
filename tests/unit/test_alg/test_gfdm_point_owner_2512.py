@@ -47,7 +47,6 @@ def _solver(bc: BoundaryConditions) -> HJBGFDMSolver:
             collocation_points=grid.get_spatial_grid(),
             delta=2.0 / (NX - 1),
             k_neighbors=12,
-            derivative_method="taylor",
             taylor_order=2,
             weight_function="wendland",
         )
@@ -177,7 +176,6 @@ def _on_a_circle(segments: list[BCSegment]) -> HJBGFDMSolver:
             boundary_indices=np.arange(len(inner), len(inner) + len(ring)),
             delta=0.16,
             k_neighbors=14,
-            derivative_method="taylor",
             taylor_order=2,
             weight_function="wendland",
         )

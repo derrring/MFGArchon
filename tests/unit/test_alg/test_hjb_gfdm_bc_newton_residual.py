@@ -104,7 +104,6 @@ def _build_mixed_bc_solver(Nx: int = 9, LX: float = 1.0, LY: float = 1.0):
         collocation_points=collocation_points,
         delta=2.0 * (LX / (Nx - 1)),
         k_neighbors=12,
-        derivative_method="taylor",
         taylor_order=2,
         weight_function="wendland",
     )
@@ -269,7 +268,6 @@ def test_1d_dirichlet_bc_zero_zero_init_residual_is_zero_at_boundary():
         collocation_points=collocation_points,
         delta=0.2,
         k_neighbors=5,
-        derivative_method="taylor",
         taylor_order=2,
         weight_function="wendland",
     )
@@ -332,7 +330,6 @@ def test_1d_dirichlet_bc_nonzero_uses_violation():
         collocation_points=collocation_points,
         delta=0.2,
         k_neighbors=5,
-        derivative_method="taylor",
         taylor_order=2,
         weight_function="wendland",
     )
@@ -401,7 +398,6 @@ def test_neumann_bc_residual_encodes_current_violation():
         collocation_points=collocation_points,
         delta=0.2,
         k_neighbors=5,
-        derivative_method="taylor",
         taylor_order=2,
         weight_function="wendland",
     )

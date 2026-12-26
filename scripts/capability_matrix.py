@@ -637,36 +637,6 @@ def _mass_conservation_2d_cell(scheme_name: str):
     return run
 
 
-def _gfdm_rbf_cell():
-    """HJBGFDMSolver(derivative_method='rbf') -- a declared constructor argument.
-
-    The taylor sibling is constructed first and must succeed. Without it, a harness
-    bug -- a renamed argument, a changed signature -- reports UNSUPPORTED and reads as
-    the RBF defect. Same shape as the ``_Bare`` object in #1447, which made a
-    failure-mode test pass without ever reaching the branch it named.
-    """
-
-    def run():
-        from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
-
-        problem = _construct("smoke problem", _smoke_problem)
-        pts = np.linspace(0.0, 1.0, 21).reshape(-1, 1)
-
-        # Control: the same call with the supported method must construct, or the rbf
-        # verdict below is meaningless. The CONTROL is a fixture, so it goes inside
-        # _construct; the rbf construction one line below is the object under test and
-        # deliberately does not.
-        _construct(
-            "gfdm taylor control",
-            lambda: HJBGFDMSolver(problem=problem, collocation_points=pts, derivative_method="taylor"),
-        )
-
-        HJBGFDMSolver(problem=problem, collocation_points=pts, derivative_method="rbf")
-        return "PASS", {"constructed": True}
-
-    return run
-
-
 def _fvm_fdm_agreement_cell():
     """FVM_MUSCL and FDM_UPWIND on one 1-D LQ problem must agree to a few percent.
 
@@ -945,7 +915,6 @@ CELLS = {
     "fdm_centered_2d/mass_conservation": _mass_conservation_2d_cell("FDM_CENTERED"),
     "fvm_muscl_2d/mass_conservation": _mass_conservation_2d_cell("FVM_MUSCL"),
     "regime_switching/non_negativity": _regime_switching_cell(),
-    "gfdm_rbf/construction": _gfdm_rbf_cell(),
 }
 
 # Cells whose oracle is the density this module measures. --self-test perturbs that

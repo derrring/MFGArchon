@@ -6567,46 +6567,16 @@
     "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_euler_produces_valid_solution": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_explicit_euler_initialization": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_rk2_consistency_with_euler": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_rk2_initialization": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_rk2_produces_valid_solution": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_rk4_consistency_with_euler": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_rk4_initialization": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_rk4_produces_valid_solution": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_trace_characteristic_backward_1d": [
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestEnhancementsIntegration::test_enhanced_vs_baseline_consistency": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestEnhancementsIntegration::test_rk4_with_cubic_interpolation": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestHJBSemiLagrangianInitialization::test_basic_initialization": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestHJBSemiLagrangianInitialization::test_custom_characteristic_solver": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestHJBSemiLagrangianInitialization::test_custom_interpolation_method": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestHJBSemiLagrangianInitialization::test_custom_optimization_method": [
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestHJBSemiLagrangianInitialization::test_custom_tolerance": [
@@ -9612,16 +9582,10 @@
     "tests/unit/test_alg/test_sl_foot_velocity_single_source_1547.py::test_congestion_solve_tracks_an_independent_fdm_reference": [
       "hjb_marches_forward_in_time"
     ],
-    "tests/unit/test_alg/test_sl_foot_velocity_single_source_1547.py::test_quadratic_case_is_unchanged[None-1.0]": [
+    "tests/unit/test_alg/test_sl_foot_velocity_single_source_1547.py::test_quadratic_case_is_unchanged[1.0]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_sl_foot_velocity_single_source_1547.py::test_quadratic_case_is_unchanged[None-2.5]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_sl_foot_velocity_single_source_1547.py::test_quadratic_case_is_unchanged[rk4-1.0]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_sl_foot_velocity_single_source_1547.py::test_quadratic_case_is_unchanged[rk4-2.5]": [
+    "tests/unit/test_alg/test_sl_foot_velocity_single_source_1547.py::test_quadratic_case_is_unchanged[2.5]": [
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_sl_one_solve_one_interpolant.py::TestTheFoldOvershootsAndTheInterpolantMustSurviveIt::test_a_solve_survives_a_non_representable_domain[cubic-(-0.3, 1.7)]": [
@@ -9721,9 +9685,6 @@
     "tests/unit/test_alg/test_sl_value_update_2866.py::test_a_non_separable_hamiltonian_reads_right_where_the_update_reads_its_own_derivative[adi]": [
       "grid_spacing_uses_point_count"
     ],
-    "tests/unit/test_alg/test_sl_value_update_2866.py::test_a_non_separable_hamiltonian_reads_right_where_the_update_reads_its_own_derivative[rk4, per point]": [
-      "grid_spacing_uses_point_count"
-    ],
     "tests/unit/test_alg/test_sl_value_update_2866.py::test_a_non_separable_hamiltonian_reads_right_where_the_update_reads_its_own_derivative[stochastic]": [
       "grid_spacing_uses_point_count"
     ],
@@ -9745,12 +9706,6 @@
     "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[cubic-adi-no state term]": [
       "grid_spacing_uses_point_count"
     ],
-    "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[cubic-rk4, per point-V0 and f0]": [
-      "grid_spacing_uses_point_count"
-    ],
-    "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[cubic-rk4, per point-no state term]": [
-      "grid_spacing_uses_point_count"
-    ],
     "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[cubic-stochastic-V0 and f0]": [
       "grid_spacing_uses_point_count"
     ],
@@ -9765,14 +9720,6 @@
       "optimal_control_sign",
       "grid_spacing_uses_point_count"
     ],
-    "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[quadratic-rk4, per point-V0 and f0]": [
-      "optimal_control_sign",
-      "grid_spacing_uses_point_count"
-    ],
-    "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[quadratic-rk4, per point-no state term]": [
-      "optimal_control_sign",
-      "grid_spacing_uses_point_count"
-    ],
     "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[quadratic-stochastic-V0 and f0]": [
       "optimal_control_sign",
       "grid_spacing_uses_point_count"
@@ -9784,16 +9731,10 @@
     "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[Bounded, regularized-adi]": [
       "grid_spacing_uses_point_count"
     ],
-    "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[Bounded, regularized-rk4, per point]": [
-      "grid_spacing_uses_point_count"
-    ],
     "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[Bounded, regularized-stochastic]": [
       "grid_spacing_uses_point_count"
     ],
     "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[L1, regularized-adi]": [
-      "grid_spacing_uses_point_count"
-    ],
-    "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[L1, regularized-rk4, per point]": [
       "grid_spacing_uses_point_count"
     ],
     "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[L1, regularized-stochastic]": [
@@ -9802,17 +9743,10 @@
     "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[cubic-adi]": [
       "grid_spacing_uses_point_count"
     ],
-    "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[cubic-rk4, per point]": [
-      "grid_spacing_uses_point_count"
-    ],
     "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[cubic-stochastic]": [
       "grid_spacing_uses_point_count"
     ],
     "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[quadratic-adi]": [
-      "optimal_control_sign",
-      "grid_spacing_uses_point_count"
-    ],
-    "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[quadratic-rk4, per point]": [
       "optimal_control_sign",
       "grid_spacing_uses_point_count"
     ],
@@ -9828,7 +9762,7 @@
       "grid_spacing_uses_point_count",
       "hjb_marches_forward_in_time"
     ],
-    "tests/unit/test_alg/test_sl_value_update_2866.py::test_the_substepped_path_reads_the_exact_solution": [
+    "tests/unit/test_alg/test_sl_value_update_2866.py::test_the_substepped_path_reads_the_exact_solution[2-D]": [
       "grid_spacing_uses_point_count"
     ],
     "tests/unit/test_alg/test_sl_value_update_2866.py::test_the_update_agrees_with_fdm_where_p_varies_in_x[adi-L1, regularized]": [
@@ -10591,9 +10525,6 @@
     "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_all_variants_available": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_individual_variant_functionality[weno-js]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_individual_variant_functionality[weno-m]": [
       "optimal_control_sign"
     ],
@@ -10620,10 +10551,6 @@
     ],
     "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_variant_performance_consistency": [
       "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-js]": [
-      "optimal_control_sign",
-      "grid_spacing_uses_point_count"
     ],
     "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-m]": [
       "optimal_control_sign",
@@ -10660,9 +10587,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_weno_family.py::TestWenoSolverIntegration::test_solution_finiteness": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_weno_family.py::TestWenoSolverIntegration::test_solve_hjb_system_all_variants[weno-js]": [
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_weno_family.py::TestWenoSolverIntegration::test_solve_hjb_system_all_variants[weno-m]": [
@@ -16124,7 +16048,7 @@
       "verify": "TensorProductGrid(bounds=[(0.0, 1.0)], Nx=[10], boundary_conditions=no_flux_bc(dimension=1)).Nx_points == [10]"
     },
     "grid_spacing_uses_point_count": {
-      "kill_count": 189,
+      "kill_count": 179,
       "killed": [
         "tests/integration/test_three_mode_api.py::TestSafeMode::test_safe_mode_sl_linear",
         "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline",
@@ -16226,44 +16150,34 @@
         "tests/unit/test_alg/test_sl_pair_symmetry_1880.py::test_a_seeded_asymmetry_decays_under_the_sl_pair",
         "tests/unit/test_alg/test_sl_pair_symmetry_1880.py::test_the_fp_half_relaxes_to_the_stationary_ou_density_at_cfl_above_one[1-10.0-0.05]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_a_non_separable_hamiltonian_reads_right_where_the_update_reads_its_own_derivative[adi]",
-        "tests/unit/test_alg/test_sl_value_update_2866.py::test_a_non_separable_hamiltonian_reads_right_where_the_update_reads_its_own_derivative[rk4, per point]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_a_non_separable_hamiltonian_reads_right_where_the_update_reads_its_own_derivative[stochastic]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_cure_the_refusal_names_for_a_smooth_cost_reads_it[adi-cubic]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_cure_the_refusal_names_for_a_smooth_cost_reads_it[stochastic-cubic]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[cubic-adi-V0 and f0]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[cubic-adi-no state term]",
-        "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[cubic-rk4, per point-V0 and f0]",
-        "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[cubic-rk4, per point-no state term]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[cubic-stochastic-V0 and f0]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[cubic-stochastic-no state term]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[quadratic-adi-V0 and f0]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[quadratic-adi-no state term]",
-        "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[quadratic-rk4, per point-V0 and f0]",
-        "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[quadratic-rk4, per point-no state term]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[quadratic-stochastic-V0 and f0]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[quadratic-stochastic-no state term]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[Bounded, regularized-adi]",
-        "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[Bounded, regularized-rk4, per point]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[Bounded, regularized-stochastic]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[L1, regularized-adi]",
-        "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[L1, regularized-rk4, per point]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[L1, regularized-stochastic]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[cubic-adi]",
-        "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[cubic-rk4, per point]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[cubic-stochastic]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[quadratic-adi]",
-        "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[quadratic-rk4, per point]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[quadratic-stochastic]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_the_cure_the_refusal_names_for_a_cost_that_is_not_smooth_reads_it[Bounded]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_the_cure_the_refusal_names_for_a_cost_that_is_not_smooth_reads_it[L1]",
-        "tests/unit/test_alg/test_sl_value_update_2866.py::test_the_substepped_path_reads_the_exact_solution",
+        "tests/unit/test_alg/test_sl_value_update_2866.py::test_the_substepped_path_reads_the_exact_solution[2-D]",
         "tests/unit/test_alg/test_sl_wall_control_from_values_2467.py::test_a_uniform_periodic_boundary_is_periodic_whatever_its_default",
         "tests/unit/test_alg/test_sl_wall_control_from_values_2467.py::test_region_named_faces_are_read_as_their_faces",
         "tests/unit/test_alg/test_sl_wall_control_from_values_2467.py::test_the_closure_is_exact_where_its_stencil_is[shape0]",
         "tests/unit/test_alg/test_sl_wall_control_from_values_2467.py::test_the_closure_is_exact_where_its_stencil_is[shape1]",
         "tests/unit/test_alg/test_sl_wall_control_from_values_2467.py::test_the_fp_drift_moves_wall_mass_at_the_velocity_of_u",
         "tests/unit/test_alg/test_true_adjoint.py::TestJacobianTransposeEqualsAdvection::test_jacobian_coefficients_match_analytical_dh_dp",
-        "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-js]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-m]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-z]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno5]",
@@ -16716,7 +16630,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3622,
+      "kill_count": 3604,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -18360,20 +18274,10 @@
         "tests/unit/test_alg/test_hjb_newton_step_uses_its_preset_2313.py::test_the_step_is_the_newton_step_of_its_own_preset[engquist_osher]",
         "tests/unit/test_alg/test_hjb_newton_step_uses_its_preset_2313.py::test_the_step_is_the_newton_step_of_its_own_preset[rouy_tourin]",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_euler_produces_valid_solution",
-        "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_explicit_euler_initialization",
-        "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_rk2_consistency_with_euler",
-        "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_rk2_initialization",
-        "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_rk2_produces_valid_solution",
-        "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_rk4_consistency_with_euler",
-        "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_rk4_initialization",
-        "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_rk4_produces_valid_solution",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestCharacteristicTracingMethods::test_trace_characteristic_backward_1d",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestEnhancementsIntegration::test_enhanced_vs_baseline_consistency",
-        "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestEnhancementsIntegration::test_rk4_with_cubic_interpolation",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestHJBSemiLagrangianInitialization::test_basic_initialization",
-        "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestHJBSemiLagrangianInitialization::test_custom_characteristic_solver",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestHJBSemiLagrangianInitialization::test_custom_interpolation_method",
-        "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestHJBSemiLagrangianInitialization::test_custom_optimization_method",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestHJBSemiLagrangianInitialization::test_custom_tolerance",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestHJBSemiLagrangianInitialization::test_grid_parameters_computed",
         "tests/unit/test_alg/test_hjb_semi_lagrangian.py::TestHJBSemiLagrangianIntegration::test_solver_with_gaussian_density",
@@ -19142,10 +19046,8 @@
         "tests/unit/test_alg/test_sl_diffusion_monotone_2463.py::test_the_hjb_half_diffusion_step_keeps_a_non_negative_field_non_negative[2-periodic-0.5-1.5]",
         "tests/unit/test_alg/test_sl_diffusion_monotone_2463.py::test_the_hjb_half_diffusion_step_keeps_a_non_negative_field_non_negative[2-periodic-1.0-5.0]",
         "tests/unit/test_alg/test_sl_diffusion_monotone_2463.py::test_the_periodic_fp_step_stops_on_a_negative_density_rather_than_returning_it",
-        "tests/unit/test_alg/test_sl_foot_velocity_single_source_1547.py::test_quadratic_case_is_unchanged[None-1.0]",
-        "tests/unit/test_alg/test_sl_foot_velocity_single_source_1547.py::test_quadratic_case_is_unchanged[None-2.5]",
-        "tests/unit/test_alg/test_sl_foot_velocity_single_source_1547.py::test_quadratic_case_is_unchanged[rk4-1.0]",
-        "tests/unit/test_alg/test_sl_foot_velocity_single_source_1547.py::test_quadratic_case_is_unchanged[rk4-2.5]",
+        "tests/unit/test_alg/test_sl_foot_velocity_single_source_1547.py::test_quadratic_case_is_unchanged[1.0]",
+        "tests/unit/test_alg/test_sl_foot_velocity_single_source_1547.py::test_quadratic_case_is_unchanged[2.5]",
         "tests/unit/test_alg/test_sl_one_solve_one_interpolant.py::TestTheFoldOvershootsAndTheInterpolantMustSurviveIt::test_a_solve_survives_a_non_representable_domain[cubic-(-0.3, 1.7)]",
         "tests/unit/test_alg/test_sl_one_solve_one_interpolant.py::TestTheFoldOvershootsAndTheInterpolantMustSurviveIt::test_a_solve_survives_a_non_representable_domain[cubic-(0.0, 1.0)]",
         "tests/unit/test_alg/test_sl_one_solve_one_interpolant.py::TestTheFoldOvershootsAndTheInterpolantMustSurviveIt::test_a_solve_survives_a_non_representable_domain[cubic-(0.1, 0.9)]",
@@ -19176,12 +19078,9 @@
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_canonical_cs_keeps_a_quadratic_cost[2-D]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[quadratic-adi-V0 and f0]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[quadratic-adi-no state term]",
-        "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[quadratic-rk4, per point-V0 and f0]",
-        "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[quadratic-rk4, per point-no state term]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[quadratic-stochastic-V0 and f0]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_1d[quadratic-stochastic-no state term]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[quadratic-adi]",
-        "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[quadratic-rk4, per point]",
         "tests/unit/test_alg/test_sl_value_update_2866.py::test_each_path_reads_the_exact_solution_in_2d[quadratic-stochastic]",
         "tests/unit/test_alg/test_sl_wall_control_from_values_2467.py::test_the_fp_drift_moves_wall_mass_at_the_velocity_of_u",
         "tests/unit/test_alg/test_sl_wall_control_from_values_2467.py::test_the_hjb_edges_and_corners_are_no_worse_than_the_interior_in_2d",
@@ -19410,7 +19309,6 @@
         "tests/unit/test_alg/test_weno_family.py::TestWeno2DSolve::test_2d_solve_finite_and_bounded",
         "tests/unit/test_alg/test_weno_family.py::TestWeno2DSolve::test_2d_split_symmetry",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_all_variants_available",
-        "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_individual_variant_functionality[weno-js]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_individual_variant_functionality[weno-m]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_individual_variant_functionality[weno-z]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_individual_variant_functionality[weno5]",
@@ -19420,7 +19318,6 @@
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_time_integration_methods",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_variant_info_retrieval",
         "tests/unit/test_alg/test_weno_family.py::TestWenoFamilySolver::test_variant_performance_consistency",
-        "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-js]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-m]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno-z]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_all_variants_recover_gradient[weno5]",
@@ -19431,7 +19328,6 @@
         "tests/unit/test_alg/test_weno_family.py::TestWenoHJDerivativeCorrectness::test_polynomial_exactness",
         "tests/unit/test_alg/test_weno_family.py::TestWenoSolverIntegration::test_different_cfl_numbers",
         "tests/unit/test_alg/test_weno_family.py::TestWenoSolverIntegration::test_solution_finiteness",
-        "tests/unit/test_alg/test_weno_family.py::TestWenoSolverIntegration::test_solve_hjb_system_all_variants[weno-js]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoSolverIntegration::test_solve_hjb_system_all_variants[weno-m]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoSolverIntegration::test_solve_hjb_system_all_variants[weno-z]",
         "tests/unit/test_alg/test_weno_family.py::TestWenoSolverIntegration::test_solve_hjb_system_all_variants[weno5]",

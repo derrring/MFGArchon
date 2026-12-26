@@ -137,7 +137,6 @@ def test_a_marked_exit_window_absorbs_only_in_its_cells_on_both_drift_routes_and
         collocation_points=grid.get_spatial_grid(),
         delta=0.12,
         k_neighbors=12,
-        derivative_method="taylor",
         taylor_order=2,
         weight_function="wendland",
     )

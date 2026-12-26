@@ -55,7 +55,7 @@ class TestWenoFamilySolver:
 
     def test_all_variants_available(self, simple_problem):
         """Test that all WENO variants can be instantiated."""
-        variants = ["weno5", "weno-z", "weno-m", "weno-js"]
+        variants = ["weno5", "weno-z", "weno-m"]
 
         for variant in variants:
             solver = HJBWENOSolver(problem=simple_problem, weno_variant=variant)
@@ -131,7 +131,7 @@ class TestWenoFamilySolver:
 
     def test_variant_info_retrieval(self, simple_problem):
         """Test that variant information is properly retrieved."""
-        variants = ["weno5", "weno-z", "weno-m", "weno-js"]
+        variants = ["weno5", "weno-z", "weno-m"]
 
         for variant in variants:
             solver = HJBWENOSolver(simple_problem, weno_variant=variant)
@@ -165,7 +165,7 @@ class TestWenoFamilySolver:
 
     def test_variant_performance_consistency(self, simple_problem):
         """Test that all variants produce consistent results for smooth problems."""
-        variants = ["weno5", "weno-z", "weno-m", "weno-js"]
+        variants = ["weno5", "weno-z", "weno-m"]
 
         # Use smooth initial condition
         bounds = simple_problem.geometry.get_bounds()
@@ -190,7 +190,7 @@ class TestWenoFamilySolver:
         max_values = [np.max(np.abs(result)) for result in results.values()]
         assert max(max_values) / min(max_values) < 10.0  # Factor of 10 tolerance
 
-    @pytest.mark.parametrize("variant", ["weno5", "weno-z", "weno-m", "weno-js"])
+    @pytest.mark.parametrize("variant", ["weno5", "weno-z", "weno-m"])
     def test_individual_variant_functionality(self, simple_problem, variant):
         """Test each WENO variant individually."""
         solver = HJBWENOSolver(simple_problem, weno_variant=variant)
@@ -297,7 +297,7 @@ class TestWenoSolverIntegration:
         # The coupling f(m) = m is a cost, so the value function peaks where the density peaks.
         assert int(np.argmax(U_solution[0])) == Nx // 2
 
-    @pytest.mark.parametrize("variant", ["weno5", "weno-z", "weno-m", "weno-js"])
+    @pytest.mark.parametrize("variant", ["weno5", "weno-z", "weno-m"])
     def test_solve_hjb_system_all_variants(self, integration_problem, variant):
         """Every variant reproduces the closed form u(t,x) = -(T-t) on this configuration.
 
@@ -321,7 +321,6 @@ class TestWenoSolverIntegration:
         assert U_solution.shape == (Nt, Nx)
         assert np.all(np.isfinite(U_solution))
 
-        # Measured max deviation 2.44e-15 for all four variants; margin ~400x to the tolerance.
         t = np.linspace(0.0, integration_problem.T, Nt)
         exact = np.tile((integration_problem.T - t)[:, None], (1, Nx))
         np.testing.assert_allclose(U_solution, exact, atol=1e-12)
@@ -593,7 +592,7 @@ class TestWenoHJDerivativeCorrectness:
             prev_err = err
         assert min(rates) > 4.0, f"WENO5 derivative convergence too low: rates={rates}"
 
-    @pytest.mark.parametrize("variant", ["weno5", "weno-z", "weno-m", "weno-js"])
+    @pytest.mark.parametrize("variant", ["weno5", "weno-z", "weno-m"])
     def test_all_variants_recover_gradient(self, variant):
         """Every WENO variant reconstructs the gradient (not just weno5)."""
         solver = self._solver(41, variant=variant)

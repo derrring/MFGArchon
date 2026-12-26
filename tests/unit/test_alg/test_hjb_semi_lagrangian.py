@@ -49,8 +49,6 @@ class TestHJBSemiLagrangianInitialization:
 
         assert solver.hjb_method_name == "Semi-Lagrangian"
         assert solver.interpolation_method == "linear"
-        assert solver.optimization_method == "brent"
-        assert solver.characteristic_solver == "explicit_euler"
         assert solver.tolerance == 1e-8
 
     def test_custom_interpolation_method(self):
@@ -60,22 +58,6 @@ class TestHJBSemiLagrangianInitialization:
         solver = HJBSemiLagrangianSolver(problem, interpolation_method="cubic")
 
         assert solver.interpolation_method == "cubic"
-
-    def test_custom_optimization_method(self):
-        """Test initialization with custom optimization method."""
-        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[51], boundary_conditions=no_flux_bc(dimension=1))
-        problem = MFGProblem(geometry=geometry, T=1.0, Nt=50, components=_default_components())
-        solver = HJBSemiLagrangianSolver(problem, optimization_method="golden")
-
-        assert solver.optimization_method == "golden"
-
-    def test_custom_characteristic_solver(self):
-        """Test initialization with custom characteristic solver."""
-        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[51], boundary_conditions=no_flux_bc(dimension=1))
-        problem = MFGProblem(geometry=geometry, T=1.0, Nt=50, components=_default_components())
-        solver = HJBSemiLagrangianSolver(problem, characteristic_solver="rk2")
-
-        assert solver.characteristic_solver == "rk2"
 
     def test_custom_tolerance(self):
         """Test initialization with custom tolerance."""
@@ -303,37 +285,13 @@ class TestHJBSemiLagrangianIntegration:
 
 
 class TestCharacteristicTracingMethods:
-    """Test different characteristic tracing methods (explicit_euler, rk2, rk4)."""
-
-    def test_explicit_euler_initialization(self):
-        """Test that explicit_euler method initializes correctly."""
-        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[31], boundary_conditions=no_flux_bc(dimension=1))
-        problem = MFGProblem(geometry=geometry, T=1.0, Nt=30, components=_default_components())
-        solver = HJBSemiLagrangianSolver(problem, characteristic_solver="explicit_euler")
-
-        assert solver.characteristic_solver == "explicit_euler"
-
-    def test_rk2_initialization(self):
-        """Test that rk2 method initializes correctly."""
-        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[31], boundary_conditions=no_flux_bc(dimension=1))
-        problem = MFGProblem(geometry=geometry, T=1.0, Nt=30, components=_default_components())
-        solver = HJBSemiLagrangianSolver(problem, characteristic_solver="rk2")
-
-        assert solver.characteristic_solver == "rk2"
-
-    def test_rk4_initialization(self):
-        """Test that rk4 method initializes correctly."""
-        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[31], boundary_conditions=no_flux_bc(dimension=1))
-        problem = MFGProblem(geometry=geometry, T=1.0, Nt=30, components=_default_components())
-        solver = HJBSemiLagrangianSolver(problem, characteristic_solver="rk4")
-
-        assert solver.characteristic_solver == "rk4"
+    """Test characteristic tracing."""
 
     def test_euler_produces_valid_solution(self):
-        """Test that explicit_euler produces valid solution."""
+        """Test that the solve produces a valid solution."""
         geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[31], boundary_conditions=no_flux_bc(dimension=1))
         problem = MFGProblem(geometry=geometry, T=0.5, Nt=20, components=_default_components())
-        solver = HJBSemiLagrangianSolver(problem, characteristic_solver="explicit_euler", use_jax=False)
+        solver = HJBSemiLagrangianSolver(problem, use_jax=False)
 
         Nx_points = problem.geometry.get_grid_shape()[0]
         M_density = np.ones((problem.Nt + 1, Nx_points)) / (Nx_points - 1)
@@ -348,102 +306,13 @@ class TestCharacteristicTracingMethods:
         assert U_solution.shape == (problem.Nt + 1, Nx_points)
         # Terminal cost, density and domain are all symmetric about x = 0.5, so U must be.
         # This separates a one-sided departure-foot or reflection bug from a finite answer.
-        # Measured 9.71e-17 for explicit_euler; the field spans -0.0167 to 0.1250.
         assert np.max(np.abs(U_solution - U_solution[:, ::-1])) < 1e-12
-
-    def test_rk2_produces_valid_solution(self):
-        """Test that rk2 produces valid solution."""
-        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[31], boundary_conditions=no_flux_bc(dimension=1))
-        problem = MFGProblem(geometry=geometry, T=0.5, Nt=20, components=_default_components())
-        solver = HJBSemiLagrangianSolver(problem, characteristic_solver="rk2", use_jax=False)
-
-        Nx_points = problem.geometry.get_grid_shape()[0]
-        M_density = np.ones((problem.Nt + 1, Nx_points)) / (Nx_points - 1)
-        bounds = problem.geometry.get_bounds()
-        x_coords = np.linspace(bounds[0][0], bounds[1][0], Nx_points)
-        U_final = 0.5 * (x_coords - 0.5) ** 2
-        U_prev = np.zeros((problem.Nt + 1, Nx_points))
-
-        U_solution = solver.solve_hjb_system(M_density, U_final, U_prev)
-
-        assert np.all(np.isfinite(U_solution))
-        assert U_solution.shape == (problem.Nt + 1, Nx_points)
-        # Reflection symmetry about x = 0.5 (see test_euler_produces_valid_solution).
-        # Measured 9.71e-17 for rk2.
-        assert np.max(np.abs(U_solution - U_solution[:, ::-1])) < 1e-12
-
-    def test_rk4_produces_valid_solution(self):
-        """Test that rk4 with scipy.solve_ivp produces valid solution."""
-        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[31], boundary_conditions=no_flux_bc(dimension=1))
-        problem = MFGProblem(geometry=geometry, T=0.5, Nt=20, components=_default_components())
-        solver = HJBSemiLagrangianSolver(problem, characteristic_solver="rk4", use_jax=False)
-
-        Nx_points = problem.geometry.get_grid_shape()[0]
-        M_density = np.ones((problem.Nt + 1, Nx_points)) / (Nx_points - 1)
-        bounds = problem.geometry.get_bounds()
-        x_coords = np.linspace(bounds[0][0], bounds[1][0], Nx_points)
-        U_final = 0.5 * (x_coords - 0.5) ** 2
-        U_prev = np.zeros((problem.Nt + 1, Nx_points))
-
-        U_solution = solver.solve_hjb_system(M_density, U_final, U_prev)
-
-        assert np.all(np.isfinite(U_solution))
-        assert U_solution.shape == (problem.Nt + 1, Nx_points)
-        # Reflection symmetry about x = 0.5 (see test_euler_produces_valid_solution).
-        # Measured 6.94e-17 for rk4 (scipy solve_ivp).
-        assert np.max(np.abs(U_solution - U_solution[:, ::-1])) < 1e-12
-
-    def test_rk2_consistency_with_euler(self):
-        """Test that rk2 produces consistent results with euler on smooth problems."""
-        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[31], boundary_conditions=no_flux_bc(dimension=1))
-        problem = MFGProblem(geometry=geometry, T=0.2, Nt=20, components=_default_components())
-
-        # Solve with euler
-        solver_euler = HJBSemiLagrangianSolver(problem, characteristic_solver="explicit_euler", use_jax=False)
-        Nx_points = problem.geometry.get_grid_shape()[0]
-        M_density = np.ones((problem.Nt + 1, Nx_points)) / (Nx_points - 1)
-        bounds = problem.geometry.get_bounds()
-        x_coords = np.linspace(bounds[0][0], bounds[1][0], Nx_points)
-        U_final = 0.5 * (x_coords - 0.5) ** 2
-        U_prev = np.zeros((problem.Nt + 1, Nx_points))
-        U_euler = solver_euler.solve_hjb_system(M_density, U_final, U_prev)
-
-        # Solve with rk2
-        solver_rk2 = HJBSemiLagrangianSolver(problem, characteristic_solver="rk2", use_jax=False)
-        U_rk2 = solver_rk2.solve_hjb_system(M_density, U_final, U_prev)
-
-        # On smooth problems with small dt, should be very similar
-        rel_error = np.linalg.norm(U_rk2 - U_euler) / np.linalg.norm(U_euler)
-        assert rel_error < 0.1  # Within 10%
-
-    def test_rk4_consistency_with_euler(self):
-        """Test that rk4 produces consistent results with euler on smooth problems."""
-        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[31], boundary_conditions=no_flux_bc(dimension=1))
-        problem = MFGProblem(geometry=geometry, T=0.2, Nt=20, components=_default_components())
-
-        # Solve with euler
-        solver_euler = HJBSemiLagrangianSolver(problem, characteristic_solver="explicit_euler", use_jax=False)
-        Nx_points = problem.geometry.get_grid_shape()[0]
-        M_density = np.ones((problem.Nt + 1, Nx_points)) / (Nx_points - 1)
-        bounds = problem.geometry.get_bounds()
-        x_coords = np.linspace(bounds[0][0], bounds[1][0], Nx_points)
-        U_final = 0.5 * (x_coords - 0.5) ** 2
-        U_prev = np.zeros((problem.Nt + 1, Nx_points))
-        U_euler = solver_euler.solve_hjb_system(M_density, U_final, U_prev)
-
-        # Solve with rk4
-        solver_rk4 = HJBSemiLagrangianSolver(problem, characteristic_solver="rk4", use_jax=False)
-        U_rk4 = solver_rk4.solve_hjb_system(M_density, U_final, U_prev)
-
-        # On smooth problems with small dt, should be similar
-        rel_error = np.linalg.norm(U_rk4 - U_euler) / np.linalg.norm(U_euler)
-        assert rel_error < 0.1  # Within 10%
 
     def test_trace_characteristic_backward_1d(self):
         """Test _trace_characteristic_backward method directly in 1D."""
         geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[31], boundary_conditions=no_flux_bc(dimension=1))
         problem = MFGProblem(geometry=geometry, T=0.5, Nt=20, components=_default_components())
-        solver = HJBSemiLagrangianSolver(problem, characteristic_solver="rk4", use_jax=False)
+        solver = HJBSemiLagrangianSolver(problem, use_jax=False)
 
         # Test characteristic tracing
         x_current = 0.5
@@ -484,9 +353,7 @@ class TestInterpolationMethods:
         """Test that cubic interpolation produces valid solution in 1D."""
         geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[31], boundary_conditions=no_flux_bc(dimension=1))
         problem = MFGProblem(geometry=geometry, T=0.5, Nt=20, components=_default_components())
-        solver = HJBSemiLagrangianSolver(
-            problem, interpolation_method="cubic", characteristic_solver="rk2", use_jax=False
-        )
+        solver = HJBSemiLagrangianSolver(problem, interpolation_method="cubic", use_jax=False)
 
         Nx_points = problem.geometry.get_grid_shape()[0]
         M_density = np.ones((problem.Nt + 1, Nx_points)) / (Nx_points - 1)
@@ -500,7 +367,6 @@ class TestInterpolationMethods:
         assert np.all(np.isfinite(U_solution))
         assert U_solution.shape == (problem.Nt + 1, Nx_points)
         # Reflection symmetry about x = 0.5 (see test_euler_produces_valid_solution).
-        # Measured 1.11e-16 for cubic interpolation with rk2 tracing.
         assert np.max(np.abs(U_solution - U_solution[:, ::-1])) < 1e-12
 
     def test_cubic_consistency_with_linear(self):
@@ -509,9 +375,7 @@ class TestInterpolationMethods:
         problem = MFGProblem(geometry=geometry, T=0.3, Nt=20, components=_default_components())
 
         # Solve with linear
-        solver_linear = HJBSemiLagrangianSolver(
-            problem, interpolation_method="linear", characteristic_solver="rk2", use_jax=False
-        )
+        solver_linear = HJBSemiLagrangianSolver(problem, interpolation_method="linear", use_jax=False)
         Nx_points = problem.geometry.get_grid_shape()[0]
         M_density = np.ones((problem.Nt + 1, Nx_points)) / (Nx_points - 1)
         bounds = problem.geometry.get_bounds()
@@ -521,9 +385,7 @@ class TestInterpolationMethods:
         U_linear = solver_linear.solve_hjb_system(M_density, U_final, U_prev)
 
         # Solve with cubic
-        solver_cubic = HJBSemiLagrangianSolver(
-            problem, interpolation_method="cubic", characteristic_solver="rk2", use_jax=False
-        )
+        solver_cubic = HJBSemiLagrangianSolver(problem, interpolation_method="cubic", use_jax=False)
         U_cubic = solver_cubic.solve_hjb_system(M_density, U_final, U_prev)
 
         # On smooth problems with fine grid, should be reasonably similar
@@ -570,15 +432,11 @@ class TestInterpolationMethods:
         U_prev = np.zeros((problem.Nt + 1, Nx_points))
 
         # Solve with linear
-        solver_linear = HJBSemiLagrangianSolver(
-            problem, interpolation_method="linear", characteristic_solver="rk2", use_jax=False
-        )
+        solver_linear = HJBSemiLagrangianSolver(problem, interpolation_method="linear", use_jax=False)
         U_linear = solver_linear.solve_hjb_system(M_density, U_final, U_prev)
 
         # Solve with cubic
-        solver_cubic = HJBSemiLagrangianSolver(
-            problem, interpolation_method="cubic", characteristic_solver="rk2", use_jax=False
-        )
+        solver_cubic = HJBSemiLagrangianSolver(problem, interpolation_method="cubic", use_jax=False)
         U_cubic = solver_cubic.solve_hjb_system(M_density, U_final, U_prev)
 
         # Measure smoothness via second derivative
@@ -645,9 +503,7 @@ class TestRBFInterpolationFallback:
         """
         geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[31], boundary_conditions=no_flux_bc(dimension=1))
         problem = MFGProblem(geometry=geometry, T=0.5, Nt=20, components=_default_components())
-        solver = HJBSemiLagrangianSolver(
-            problem, use_rbf_fallback=True, rbf_kernel="thin_plate_spline", characteristic_solver="rk2", use_jax=False
-        )
+        solver = HJBSemiLagrangianSolver(problem, use_rbf_fallback=True, rbf_kernel="thin_plate_spline", use_jax=False)
 
         Nx_points = problem.geometry.get_grid_shape()[0]
         M_density = np.ones((problem.Nt + 1, Nx_points)) / (Nx_points - 1)
@@ -675,14 +531,12 @@ class TestRBFInterpolationFallback:
         U_prev = np.zeros((problem.Nt + 1, Nx_points))
 
         # Solve without RBF
-        solver_no_rbf = HJBSemiLagrangianSolver(
-            problem, use_rbf_fallback=False, characteristic_solver="rk2", use_jax=False
-        )
+        solver_no_rbf = HJBSemiLagrangianSolver(problem, use_rbf_fallback=False, use_jax=False)
         U_no_rbf = solver_no_rbf.solve_hjb_system(M_density, U_final, U_prev)
 
         # Solve with RBF
         solver_rbf = HJBSemiLagrangianSolver(
-            problem, use_rbf_fallback=True, rbf_kernel="thin_plate_spline", characteristic_solver="rk2", use_jax=False
+            problem, use_rbf_fallback=True, rbf_kernel="thin_plate_spline", use_jax=False
         )
         U_rbf = solver_rbf.solve_hjb_system(M_density, U_final, U_prev)
 
@@ -694,29 +548,6 @@ class TestRBFInterpolationFallback:
 
 class TestEnhancementsIntegration:
     """Test combinations of enhancements working together."""
-
-    def test_rk4_with_cubic_interpolation(self):
-        """Test RK4 characteristic tracing with cubic interpolation."""
-        geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[31], boundary_conditions=no_flux_bc(dimension=1))
-        problem = MFGProblem(geometry=geometry, T=0.5, Nt=20, components=_default_components())
-        solver = HJBSemiLagrangianSolver(
-            problem, characteristic_solver="rk4", interpolation_method="cubic", use_jax=False
-        )
-
-        Nx_points = problem.geometry.get_grid_shape()[0]
-        M_density = np.ones((problem.Nt + 1, Nx_points)) / (Nx_points - 1)
-        bounds = problem.geometry.get_bounds()
-        x_coords = np.linspace(bounds[0][0], bounds[1][0], Nx_points)
-        U_final = 0.5 * (x_coords - 0.5) ** 2
-        U_prev = np.zeros((problem.Nt + 1, Nx_points))
-
-        U_solution = solver.solve_hjb_system(M_density, U_final, U_prev)
-
-        assert np.all(np.isfinite(U_solution))
-        assert U_solution.shape == (problem.Nt + 1, Nx_points)
-        # Reflection symmetry about x = 0.5 (see test_euler_produces_valid_solution).
-        # Measured 9.71e-17 for rk4 tracing combined with cubic interpolation.
-        assert np.max(np.abs(U_solution - U_solution[:, ::-1])) < 1e-12
 
     def test_enhanced_vs_baseline_consistency(self):
         """Test that enhanced configuration produces consistent results with baseline."""
@@ -733,7 +564,6 @@ class TestEnhancementsIntegration:
         # Baseline configuration
         solver_baseline = HJBSemiLagrangianSolver(
             problem,
-            characteristic_solver="explicit_euler",
             interpolation_method="linear",
             use_rbf_fallback=False,
             use_jax=False,
@@ -743,7 +573,6 @@ class TestEnhancementsIntegration:
         # Enhanced configuration
         solver_enhanced = HJBSemiLagrangianSolver(
             problem,
-            characteristic_solver="rk4",
             interpolation_method="cubic",
             use_rbf_fallback=True,
             rbf_kernel="thin_plate_spline",

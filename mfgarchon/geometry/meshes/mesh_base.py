@@ -67,7 +67,7 @@ class _MeshGeneratorBase(UnstructuredMesh):
 
     Subclasses **must** implement::
 
-        _setup_domain_parameters  - parse domain kwargs into attributes
+        _setup_domain_parameters  - take the shape's keywords, leaving the others
         _get_domain_type_dispatch - map domain_type -> creator method
         _get_model_name           - Gmsh model name string
         _add_holes_gmsh           - boolean-cut holes (primitives differ)
@@ -83,7 +83,7 @@ class _MeshGeneratorBase(UnstructuredMesh):
         self,
         dimension: int,
         domain_type: str,
-        bounds_tuple: tuple,
+        bounds: tuple | None = None,
         holes: list[dict] | None = None,
         mesh_size: float = 0.1,
         **kwargs: Any,
@@ -93,27 +93,29 @@ class _MeshGeneratorBase(UnstructuredMesh):
         Args:
             dimension: Spatial dimension (2 or 3)
             domain_type: Domain shape identifier (e.g. "rectangle", "box")
-            bounds_tuple: Bounding coordinates in dimension-specific format
+            bounds: The box of a shape that is one; any other shape refuses it
             holes: List of hole specifications
             mesh_size: Target mesh element size
-            **kwargs: Additional domain-specific parameters
+            **kwargs: The domain shape's own keywords; any other is refused
         """
         super().__init__(dimension=dimension)
         self.domain_type = domain_type
-        self._bounds_tuple = bounds_tuple
         self.holes = holes or []
         self.mesh_size = mesh_size
-        self.kwargs = kwargs
 
-        self._setup_domain_parameters()
+        if bounds is not None:
+            kwargs["bounds"] = bounds
+        self._setup_domain_parameters(kwargs)
+        if kwargs:
+            raise TypeError(f"{type(self).__name__}(domain_type={domain_type!r}) does not read: {', '.join(kwargs)}")
 
     # ------------------------------------------------------------------
     # Abstract / hook methods
     # ------------------------------------------------------------------
 
     @abstractmethod
-    def _setup_domain_parameters(self) -> None:
-        """Parse domain-specific kwargs into instance attributes."""
+    def _setup_domain_parameters(self, options: dict[str, Any]) -> None:
+        """Take the keywords this domain type reads out of ``options`` and set them as attributes."""
         ...
 
     @abstractmethod

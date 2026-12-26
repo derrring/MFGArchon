@@ -48,7 +48,7 @@ def _disc(tag_right: bool):
         if tag_right:
             x = mesh_data.vertices[mesh_data.boundary_faces][..., 0]
             mesh_data.boundary_tags = np.where(x.min(axis=1) > 0.9, 1, 0)
-        geometry = Mesh2D(domain_type="circle", bounds=(-1.0, 1.0, -1.0, 1.0))
+        geometry = Mesh2D(domain_type="circle")
         geometry.mesh_data = mesh_data
         geometry.boundary_conditions = bc
         return geometry

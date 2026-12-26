@@ -73,7 +73,7 @@ class MeshPipeline:
         if dimension == 2:
             return Mesh2D(
                 domain_type=geometry_type,
-                bounds=config.get("bounds", (0.0, 1.0, 0.0, 1.0)),
+                bounds=config.get("bounds"),
                 holes=config.get("holes", []),
                 mesh_size=config.get("mesh_size", 0.1),
                 **config.get("kwargs", {}),
@@ -306,7 +306,7 @@ class MeshManager:
         if geometry_config.get("dimension", 2) == 2:
             geometry = Mesh2D(
                 domain_type=geometry_config.get("type", "rectangle"),
-                bounds=geometry_config.get("bounds", (0.0, 1.0, 0.0, 1.0)),
+                bounds=geometry_config.get("bounds"),
                 holes=geometry_config.get("holes", []),
                 mesh_size=geometry_config.get("mesh_size", 0.1),
                 **geometry_config.get("kwargs", {}),

@@ -809,7 +809,7 @@ def test_every_cell_that_solves_records_the_picard_verdict():
 
     The rule is structural, so there is no exemption list to keep in sync: a cell function
     that binds the result of a `.solve(...)` call must mention `_picard_verdict`. Cells that
-    only construct a solver -- `_gfdm_rbf_cell` -- bind no result and are exempt by shape,
+    only construct a solver bind no result and are exempt by shape,
     which matters because it is why "no exception implies a verdict" cannot be the rule.
     """
     tree = ast.parse(_SCRIPT.read_text())

@@ -1,7 +1,7 @@
 `mfgarchon.utils.numerical` no longer re-exports the GFDM strategy classes.
 
 `BoundaryHandler`, `DifferentialOperator`, `DirectCollocationHandler`, `GhostNodeHandler`,
-`LocalRBFOperator`, `TaylorOperator`, `UpwindOperator`, `create_bc_handler` and
+`TaylorOperator`, `UpwindOperator`, `create_bc_handler` and
 `create_operator` live in `mfgarchon.alg.numerical.gfdm_components.gfdm_strategies`; import
 them from there. No code in the repository used the `utils` spelling.
 

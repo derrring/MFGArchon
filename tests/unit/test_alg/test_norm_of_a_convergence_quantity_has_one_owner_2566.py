@@ -447,14 +447,6 @@ EXCLUDED = {
         ),
     },
     "mfgarchon/alg/numerical/gfdm_components/gfdm_strategies.py": {
-        "LocalRBFOperator._build_neighborhoods": (
-            OPERATOR,
-            (
-                "norm",
-                "norm",
-            ),
-        ),
-        "LocalRBFOperator._build_rbf_matrix": (OPERATOR, ("norm",)),
         "TaylorOperator._build_neighborhoods": (
             OPERATOR,
             (
