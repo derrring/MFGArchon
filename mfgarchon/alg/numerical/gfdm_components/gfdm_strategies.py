@@ -75,12 +75,6 @@ ZERO_TOL = 1e-14
 # SVD singular value cutoff for rank determination
 SVD_TOL = 1e-12
 
-# Regularization added to matrices for stability
-REGULARIZATION = 1e-12
-
-# Pseudoinverse rcond parameter
-PINV_RCOND = 1e-10
-
 # Condition number threshold for the "ill-conditioned" *diagnostic warning*
 # (Issue #1084). This is WARN-ONLY: `_validate_stencils` never rejects a stencil
 # for ill-conditioning (it returns valid=True regardless, see the comment at the

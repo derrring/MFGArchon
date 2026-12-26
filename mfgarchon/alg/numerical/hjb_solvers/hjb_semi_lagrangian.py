@@ -187,6 +187,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         self,
         problem: MFGProblem,
         interpolation_method: str = "linear",
+        *,
         diffusion_method: str = "adi",
         use_rbf_fallback: bool = True,
         rbf_kernel: str = "thin_plate_spline",
@@ -1287,7 +1288,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             # pointwise one, because one solve can mix the two, step by step.
             from scipy.interpolate import PchipInterpolator, interp1d
 
-            # The fold leaves every foot inside [xmin, xmax], so no point is extrapolated.
             backend = sl_backend(self.interpolation_method, self.dimension, monotone_required=False)
             if backend == "pchip":
                 u_departures = PchipInterpolator(self.x_grid, U_next, extrapolate=True)(x_departures)

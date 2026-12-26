@@ -243,7 +243,7 @@ class TestTheFoldOvershootsAndTheInterpolantMustSurviveIt:
 
 @pytest.mark.parametrize("method", ["linear", "cubic"])
 def test_the_stochastic_path_consults_the_owner(method, monkeypatch):
-    """Coverage gap this file had: every case above uses explicit_euler + adi.
+    """Coverage gap this file had: every case above uses adi.
 
     The stochastic path has its own dispatch line, and when it was first routed through the
     owner the import was function-local, so that line raised NameError at runtime while all
