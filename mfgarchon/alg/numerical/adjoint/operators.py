@@ -338,8 +338,8 @@ def build_diffusion_matrix_2d(
 
     _checked_bc_type(bc_type, "build_diffusion_matrix_2d")
 
-    # The same owner and the same `mirror` wall as `build_diffusion_matrix_1d` and `_build_1d_laplacian`, so the answer
-    # does not depend on the builder.
+    # The same owner and the same `mirror` wall as `build_diffusion_matrix_1d` and `_build_1d_laplacian`, so between
+    # Neumann walls the answer does not depend on the builder.
     st_x = neumann_cn_stencil(cn_alpha(dt, volatility, dx_x), treatment="mirror", theta=theta)
     st_y = neumann_cn_stencil(cn_alpha(dt, volatility, dx_y), treatment="mirror", theta=theta)
 

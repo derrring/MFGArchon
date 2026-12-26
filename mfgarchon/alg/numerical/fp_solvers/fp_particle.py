@@ -1232,8 +1232,8 @@ class FPParticleSolver(BaseFPSolver):
         (the caller then uses standard KDE without ghosts).
 
         LIMITATION (#1557): where reflective and non-reflective faces are mixed (reflecting walls with a Dirichlet
-        exit, say), the ghosts are made on the non-reflective faces too. Their mass is mirrored back within about one
-        bandwidth, and flattens the density dip that an absorbing exit should produce.
+        exit or a periodic axis, say), the ghosts are made on the non-reflective faces too. Their mass is mirrored back
+        within about one bandwidth, and flattens the density dip that an absorbing exit should produce.
         """
         bc = self.boundary_conditions
         if bc is None or not getattr(bc, "segments", None):
@@ -1693,7 +1693,8 @@ class FPParticleSolver(BaseFPSolver):
             show_progress: Display progress bar
 
         Returns:
-            M_solution: Density evolution on grid, shape (Nt+1, *grid_shape)
+            M_solution: Density evolution on grid, shape (Nt+1, *grid_shape), and (Nt+2, *grid_shape) with a callable
+                drift or a volatility that varies (#2412)
         """
         # potential_field is the name here and drift_field the alias, as in solve_fp_system.
         if potential_field is not None:
@@ -2466,7 +2467,7 @@ class FPParticleSolver(BaseFPSolver):
         Returns
         -------
         np.ndarray
-            Density evolution on grid, shape (Nt+1, *grid_shape)
+            Density evolution on grid, shape (Nt+2, *grid_shape), one level more than the grid-drift path's (#2412)
         """
         from mfgarchon.types.pde_coefficients import DriftCallable
 

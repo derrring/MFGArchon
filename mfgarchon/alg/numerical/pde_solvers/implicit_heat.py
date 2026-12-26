@@ -38,15 +38,15 @@ class ImplicitHeatSolver:
     --------
     >>> from mfgarchon.geometry import TensorProductGrid
     >>> from mfgarchon.geometry.boundary import neumann_bc
-    >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx=[100])
     >>> bc = neumann_bc(dimension=1)
+    >>> grid = TensorProductGrid(bounds=[(0, 1)], Nx=[100], boundary_conditions=bc)
     >>> solver = ImplicitHeatSolver(grid, alpha=0.01, bc=bc, theta=0.5)
     >>>
     >>> # Initial condition
     >>> T0 = np.exp(-50 * (grid.coordinates[0] - 0.5)**2)
     >>>
     >>> # Solve with large timestep (CFL = 10)
-    >>> dt = 0.1 * 10 * grid.spacing[0]**2 / solver.alpha  # CFL = 10
+    >>> dt = 10 * grid.spacing[0]**2 / solver.alpha  # CFL = 10
     >>> T = solver.solve_step(T0, dt)
     """
 
@@ -171,9 +171,8 @@ class ImplicitHeatSolver:
             self.identity_matrix @ T_flat + (1.0 - self.theta) * dt * (self.alpha_L @ T_flat) + dt * self.boundary_term
         )
 
-        # Add forcing term if present: dt·f^{n+θ}
+        # The forcing, evaluated at t = 0 at every step (#2615)
         if self.forcing is not None:
-            # The forcing, evaluated at t = 0 at every step (#2615)
             f_values = np.asarray(self._forcing(t=0.0, x=points_of(self.grid.coordinates, self.grid.dimension)))
             rhs += dt * f_values.ravel()
 

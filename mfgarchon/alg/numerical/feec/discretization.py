@@ -20,10 +20,10 @@ Scope
 Provided:
   * the mixed ``RT0 x P0`` spaces (flux in ``H(div)``, density in ``L2``);
   * the divergence operator ``B[i,j] = int q_i (div F_j)`` (``density_dof x flux_dof``), exact per element;
-  * the ``H(div)`` flux mass ``int F_i . F_j`` and the ``L2`` density mass ``int m_i m_j``;
-  * an ``L2`` projection of a velocity field into the flux space (a convenience, not the commuting proj).
+  * the ``H(div)`` flux mass ``int F_i . F_j`` and the ``L2`` density mass ``int m_i m_j``.
 
 Not provided:
+  * a projection of a velocity field into the flux space (``project_velocity_to_flux`` raises);
   * the coupled saddle-point HJB-FP solve (a block/Uzawa/Schur system, not the scalar ``M/dt + D K + C``);
   * positivity / limiting — an ``RT/L2`` density is piecewise-constant and still NOT sign-preserving under advection,
     so FEEC does not remove a negative step;
@@ -167,12 +167,8 @@ class RaviartThomasDiscretization:
         return self._density_mass
 
     def project_velocity_to_flux(self, velocity: NDArray) -> NDArray:
-        r"""``L2``-project a nodal velocity field into the ``RT0`` flux space (a convenience for the
-        coupling scaffold; NOT the commuting/canonical projection the full FEEC theory would use).
-
-        ``velocity`` is ``(dim, n_points)`` at the density quadrature points; returns ``RT0`` DOFs. It does not map
-        the ``H1`` value gradient into ``H(div)`` through a nonlinear Hamiltonian.
-        """
+        r"""Not implemented, and raises: the projection of a velocity field, ``(dim, n_points)`` at the density
+        quadrature points, into the ``RT0`` flux space."""
         raise NotImplementedError(
             "project_velocity_to_flux is a scaffold hook: the canonical (commuting) RT projection of the "
             "MFG drift v = -coupling*grad(U) — welding the H1 value gradient into the H(div) flux through "

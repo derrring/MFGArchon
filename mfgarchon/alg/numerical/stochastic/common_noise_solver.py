@@ -1,8 +1,9 @@
 """
 Common Noise Mean Field Games Solver.
 
-This module implements Monte Carlo methods for solving Mean Field Games with common noise,
-where all agents observe a shared stochastic process θ_t affecting their decision-making.
+This module averages, by Monte Carlo, Mean Field Games in which all agents share a stochastic process θ_t. Each is solved
+with its whole path of θ known in advance, so the mean is over perfect-foresight equilibria, and in general is not
+the value of the game with common noise (#3202).
 
 Mathematical Framework:
     Given common noise process θ_t, solve:
@@ -157,24 +158,23 @@ class CommonNoiseMFGSolver:
     Solver for Mean Field Games with common noise via path-conditional Monte Carlo.
 
     .. note::
-        **This is NOT a Master Equation solver.** This solver
-        computes the path-conditional mean of value functions:
+        **The mean is not the value of the game with common noise, and this is NOT a Master Equation solver.** This
+        solver computes the path-conditional mean of value functions:
 
         .. math::
             \\bar{u}(t, x) = \\frac{1}{K} \\sum_{k=1}^{K} u^{\\theta_k}(t, x)
 
-        where each :math:`u^{\\theta_k}` solves a different conditional MFG for noise path :math:`\\theta_k`. By
-        Jensen's inequality, this is **only equal** to the Master Equation value function :math:`U(t, x, m_t)` when
-        :math:`U` is affine in :math:`m`. For non-linear measure dependence (e.g., congestion :math:`f(m) \\cdot m`),
-        the true Master Equation requires a measure-dependent solver, which is not implemented.
+        where each :math:`u^{\\theta_k}` solves the conditional MFG of one noise path :math:`\\theta_k`. That problem is
+        given its whole path, so its agents know the noise's future, where a control in a game with common noise knows
+        it up to its own time only. The mean is over perfect-foresight equilibria, and in general is not the value of
+        that game, even where nothing depends on :math:`m` (#3202). A solver of the Master Equation is not implemented.
 
         Reference: Cardaliaguet, Delarue, Lasry, Lions (2019), "The Master
         Equation and the Convergence Problem in Mean Field Games", AMS.
 
     Solves stochastic MFG problems via Monte Carlo over noise realizations.
     Each noise path induces a conditional MFG problem solved using standard
-    deterministic methods. The aggregate mean is the right quantity for
-    risk-neutral applications but not the Master Equation value.
+    deterministic methods.
 
     Each conditional problem is the problem's own MFGProblem, built from its inputs, with the problem's
     ``conditional_hamiltonian`` in place of the components' Hamiltonian or Lagrangian, and its
@@ -502,8 +502,6 @@ class CommonNoiseMFGSolver:
         # A constant, not a measurement (#2206)
         variance_reduction_factor = 1.0
         if self.variance_reduction and self.mc_config.use_control_variates:
-            # Estimate variance reduction from sample variance
-            # Compare with standard MC variance estimate
             variance_reduction_factor = 1.5
 
         return CommonNoiseMFGResult(

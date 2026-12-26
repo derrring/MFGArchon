@@ -172,8 +172,7 @@ class FPFEMSolver(WeakFormFPSolver):
         does NOT conserve mass: its column sums are $\sum_i C_{ij} = \int (v\cdot\nabla\phi_j)\,dx \ne 0$.
         Integrating $\text{div}(v\,m)$ by parts moves the gradient onto the test function, giving the operator
         $-C^{\top}$, whose column sums vanish ($\sum_i (-C^\top)_{ij} = -\int (v\cdot\nabla\phi_j)\sum_i\phi_i = 0$
-        since $\sum_i \phi_i = 1$). $-C^\top$ is also the adjoint-consistency identity $A_{FP} = A_{HJB}^\top$, as in
-        the meshless-Galerkin solver.
+        since $\sum_i \phi_i = 1$). It is not the transpose of the paired HJB's drift block (#3083).
 
         ``D`` (the current diffusion coefficient) is part of the base contract but unused by
         FEM, which adds no diffusion-scaled stabilization term."""

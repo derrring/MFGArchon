@@ -313,7 +313,7 @@ class FPSLSolver(BaseFPSolver):
             M_initial: Initial density m0(x). Shape: (Nx,)
             potential_field: Value function U from HJB (potential for drift).
                 - np.ndarray: Shape (Nt+1, Nx) - U values at each time step
-                  The drift velocity is computed as alpha = -grad(U)
+                  The drift velocity is computed as alpha = -grad(U) / control_cost
             volatility: Optional volatility coefficient σ (SDE noise) override; a scalar only.
             volatility_kind: "field" or "tensor" for an array; arrays are refused here.
             Note: Internally converted to diffusion D = σ²/2 for FP equation.

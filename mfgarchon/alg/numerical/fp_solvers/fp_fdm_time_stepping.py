@@ -572,29 +572,8 @@ def _build_diffusion_matrix_with_bc(
     Build implicit diffusion matrix using LinearConstraint pattern.
 
     No solver calls it: `LaplacianOperator.as_scipy_sparse()` with `BoundaryConditions` builds the solvers' matrix.
-    The same step both ways::
-
-            # This function, with a LinearConstraint
-            bc_constraint = LinearConstraint(weights={0: 1.0}, bias=0.0)  # Neumann
-            A_diffusion, b_bc = _build_diffusion_matrix_with_bc(
-                shape=shape, spacing=spacing, D=D, dt=dt, ndim=ndim,
-                bc_constraint_min=bc_constraint, bc_constraint_max=bc_constraint
-            )
-            b_rhs = M_current.ravel() / dt + b_bc
-            M_star = sparse.linalg.spsolve(A_diffusion, b_rhs).reshape(shape)
-
-            # The operator, with BoundaryConditions
-            from mfgarchon.operators.differential.laplacian import LaplacianOperator
-            from mfgarchon.geometry.boundary import no_flux_bc
-
-            bc = no_flux_bc(dimension=ndim)
-            L_op = LaplacianOperator(spacings=list(spacing), field_shape=shape, bc=bc)
-            L_matrix = L_op.as_scipy_sparse()
-
-            I = sparse.eye(np.prod(shape))
-            A_diffusion = I / dt - D * L_matrix
-            b_rhs = M_current.ravel() / dt
-            M_star = sparse.linalg.spsolve(A_diffusion, b_rhs).reshape(shape)
+    The two are not the same step: at a Neumann wall this one's row holds D/dx^2, which conserves the plain sum of m, and
+    the operator's holds 2D/dx^2, which conserves its trapezoid mass.
 
     The assembled system is: A @ m^{k+1} = b where:
     - A contains (1/dt + diffusion terms)

@@ -132,7 +132,7 @@ class WeakFormFPSolver(BaseFPSolver):
         solved on ALL dofs, or ``(None, None)`` for no weak BC (default no-op; FEM
         uses condensation). Meshless Galerkin overrides this with the symmetric
         Nitsche block for absorbing (``m = 0``) boundaries -- the SAME block as the
-        HJB solver, so the Type-A transpose identity ``A_FP = A_HJB^T`` is preserved.
+        HJB solver's, and so its transpose.
         ``rhs_extra`` is ``None`` for the homogeneous absorbing case."""
         return None, None
 

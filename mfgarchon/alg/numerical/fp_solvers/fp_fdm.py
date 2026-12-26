@@ -87,8 +87,8 @@ class FPFDMSolver(BaseFPSolver):
     _forms_its_drift_from_u = True  # potential_field=U gives alpha = -c*grad(U), from fp_drift_coefficient
 
     # FP-FDM assembles Dirichlet, Neumann and no-flux boundary rows, and a prescribed flux (FLUX) on its implicit step.
-    # Robin and the extrapolation types have no stencil here and are refused. A periodic axis is the geometry's, not a
-    # BC type.
+    # Robin, REFLECTING and the extrapolation types have no stencil here and are refused. A periodic axis is the
+    # geometry's, not a BC type.
     _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.FLUX})
 
     #: No FP solver applies a Neumann value: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared

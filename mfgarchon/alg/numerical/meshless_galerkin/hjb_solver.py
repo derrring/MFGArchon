@@ -47,8 +47,8 @@ if TYPE_CHECKING:
 
 
 class MeshlessGalerkinHJBSolver(WeakFormHJBSolver):
-    """HJB on a scattered point cloud via Galerkin MLS (Type-A discrete duality). Experimental: its limits are
-    stated in docs/user/CONVENTIONS.md, "The meshless Galerkin pair is experimental"."""
+    """HJB on a scattered point cloud via Galerkin MLS. Experimental: its limits are stated in
+    docs/user/CONVENTIONS.md, "The meshless Galerkin pair is experimental"."""
 
     _scheme_family = SchemeFamily.MESHLESS_GALERKIN
 

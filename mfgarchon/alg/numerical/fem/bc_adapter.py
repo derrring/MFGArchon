@@ -363,10 +363,10 @@ def assemble_robin_terms(
 
     Both scale with ``D`` exactly like the stiffness ``K`` does, so the caller adds ``A_robin``
     to ``M_t/dt + D*K`` and ``rhs_robin`` to each timestep RHS. The boundary mass is symmetric, lumped or not, so
-    the FP Robin term is the adjoint (identical) of the HJB one (Type-A duality preserved), provided both sides pass
-    the same ``lump``: each caller passes its discretization's ``lumps_mass``, the predicate its time mass reads. The
-    load needs no lumping: on a Lagrange element the basis functions sum to 1 on a facet, so with a constant ``g`` it is
-    already ``g`` times the lumped mass's diagonal.
+    the FP Robin term is the adjoint (identical) of the HJB one, provided both sides pass the same ``lump``: each caller
+    passes its discretization's ``lumps_mass``, the predicate its time mass reads. The load needs no lumping: on a
+    Lagrange element the basis functions sum to 1 on a facet, so with a constant ``g`` it is already ``g`` times the
+    lumped mass's diagonal.
 
     Summed over the facets each ``BCType.ROBIN`` segment governs (`BoundaryConditions.segments_for_facets`), each
     segment carrying its own ``alpha``, ``beta`` and constant ``value`` (``g``), **and over those of every
