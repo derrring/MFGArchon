@@ -2,19 +2,14 @@
 """
 Variational Mean Field Games Problem Formulation
 
-This module implements the variational (direct optimization) perspective of Mean Field Games,
-providing a complementary formulation to the traditional Hamilton-Jacobi-Bellman approach.
+An MFG problem stated by its Lagrangian cost functional.
 
 Mathematical Framework:
 - Individual agents solve: min∫[L(x,ẋ,m,t) + V(x,t)]dt + g(x(T))
 - Collective behavior: consistency between individual optimization and population flow
 - Variational principle: Minimize total social cost over all admissible flows
 
-The variational formulation provides:
-1. Direct optimization perspective
-2. Natural constraint handling
-3. Economic interpretation via cost functionals
-4. Primal-dual solution methods
+The solvers in ``variational_solvers`` that would take it cannot be constructed in this release.
 """
 
 from __future__ import annotations
@@ -90,7 +85,7 @@ class VariationalMFGComponents:
 
     # Terminal cost
     terminal_cost_func: Callable | None = None  # g(x) -> float
-    _: KW_ONLY  # the fields below are keyword-only (#2648)
+    _: KW_ONLY  # the fields below are keyword-only
 
     # Initial conditions
     m_initial: Callable | None = None  # m₀(x) -> float
@@ -114,14 +109,8 @@ class VariationalMFGProblem:
     """
     Lagrangian formulation of Mean Field Games.
 
-    This class represents MFG problems from the perspective of cost minimization
-    and variational principles, complementing the Hamiltonian HJB-FP approach.
-
-    Key features:
-    - Direct specification of cost functionals
-    - Natural handling of constraints
-    - Variational solution methods
-    - Conversion to/from Hamiltonian formulation
+    It holds the Lagrangian, the terminal cost, the constraints and a 1-D grid, and evaluates the running and terminal
+    costs.
     """
 
     def __init__(
@@ -134,7 +123,7 @@ class VariationalMFGProblem:
         Nt: int = 51,
         # Lagrangian components
         components: VariationalMFGComponents | None = None,
-        # Standard MFG parameters (for compatibility)
+        # Standard MFG parameters
         volatility: float = 1.0,
     ):
         """
@@ -218,11 +207,11 @@ class VariationalMFGProblem:
         )
 
     def _bound(self, name: str) -> BoundCallable:
-        """``components.<name>``, one of the Lagrangian callables, bound to ``(t, x, v, m)`` (#2375 ruling 8)."""
+        """``components.<name>``, one of the Lagrangian callables, bound to ``(t, x, v, m)``."""
         return bound_attribute(self.components, name, VARIATIONAL_LAGRANGIAN_SLOTS, role=name)
 
     def _bound_terminal_cost(self) -> BoundCallable:
-        """``components.terminal_cost_func``, bound to ``(x)`` (#2875)."""
+        """``components.terminal_cost_func``, bound to ``(x)``."""
         return bound_attribute(self.components, "terminal_cost_func", REGION_SLOTS, role="terminal_cost_func")
 
     def _setup_jax_functions(self):
@@ -346,10 +335,10 @@ class VariationalMFGProblem:
 
     def convert_to_hamiltonian(self) -> dict[str, Callable]:
         """
-        Convert Lagrangian formulation to Hamiltonian via Legendre transform.
+        A Hamiltonian for this Lagrangian: |p|²/2, plus the Lagrangian at v = 0 where ``lagrangian_dm_func`` is given.
 
-        The Hamiltonian is obtained via: H(x,p,m) = max_v [p·v - L(x,v,m)]
-        For quadratic Lagrangians: H(x,p,m) = |p|²/2 + interaction_terms
+        It is not the Legendre transform max_v [p·v - L(x,v,m)]: the kinetic part is taken as |v|²/2 whatever the
+        Lagrangian's, and the velocity-free part is added where the transform subtracts it (#2573).
 
         Returns:
             Dictionary with Hamiltonian functions
@@ -357,10 +346,7 @@ class VariationalMFGProblem:
 
         def hamiltonian(t: float, x: float, p: float, m: float) -> float:
             """
-            Hamiltonian from Legendre transform of Lagrangian.
-
-            For quadratic kinetic energy L = |v|²/2 + I(x,m):
-            H(x,p,m) = |p|²/2 + I(x,m)
+            |p|²/2 + I(x,m), with I the Lagrangian at v = 0.
             """
             # For standard quadratic Lagrangian
             kinetic_hamiltonian = 0.5 * p**2
@@ -496,17 +482,13 @@ class VariationalMFGProblem:
 
     def create_compatible_mfg_problem(self):
         """
-        Create compatible MFGProblem for use with existing HJB-FP solvers.
-
-        Returns:
-            MFGProblem instance with Hamiltonian derived from this Lagrangian
+        Raises TypeError: it passes ``MFGComponents`` fields that it does not have (#2558).
         """
         from mfgarchon.core.mfg_problem import MFGComponents, MFGProblem
 
         # Convert to Hamiltonian formulation
         hamiltonian_funcs = self.convert_to_hamiltonian()
 
-        # Create MFG components with modern signature (Issue #670)
         # hamiltonian_func signature: (x_idx, x_position, m_at_x, derivs, t_idx, current_time, problem)
         def _hamiltonian_adapter(x_idx, x_position, m_at_x, derivs, t_idx, current_time, problem):
             """Adapter converting modern derivs format to converted Hamiltonian."""
@@ -528,7 +510,7 @@ class VariationalMFGProblem:
             description=f"Hamiltonian formulation of {self.components.description}",
         )
 
-        # Create MFG problem (Issue #1363: geometry-first API)
+        # Create MFG problem
         from mfgarchon.geometry import TensorProductGrid
         from mfgarchon.geometry.boundary import no_flux_bc
 

@@ -9,8 +9,6 @@ derivative backends:
 Both compute the *full* MLS derivative (differentiating through M(x)), not the
 diffuse derivative, and must agree to rounding. Dimension enters only through the
 multi-index monomial basis; nothing branches on it.
-
-Issue #1131 Phase 2.
 """
 
 from __future__ import annotations
@@ -151,8 +149,7 @@ def shape_functions_and_grads_jax(
 ) -> tuple[NDArray, NDArray]:
     """MLS shape functions and full gradients via JAX autodiff (optional backend).
 
-    Same signature/result as the numpy backend. Raises ImportError if jax is
-    unavailable -- no silent fallback (Issue #1072).
+    Same signature/result as the numpy backend. Raises ImportError if jax is unavailable -- no silent fallback.
     """
     try:
         import jax
@@ -160,8 +157,7 @@ def shape_functions_and_grads_jax(
     except ImportError:
         raise ImportError("backend='jax' requires jax. Install jax, or use backend='numpy'.") from None
 
-    # Through the single owner (#1923). This was an unconditional write PER CALL, so one MLS call
-    # silently turned a user's float32 process into a float64 one for everything that followed.
+    # Through the single owner.
     from mfgarchon.utils.acceleration.jax_precision import require_x64
 
     require_x64("the meshless MLS basis (its normal equations are ill-conditioned in float32)")
@@ -198,8 +194,8 @@ def shape_functions_and_grads(
 ) -> tuple[NDArray, NDArray]:
     """Dispatch to the numpy (default) or jax MLS derivative backend.
 
-    ``check_conditioning`` (numpy backend only) fails loud on a near-singular MLS moment matrix; the
-    Gauss-quadrature assembly path passes ``True``, the SCNI path leaves it ``False`` (Issue #1485).
+    ``check_conditioning`` (numpy backend only) fails loud on a near-singular MLS moment matrix; the Gauss-quadrature
+    assembly path passes ``True``, the SCNI path leaves it ``False``.
     """
     if backend == "numpy":
         return shape_functions_and_grads_numpy(x_eval, nodes, rho, exponents, check_conditioning=check_conditioning)

@@ -1,16 +1,14 @@
-"""Which configuration of the meshless Galerkin pair a coupled solve accepts: the one owner (#3080).
+"""Which configuration of the meshless Galerkin pair a coupled solve accepts: the one owner.
 
 The pair's two halves assemble each its own operators, and the transpose identity ``A_FP = A_HJB^T`` the pair is
 built for (``check_solver_duality``'s Type A) can hold between them only when they built the same discretization, the
-same boundary terms and the same streamline-diffusion block; their drift blocks differ even then (#3083). #3080
-measures what a mismatch in each key changes, on a line. This module compares the keys `pair_mismatch` names, on what
-the two halves built, not on the configurations they were handed, so a pair from
-``create_paired_solvers`` and one built by hand are judged alike, and two configurations that build the same
-operators -- a ``domain`` predicate that clips no quadrature point against ``None``, an ``(N, 1)`` cloud against an
-``(N,)`` one -- are not told apart. ``backend`` is not compared: it selects how the MLS derivatives are computed, and
-#3080 measures a ``"jax"`` half against a ``"numpy"`` one at rounding (3.1e-16). The FP's own ``boundary_conditions=``
-(#2532), which the HJB half does not take, is not compared: a no-flux HJB beside an FP given its own Dirichlet 0, and
-the reverse, are admitted (#3104).
+same boundary terms and the same streamline-diffusion block; their drift blocks differ even then (#3083). This module
+compares the keys `pair_mismatch` names, on what the two halves built, not on the configurations they were handed, so
+a pair from ``create_paired_solvers`` and one built by hand are judged alike, and two configurations that build the
+same operators -- a ``domain`` predicate that clips no quadrature point against ``None``, an ``(N, 1)`` cloud against
+an ``(N,)`` one -- are not told apart. ``backend`` is not compared: it selects how the MLS derivatives are computed,
+and the two agree to rounding. The FP's own ``boundary_conditions=``, which the HJB half does not take, is not
+compared: a no-flux HJB beside an FP given its own Dirichlet 0, and the reverse, are admitted (#3104).
 
 Its callers: each coupler's constructor and ``MFGResidual.__init__``, beside their pairing guard
 (``assert_paired_solver_geometry``) and on each slot of a multi-slot coupler; ``create_paired_solvers`` on the pair it
@@ -32,7 +30,7 @@ if TYPE_CHECKING:
 
 
 def checked_streamline_diffusion_scale(value: Any, who: str) -> float:
-    """``value`` as a float, refused when it is not finite (#2975) or below 0.
+    """``value`` as a float, refused when it is not finite or below 0.
 
     Both halves read a scale at or below 0 as "off", so a negative scale would be a second spelling of 0 that the
     pair's value comparison calls unequal to it.

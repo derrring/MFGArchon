@@ -1,7 +1,6 @@
 r"""Finite Element Exterior Calculus (FEEC) — mixed structure-preserving discretization scaffold.
 
-Infrastructure foundation for structure-preserving Mean Field Games (a stepping stone toward
-**symplectic MFG**), deliberately a SCAFFOLD — not a finished solver.
+A scaffold, not a solver: it assembles the spaces and the operators of a mixed scheme for Mean Field Games.
 
 Motivation
 ----------
@@ -16,31 +15,23 @@ elementwise::
 
 i.e. **exact local conservation** — the structure-preserving core the de Rham complex provides.
 
-Scope (what this module IS and IS NOT)
---------------------------------------
-PROVIDED (assembles, tested) — the structure-preserving building blocks:
+Scope
+-----
+Provided:
   * the mixed ``RT0 x P0`` spaces (flux in ``H(div)``, density in ``L2``);
   * the divergence operator ``B[i,j] = int q_i (div F_j)`` (``density_dof x flux_dof``), exact per element;
   * the ``H(div)`` flux mass ``int F_i . F_j`` and the ``L2`` density mass ``int m_i m_j``;
   * an ``L2`` projection of a velocity field into the flux space (a convenience, not the commuting proj).
 
-NOT provided (research — fail loud, never silent):
+Not provided:
   * the coupled saddle-point HJB-FP solve (a block/Uzawa/Schur system, not the scalar ``M/dt + D K + C``);
-  * positivity / limiting — an ``RT/L2`` density is piecewise-constant and still NOT sign-preserving under
-    advection, so a negative step is NOT removed by FEEC (the binding constraint; needs
-    DG+limiters / FV-upwind / streamline diffusion);
+  * positivity / limiting — an ``RT/L2`` density is piecewise-constant and still NOT sign-preserving under advection,
+    so FEEC does not remove a negative step;
   * the nonlinear-Hamiltonian coupling (value in ``H1`` -> flux velocity in ``H(div)`` welded through ``H``);
-  * a symplectic time integrator (the current base is implicit Euler).
+  * a symplectic time integrator.
 
-Design guardrails (from the FEEC variant study, 2026-07-04; Joplin Dev "FEEC + symplectic MFG roadmap")
--------------------------------------------------------------------------------------------------------
-  * This is a **sibling family**, not an extension of the scalar-nodal :class:`WeakFormDiscretization`:
-    a mixed system has block operators + vector flux DOFs (no per-DOF coordinate) + no nodal density, so
-    it does NOT satisfy that protocol. Keep it a clean, separate, TYPED family; do NOT fork the WeakForm
-    base into a divergent parallel path (the single-source-of-truth failure class this codebase guards).
-  * FEEC **complements**, does not subsume, the primal adjoint-consistency (``A_FP = A_HJB^T``) thesis,
-    and it does NOT fix the ``O(h)`` advective gap (that is nonlinear-``H`` linearization + gradient
-    recovery, not a flux-space defect). Do not claim otherwise.
+It does not satisfy the scalar-nodal :class:`WeakFormDiscretization`: a mixed system has block operators, vector flux
+DOFs with no per-DOF coordinate, and no nodal density.
 """
 
 from __future__ import annotations
@@ -68,10 +59,10 @@ def _import_skfem():
 class MixedWeakFormDiscretization(Protocol):
     """Block operators a mixed (structure-preserving / FEEC) MFG solver needs.
 
-    Unlike :class:`WeakFormDiscretization` (one scalar-nodal space, every operator ``(n_dof, n_dof)``),
-    a mixed FEEC discretization carries TWO spaces — an ``H(div)`` flux and an ``L2`` density — and block
-    operators between them. Concrete implementations (e.g. :class:`RaviartThomasDiscretization`) assemble
-    these; the coupled solve lives in a mixed solver family, not in the scalar ``WeakForm*`` base.
+    Unlike :class:`WeakFormDiscretization` (one scalar-nodal space, every operator ``(n_dof, n_dof)``), a mixed FEEC
+    discretization carries TWO spaces — an ``H(div)`` flux and an ``L2`` density — and block operators between them.
+    Concrete implementations (e.g. :class:`RaviartThomasDiscretization`) assemble these; the coupled solve is not in
+    the library.
     """
 
     @property
@@ -104,9 +95,9 @@ class MixedWeakFormDiscretization(Protocol):
 class RaviartThomasDiscretization:
     """Lowest-order mixed FEEC discretization: ``RT0`` flux (``H(div)``) x ``P0`` density (``L2``).
 
-    On a triangular (2D) or tetrahedral (3D) ``skfem`` mesh. Implements the structure-preserving building
-    blocks of :class:`MixedWeakFormDiscretization`; the coupled MFG solve is intentionally NOT here — see
-    the module docstring. Satisfies ``isinstance(disc, MixedWeakFormDiscretization)``.
+    On a triangular (2D) or tetrahedral (3D) ``skfem`` mesh. Implements the structure-preserving building blocks of
+    :class:`MixedWeakFormDiscretization`; the coupled MFG solve is not provided (see the module docstring). Satisfies
+    ``isinstance(disc, MixedWeakFormDiscretization)``.
     """
 
     def __init__(self, mesh: skfem.Mesh) -> None:
@@ -179,9 +170,8 @@ class RaviartThomasDiscretization:
         r"""``L2``-project a nodal velocity field into the ``RT0`` flux space (a convenience for the
         coupling scaffold; NOT the commuting/canonical projection the full FEEC theory would use).
 
-        ``velocity`` is ``(dim, n_points)`` at the density quadrature points; returns ``RT0`` DOFs.
-        The load-bearing MFG coupling (mapping the ``H1`` value gradient into ``H(div)`` through the
-        nonlinear Hamiltonian) is a research step and is NOT solved here.
+        ``velocity`` is ``(dim, n_points)`` at the density quadrature points; returns ``RT0`` DOFs. It does not map
+        the ``H1`` value gradient into ``H(div)`` through a nonlinear Hamiltonian.
         """
         raise NotImplementedError(
             "project_velocity_to_flux is a scaffold hook: the canonical (commuting) RT projection of the "

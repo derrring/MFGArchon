@@ -7,13 +7,11 @@ a ``WeakFormDiscretization`` (stiffness ``K``, mass ``M``, gradient-projection
 Galerkin (point cloud + MLS). A concrete subclass supplies only the
 discretization and the boundary-condition strategy (the BC hooks).
 
-Time discretization: implicit Euler (backward), its time derivative on the discretization's
-``time_mass``, as the FP solver's (#2845). Two nonlinearity modes:
+Time discretization: implicit Euler (backward), its time derivative on the discretization's ``time_mass``, as the FP
+solver's. Two nonlinearity modes:
 - Picard (default): ``H`` evaluated at the previous iterate's gradient.
 - Newton (``use_newton=True``): full/semismooth Newton per timestep with the
   Hamiltonian Jacobian ``H.dp()`` (Clarke element for nondifferentiable ``H``).
-
-Issue #1131 Phase 2.
 """
 
 from __future__ import annotations
@@ -61,16 +59,16 @@ class WeakFormHJBSolver(BaseHJBSolver):
     boundary nodes for point clouds).
     """
 
-    # The inner solver when solve_hjb_system is not told: Picard. MeshlessGalerkinHJBSolver sets its
-    # own from its constructor (#2419: the override that did this forwarded **kwargs).
+    # The inner solver when solve_hjb_system is not told: Picard. MeshlessGalerkinHJBSolver sets its own from its
+    # constructor.
     _use_newton_default: bool = False
 
     def __init__(self, problem: MFGProblem, discretization: WeakFormDiscretization) -> None:
         super().__init__(problem)
-        # #1642 ruling (ii): a weak-form solver binds a coupling cost against its own discretization or refuses it. On a
-        # grid problem the energies are the problem's, bound on its grid nodes and measure, and the coupled route would
-        # read them at the dofs by index, a coefficient as a point value (#2672). Off a grid the problem binds no
-        # coupling cost, and this solver binds it on its own discretization below (stage 1b-2).
+        # A weak-form solver binds a coupling cost against its own discretization or refuses it. On a grid problem the
+        # energies are the problem's, bound on its grid nodes and measure, and the coupled route would read them at the
+        # dofs by index, a coefficient as a point value. Off a grid the problem binds no coupling cost, and this solver
+        # binds it on its own discretization below.
         bound = [name for name in ("coupling_energy", "terminal_energy") if getattr(problem, name, None) is not None]
         if bound:
             raise NotImplementedError(
@@ -83,12 +81,12 @@ class WeakFormHJBSolver(BaseHJBSolver):
             )
         self._disc = discretization
         self._n_dof = discretization.n_dof
-        # A discretization may keep the caller's array (#2779), so the points it was built on are copied here.
+        # A discretization may keep the caller's array, so the points it was built on are copied here.
         self._dof_points = np.array(discretization.dof_coordinates, dtype=float)
         self._dof_points.flags.writeable = False
         self._K = discretization.stiffness()
         self._M = discretization.mass()
-        # The time derivative's mass, lumped for P1 FEM (#2845); the source, H and the mass a solve measures keep M.
+        # The time derivative's mass, lumped for P1 FEM; the source, H and the mass a solve measures keep M.
         self._M_time = time_mass(discretization, self._M)
         self._R_grad = discretization.gradient_projection()
         self._G_grad: list[sparse.csr_matrix] | None = None
@@ -104,12 +102,11 @@ class WeakFormHJBSolver(BaseHJBSolver):
 
     @property
     def dof_points(self) -> NDArray:
-        """The points this solver's DOFs sat at when it was built, in their order: an (N, d) read-only copy taken
-        then. A coupling loop compares them with the points of the problem it solves (`assert_paired_solver_geometry`,
-        #2775)."""
+        """The points this solver's DOFs sat at when it was built, in their order: an (N, d) read-only copy taken then.
+        A coupling loop compares them with the points of the problem it solves (`assert_paired_solver_geometry`)."""
         return self._dof_points
 
-    # --- The coupling cost, bound on this solver's own discretization (#1642 stage 1b-2) ------------------------
+    # --- The coupling cost, bound on this solver's own discretization -------------------------------------------
     def _coupling_point_measure(self) -> PointMeasure | None:
         """The point measure this solver binds ``Model.coupling_cost`` on: its dofs, in their order, which is the order
         of the density it reads, each with its quadrature weight. None, the default, binds none, and a declared cost is
@@ -121,9 +118,8 @@ class WeakFormHJBSolver(BaseHJBSolver):
 
     def _bind_coupling_costs(self, cost: Any, terminal: Any) -> tuple[CouplingBinding | None, CouplingBinding | None]:
         """``Model.coupling_cost`` and ``Model.terminal_coupling`` bound on one `_coupling_point_measure` through
-        ``bind_on_measure``, the one place a point measure is put to use, so the two share one quadrature (#1642 stage
-        1b-2, stage 1b's G line); None for each one absent, and each refused by name where this solver has no measure
-        to bind it on."""
+        ``bind_on_measure``, the one place a point measure is put to use, so the two share one quadrature; None for
+        each one absent, and each refused by name where this solver has no measure to bind it on."""
         if cost is None and terminal is None:
             return None, None
         measure = self._coupling_point_measure()
@@ -152,13 +148,13 @@ class WeakFormHJBSolver(BaseHJBSolver):
         return bound(cost), bound(terminal)
 
     def coupling_binding(self) -> CouplingBinding | None:
-        """``Model.coupling_cost`` bound on this solver's own discretization at construction, or None with no cost
-        (#1642 stage 1b-2): never the problem's grid binding, which this solver refuses."""
+        """``Model.coupling_cost`` bound on this solver's own discretization at construction, or None with no cost:
+        never the problem's grid binding, which this solver refuses."""
         return self._coupling_binding
 
     def terminal_binding(self) -> CouplingBinding | None:
         """``Model.terminal_coupling`` bound on the measure `coupling_binding` is bound on, at construction, or None
-        with no G (#1642, stage 1b's G line): never the problem's grid binding, which this solver refuses."""
+        with no G: never the problem's grid binding, which this solver refuses."""
         return self._terminal_binding
 
     # --- Boundary-condition strategy (subclass-supplied) ----------------------
@@ -166,7 +162,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
         raise NotImplementedError
 
     def _dirichlet_dofs_and_values(self, t: float | None = None) -> tuple[NDArray, NDArray]:
-        """The Dirichlet dofs and their values, read at ``t``, the time of the level solved for (#2512 row B2)."""
+        """The Dirichlet dofs and their values, read at ``t``, the time of the level solved for."""
         raise NotImplementedError
 
     def _apply_bc_to_system(
@@ -174,10 +170,9 @@ class WeakFormHJBSolver(BaseHJBSolver):
     ) -> tuple[sparse.csr_matrix, NDArray]:
         """Condense the linear system onto interior dofs for Dirichlet BC, its values read at ``t``.
 
-        ``homogeneous=True`` zeroes the boundary lift — used for the Newton CORRECTION, whose boundary
-        increment is 0 (``U_current`` already carries ``u=g``). Lifting the correction by the actual
-        Dirichlet values ``g`` adds a spurious ``-A[int,dofs]@g`` term that corrupts the interior
-        update (Issue #1489)."""
+        ``homogeneous=True`` zeroes the boundary lift — used for the Newton CORRECTION, whose boundary increment is 0
+        (``U_current`` already carries ``u=g``). A lift by ``g`` there would add a spurious ``-A[int,dofs]@g`` to the
+        interior update."""
         raise NotImplementedError
 
     def _weak_bc_terms(self, D: float, t: float | None = None) -> tuple[sparse.csr_matrix | None, NDArray | None]:
@@ -193,35 +188,28 @@ class WeakFormHJBSolver(BaseHJBSolver):
     def _robin_operator_terms(self, D: float):
         """Optional Robin boundary operator augmentation ``alpha*u + beta*du/dn = g``.
 
-        Returns ``(A_robin, rhs_robin)`` to ADD to the spatial operator ``M_t/dt + D*K`` (M_t the time mass, #2845)
-        and each timestep RHS, or ``(None, None)`` for no Robin BC. Unlike ``_weak_bc_terms``
-        (Nitsche, which SKIPS condensation), this term COEXISTS with Dirichlet condensation:
-        the Robin dofs stay free (the operator term carries the BC) while any Dirichlet dofs
-        still condense. Default no-op: only the FEM solver overrides this (with the D-scaled
-        boundary mass + load); the meshless Nitsche path is unperturbed (Issue #1237)."""
+        Returns ``(A_robin, rhs_robin)`` to ADD to the spatial operator ``M_t/dt + D*K`` (M_t the time mass) and each
+        timestep RHS, or ``(None, None)`` for no Robin BC. Unlike ``_weak_bc_terms`` (Nitsche, which SKIPS
+        condensation), this term COEXISTS with Dirichlet condensation: the Robin dofs stay free (the operator term
+        carries the BC) while any Dirichlet dofs still condense. Default no-op: only the FEM solver overrides this
+        (with the D-scaled boundary mass + load)."""
         return None, None
 
     def _stabilization_terms(self, u: NDArray, D: float):
         """Optional symmetric stabilization operator added to BOTH the Newton residual
         (as ``S @ u``) and the Newton Jacobian (as ``S``), recomputed each Newton iterate.
 
-        Returns a symmetric sparse matrix ``S`` or ``None``. Default no-op (FEM is
-        unaffected and byte-identical). Meshless Galerkin overrides this to return the
-        streamline-diffusion block; because the SAME symmetric ``S`` is added to the FP
-        advection operator, ``A_FP = A_HJB^T`` is preserved (Issue #1145, Bug B)."""
+        Returns a symmetric sparse matrix ``S`` or ``None``. Default ``None``. Meshless Galerkin overrides this to
+        return the streamline-diffusion block, the symmetric ``S`` its FP solver adds to the advection."""
         return None
 
     # --- Gradient recovery: mass-lumped L2 projection grad_d(u) = G_d @ u -----
     def _build_gradient_operators(self) -> None:
-        # Row-sum mass lumping (M_lumped = M.sum(axis=1)) keeps gradient recovery cheap and
-        # diagonal, and is exact-order for P1 (every row sum is a positive fraction of the element
-        # measure). It is INVALID for P2+ Lagrange: the vertex shape function integrates to ~0 over
-        # a triangle (int lambda(2 lambda - 1) = 0) and to a NEGATIVE value over a tetrahedron, so
-        # the consistent-mass row sum at every vertex DOF is ~0 or < 0. The old clamp
-        # (M_lumped < 1e-15 -> 1e-15) then turned that into 1e-15, and 1/1e-15 = 1e15 multiplied the
-        # recovered vertex gradient into garbage (recovered grad of u = x came out ~1e-3 or ~-6e12
-        # at P2 vertices), silently feeding nonsense into H(grad u). Fail loud instead; a
-        # consistent-mass L2 projection (grad = M^{-1} R) is the fix for P2+ (#1252, 2026-06-10 audit).
+        # Row-sum mass lumping (M_lumped = M.sum(axis=1)) keeps gradient recovery cheap and diagonal, and is exact-order
+        # for P1 (every row sum is a positive fraction of the element measure). It is INVALID for P2+ Lagrange: the
+        # vertex shape function integrates to ~0 over a triangle (int lambda(2 lambda - 1) = 0) and to a NEGATIVE value
+        # over a tetrahedron, so the consistent-mass row sum at every vertex DOF is ~0 or < 0. A vanishing row sum is
+        # refused here; P2 takes the consistent-mass L2 projection (grad = M^{-1} R).
         if self._G_grad is not None:
             return
         M_lumped = np.array(self._M.sum(axis=1)).ravel()
@@ -244,17 +232,16 @@ class WeakFormHJBSolver(BaseHJBSolver):
     def _apply_gradient_operator(self, d: int, u: NDArray) -> NDArray:
         """Apply the d-th gradient operator to u (i.e. compute G_d @ u = grad_d u).
 
-        Default: lumped-mass L2 projection stored in ``self._G_grad[d]``. Subclasses
-        override this for non-lumped recovery (e.g. P2 FEM consistent-mass path, #1252).
+        Default: lumped-mass L2 projection stored in ``self._G_grad[d]``. Subclasses override this for non-lumped
+        recovery (e.g. P2 FEM's consistent-mass path).
         """
         return self._G_grad[d] @ u
 
     def _hamiltonian_jacobian_term(self, dH_dp_d: NDArray, d: int) -> sparse.csr_matrix:
         """Build the d-th Jacobian term for the Hamiltonian coupling: M @ diag(dH/dp_d) @ G_d.
 
-        Default: exact term using the lumped-mass gradient operator stored in
-        ``self._G_grad[d]``. Subclasses may return an inexact but sparse approximation,
-        as long as the residual F(U) = 0 fixed point is correct (#1252).
+        Default: exact term using the lumped-mass gradient operator stored in ``self._G_grad[d]``. Subclasses may
+        return an inexact but sparse approximation, as long as the residual F(U) = 0 fixed point is correct.
         """
         return self._M @ sparse.diags(dH_dp_d) @ self._G_grad[d]
 
@@ -278,11 +265,11 @@ class WeakFormHJBSolver(BaseHJBSolver):
         max_iterations: int,
         t_idx: int = -1,
     ) -> NDArray:
-        """One HJB timestep via Newton iteration (supports semismooth H). A step that exhausts ``max_iterations``
-        goes to the owner of inner failures (#2644).
+        """One HJB timestep via Newton iteration (supports semismooth H). A step that exhausts ``max_iterations`` goes
+        to the owner of inner failures.
 
         Residual: F(U) = (M_t/dt)(U - U_next) + D*K*U + M*H(grad U) - rhs_coupling, with M_t the time mass
-        (``_M_time``: lumped for P1 FEM, #2845) and M the consistent mass.
+        (``_M_time``: lumped for P1 FEM) and M the consistent mass.
         Jacobian: J = M_t/dt + D*K + sum_d M @ diag(dH/dp_d) @ G_d.
 
         Stop: ``||delta / dt||`` within `hjb_step_threshold`'s bound at rtol ``tolerance``, with ``delta`` the last
@@ -303,8 +290,8 @@ class WeakFormHJBSolver(BaseHJBSolver):
 
         A_extra, rhs_extra = self._weak_bc_terms(D, t)
         weak_bc = A_extra is not None
-        # Robin operator augmentation (Issue #1237): the boundary mass enters the Jacobian
-        # (and the residual via A_robin @ U); the boundary load enters the residual as -rhs_robin.
+        # Robin operator augmentation: the boundary mass enters the Jacobian (and the residual via A_robin @ U); the
+        # boundary load enters the residual as -rhs_robin.
         A_robin, rhs_robin = self._robin_operator_terms(D)
         J_fixed = self._M_time / dt + D * self._K
         if weak_bc:
@@ -363,10 +350,9 @@ class WeakFormHJBSolver(BaseHJBSolver):
                 if rhs_robin is not None:
                     residual = residual - rhs_robin
 
-            # Optional symmetric stabilization (e.g. streamline diffusion) for the
-            # canonical HJB residual -u_t + H - (sigma^2/2) Delta u = 0; recomputed each
-            # iterate (depends on the current gradient). The same S is added to the FP
-            # advection block, preserving A_FP = A_HJB^T (default None -> FEM unaffected).
+            # Optional symmetric stabilization (e.g. streamline diffusion) for the canonical HJB residual -u_t + H -
+            # (sigma^2/2) Delta u = 0; recomputed each iterate (depends on the current gradient). The FP adds the same S
+            # to its advection block. None by default.
             S_stab = self._stabilization_terms(U_current, D)
             if S_stab is not None:
                 residual = residual + S_stab @ U_current
@@ -379,9 +365,8 @@ class WeakFormHJBSolver(BaseHJBSolver):
 
             if condense:
                 residual[d_dofs] = 0.0
-                # Issue #1489 (S2): the Newton correction has a homogeneous boundary increment
-                # (delta[d_dofs]=0, since U_current already carries u=g from line ~198), so condense
-                # with a ZERO boundary lift. Lifting by g here corrupts every interior value.
+                # The Newton correction has a homogeneous boundary increment (delta[d_dofs]=0, since U_current already
+                # carries u=g), so condense with a zero boundary lift.
                 J_bc, res_bc = self._apply_bc_to_system(J, -residual, homogeneous=True, t=t)
                 delta = np.zeros(N)
                 delta[interior] = spsolve(J_bc, res_bc)
@@ -416,8 +401,8 @@ class WeakFormHJBSolver(BaseHJBSolver):
 
         `BaseHJBSolver.solve` passes the terminal condition, tiled over time, as the coupling iterate. The Picard
         branch evaluates H at that iterate's gradient, so its answer would be the HJB frozen at the terminal
-        condition's gradient, a choice the caller never made (#2642). It is refused there; the Newton branch does
-        not read the iterate and is unchanged.
+        condition's gradient, a choice the caller never made. It is refused there; the Newton branch does not read
+        the iterate.
         """
         if not self._use_newton_default:
             raise ValueError(
@@ -448,14 +433,11 @@ class WeakFormHJBSolver(BaseHJBSolver):
     ) -> NDArray:
         """Solve the HJB system backward in time on the weak-form operators.
 
-        ``source_term(t, x) -> (N,)`` is the MMS forcing S of ``-u_t + H - D*Lap(u) = S``, with x the
-        solver's own ``(N, d)`` dof coordinates -- the same convention BaseHJBSolver documents and
-        HJBFDMSolver uses, evaluated at the time level being solved (#2020). It is SUBTRACTED, per
-        that contract: ``F(u) = (u - u_next)/dt + H - S``.
+        ``source_term(t, x) -> (N,)`` is the MMS forcing S of ``-u_t + H - D*Lap(u) = S``, with x the solver's own
+        ``(N, d)`` dof coordinates -- the same convention BaseHJBSolver documents and HJBFDMSolver uses, evaluated at
+        the time level being solved. It is SUBTRACTED, per that contract: ``F(u) = (u - u_next)/dt + H - S``.
 
-        Before #2020 this parameter was swallowed by ``**kwargs``: passing it raised nothing, changed
-        nothing, and a convergence order measured through here was an order for the sourceless PDE.
-        The ``**kwargs`` is gone (#2419), so a keyword this signature does not name raises.
+        A keyword this signature does not name raises.
 
         ``use_newton=None`` takes the solver's default, ``_use_newton_default``: Picard here, and the
         constructor's ``use_newton`` on the meshless-Galerkin solver.
@@ -466,15 +448,11 @@ class WeakFormHJBSolver(BaseHJBSolver):
         stop and reads neither.
 
         ``M_density`` and ``U_terminal`` are required: both branches read them. ``U_coupling_prev`` is required on
-        the Picard branch, which evaluates H at its gradient, and unused by the Newton inner solver. Each used to
-        default when omitted -- the density to ``1/N``, the other two to zeros -- and a Picard solve with a zero
-        iterate freezes H at p = 0: the backward heat equation with source ``-H(x, m, 0)``, which for #2642's
-        ``H = |p|^2 / 2`` is the heat equation itself.
+        the Picard branch, which evaluates H at its gradient, and unused by the Newton inner solver.
         """
         # The solution's row handed at the door, its terminal value, is read before any work and refused here if it is
-        # not finite; every other array is judged by the step that reads it (#2975). The deprecated alias is the row only
-        # where U_terminal is None, the solver's own precedence below; beside U_terminal it is discarded, and not judged
-        # (#2981's review 3).
+        # not finite; every other array is judged by the step that reads it. The deprecated alias is the row only where
+        # U_terminal is None, the solver's own precedence below; beside U_terminal it is discarded, and not judged.
         refuse_a_non_finite_read(
             f"{type(self).__name__}.solve_hjb_system",
             "its door",
@@ -485,7 +463,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
         )
         if use_newton is None:
             use_newton = self._use_newton_default
-        # Only the Newton branch iterates within a step, so only it keeps a record of inner failures (#2644).
+        # Only the Newton branch iterates within a step, so only it keeps a record of inner failures.
         if use_newton:
             max_newton_iterations = checked_inner_budget(
                 max_newton_iterations, "max_newton_iterations", type(self).__name__
@@ -494,8 +472,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
             self._begin_inner_solve_record()
         else:
             self._inner_solve_failures = None
-        # Issue #1071: named explicitly (not swallowed by **kwargs) so a multi-population
-        # cross-density trajectory fails loud rather than silently decoupling.
+        # Named explicitly so that a multi-population cross-density trajectory is refused.
         if cross_density is not None:
             raise NotImplementedError(
                 "WeakFormHJBSolver does not support multi-population cross-density coupling "
@@ -545,8 +522,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
         if M_density.ndim == 1:
             M_density = np.tile(M_density, (Nt + 1, 1))
 
-        # D = sigma^2 / 2 via the single-source converter (Issue #811) -- matches the FP
-        # _diffusion_coefficient / adjoint mode. One scalar D: an array or callable is refused (#2376).
+        # One scalar D = sigma^2 / 2, as the FP solver's: an array or callable volatility is refused.
         volatility, _ = resolve_volatility_override(
             volatility, volatility_kind, problem=self.problem, consumer=f"{type(self).__name__}.solve_hjb_system"
         )
@@ -561,9 +537,8 @@ class WeakFormHJBSolver(BaseHJBSolver):
         weak_bc = A_extra is not None
         if weak_bc:
             A_system = A_system + A_extra
-        # Robin operator augmentation (Issue #1237): D-scaled boundary mass folded into the
-        # implicit operator; rhs_robin (boundary load) added to each timestep RHS below. No-op
-        # for non-Robin problems, so the natural/Dirichlet paths stay byte-identical.
+        # Robin operator augmentation: D-scaled boundary mass folded into the implicit operator; rhs_robin (boundary
+        # load) added to each timestep RHS below. No-op for non-Robin problems.
         A_robin, rhs_robin = self._robin_operator_terms(D)
         if A_robin is not None:
             A_system = A_system + A_robin
@@ -578,8 +553,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
                     D=D,
                     dt=dt,
                     t=n * dt,
-                    # The residual SUBTRACTS rhs_coupling, and the contract subtracts S, so this is
-                    # the source slot -- no change needed inside _solve_timestep_newton.
+                    # The residual SUBTRACTS rhs_coupling, and the contract subtracts S, so this is the source slot.
                     rhs_coupling=_source_at(n * dt),
                     t_idx=n,
                     max_iterations=max_newton_iterations,
@@ -598,17 +572,9 @@ class WeakFormHJBSolver(BaseHJBSolver):
                         ),
                         dtype=float,
                     ).ravel()
-                    # MINUS. The canonical equation (the MFGProblem class docstring) is
-                    # -u_t + H - (sigma^2/2) Lap(u) = S, so backward Euler gives
-                    # (M_t/dt + D*K) U[n] = (M_t/dt) U[n+1] - M @ H: H moves to the RHS with a sign
-                    # flip. This read `+=` from the file's FIRST version (d9f66701, #773) until
-                    # #2023 -- and that version stated the correct algebra in a comment three lines
-                    # above the code, `M/dt*u^n = M/dt*u^{n+1} - D*K*u^n - H_rhs`, then "rearranged"
-                    # it to `+ source` on the very next line. #1131 (675e0049) only relocated it
-                    # here. The DEFAULT path (use_newton=False) was affected; the Newton branch
-                    # forty lines up always had it right, so one method solved two equations.
-                    # Measured on H = c constant with u_T = 0, where u(0) = -c*T is exact: picard
-                    # returned +c*T at c = 1, 2 and -3, against FDM and Newton both giving -c*T.
+                    # MINUS. The canonical equation (the MFGProblem class docstring) is -u_t + H - (sigma^2/2) Lap(u) =
+                    # S, so backward Euler gives (M_t/dt + D*K) U[n] = (M_t/dt) U[n+1] - M @ H: H moves to the RHS with
+                    # a sign flip.
                     rhs -= self._M @ H_values
                 rhs = rhs + _source_at(n * dt)
                 if rhs_robin is not None:

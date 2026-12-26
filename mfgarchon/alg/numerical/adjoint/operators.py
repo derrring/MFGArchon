@@ -4,16 +4,9 @@ Adjoint-consistent operator construction utilities.
 This module provides tools for constructing discrete operators that satisfy
 the adjoint relationship A_FP = A_HJB^T.
 
-WHICH INNER PRODUCT (#2243). Every NEUMANN adjointness statement in this module is taken in the GRID
-MEASURE ``W = diag(w)``, ``w`` the trapezoid weights from `utils.numerical.quadrature`, and not in
-the uniform one. `A_FP = A_HJB^T` above is the uniform statement and is the one that does NOT hold
-at a Neumann wall: measured on `build_diffusion_matrix_1d` at N=7, ``|A - A^T| = 1.44e-02`` while
-``|WA - (WA)^T| = 0``. That is the same substitution #2145 found behind ``1^T L = 0`` -- this grid
-is endpoint-inclusive, the wall lies ON the end node, and uniform weights are not the measure it
-carries. Before #2243 the wall row was ``half_wall`` and the two statements were the other way
-round, which is why this docstring used to say "symmetric". A periodic axis is the exception and is stated
-as bare symmetry throughout, correctly: it has no wall row, and measured it gives
-``max|A - A^T| = 0.000e+00`` against ``max|WA - (WA)^T| = 1.200e-03``.
+Which inner product: at a Neumann wall the diffusion matrix is self-adjoint in the grid measure ``W = diag(w)``, with
+``w`` the trapezoid weights of `utils.numerical.quadrature`: ``W A = (W A)^T``, while ``A != A^T``. The grid is
+endpoint-inclusive, so the wall lies on the end node, and uniform weights are not the measure it carries.
 
 Key utilities:
 - Diffusion operator construction (self-adjoint in the grid measure; see above)
@@ -28,19 +21,14 @@ For Semi-Lagrangian schemes with operator splitting:
     FP:  m^{n+1} = Diffuse(Splat(m^n, x_dest))
 
 Adjoint relationships:
-1. **Diffusion**: If both use the same Neumann BC, the diffusion matrices are self-adjoint in the
-   grid measure -- ``W A = (W A)^T``, not ``A = A^T``. See the note at the top of this module.
+1. **Diffusion**: If both use the same Neumann BC, the diffusion matrices are self-adjoint in the grid measure --
+   ``W A = (W A)^T``, not ``A = A^T`` (above).
 
 2. **Advection**: Interpolation and Splatting are adjoint for interior points
    if weights are transposed. Boundary handling must match:
    - HJB uses reflect → FP must use reflect
    - HJB uses clamp → FP must use clamp
    (This is enforced by bc_utils.py)
-
-References:
------------
-- Issue #704: Unified adjoint module
-- Issue #625 (state-dependent BC coupling)
 """
 
 from __future__ import annotations
@@ -94,7 +82,7 @@ def build_diffusion_matrix(
     bc_type: str = "neumann",
 ) -> sparse.csr_matrix:
     """
-    Build diffusion matrix for Crank-Nicolson scheme (truly dimension-agnostic).
+    Build diffusion matrix for Crank-Nicolson scheme (any dimension).
 
     Uses Kronecker product construction for arbitrary dimensions:
         L_nD = L_1 ⊗ I_2 ⊗ ... ⊗ I_n + I_1 ⊗ L_2 ⊗ ... ⊗ I_n + ...
@@ -109,18 +97,14 @@ def build_diffusion_matrix(
         dt: Time step
         theta: Crank-Nicolson parameter (0.5=CN, 1.0=implicit Euler)
         bc_type: Boundary condition type ('neumann' or 'dirichlet'). A periodic axis has none here:
-            `LaplacianOperator` takes it with ``periods=`` (#3125).
+            `LaplacianOperator` takes it with ``periods=``.
 
     Returns:
         Sparse CSR matrix of shape (prod(grid_shape), prod(grid_shape))
 
     Note:
-        For Neumann it is self-adjoint **in the grid
-        measure** since #2243 -- ``W A = (W A)^T``, and ``A != A^T``; this dispatcher routes
-        ndim == 1 to `build_diffusion_matrix_1d` and ndim >= 2 through `_build_1d_laplacian`, and
-        both carry the same wall, so the statement does not change with the dimension. Adjoint
-        consistency in an MFG system is a statement in the measure the grid carries; see the note
-        at the top of this module for why the uniform one is the wrong pairing here.
+        For Neumann it is self-adjoint **in the grid measure**, in any dimension: ``W A = (W A)^T``, and ``A != A^T``.
+        See the top of this module.
     """
     # Normalize inputs
     if isinstance(grid_shape, int):
@@ -148,16 +132,12 @@ def build_diffusion_matrix(
         Nd = grid_shape[d]
         alpha_d = diffusion_from_volatility(volatility) * dt / dx[d] ** 2
 
-        # 1D Laplacian: L = [-1, 2, -1] / dx²
-        # For (I - θ·α·L), we need to add θ·α times the Laplacian contribution
+        # The negative 1D Laplacian times dx², [-1, 2, -1], so theta * alpha times it is added
         L_1d = _build_1d_laplacian(Nd, bc_type)
 
         # Kronecker product: I ⊗ ... ⊗ L_d ⊗ ... ⊗ I
         L_nd = _kron_with_identity(L_1d, d, grid_shape)
 
-        # Accumulate: A = A - θ·α_d·L_nd  (note: L has negative off-diagonals)
-        # Actually L_1d is the negative Laplacian (2 on diagonal, -1 off)
-        # So we ADD θ·α_d·L_nd to get (I + θ·α_d·(-Δ))
         A = A + theta * alpha_d * L_nd
 
     return A.tocsr()
@@ -168,13 +148,7 @@ BC_TYPES: tuple[str, ...] = ("neumann", "dirichlet")
 
 
 def _checked_bc_type(bc_type: str, builder: str) -> str:
-    """Reject a `bc_type` no branch below handles, instead of silently taking an else (#2242).
-
-    Every builder here dispatched on `bc_type` with an implicit fallthrough, so an unrecognised
-    string returned a well-formed matrix for some OTHER boundary condition. That is how
-    `build_diffusion_matrix_2d`'s missing Dirichlet branch stayed invisible: asking for Dirichlet
-    and asking for nonsense produced byte-identical matrices, and neither raised.
-    """
+    """Refuse a `bc_type` that no branch below handles, instead of building the matrix of another boundary condition."""
     if bc_type not in BC_TYPES:
         raise ValueError(
             f"{builder}: bc_type must be one of {list(BC_TYPES)}, got {bc_type!r}. It is rejected "
@@ -185,8 +159,8 @@ def _checked_bc_type(bc_type: str, builder: str) -> str:
 
 
 def _refuse_periodic_from_geometry(geometry: object, builder: str) -> None:
-    """A builder that holds a geometry takes its periodic axes from it (#3125), and this module has no periodic
-    closure (`LaplacianOperator` takes one with ``periods=``). So a geometry with a periodic axis is refused."""
+    """A builder that holds a geometry takes its periodic axes from it, and this module has no periodic closure
+    (`LaplacianOperator` takes one with ``periods=``). So a geometry with a periodic axis is refused."""
     periodic = periodic_axes(geometry)
     if periodic:
         raise NotImplementedError(
@@ -217,23 +191,8 @@ def _build_1d_laplacian(N: int, bc_type: str) -> sparse.csr_matrix:
     L = sparse.diags(diagonals, offsets, shape=(N, N), format="lil")
 
     if bc_type == "neumann":
-        # The SEVENTH implementation of the wall #2237 censused, and the one it could not see: its
-        # sweep looked for a `dt/dx^2` beside a tridiagonal assembly, and this builds the bare
-        # Laplacian with `alpha` applied later by `build_diffusion_matrix`. It carried its own
-        # `1.0` -- the half wall -- and reaching it needed ndim >= 2, where the 1D probe never went.
-        #
-        # It moves with the rest in #2243 because it is not an independent choice: `build_diffusion_matrix`
-        # routes ndim == 1 to `build_diffusion_matrix_1d` and ndim >= 2 here, so leaving this at the
-        # half wall would make ONE function return a different wall depending on the dimension.
-        # Measured before the switch: `build_diffusion_matrix((5,5))` and `build_diffusion_matrix_2d((5,5))`
-        # agreed to 0.000e+00, and both agree again after it.
-        #
-        # Ghost-point reflection `u_{-1} = u_1`: the wall row is `[factor, -factor]` against the
-        # interior `[-1, 2, -1]`, so `mirror` doubles the off-diagonal rather than halving the
-        # diagonal. The comment here used to say "ghost cell equals interior" -- a treatment the
-        # code did not implement. That is the same shape as the three #2237 found, and a FOURTH
-        # instance of it: #2237 never touched this function (`git show c4cac0c9 -- operators.py`
-        # does not mention it), which is the other half of it having stayed invisible.
+        # Ghost-point reflection `u_{-1} = u_1`: the wall row is `[factor, -factor]` against the interior `[-1, 2, -1]`,
+        # so `mirror` doubles the off-diagonal. `build_diffusion_matrix_1d` has the same wall.
         factor = wall_factor("mirror")
         L[0, 0] = L[N - 1, N - 1] = factor
         L[0, 1] = L[N - 1, N - 2] = -factor
@@ -262,12 +221,7 @@ def _kron_with_identity(L_1d: sparse.spmatrix, dim: int, grid_shape: tuple[int, 
     ndim = len(grid_shape)
     result = sparse.csr_matrix(L_1d)
 
-    # Kronecker products: left (dims < dim) and right (dims > dim)
-    # Order matters: for row-major ordering, we do right-to-left
-    # result = I_{dim+1} ⊗ ... ⊗ I_{n-1} ⊗ L_dim ⊗ I_0 ⊗ ... ⊗ I_{dim-1}
-    # Actually for standard row-major (C-order), the Kronecker structure is:
-    # The last index varies fastest, so:
-    # L acting on dim d means: I_{n-1} ⊗ ... ⊗ I_{d+1} ⊗ L_d ⊗ I_{d-1} ⊗ ... ⊗ I_0
+    # In C order the last index varies fastest, so the operator on axis `dim` is I_left ⊗ L_dim ⊗ I_right
 
     # Build from right to left
     # Start with L_1d, then kron with identities
@@ -313,36 +267,15 @@ def build_diffusion_matrix_1d(
         Sparse CSR matrix of shape (Nx, Nx)
 
     Note:
-        For Neumann BC the matrix is self-adjoint **in the grid measure** since #2243 --
-        ``W A = (W A)^T`` with ``W`` the trapezoid weights the endpoint-inclusive grid carries
-        (#2145), and ``A != A^T`` by 1.44e-02 at N=7. Before #2243 the wall row was the half wall
-        and the two statements were the other way round. The uniform inner product is not the one
-        this grid has, so bare symmetry was never the property to want; ``W``-symmetry is.
-        For Dirichlet it is **not**, and never was: the boundary row is the identity while its
-        column keeps the interior's ``-theta*alpha``, so ``max|A - A^T| = 1.44e-02`` at N=7. The
-        line that used to claim otherwise was wrong before #2243 as well; it is corrected here
-        rather than left beside a sentence that is now precise about the Neumann case.
+        For Neumann BC the matrix is self-adjoint **in the grid measure**: ``W A = (W A)^T`` with ``W`` the trapezoid
+        weights the endpoint-inclusive grid carries, and ``A != A^T``.
+        For Dirichlet it is self-adjoint in neither: the boundary row is the identity while its column keeps the
+        interior's ``-theta*alpha``.
     """
     _checked_bc_type(bc_type, "build_diffusion_matrix_1d")
 
-    # Coefficients from the one owner (#2237). This builder and three other implementations were
-    # each deriving them; reconstructed from their action on the standard basis they agreed to
-    # 2.22e-16, on the half wall. `mirror` since #2243 -- the treatment the pre-#2237 comment here
-    # already claimed ("ghost = interior") while the code did the other thing.
-    #
-    # Self-adjointness MOVES INNER PRODUCT with the wall; it is not lost. Measured on the built
-    # matrix at N=7, dx=1/6, with `W = diag(quadrature_weights_1d(...))` -- the library's own
-    # quadrature owner, whose weights carry the `dx` factor. (Unnormalised `(1/2, 1, ..., 1, 1/2)`
-    # gives the same statement with the middle column 6x larger, `1/dx`; say which `W` or the
-    # number cannot be reproduced.)
-    #
-    #                 max|A - A^T|   max|WA - (WA)^T|
-    #     half_wall     0.000e+00       1.200e-03
-    #     mirror        1.440e-02       8.674e-19
-    #
-    # Same shape as the conservation column, and for the same reason: the half wall was a coherent
-    # scheme measured against an inner product this grid does not carry. `W` is the one it does, so
-    # `mirror` is the self-adjoint operator here and the docstring's Note says so.
+    # The wall's coefficients, from their one owner. `mirror` is the wall whose matrix is self-adjoint in the grid
+    # measure.
     st = neumann_cn_stencil(cn_alpha(dt, volatility, dx), treatment="mirror", theta=theta)
 
     main = np.ones(Nx) * st.implicit_main
@@ -405,13 +338,8 @@ def build_diffusion_matrix_2d(
 
     _checked_bc_type(bc_type, "build_diffusion_matrix_2d")
 
-    # Same owner as the 1D builder (#2237). This assembly is the SIXTH implementation of that wall
-    # -- the 1D census could not see it, because it probed the 1D path. Found by sweeping for
-    # `dt/dx^2` beside a tridiagonal assembly, with the five known sites as the control.
-    #
-    # `mirror` since #2243, with `_build_1d_laplacian` -- the seventh site, which `build_diffusion_matrix`
-    # reaches for the same grid shape. The two must name the same wall or one function answers
-    # differently by dimension; measured equal to 0.000e+00 before the switch and after it.
+    # The same owner and the same `mirror` wall as `build_diffusion_matrix_1d` and `_build_1d_laplacian`, so the answer
+    # does not depend on the builder.
     st_x = neumann_cn_stencil(cn_alpha(dt, volatility, dx_x), treatment="mirror", theta=theta)
     st_y = neumann_cn_stencil(cn_alpha(dt, volatility, dx_y), treatment="mirror", theta=theta)
 
@@ -426,10 +354,7 @@ def build_diffusion_matrix_2d(
         for j in range(Ny):
             k = idx(i, j)
 
-            # Dirichlet: the boundary row is the identity, exactly as `build_diffusion_matrix_1d`
-            # does it (#2242). Before this branch existed, `bc_type="dirichlet"` fell through to
-            # the interior stencil everywhere -- byte-identical to passing a nonsense string, and
-            # differing from the 1D builder on what the same argument means.
+            # Dirichlet: the boundary row is the identity, as in `build_diffusion_matrix_1d`.
             if bc_type == "dirichlet" and (i in (0, Nx - 1) or j in (0, Ny - 1)):
                 A[k, k] = 1.0
                 continue
@@ -444,17 +369,8 @@ def build_diffusion_matrix_2d(
                 + (st_y.implicit_wall_diag_term if at_y_wall else st_y.implicit_diag_term)
             )
 
-            # Off-diagonal: the wall row's diagonal and its off-diagonal are ONE decision, and this
-            # block used to take only half of it -- the diagonal above from `implicit_wall_*`, the
-            # neighbour below from the interior `implicit_off`. Under `half_wall` those two are the
-            # same number, so the split was invisible; under `mirror` it made the wall row carry a
-            # doubled diagonal against a single-weight neighbour, i.e. a row that is not any
-            # stencil. Caught by the agreement check against `build_diffusion_matrix`'s nD path,
-            # which the two agreed on to 0.000e+00 before the switch and disagreed on by 6.4e-03
-            # after -- so the check is what found it, not a reading of this loop (#2243).
-            #
-            # A wall node has one neighbour along that axis and the ghost reflects onto it, so the
-            # single neighbour carries the whole coupling.
+            # A wall node has one neighbour along that axis and the ghost reflects onto it, so the single neighbour
+            # carries the whole coupling: the wall row takes its off-diagonal from the same owner as its diagonal.
             off_x = st_x.implicit_wall_off if at_x_wall else st_x.implicit_off
             off_y = st_y.implicit_wall_off if at_y_wall else st_y.implicit_off
             if i > 0:
@@ -500,9 +416,7 @@ def build_advection_matrix_1d(
         The upwind matrix for advection and the splatting matrix for FP
         are transposes when using consistent boundary handling.
     """
-    # Validated, but NOT given per-type branches: the `else` below deliberately treats Neumann and
-    # Dirichlet alike (an identity row at an inflow wall), which is a stated choice rather than a
-    # missing case. Only the unchecked string was the defect here (#2242).
+    # Neumann and Dirichlet are treated alike below: an identity row at an inflow wall.
     _checked_bc_type(bc_type, "build_advection_matrix_1d")
 
     CFL = dt / dx
@@ -518,7 +432,7 @@ def build_advection_matrix_1d(
                     A[i, i] = 1.0 - v * CFL
                     A[i, i - 1] = v * CFL
                 else:
-                    # Left boundary. Neumann or Dirichlet: extrapolate or use boundary value
+                    # Left boundary, inflow
                     A[i, i] = 1.0
             else:
                 # Upwind from right
@@ -607,15 +521,14 @@ def build_diffusion_matrix_from_geometry(
     """
     Build diffusion matrix from geometry object (dimension-agnostic).
 
-    This is the preferred API - it extracts grid info from the geometry module
-    rather than requiring manual specification of grid shape and spacing.
+    It takes the grid's shape and spacing from the geometry.
 
     Args:
         geometry: A `CartesianGrid` with uniform spacing; any other is refused
         volatility: SDE volatility σ (the diffusion is D = σ²/2)
         dt: Time step
         theta: Crank-Nicolson parameter (0.5 for CN, 1.0 for implicit Euler)
-        bc_type: Boundary condition type ('neumann' or 'dirichlet'); a geometry with a periodic axis is refused (#3125)
+        bc_type: Boundary condition type ('neumann' or 'dirichlet'); a geometry with a periodic axis is refused
 
     Returns:
         Sparse CSR matrix for implicit diffusion solve
@@ -649,13 +562,13 @@ def build_advection_matrix_from_geometry(
     """
     Build advection matrix from geometry object.
 
-    Currently supports 1D only. For nD, use Semi-Lagrangian interpolation/splatting.
+    1D only. For nD, use Semi-Lagrangian interpolation/splatting.
 
     Args:
         geometry: A `CartesianGrid` with uniform spacing; any other is refused
         velocity: Velocity field matching geometry shape
         dt: Time step
-        bc_type: Boundary condition type ('neumann' or 'dirichlet'); a geometry with a periodic axis is refused (#3125)
+        bc_type: Boundary condition type ('neumann' or 'dirichlet'); a geometry with a periodic axis is refused
         upwind: Whether to use upwind scheme
 
     Returns:

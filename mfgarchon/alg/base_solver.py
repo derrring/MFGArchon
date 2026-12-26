@@ -1,15 +1,14 @@
 """
-Base solver classes for the new algorithm structure.
+Base solver classes, one per paradigm.
 
 This module defines the foundational classes that all algorithm paradigms inherit from,
 ensuring consistent interfaces while allowing paradigm-specific customization.
 
-BC Integration (Issue #527):
-    All solvers access boundary conditions via self.problem.geometry.boundary_conditions.
-    Each paradigm has helper methods for paradigm-appropriate BC handling:
+Boundary conditions:
+    A solver reads its boundary conditions through `BaseMFGSolver.get_boundary_conditions`. Helpers, by paradigm:
     - Numerical: apply_boundary_conditions() -> field operations
-    - Neural: sample_boundary_points(), compute_boundary_loss() -> training
-    - RL: _configure_environment_boundaries() -> environment setup
+    - Neural: sample_boundary_points()
+    - RL: get_environment_boundary_config()
 """
 
 from __future__ import annotations
@@ -37,8 +36,7 @@ class SchemeFamily(Enum):
     This enum is used internally by the solver pairing system to validate
     HJB-FP duality relationships without relying on fragile class name matching.
 
-    Solvers annotate themselves with a _scheme_family class attribute to enable
-    refactoring-safe duality checking (Issue #543 validator pattern).
+    Solvers annotate themselves with a _scheme_family class attribute to enable refactoring-safe duality checking.
 
     Usage (solver implementation):
         >>> class HJBFDMSolver(BaseHJBSolver):
@@ -70,7 +68,6 @@ class SchemeFamily(Enum):
         - Discrete adjoint: Numerical flux must be consistent
         - Examples: Godunov, Lax-Friedrichs, Roe
         - Duality: Type A (exact discrete transpose)
-        - Status: Future extension
 
     **GFDM** (Meshfree/Generalized Finite Differences):
         - Point cloud discretization with weighted least squares
@@ -83,13 +80,13 @@ class SchemeFamily(Enum):
         - Discrete adjoint: Mass and stiffness matrices are symmetric
         - Examples: P1 (linear), P2 (quadratic) Lagrange elements
         - Duality: Type A (exact discrete transpose for symmetric bilinear forms)
-        - Backend: scikit-fem assembly (Issue #773)
+        - Backend: scikit-fem assembly
 
     **PINN** (Physics-Informed Neural Networks):
         - Neural network discretization
         - Shared architecture for dual solvers
         - Duality: Type B (continuous only)
-        - Status: Future extension
+          - The library has no solver of this family
 
     **GENERIC** (Unknown/Custom):
         - Default for solvers without explicit family annotation
@@ -100,23 +97,17 @@ class SchemeFamily(Enum):
     --------
     - NumericalScheme: User-facing enum for Safe Mode API
     - check_solver_duality(): Validation function using this enum
-    - Issue #706: Adjoint operators mathematical foundation
-
-    References
-    ----------
-    - Issue #580: Adjoint-aware solver pairing
-    - Issue #543: Validator pattern (try/except instead of hasattr)
     """
 
     FDM = "fdm"  # Finite Difference Methods
     SL = "semi_lagrangian"  # Semi-Lagrangian
-    FVM = "fvm"  # Finite Volume (future)
-    FEM = "fem"  # Finite Element Methods (Issue #773)
+    FVM = "fvm"  # Finite Volume
+    FEM = "fem"  # Finite Element Methods
     GFDM = "gfdm"  # Meshfree GFDM (strong-form, Type B)
-    # Meshfree Galerkin / MLS (weak-form, Type A; Issue #1131). Experimental (#3057).
+    # Meshfree Galerkin / MLS (weak-form, Type A). Experimental (#3057).
     MESHLESS_GALERKIN = "meshless_galerkin"
     FEEC = "feec"  # Finite Element Exterior Calculus (mixed H(div)/L2, structure-preserving; scaffold)
-    PINN = "pinn"  # Physics-Informed Neural Network (future)
+    PINN = "pinn"  # Physics-Informed Neural Network; no solver of the library has it
     GENERIC = "generic"  # Unknown/custom solvers
 
     def __str__(self) -> str:
@@ -143,7 +134,7 @@ class BaseMFGSolver(ABC):
             problem: The MFG problem to solve
             config: Solver-specific configuration
         """
-        refuse_what_this_route_does_not_read(problem, type(self))  # #3018
+        refuse_what_this_route_does_not_read(problem, type(self))
         self.problem = problem
         self.config = config
         self._is_solved = False
@@ -156,7 +147,7 @@ class BaseMFGSolver(ABC):
 
         Returns:
             SolverResult object containing u(t,x), m(t,x) and metadata.
-            Note: For backward compatibility, SolverResult supports tuple unpacking.
+            It supports tuple unpacking.
         """
 
     @abstractmethod
@@ -185,15 +176,14 @@ class BaseMFGSolver(ABC):
         The BC this solver solves with: the one it was handed, else the problem's (`_lookup_boundary_conditions`).
 
         Returns:
-            BoundaryConditions object; None only for a graph geometry that declares no node BCs (#1471).
+            BoundaryConditions object; None only for a graph geometry that declares no node BCs.
 
         Raises:
-            NotImplementedError: the resolved BC is one this solver cannot honour
-                (`_validate_bc_support`). Checked here, at every read, and not only at construction:
-                on a geometry that declares no BC, the problem's BC is the components'
-                `boundary_conditions`, which can still be given after a solver is built (#3018), and a
-                solver reading it live would otherwise solve one it never checked (Issue #1699). A
-                geometry a built problem holds cannot change its own BC (#3092).
+            NotImplementedError: the resolved BC is one this solver cannot honour (`_validate_bc_support`). Checked
+                here, at every read, and not only at construction: on a geometry that declares no BC, the problem's BC
+                is the components' `boundary_conditions`, which can still be given after a solver is built,
+                and a solver reading it live would otherwise solve one it never checked. A geometry a built problem
+                holds cannot change its own BC.
         """
         bc = self._lookup_boundary_conditions()
         self._validate_bc_support(bc)
@@ -201,58 +191,43 @@ class BaseMFGSolver(ABC):
 
     def _lookup_boundary_conditions(self) -> BoundaryConditions | None:
         """The BC a solver was handed (``_boundary_conditions``), else the problem's, from its one owner,
-        `MFGProblem.get_boundary_conditions` (#2530, row B9). Without the support check of `get_boundary_conditions`."""
-        # Deliberately NOT `self.boundary_conditions`. That attribute carries two meanings in the
-        # tree -- the BC a caller handed the constructor, and a cache of the geometry's BC -- and
-        # honouring it here made a geometry-derived cache outrank a later geometry change, which
-        # `test_gfdm_refreshes_geometry_bc_per_solve` exists to forbid. Solvers that accept an
-        # explicit BC store it under the underscored name; see #1975 for why NO_FLUX and NEUMANN
-        # are not spellings of one condition on the FP side.
+        `MFGProblem.get_boundary_conditions`. Without the support check of `get_boundary_conditions`."""
+        # Deliberately NOT `self.boundary_conditions`. That attribute carries two meanings in the tree -- the BC a
+        # caller handed the constructor, and a cache of the geometry's BC -- and honouring it here would make a
+        # geometry-derived cache outrank a later geometry change. Solvers that accept an explicit BC store it under the
+        # underscored name; see #1975 for why NO_FLUX and NEUMANN are not spellings of one condition on the FP side.
         bc = (
             self._boundary_conditions
             if self._boundary_conditions is not None
             else self.problem.get_boundary_conditions()
         )
-        return bc  # None on a graph geometry with no node BCs (#1471): its documented answer
+        return bc  # None on a graph geometry with no node BCs: its documented answer
 
-    #: Issue #1686: does this solver apply the *value* attached to a NEUMANN segment, or only
-    #: its type? Every FP family currently reads the type and drops the value, so they override
-    #: this to False, and so does HJBSemiLagrangianSolver, which on no path carries it everywhere
-    #: (#1936). Declaring the type without honouring the value is the RFC #1574 class:
-    #: a declared surface broader than the honoured code, silent in the gap.
+    #: Does this solver apply the *value* attached to a NEUMANN segment, or only its type? A solver that reads only the
+    #: type sets this to False, and the gate below then refuses a nonzero value.
     honors_inhomogeneous_neumann: bool = True
 
-    #: Why a solver that sets ``honors_inhomogeneous_neumann = False`` refuses a Neumann value; the gate
-    #: below appends it, and a solver with a reason of its own overrides it. No FP solver reaches the gate
-    #: with a NEUMANN value: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared
-    #: NEUMANN(g != 0) and an explicit NEUMANN (#2512, row B3).
+    #: Why a solver that sets ``honors_inhomogeneous_neumann = False`` refuses a Neumann value; the gate below appends
+    #: it, and a solver with a reason of its own overrides it. No FP solver reaches the gate with a NEUMANN value:
+    #: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared NEUMANN(g != 0) and an explicit NEUMANN.
     _inhomogeneous_neumann_gap: str = "Use g = 0, or a solver that honours a Neumann value."
 
-    #: Declared per solver. `None` means "un-migrated": the gate below no-ops rather than refusing
-    #: everything.
+    #: Declared per solver. With `None` the gate below checks nothing.
     _SUPPORTED_BC_TYPES: frozenset | None = None
 
     @property
     def supported_bc_types(self) -> frozenset | None:
-        """The `BoundaryCapable` protocol member, implemented once for every solver.
-
-        Thirteen subclasses each carried `return self._SUPPORTED_BC_TYPES` verbatim. That is not a
-        second way of answering the question, it is the same answer written thirteen times -- and on
-        2026-08-17 a solver that declared `_SUPPORTED_BC_TYPES` and called the gate was still
-        ungated, because it was the fourteenth and had not written the forward (#1977). The
-        declaration is now sufficient on its own.
-        """
+        """The `BoundaryCapable` protocol member: the solver's `_SUPPORTED_BC_TYPES`."""
         return self._SUPPORTED_BC_TYPES
 
     def _validate_bc_support(self, bc: Any) -> None:
-        """Fail loud if ``bc`` requests a ``BCType`` this solver does not declare in
-        ``supported_bc_types`` (the ``BoundaryCapable`` protocol; Issue #1456).
+        """Fail loud if ``bc`` requests a ``BCType`` this solver does not declare in ``supported_bc_types`` (the
+        ``BoundaryCapable`` protocol).
 
-        Without this gate an unsupported BC type is silently collapsed to the solver's default
-        (usually Neumann / no-flux) and the solver returns a wrong answer with no error — the
-        BC-blindness class mapped in #1456. No-op when the solver does not declare
-        ``supported_bc_types`` (un-migrated solver), when ``bc`` is ``None``, or when ``bc`` is not a
-        ``BoundaryConditions`` (a graph geometry's node-BC config, #1471).
+        Without this gate an unsupported BC type is silently collapsed to the solver's default (usually Neumann /
+        no-flux) and the solver returns a wrong answer with no error. No-op when the solver does not declare
+        ``supported_bc_types``, when ``bc`` is ``None``, or when ``bc`` is not a ``BoundaryConditions`` (a graph
+        geometry's node-BC config).
         """
         supported = getattr(self, "supported_bc_types", None)
         if supported is None or bc is None:
@@ -268,17 +243,10 @@ class BaseMFGSolver(ABC):
             from mfgarchon.geometry.boundary import BCType
             from mfgarchon.geometry.boundary.bc_utils import describe_inhomogeneous_bc_data
 
-            # Issue #1686: declaring BCType.NEUMANN is not the same as honouring the value
-            # attached to it. Every FP solver declares NEUMANN and then reads only the type --
-            # `neumann_bc(value=g)` with g != 0 is applied by an HJB solver that honours it and silently
-            # dropped by the FP side, so the coupled solve integrates a pair that is not adjoint and
-            # still reports converged=True. Until the inhomogeneous flux wall exists, refuse the
-            # problem rather than solve a different one.
-            #
-            # The "is this datum verifiably zero?" predicate, over BOTH the segments and the
-            # fall-through default, is owned by describe_inhomogeneous_bc_data. It used to be a
-            # closure here; #1802 wrote a second copy for the same question and reproduced this
-            # gate's own #1686 default-channel hole in the process, so there is one now.
+            # Declaring BCType.NEUMANN is not the same as honouring the value attached to it. A value that one half of
+            # the pair applies and the other drops makes the coupled solve integrate a pair that is not adjoint, and it
+            # can still converge, so the problem is refused. Whether the value is verifiably zero, over the segments and
+            # the default, is `describe_inhomogeneous_bc_data`'s answer.
             ignored = describe_inhomogeneous_bc_data(bc, bc_types={BCType.NEUMANN})
             if ignored:
                 timed = "<callable>" in ignored
@@ -318,8 +286,6 @@ class BaseNumericalSolver(BaseMFGSolver):
         """
         Detect spatial dimension from geometry (unified interface).
 
-        Issue #633: Centralized dimension detection for all numerical solvers.
-
         Returns
         -------
         int
@@ -330,7 +296,7 @@ class BaseNumericalSolver(BaseMFGSolver):
         ValueError
             If dimension cannot be determined from problem.
         """
-        # Primary: Use geometry.dimension (standard for all modern problems)
+        # Primary: geometry.dimension
         try:
             return self.problem.geometry.dimension
         except AttributeError:
@@ -364,7 +330,8 @@ class BaseNumericalSolver(BaseMFGSolver):
 
         Args:
             field: Field array to apply BCs to (interior values)
-            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
+            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that
+            declares t)
 
         Returns:
             Field with BCs applied (may be padded for FDM methods)
@@ -507,17 +474,8 @@ class BaseRLSolver(BaseMFGSolver):
         """Train the RL agents to reach Nash equilibrium."""
 
     def evaluate_nash_gap(self) -> float:
-        """Evaluate the Nash equilibrium gap.
-
-        Issue #1688: this returned ``0.0`` -- the report "exact equilibrium reached" -- from a
-        body that reads nothing. A Nash gap is the quantity an RL caller trusts to decide whether
-        training converged, and a default of zero is the strongest possible claim about it. There
-        are no overrides and no callers today, so this is a trap laid rather than a wrong answer
-        shipped; it is raised now, before the RL subtree grows and something inherits it
-        silently.
-
-        Subclasses must override. The pattern matches the variational / OT / neural family, which
-        raises for the same kind of unimplemented hook rather than fabricating a passing metric.
+        """Evaluate the Nash equilibrium gap. A subclass must override it: the base raises, since a gap it did not
+        compute would report an equilibrium that nothing checked.
         """
         raise NotImplementedError(
             f"{type(self).__name__} does not implement evaluate_nash_gap(). It previously "
@@ -528,10 +486,8 @@ class BaseRLSolver(BaseMFGSolver):
     def scale_to_mean_field(self) -> Any:
         """Convert a finite-population solution to the mean field limit.
 
-        Issue #1688: both branches returned ``self.solution`` unchanged, so for a finite
-        population the "conversion" was the identity while the name and docstring promised a
-        limit. The infinite-population branch is genuinely the identity -- the mean field limit
-        of an infinite population is itself -- and is kept.
+        For an infinite population it is ``self.solution``. For a finite one the base raises, and a subclass must
+        override it.
         """
         if self.population_size is None or self.population_size == float("inf"):
             return self.solution
@@ -569,8 +525,8 @@ class BaseRLSolver(BaseMFGSolver):
                 "high": max_coords,
             }
 
-        # A periodic axis is the geometry's (#3125): it wraps, and a BC governs only the walls; one that names a face
-        # of a periodic axis, or carries any condition when every axis is periodic, is refused.
+        # A periodic axis is the geometry's: it wraps, and a BC governs only the walls; one that names a face of a
+        # periodic axis, or carries any condition when every axis is periodic, is refused.
         from mfgarchon.geometry.boundary.conditions import wrapped_axes
 
         bc = self.get_boundary_conditions()
@@ -588,7 +544,7 @@ class BaseRLSolver(BaseMFGSolver):
         if bc is not None:
             from mfgarchon.geometry.boundary import BCType, BoundaryConditions
 
-            # Issue #1100: a BoundaryConditions with default_bc unset (None) is refused.
+            # A BoundaryConditions with default_bc unset (None) is refused.
             if isinstance(bc, BoundaryConditions):
                 bc_type = bc._resolve_default_bc("BaseRLSolver.get_environment_boundary_config")
             else:

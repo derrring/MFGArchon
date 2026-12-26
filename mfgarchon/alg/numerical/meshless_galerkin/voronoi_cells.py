@@ -14,7 +14,7 @@ what makes the smoothed nodal gradient reproduce constant gradients and conserve
 asserted per cell (fail-fast: an open polygon, e.g. from a bad sdf clip, would silently break
 the integration constraint).
 
-2D only (3D marching-cubes-style cells deferred). Issue #1139 (SCNI accuracy lever).
+2D only.
 """
 
 from __future__ import annotations

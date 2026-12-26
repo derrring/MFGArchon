@@ -1,9 +1,8 @@
 """
 Adjoint Semi-Lagrangian Fokker-Planck Solver for Mean Field Games.
 
-This module implements the Forward (Adjoint) Semi-Lagrangian method for solving
-the Fokker-Planck equation. This is the mathematically correct dual to the
-Backward SL used for HJB, ensuring discrete duality for MFG convergence.
+This module implements the Forward (Adjoint) Semi-Lagrangian method for solving the Fokker-Planck equation. It is the
+adjoint of the Backward SL used for HJB.
 
 The FP equation solved is (divergence form):
     dm/dt + div(alpha * m) = sigma^2/2 * Laplacian(m)    in [0,T] x Omega
@@ -12,15 +11,13 @@ The FP equation solved is (divergence form):
 Key differences from Backward SL:
 - **Forward tracing**: x_dest = x + α*dt (where does mass go?)
 - **Splatting**: Mass is scattered to destination cells (transpose of interpolation)
-- **Conservative**: Mass conservation is exact by construction
+- **Conservative**: the step conserves the trapezoid mass (`fp_sl_splatting`)
 - **Duality**: Preserves ∫ m (S φ) dx = ∫ (S* m) φ dx with HJB operator S
 
 References:
     - Carlini & Silva (2014): Semi-Lagrangian schemes for MFG
     - The discrete FP operator is M^{n+1} = I_{interp}^T @ M^n where I_{interp}
       is the interpolation matrix used in HJB.
-
-Issue #578: Adjoint SL implementation for proper SL-SL MFG coupling
 """
 
 from __future__ import annotations
@@ -77,49 +74,40 @@ class FPSLSolver(BaseFPSolver):
     """
     Forward Semi-Lagrangian solver for Fokker-Planck equations.
 
-    This is the recommended FP solver for use with HJB Semi-Lagrangian solvers,
-    as it provides discrete adjoint consistency (Issue #710).
-
-    The Forward SL method asks "Where does mass go?" and scatters (splats) mass
-    to destination cells. This is the adjoint of the Backward SL interpolation
-    used in HJB solvers, ensuring discrete duality for MFG.
+    The FP solver to pair with an HJB Semi-Lagrangian solver: it scatters (splats) mass to the cells it moves to,
+    which is the adjoint of the interpolation the Backward SL uses.
 
     Algorithm (operator splitting):
         1. Advection: Forward trace x_dest = x + α*dt, scatter mass via splatting
         2. Diffusion: implicit theta-step, Crank-Nicolson unless ``diffusion_theta`` says otherwise
 
     Key Properties:
-        - Mass conservation is exact (scatter weights sum to 1)
+        - The trapezoid mass is conserved (`fp_sl_splatting`), unless the positivity gate clips
         - Density peaks form naturally from converging flow; at σ = 0 the peak at a stagnation point is too high
           (Convergence, below)
         - Discrete duality with HJB Backward SL is preserved
         - No Jacobian correction needed (conservation is intrinsic)
 
-    Splatting Methods (Issue #708), each the transpose of an interpolation:
+    Splatting Methods, each the transpose of an interpolation:
         - 'linear': linear interpolation's, 2 points (1D) / 2^d corners (nD), preserves positivity
         - 'cubic': Catmull-Rom interpolation's, 4 points (1D only)
         - 'quintic': 6-point Lagrange interpolation's (1D only)
         No order is stated for the density; Convergence, below, says what is known.
 
-    Convergence (#2468):
+    Convergence:
         - At σ = 0 the density converges in W₁, for a given drift. That is what the scheme's theory gives:
-          Carlini–Silva, arXiv:1708.02042, Theorem 4.1: on ℝ^d with no boundary, under its (H)-(Lip) and
-          dx² = o(dt), every limit point in C([0,T]; P₁(ℝ^d)) solves the equation; at σ = 0 with a Lipschitz drift
-          that solution is unique (below its (3.2)), so the whole sequence converges. On #2468's 1-D fixture
-          (drift -(x - 1/2)/2, T = 1, dt = h, nx = 51 to 801) W₁ falls from 3.9e-3 to 2.3e-4, and L¹ from 6.8e-2 to
-          7.9e-3. L¹ is not given by the theorem, and it does not converge where σ = 0 drives mass into a wall: the
-          exact law carries an atom there.
+          Carlini–Silva, arXiv:1708.02042, Theorem 4.1: on ℝ^d with no boundary, under its (H)-(Lip) and dx² = o(dt),
+          every limit point in C([0,T]; P₁(ℝ^d)) solves the equation; at σ = 0 with a Lipschitz drift that solution is
+          unique (below its (3.2)), so the whole sequence converges. Convergence in L¹ is not given by the theorem,
+          and it fails where σ = 0 drives mass into a wall: the exact law carries an atom there.
         - It does not converge pointwise where a component of the drift changes sign, because the deposit's rate
           departs from the equation's there. In 1-D a compressive stagnation point on a node gets twice the equation's
           rate; off a node the excess is shared by the two nearest nodes. In n-D the affected nodes lie where a drift
-          component changes sign along its own axis: whole grid lines (2-D) or planes (3-D) only when that set
-          follows the grid. On #2468's fixture L∞ stays at 1.14 to 1.19 at x = 1/2, the peak 4.16 to 4.20 against 3.02.
-        - With σ > 0, away from walls, the excess is diffused and the density converges pointwise: at σ = 0.1, on a
-          Gaussian of variance 0.005 under the same drift, L∞ falls from 8.9e-2 to 7.1e-3 over nx = 51 to 801. Where
-          mass reaches a no-flux wall, at the default ``diffusion_theta``, it need not: on #1855's fixture the wall
-          node stalls (#1855).
-        - Pinned in ``tests/unit/test_alg/test_fpsl_convergence_norm_2468.py``. A deposit consistent where the drift
-          changes sign, which would depart from the published scheme and change every σ = 0 result, is #2645.
+          component changes sign along its own axis: whole grid lines (2-D) or planes (3-D) only when that set follows
+          the grid.
+        - With σ > 0, away from walls, the excess is diffused and the density converges pointwise. Where mass reaches
+          a no-flux wall, at the default ``diffusion_theta``, it need not: the wall node can stall (#1855).
+        - A deposit consistent where the drift changes sign would depart from the published scheme (#2645).
 
     Important: The interpolation_method must match the HJB solver's method
     to maintain exact discrete adjoint consistency.
@@ -130,27 +118,22 @@ class FPSLSolver(BaseFPSolver):
 
     Geometry:
         A `CartesianGrid` with uniform spacing (in nD a `TensorProductGrid`); any other is refused at construction.
-
-    .. versionchanged:: 0.17.6
-        Renamed from ``FPSLAdjointSolver`` to ``FPSLSolver`` (Issue #710). The old name was
-        kept as a deprecated subclass until #2343 removed it in v0.22.0.
     """
 
-    # Scheme family trait for duality validation (Issue #580)
+    # Scheme family trait for duality validation
     from mfgarchon.alg.base_solver import SchemeFamily
 
     _scheme_family = SchemeFamily.SL  # Forward SL (adjoint of HJB Backward SL)
-    _drift_convention = DriftConvention.VALUE_FUNCTION  # Issue #1043: takes U via potential_field
-    _forms_its_drift_from_u = True  # alpha = -c*grad(U), from fp_drift_coefficient (#2900)
+    _drift_convention = DriftConvention.VALUE_FUNCTION  # takes U via potential_field
+    _forms_its_drift_from_u = True  # alpha = -c*grad(U), from fp_drift_coefficient
 
-    # BoundaryCapable protocol (Issue #1456): the implicit diffusion sub-step is zero-flux
-    # (no-flux / Neumann g=0); Dirichlet / Robin / absorbing
-    # are silently collapsed to Neumann downstream, so they fail loud here instead. A periodic axis is the geometry's, not a BC type (#3125).
+    # The implicit diffusion sub-step is zero-flux (no-flux / Neumann g=0), so Dirichlet, Robin and absorbing walls are
+    # refused. A periodic axis is the geometry's, not a BC type.
     _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN})
 
-    #: Issue #1686: no FP solver applies a Neumann value, so this stays False. It is no longer reached
-    #: with one: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared NEUMANN(g != 0) and an
-    #: explicit one (#2512, row B3).
+    #: No FP solver applies a Neumann value, so this stays False. It is not reached with one:
+    #: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared NEUMANN(g != 0)
+    #: and an explicit one.
     honors_inhomogeneous_neumann: bool = False
 
     def __init__(
@@ -176,44 +159,38 @@ class FPSLSolver(BaseFPSolver):
                 - 'cubic': Cubic splatting (Catmull-Rom interpolation's transpose; may produce negatives)
                 - 'quintic': Quintic splatting (6-point Lagrange interpolation's transpose; may produce negatives)
                 Must match the HJB solver's interpolation_method for adjoint consistency.
-            cfl_target, max_substeps, enable_adaptive_substepping: How a step whose CFL number
-                exceeds max(1, cfl_target) is cut into sub-steps (``cfl_substeps``), measured on this
-                solver's own velocity. **Pair them with the HJB solver**: sub-step exactly when it
-                does (``HJBSemiLagrangianSolver.substeps_characteristics``). A ``cfl_target`` above 1
-                is accepted with a UserWarning (#2458). A pair that sub-steps on one side only is
-                unstable either way round
-                (#1880). ``_create_sl_pair`` does this for you. A step that needs more than
-                ``max_substeps`` is refused with a ValueError (#2438).
-            diffusion_theta: The theta of the implicit diffusion step, in [0.5, 1]. **Pair it with the
-                HJB solver's**; ``_create_sl_pair`` does. 0.5, Crank-Nicolson (default), keeps a density
-                non-negative up to diffusion number D dt / dx^2 = 3/2 (``positivity_edge``; further on small grids); 1,
-                backward Euler, at every step, at first order in time (#2463).
-                At a no-flux wall the choice is a trade-off the library leaves to the caller (#1855). Measured in
-                1-D on #1855's fixture, with dt the step the advection takes and |alpha| dt / h at most 1: the split
+            cfl_target, max_substeps, enable_adaptive_substepping: How a step whose CFL number exceeds max(1,
+                cfl_target) is cut into sub-steps (``cfl_substeps``), measured on this solver's own velocity. **Pair
+                them with the HJB solver**: sub-step exactly when it does
+                (``HJBSemiLagrangianSolver.substeps_characteristics``). A ``cfl_target`` above 1 is accepted with a
+                UserWarning. A pair that sub-steps on one side only can be unstable, whichever side it is.
+                ``_create_sl_pair`` does this for you. A step that needs more than ``max_substeps`` is refused with a
+                ValueError.
+            diffusion_theta: The theta of the implicit diffusion step, in [0.5, 1]. **Pair it with the HJB solver's**;
+                ``_create_sl_pair`` does. 0.5, Crank-Nicolson (default), keeps a density non-negative up to diffusion
+                number D dt / dx^2 = 3/2 (``positivity_edge``; further on small grids); 1, backward Euler, at every
+                step, at first order in time. At a no-flux wall the choice is a trade-off the library leaves to the
+                caller (#1855). Take dt as the step the advection takes, and |alpha| dt / h at most 1. The split
                 step's steady state depends on (1 - theta) dt, because theta's explicit part diffuses the advection's
                 wall increment apart from the diffusive increment that balances it. The wall node's bias is the
-                semi-discrete steady state's, first order in h, plus an excess of the same sign of about
-                K (1 - theta) |alpha| dt / h. Over nx = 41 to 321, K is 0.74 to 0.97 at the wall the drift points
-                into, for |alpha| dt / h from 0.1 to 0.9; at the other wall it is 0.80 to 1.02 at 0.1 and rises to
-                1.39 to 1.76 at 0.9. That excess does not refine away along dt proportional to h at 0.5, and is
+                semi-discrete steady state's, first order in h, plus an excess of the same sign, of the order of (1 -
+                theta) |alpha| dt / h. That excess does not refine away along dt proportional to h at 0.5, and is
                 absent at 1. A step whose foot CFL exceeds max(1, cfl_target) is cut into sub-steps
                 (``cfl_substeps``), which keeps the advection step's CFL at most cfl_target. A step left whole above
                 CFL 1 (sub-stepping off, or cfl_target above 1) leaves this split: the bias at 1 grows with dt, and
-                the excess falls below the formula. At 1, the interior L∞ error of #2468's sigma = 0.1 oracle is 1.3
-                to 1.5 times larger, and a pair whose HJB half does not sub-step ran away faster on #1880's fixture
-                (#2465); in its favour, HJB-SL's own error on a Cole-Hopf oracle is 7% to 39% smaller. Measured in
-                #1855 comments 6156109020, 6159639438, 6159690880, 6159984274 and 6160336199.
+                the excess falls below that order. At 1 the error away from the walls is larger, and a pair whose HJB
+                half does not sub-step can run away faster (#2465).
         """
         super().__init__(problem)
         require_uniform_grid(problem.geometry, "FPSLSolver")
         self.fp_method_name = "Adjoint Semi-Lagrangian"
 
         # Detect problem dimension
-        self.dimension = self._detect_dimension()  # Issue #633: Use inherited method
+        self.dimension = self._detect_dimension()
 
         # Validate interpolation method
         valid_methods_1d = ("linear", "cubic", "quintic")
-        valid_methods_nd = ("linear",)  # Only linear for nD currently
+        valid_methods_nd = ("linear",)  # nD: linear only
 
         if self.dimension == 1:
             if interpolation_method not in valid_methods_1d:
@@ -238,7 +215,7 @@ class FPSLSolver(BaseFPSolver):
             bounds = problem.geometry.get_bounds()
             self.xmin, self.xmax = bounds[0][0], bounds[1][0]
             Nx = problem.geometry.get_grid_shape()[0]
-            # The grid's own node axis, from its one owner (#2756).
+            # The grid's own node axis, from its one owner.
             axes = geometry_grid_axes(problem.geometry)
             if axes is None:
                 raise ValueError(
@@ -288,21 +265,17 @@ class FPSLSolver(BaseFPSolver):
                 f"FPSLSolver initialized for {self.dimension}D: shape={self.grid_shape}, spacing={self.spacing}"
             )
 
-        # Boundary conditions. An explicit argument is cached under the name
-        # ``get_boundary_conditions()`` resolves first, so it wins for the solver's lifetime;
-        # otherwise nothing is cached and the geometry is re-read at every point of use. Caching
-        # the geometry's BC here would freeze a construction-time snapshot, and the mixed-BC guard
-        # in ``_axis_operations`` would then never see a BC replaced afterwards -- the
-        # bypass this solver's own guard exists to close (Issue #1697).
+        # Boundary conditions. An explicit argument is cached under the name ``get_boundary_conditions()`` resolves
+        # first, so it wins for the solver's lifetime. Otherwise nothing is cached: the geometry is read at every point
+        # of use, so a BC replaced after construction reaches the refusal of a mixed BC in ``_axis_operations``.
         self._boundary_conditions = boundary_conditions
-        # Issue #1456: fail loud now if the resolved BC requests a type this solver cannot honor
-        # (Dirichlet/Robin would otherwise be silently collapsed to the zero-flux Neumann stencil).
+        # Refuse a type this solver cannot honor (Dirichlet, Robin).
         self._validate_bc_support(self.get_boundary_conditions())
-        # Issue #1697: refuse an axis whose two faces disagree now, as HJB-SL does, not at the first solve.
+        # Refuse an axis whose two faces disagree now, not at the first solve.
         self._axis_operations()
 
     def _axis_operations(self) -> tuple[str, ...]:
-        """The fold's geometric operation on each axis, read face by face (#1697).
+        """The fold's geometric operation on each axis, read face by face.
 
         Through :func:`per_axis_operations`, which refuses an axis whose two faces disagree; a different
         operation on each axis, such as no-flux walls in x and periodic in y, is honoured axis by axis.
@@ -314,8 +287,7 @@ class FPSLSolver(BaseFPSolver):
     def _get_diffusion_bc_types(self) -> tuple[str, ...]:
         """The implicit diffusion's boundary on each axis, 'periodic' or 'neumann'.
 
-        Issue #1257, 2026-06-10 audit: the diffusion sub-step uses the advection's BC, so a periodic axis
-        does not acquire a spurious Neumann seam flux. Per axis since #1697.
+        The advection's BC on each axis, so that a periodic axis gets no Neumann flux at its seam.
         """
         return per_axis_diffusion_types(self._axis_operations())
 
@@ -343,15 +315,15 @@ class FPSLSolver(BaseFPSolver):
                 - np.ndarray: Shape (Nt+1, Nx) - U values at each time step
                   The drift velocity is computed as alpha = -grad(U)
             volatility: Optional volatility coefficient σ (SDE noise) override; a scalar only.
-            volatility_kind: "field" or "tensor" for an array (#2378); arrays are refused here.
-                Note: Internally converted to diffusion D = σ²/2 for FP equation.
+            volatility_kind: "field" or "tensor" for an array; arrays are refused here.
+            Note: Internally converted to diffusion D = σ²/2 for FP equation.
             show_progress: Show progress bar during solve
 
         Returns:
             Density evolution M(t,x). Shape: (Nt+1, Nx)
         """
         # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
-        # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
+        # refused here if it is not finite; every other array is judged by the step that reads it.
         refuse_a_non_finite_read(
             f"{type(self).__name__}.solve_fp_system",
             "its door",
@@ -365,7 +337,7 @@ class FPSLSolver(BaseFPSolver):
                 "potential_field (value function U) is required for Adjoint SL FP. Pass the U solution from HJB solver."
             )
 
-        # Handle volatility (Issue #717: unified API). None is the problem's own (#2376).
+        # The volatility. None is the problem's own.
         volatility, volatility_kind = resolve_volatility_override(
             volatility, volatility_kind, problem=self.problem, consumer=f"{type(self).__name__}.solve_fp_system"
         )
@@ -395,13 +367,8 @@ class FPSLSolver(BaseFPSolver):
             desc="FP-SL Adjoint",
         )
 
-        # `source_term` enters as a Lie-splitting substep AFTER the transport step (#2020). The
-        # adjoint step is an explicit linear operator on the density -- M^{n+1} = A M^n, where A is
-        # the splatting matrix -- so a source makes it M^{n+1} = A M^n + dt * S(t_{n+1}, .), a
-        # one-line derivation: the source is added explicitly, after the transport step. That
-        # is why this family is wired and the three HJB-SL variants named in #2198 are not: there
-        # the forcing would have to enter an implicit alpha* fixed point or a sampled
-        # characteristic, and neither has been derived.
+        # `source_term` enters as a Lie-splitting substep after the transport step: M^{n+1} = A M^n + dt * S(t_{n+1},
+        # .), A the splatting matrix.
         source_points = self.problem.geometry.get_spatial_grid() if source_term is not None else None
 
         def _source_increment(t: float) -> np.ndarray:
@@ -416,15 +383,14 @@ class FPSLSolver(BaseFPSolver):
                 )
             return values
 
-        # The solver's own refusal of a BC it cannot honour axis by axis (#1697) at its point of use, ahead
-        # of the first velocity: `value_gradient` refuses a half-periodic geometry too, but its message is
-        # about an axis, not about which BC this solver can honour.
+        # Refuse a BC that does not hold axis by axis here, ahead of the first velocity: `value_gradient` refuses a
+        # half-periodic geometry too, but its message is about an axis and not about this solver.
         self._axis_operations()
 
-        # Forward time stepping (dimension-agnostic dispatch). When the paired HJB half sub-steps, a
-        # step whose CFL number exceeds max(1, cfl_target) is cut into sub-steps here too, by the shared cfl_substeps,
-        # with the step's velocity held fixed. A pair structured differently on its two sides
-        # amplified an antisymmetric mode ~3.3x per Picard sweep (#1880).
+        # Forward time stepping (dimension-agnostic dispatch). When the paired HJB half sub-steps, a step whose CFL
+        # number exceeds max(1, cfl_target) is cut into sub-steps here too, by the shared cfl_substeps, with the step's
+        # velocity held fixed. A pair that sub-steps on one side only can amplify an antisymmetric mode at every Picard
+        # sweep.
         for n in timestep_range:
             if self.dimension == 1:
                 # 1D solve
@@ -453,7 +419,7 @@ class FPSLSolver(BaseFPSolver):
         return M
 
     def _substeps(self, cfl: float) -> tuple[int, float]:
-        """Sub-steps for a step of CFL number ``cfl``, and the sub-step length (#1880)."""
+        """Sub-steps for a step of CFL number ``cfl``, and the sub-step length."""
         if not self.enable_adaptive_substepping:
             return 1, self.dt
         n_sub = cfl_substeps(cfl, cfl_target=self.cfl_target, max_substeps=self.max_substeps)
@@ -462,28 +428,25 @@ class FPSLSolver(BaseFPSolver):
     def _compute_velocity_1d(self, U: np.ndarray, time: float) -> np.ndarray:
         """Compute the optimal-control drift alpha* = -grad(U) / control_cost for 1D.
 
-        ``grad(U)`` is the HJB half's: the geometry's central operator, and at a non-periodic wall the
-        second-order one-sided difference of U (#2439, #2467). The two halves must agree there or the pair's
-        feet differ at the wall.
+        ``grad(U)`` is the HJB half's: the geometry's central operator, and at a non-periodic wall the second-order
+        one-sided difference of U. The two halves must agree there or the pair's feet differ at the wall.
 
-        Issue #1420 / G-017 / S0-03: coefficient single-sourced via ``fp_drift_coefficient``
-        (= 1/control_cost), not hardcoded to 1.
+        The coefficient is ``fp_drift_coefficient``'s, 1/control_cost.
         """
         return -fp_drift_coefficient(self.problem, context="FPSLSolver") * self._gradient(U, time)[0]
 
     def _compute_velocity_nd(self, U: np.ndarray, time: float) -> tuple[np.ndarray, ...]:
         """
-        Compute the optimal-control drift alpha* = -grad(U) / control_cost for nD, with the gradient the
-        HJB half uses (see ``_compute_velocity_1d``, #2439, #2467).
+        Compute the optimal-control drift alpha* = -grad(U) / control_cost for nD, with the gradient the HJB half uses
+        (see ``_compute_velocity_1d``).
 
-        Issue #1420 / G-017 / S0-03: coefficient single-sourced via ``fp_drift_coefficient``
-        (= 1/control_cost), not hardcoded to 1. Returns a tuple, one array per dimension.
+        Returns a tuple, one array per dimension.
         """
         c = fp_drift_coefficient(self.problem, context="FPSLSolver")
         return tuple(-c * g for g in self._gradient(U, time))
 
     def _gradient(self, U: np.ndarray, time: float) -> tuple[np.ndarray, ...]:
-        """grad(U) as the HJB half computes it (#2439, #2467).
+        """grad(U) as the HJB half computes it.
 
         The geometry's central operator, whose ghosts at ``time`` carry U's boundary conditions -- the
         geometry's, not this solver's ``boundary_conditions`` override, which is m's. On a non-periodic
@@ -527,18 +490,12 @@ class FPSLSolver(BaseFPSolver):
         # Forward trace: where does mass at x go?
         x_dest = self.x_grid + alpha * dt
 
-        # Issue #702: Apply boundary conditions based on problem BC type
-        # This ensures adjoint consistency with HJB-SL solver
-        # Uses shared BC operations from hjb_sl_characteristics module
+        # Apply boundary conditions based on problem BC type
         bc_op = self._axis_operations()[0]
         apply_bc = np.vectorize(lambda x: apply_boundary_conditions_1d(x, self.xmin, self.xmax, bc_op))
         x_dest_bounded = apply_bc(x_dest)
 
-        # Issue #708: Splatting is the transpose of interpolation
-        # Use the same method as HJB solver for exact adjoint consistency
-        # - linear: 2-point, weights (1-w, w)
-        # - cubic: 4-point, Catmull-Rom weights
-        # - quintic: 6-point, Lagrange weights
+        # Splatting is the transpose of interpolation: the HJB solver's method, for the exact adjoint
         m_star = splat_1d(
             m=m,
             x_dest=x_dest_bounded,
@@ -553,50 +510,27 @@ class FPSLSolver(BaseFPSolver):
         if self.interpolation_method != "linear":
             m_star = self._clip_nonneg(m_star)
 
-        # Step 2: Diffusion, an implicit theta-step at self.diffusion_theta (#2463)
+        # Step 2: Diffusion, an implicit theta-step at self.diffusion_theta
         # =====================================
-        # Issue #1257, 2026-06-10 audit: the diffusion BC must match the advection BC.
-        # On a periodic domain the advection step already wraps mass across the seam;
-        # pairing it with a Neumann/zero-flux diffusion sub-step produces an O(1) seam
-        # flux error every step and breaks adjoint consistency with HJB-SL (which
-        # threads _get_diffusion_bc_types into both its CN and ADI).  Use
-        # solve_implicit_diffusion_1d from hjb_sl_adi (which has both
-        # 'periodic' and 'neumann' branches) so the periodic case gets the
-        # Sherman-Morrison circulant solve instead of the zero-flux stencil.
+        # The diffusion's BC matches the advection's: on a periodic domain the advection wraps mass across the seam, and
+        # a zero-flux diffusion there would make an O(1) error at every step. solve_implicit_diffusion_1d from
+        # hjb_sl_adi has both branches.
         diff_bc = self._get_diffusion_bc_types()[0]
         if diff_bc == "periodic":
-            # Identify the two coincident endpoints before diffusing. `splat_1d` deposits into
-            # index 0 and index -1 independently, but on an endpoint-inclusive grid they are one
-            # physical point, so the array reaching the CN is not yet a periodic field -- measured,
-            # every step of a periodic solve arrived with the two differing, by up to 4.75e-01.
-            # The mean is the fold that preserves this density's trapezoid mass: both nodes already
-            # carry a half weight, so summing would double-count them (Issue #1820).
+            # Identify the two coincident endpoints before diffusing. `splat_1d` deposits into index 0 and index -1
+            # independently, but on an endpoint-inclusive grid they are one physical point. The mean is the fold that
+            # preserves this density's trapezoid mass: both nodes already carry a half weight, so summing would
+            # double-count them.
             m_star = m_star.copy()
             enforce_periodic_value_nd(m_star, axis=0)
             m_new = solve_implicit_diffusion_1d(
                 m_star, dt, volatility, self.x_grid, bc_type="periodic", theta=self.diffusion_theta
             )
-            # The other paths clip after diffusing; this one returned unchecked until #2463.
+            # Clip after diffusing, as the other paths do.
             return self._clip_nonneg(m_new, diffusion_number=self._diffusion_number(volatility, dt, self.dx))
 
-        # Zero-flux path. Issue #708 recorded this stencil as an FV choice specific to this
-        # solver -- "the standard ghost-point strong-form method breaks the integral of m". #2237
-        # reconstructed every implementation's operator from its action on the standard basis, and
-        # found both halves of that sentence wrong.
-        #
-        # Not specific: this block was producing the SAME operator as the HJB's CN, its ADI sweep,
-        # and the adjoint package's two matrix builders -- 0.000e+00 against the first.
-        #
-        # And backwards. On an endpoint-inclusive grid the wall lies ON the end node and that node
-        # owns h/2, so the mass is the trapezoid integral. `half_wall` conserves sum(m) and drifts
-        # the trapezoid by 1.2e-01 at n=21; the ghost-point method it warns against conserves the
-        # trapezoid to 3.3e-16. The half-cell FV derivation yields the ghost-point coefficient, not
-        # this one. #2145 settled that measure and moved `operators.differential.laplacian` onto
-        # the ghost-point stencil; this family did not follow until #2243.
-        #
-        # #2243 applied the correction. On #2237's own MMS this one parameter was the whole gap:
-        # 1.989e-03 -> 2.806e-05, landing exactly on `FPSLJacobianSolver` (removed in #1756), which
-        # had `mirror` all along. The sigma=0 control is unchanged at 6.458e-13, so the transport is untouched.
+        # Zero-flux path, with the `mirror` wall: the wall lies on the end node, which owns h/2, so the mass is the
+        # trapezoid integral, and that is the integral this stencil conserves. `half_wall` conserves sum(m) instead.
         m_new = neumann_cn_step(m_star, dt, volatility, self.dx, treatment="mirror", theta=self.diffusion_theta)
 
         # Ensure non-negativity
@@ -638,8 +572,7 @@ class FPSLSolver(BaseFPSolver):
         # Compute destination positions
         x_dest = [meshes[d] + alpha[d] * dt for d in range(self.dimension)]
 
-        # Fold each axis by its own operation (#1697), through the fold the HJB half uses. The hand-rolled
-        # triangle wave that stood here was `reflect_into_domain`'s, applied with one operation to every axis.
+        # Fold each axis by its own operation, through the fold the HJB half uses.
         ops = self._axis_operations()
         for d in range(self.dimension):
             xmin_d, xmax_d = self.bounds[d]
@@ -664,18 +597,13 @@ class FPSLSolver(BaseFPSolver):
 
         # Step 2: Diffusion via ADI
         # =========================
-        # Reuse the ADI diffusion from HJB-SL module.
-        # Issue #1257, 2026-06-10 audit: pass bc_type so that a periodic domain
-        # uses periodic ADI (Sherman-Morrison per axis) instead of defaulting to
-        # 'neumann', which would impose a zero-flux seam mis-matched to the
-        # periodic advection step above.  Mirrors HJB-SL _adi_diffusion_step
-        # (hjb_semi_lagrangian.py:2263).
+        # Reuse the ADI diffusion from HJB-SL module. bc_type is passed so that a periodic axis is diffused as one, as
+        # the advection step above wraps it.
         diffusion_bcs = self._get_diffusion_bc_types()
         if "periodic" in diffusion_bcs:
-            # splat deposits into both coincident nodes on every periodic axis, so the field is not yet
-            # periodic when it reaches the sweep, which refuses that (Issue #1820). The mean is the fold
-            # that preserves this density's trapezoid mass -- both nodes already carry a half weight, so
-            # summing would double-count them. Periodic axes only (#1697).
+            # splat deposits into both coincident nodes on every periodic axis, so the field is not yet periodic when it
+            # reaches the sweep, which refuses that. The mean is the fold that preserves this density's trapezoid mass
+            # -- both nodes already carry a half weight, so summing would double-count them. Periodic axes only.
             m_star = m_star.copy()
             for axis, bc_d in enumerate(diffusion_bcs):
                 if bc_d == "periodic":
@@ -697,25 +625,18 @@ class FPSLSolver(BaseFPSolver):
 
     @staticmethod
     def _diffusion_number(volatility: float, dt: float, dx: float) -> float:
-        """D dt / dx^2 of a diffusion step, D = sigma^2 / 2 from the single owner (#811)."""
+        """D dt / dx^2 of a diffusion step, D = sigma^2 / 2 from the single owner."""
         return float(diffusion_from_volatility(float(volatility))) * dt / dx**2
 
     def _clip_nonneg(self, m: np.ndarray, diffusion_number: float | None = None) -> np.ndarray:
-        """Clip negative density to zero, warning once per solve if the clip injects
-        non-trivial mass.
+        """Clip negative density to zero, and stop the solve where the clip would add mass beyond the shared gate's
+        threshold.
 
-        Cubic/quintic splatting is not monotone, a ``source_term`` can remove more mass than a node
-        holds, and a theta-step keeps a density non-negative only up to ``positivity_edge(theta)`` -- 3/2
-        for Crank-Nicolson, every step for backward Euler. ``diffusion_number`` is the step's own, given
-        after a diffusion step. The message names the diffusion step only past that edge, so a negative
-        from another cause is not blamed on theta (#2463).
-
-        Issue #1683: this warned once per ``solve_fp_system`` and returned the clipped
-        density either way, so a diverging solve came back looking healthy -- finite,
-        non-negative, and with the conservation error hidden inside the repair. It now
-        stops. Measured across five configurations, four clip **nothing** and the fifth
-        clips 11.9% and drifts 10.2% in mass, so there is no régime between round-off and
-        failure on this path and one threshold separates them.
+        Cubic/quintic splatting is not monotone, a ``source_term`` can remove more mass than a node holds, and a
+        theta-step keeps a density non-negative only up to ``positivity_edge(theta)`` -- 3/2 for Crank-Nicolson,
+        every step for backward Euler. ``diffusion_number`` is the step's own, given after a diffusion step. The
+        message names the diffusion step only past that edge, so a negative from another cause is not blamed on
+        theta.
 
         The injected/total ratio is grid-quadrature-invariant on a uniform grid, so raw
         sums give the correct fraction -- which is what ``mass_of=None`` asserts.

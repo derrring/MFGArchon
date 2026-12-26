@@ -3,11 +3,9 @@ Optimal Transport methods for MFG problems.
 
 This module contains optimal transport approaches for solving Mean Field Games:
 - wasserstein_solver: Wasserstein distance-based formulations
-- sinkhorn_solvers: Entropic regularized optimal transport
-- displacement_interpolation: Geodesic paths in probability space
+- sinkhorn_solver: Entropic regularized optimal transport
 
-Optimal transport provides a natural geometric framework for MFG problems
-through the Wasserstein space of probability measures.
+Neither solver can be constructed in this release: each raises NotImplementedError.
 """
 
 from mfgarchon.alg.base_solver import BaseOptimizationSolver

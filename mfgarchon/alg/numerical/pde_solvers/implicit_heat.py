@@ -4,16 +4,14 @@ Implicit solver for the heat equation using theta method.
 Solves: ∂T/∂t = α ∂²T/∂x² (1D) or ∂T/∂t = α ∇²T (nD)
 
 Uses theta-method time discretization:
-    (I - θ·α·dt·L)·T^{n+1} = (I + (1-θ)·α·dt·L)·T^n + dt·α·b + dt·f^{n+θ}
+    (I - θ·α·dt·L)·T^{n+1} = (I + (1-θ)·α·dt·L)·T^n + dt·α·b + dt·f
 
-Where L·T + b is the discrete Laplacian, b coming from the walls' values, and:
+Where L·T + b is the discrete Laplacian, b coming from the walls' values, f is the forcing at t = 0, and:
     - θ = 0.5: Crank-Nicolson (2nd-order accurate, unconditionally stable)
-    - θ = 1.0: Backward Euler (1st-order accurate, more stable)
+    - θ = 1.0: Backward Euler (1st-order accurate, damps the highest modes)
     - θ = 0.0: Forward Euler (explicit, CFL-limited)
 
-Key advantage: Allows CFL >> 1, reducing timesteps by 10-100× vs explicit schemes.
-
-Created: 2026-01-18 (Issue #605 Phase 1.1)
+The step is unconditionally stable for θ >= 1/2; below that it has a CFL limit.
 """
 
 from collections.abc import Callable
@@ -34,8 +32,7 @@ class ImplicitHeatSolver:
     """
     Implicit solver for heat equation using theta-method.
 
-    Achieves unconditional stability (CFL >> 1) via implicit time stepping,
-    reducing timesteps by 10-100× compared to explicit schemes.
+    Unconditionally stable for ``theta >= 1/2``.
 
     Examples
     --------
@@ -50,7 +47,7 @@ class ImplicitHeatSolver:
     >>>
     >>> # Solve with large timestep (CFL = 10)
     >>> dt = 0.1 * 10 * grid.spacing[0]**2 / solver.alpha  # CFL = 10
-    >>> T = solver.solve_step(T0, dt)  # Unconditionally stable!
+    >>> T = solver.solve_step(T0, dt)
     """
 
     def __init__(
@@ -78,18 +75,15 @@ class ImplicitHeatSolver:
                 - 1.0: Backward Euler (1st-order, more stable for rough data)
                 - 0.0: Forward Euler (explicit, not recommended)
         forcing : callable, optional
-            Source term f(x, t). If None, assumes f = 0.
+            Source term f(x, t). If None, assumes f = 0. Every step evaluates it at t = 0, so a forcing that depends
+            on time is not followed (#2615).
 
         Notes
         -----
-        The solver precomputes and factors the system matrix, so initialization
-        has O(N³) cost for direct solver, O(N) for iterative. Subsequent timesteps
-        are O(N) for direct, O(N·k_iter) for iterative.
-
-        For large 3D problems (N > 10⁶), consider using iterative solver instead
-        of direct LU factorization.
+        The first step at a given ``dt`` factors the system matrix by sparse LU, and later steps at the same ``dt``
+        reuse the factors.
         """
-        # The forcing is evaluated on the grid's node axes, which only CartesianGrid declares (#2490).
+        # The forcing is evaluated on the grid's node axes, which only CartesianGrid declares.
         if not isinstance(grid, CartesianGrid):
             raise TypeError(
                 f"ImplicitHeatSolver solves on a CartesianGrid, the type that declares node coordinates and their "
@@ -156,20 +150,12 @@ class ImplicitHeatSolver:
         T_prev : np.ndarray
             Temperature field at previous timestep, shape (Nx,) or (Nx, Ny, ...).
         dt : float
-            Timestep size. Can violate CFL condition (implicit scheme is stable).
+            Timestep size. It may exceed the explicit scheme's limit where ``theta >= 1/2``.
 
         Returns
         -------
         T_next : np.ndarray
             Temperature field at next timestep, same shape as T_prev.
-
-        Notes
-        -----
-        For Crank-Nicolson (θ=0.5), the scheme is unconditionally stable for
-        any dt > 0, allowing CFL factors >> 1.
-
-        For Backward Euler (θ=1.0), the scheme is even more stable and suitable
-        for stiff problems.
         """
         # Flatten if multidimensional
         original_shape = T_prev.shape
@@ -187,11 +173,8 @@ class ImplicitHeatSolver:
 
         # Add forcing term if present: dt·f^{n+θ}
         if self.forcing is not None:
-            # For simplicity, evaluate forcing at T_prev (explicit)
-            # More sophisticated: evaluate at θ·T^{n+1} + (1-θ)·T^n (requires iteration)
-            f_values = np.asarray(
-                self._forcing(t=0.0, x=points_of(self.grid.coordinates, self.grid.dimension))  # t=0 placeholder
-            )
+            # The forcing, evaluated at t = 0 at every step (#2615)
+            f_values = np.asarray(self._forcing(t=0.0, x=points_of(self.grid.coordinates, self.grid.dimension)))
             rhs += dt * f_values.ravel()
 
         # Solve: (I - θ·α·dt·L)·T^{n+1} = rhs
@@ -212,8 +195,6 @@ class ImplicitHeatSolver:
         # Left-hand side: A = I - θ·α·dt·L
         A_lhs = self.identity_matrix - self.theta * dt * self.alpha_L
 
-        # Factor the system (LU decomposition)
-        # For large systems, could use iterative solver (spla.gmres, spla.cg)
         try:
             lu = spla.splu(A_lhs.tocsc())  # LU decomposition
             self._solver = lambda rhs: lu.solve(rhs)
@@ -269,8 +250,8 @@ class ImplicitHeatSolver:
 
         CFL = α·dt / (dx_min)²
 
-        For explicit schemes, stability requires CFL < 0.5.
-        For implicit schemes (theta > 0), there's no CFL restriction.
+        Stability asks for a bound on it only where theta < 1/2: in d dimensions on an isotropic grid, CFL <= 1 / (2 d
+        (1 - 2 theta)).
 
         Parameters
         ----------

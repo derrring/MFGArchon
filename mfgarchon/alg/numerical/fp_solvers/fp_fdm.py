@@ -30,7 +30,7 @@ from .fp_fdm_time_stepping import (
 logger = get_logger(__name__)
 
 _NO_TIME_DERIVATIVE = 1e300
-"""``dt`` for an assembly that wants the operator without the ``1/dt`` diagonal (#2338).
+"""``dt`` for an assembly that wants the operator without the ``1/dt`` diagonal.
 
 The scheme handlers write ``1/dt`` onto the diagonal because they assemble ``(I/dt + L)`` for one implicit step. A
 value this large makes that term vanish to round-off rather than requiring a second assembly path, which is what the
@@ -44,12 +44,10 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.base import CartesianGrid
 
 
-# Advection scheme options for FDM: the divergence form div(v*m), centred or upwind. The gradient
-# form v.grad(m) was removed in #2007 (maintainer ruling 2026-10-04): it drops m*div(v) from the
-# FP operator, and its wall imposed dm/dn = 0 instead of J.n = 0.
+# Advection schemes: the divergence form div(v*m), centred or upwind.
 AdvectionScheme = Literal[
     "divergence_centered",  # Conservative (telescoping flux), oscillates for Peclet > 2
-    "divergence_upwind",  # Conservative (telescoping flux), stable [factory DEFAULT for FDM]
+    "divergence_upwind",  # Conservative (telescoping flux), stable [default]
 ]
 
 
@@ -57,8 +55,8 @@ class FPFDMSolver(BaseFPSolver):
     """
     Finite Difference Method (FDM) solver for Fokker-Planck equations.
 
-    Supports general FP equation: dm/dt + div(v*m) = Laplacian(D*m), D = sigma^2/2 per point (Ito; d_i d_j(A_ij m)
-    for a tensor, #2841)
+    Supports general FP equation: dm/dt + div(v*m) = Laplacian(D*m), D = sigma^2/2 per point (Ito; d_i d_j(A_ij m) for
+    a tensor)
 
     Advection Scheme Options:
 
@@ -67,17 +65,11 @@ class FPFDMSolver(BaseFPSolver):
         | divergence_centered| div(v*m)   | Central    | YES (flux)   | Pe<2   |
         | divergence_upwind  | div(v*m)   | Upwind     | YES (flux)   | Always |
 
-        The gradient form v·grad(m), `gradient_centered` / `gradient_upwind`, was removed in #2007:
-        it drops m·div(v) from the FP operator, and its wall imposed dm/dn = 0 instead of J·n = 0.
-        Passing either name, or its legacy alias, raises and names the divergence scheme to use.
+        **divergence_centered**: Conservative form with centered flux averaging. Mass-conservative via flux
+            telescoping. Oscillates for Peclet > 2.
 
-        **divergence_centered**: Conservative form with centered flux averaging.
-            Mass-conservative via flux telescoping. Oscillates for Peclet > 2.
-            Demonstrates that conservation alone doesn't guarantee stability.
-
-        **divergence_upwind** [default]: Conservative form with upwind flux selection.
-            Mass-conservative via flux telescoping. Stable, first-order.
-            Best choice for MFG: handles boundary fluxes correctly.
+        **divergence_upwind** [default]: Conservative form with upwind flux selection. Mass-conservative via flux
+            telescoping. Stable, first-order.
 
     Numerical Scheme:
         - Implicit timestepping for stability
@@ -88,26 +80,23 @@ class FPFDMSolver(BaseFPSolver):
         A `CartesianGrid` with uniform spacing (`TensorProductGrid`); any other is refused at construction.
     """
 
-    # Scheme family trait for duality validation (Issue #580)
+    # Scheme family trait for duality validation
     from mfgarchon.alg.base_solver import SchemeFamily
 
     _scheme_family = SchemeFamily.FDM
-    _forms_its_drift_from_u = True  # potential_field=U gives alpha = -c*grad(U), from fp_drift_coefficient (#2900)
+    _forms_its_drift_from_u = True  # potential_field=U gives alpha = -c*grad(U), from fp_drift_coefficient
 
-    # BoundaryCapable protocol (Issue #1456): FP-FDM assembles Dirichlet / Neumann / no-flux
-    # boundary rows, and a prescribed flux on its implicit step (FLUX, #2581); Robin has no
-    # stencil (fails loud — Issue #1250), and Reflecting/Extrapolation are not field-BC types it handles.
-    # A periodic axis is the geometry's, not a BC type (#3125).
+    # FP-FDM assembles Dirichlet, Neumann and no-flux boundary rows, and a prescribed flux (FLUX) on its implicit step.
+    # Robin and the extrapolation types have no stencil here and are refused. A periodic axis is the geometry's, not a
+    # BC type.
     _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.FLUX})
 
-    #: Issue #1686: no FP solver applies a Neumann value, so this stays False. It is no longer reached
-    #: with one: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared NEUMANN(g != 0) and an
-    #: explicit one (#2512, row B3).
+    #: No FP solver applies a Neumann value: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared
+    #: NEUMANN(g != 0) and an explicit NEUMANN.
     honors_inhomogeneous_neumann: bool = False
 
     #: Internal: the last ``solve_fp_system``'s outflow per DIRICHLET segment, by segment name, the mass that left
-    #: through it by each time level, from 0 at the first (#2581, PR 2a). Not a public record: how a solve reports its
-    #: boundary outflow is #2846's to decide. None before a solve.
+    #: through it by each time level, from 0 at the first. Not a public record (#2846). None before a solve.
     _boundary_outflow: dict[str, np.ndarray] | None = None
 
     def __init__(
@@ -124,18 +113,15 @@ class FPFDMSolver(BaseFPSolver):
         problem : Any
             MFG problem definition
         boundary_conditions : BoundaryConditions | None
-            The FP's own BC: here ``DIRICHLET(g)`` is a prescribed density m = g. When None, the
-            problem's shared BC (`MFGProblem.get_boundary_conditions`, #2530), the one the HJB reads,
-            and a ``DIRICHLET(g)`` there is an exit: absorbing, m = 0 (#2512, convention row 5).
+            The FP's own BC: here ``DIRICHLET(g)`` is a prescribed density m = g. When None, the problem's shared BC
+            (`MFGProblem.get_boundary_conditions`), the one the HJB reads, and a ``DIRICHLET(g)`` there is an exit:
+            absorbing, m = 0.
         advection_scheme : str
             Advection term discretization (default: "divergence_upwind").
 
             Scheme names:
             - "divergence_centered": div(v*m), centered flux. Mass-conservative (telescoping).
             - "divergence_upwind": div(v*m), upwind flux. Mass-conservative (telescoping). [DEFAULT]
-
-            "gradient_centered", "gradient_upwind" and their aliases "centered" / "upwind" were
-            removed in #2007 and raise.
         """
 
         super().__init__(problem)
@@ -148,44 +134,38 @@ class FPFDMSolver(BaseFPSolver):
 
         self.advection_scheme = _resolve_and_validate_scheme(advection_scheme)
 
-        # Detect problem dimension first (inherited from BaseNumericalSolver, Issue #633)
+        # Problem dimension
         self.dimension = self._detect_dimension()
 
-        # The FP's own BC when it was handed one, else the problem's shared BC from its one owner (#2530, row B9).
+        # The FP's own BC when it was handed one, else the problem's shared BC from its one owner.
         self._own_bc = boundary_conditions is not None
         if boundary_conditions is not None:
             self.boundary_conditions = self._fp_own_bc(boundary_conditions)
         else:
             self.boundary_conditions = problem.get_boundary_conditions()
 
-        # A BC this solver was not handed is the problem's shared one: a DIRICHLET(g) is an exit, the HJB's
-        # u = g and an absorbing wall here, a NEUMANN(0) is zero flux here and a nonzero one is refused
-        # (#2512, row B3). Read literally a Dirichlet pinned the exit at m = g and the mass rose
-        # 1.0000 -> 3.3247 (#2525). A BC passed
-        # explicitly is the FP's own: DIRICHLET(g) is m = g there, and a NEUMANN is refused above.
+        # A BC this solver was not handed is the problem's shared one: a DIRICHLET(g) is an exit, the HJB's u = g and an
+        # absorbing wall here, a NEUMANN(0) is zero flux here and a nonzero one is refused. A BC passed explicitly is
+        # the FP's own: DIRICHLET(g) is m = g there, and a NEUMANN is refused above.
         if boundary_conditions is None:
             self.boundary_conditions = self._fp_view_of_shared(self.boundary_conditions)
 
-        # Issue #1456: fail loud now if the resolved BC requests a type FP-FDM cannot honor
-        # (Robin has no stencil; Reflecting/Extrapolation are not field-BC types), instead of
-        # silently assembling a default (no-flux) wall.
+        # Refuse here a type FP-FDM has no stencil for, rather than assemble a no-flux wall for it.
         self._validate_bc_support(self.boundary_conditions)
-        # Issue #2495: a grid periodic on some axes only is refused here, at hand-over, as well as by
-        # every assembly entry -- this solver wraps every axis or none.
+        # This solver wraps every axis or none, so a grid periodic on some axes only is refused here, and by every
+        # assembly entry.
         _refuse_partial_periodic(self.problem.geometry, self.dimension)
 
-    # _detect_dimension() inherited from BaseNumericalSolver (Issue #633)
-
     def _validate_bc_support(self, bc: Any) -> None:
-        """The base checks, with a capacity-limited exit honoured on this solver's own BC (#2581, PR 2a).
+        """The base checks, with a capacity-limited exit honoured on this solver's own BC.
 
         A ``flux_capacity`` c is accepted on a DIRICHLET segment with value 0 of the BC handed to the constructor: an
         exit on the FP's own BC, with c a finite mass per unit time per unit boundary measure, c >= 0. Which caps are
         admissible is `_refuse_an_inadmissible_cap`'s, which the step reads too. Any other BC this is asked about --
         the problem's shared one, read through ``get_boundary_conditions()`` -- keeps the base's refusal: there the
-        HJB reads the exit as u = g, which with a capped FP is not an equilibrium (user ruling 2026-10-10). A BC is this
-        solver's own when it is the one handed to the constructor, whatever object it is: the problem's shared BC object
-        handed over as ``boundary_conditions=`` is the user's choice of an own BC, and its cap is honoured as one.
+        HJB reads the exit as u = g, which with a capped FP is not an equilibrium. A BC is this solver's own when it
+        is the one handed to the constructor, whatever object it is: the problem's shared BC object handed over as
+        ``boundary_conditions=`` is the user's choice of an own BC, and its cap is honoured as one.
         """
         capped = [seg for seg in getattr(bc, "segments", None) or () if seg.flux_capacity is not None]
         if not capped or not (getattr(self, "_own_bc", False) and bc is getattr(self, "boundary_conditions", None)):
@@ -196,11 +176,7 @@ class FPFDMSolver(BaseFPSolver):
         _refuse_a_cap_off_upwind([seg.name for seg in capped], self.advection_scheme)
 
     def _log_cfl_diagnostic(self, volatility: float | np.ndarray | Callable | None = None) -> None:
-        """Log CFL diagnostic for accuracy/convergence guidance (Issue #882, #1052).
-
-        Issue #1052: log once at INFO per solver instance, subsequent calls at
-        DEBUG. CFL parameters are static across Picard iterations.
-        """
+        """Log the diffusive CFL number, for accuracy: at INFO the first time, then at DEBUG."""
         try:
             dt = self.problem.dt
             dx = self.problem.geometry.get_grid_spacing()[0]
@@ -208,8 +184,7 @@ class FPFDMSolver(BaseFPSolver):
             if not isinstance(volatility, (int, float)):
                 return  # a per-point or callable volatility has no single diffusive CFL number
             sigma = float(volatility)
-            # Diffusive CFL uses the PDE diffusion coefficient D = sigma^2/2 (single source:
-            # diffusion_from_volatility, applied at D = 0.5 * sigma**2 below), not the bare sigma^2.
+            # The diffusive CFL number uses D = sigma^2/2
             cfl_diffusive = 0.5 * sigma**2 * dt / dx**2
             if cfl_diffusive > 0.5:
                 log_fn = logger.debug if getattr(self, "_cfl_logged", False) else logger.info
@@ -223,30 +198,25 @@ class FPFDMSolver(BaseFPSolver):
                 )
                 self._cfl_logged = True
         except (AttributeError, IndexError, TypeError):
-            pass  # Not enough info to compute CFL — skip silently
+            pass  # Not enough info to compute the CFL number
 
     def build_advection_operator(self, U: np.ndarray) -> sparse.csr_matrix:
-        """This solver's own advection operator at ``U``, for checking it against the HJB linearisation (#2338).
+        """This solver's own advection operator at ``U``, for checking it against the HJB linearisation.
 
-        The FDM pair is advertised as discretely adjoint (#580, #622, #707): the FP operator should be the transpose
-        of `HJBFDMSolver.build_linearized_operator`. `BlockIterator(adjoint_verify=True)` checks that at runtime and
-        needs this side of the comparison; before #2338 it asked every FP solver for a `_build_advection_matrix` that
-        no FP solver has ever defined, so the check skipped silently for every configuration.
+        `BlockIterator(adjoint_verify=True)` compares it at runtime with the transpose of
+        `HJBFDMSolver.build_linearized_operator`, which it equals on the interior for the default schemes,
+        ``divergence_upwind`` and ``engquist_osher``.
 
         The operator is the advection block alone: the same per-node stencil this solver's `advection_scheme` uses in
-        `solve_timestep_full_nd` -- `_INTERIOR_HANDLERS[scheme]`, one owner, no arithmetic restated here -- evaluated
-        with ``dt -> infinity`` so the ``1/dt`` diagonal drops out and ``sigma = 0`` so the diffusion block does. What
-        remains is what the adjoint claim is about.
+        `solve_timestep_full_nd` -- `_INTERIOR_HANDLERS[scheme]` -- evaluated with ``dt -> infinity`` so the ``1/dt``
+        diagonal drops out and ``sigma = 0`` so the diffusion block does.
 
         **Rows.** Only the nodes this scheme assembles through its INTERIOR stencil: strictly interior nodes always,
-        and a periodic wall, which dispatches the same way. A no-flux or Dirichlet wall is the boundary handlers'
-        business and is left empty here, which costs the comparison nothing -- `build_linearized_operator` zeroes its
-        wall rows by design (#1564), so those rows carry no claim on either side and the caller drops them.
+        and a periodic wall, which dispatches the same way. A no-flux or Dirichlet wall is left empty:
+        `build_linearized_operator` zeroes its wall rows, so the caller drops them from the comparison.
 
-        There is no ``time`` parameter, and that is a real asymmetry rather than an oversight: the interior
-        handlers take none, so nothing in this assembly is time-dependent, while `build_linearized_operator` on the
-        HJB side does take one. A caller comparing the two at a time-dependent boundary is comparing one operator
-        that moved with time against one that did not (review of #2344).
+        There is no ``time`` parameter: the interior handlers read no time, while `build_linearized_operator` takes
+        one, for a time-dependent boundary.
 
         Args:
             U: Value function at one time level, grid-shaped or flat.
@@ -271,17 +241,15 @@ class FPFDMSolver(BaseFPSolver):
         ndim = len(shape)
         total = int(np.prod(shape))
         u_flat = np.asarray(U, dtype=float).ravel()
-        # The drift coefficient c in alpha* = -c grad(U) is the Hamiltonian's, the one the time stepping reads, and
-        # nothing else decides it (#2977). It refuses a Hamiltonian whose drift is not -c grad(U) (#1542, #2900).
+        # The drift coefficient c in alpha* = -c grad(U) is the Hamiltonian's, the one the time stepping reads. It
+        # refuses a Hamiltonian whose drift is not -c grad(U).
         coupling_coefficient = fp_drift_coefficient(self.problem, context="FPFDMSolver.build_advection_operator")
-        # `self.boundary_conditions` and not `geometry.get_boundary_conditions()`: the constructor resolves the BC
-        # once: the FP's own BC when it was handed one, else the problem's shared BC from its one owner (#527, #2530),
-        # and every real assembly call passes the resolved one. Reading the geometry here gave a second owner -- measured with a periodic BC passed to the
-        # constructor over a no-flux geometry, the two disagree (review of #2344).
+        # The BC the constructor resolved, which every assembly call passes, and not the geometry's own, which can
+        # differ.
         boundary_conditions = self.boundary_conditions
         _refuse_partial_periodic(geometry, ndim)
         if not isinstance(boundary_conditions, BoundaryConditions):
-            raise TypeError(  # an object FP-FDM cannot honour fails loud (#1559)
+            raise TypeError(  # an object FP-FDM cannot honour
                 f"Unsupported boundary_conditions type: {type(boundary_conditions).__name__}. "
                 "Expected BoundaryConditions from mfgarchon.geometry.boundary."
             )
@@ -303,11 +271,10 @@ class FPFDMSolver(BaseFPSolver):
 
     def prescribed_density(self, level: int) -> tuple[np.ndarray, np.ndarray] | None:
         """The density the implicit step holds at level ``level``: its Dirichlet rows' nodes and values at t_level, read
-        by `prescribed_nodes_and_values`, the function the step's right-hand side reads them with (#2991). On the
-        problem's shared BC a Dirichlet face is an absorbing exit, 0 (#2512); on the solver's own DIRICHLET(g), g. None
-        when the step holds no node. A capped exit's node is not named: the step holds it at 0 only while its outflow
-        stays under the cap, so each step's active set decides its row (#2581), by `_capped_exit_nodes`, the read the
-        step makes."""
+        by `prescribed_nodes_and_values`, the function the step's right-hand side reads them with. On the problem's
+        shared BC a Dirichlet face is an absorbing exit, 0; on the solver's own DIRICHLET(g), g. None when the step
+        holds no node. A capped exit's node is not named: the step holds it at 0 only while its outflow stays under
+        the cap, so each step's active set decides its row, by `_capped_exit_nodes`, the read the step makes."""
         geometry = self.problem.geometry
         shape = tuple(geometry.get_grid_shape())
         nodes, values = prescribed_nodes_and_values(self.boundary_conditions, shape, geometry, level * self.problem.dt)
@@ -316,7 +283,7 @@ class FPFDMSolver(BaseFPSolver):
             seg.flux_capacity is not None for seg in getattr(self.boundary_conditions, "segments", None) or ()
         ):
             # Each node was read through `_grid_axes`, which takes only a CartesianGrid, the class that declares the
-            # spacing (#2490).
+            # spacing.
             spacing = tuple(cast("CartesianGrid", geometry).get_grid_spacing())
             capped = _capped_exit_nodes(self.boundary_conditions, nodes, shape, geometry, spacing)
         held = [(node, value) for node, value in zip(nodes, values, strict=True) if node not in capped]
@@ -330,11 +297,9 @@ class FPFDMSolver(BaseFPSolver):
         drift_field: np.ndarray | Callable | None = None,
         volatility: float | np.ndarray | Callable | None = None,
         show_progress: bool | None = None,
-        progress_callback: Callable[[int], None] | None = None,  # Issue #640
+        progress_callback: Callable[[int], None] | None = None,
         *,
-        # Live second channel: value function U (solver forms alpha = -c*grad(U) internally).
-        # v0.18.6 (#919) swapped the names -- U moved here from drift_field, which now means
-        # the velocity alpha*. This is the rename's destination, not a legacy alias.
+        # The value function U, from which the solver forms alpha = -c*grad(U). drift_field is the velocity alpha*.
         potential_field: np.ndarray | None = None,
         # MMS verification support
         source_term: Callable | None = None,
@@ -343,18 +308,17 @@ class FPFDMSolver(BaseFPSolver):
         """
         Solve FP system forward in time with general drift and diffusion support.
 
-        Implements BaseFPSolver unified API for both drift and diffusion.
-        Automatically routes to 1D or nD solver based on problem dimension.
-
         Parameters
         ----------
         M_initial : np.ndarray
-            Initial density m₀(x). Shape: (Nx,) for 1D or (N1, N2, ...) for nD, where each
-            Ni is a POINT count from `TensorProductGrid.Nx_points` (#2235)
+            Initial density m₀(x). Shape: (Nx,) for 1D or (N1, N2, ...) for nD, where each Ni is a POINT count from
+            `TensorProductGrid.Nx_points`
         drift_field : np.ndarray or callable, optional
-            Drift velocity specification (Issue #573):
+            Drift velocity specification:
             - None: Zero drift (pure diffusion)
-            - np.ndarray: Drift velocity α*(t,x), shape (Nt+1, Nx) for 1D or (Nt+1, N1, N2, ...) for nD
+            - np.ndarray: Drift velocity α*(t,x), shape (Nt+1, Nx) for 1D or (Nt+1, d, N1, N2, ...) for nD.
+              Entry i along axis d is the velocity through the face between nodes i and i+1. Read by
+              "divergence_upwind" where the volatility is no tensor; refused otherwise unless it is 0.
               Caller computes α* = -∂_p H(x, ∇U, m) for their Hamiltonian:
                 * Quadratic H = (1/2)|p|²: α* = -∇U
                 * L1 control H = |p|: α* = -sign(∇U)
@@ -364,7 +328,7 @@ class FPFDMSolver(BaseFPSolver):
               Signature: (t: float, x_coords: list, m: ndarray) -> ndarray
             Default: None
         volatility : float, np.ndarray, or callable, optional
-            The SDE volatility, read by its declared kind (#2378 part 2a, #2375 ruling 6):
+            The SDE volatility, read by its declared kind:
             - None: Use problem.volatility, with the problem's kind
             - float: Constant isotropic volatility σ → D = σ²/2
             - array, volatility_kind="field": one σ per point, spatial or (Nt+1, *grid)
@@ -381,7 +345,6 @@ class FPFDMSolver(BaseFPSolver):
         -------
         np.ndarray
             Density evolution. Shape: (Nt+1, Nx) for 1D or (Nt+1, N1, N2, ...) for nD.
-            Measured: (5, 21) for Nx_points=[21] and (5, 13, 7) for [13, 7] (#2235)
 
         Examples
         --------
@@ -421,7 +384,7 @@ class FPFDMSolver(BaseFPSolver):
         Pure advection (zero volatility):
         >>> M = solver.solve_fp_system(m0, drift_field=drift, volatility=0.0)
 
-        Anisotropic volatility (unified API):
+        Anisotropic volatility:
         >>> # Diagonal volatility: faster horizontal diffusion
         >>> Sigma = np.diag([0.2, 0.05])  # σ_x=0.2, σ_y=0.05 → D = diag(0.02, 0.00125)
         >>> M = solver.solve_fp_system(m0, drift_field=drift, volatility=Sigma, volatility_kind="tensor")
@@ -439,7 +402,7 @@ class FPFDMSolver(BaseFPSolver):
         ...     return np.diag([sigma_parallel, sigma_perp])
         >>> M = solver.solve_fp_system(m0, volatility=anisotropic_crowd, volatility_kind="tensor")
 
-        Non-quadratic Hamiltonians (Issue #573):
+        Non-quadratic Hamiltonians:
 
         Quadratic control (H = (1/2)|p|²):
         >>> U_hjb = hjb_solver.solve(M_density)
@@ -460,9 +423,9 @@ class FPFDMSolver(BaseFPSolver):
         >>> M = solver.solve_fp_system(m0, drift_field=alpha_quartic)
         """
         # The solution's row handed at the door, its initial density, is read before any work as the step will hold it,
-        # and refused here if it is not finite (#2975): level 0 is that density at every node, a Dirichlet wall's
-        # included, and an uncapped exit lets that content out in the first step (#2984). Every other array is judged
-        # by the step that reads it.
+        # and refused here if it is not finite: level 0 is that density at every node, a Dirichlet wall's included, and
+        # an uncapped exit lets that content out in the first step. Every other array is judged by the step that reads
+        # it.
         refuse_a_non_finite_read(
             f"{type(self).__name__}.solve_fp_system",
             "its door",
@@ -472,16 +435,13 @@ class FPFDMSolver(BaseFPSolver):
         if M_initial is None:
             raise ValueError("M_initial is required")
 
-        # The volatility and its kind, resolved once for every route below -- the callable-drift
-        # early return included, which read an override by its own rules before #2378 part 2a.
+        # The volatility and its kind, resolved once for every route below.
         volatility, volatility_kind = resolve_volatility_override(
             volatility, volatility_kind, problem=self.problem, consumer="FPFDMSolver.solve_fp_system"
         )
 
-        # Two live channels, not an alias pair: drift_field carries the velocity alpha*,
-        # potential_field carries the value function U (this solver forms alpha = -c*grad(U)
-        # internally). Passing both is ambiguous, which is what this refuses -- neither is
-        # deprecated (#1771).
+        # drift_field carries the velocity alpha*, potential_field the value function U, from which this solver forms
+        # alpha = -c*grad(U). Passing both is ambiguous, so it is refused.
         if potential_field is not None:
             if drift_field is not None:
                 raise ValueError(
@@ -490,16 +450,14 @@ class FPFDMSolver(BaseFPSolver):
                     "potential_field is the value function U, from which this solver forms "
                     "alpha = -c*grad(U) itself, c = 1/lambda from the Hamiltonian. Pass whichever you have."
                 )
-            # potential_field is U-potential — route through internal U path
+            # The value function U
             effective_U = potential_field
         elif drift_field is not None:
-            # drift_field is velocity α*(t,x) — route through velocity path
+            # The velocity α*(t,x)
             if isinstance(drift_field, np.ndarray):
                 effective_U = None  # Not needed when velocity is provided directly
             elif callable(drift_field):
-                # Custom drift function - Phase 2
-                # Route to unified nD solver (works for all dimensions including 1D), with the
-                # volatility and kind resolved above (#2378 part 2a).
+                # A callable drift
                 return _solve_fp_nd_full_system(
                     m_initial_condition=M_initial,
                     U_solution_for_drift=None,
@@ -518,7 +476,7 @@ class FPFDMSolver(BaseFPSolver):
             else:
                 raise TypeError(f"drift_field must be np.ndarray or Callable, got {type(drift_field)}")
         else:
-            # Zero drift (pure diffusion): create zero U field for internal use
+            # No drift: a zero U
             try:
                 Nt = self.problem.Nt + 1
             except AttributeError as e:
@@ -533,17 +491,15 @@ class FPFDMSolver(BaseFPSolver):
                 grid_shape = self.problem.geometry.get_grid_shape()
                 effective_U = np.zeros((Nt, *grid_shape))
 
-        # The kind decides the route (#2378 part 2a): no shape reading, no identity test.
+        # The kind decides the route.
         is_tensor = volatility_kind == "tensor"
         effective_sigma: float | np.ndarray | Callable = volatility
 
-        # CFL diagnostic (Issue #882)
         self._log_cfl_diagnostic(volatility)
 
-        # Resolve velocity for internal routing:
-        # drift_field (after deprecation handling) is velocity when effective_U is None
+        # drift_field is a velocity array when effective_U is None
         _internal_velocity = drift_field if (effective_U is None and isinstance(drift_field, np.ndarray)) else None
-        # No drift was handed: the zero U above forms none, so #2977's refusal does not reach the step (#2977).
+        # No drift was handed: the zero U above forms none, so no drift coefficient is asked for.
         drift_free = potential_field is None and drift_field is None
 
         # Route tensor volatility to tensor path
@@ -570,7 +526,6 @@ class FPFDMSolver(BaseFPSolver):
                 outflow=self._fresh_outflow_record(),
             )
 
-        # Issue #641: Always route to unified nD solver (works for all dimensions)
         return _solve_fp_nd_full_system(
             m_initial_condition=M_initial,
             U_solution_for_drift=effective_U,
@@ -589,13 +544,11 @@ class FPFDMSolver(BaseFPSolver):
         )
 
     def _fresh_outflow_record(self) -> dict[str, np.ndarray]:
-        """A new ``_boundary_outflow`` for the solve about to run, filled by the implicit step (#2581, PR 2a)."""
+        """A new ``_boundary_outflow`` for the solve about to run, filled by the implicit step."""
         self._boundary_outflow = {}
         return self._boundary_outflow
 
-    # =========================================================================
-    # Strict Adjoint Mode (Issue #622)
-    # =========================================================================
+    # Strict Adjoint Mode
 
     def solve_fp_step_adjoint_mode(
         self,
@@ -608,16 +561,13 @@ class FPFDMSolver(BaseFPSolver):
         """
         Solve single FP timestep using externally provided advection matrix.
 
-        ``BlockIterator(adjoint_mode="jacobian_transpose")`` passes the transpose of the HJB's linearised
-        operator, ``HJBFDMSolver.build_linearized_operator(U, M, time).T`` (Issue #707), in place of the FP's
-        own advection matrix. Where that linearisation is the FP scheme's own -- the default ``engquist_osher``
-        Hamiltonian -- this gives L_FP = L_HJB^T on the interior: on ``test_adjoint_verify_runs_2338``'s
-        ``_problem(n=40)`` the interior matches ``build_advection_operator`` to 2.8e-14, while the wall rows,
-        which ``build_linearized_operator`` zeroes, differ (162.8 over the full matrix). The removed ``"transpose"`` passed
-        ``build_advection_matrix(U).T`` instead, which missed it by up to 245 there (#2594).
+        ``BlockIterator(adjoint_mode="jacobian_transpose")`` passes the transpose of the HJB's linearised operator,
+        ``HJBFDMSolver.build_linearized_operator(U, M, time).T``, in place of the FP's own advection matrix. Where
+        that linearisation is the FP scheme's own -- the default ``engquist_osher`` Hamiltonian -- this gives L_FP =
+        L_HJB^T on the interior. The wall rows differ: ``build_linearized_operator`` zeroes them.
 
         Mathematical Formulation:
-            FP equation: dm/dt + ∇·(vm) = Δ(D m), D = σ²/2 per point (Itô, #2841)
+            FP equation: dm/dt + ∇·(vm) = Δ(D m), D = σ²/2 per point (Itô)
 
             Discretized with A_advection_T (the transposed HJB linearisation):
                 (I/dt + A_advection_T + D) m^{k+1} = m^k / dt
@@ -638,7 +588,7 @@ class FPFDMSolver(BaseFPSolver):
                 - float: Constant volatility
                 - np.ndarray, volatility_kind="field": Per-point volatility
                 A tensor (volatility_kind="tensor") is refused.
-            volatility_kind: "field" or "tensor" for an array volatility (#2378).
+            volatility_kind: "field" or "tensor" for an array volatility.
             time: Current time for time-dependent BCs
 
         Returns:
@@ -651,23 +601,16 @@ class FPFDMSolver(BaseFPSolver):
 
         Note:
             The unit Laplacian `L` is self-adjoint in the CONTROL-VOLUME inner product, `W L` symmetric with
-            `W = diag(w)`, which is the statement a non-uniform control volume admits: the wall rows carry
-            `2/h²` where their neighbours' columns carry `1/h²`, so plain `L = Lᵀ` would require the
-            equal-volume mesh this grid is not (#2145). A constant diffusion is `D L`, self-adjoint the same way.
-            A per-point one is `L diag(D)` (Itô, #2841), which is not self-adjoint but is the `L²(w)`-adjoint
-            of the row-scaled `diag(D) L` an HJB's `D Δu` assembles: `W L diag(D) = (diag(D) L)ᵀ W`. Measured
-            with sigma = 0.3 + 0.2x under NO_FLUX: 1.2e-14 in 1-D (n 41) and 0.0 in 2-D (n 9), where
-            `max|W L diag(D) - (W L diag(D))ᵀ|` is 1.0e-01 and 1.2e-02.
+            `W = diag(w)`, which is the statement a non-uniform control volume admits: the wall rows carry `2/h²`
+            where their neighbours' columns carry `1/h²`, so plain `L = Lᵀ` would require the equal-volume mesh this
+            grid is not. A constant diffusion is `D L`, self-adjoint the same way. A per-point one is `L diag(D)`
+            (Itô), which is not self-adjoint but is the `L²(w)`-adjoint of the row-scaled `diag(D) L` an HJB's `D Δu`
+            assembles: `W L diag(D) = (diag(D) L)ᵀ W`.
 
-            The advection half is therefore the HJB's transpose, while the diffusion half is
-            adjoint-consistent in `L²(w)` rather than in the unweighted inner product. Independent
-            review measured the path the removed ``"transpose"`` took, with ``A_hjb.T`` from
-            ``build_advection_matrix``, and found it conserved NEITHER measure (-13.54% rectangle,
-            -15.29% trapezoid, byte-identical across two revisions), because `A_HJB` has row sums of
-            60 -- so the symmetry argument was not what was carrying it.
+            The advection half is therefore the HJB's transpose, while the diffusion half is adjoint-consistent in
+            `L²(w)` rather than in the unweighted inner product.
 
         See Also:
-            - Issue #707: the linearised HJB operator whose transpose is passed
             - HJBFDMSolver.build_linearized_operator(): builds it
             - BlockIterator: ``adjoint_mode="jacobian_transpose"`` passes it at each step
         """
@@ -683,9 +626,8 @@ class FPFDMSolver(BaseFPSolver):
                 f"({N_total}, {N_total}) for density shape {shape}"
             )
 
-        # A scalar or per-point volatility, read by its declared kind like any other (#2378 part 2b:
-        # this step told the problem's tensor apart by identity with problem.volatility); a callable is
-        # refused rather than evaluated at an arbitrary time (#2376).
+        # A scalar or per-point volatility, read by its declared kind. A callable is refused rather than evaluated at an
+        # arbitrary time.
         sigma_val, sigma_kind = resolve_volatility_override(
             volatility, volatility_kind, problem=self.problem, consumer="FPFDMSolver.solve_fp_step_adjoint_mode"
         )
@@ -705,9 +647,8 @@ class FPFDMSolver(BaseFPSolver):
             )
 
         bc = self.boundary_conditions
-        # The system below is I/dt + A^T - D with right-hand side m/dt and no Dirichlet row: it would not
-        # hold the wall at g, and it drops g -- a uniform 0.7 solved identically to 0 (#2531). Refused rather than
-        # solved as something else.
+        # The system below is I/dt + A^T - D with right-hand side m/dt and no Dirichlet row: it would not hold the wall
+        # at g. So a Dirichlet wall is refused.
         from mfgarchon.geometry.boundary.periodic import shared_at_repeated_endpoints
         from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
 
@@ -738,8 +679,8 @@ class FPFDMSolver(BaseFPSolver):
 
         # Build the diffusion matrix.
         if varying_sigma:
-            # Per-point sigma (#1183), as Ito diffusion Delta(D m) (#2841): the unit Laplacian acting on D m, the same
-            # owner the time stepping reads.
+            # Per-point sigma, as Ito diffusion Delta(D m): the unit Laplacian acting on D m, the same owner the time
+            # stepping reads.
             d_field = shared_at_repeated_endpoints(
                 np.asarray(diffusion_from_volatility(sigma_arr, kind="field")),
                 periodic_axis_spans(self.problem.geometry),
@@ -748,7 +689,7 @@ class FPFDMSolver(BaseFPSolver):
             unit = _diffusion_laplacian(self.problem.geometry, bc)
             diffusion_matrix = ito_diffusion({"laplacian": unit}, {"laplacian": d_field})
         else:
-            # Scalar (or uniform-array) sigma: scalar D times the (existing) Laplacian.
+            # Scalar (or uniform-array) sigma: scalar D times the Laplacian.
             scalar_sigma = float(sigma_arr.reshape(-1)[0]) if sigma_arr.ndim > 0 else float(sigma_val)
             D = diffusion_from_volatility(scalar_sigma)
             L_matrix = _diffusion_laplacian(self.problem.geometry, bc)
@@ -767,16 +708,9 @@ class FPFDMSolver(BaseFPSolver):
 
         # Reshape and ensure non-negativity.
         M_next = M_next_flat.reshape(shape)
-        # Issue #1507: A_advection_T (the transposed HJB advection) is NOT an M-matrix, so at high
-        # Péclet the solve undershoots negative; clipping to 0 ADDS mass. The caller stores this raw
-        # with no mass check, so ∫m drifts up across timesteps and the coupled fixed point converges
-        # self-consistently wrong.
-        # Issue #1683: this used to clip and then renormalize to the pre-step total, which
-        # made a diverging solve indistinguishable from a healthy one -- the result was
-        # finite, non-negative and exactly mass-conserving, so every cheap check a caller
-        # might run was satisfied by the repair rather than by the physics. Measured on
-        # the #1507 configuration, an 8.39% clip came back reporting exact conservation.
-        # The shared gate stops the solve instead, and does not renormalize.
+        # A_advection_T, the transposed HJB advection, is not an M-matrix, so at high Péclet the solve can undershoot
+        # below 0. Clipping to 0 adds mass, and renormalizing after it would hide that. The shared gate stops the solve
+        # instead.
         return clip_nonnegative_or_raise(
             M_next,
             context="Strict-adjoint FP step",
@@ -786,8 +720,3 @@ class FPFDMSolver(BaseFPSolver):
                 "grid, or add diffusion (sigma > 0)."
             ),
         )
-
-    # NOTE: _solve_fp_1d_with_callable_drift was removed in v0.17.1 (Issue #641)
-    # It was dead code - never called from solve_fp_system().
-    # Callable drift now routes directly to _solve_fp_nd_full_system() which
-    # handles all dimensions including 1D.

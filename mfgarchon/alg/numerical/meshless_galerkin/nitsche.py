@@ -22,32 +22,27 @@ MLS reconstruction ``g_h(x_b)``, which would degrade consistency)::
     f[i] = -D sum_b w_b (n_b . grad phi_i(x_b)) g(x_b)
            + (gamma*D/rho) sum_b w_b phi_i(x_b) g(x_b)
 
-The penalty length scale is the MLS support radius ``rho`` (not the node pitch ``h``):
-the shape functions vary on scale ``rho``. The dimensionless coercivity condition is
-``gamma > 2*C_tr`` (``C_tr`` the local discrete trace-inverse constant); ``gamma = 20``
-is the degree-2 default. ``N`` is symmetric (``N = N^T``), so the HJB and FP solvers
-carry the IDENTICAL block -- this is what makes the Type-A transpose identity
-``A_FP = A_HJB^T`` hold on the diffusion + Nitsche sub-block. FP absorbing (``m = 0``)
-is the ``g = 0`` case, so it adds no load.
+The penalty length scale is the MLS support radius ``rho`` (not the node pitch ``h``): the shape functions vary on
+scale ``rho``. The dimensionless coercivity condition is ``gamma > 2*C_tr`` (``C_tr`` the local discrete trace-inverse
+constant); ``gamma = 20`` is the degree-2 default. ``N`` is symmetric (``N = N^T``), so the HJB and FP solvers carry
+the identical block, and the FP's diffusion + Nitsche sub-block is the transpose of the HJB's. FP absorbing
+(``m = 0``) is the ``g = 0`` case, so it adds no load.
 
-Scope (interim, #1138):
+Scope:
 
 - ``Gamma_D`` = flagged faces of the cloud's axis-aligned bounding box (axis-aligned
   outward normals). Full ``B(x_i, rho) intersect Omega`` clipping is #1139.
-- ``disc.advection`` carries no boundary term, so ``Gamma_D`` is **diffusively
-  absorbing but advectively reflecting** -- rigorous for ``b.n = 0`` on ``Gamma_D``.
-  Advective outflow (e.g. evacuation) needs an upwind boundary flux: a follow-up.
-- Both solvers assemble the data load from the BC they hold. The FP holds the shared BC as
-  read through ``bc_utils.fp_view_of_shared_bc``, where a Dirichlet is an exit (``g = 0``,
-  absorbing; #2512, convention row 5), or its own BC, where ``MeshlessGalerkinFPSolver._validate_bc_support``
-  refuses a Dirichlet value (#2532). Either way the FP's data load is zero: ``m = 0``.
-- Which face each condition governs is the face owner's answer, ``BoundaryConditions.segment_for_face``
-  (#2512 row B1, stage B1c-2): a face label or a ``normal_direction`` governs its face, and a face no segment
-  governs takes ``default_bc`` (#2490). A ``region``, ``sdf_region`` or marked-region ``region_name`` placement
-  before or beside a Dirichlet condition is refused: the owner decides it on the problem's grid, not on these faces
-  (#2717); a condition on part of a face is #2712.
-
-Issue #1138.
+- ``disc.advection`` carries no boundary term, so ``Gamma_D`` is **diffusively absorbing but advectively reflecting**
+  -- rigorous for ``b.n = 0`` on ``Gamma_D``. Advective outflow (e.g. evacuation) needs an upwind boundary flux, which
+  is not implemented.
+- Both solvers assemble the data load from the BC they hold. The FP holds the shared BC as read through
+  ``bc_utils.fp_view_of_shared_bc``, where a Dirichlet is an exit (``g = 0``, absorbing), or its own BC, where
+  ``MeshlessGalerkinFPSolver._validate_bc_support`` refuses a Dirichlet value. Either way the FP's data load is zero:
+  ``m = 0``.
+- Which face each condition governs is the face owner's answer, ``BoundaryConditions.segment_for_face``: a face label
+  or a ``normal_direction`` governs its face, and a face no segment governs takes ``default_bc``. A ``region``,
+  ``sdf_region`` or marked-region ``region_name`` placement before or beside a Dirichlet condition is refused: the
+  owner decides it on the problem's grid, not on these faces; a condition on part of a face is #2712.
 """
 
 from __future__ import annotations
@@ -72,11 +67,11 @@ def refuse_what_nitsche_cannot_place(bc: BoundaryConditions | None, d: int, geom
     first solve, and this asks at construction what they would ask (`_dirichlet_faces`).
 
     A geometry with a periodic axis is refused first, by name: the meshless pair has no periodic closure, and its
-    Nitsche terms sit on the faces of the cloud's box, which a periodic axis does not have (#3125).
+    Nitsche terms sit on the faces of the cloud's box, which a periodic axis does not have.
 
-    The owner (`BoundaryConditions.segment_for_face`, #2512 row B1) refuses a segment that covers part of a face
-    ahead of the one governing the rest with another condition, one that governs no face, a placement it cannot
-    decide without a grid, and a face nothing governs when ``default_bc`` cannot (unset, or ROBIN).
+    The owner (`BoundaryConditions.segment_for_face`) refuses a segment that covers part of a face ahead of the one
+    governing the rest with another condition, one that governs no face, a placement it cannot decide without a grid,
+    and a face nothing governs when ``default_bc`` cannot (unset, or ROBIN).
     """
     from mfgarchon.geometry.protocols.topology import periodic_axes
 
@@ -95,9 +90,7 @@ def places_no_dirichlet_face(bc: BoundaryConditions | None, d: int) -> bool:
     """No face carries a Dirichlet condition once precedence is applied: the natural condition everywhere.
 
     The meshless pair's pure-Neumann answer, read from the placement Nitsche imposes with, so the two cannot
-    disagree. A Dirichlet segment whose every face a higher-priority segment claims is not a wall; a
-    type-only reading (FEM's `is_pure_neumann` until #2595) called it one, and with no Nitsche term to impose
-    the solve fell through to nodal condensation, which this basis cannot do.
+    disagree. A Dirichlet segment whose every face a higher-priority segment claims is not a wall.
     """
     return not any(faces for _, faces in _dirichlet_faces(bc, d))
 
@@ -108,8 +101,8 @@ def _domain_bounds(disc: MeshlessGalerkinDiscretization) -> list[tuple[float, fl
 
 
 def _dirichlet_faces(bc: BoundaryConditions | None, d: int) -> list[tuple[BCSegment, list[tuple[int, str]]]]:
-    """Each Dirichlet condition with the bounding-box faces it governs, in the BC's priority order: the face
-    owner's answer (`BoundaryConditions.segment_for_face`, #2512 row B1, stage B1c-2).
+    """Each Dirichlet condition with the bounding-box faces it governs, in the BC's priority order: the face owner's
+    answer (`BoundaryConditions.segment_for_face`).
 
     The owner applies the precedence, places face labels and ``normal_direction``, refuses what it cannot place,
     and gives a face no segment governs to ``default_bc``. A DIRICHLET default is therefore imposed, with
@@ -121,8 +114,8 @@ def _dirichlet_faces(bc: BoundaryConditions | None, d: int) -> list[tuple[BCSegm
     if bc is None:
         return []
     if bc.dimension is None:
-        # The owner refuses a segment that governs no face only on a BC that knows its dimension, so a BC built
-        # without one is asked as the discretisation's (#2717, review 1).
+        # The owner refuses a segment that governs no face only on a BC that knows its dimension, so a BC built without
+        # one is asked as the discretisation's.
         bc = bc.bind_dimension(d)
     off_labels = bc.segments_placed_off_face_labels()
     if off_labels:
@@ -149,15 +142,13 @@ def _dirichlet_faces(bc: BoundaryConditions | None, d: int) -> list[tuple[BCSegm
 def _segment_quadrature(faces, disc, bounds, n_gauss):
     """Boundary quadrature ``(x_b, w_b, n_b)`` on the faces one Dirichlet segment governs.
 
-    The axis-aligned bounding-box face rule (``boundary_tensor_gauss``), with the cell
-    count sized off the cloud scale: **two cells per support radius**, so at least ``2 * n_gauss`` points fall within every ``rho`` along a face.
-    The integrand is ``phi_i phi_j`` and ``phi_i (n . grad phi_j)``, which varies on the
-    MLS support scale ``rho`` and therefore gets *finer* under refinement; a rule whose
-    resolution does not follow it resolves less of the integrand at every level (#1679).
+    The axis-aligned bounding-box face rule (``boundary_tensor_gauss``), with the cell count sized off the cloud
+    scale: **two cells per support radius**, so at least ``2 * n_gauss`` points fall within every ``rho`` along a
+    face. The integrand is ``phi_i phi_j`` and ``phi_i (n . grad phi_j)``, which varies on the MLS support scale
+    ``rho`` and therefore gets *finer* under refinement; a rule whose resolution does not follow it resolves less of
+    the integrand at every level.
 
-    The factor of two is where the accuracy plateaus, not a copied constant. On the
-    #1679 manufactured Poisson at n=21 the solution error reads 6.7375e-05 at one cell
-    per radius and 5.9721e-05 at two, while four and eight both give 5.9726e-05.
+    Two cells per radius is where the solution error stopped falling on a manufactured Poisson problem (#1679).
 
     Deliberately conservative for an anisotropic box: ``max_side`` is the largest side
     of the bounding box, while ``boundary_tensor_gauss`` applies ``n_cells`` to each
@@ -173,9 +164,9 @@ def _segment_quadrature(faces, disc, bounds, n_gauss):
 
 
 def _evaluate_g(segment, x_b: NDArray, t: float | None) -> NDArray:
-    """A segment's prescribed Dirichlet value at boundary points and at ``t``, read by the one owner
-    (`segment_value`, #2512 row B2): a constant, or a callable ``g(t, x)``, ``g(x)`` or ``g(t)``. One that declares
-    ``t`` is refused when no time is given."""
+    """A segment's prescribed Dirichlet value at boundary points and at ``t``, read by the one owner (`segment_value`):
+    a constant, or a callable ``g(t, x)``, ``g(x)`` or ``g(t)``. One that declares ``t`` is refused when no time is
+    given."""
     from mfgarchon.geometry.boundary.types import segment_value
 
     where = f"the meshless Nitsche assembly of segment {segment.name!r}"

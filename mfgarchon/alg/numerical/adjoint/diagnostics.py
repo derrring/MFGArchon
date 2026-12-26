@@ -4,15 +4,8 @@ Adjoint error diagnostics and localization.
 This module provides tools for diagnosing where and why adjoint consistency
 fails between HJB and FP operators.
 
-Key functions:
-- diagnose_adjoint_error: Comprehensive diagnosis
-- localize_boundary_error: Identify which boundaries have issues
-- suggest_fix: Recommend corrections based on error pattern
-
-References:
------------
-- Issue #704: Unified adjoint module
-- Issue #625 (state-dependent BC coupling)
+`diagnose_adjoint_error` returns the size of the error, where it sits (which boundaries, or the interior) and what to
+change.
 """
 
 from __future__ import annotations
@@ -299,7 +292,7 @@ def _get_boundary_indices(
     periodic: Collection[int] = (),
 ) -> dict[str, list[int]]:
     """
-    Get boundary indices for each boundary face (truly dimension-agnostic).
+    Get boundary indices for each boundary face (any dimension).
 
     Uses geometry module convention: x_min, x_max, y_min, y_max, z_min, z_max, ...
     Each boundary face contains all points on that face (including corners/edges).
@@ -309,7 +302,7 @@ def _get_boundary_indices(
         grid_shape: Grid shape tuple (N0, N1, ..., Nd-1)
         dimension: Spatial dimension
         boundary_names: Override default boundary names
-        periodic: The axes that wrap, which have no boundary: their names map to no index (#2911)
+        periodic: The axes that wrap, which have no boundary: their names map to no index
 
     Returns:
         Dict mapping boundary names to flat indices (row-major/C ordering)

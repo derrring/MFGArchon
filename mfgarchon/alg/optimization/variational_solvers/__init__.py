@@ -1,11 +1,10 @@
 """
 Variational solvers for Lagrangian MFG formulations.
 
-This module provides direct optimization methods for solving Mean Field Games
-formulated as variational problems. Instead of solving the HJB-FP system,
-these methods directly minimize the cost functional.
+Direct minimization of the cost functional, in place of the HJB-FP system. The two concrete solvers cannot be
+constructed in this release: each raises NotImplementedError.
 
-Available solvers:
+Classes:
 - BaseVariationalSolver: Abstract base class for all variational methods
 - VariationalMFGSolver: Direct optimization of the action functional
 - PrimalDualMFGSolver: Primal-dual methods for constrained problems

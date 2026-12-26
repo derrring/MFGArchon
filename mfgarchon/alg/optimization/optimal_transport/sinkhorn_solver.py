@@ -1,9 +1,7 @@
 """
 Sinkhorn Algorithm-Based MFG Solver.
 
-This module implements entropic regularized optimal transport for MFG problems
-using the Sinkhorn algorithm. This approach provides fast, scalable solutions
-for large-scale MFG problems through efficient iterative algorithms.
+Entropic regularized optimal transport for MFG problems. The solver cannot be constructed in this release.
 """
 
 from __future__ import annotations
@@ -79,7 +77,7 @@ class SinkhornSolverResult:
 
 
 def _experimental_unavailable(detail: str) -> NotImplementedError:
-    """Build the Issue #1342 'experimental, not in this release' error."""
+    """Build the 'experimental, not in this release' error."""
     return NotImplementedError(
         f"SinkhornMFGSolver is EXPERIMENTAL and not available in this release "
         f"(Issue #1342): {detail}. Its solve logic exists but is unvalidated; "
@@ -91,24 +89,13 @@ class SinkhornMFGSolver(BaseOptimizationSolver):
     """
     Sinkhorn algorithm-based solver for Mean Field Games.
 
-    **Experimental — not production-ready (Issue #1342).**
-
-    This solver uses entropic regularized optimal transport with the Sinkhorn
-    algorithm to efficiently solve MFG problems. The entropic regularization
-    allows for fast, parallelizable computation while maintaining the
-    geometric structure of optimal transport.
+    **Experimental, and not available: the constructor raises NotImplementedError.**
 
     Mathematical Framework:
     - Regularized transport: min_{π} ⟨C,π⟩ + ε⋅H(π)
     - Sinkhorn iterations: u^(k+1) = a / (K^T v^(k)), v^(k+1) = b / (K u^(k+1))
     - Transport matrix: π = diag(u) K diag(v)
     - MFG coupling: Density evolution via regularized transport
-
-    Key Features:
-    - Fast O(n²) complexity per iteration
-    - Numerical stability through log-domain arithmetic
-    - Adaptive regularization scheduling
-    - GPU-friendly parallelizable operations
     """
 
     def __init__(
@@ -118,9 +105,7 @@ class SinkhornMFGSolver(BaseOptimizationSolver):
         **kwargs: Any,
     ):
         """Initialize Sinkhorn MFG solver."""
-        # Issue #1342: EXPERIMENTAL solver demoted for v1.0 — block construction with a
-        # clear, actionable error. The original setup/solve implementation is preserved
-        # below (currently unreachable) for future completion under #1342.
+        # Construction is refused: the abstract hooks are not implemented, so what follows is not reached.
         raise _experimental_unavailable(
             "construction is intentionally blocked because the required solver hooks "
             "(compute_objective, compute_gradient, validate_solution) are not implemented"
@@ -136,10 +121,8 @@ class SinkhornMFGSolver(BaseOptimizationSolver):
         self._setup_discretization()
         self._setup_transport_kernel()
 
-    # Issue #1342: abstract-method stubs. Overriding the abstract hooks makes the
-    # class concrete so construction reaches the clear __init__ guard above instead
-    # of the cryptic "Can't instantiate abstract class" TypeError. They remain
-    # unimplemented (experimental) and raise the same actionable error.
+    # Overriding the abstract hooks makes the class concrete, so that construction reaches the refusal in __init__ and
+    # not a TypeError about an abstract class.
     def compute_objective(self, variables: Any) -> float:
         raise _experimental_unavailable("the compute_objective hook is not implemented")
 
@@ -279,7 +262,7 @@ class SinkhornMFGSolver(BaseOptimizationSolver):
 
     def _initialize_densities(self) -> NDArray:
         """The initial density this solve would start from: not read from the problem's m_initial in this release, so
-        refused by name (#3018 stage 2 retired the problem's `initial_density` this read; Issue #1342)."""
+        refused by name."""
         raise _experimental_unavailable("its initial density is not read from the problem's m_initial")
 
     def _solve_transport_sequence(self, densities: NDArray) -> tuple[list[NDArray], list[int]]:
@@ -441,12 +424,9 @@ class SinkhornMFGSolver(BaseOptimizationSolver):
     def _compute_mass_conservation_error(self, densities: NDArray) -> float:
         """Standard deviation of the total mass across the trajectory, in the grid measure.
 
-        The measure comes from the one owner (#2145, #2260): ``compute_mass_conservation_error``
-        already builds the correct per-timestep mass history with the trapezoid weights this
-        module used to re-derive with a bare ``np.trapezoid`` loop. Only the AGGREGATION here is
-        this solver's own -- std across the trajectory, not max deviation from the initial slice
-        -- because a Sinkhorn density need not start at its own converged mass the way a
-        time-marched solve does.
+        The mass history is ``compute_mass_conservation_error``'s. The aggregation is this solver's own, the standard
+        deviation across the trajectory and not the largest deviation from the initial slice, because a Sinkhorn
+        density need not start at its own converged mass the way a time-marched solve does.
         """
         mass_history = compute_mass_conservation_error(np.asarray(densities), spacing=self.dx)["mass_history"]
         return float(np.std(mass_history))

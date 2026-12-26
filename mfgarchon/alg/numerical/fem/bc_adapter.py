@@ -1,14 +1,12 @@
 """
 Translate MFGArchon BoundaryConditions to scikit-fem BC operations.
 
-This adapter ensures FEM solvers use the same BC framework as FDM/GFDM/particle
-solvers. Users specify BC via BCSegment; this module translates to skfem operations.
-Which segment governs each boundary facet, and which one a node shared by differently governed facets
-takes, is the owner's answer (`BoundaryConditions.segments_for_facets`, `segment_for_shared_node`; #2512
-row B1, stage B1b): this module reads it and decides nothing about placement itself.
+Which segment governs each boundary facet, and which one a node shared by differently governed facets takes, is the
+owner's answer (`BoundaryConditions.segments_for_facets`, `segment_for_shared_node`): this module reads it and decides
+nothing about placement itself.
 
 Mapping, per governing segment:
-    BCType.DIRICHLET → condense() with boundary DOFs and values
+    BCType.DIRICHLET → the DOFs are condensed, with their values lifted to the right-hand side
     BCType.NEUMANN   → natural BC. Homogeneous (g=0): no action, whatever the value's dtype.
                        Inhomogeneous (g!=0): assemblable ONLY where the weak form's natural
                        condition constrains the gradient — the HJB side, which integrates just
@@ -16,17 +14,14 @@ Mapping, per governing segment:
                        load is D*int_dOmega g phi_i. The FP side integrates div(v m) on the volume
                        basis with no facet term, so ITS natural condition is the total flux J.n;
                        the same load would impose J.n = -D*g, a different condition. FP therefore
-                       declares honors_inhomogeneous_neumann = False (Issue #2294); the FP's reading
-                       of the shared BC refuses a nonzero g before #1686's gate (#2512, row B3)
-    BCType.NO_FLUX   → same as NEUMANN (zero normal derivative)
+                       declares honors_inhomogeneous_neumann = False.
+    BCType.NO_FLUX   → natural BC, no action: du/dn = 0 on the HJB side, J.n = 0 on the FP side
     BCType.ROBIN     → operator augmentation (NOT condensation): a D-scaled FacetBasis boundary
                        mass + load assembled by ``assemble_robin_terms`` and folded into the
-                       weak-form operator ``M_t/dt + D*K`` upstream, M_t the time mass (#2845) (the solver's
+                       weak-form operator ``M_t/dt + D*K`` upstream, M_t the time mass (the solver's
                        ``_robin_operator_terms`` hook). Robin dofs stay free, so the
-                       condensation path here treats Robin as a no-op (Issue #1237).
+                       condensation path here treats Robin as a no-op.
 
-Issue #773: BC framework integration for FEM solvers
-Issue #1237: Robin BC via weak-form operator augmentation
 """
 
 from __future__ import annotations
@@ -59,20 +54,20 @@ def apply_bc_to_fem_system(
     Apply BoundaryConditions to assembled FEM system (A, rhs).
 
     Condenses the Dirichlet DOFs (`get_dirichlet_dofs_and_values`). Facets governed by Neumann/no-flux take the
-    natural BC in the weak form: no action. An INHOMOGENEOUS Neumann still owes a boundary load on the HJB side;
-    that is an operator augmentation like Robin, assembled by ``assemble_robin_terms`` and folded in upstream, not
-    applied here (Issue #2294). For Robin: no action here — the Robin boundary mass + load are an operator
-    augmentation assembled by ``assemble_robin_terms`` and folded into ``M_t/dt + D*K`` upstream (Robin dofs stay free,
-    so they are not condensed). A facet governed by Periodic raises ``NotImplementedError`` (Issue #1237, still
-    deferred) — fail loud rather than silently degrade to Neumann.
+    natural BC in the weak form: no action. An INHOMOGENEOUS Neumann still owes a boundary load on the HJB side; that
+    is an operator augmentation like Robin, assembled by ``assemble_robin_terms`` and folded in upstream, not applied
+    here. For Robin: no action here — the Robin boundary mass + load are an operator augmentation assembled by
+    ``assemble_robin_terms`` and folded into ``M_t/dt + D*K`` upstream (Robin dofs stay free, so they are not
+    condensed). A facet governed by a condition this path has no imposition for (EXTRAPOLATION_*) raises
+    ``NotImplementedError``.
 
     Args:
         A: System matrix (N_dof, N_dof)
         rhs: Right-hand side vector (N_dof,)
         basis: scikit-fem Basis
         bc: MFGArchon BoundaryConditions (or None for default no-flux)
-        t: The time of the level solved for, at which a Dirichlet value is read (#2512 row B2). With none, a
-            value that declares ``t`` is refused; a constant or ``g(x)`` needs none.
+        t: The time of the level solved for, at which a Dirichlet value is read. With none, a value that declares
+            ``t`` is refused; a constant or ``g(x)`` needs none.
 
     Returns:
         (A_modified, rhs_modified) — may be condensed (smaller) or same size
@@ -84,10 +79,9 @@ def apply_bc_to_fem_system(
     _refuse_what_fem_has_no_imposition_for(_facet_groups(basis.mesh, bc))
     dof_array, val_array = get_dirichlet_dofs_and_values(basis, bc, t=t)
     if len(dof_array):
-        # Issue #1489 (S2): homogeneous=True zeroes the boundary lift. The Newton CORRECTION has a
-        # homogeneous boundary increment (delta[dofs]=0, since U_current already carries u=g), so
-        # lifting by the actual Dirichlet values g would add a spurious -A[int,dofs]@g term and
-        # corrupt every interior value. The linear solve keeps homogeneous=False (u=g is the solution).
+        # homogeneous=True zeroes the boundary lift. The Newton correction is 0 at a Dirichlet DOF, since U_current
+        # already carries u = g there, so lifting by g would add a spurious term to every interior row. The linear solve
+        # lifts by g.
         if homogeneous:
             val_array = np.zeros(len(dof_array))
         interior = np.setdiff1d(np.arange(A.shape[0]), dof_array)
@@ -104,13 +98,12 @@ def _refuse_what_fem_has_no_imposition_for(groups: list[tuple[BCSegment, NDArray
     """Refuse a facet governed by a condition this path cannot impose: any type with no arm here."""
     from mfgarchon.geometry.boundary.types import BCType
 
-    # FLUX is the FP's prescribed total flux, a load (`assemble_flux_load`, #2581); only FP-FEM declares it.
+    # FLUX is the FP's prescribed total flux, a load (`assemble_flux_load`); only FP-FEM declares it.
     imposable = {BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.REFLECTING, BCType.ROBIN, BCType.FLUX}
     for segment, _ in groups:
         if segment.bc_type not in imposable:
-            # Issue #1260: EXTRAPOLATION_LINEAR / EXTRAPOLATION_QUADRATIC (and any future BCType
-            # added without a matching branch) must fail loud rather than silently degrade to
-            # natural (Neumann) BC (#1241).
+            # EXTRAPOLATION_LINEAR and EXTRAPOLATION_QUADRATIC, and any type with no branch here, are refused: passed
+            # over, they would be solved as a natural BC.
             raise NotImplementedError(
                 f"BC type '{segment.bc_type.value}' on segment '{segment.name}' is not implemented "
                 "for the FEM solver path. EXTRAPOLATION_LINEAR/QUADRATIC are ghost-cell FDM concepts "
@@ -221,15 +214,13 @@ def _facet_groups(mesh: skfem.Mesh, bc: BoundaryConditions) -> list[tuple[BCSegm
 
 
 def _dirichlet_segments_at_dofs(basis: skfem.Basis, bc: BoundaryConditions) -> list[tuple[BCSegment, NDArray]]:
-    """Each DIRICHLET segment with the DOFs it holds: the DOFs of the facets it governs, less the nodes it shares
-    with facets of another segment that the owner gives to that one (`segment_for_shared_node`). The owner is asked
-    only where a DIRICHLET segment is among the sharers: a natural condition is imposed on facets, not nodes, so a
-    node only natural segments share needs no choice, and ``corner_strategy="average"`` refused one whose segments
-    differ (#2490 B1c-2; B1b's review 1, S1).
+    """Each DIRICHLET segment with the DOFs it holds: the DOFs of the facets it governs, less the nodes it shares with
+    facets of another segment that the owner gives to that one (`segment_for_shared_node`). The owner is asked only
+    where a DIRICHLET segment is among the sharers: a natural condition is imposed on facets, not nodes, so a node
+    only natural segments share needs no choice.
 
-    Issue #1489 (F2): DOFs come from ``basis.get_dofs`` on the boundary FACETS (which includes P2 edge-midpoint
-    DOFs), NOT ``mesh.boundary_nodes()`` (vertices only -> half the P2 boundary left free -> Dirichlet silently
-    enforced on vertices only).
+    The DOFs come from ``basis.get_dofs`` on the boundary facets, which includes a P2 element's edge midpoints;
+    ``mesh.boundary_nodes()`` gives the vertices only.
     """
     from mfgarchon.geometry.boundary.types import BCType
 
@@ -261,9 +252,9 @@ def _dirichlet_segments_at_dofs(basis: skfem.Basis, bc: BoundaryConditions) -> l
 
 
 def refuse_what_fem_cannot_impose(basis: skfem.Basis, bc: BoundaryConditions | None, consumer: str) -> None:
-    """Refuse, at construction, what the FEM adapter would otherwise misread in silence (#2593, #2595).
+    """Refuse, at construction, what the FEM adapter would otherwise misread in silence.
 
-    - **A Dirichlet value it cannot read** (`segment_value`, #2512 row B2). It used to become 0.
+    - **A Dirichlet value it cannot read** (`segment_value`).
     - **What the owner refuses on this mesh** (`BoundaryConditions.segments_for_facets`, `segment_for_shared_node`,
       `refuse_a_segment_left_no_node`):
       - a ``boundary`` name that is no tag of the mesh and aliases no face it tags, and a tag that also holds facets
@@ -292,33 +283,33 @@ def _evaluate_segment_values(
     dofs: NDArray,
     t: float | None,
 ) -> list[float]:
-    """The segment's Dirichlet value at the given DOFs, read by the one owner (`segment_value`, #2512 row B2).
+    """The segment's Dirichlet value at the given DOFs, read by the one owner (`segment_value`).
 
-    A callable is ``g(t, x)``, ``g(x)`` or ``g(t)``, read at each DOF and at the time of the level solved for;
-    one that declares ``t`` is refused when no time is given. A constant follows the owner's rules (#2593): a real number or a real array of one element is its value, ``None``
-    and what `_describe_bc_value` calls zero are 0, and anything else is refused.
+    A callable is ``g(t, x)``, ``g(x)`` or ``g(t)``, read at each DOF and at the time of the level solved for; one
+    that declares ``t`` is refused when no time is given. A constant follows the owner's rules: a real number or a
+    real array of one element is its value, ``None`` and what `_describe_bc_value` calls zero are 0, and anything
+    else is refused.
     """
     from mfgarchon.geometry.boundary.types import segment_value
 
     where = f"the FEM Dirichlet assembly of segment {segment.name!r}"
     if callable(segment.value):
-        # Issue #1489 (F5): evaluate at the DOF coordinates via basis.doflocs (a coordinate for EVERY
-        # DOF), NOT mesh.p (vertex coordinates only). For P2 the boundary DOF set includes edge-midpoint
-        # indices >= n_vertices, so mesh.p[:, dofs] was out of bounds / wrong-coordinate.
+        # Evaluated at the DOFs' coordinates (basis.doflocs), which covers P2's edge midpoints; mesh.p holds the
+        # vertices only.
         coords = basis.doflocs[:, dofs].T  # (n_dofs, dim)
         return [segment_value(segment, t=t, x=x, where=where, time_keyword="t") for x in coords]
     return [segment_value(segment, t=t, x=None, where=where, time_keyword="t")] * len(dofs)
 
 
 def assemble_flux_load(basis: skfem.Basis, bc: BoundaryConditions | None, t: float | None) -> NDArray | None:
-    r"""The load a prescribed flux puts on the FP's weak form, :math:`-\int_\Gamma q\,\phi_i\,dS`, or None when no
-    facet is FLUX (#2581).
+    r"""The load a prescribed flux puts on the FP's weak form, :math:`-\int_\Gamma q\,\phi_i\,dS`, or None when no facet
+    is FLUX.
 
     The FP weak form integrates the whole flux by parts and leaves :math:`J\cdot n` on the boundary (its natural
-    condition, `FPFEMSolver`), so ``J.n = q`` (outward positive) enters as this load with the operator unchanged:
-    the load ``ROBIN(alpha=0, beta=1, -q/D)`` would assemble, for a q that may vary. Summed over the facets each FLUX
-    segment governs (`BoundaryConditions.segments_for_facets`), with q read by the value owner a Dirichlet value
-    goes through (`segment_value`, #2512 row B2) at each facet quadrature point and at ``t``, the level solved for.
+    condition, `FPFEMSolver`), so ``J.n = q`` (outward positive) enters as this load with the operator unchanged: the
+    load ``ROBIN(alpha=0, beta=1, -q/D)`` would assemble, for a q that may vary. Summed over the facets each FLUX
+    segment governs (`BoundaryConditions.segments_for_facets`), with q read by the value owner a Dirichlet value goes
+    through (`segment_value`) at each facet quadrature point and at ``t``, the level solved for.
     """
     if bc is None:
         return None
@@ -366,8 +357,8 @@ def assemble_robin_terms(
     :math:`\partial u/\partial n = (g - \alpha u)/\beta` moves a boundary MASS to the operator
     and a boundary LOAD to the RHS:
 
-    - ``A_robin``   :math:`= D\,(\alpha/\beta)\int_{\partial\Omega}\phi_i\phi_j`  (boundary mass), its row-sum
-      lumped diagonal :math:`D\,(\alpha/\beta)\,\mathrm{diag}(\int_{\partial\Omega}\phi_i)` with ``lump`` (#2845)
+    - ``A_robin`` :math:`= D\,(\alpha/\beta)\int_{\partial\Omega}\phi_i\phi_j` (boundary mass), its row-sum lumped
+      diagonal :math:`D\,(\alpha/\beta)\,\mathrm{diag}(\int_{\partial\Omega}\phi_i)` with ``lump``
     - ``rhs_robin`` :math:`= D\,(1/\beta)\int_{\partial\Omega} g\,\phi_i`          (boundary load)
 
     Both scale with ``D`` exactly like the stiffness ``K`` does, so the caller adds ``A_robin``
@@ -379,24 +370,20 @@ def assemble_robin_terms(
 
     Summed over the facets each ``BCType.ROBIN`` segment governs (`BoundaryConditions.segments_for_facets`), each
     segment carrying its own ``alpha``, ``beta`` and constant ``value`` (``g``), **and over those of every
-    inhomogeneous** ``BCType.NEUMANN`` **segment**, a NEUMANN ``default_bc`` with its ``default_value`` included
-    (Issue #2294) **when the caller passes** ``natural_bc="gradient"``: for a weak form that
-    integrates only ``-D*Delta u`` by parts, ``du/dn = g`` is ``ROBIN(alpha=0, beta=1, g)`` and
-    contributes the load and no mass. Those coefficients are synthesized, never read off the
-    segment — ``BCSegment`` defaults ``alpha=1.0, beta=0.0``, the Dirichlet weighting.
-    ``natural_bc="flux"`` (the default, because it is the restrictive one) **refuses** an
-    inhomogeneous Neumann: a weak form whose boundary term is the total flux ``J.n`` cannot impose
-    ``dm/dn = g``, and assembling the same load there would silently impose ``J.n = -D*g``.
-    ``ROBIN(alpha=0, beta=1, g)`` is still assembled under ``"flux"``, and by the FP's Robin convention
-    it means exactly that, ``J.n = -D*g``: a condition on the flux, not a second spelling of ``dm/dn = g``
-    (#2512, user ruling 2026-10-10).
-    ``NO_FLUX`` and ``REFLECTING`` are excluded throughout: both are homogeneous here, and
-    ``NO_FLUX`` on the FP side is ``J.n = 0``.
+    inhomogeneous** ``BCType.NEUMANN`` **segment**, a NEUMANN ``default_bc`` with its ``default_value`` included,
+    **when the caller passes** ``natural_bc="gradient"``: for a weak form that integrates only ``-D*Delta u`` by
+    parts, ``du/dn = g`` is ``ROBIN(alpha=0, beta=1, g)`` and contributes the load and no mass. Those coefficients
+    are synthesized, never read off the segment — ``BCSegment`` defaults ``alpha=1.0, beta=0.0``, the Dirichlet
+    weighting. ``natural_bc="flux"`` (the default, because it is the restrictive one) **refuses** an inhomogeneous
+    Neumann: a weak form whose boundary term is the total flux ``J.n`` cannot impose ``dm/dn = g``, and assembling
+    the same load there would silently impose ``J.n = -D*g``. ``ROBIN(alpha=0, beta=1, g)`` is still assembled under
+    ``"flux"``, and by the FP's Robin convention it means exactly that, ``J.n = -D*g``: a condition on the flux, not
+    a second spelling of ``dm/dn = g``. ``NO_FLUX`` and ``REFLECTING`` are excluded throughout: both are homogeneous
+    here, and ``NO_FLUX`` on the FP side is ``J.n = 0``.
 
-    Returns ``(None, None)`` when nothing contributes — no Robin segments and no Neumann segment
-    with ``g != 0`` — so the natural/Dirichlet paths stay byte-unchanged. A callable
-    ``g`` and ``beta == 0`` (pure Dirichlet) fail loud — only constant ``g``
-    is implemented (Issue #1237).
+    Returns ``(None, None)`` when nothing contributes — no Robin segments and no Neumann segment with ``g != 0`` — so
+    the caller adds nothing. A callable ``g`` and ``beta == 0`` (pure Dirichlet) are refused: only a constant ``g``
+    is implemented (#1237).
     """
     if bc is None:
         return None, None
@@ -411,15 +398,9 @@ def assemble_robin_terms(
     from mfgarchon.geometry.boundary.types import BCType, segment_robin_coefficients, segment_value
 
     def _is_inhomogeneous(*segments):
-        """Is any of these boundary data NOT verifiably zero?
-
-        Delegated, never re-implemented. ``describe_inhomogeneous_bc_data`` is this
-        repository's single owner for that predicate, and its docstring records why: #1686's
-        hole was a guard reading only ``segments``, and #1802 wrote a second copy and
-        reproduced the same hole 300 lines away. A local ``isinstance(g, (int, float))``
-        would reject ``np.float32(0.0)`` -- a homogeneous wall -- and accept nothing it
-        should. This asks the owner instead, per governing segment: a facet that falls through to ``default_bc``
-        arrives as the face owner's default segment, so the default channel is asked through it.
+        """Is any of these boundary data not verifiably zero? The answer is ``describe_inhomogeneous_bc_data``'s, per
+        governing segment: a facet that falls through to ``default_bc`` arrives as the face owner's default
+        segment, so the default is asked through it.
         """
         return describe_inhomogeneous_bc_data(
             SimpleNamespace(segments=segments, default_bc=None, default_value=None),
@@ -452,28 +433,23 @@ def assemble_robin_terms(
     contributed = False
     for segment, facets in boundary_segments:
         if segment.bc_type == BCType.NEUMANN and not _is_inhomogeneous(segment):
-            # Verifiably zero: contributes neither mass nor load. Skipping keeps `(None, None)`
-            # for every homogeneous natural-BC solve, so those stay on the code path they were
-            # on before #2294. The owner -- not `isinstance` -- decides "is this zero", which is
-            # why `np.float32(0.0)`, `np.int64(0)` and an all-zero array remain the no-op they
-            # have always been.
+            # Verifiably zero: contributes neither mass nor load, so a homogeneous natural BC gives `(None, None)`. The
+            # owner decides what is zero: `np.float32(0.0)`, `np.int64(0)` and an all-zero array are.
             continue
 
         kind = "Robin" if segment.bc_type == BCType.ROBIN else "Neumann"
 
-        # The load is a constant g per segment (#1237): read by the one owner, with no time or point to pass.
+        # The load is a constant g per segment (#1237), read by the one owner, with no time or point to pass.
         where = f"the FEM {kind} load of segment {segment.name!r}, one constant per segment (#1237),"
         g = segment_value(segment, t=None, x=None, where=where)
 
         if segment.bc_type == BCType.NEUMANN:
-            # Issue #2294: `du/dn = g` is `ROBIN(alpha=0, beta=1, g)` -- the same mathematical
-            # condition, so it owes the same boundary load `D * int_dOmega g phi_i` and no boundary
-            # mass. The arm in `apply_bc_to_fem_system` is a bare `pass` because a natural BC is not
-            # a condensation; that is correct and is not where the term was missing.
+            # `du/dn = g` is `ROBIN(alpha=0, beta=1, g)`: it owes the boundary load `D * int_dOmega g phi_i` and no
+            # boundary mass.
             #
-            # The coefficients are SYNTHESIZED, never read off the segment: `BCSegment` defaults
-            # alpha=1.0, beta=0.0 (the Dirichlet weighting), so a Neumann segment's own alpha/beta
-            # describe a different condition entirely and using them would divide by zero.
+            # The coefficients are synthesized, never read off the segment: `BCSegment` defaults alpha=1.0, beta=0.0
+            # (the Dirichlet weighting), so a Neumann segment's own alpha and beta describe another condition, and
+            # dividing by that beta would divide by zero.
             if natural_bc != "gradient":
                 raise NotImplementedError(
                     f"Inhomogeneous Neumann segment '{segment.name}' (g={g}) on a weak form whose "
@@ -484,8 +460,8 @@ def assemble_robin_terms(
                 )
             alpha, beta = 0.0, 1.0
         else:
-            # The coefficients are read by the one owner (#2512 row B2): a constant each, by the constant contract; a
-            # callable refused naming #1237.
+            # The coefficients are read by the one owner: a constant each, by the constant contract; a callable refused
+            # naming #1237.
             alpha, beta = segment_robin_coefficients(
                 segment, where=f"the FEM Robin operator of segment {segment.name!r}"
             )
@@ -507,9 +483,8 @@ def assemble_robin_terms(
         A_robin = A_robin + D * (alpha / beta) * M_bnd
         rhs_robin = rhs_robin + D * (g / beta) * load_bnd
 
-    # A bc holding only homogeneous Neumann segments reaches here having contributed nothing. It
-    # must return the same `(None, None)` as a bc with no segments at all, or the caller adds an
-    # all-zero matrix and vector and the solve stops being byte-identical to the one before #2294.
+    # Homogeneous Neumann segments alone have contributed nothing: return the same `(None, None)` as a bc with no
+    # segments, so that the caller adds no all-zero matrix or vector.
     if not contributed:
         return None, None
 

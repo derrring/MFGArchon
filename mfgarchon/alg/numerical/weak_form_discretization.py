@@ -9,9 +9,7 @@ Decoupling the solver from the assembly backend is the purpose of this protocol.
 
 Implementations:
 - ``FEMDiscretization`` (``fem/discretization.py``) -- mesh + Lagrange.
-- ``MeshlessGalerkinDiscretization`` -- point cloud + MLS (Phase 2).
-
-Issue #1131.
+- ``MeshlessGalerkinDiscretization`` -- point cloud + MLS.
 """
 
 from __future__ import annotations
@@ -70,7 +68,7 @@ class WeakFormDiscretization(Protocol):
     @property
     def lumps_mass(self) -> bool:
         """Do the time derivative and a Robin wall's boundary mass use the row-sum lumped mass, ``diag(M 1)``, in place
-        of the consistent one (#2845)?"""
+        of the consistent one?"""
         ...
 
     def advection(self, velocity: NDArray) -> sparse.csr_matrix:
@@ -91,11 +89,11 @@ class WeakFormDiscretization(Protocol):
 
 
 def lumped(mass: sparse.spmatrix) -> sparse.csr_matrix:
-    """``mass``'s row-sum lumped diagonal, ``diag(M 1)``: its row sums are kept, so ``1^T M m`` is unchanged (#2845)."""
+    """``mass``'s row-sum lumped diagonal, ``diag(M 1)``: its row sums are kept, so ``1^T M m`` is unchanged."""
     return sparse.diags(np.asarray(mass.sum(axis=1)).ravel(), format="csr")
 
 
 def time_mass(discretization: WeakFormDiscretization, mass: sparse.csr_matrix) -> sparse.csr_matrix:
     """The mass matrix a weak-form solver's time derivative uses: ``mass``, or its row-sum lumped diagonal where the
-    discretization lumps it (#2845). The row sums are kept, so the mass a solve measures, ``1^T M m``, is unchanged."""
+    discretization lumps it. The row sums are kept, so the mass a solve measures, ``1^T M m``, is unchanged."""
     return lumped(mass) if discretization.lumps_mass else mass

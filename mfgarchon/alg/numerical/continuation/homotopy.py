@@ -1,15 +1,11 @@
 """
 Homotopy continuation for tracking MFG equilibrium branches.
 
-Traces the equilibrium m*(lambda) as a problem parameter lambda varies,
-using predictor-corrector with implicit function theorem + GMRES.
+Traces the equilibrium m*(lambda) as a problem parameter lambda varies, using predictor-corrector with implicit
+function theorem + GMRES. The Jacobian is read through products with it, and never assembled.
 
-Issue #926: Part of Phase 3 (Generalized PDE & Institutional MFG Plan).
-
-Design constraints (Dev Plan Rev 4):
-- Predictor: implicit function theorem + GMRES, NOT naive finite differences
-- All Jacobian information via JVP + Krylov (Constraint #4)
-- Never assemble N x N Jacobian explicitly
+Limits (#1872): the solver is called as ``solve()``, with no initial guess, so Phi does not depend on m, D_m F is -I,
+and ``detect_bifurcation=True``, the default, raises.
 
 Mathematical background:
     Track solutions of F(m, lambda) = Phi(m; lambda) - m = 0
@@ -20,13 +16,11 @@ Mathematical background:
         D_lambda F estimated by one MFG solve (finite difference)
         (D_m F)^{-1} r solved by GMRES with JVP (each iteration = 1 MFG solve)
 
-    Corrector (Newton on F):
-        m_{n+1} = m_n - (D_m F)^{-1} F(m_n, lambda_new)
-        Uses solver as fixed-point map, warm-started from predictor
+    Corrector (fixed point), from the predictor: m_{n+1} = Phi(m_n; lambda_new)
 
     Bifurcation detection:
         Monitor smallest singular values of D_m F via randomized SVD
-        Sign change indicates bifurcation between parameter steps
+        A sharp drop to near 0 is recorded as a bifurcation
 """
 
 from __future__ import annotations
@@ -113,7 +107,7 @@ class HomotopyContinuation:
     max_step : float
         Maximum step size (default 0.1).
     detect_bifurcation : bool
-        Whether to monitor singular values for bifurcation detection.
+        Whether to monitor singular values for bifurcation detection (default True, which raises: #1872).
     n_svs : int
         Number of smallest singular values to track (default 3).
 
@@ -213,10 +207,7 @@ class HomotopyContinuation:
         return m_curr + dlam * dm_dlam
 
     def _corrector(self, m_pred: NDArray, lam: float) -> tuple[NDArray, bool]:
-        """Newton corrector: iterate Phi until convergence.
-
-        Simple fixed-point iteration (not full Newton) — uses the MFG
-        solver as the map Phi, warm-started from the predictor.
+        """Corrector: iterate Phi from the predictor until convergence.
 
         Returns (m_corrected, converged).
         """
@@ -309,7 +300,7 @@ class HomotopyContinuation:
             if self._detect_bif:
                 curr_svs = self._estimate_smallest_svs(m_corr, lam_new)
                 if prev_svs is not None and len(curr_svs) > 0 and len(prev_svs) > 0:
-                    # Check for sign change in smallest SV trend
+                    # A drop of the smallest singular value
                     if curr_svs[0] < 0.1 * prev_svs[0] and curr_svs[0] < 1e-3:
                         bifurcations.append(
                             BifurcationPoint(

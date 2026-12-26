@@ -7,12 +7,7 @@ satisfy the adjoint relationship A_FP = A_HJB^T.
 Key functions:
 - verify_discrete_adjoint: Check matrix transpose relationship
 - verify_duality: Check ⟨m, L_hjb U⟩ = ⟨L_fp* m, U⟩
-- compute_adjoint_error: Detailed error breakdown
-
-References:
------------
-- Issue #704: Unified adjoint module
-- Issue #625 (state-dependent BC coupling)
+- compute_adjoint_error_profile: L2 error of each row
 """
 
 from __future__ import annotations

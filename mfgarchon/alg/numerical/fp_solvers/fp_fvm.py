@@ -1,10 +1,9 @@
-"""Conservative Finite Volume Method (FVM) solver for the Fokker-Planck equation (Issue #422).
+"""Conservative Finite Volume Method (FVM) solver for the Fokker-Planck equation.
 
-The FVM solver is **vertex-centred** (#2145): the unknowns sit on the grid's nodes and each node
-owns its dual cell. `TensorProductGrid` builds `linspace(lo, hi, N)`, so the wall lies ON the end
-node and that node owns ``h/2`` while an interior node owns ``h``. Those volumes are the trapezoid
-weights, which is why `grid.integrate` is the measure this scheme conserves. The semi-discrete
-update is the flux-difference form over the control volume ``V_i``
+The FVM solver is **vertex-centred**: the unknowns sit on the grid's nodes and each node owns its dual cell.
+`TensorProductGrid` builds `linspace(lo, hi, N)`, so the wall lies ON the end node and that node owns ``h/2`` while
+an interior node owns ``h``. Those volumes are the trapezoid weights, which is why `grid.integrate` is the measure
+this scheme conserves. The semi-discrete update is the flux-difference form over the control volume ``V_i``
 
 .. math::
 
@@ -12,24 +11,10 @@ update is the flux-difference form over the control volume ``V_i``
     \\qquad
     F_{i+1/2} = \\alpha_{i+1/2}\\, m_{i+1/2} - D\\,\\frac{m_{i+1} - m_i}{\\Delta x}.
 
-The interface velocity ``alpha_{i+1/2}`` is *shared* by the two cells that touch the face, so the
-divergence telescopes and the total mass ``grid.integrate(m)`` is conserved to machine precision
-for no-flux / periodic boundaries, unless the positivity gate below clips. This is the higher-order
-extension of the conservative divergence-upwind FDM stencil (:mod:`fp_fdm_alg_divergence_upwind`); see
-Issue #422.
-
-**What this paragraph used to say, and what it cost.** It read "whose nodes are interpreted as cell
-centers with uniform spacing ``dx``" and "the total mass ``sum_i m_bar_i dx`` is conserved". The
-node PLACEMENT was never cell-centred -- line 318 builds the nodes on the declared bounds -- so the
-solver combined vertex placement with cell-centred volumes, and its ``N`` cells tiled a domain of
-length ``L + dx``. Read back from the uniform equilibrium of a no-flux diffusion solve, where the
-steady value is total mass / domain length, the effective domain was exactly ``1 + h`` at every
-resolution: 1.050000 / 1.025000 / 1.012500 / 1.006250 for h = 0.05 / 0.025 / 0.0125 / 0.00625. In
-``d`` dimensions the inflation compounds as ``(1 + h/L)^d``. The cost was an order: against the
-analytic ``1 + 0.5 cos(pi x) exp(-D pi^2 t)`` with ``dt ~ dx^2``, MUSCL converged at 0.91/0.96 with
-the error maximal at the wall (8.85e-03 against the FDM's 8.67e-05) and decaying inward. It now
-converges at 2.00/2.00 and is byte-identical to the divergence-form FDM on pure diffusion, which is
-what "the higher-order extension of" always claimed.
+The interface velocity ``alpha_{i+1/2}`` is *shared* by the two cells that touch the face, so the divergence
+telescopes and the total mass ``grid.integrate(m)`` is conserved to machine precision for no-flux / periodic
+boundaries, unless the positivity gate below clips. This is the higher-order extension of the conservative
+divergence-upwind FDM stencil (:mod:`fp_fdm_alg_divergence_upwind`), and equals it on pure diffusion.
 
 Reconstruction (``reconstruction`` ctor arg):
 
@@ -39,35 +24,31 @@ Reconstruction (``reconstruction`` ctor arg):
 
 Interface velocity source (one of, mirroring the divergence-upwind FDM options):
 
-- ``potential_field`` ``U`` -> ``alpha_{i+1/2} = -coupling*(U_{i+1} - U_i)/dx`` (the MFG-coupling
-  entry point; matches the FDM divergence-upwind stencil exactly).
+- ``potential_field`` ``U`` -> ``alpha_{i+1/2} = -coupling*(U_{i+1} - U_i)/dx`` (the MFG-coupling entry point; the
+  FDM divergence-upwind stencil).
 - ``drift_field`` ``alpha`` (the SDE/optimal-control velocity) -> averaged to the face,
   ``alpha_{i+1/2} = 1/2 (alpha_i + alpha_{i+1})``.
 
-Time stepping: IMEX by Strang operator splitting -- explicit (sub-cycled) MUSCL/upwind advection on
-each half step, implicit (backward-Euler) central diffusion in the middle. Each advection sub-step is a
-fraction of the forward-Euler positivity bound ``dt * rate_i <= 1``, where ``rate_i`` is cell ``i``'s total
-outflow speed over its own control volume, summed over axes (`advective_outflow_rate`, #2323). On a
-periodic axis that repeats its endpoint the bound also needs the repeated node to equal node 0, which is
-not enforced (#2336). After each time step the shared positivity gate clips negative density below 1e-8
-of the mass present and stops the solve above it; a clip adds the clipped mass.
+Time stepping: IMEX by Strang operator splitting -- explicit (sub-cycled) MUSCL/upwind advection on each half step,
+implicit (backward-Euler) central diffusion in the middle. Each advection sub-step is a fraction of the forward-Euler
+positivity bound ``dt * rate_i <= 1``, where ``rate_i`` is cell ``i``'s total outflow speed over its own control
+volume, summed over axes (`advective_outflow_rate`). On a periodic axis that repeats its endpoint the bound also
+needs the repeated node to equal node 0, which is not enforced (#2336). After each time step the shared positivity
+gate clips negative density below 1e-8 of the mass present and stops the solve above it; a clip adds the clipped
+mass.
 
-Both sub-operators are individually mass-conserving (advection telescopes; the implicit
-diffusion uses the conservative finite-volume Laplacian, whose weighted column sums vanish,
-``w^T L = 0`` -- ``1^T L = 0`` is the uniform-weight statement and is not the one that holds on
-this grid, #2145), so the composite step conserves mass exactly. The diffusion solve is an M-matrix, so positivity is preserved.
+Both sub-operators are individually mass-conserving (advection telescopes; the implicit diffusion uses the
+conservative finite-volume Laplacian, whose weighted column sums vanish, ``w^T L = 0``), so the composite step
+conserves mass exactly. The diffusion solve is an M-matrix, so positivity is preserved.
 
 Diffusion ``D`` comes from the single-source converter ``diffusion_from_volatility`` (``D =
 sigma^2/2``), matching the other FP solvers.
 
-Boundary conditions: no-flux (zero wall flux -> exact conservation) and periodic (wrap face)
-are fully supported (advection + diffusion). Dirichlet is supported for the diffusion operator
-but advective Dirichlet inflow is deferred (Issue #422 scope note). Robin is not supported.
+Boundary conditions: one uniform no-flux condition, or a grid periodic on every axis. Dirichlet, Robin and mixed
+conditions are refused at construction.
 
-Scope (Issue #422 v1, standalone conservative FVM): 1D and 2D on ``TensorProductGrid``,
-upwind + MUSCL, scalar diffusion. Deferred and out of scope: corner handling (#663), 3D,
-WENO/PPM (3rd-order+), unstructured meshes, spatially-varying / tensor / callable volatility,
-and the HASL/FVCN adjoint-SL research framework.
+Scope: ``TensorProductGrid``, scalar diffusion; tested in 1D and 2D. A volatility that varies in space, a tensor or a
+callable is refused.
 """
 
 from __future__ import annotations
@@ -104,14 +85,14 @@ logger = get_logger(__name__)
 Reconstruction = Literal["upwind", "muscl"]
 
 # Fractions of the forward-Euler positivity bound `dt * advective_outflow_rate <= 1` for the explicit advection
-# sub-steps. A minmod MUSCL face value is at most 1.5 times its cell's density, so MUSCL's bound is 2/3 (#2323).
+# sub-steps. A minmod MUSCL face value is at most 1.5 times its cell's density, so MUSCL's bound is 2/3.
 _CFL_TARGET = {"upwind": 0.8, "muscl": 0.4}
 
 
 def _from_the_handed_field(handed: np.ndarray | None, name: str, i: int, face_shape: tuple[int, ...]) -> str:
-    """Where a face velocity formed from ``potential_field`` came from, as the caller handed it: the two nodes along
-    the face's axis, and their values (#2975). A face between nodes j and j + 1 of axis d is formed from U at both; a
-    seam face, from the axis' last node and its first. Empty for a velocity the caller handed as such."""
+    """Where a face velocity formed from ``potential_field`` came from, as the caller handed it: the two nodes along the
+    face's axis, and their values. A face between nodes j and j + 1 of axis d is formed from U at both; a seam face,
+    from the axis' last node and its first. Empty for a velocity the caller handed as such."""
     if handed is None:
         return ""
     axis = int(name.rsplit("axis ", 1)[1])
@@ -145,14 +126,13 @@ class FPFVMSolver(BaseFPSolver):
 
     _scheme_family = SchemeFamily.FVM
 
-    # BoundaryCapable protocol (Issue #1456): the conservative FV scheme handles no-flux / Neumann
-    # walls; Dirichlet fails loud via the specific Issue #422 guard below, and
-    # Robin / Reflecting / Extrapolation are not represented. A periodic axis is the geometry's, not a BC type (#3125).
+    # No-flux and Neumann walls. Dirichlet is refused by its own guard below; Robin, Reflecting and Extrapolation are
+    # not represented. A periodic axis is the geometry's, not a BC type.
     _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN})
 
-    #: Issue #1686: no FP solver applies a Neumann value, so this stays False. It is no longer reached
-    #: with one: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared NEUMANN(g != 0) and an
-    #: explicit one (#2512, row B3).
+    #: No FP solver applies a Neumann value, so this stays False. It is not reached with one:
+    #: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared NEUMANN(g != 0)
+    #: and an explicit one.
     honors_inhomogeneous_neumann: bool = False
 
     # The FP equation consumes the advective velocity alpha directly via ``drift_field``; a
@@ -180,31 +160,27 @@ class FPFVMSolver(BaseFPSolver):
         self.boundary_conditions = self._resolve_boundary_conditions(boundary_conditions)
         self._bc_types = self._resolve_bc_types(self.boundary_conditions, problem.geometry, self.dimension)
 
-        # Fail loud at construction (not at solve-time): the advective flux closure has no
-        # Dirichlet inflow handling (deferred, Issue #422 scope; the diffusion operator alone
-        # supports Dirichlet). Without this guard the solver would only raise from
-        # ``fp_fvm_flux.axis_flux_divergence`` once an advected solve is attempted.
+        # Refused at construction and not at the solve: the advective flux has no Dirichlet inflow.
         if any(seg.bc_type == BCType.DIRICHLET for seg in self.boundary_conditions.segments):
             raise NotImplementedError(
                 "FP FVM (v1) does not support Dirichlet BC (Issue #422 scope); use no_flux/neumann/periodic."
             )
-        # Issue #1456: fail loud on a type FVM cannot honor at all (Robin / Reflecting /
-        # Extrapolation). Dirichlet is handled by the specific guard above (its own message).
+        # The other types FVM cannot honor (Robin, Reflecting, Extrapolation).
         self._validate_bc_support(self.boundary_conditions)
 
     # ------------------------------------------------------------------
     # Setup helpers
     # ------------------------------------------------------------------
     def _resolve_boundary_conditions(self, boundary_conditions: BoundaryConditions | None) -> BoundaryConditions:
-        """The FP's own BC when it was handed one, else the problem's shared BC (`MFGProblem.get_boundary_conditions`,
-        #2530), as FPFDMSolver reads it."""
+        """The FP's own BC when it was handed one, else the problem's shared BC (`MFGProblem.get_boundary_conditions`),
+        as FPFDMSolver reads it."""
         return self._boundary_conditions_source(boundary_conditions)
 
     def _boundary_conditions_source(self, boundary_conditions: BoundaryConditions | None) -> BoundaryConditions:
         """Which object supplies the BC.
 
-        A BC passed here is the FP's own, and a NEUMANN in it is refused; the problem's shared BC is
-        translated, so a NEUMANN there is zero flux (#2512, row B3).
+        A BC passed here is the FP's own, and a NEUMANN in it is refused; the problem's shared BC is translated, so a
+        NEUMANN there is zero flux.
         """
         if boundary_conditions is not None:
             return self._fp_own_bc(boundary_conditions)
@@ -212,8 +188,8 @@ class FPFVMSolver(BaseFPSolver):
 
     @staticmethod
     def _resolve_bc_types(bc: BoundaryConditions, geometry: Any, ndim: int) -> list[str]:
-        """Per-axis BC type strings: "periodic" on every axis of a grid periodic on every axis (#3125), else the type
-        of a uniform BC on every axis. Only these two are supported in v1."""
+        """Per-axis BC type strings: "periodic" on every axis of a grid periodic on every axis, else the type of a
+        uniform BC on every axis. Only these two are supported."""
         periodic = wrapped_axes(bc, geometry)
         if len(periodic) == ndim:
             return ["periodic"] * ndim
@@ -236,8 +212,8 @@ class FPFVMSolver(BaseFPSolver):
     ) -> float:
         """Resolve the scalar diffusion coefficient D = sigma^2/2 (single source).
 
-        ``None`` is the problem's own volatility, taken through the same checks as an override (#2376),
-        and both are read by their declared kind (#2378 part 2a).
+        ``None`` is the problem's own volatility, taken through the same checks as an override, and both are read by
+        their declared kind.
         """
         volatility, volatility_kind = resolve_volatility_override(
             volatility, volatility_kind, problem=self.problem, consumer="FPFVMSolver.solve_fp_system"
@@ -245,9 +221,8 @@ class FPFVMSolver(BaseFPSolver):
         if isinstance(volatility, (int, float)):
             sigma = float(volatility)
         elif isinstance(volatility, np.ndarray):
-            # A tensor is refused before the constancy check below, which an all-equal matrix such as
-            # np.full((2, 2), s) would pass as the scalar s. Before #2378 part 2a only the problem's own
-            # tensor was refused, by identity, and an all-equal (2, 2) override solved as the scalar s.
+            # A tensor is refused before the constancy check below, which an all-equal matrix such as np.full((2, 2), s)
+            # would pass as the scalar s.
             if volatility_kind == "tensor":
                 raise NotImplementedError(
                     "FP FVM solver supports only a scalar volatility, and this one is a tensor "
@@ -274,8 +249,8 @@ class FPFVMSolver(BaseFPSolver):
         """
         if diffusion == 0.0:
             return None
-        # The grid's periodic axes wrap, each over the nodes its layout makes distinct (#1822, #3125); the BC
-        # governs the faces of the others.
+        # The grid's periodic axes wrap, each over the nodes its layout makes distinct; the BC governs the faces of the
+        # others.
         laplacian = laplacian_operator(self.problem.geometry, bc=self.boundary_conditions).as_scipy_sparse()
         n_total = int(np.prod(shape))
         system = sparse.eye(n_total, format="csc") - dt * diffusion * laplacian
@@ -286,28 +261,15 @@ class FPFVMSolver(BaseFPSolver):
     # ------------------------------------------------------------------
     def _seam_faces(self, shape: tuple[int, ...]) -> list[bool]:
         """Per axis, whether it wraps across a face of its own, from the last node to node 0. It does where the two are
-        distinct nodes; where the last node repeats node 0, that face is the last interior one (#1822, #2910)."""
+        distinct nodes; where the last node repeats node 0, that face is the last interior one."""
         spans = periodic_axis_spans(self.problem.geometry)
         return [span == n for span, n in zip(spans, shape, strict=True)]
 
     def _face_velocity_from_potential(self, u_slice: np.ndarray, m_slice: np.ndarray, t: float):
         """alpha_{i+1/2} = H.optimal_control(x_{i+1/2}, m_{i+1/2}, (U_{i+1}-U_i)/dx, t) per axis.
 
-        Routes the interface velocity through the single owner of the control law -- the problem
-        Hamiltonian's ``optimal_control`` (Issue #1528 / G-017) -- rather than the hand-coded
-        ``-fp_drift_coefficient(problem)*grad(U)`` second-velocity fork. The forward-difference
-        face gradient ``p_{i+1/2} = (U_{i+1}-U_i)/dx`` is the exact stencil
-        ``compute_fp_velocity_field`` uses, so both velocity paths stay a single source.
-
-        For a quadratic-MINIMIZE control cost ``optimal_control`` returns ``-p/lambda``,
-        byte-identical to the old ``-c*grad(U)`` (``c = 1/lambda``) for dyadic lambda (incl. the
-        paper's ``control_cost=1.0``) and within 2 ULP otherwise -- the face path composes TWO
-        divisions ``(U_{i+1}-U_i)/dx`` then ``/lambda`` (vs. the old single multiply-by-``c``), so
-        the non-dyadic rounding envelope is 2 ULP, not the single-op 1 ULP of the FEM/meshless/
-        particle families. For a regularized cost it is the correct
-        soft-thresholded drift instead of the wrong-form
-        scalar. ``x``/``m`` are ignored by a separable control cost but passed face-consistently
-        for a general (x/m-dependent) Hamiltonian.
+        The forward-difference face gradient is the one ``compute_fp_velocity_field`` uses. A Hamiltonian that is
+        not separable, or whose optimal control is not ``-c*grad(U)``, is refused.
         """
         H = getattr(self.problem, "hamiltonian_class", None)
         if H is None:
@@ -316,13 +278,8 @@ class FPFVMSolver(BaseFPSolver):
                 "advective drift alpha* = H.optimal_control(...); the problem has none. Pass a "
                 "precomputed drift_field, or set a Hamiltonian on the problem (Issue #1528)."
             )
-        # Issue #1528 review-nit: this potential-field path routes through H.optimal_control(t, x, p, m),
-        # which is single-valued in p ONLY for a SeparableHamiltonian. A non-separable Hamiltonian (e.g.
-        # CongestionHamiltonian) has a density/state-dependent optimal control, so calling optimal_control
-        # here raised a cryptic TypeError; fail loud with a clear message instead. The gate lives at this
-        # velocity-channel call site, NOT in the shared assert_quadratic_drift guard, which no-ops for a
-        # non-separable H (fp_drift_coefficient refuses one by name, #2977). Ordered before the #1542 assert
-        # so a non-quadratic Separable still hits it below.
+        # A Hamiltonian that is not separable has an optimal control that depends on the state or the density. It is
+        # refused here, before `assert_quadratic_drift`, which passes over it.
         from mfgarchon.core.hamiltonian import SeparableHamiltonian, checked_control
 
         if not isinstance(H, SeparableHamiltonian):
@@ -333,15 +290,12 @@ class FPFVMSolver(BaseFPSolver):
                 f"precomputed optimal-control velocity alpha* through the drift_field channel instead "
                 f"(Issue #1528 / RFC #1574 Phase 1)."
             )
-        # Issue #1528 PR-1 (behavior-neutral): preserve the #1542 fail-loud the removed
-        # `fp_drift_coefficient` read carried. A non-quadratic SeparableHamiltonian has no
-        # scalar `-c*grad(U)` form, so raise here rather than silently advect H.optimal_control's
-        # wrong-sign / wrong-form drift (that capability is Phase 1, not this byte-safe PR).
+        # A separable Hamiltonian whose optimal control is not -c*grad(U) is refused.
         assert_quadratic_drift(self.problem, context="FP FVM potential_field")
         spacing = list(self.problem.geometry.get_grid_spacing())
         ndim = u_slice.ndim
         shape = u_slice.shape
-        # The grid's own node axes, from their one owner (#2756).
+        # The grid's own node axes, from their one owner.
         axes = geometry_grid_axes(self.problem.geometry)
         if axes is None or tuple(axis.size for axis in axes) != tuple(shape):
             raise ValueError(
@@ -353,11 +307,7 @@ class FPFVMSolver(BaseFPSolver):
         alpha_wrap: list[np.ndarray | None] = []
         for d in range(ndim):
             dx = spacing[d]
-            # Same forward-difference face gradient the old -c*grad(U) fork used; the coefficient
-            # owner changes (multiply-by-c -> H.optimal_control). The drift is byte-identical for
-            # dyadic control_cost (incl. control_cost=1.0, where alpha* = -grad(U)) and within 2 ULP
-            # otherwise -- materializing p_d = (U_{i+1}-U_i)/dx then dividing by lambda is two
-            # divisions vs. the old multiply-then-divide (Issue #1528).
+            # The forward difference at each interior face
             p_d = np.diff(u_slice, axis=d) / dx
             nodes_d = axes[d]
             face_coord = 0.5 * (nodes_d[:-1] + nodes_d[1:])
@@ -465,10 +415,9 @@ class FPFVMSolver(BaseFPSolver):
         handed: np.ndarray | None = None,
     ) -> None:
         """The advection's sub-step count (`_advect`) reads every cell's outflow rate, a decision a non-finite face
-        velocity enters before the step has a result: `math.ceil` of a NaN rate raised "cannot convert float NaN to
-        integer", naming nothing. It is read here, ahead of that decision, on the same rates, and the first face
-        velocity whose NaN or infinity reaches a rate is named (#2975). ``handed`` is the ``potential_field`` row the
-        face velocities were formed from, named beside them as the caller handed it."""
+        velocity enters before the step has a result. It is read here, ahead of that decision, on the same rates, and
+        the first face velocity whose NaN or infinity reaches a rate is named. ``handed`` is the ``potential_field``
+        row the face velocities were formed from, named beside them as the caller handed it."""
         faces = [reads[f"{origin} at the faces of axis {d}"] for d in range(len(shape))]
         if not any(bool(np.any(a != 0.0)) for a in faces):
             return
@@ -501,9 +450,8 @@ class FPFVMSolver(BaseFPSolver):
     def _advect(self, m, alpha_faces, alpha_wrap, dt_adv, spacing):
         """Explicit (CFL-bounded, sub-cycled forward Euler) advection over ``dt_adv``."""
         spans = list(periodic_axis_spans(self.problem.geometry))
-        # Issue #2323: sized from the largest single-axis speed over the smallest spacing, the sub-step missed the
-        # sum over axes and the half cell a no-flux wall node owns, and FVM upwind at this target returned
-        # densities down to -1.6e10 on a 2-D flow with equal speeds on both axes.
+        # The bound sums the outflow over the axes, over each cell's own control volume, which is half a cell at a
+        # no-flux wall.
         rate = float(np.max(advective_outflow_rate(alpha_faces, alpha_wrap, spacing, self._bc_types, m.shape, spans)))
         if rate == 0.0:
             return m
@@ -541,24 +489,24 @@ class FPFVMSolver(BaseFPSolver):
         Parameters
         ----------
         M_initial : np.ndarray
-            Initial cell averages ``m(0, x)``, shape ``(*spatial_shape)``.
+            Initial density ``m(0, x)`` at the nodes, shape ``(*spatial_shape)``.
         drift_field : np.ndarray | None
             Advective velocity ``alpha(t, x)`` (node-centered). 1D shape ``(Nt+1, Nx)``;
             nD shape ``(Nt+1, *spatial, ndim)``. Averaged to faces. In 1D also face-centered, ``(Nt+1, Nx-1)``,
             except on a periodic grid whose last node is distinct from node 0. Mutually exclusive with
             ``potential_field``.
         volatility : float | np.ndarray | None
-            SDE volatility ``sigma`` (``D = sigma^2/2``). ``None`` uses ``problem.volatility``.
-            Only a scalar, or a constant field (``volatility_kind="field"``), is supported in v1.
+            SDE volatility ``sigma`` (``D = sigma^2/2``). ``None`` uses ``problem.volatility``. Only a scalar, or a
+            constant field (``volatility_kind="field"``), is supported.
         volatility_kind : str | None
-            ``"field"`` or ``"tensor"`` for an array volatility; a tensor is refused (#2378).
+            ``"field"`` or ``"tensor"`` for an array volatility; a tensor is refused.
         potential_field : np.ndarray | None
             Value function ``U(t, x)``, shape ``(Nt+1, *spatial)``. The face velocity is
             ``alpha = -coupling*grad(U)`` (MFG coupling entry point). Mutually exclusive with
             ``drift_field``.
         source_term : Callable | None
-            Optional MMS source ``S(t, x_grid)``, applied explicitly (breaks exact conservation
-            by design, since a source adds mass).
+            Optional MMS source ``S(t, x_grid)``, applied explicitly, at the level a step starts from. A source adds
+            mass.
 
         Returns
         -------
@@ -566,7 +514,7 @@ class FPFVMSolver(BaseFPSolver):
             Density evolution, shape ``(Nt+1, *spatial_shape)``.
         """
         # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
-        # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
+        # refused here if it is not finite; every other array is judged by the step that reads it.
         refuse_a_non_finite_read(
             f"{type(self).__name__}.solve_fp_system",
             "its door",
@@ -623,30 +571,19 @@ class FPFVMSolver(BaseFPSolver):
         m_solution[0] = m0
         m = m0.copy()
 
-        # (N, d) POINTS, not a (d, *shape) meshgrid. This solver was the only caller passing
-        # `geometry.meshgrid()`, while FPFDMSolver and the whole HJB side pass
-        # `get_spatial_grid()` -- what `evaluate_solver_source` takes. One callback therefore could not
-        # serve both: a source written
-        # against the documented convention returned an (N,) array here and hit
-        # `ValueError: operands could not be broadcast together with shapes (21,21) (882,)`,
-        # where 882 = 2 x 441 is the two coordinate planes flattened together (#2019).
-        #
-        # In 1D the two coincide, which is why this survived: `meshgrid()` gives one (21,) array
-        # and `get_spatial_grid()` gives (21, 1), and a callback that ravels its input accepts
-        # both. The fork was only ever visible in 2D.
+        # (N, d) points, as every caller of `evaluate_solver_source` hands it, and not a (d, *shape) meshgrid.
         source_grid = self.problem.geometry.get_spatial_grid() if source_term is not None else None
-        # The measure this scheme conserves (#2145), so the positivity gate below weighs negative mass the same way.
+        # The measure this scheme conserves, so the positivity gate below weighs negative mass the same way.
         # TensorProductGrid only (module docstring), which the problem's GeometryProtocol does not say.
         grid = cast("TensorProductGrid", self.problem.geometry)
         control_volumes = grid.measure_weights()
 
-        # What a step's face velocities are named by (#2975).
+        # What a step's face velocities are named by.
         origin = {"potential": "the optimal control", "drift": "drift_field", "zero": "the zero drift"}[velocity_mode]
         for k in range(n_steps):
             idx = min(k, field.shape[0] - 1) if field is not None else 0
             if velocity_mode == "potential":
-                # t = n*dt at timestep n (matches compute_fp_velocity_field); m is the current
-                # density (own-population face density for a general x/m-dependent control cost).
+                # t = k*dt, the level the step starts from, and m that level's density.
                 alpha_faces, alpha_wrap = self._face_velocity_from_potential(field[idx], m, k * dt)
             elif velocity_mode == "drift":
                 alpha_faces, alpha_wrap = self._face_velocity_from_drift(field[idx], shape)
@@ -656,23 +593,13 @@ class FPFVMSolver(BaseFPSolver):
 
             # What step k reads, in the order it reads it: the face velocities and the seams the Strang step advances,
             # then the source. The step takes them from this mapping, so a non-finite result can be traced to the first
-            # of them that entered it (#2975).
+            # of them that entered it.
             reads: dict[str, Any] = {f"{origin} at the faces of axis {d}": a for d, a in enumerate(alpha_faces)}
             reads.update({f"{origin} at the seam of axis {d}": w for d, w in enumerate(alpha_wrap) if w is not None})
 
             if source_term is not None:
-                # `.reshape(shape)` for the same reason: FDM ravels the return and reshapes it
-                # (`fp_fdm_time_stepping.py`), so a callback returning one value per point is
-                # accepted there. Without this, FVM accepted ONLY a grid-shaped return, so even a
-                # caller obeying the argument convention above still failed here (#2019).
-                # `k*dt`, where FPFDMSolver uses `(k+1)*dt` and says "implicit". That divergence
-                # is real and is deliberately NOT changed here: measured by MMS on a pure-diffusion
-                # manufactured solution, the two are indistinguishable at achievable resolutions.
-                # First refinement (Nt 5 -> 10) gives order 0.910 at k*dt against 0.847 at t_{k+1},
-                # and both then degrade -- as does an FDM control, to 0.343 -- because this scheme
-                # is first order in SPACE (measured 1.026 / 1.004 / 0.978) and the spatial floor
-                # dominates before the temporal order is visible. Changing it would be a behaviour
-                # change with no evidence behind it.
+                # One value per point, in any shape: raveled here, and reshaped by the step. The source is read at t_k,
+                # where FPFDMSolver reads it at t_{k+1}.
                 s_vals = np.asarray(
                     evaluate_solver_source(source_term, t=k * dt, x=source_grid, dimension=self.problem.dimension),
                     dtype=float,
@@ -700,8 +627,7 @@ class FPFVMSolver(BaseFPSolver):
             m = step(reads)
 
             if not np.all(np.isfinite(m)):
-                # A non-finite read that entered the step is named first (#2975); what is left is computed from finite
-                # reads.
+                # A non-finite read that entered the step is named first; what is left is computed from finite reads.
                 def rerun(read: dict[str, Any], m_before: np.ndarray = m_before) -> np.ndarray:
                     return step(read, m_before)
 
@@ -719,9 +645,7 @@ class FPFVMSolver(BaseFPSolver):
                     "Check the CFL/velocity magnitude."
                 )
 
-            # Issue #2323: the positivity gate the other FP solvers share (#1671, #1683). This solver warned at an
-            # absolute min < -1e-12 and returned the negative density, so whether a coupled result read as valid
-            # depended on the density's units. The gate measures negative mass as a fraction of the mass present:
+            # The positivity gate the FP solvers share. It measures negative mass as a fraction of the mass present:
             # below MAX_CLIP_MASS_FABRICATION it clips, above it the solve stops.
             m = clip_nonnegative_or_raise(
                 m,
@@ -743,7 +667,7 @@ class FPFVMSolver(BaseFPSolver):
 
     def _strang_step(self, m, alpha_faces, alpha_wrap, dt, spacing, lu):
         """One Strang split step: 1/2 advection, full implicit diffusion, 1/2 advection."""
-        # No non-finite velocity reaches here: the sub-step count reads every face before the step and names it (#2975).
+        # No non-finite velocity reaches here: the sub-step count reads every face before the step and names it.
         amax = max((float(np.max(np.abs(a))) for a in alpha_faces), default=0.0)
         has_advection = amax > 0.0
 

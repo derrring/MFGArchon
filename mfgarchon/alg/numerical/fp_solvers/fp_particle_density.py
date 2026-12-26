@@ -1,5 +1,5 @@
 """
-Dimension-agnostic density estimation for particle-based FP solvers (Issue #635).
+Dimension-agnostic density estimation for particle-based FP solvers.
 
 This module provides unified functions that work for any dimension:
 - Density normalization
@@ -105,8 +105,8 @@ def generate_brownian_increment(
     volatility : float
         SDE volatility σ (the diffusion is D = σ²/2)
     rng : module or np.random.Generator, optional
-        Source of the normal draws. Defaults to the global `np.random` module, which is what an
-        unseeded `FPParticleSolver` passes; a seeded one passes its private Generator (Issue #1838).
+        Source of the normal draws. Defaults to the global `np.random` module, which is what an unseeded
+        `FPParticleSolver` passes; a seeded one passes its private Generator.
 
     Returns
     -------

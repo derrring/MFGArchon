@@ -3,9 +3,6 @@
 This module provides common utilities for the FDM discretization
 of the Fokker-Planck equation.
 
-Module structure per issue #388:
-    fp_fdm_operators.py - Common utilities
-
 Advection Scheme Files:
     fp_fdm_alg_divergence_centered.py - divergence_centered (conservative, oscillates)
     fp_fdm_alg_divergence_upwind.py   - divergence_upwind (conservative via telescoping)
@@ -18,7 +15,7 @@ Scheme Comparison:
 
 Functions:
     is_boundary_point: Utility to check if a point is on the boundary
-    ito_diffusion: The FP diffusion of a spatially varying A, d_i d_j(A_ij m) (#2841)
+    ito_diffusion: The FP diffusion of a spatially varying A, d_i d_j(A_ij m)
 
 Note:
     - Boundary condition enforcement is in fp_fdm_bc.py
@@ -37,11 +34,11 @@ if TYPE_CHECKING:
 
 
 def ito_diffusion(unit: Mapping[Any, Any], coefficients: Mapping[Any, float | np.ndarray]) -> Any:
-    """The Fokker-Planck diffusion of a spatially varying A, in Ito form: ``sum_ij d_i d_j (A_ij m)`` (#2841).
+    """The Fokker-Planck diffusion of a spatially varying A, in Ito form: ``sum_ij d_i d_j (A_ij m)``.
 
     The FP equation of ``dX = alpha dt + Sigma dW`` is ``d_t m + div(alpha m) = d_i d_j (A_ij m)`` with
-    ``A = Sigma Sigma^T / 2``, the adjoint of the HJB's ``tr(A D^2 u)`` (CONVENTIONS § 5; user ruling 2026-10-30).
-    For a field, ``A = D(x) I``, it is ``Delta(D m)``; neither ``D Delta m`` nor ``div(D grad m)`` is.
+    ``A = Sigma Sigma^T / 2``, the adjoint of the HJB's ``tr(A D^2 u)`` (CONVENTIONS § 5). For a field,
+    ``A = D(x) I``, it is ``Delta(D m)``; neither ``D Delta m`` nor ``div(D grad m)`` is.
 
     ``unit`` maps each component key to the caller's own unit second-difference operator for it, with its own wall
     closure, and ``coefficients`` maps the same keys to that component of A at every node. A field passes one key

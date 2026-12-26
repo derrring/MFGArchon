@@ -1,18 +1,16 @@
-"""Conservative finite-volume flux kernels for the Fokker-Planck FVM solver (Issue #422).
+"""Conservative finite-volume flux kernels for the Fokker-Planck FVM solver.
 
-These helpers implement the *advective* numerical flux of a cell-centered finite-volume
-discretization on a structured (tensor-product) grid. They are the higher-order extension
-of the conservative divergence-upwind FDM stencil in
-:mod:`fp_fdm_alg_divergence_upwind`: the flux at an interface ``(i+1/2)`` is shared by the two
-cells that touch it, so the divergence telescopes and mass is conserved to machine precision.
+These helpers implement the *advective* numerical flux of a vertex-centred finite-volume discretization on a
+structured (tensor-product) grid. They are the higher-order extension of the conservative divergence-upwind FDM
+stencil in :mod:`fp_fdm_alg_divergence_upwind`: the flux at an interface ``(i+1/2)`` is shared by the two cells that
+touch it, so the divergence telescopes and mass is conserved to machine precision.
 
 Two reconstructions are provided:
 
 - **1st-order upwind**: ``m_{i+1/2} = m_i`` if ``alpha_{i+1/2} >= 0`` else ``m_{i+1}``.
-- **2nd-order MUSCL**: piecewise-linear with a ``minmod`` slope limiter,
-  ``m_{i+1/2} = m_i + sigma_i*dx/2`` from the upwind side, where
-  ``sigma_i = minmod((m_i - m_{i-1})/dx, (m_{i+1} - m_i)/dx)``. The minmod limiter is TVD,
-  which buys positivity (no negative-density ringing) *and* second order in smooth regions.
+- **2nd-order MUSCL**: piecewise-linear with a ``minmod`` slope limiter, ``m_{i+1/2} = m_i + sigma_i*dx/2`` from the
+  upwind side, where ``sigma_i = minmod((m_i - m_{i-1})/dx, (m_{i+1} - m_i)/dx)``. Second order in smooth regions.
+  The density stays non-negative under the sub-step bound of `advective_outflow_rate`.
 
 The diffusion flux is handled separately by the solver via the conservative finite-volume
 :class:`~mfgarchon.operators.differential.laplacian.LaplacianOperator` (single source for the
@@ -86,8 +84,8 @@ def _interior_face_states(mm: np.ndarray, alpha_int: np.ndarray, scheme: str, pe
 class _AxisLayout:
     """The cells, face velocities and control volumes one axis's fluxes telescope over.
 
-    The single owner of that layout for both the flux divergence and the sub-step bound (#2323): a bound
-    computed over a different set of faces or volumes than the fluxes it bounds is not a bound.
+    The single owner of that layout for both the flux divergence and the sub-step bound: a bound computed over a
+    different set of faces or volumes than the fluxes it bounds is not a bound.
     """
 
     def __init__(self, cells, faces, volumes, periodic, axis, n_full):
@@ -102,9 +100,7 @@ class _AxisLayout:
         """Back to the caller's shape and axis order."""
         n = per_cell.shape[-1]
         if n < self._n_full:
-            # Restore the caller's shape: the repeated cell carries cell 0's value, because it
-            # IS cell 0. Written back rather than left stale so the field stays periodic by
-            # construction instead of by a later copy nobody can see from here.
+            # Restore the caller's shape: the repeated cell carries cell 0's value.
             per_cell = np.concatenate([per_cell, per_cell[..., : self._n_full - n]], axis=-1)
         return np.moveaxis(per_cell, -1, self._axis)
 
@@ -156,24 +152,11 @@ def _axis_layout(
 
     volumes: float | np.ndarray
     if periodic:
-        # Every cell on the torus is dx wide. #1822 already removed the repeated cell above, which
-        # is the same "one cell too long" error the zero-flux branch carries -- fixed on this side
-        # in 2026-07 and not on the other.
+        # Every cell on the torus is dx wide; the repeated cell is removed above.
         volumes = dx
     else:
-        # ZERO FLUX: the wall lies ON the end nodes, because `TensorProductGrid` is
-        # endpoint-inclusive. So nodes 0 and n-1 own HALF a cell each and the control volumes are
-        # the trapezoid weights (#2145) -- which is what `quadrature_weights_1d` returns, and the
-        # reason `grid.integrate` is the measure these fluxes telescope against.
-        #
-        # Dividing all n by dx tiles a domain of length n*dx = L + dx instead of L. Measured before
-        # this change, on pure diffusion to equilibrium at no-flux, the uniform steady value read
-        # back an effective domain of exactly 1 + h at every resolution (1.050000 / 1.025000 /
-        # 1.012500 / 1.006250 for h = 0.05 / 0.025 / 0.0125 / 0.00625), and the L-inf error against
-        # `1 + 0.5 cos(pi x) exp(-D pi^2 t)` converged at order 0.91/0.96 -- first order, in a
-        # scheme documented second order -- with the error maximal at the wall (8.85e-03 against
-        # the FDM's 8.67e-05, 102x) and decaying inward, the signature of a wall control volume
-        # rather than an interior truncation error.
+        # Zero flux: `TensorProductGrid` puts the wall on the end nodes, so nodes 0 and n-1 own half a cell each. The
+        # control volumes are the trapezoid weights, against which `grid.integrate` measures the mass.
         volumes = quadrature_weights_1d(np.arange(n, dtype=float) * dx)
     return _AxisLayout(mm, faces, volumes, periodic, axis, n_full)
 
@@ -188,20 +171,16 @@ def axis_flux_divergence(
     alpha_wrap: np.ndarray | None = None,
     span: int | None = None,
 ) -> np.ndarray:
-    r"""Advective flux divergence ``(F_{i+1/2} - F_{i-1/2})/dx`` along one axis.
+    r"""Advective flux divergence ``(F_{i+1/2} - F_{i-1/2})/V_i`` along one axis.
 
     Parameters
     ----------
     m : np.ndarray
         Cell averages, shape ``(*spatial_shape)``.
     alpha_int : np.ndarray
-        Interface velocity at the ``N-1`` interior faces along ``axis`` (shape = ``m`` with the
-        ``axis`` length reduced by one). Sharing this per-face velocity between neighbouring cells
-        is what makes the fluxes telescope. What they telescope AGAINST is the control volumes, so
-        the vanishing statement is ``wᵀ(divergence) = 0`` with ``w`` the trapezoid weights, not
-        ``1ᵀ(divergence) = 0`` (#2145): on an endpoint-inclusive grid the two end nodes own half a
-        cell each, and the uniform-weight version is a statement about ``sum(m)``, which is a
-        different functional from the mass.
+        Interface velocity at the ``N-1`` interior faces along ``axis`` (shape = ``m`` with the ``axis`` length
+        reduced by one). Neighbouring cells share it, so the fluxes telescope against the control volumes:
+        ``wᵀ(divergence) = 0``, with ``w`` the trapezoid weights where the wall flux is zero.
     axis : int
         Axis along which to compute the flux divergence.
     dx : float
@@ -216,13 +195,10 @@ def axis_flux_divergence(
         required iff ``bc_type == "periodic"`` on an endpoint-exclusive axis, and refused when
         ``span < N``: see below. Shape = ``m`` with ``axis`` removed.
     span : int | None
-        Number of DISTINCT cells along ``axis`` (Issue #1822). ``None`` or ``N`` is the
-        endpoint-exclusive layout this module was written for. On an endpoint-inclusive axis
-        ``span = N - 1``, because cell ``N-1`` is cell ``0`` under another index -- and then the
-        wrap face is already one of the supplied interior faces (``alpha_int[..., span-1]`` sits
-        between cell ``span-1`` and cell ``N-1``, which IS cell 0), so there is no
-        ``alpha_wrap``. Treating the repeat as its own cell puts the solve on a torus one cell
-        too long and the duplicated pair drifts apart.
+        Number of DISTINCT cells along ``axis``. ``None`` or ``N`` is the endpoint-exclusive layout. On an
+        endpoint-inclusive axis ``span = N - 1``, because cell ``N-1`` is cell ``0`` under another index -- and then
+        the wrap face is already one of the supplied interior faces (``alpha_int[..., span-1]`` sits between cell
+        ``span-1`` and cell ``N-1``, which IS cell 0), so there is no ``alpha_wrap``.
 
     Returns
     -------
@@ -263,11 +239,11 @@ def advective_divergence(
     bc_types: list[str],
     spans: list[int | None] | None = None,
 ) -> np.ndarray:
-    """Total advective flux divergence ``sum_d (F^d_{+} - F^d_{-})/dx_d`` over all axes.
+    """Total advective flux divergence ``sum_d (F^d_{+} - F^d_{-})/V_d`` over all axes.
 
-    The per-axis contributions are summed (dimension-by-dimension reconstruction on the
-    structured grid). Each axis telescopes independently, so the global cell-sum of the result
-    is zero for zero-flux/periodic boundaries -> mass is conserved exactly.
+    The per-axis contributions are summed (dimension-by-dimension reconstruction on the structured grid). Each axis
+    telescopes independently, so the sum of the result over the distinct cells, weighted by their control volumes, is
+    zero for zero-flux/periodic boundaries -> mass is conserved exactly.
     """
     ndim = m.ndim
     div = np.zeros_like(m, dtype=float)
@@ -293,16 +269,12 @@ def advective_outflow_rate(
     shape: tuple[int, ...],
     spans: list[int | None] | None = None,
 ) -> np.ndarray:
-    r"""Each cell's total outflow speed over its own control volume, summed over axes (#2323).
+    r"""Each cell's total outflow speed over its own control volume, summed over axes.
 
     ``sum_d (max(alpha_{i+1/2}, 0) + max(-alpha_{i-1/2}, 0)) / V_{i,d}``. A forward-Euler upwind step of
     length ``dt`` keeps every cell non-negative when ``dt`` times this is at most 1 in every cell: the cell
     keeps ``(1 - dt * rate)`` of its own mass and receives non-negative inflow. A minmod MUSCL face value is at
     most ``1.5 m_i``, so the same holds for MUSCL at ``dt * rate <= 2/3``.
-
-    The sub-step used to be sized from the largest single-axis speed over the smallest spacing, which misses
-    both the sum over axes (an unsplit 2-D step runs up to twice that CFL) and the half control volume a
-    no-flux wall node owns.
     """
     m_dummy = np.zeros(shape, dtype=float)
     rate = np.zeros(shape, dtype=float)

@@ -1,23 +1,17 @@
 """Boundary condition enforcement for FP FDM discretization.
 
-This module provides boundary condition handling for the Fokker-Planck
-finite difference solver. It implements no-flux (zero normal flux) conditions
-for both conservative and non-conservative discretizations.
-
-Module structure per issue #388:
-    fp_fdm_bc.py - Edge behavior (boundary condition enforcement, ghost points)
+This module provides boundary condition handling for the Fokker-Planck finite difference solver. It implements the
+no-flux (zero normal flux) condition.
 
 Functions:
-    add_boundary_no_flux_entries: an older no-flux boundary assembly, with no production caller
-    add_boundary_no_flux_entries_conservative: Legacy alias for divergence_upwind
+    add_boundary_no_flux_entries_conservative: the wall row of divergence_upwind, also named
+    add_boundary_no_flux_entries_divergence_upwind
+    add_boundary_no_flux_entries: another no-flux wall row, which no solver calls
 
-Note:
-    The scheme-specific boundary functions are now in their respective files:
-    - fp_fdm_alg_divergence_upwind.py: (uses add_boundary_no_flux_entries_divergence_upwind below)
-    - fp_fdm_alg_divergence_centered.py: add_boundary_no_flux_entries_divergence_centered
+    The wall row of divergence_centered is in fp_fdm_alg_divergence_centered.py.
 
 Mathematical Background:
-    No-flux BC for FP: J.n = 0 where J = v*m - grad(D*m) (v*m - D*grad(m) for a constant D, #2841)
+    No-flux BC for FP: J.n = 0 where J = v*m - grad(D*m) (v*m - D*grad(m) for a constant D)
     This ensures mass conservation at domain boundaries.
 """
 
@@ -50,7 +44,7 @@ def add_boundary_no_flux_entries(
     """
     Add matrix entries for boundary grid point with no-flux BC.
 
-    No-flux BC for Fokker-Planck: J.n = 0 where J = alpha*m - grad(D*m) (alpha*m - D*grad(m) for a constant D, #2841)
+    No-flux BC for Fokker-Planck: J.n = 0 where J = alpha*m - grad(D*m) (alpha*m - D*grad(m) for a constant D)
 
     Uses flux-form (finite volume) discretization at boundaries:
     - Boundary cells treated as half-cells (volume dx/2)
@@ -146,7 +140,7 @@ def add_boundary_no_flux_entries(
             # Diffusion: Neumann BC via ghost point reflection
             # No-flux BC: dm/dx = 0 → (m_1 - m_{-1})/(2dx) = 0 → m_{-1} = m_1
             # Laplacian: (m_1 - 2m_0 + m_{-1})/dx² = (m_1 - 2m_0 + m_1)/dx² = 2(m_1 - m_0)/dx²
-            # Issue #668 fix: coefficient is 2*D/dx², not D/dx²
+            # The coefficient is 2*D/dx²
             diagonal_value += 2 * D / dx_sq
             coeff_plus = -2 * D / dx_sq
 
@@ -187,7 +181,7 @@ def add_boundary_no_flux_entries(
             # Diffusion: Neumann BC via ghost point reflection
             # No-flux BC: dm/dx = 0 → (m_{N+1} - m_{N-1})/(2dx) = 0 → m_{N+1} = m_{N-1}
             # Laplacian: (m_{N+1} - 2m_N + m_{N-1})/dx² = 2(m_{N-1} - m_N)/dx²
-            # Issue #668 fix: coefficient is 2*D/dx², not D/dx²
+            # The coefficient is 2*D/dx²
             diagonal_value += 2 * D / dx_sq
             coeff_minus = -2 * D / dx_sq
 
@@ -241,10 +235,8 @@ def add_boundary_no_flux_entries_conservative(
     For conservative scheme:
     - Boundary flux F_{boundary} = 0 (enforced exactly)
     - Interior flux uses standard upwind selection
-    - The wall row is divided by the wall CONTROL VOLUME ``dx/2``, not ``dx`` (#2145), so the
-      flux telescopes against the trapezoid weights. ~~This maintains column sum = 1/dt even at
-      boundaries~~ -- that is the uniform-weight statement and it no longer holds; the weighted
-      one does. Measured at a drifted wall: rectangle +25.37733%, trapezoid -1.98e-12%.
+    - The wall row is divided by the wall's control volume ``dx/2``, not ``dx``, so the flux telescopes against the
+      trapezoid weights.
     """
     # Diagonal term (time derivative)
     diagonal_value = 1.0 / dt
@@ -286,7 +278,7 @@ def add_boundary_no_flux_entries_conservative(
             data_values.append(-D / (dx * dx))
 
             # Conservative flux advection
-            # Issue #919: interface_velocity[d][i] = face velocity at (i+1/2)
+            # interface_velocity[d][i] = face velocity at (i+1/2)
             if interface_velocity is not None:
                 alpha_right = float(interface_velocity[d][multi_idx])
                 alpha_left = float(interface_velocity[d][tuple(multi_idx_minus)])
@@ -319,24 +311,15 @@ def add_boundary_no_flux_entries_conservative(
             u_plus = u_flat[flat_idx_plus]
             u_center = u_flat[flat_idx]
 
-            # THE WALL NODE OWNS HALF A CELL (#1904 / #1935). `TensorProductGrid` is
-            # node-centred -- it puts x_0 exactly ON the wall -- so node 0's control volume is
-            # [0, h/2], not [-h/2, h/2]. Dividing the flux divergence by `dx` gave the wall node a
-            # full cell reaching to -h/2, outside the domain, and halved every wall row: that is
-            # #1904's "converges to HALF the true value" and #1935's measured order 0.00.
+            # The wall node owns half a cell: `TensorProductGrid` puts x_0 on the wall, so node 0's control volume is
+            # [0, h/2]. F_{1/2} = -D*(m_1 - m_0)/dx and F_{-1/2} = 0, over the volume dx/2:
+            # (F_{1/2} - F_{-1/2}) / (dx/2) = -2*D*(m_1 - m_0)/dx**2
             #
-            # F_{1/2} = -D*(m_1 - m_0)/dx and F_{-1/2} = 0, over the volume dx/2:
-            #   (F_{1/2} - F_{-1/2}) / (dx/2) = -2*D*(m_1 - m_0)/dx**2
+            # The trapezoid weights are these control volumes, h/2 at each end node and h inside, so the flux telescopes
+            # against them and the scheme conserves the trapezoid mass, not `sum(m)*dx`.
             #
-            # The consequence is the point, not a side effect. The trapezoid weights ARE these
-            # control volumes -- h/2 at each end node, h inside -- so with the correct volume the
-            # flux telescopes against THEM and the scheme conserves the trapezoid mass exactly,
-            # which on a node-centred grid is the mass. It no longer conserves `sum(m)*dx`, the
-            # cell-centred integral this grid does not have. Conservation is a property of the
-            # right control volume here, not something the stencil is bent to enforce.
-            #
-            # Correct in nD including corners: the face areas cancel against the volume, leaving
-            # each dimension divided by its own width, which is what this per-dimension loop does.
+            # In nD, corners included, the face areas cancel against the volume, leaving each dimension divided by its
+            # own width, which is what this per-dimension loop does.
             wall_vol = dx / 2.0
             diagonal_value += D / (dx * wall_vol)
 
@@ -345,7 +328,7 @@ def add_boundary_no_flux_entries_conservative(
             data_values.append(-D / (dx * wall_vol))
 
             # Conservative flux advection: only F_{1/2}, no F_{-1/2} (zero flux at boundary)
-            # Issue #919: interface_velocity[d][i] = face velocity at (i+1/2)
+            # interface_velocity[d][i] = face velocity at (i+1/2)
             if interface_velocity is not None:
                 alpha_right = float(interface_velocity[d][multi_idx])
             else:
@@ -360,9 +343,7 @@ def add_boundary_no_flux_entries_conservative(
                 col_indices.append(flat_idx_plus)
                 data_values.append(alpha_right / wall_vol)
 
-            # NO contribution from the left flux -- it is exactly zero (no-flux BC), which is what
-            # makes the telescoping exact. The advection divides by the same half volume as the
-            # diffusion above: it is the same control volume, not a separate convention.
+            # The left flux is zero (no-flux BC). The advection divides by the same half volume as the diffusion above.
 
         elif at_right_boundary:
             # Right boundary: F_{N+1/2} = 0 (no-flux), only interior flux F_{N-1/2}
@@ -382,7 +363,7 @@ def add_boundary_no_flux_entries_conservative(
             data_values.append(-D / (dx * wall_vol))
 
             # Conservative flux advection: only -F_{N-1/2}, no F_{N+1/2} (zero flux at boundary)
-            # Issue #919: interface_velocity[d][i-1] = face velocity at (i-1/2)
+            # interface_velocity[d][i-1] = face velocity at (i-1/2)
             if interface_velocity is not None:
                 alpha_left = float(interface_velocity[d][tuple(multi_idx_minus)])
             else:
@@ -397,7 +378,7 @@ def add_boundary_no_flux_entries_conservative(
                 # Outflow to left
                 diagonal_value += -alpha_left / wall_vol
 
-            # NO contribution from the right flux -- exactly zero, same half volume as above.
+            # The right flux is zero, over the same half volume as above.
 
     # Add diagonal entry
     row_indices.append(flat_idx)
@@ -405,5 +386,5 @@ def add_boundary_no_flux_entries_conservative(
     data_values.append(diagonal_value)
 
 
-# New naming convention aliases
+# Alias
 add_boundary_no_flux_entries_divergence_upwind = add_boundary_no_flux_entries_conservative

@@ -10,8 +10,6 @@ Shape functions and gradients are evaluated once at the quadrature points (for
 stiffness/mass/advection) and once at the nodes (for the gradient projection);
 operators are then contractions over the cached arrays. Dimension enters only
 through the contracted index.
-
-Issue #1131 Phase 2.
 """
 
 from __future__ import annotations
@@ -55,7 +53,7 @@ class MeshlessGalerkinDiscretization:
         quad_weights: NDArray,
         backend: str = "numpy",
     ) -> None:
-        # A copy, so that a write to the caller's array after construction moves nothing this half built (#3080).
+        # A copy, so that a write to the caller's array after construction moves nothing this half built.
         self._nodes = np.array(nodes, dtype=np.float64)
         self._n_dof = int(self._nodes.shape[0])
         self._dim = int(self._nodes.shape[1])
@@ -67,8 +65,8 @@ class MeshlessGalerkinDiscretization:
         self._exps = monomial_exponents(self._dim, degree)
 
         # (phi, grad) at quadrature points: (Q, N), (Q, N, dim)
-        # Issue #1485: this is the Gauss-quadrature ASSEMBLY path -> guard the MLS moment-matrix
-        # conditioning (SCNI's own discretization does not, by design -- see mls_basis.py).
+        # The assembly by Gauss quadrature checks the conditioning of the MLS moment matrix; SCNI's own discretization
+        # does not.
         self._phi, self._grad = shape_functions_and_grads(
             self._quad_points,
             self._nodes,
@@ -164,12 +162,10 @@ class MeshlessGalerkinDiscretization:
         ``(n_dof,)``) is interpolated to the quadrature points through the shape functions,
         exactly as ``advection`` interpolates its velocity.
 
-        ``S`` is **symmetric** (an outer product of ``b.grad phi_i`` with itself) and
-        ``S @ 1 = 0`` (partition of unity ``sum_j grad phi_j = 0``). Added IDENTICALLY to
-        the FP advection block and the HJB Newton Jacobian, the former preserves the
-        Type-A duality ``A_FP = A_HJB^T`` and the latter keeps the FP mass-conserving.
-        ``diffusion`` MUST be the same ``D = sigma^2/2`` used on the other operator, or
-        the duality breaks. ``c_scale == 0`` returns the zero matrix. Issue #1145 (Bug B).
+        ``S`` is **symmetric** (an outer product of ``b.grad phi_i`` with itself) and ``S @ 1 = 0`` (partition of
+        unity ``sum_j grad phi_j = 0``), so the FP keeps its mass with it. The FP's advection block and the HJB's
+        Newton Jacobian take the same ``S`` only where ``diffusion`` is the same ``D = sigma^2/2`` on both.
+        ``c_scale == 0`` returns the zero matrix.
         """
         if c_scale == 0.0:
             return sparse.csr_matrix((self._n_dof, self._n_dof))
@@ -188,10 +184,9 @@ class MeshlessGalerkinDiscretization:
 
     def gradient_projection(self) -> list[sparse.csr_matrix]:
         # Weak-form derivative R_d[i, j] = int phi_i (d phi_j / d x_d) dx (the
-        # WeakFormDiscretization protocol contract): the solver recovers the nodal
-        # gradient via the mass-lumped projection G_d = M_lumped^{-1} R_d. Returning
-        # the strong pointwise derivative d phi_j / d x_d(x_i) here makes that
-        # M_lumped^{-1} a spurious second factor (~1/dx blow-up). Issue #1145.
+        # WeakFormDiscretization protocol contract): the solver recovers the nodal gradient via the mass-lumped
+        # projection G_d = M_lumped^{-1} R_d. Returning the strong pointwise derivative d phi_j / d x_d(x_i) here makes
+        # that M_lumped^{-1} a spurious second factor, of the order of 1/dx.
         return [
             sparse.csr_matrix(np.einsum("q,qi,qj->ij", self._w, self._phi, self._grad[:, :, d]))
             for d in range(self._dim)
@@ -219,13 +214,11 @@ def discretization_from_cloud(
     domain rather than the cloud bounding box. Default ``None`` keeps the full
     bounding box (rectangular Omega).
 
-    Masking is *required* for well-posedness on a non-rectangular Omega: unclipped
-    quadrature points fall outside the node cloud where the MLS moment matrix is
-    singular. The cloud must therefore **cover** Omega; if near-boundary points lack
-    node support the MLS solve raises ``LinAlgError`` (fail-fast, no silent fallback).
-    The structural identities (``K = K^T``, mass conservation, ``A_FP = A_HJB^T``) are
-    algebraic and hold for any quadrature, so masking preserves them; only boundary
-    accuracy is affected (crude mask is ~O(h^1.5); high-order moment-fitting is #1139).
+    Masking is *required* for well-posedness on a non-rectangular Omega: unclipped quadrature points fall outside the
+    node cloud where the MLS moment matrix is singular. The cloud must therefore **cover** Omega; if near-boundary
+    points lack node support the MLS solve raises ``LinAlgError`` (fail-fast, no silent fallback). ``K = K^T`` and
+    mass conservation are algebraic and hold for any quadrature, so masking preserves them. What it costs is accuracy
+    at the boundary, where the mask cuts a cell (#1139).
     """
     from mfgarchon.alg.numerical.meshless_galerkin.quadrature import tensor_gauss
 

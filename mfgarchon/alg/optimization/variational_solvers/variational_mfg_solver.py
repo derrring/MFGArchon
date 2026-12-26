@@ -2,11 +2,10 @@
 """
 Direct Variational MFG Solver
 
-This module implements a direct optimization approach for solving Lagrangian MFG problems.
-Instead of solving the HJB-FP system, it directly minimizes the cost functional over
-admissible density flows.
+Direct minimization of the cost functional over admissible density flows. The solver cannot be constructed in this
+release.
 
-The solver minimizes:
+It minimizes:
 J[m] = ∫₀ᵀ ∫ L(t,x,v(t,x),m(t,x)) m(t,x) dxdt + ∫ g(x)m(T,x) dx
 
 subject to:
@@ -43,7 +42,7 @@ JAX_AVAILABLE = importlib.util.find_spec("jax") is not None
 
 
 def _experimental_unavailable(detail: str) -> NotImplementedError:
-    """Build the Issue #1342 'experimental, not in this release' error."""
+    """Build the 'experimental, not in this release' error."""
     return NotImplementedError(
         f"VariationalMFGSolver is EXPERIMENTAL and not available in this release "
         f"(Issue #1342): {detail}. Its solve logic exists but is unvalidated; "
@@ -55,16 +54,7 @@ class VariationalMFGSolver(BaseVariationalSolver):
     """
     Direct variational solver for Lagrangian MFG problems.
 
-    **Experimental — not production-ready (Issue #1342).**
-
-    This solver treats the MFG problem as a constrained optimization problem
-    and uses gradient-based methods to find the optimal density evolution.
-
-    Key features:
-    - Direct optimization of the action functional
-    - Automatic differentiation for gradients
-    - Constraint handling via penalty methods
-    - Multiple optimization algorithms
+    **Experimental, and not available: the constructor raises NotImplementedError.**
     """
 
     def __init__(  # type: ignore[no-untyped-def]
@@ -85,10 +75,8 @@ class VariationalMFGSolver(BaseVariationalSolver):
             use_jax: Use JAX for automatic differentiation (auto-detect if None)
             constraint_tolerance: Tolerance for constraint satisfaction
         """
-        # Issue #1342: EXPERIMENTAL solver demoted for v1.0 — block construction with a
-        # clear, actionable error BEFORE super().__init__ (which also reaches an
-        # unimplemented problem.geometry path). The original implementation is preserved
-        # below (currently unreachable) for future completion under #1342.
+        # Construction is refused before super().__init__, which reads a geometry the problem does not have: the
+        # abstract hooks are not implemented, so what follows is not reached.
         raise _experimental_unavailable(
             "construction is intentionally blocked because the required solver hooks "
             "(compute_objective, compute_gradient, validate_solution) are not implemented"
@@ -120,10 +108,8 @@ class VariationalMFGSolver(BaseVariationalSolver):
         logger.info(f"  Penalty weight: {penalty_weight}")
         logger.info(f"  JAX acceleration: {self.use_jax}")
 
-    # Issue #1342: abstract-method stubs. Overriding the abstract hooks makes the
-    # class concrete so construction reaches the clear __init__ guard above instead
-    # of the cryptic "Can't instantiate abstract class" TypeError. They remain
-    # unimplemented (experimental) and raise the same actionable error.
+    # Overriding the abstract hooks makes the class concrete, so that construction reaches the refusal in __init__ and
+    # not a TypeError about an abstract class.
     def compute_objective(self, variables: Any) -> float:
         raise _experimental_unavailable("the compute_objective hook is not implemented")
 
@@ -243,7 +229,7 @@ class VariationalMFGSolver(BaseVariationalSolver):
                     "optimization_method": self.optimization_method,
                     "penalty_weight": self.penalty_weight,
                     "final_objective": result.fun,
-                    # Backend compatibility - scipy.optimize result may not have jac (Issue #543 acceptable)
+                    # a scipy.optimize result may have no jac
                     "gradient_norm": (np.linalg.norm(result.jac) if hasattr(result, "jac") else None),
                 },
             )

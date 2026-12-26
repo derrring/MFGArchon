@@ -3,56 +3,22 @@
 This module contains the forward time evolution logic for solving the FP equation
 using finite differences on multi-dimensional grids.
 
-Module structure per issue #388:
-    fp_fdm_time_stepping.py - When - time integration (forward Euler, implicit schemes)
-
 Functions:
     solve_fp_nd_full_system: Main time evolution loop for nD FP equation
     solve_timestep_tensor_explicit: Explicit timestep with tensor diffusion
     solve_timestep_full_nd: Implicit timestep solver for scalar diffusion
 
 Mathematical Background:
-    FP Equation: dm/dt + div(alpha * m) = Laplacian(D * m), D = sigma^2/2 per point (Ito; d_i d_j(A_ij m) for a tensor,
-    #2841)
+    FP Equation: dm/dt + div(alpha * m) = Laplacian(D * m), D = sigma^2/2 per point (Ito; d_i d_j(A_ij m) for a
+    tensor)
 
     The implicit scheme solves:
         (I/dt + A + D) m^{n+1} = m^n / dt
 
     where A is advection, D is diffusion operators.
 
-Issue #597 Milestone 3 - Hybrid Operator Strategy:
-    This module uses a **Defect Correction** approach for robustness:
-
-    - **Explicit solvers**: Use AdvectionOperator (tensor_calculus.advection)
-      for high-accuracy Godunov fluxes. See solve_timestep_tensor_explicit().
-
-    - **Implicit solvers**: Use manual sparse matrix construction from
-      fp_fdm_alg_*.py modules. These build velocity-based linear upwind
-      matrices that form the well-conditioned Jacobian for Newton iteration.
-
-    **Why this hybrid approach?**
-
-    The AdvectionOperator uses state-dependent Godunov upwinding (nonlinear
-    flux limiting). While this produces sharp, accurate solutions, it cannot
-    be linearized into a sparse matrix via unit-vector probing.
-
-    For implicit solvers, we need the **linearized velocity-based Jacobian**:
-        J(m) ≈ ∂(∇·(vm))/∂m
-
-    This is exactly what the manual sparse construction provides. It's the
-    correct linear approximation for Newton/Picard iteration.
-
-    **This is standard CFD practice**: Use a stable linear operator for the
-    LHS (Jacobian) while evaluating the nonlinear residual on the RHS. Known
-    as "Defect Correction" or "Picard Linearization."
-
-Note:
-    Functions are exported without leading underscore but should be imported
-    with underscore alias in fp_fdm.py for internal use:
-
-        from .fp_fdm_time_stepping import (
-            solve_fp_nd_full_system as _solve_fp_nd_full_system,
-        )
+The explicit steps take their advection from `tensor_calculus.advection` or AdvectionOperator, and the implicit step
+assembles its matrix in the fp_fdm_alg_*.py modules.
 """
 
 from __future__ import annotations
@@ -87,7 +53,6 @@ from mfgarchon.utils.pde_coefficients import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-# Import from responsibility-based modules per issue #388
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_the_first_read_that_entered
 
@@ -104,7 +69,7 @@ logger = get_logger(__name__)
 
 
 # =============================================================================
-# Scheme dispatch tables (Issue #859: replace if/elif chains)
+# Scheme dispatch tables
 # =============================================================================
 
 _BOUNDARY_HANDLERS: dict[str, Any] = {
@@ -119,39 +84,24 @@ _INTERIOR_HANDLERS: dict[str, Any] = {
 
 _VALID_SCHEMES = frozenset(_INTERIOR_HANDLERS)
 
-# Schemes whose assembly handlers actually read `interface_velocity`. Supplying a velocity to
-# any other scheme now raises (Issue #1632): those handlers ignore the parameter, and the
-# `velocity_field is not None` branch below has already replaced U with a zero-U dispatcher, so
-# the drift would be identically zero rather than the -c*grad(U) an earlier comment here claimed.
-# Measured before the guard: `gradient_upwind` with a velocity was bit-identical to the
-# pure-diffusion reference (|B-C| = 0.000e+00) while differing from the U-driven run by 2.1e-2.
-# Reachable by an EXPLICIT velocity: `FPFDMSolver.solve_fp_system(m0, drift_field=<ndarray>)` on a
-# non-consuming scheme, or `FixedPointIterator(..., drift_field=<ndarray>)`, which is forwarded
-# verbatim and bypasses the smoothness dispatch. NOT reachable on the auto-routed coupling path: a
-# non-quadratic-MINIMIZE-separable H makes `fp_drift_coefficient` raise first (#1542), and for the
-# quadratic-MINIMIZE separable class `resolve_fp_drift_kwargs` sends `potential_field=U`, never a
-# velocity -- measured, the coupling path raises rather than reaching it. The one exception is a
-# Hamiltonian for which `drift_is_the_control_costs` fails (#2900): the router sends it a velocity, and where
-# `_why_a_velocity_is_not_consumed` finds the step would drop it, the #1632 guard refuses (#2915).
-# This set is the accept-list that decider tests against, and it still tells the driver which schemes
-# leave the scalar coefficient unread.
+# Schemes whose assembly handlers read `interface_velocity`. A velocity handed to any other scheme would be dropped, so
+# `_why_a_velocity_is_not_consumed` tests against this set and the solve refuses it. The driver also reads here
+# which schemes leave the scalar coefficient unread.
 _INTERFACE_VELOCITY_SCHEMES = frozenset({"divergence_upwind"})
 
-# Marker for "the scalar drift coefficient does not apply on this path": the consuming
-# scheme carries alpha* per face and never reads the coefficient. NaN rather than 0.0 so
-# that a scheme added to _INTERFACE_VELOCITY_SCHEMES without a real interface_velocity
-# branch fails loudly through the per-timestep NaN guard (Issue #881) instead of silently
-# advecting at rate zero.
+# Marker for "the scalar drift coefficient does not apply on this path": the consuming scheme carries alpha* per face
+# and never reads the coefficient. NaN rather than 0.0, so that a scheme added to _INTERFACE_VELOCITY_SCHEMES without an
+# interface_velocity branch fails at the per-timestep NaN guard instead of advecting at rate zero.
 _COEFFICIENT_NOT_APPLICABLE = float("nan")
 
 
 def _why_a_velocity_is_not_consumed(advection_scheme: str, use_tensor_diffusion: bool) -> str | None:
-    """Why FP-FDM's step leaves a velocity unread, or None where it reads one: the one decider (#1632, #2915).
+    """Why FP-FDM's step leaves a velocity unread, or None where it reads one: the one decider.
 
     A velocity is consumed only where the assembly it reaches has an ``interface_velocity`` parameter.
     `solve_timestep_tensor_explicit` has none, so on the tensor-diffusion path no scheme reads it, including
-    ``divergence_upwind``; elsewhere the scheme must be in `_INTERFACE_VELOCITY_SCHEMES`. Its one reader is the
-    #1632 guard in `solve_fp_nd_full_system`, on the scheme and volatility kind the solve resolved (#2915).
+    ``divergence_upwind``; elsewhere the scheme must be in `_INTERFACE_VELOCITY_SCHEMES`. Its one reader is the guard
+    in `solve_fp_nd_full_system`, on the scheme and volatility kind the solve resolved.
     """
     if use_tensor_diffusion:
         return (
@@ -166,18 +116,15 @@ def _why_a_velocity_is_not_consumed(advection_scheme: str, use_tensor_diffusion:
 def _resolve_and_validate_scheme(advection_scheme: str) -> str:
     """Reject an unknown scheme name.
 
-    One owner for the error string. ``solve_timestep_full_nd`` is a standalone entry point with its own
-    tests, so it validates its own input rather than trusting a caller; this helper is what keeps that
-    from meaning two copies of the message.
+    One owner for the error string. ``solve_timestep_full_nd`` can be called directly, so it validates its own input
+    through this too.
     """
     if advection_scheme not in _VALID_SCHEMES:
         raise ValueError(f"Unknown advection_scheme '{advection_scheme}'. Valid options: {sorted(_VALID_SCHEMES)}")
     return advection_scheme
 
 
-# =============================================================================
-# Dirichlet BC support for nD (Issue #859)
-# =============================================================================
+# Dirichlet BC support for nD
 
 
 def _add_boundary_dirichlet_entries(
@@ -199,12 +146,9 @@ def _add_boundary_dirichlet_entries(
 
 
 def _declares_dirichlet(boundary_conditions: Any) -> bool:
-    """Could `_is_dirichlet_at_point` answer True anywhere: a uniform Dirichlet, a Dirichlet segment, or a
-    DIRICHLET ``default_bc`` fall-through. The matrix assembly gives each such point an identity row; the
-    RHS loop gated on segments alone missed the fall-through, which then held its initial value -- 0.0408
-    for an explicit g = 0.7, climbing to 0.5408 under S = 1 (21 points, dt = 0.05, m0 = exp(-20 (x - 0.6)^2);
-    #2531, review 1). Issue #1258 is the earlier
-    instance of the same gap: `_get_bc_type` is None for a mixed BC, and the check read only it."""
+    """Could `_is_dirichlet_at_point` answer True anywhere: a uniform Dirichlet, a Dirichlet segment, or a DIRICHLET
+    ``default_bc`` fall-through. The matrix assembly gives each such point an identity row, so the right-hand side
+    must be written wherever this answers True. `_get_bc_type` is None for a mixed BC, so it cannot be the test."""
     if _get_bc_type(boundary_conditions) == "dirichlet":
         return True
     if any(seg.bc_type.value == "dirichlet" for seg in getattr(boundary_conditions, "segments", None) or []):
@@ -214,7 +158,7 @@ def _declares_dirichlet(boundary_conditions: Any) -> bool:
 
 
 def _declares_flux(boundary_conditions: Any) -> bool:
-    """Could a face be FLUX: a uniform FLUX, a FLUX segment, or a FLUX ``default_bc`` fall-through (#2581)."""
+    """Could a face be FLUX: a uniform FLUX, a FLUX segment, or a FLUX ``default_bc`` fall-through."""
     if _get_bc_type(boundary_conditions) == "flux":
         return True
     if any(seg.bc_type == BCType.FLUX for seg in getattr(boundary_conditions, "segments", None) or []):
@@ -229,14 +173,14 @@ def _flux_sources(
     spacing: tuple[float, ...],
     time: float | None,
 ) -> np.ndarray | None:
-    """The right-hand side a prescribed flux puts on the implicit step, or None when no face is FLUX (#2581).
+    """The right-hand side a prescribed flux puts on the implicit step, or None when no face is FLUX.
 
     A FLUX face imposes J.n = q, outward positive. The wall node owns half a cell along the face's axis (the no-flux
-    handler's volume, #1904), so the face's flux enters its balance as -q/(dx/2), with the operator unchanged: the
-    trapezoid mass then changes by exactly -q|face| per unit time. A flux is a face quantity, so a corner node takes
-    each FLUX face's q over that face's piece. Each face is read through the face owner, as the Dirichlet rows read
-    it (#2512 row B1), and its q at the node and at ``time``, the level solved for, by the value owner a Dirichlet
-    value goes through (row B2). A node a Dirichlet face takes keeps its identity row and gets nothing here.
+    handler's volume), so the face's flux enters its balance as -q/(dx/2), with the operator unchanged: the trapezoid
+    mass then changes by exactly -q|face| per unit time. A flux is a face quantity, so a corner node takes each FLUX
+    face's q over that face's piece. Each face is read through the face owner, as the Dirichlet rows read it, and its
+    q at the node and at ``time``, the level solved for, by the value owner a Dirichlet value goes through. A node a
+    Dirichlet face takes keeps its identity row and gets nothing here.
     """
     if not _declares_flux(boundary_conditions):
         return None
@@ -263,7 +207,7 @@ def _flux_sources(
 
 
 def _refuse_flux_off_the_implicit_step(boundary_conditions: Any, path: str) -> None:
-    """A step that builds no FLUX source refuses a FLUX face rather than solve it as a no-flux wall (#2581)."""
+    """A step that builds no FLUX source refuses a FLUX face rather than solve it as a no-flux wall."""
     if _declares_flux(boundary_conditions):
         raise NotImplementedError(
             f"FP-FDM's {path} builds no prescribed-flux source, so a FLUX face would be solved as a no-flux wall "
@@ -272,7 +216,7 @@ def _refuse_flux_off_the_implicit_step(boundary_conditions: Any, path: str) -> N
 
 
 def _refuse_cap_off_the_implicit_step(boundary_conditions: Any, path: str) -> None:
-    """A step that runs no capped-exit switch refuses a ``flux_capacity`` rather than solve the exit uncapped (#2581)."""
+    """A step that runs no capped-exit switch refuses a ``flux_capacity`` rather than solve the exit uncapped."""
     capped = [seg.name for seg in getattr(boundary_conditions, "segments", None) or () if seg.flux_capacity is not None]
     if capped:
         raise NotImplementedError(
@@ -283,9 +227,9 @@ def _refuse_cap_off_the_implicit_step(boundary_conditions: Any, path: str) -> No
 
 
 def _diffusion_laplacian(geometry: Any, boundary_conditions: Any) -> sparse.csr_matrix:
-    """The Laplacian's matrix for the steps that put it in their system: the strict-adjoint one and the one for a callable
-    drift. They add no boundary term, so walls that do not all carry one condition are refused here, and so are types other
-    than no-flux, Neumann and Dirichlet (#2924). Dirichlet each step refuses itself."""
+    """The Laplacian's matrix for the steps that put it in their system: the strict-adjoint one and the one for a
+    callable drift. They add no boundary term, so walls that do not all carry one condition are refused here, and so
+    are types other than no-flux, Neumann and Dirichlet. Dirichlet each step refuses itself."""
     from mfgarchon.operators import laplacian_operator
 
     if boundary_conditions is not None and len(wrapped_axes(boundary_conditions, geometry)) < geometry.dimension:
@@ -300,8 +244,8 @@ def _diffusion_laplacian(geometry: Any, boundary_conditions: Any) -> sparse.csr_
 
 
 def _refuse_an_inadmissible_cap(boundary_conditions: Any) -> None:
-    """Every ``flux_capacity`` the BC carries is one FP-FDM honours, or the BC is refused (#2581, PR 2a): a cap goes on
-    a DIRICHLET segment whose value is the number 0, and is a real c that a float holds, finite and >= 0, and not a bool.
+    """Every ``flux_capacity`` the BC carries is one FP-FDM honours, or the BC is refused: a cap goes on a DIRICHLET
+    segment whose value is the number 0, and is a real c that a float holds, finite and >= 0, and not a bool.
 
     The one owner of that check. Three sites read it: the solver's constructor; ``solve_fp_nd_full_system``, before it
     writes level 0; and the step, ``solve_timestep_full_nd``. The last two can be handed a BC the constructor never
@@ -340,15 +284,15 @@ def _refuse_an_inadmissible_cap(boundary_conditions: Any) -> None:
 def _capped_exit_nodes(
     boundary_conditions: Any, dirichlet_nodes: list[int], shape: tuple[int, ...], grid: Any, spacing: tuple[float, ...]
 ) -> dict[int, tuple[Any, float]]:
-    """The Dirichlet nodes whose governing segment carries a ``flux_capacity`` (#2581, PR 2a), each with that segment
-    and the half cell normal to its exit face, dx/2 along the face's axis.
+    """The Dirichlet nodes whose governing segment carries a ``flux_capacity``, each with that segment and the half cell
+    normal to its exit face, dx/2 along the face's axis.
 
     A node's outflow over the step is read off the no-flux row's balance, which counts every wall face of the node
     together; it is the exit face's alone only when each other wall face of the node is NO_FLUX. So every face that
-    meets a capped face must be governed by a NO_FLUX segment, or the BC is refused. That is read on the faces, not on
-    the nodes, so which segment governs a corner -- by priority or declaration order -- cannot decide between a refusal
-    and a solve (the approver's ruling on review 1). A corner that a NO_FLUX face governs is a wall node: the cap then
-    holds on the capped face less that corner's half cell, an O(h) difference.
+    meets a capped face must be governed by a NO_FLUX segment, or the BC is refused. That is read on the faces, not
+    on the nodes, so which segment governs a corner -- by priority or declaration order -- cannot decide between a
+    refusal and a solve. A corner that a NO_FLUX face governs is a wall node: the cap then holds on the capped face
+    less that corner's half cell, an O(h) difference.
     """
     _refuse_an_inadmissible_cap(boundary_conditions)
     faces = _wall_faces(grid, len(shape))
@@ -377,7 +321,7 @@ def _capped_exit_nodes(
 
 
 def _refuse_a_cap_off_upwind(names: list[str], advection_scheme: str) -> None:
-    """A capped exit on any scheme but ``divergence_upwind`` is refused (#2581, PR 2a).
+    """A capped exit on any scheme but ``divergence_upwind`` is refused.
 
     Per node and step the cap is a linear complementarity problem: m >= 0, outflow <= c |face| dt, and their product
     zero. Upwind's matrix is an M-matrix, which makes its solution unique, so the switch's root is the one. On
@@ -400,8 +344,8 @@ def _with_capped_rows(
     capped: list[int],
     capped_exits: dict[int, tuple[Any, float]],
 ) -> tuple[sparse.csr_matrix, np.ndarray]:
-    """The step with each capped node's Dirichlet row replaced by its FLUX(c) row: the no-flux row ``walls`` holds there,
-    and ``balance - c / (dx/2)`` on its right-hand side (#2581, PR 2a)."""
+    """The step with each capped node's Dirichlet row replaced by its FLUX(c) row: the no-flux row ``walls`` holds
+    there, and ``balance - c / (dx/2)`` on its right-hand side."""
     if not capped:
         return A, b
     take = np.zeros(A.shape[0])
@@ -422,13 +366,11 @@ def _refuse_a_capped_node_negative(
     grid: Any,
     time: float | None,
 ) -> None:
-    """A capped node the step takes negative, past the gate's threshold, is refused, never clipped (#2581, PR 2a; the
-    no-clip ruling of #2485).
+    """A capped node the step takes negative, past the gate's threshold, is refused, never clipped.
 
-    No upwind input should reach it: upwind's step matrix is an M-matrix, so each exit node's complementarity, m >= 0,
-    outflow <= c |face| dt and their product zero, is a linear complementarity problem with a unique solution, which
-    holds m >= 0 at a capped node, and the switch ends at it. The check stays because that is an argument about the
-    discrete system, not a pin; the fuzz on #2581 PR 2a found no capped node below zero.
+    No upwind input should reach it: upwind's step matrix is an M-matrix, so each exit node's complementarity, m >=
+    0, outflow <= c |face| dt and their product zero, is a linear complementarity problem with a unique solution,
+    which holds m >= 0 at a capped node, and the switch ends at it.
     """
     negative = [i for i in capped if m[i] < 0.0]
     if not negative:
@@ -450,14 +392,14 @@ def _refuse_a_capped_node_negative(
 
 
 def _wall_faces(grid: Any, ndim: int) -> list[BoundaryFace]:
-    """The faces ``grid`` has: both faces of each axis it does not declare periodic, which has none (#3125)."""
+    """The faces ``grid`` has: both faces of each axis it does not declare periodic, which has none."""
     periodic = periodic_axes(grid) if grid is not None else {}
     return [BoundaryFace(axis, side) for axis in range(ndim) if axis not in periodic for side in ("min", "max")]
 
 
 def _faces_of_node(multi_idx: tuple[int, ...], shape: tuple[int, ...], grid: Any) -> list[BoundaryFace]:
     """The faces of ``grid`` a node lies on: none inside, one on a face's interior, two or more at a corner or edge. An
-    axis ``grid`` declares periodic has no face, so a node at its first or last index lies on none (#3125)."""
+    axis ``grid`` declares periodic has no face, so a node at its first or last index lies on none."""
     periodic = periodic_axes(grid) if grid is not None else {}
     faces = []
     for d in range(len(shape)):
@@ -473,13 +415,12 @@ def _faces_of_node(multi_idx: tuple[int, ...], shape: tuple[int, ...], grid: Any
 def _segment_at_node(
     boundary_conditions: Any, multi_idx: tuple[int, ...], shape: tuple[int, ...], geometry: Any = None
 ) -> Any:
-    """The segment governing a wall node, from the face owner (#2512 row B1), or None for an interior node.
+    """The segment governing a wall node, from the face owner, or None for an interior node.
 
-    A node on several faces takes `BoundaryConditions.segment_for_corner`'s answer, the same one the FDM
-    Dirichlet rows use, on the same ``geometry`` (the grid), on which the owner reads a ``region``,
-    ``sdf_region`` or ``region_name`` placement. Nothing here catches the owner's refusal: a BC it cannot place
-    on a face is refused, not read as "no Dirichlet here" (this used to catch ValueError and AttributeError
-    and answer False).
+    A node on several faces takes `BoundaryConditions.segment_for_corner`'s answer, the same one the FDM Dirichlet
+    rows use, on the same ``geometry`` (the grid), on which the owner reads a ``region``, ``sdf_region`` or
+    ``region_name`` placement. Nothing here catches the owner's refusal: a BC it cannot place on a face is refused,
+    not read as "no Dirichlet here".
     """
     faces = _faces_of_node(multi_idx, shape, geometry)
     if not faces:
@@ -493,7 +434,7 @@ def _is_dirichlet_at_point(
     shape: tuple[int, ...],
     geometry: Any = None,
 ) -> bool:
-    """Is this node Dirichlet: does the segment governing it, per the face owner, impose DIRICHLET? (#1258, #2512 B1)"""
+    """Is this node Dirichlet: does the segment governing it, per the face owner, impose DIRICHLET?"""
     segment = _segment_at_node(boundary_conditions, multi_idx, shape, geometry)
     return segment is not None and segment.bc_type == BCType.DIRICHLET
 
@@ -508,7 +449,7 @@ def _get_dirichlet_value_at_point(
     geometry: Any = None,
 ) -> float:
     """The Dirichlet value at a boundary node: its governing segment's value, read by the owner at ``time`` and at the
-    node ``point`` (#2512 rows B1, B2). The time stepping passes the level it solves for, t_{k+1} (#2535)."""
+    node ``point``. The time stepping passes the level it solves for, t_{k+1}."""
     segment = _segment_at_node(boundary_conditions, multi_idx, shape, geometry)
     if segment is None or segment.bc_type != BCType.DIRICHLET:
         raise RuntimeError(f"FP-FDM read a Dirichlet value at node {tuple(multi_idx)}, which is on no Dirichlet wall.")
@@ -522,9 +463,9 @@ def prescribed_nodes_and_values(
     boundary_conditions: Any, shape: tuple[int, ...], grid: Any, time: float | None
 ) -> tuple[list[int], list[float]]:
     """The nodes whose rows the implicit step holds at a prescribed density, flat, and the values it holds there at
-    ``time``: each boundary node the per-point resolver answers Dirichlet, read through the BC's value owner. The step's
-    right-hand side writes these, and `FPFDMSolver.prescribed_density` returns them, so a coupled route's cold start
-    holds at a later level what the step holds there (#2991)."""
+    ``time``: each boundary node the per-point resolver answers Dirichlet, read through the BC's value owner. The
+    step's right-hand side writes these, and `FPFDMSolver.prescribed_density` returns them, so a coupled route's cold
+    start holds at a later level what the step holds there."""
     nodes: list[int] = []
     values: list[float] = []
     if not _declares_dirichlet(boundary_conditions):
@@ -545,7 +486,7 @@ def prescribed_nodes_and_values(
 
 
 def _grid_axes(grid: Any) -> tuple[np.ndarray, ...]:
-    """The grid's node axes, read only from `CartesianGrid`, the type that declares them and their order (#2490)."""
+    """The grid's node axes, read only from `CartesianGrid`, the type that declares them and their order."""
     if not isinstance(grid, CartesianGrid):
         raise TypeError(
             f"FP-FDM reads node coordinates only from a CartesianGrid, the type that declares them and their order; "
@@ -561,15 +502,13 @@ def _node(grid: Any, multi_idx: tuple[int | np.integer[Any], ...]) -> np.ndarray
 
 
 def volatility_varies(volatility: Any, read: np.ndarray) -> bool:
-    """Whether a per-point volatility takes the Ito branch, Delta(D m), of an FP-FDM step: the one test both the explicit
-    and the implicit step read (#2841, #2975). It reads the volatility at ``read`` alone, the flat nodes whose own value
+    """Whether a per-point volatility takes the Ito branch, Delta(D m), of an FP-FDM step: the one test both the
+    explicit and the implicit step read. It reads the volatility at ``read`` alone, the flat nodes whose own value
     the step reads, each step handing the set it reads (the implicit step, the column support of its kept rows' unit
     stencil; the explicit step, every node `shared_at_repeated_endpoints` keeps). A non-finite entry there reads as
-    varying, so it takes the branch where each entry enters its own column and the step names it; `ptp > 1e-12` read a
-    NaN as uniform, and the row-scaled branch dropped it with the step finite and unlike its twin (review 2 of #2981).
-    For a finite volatility the branch is the one `ptp > 1e-12` over every node chose, apart from one that varies only
-    at nodes the step does not read (a periodic repeated endpoint, a Dirichlet node no kept row reads), where the two
-    branches differ by rounding alone."""
+    varying, so it takes the branch where each entry enters its own column and the step names it. A volatility that
+    varies only at nodes the step does not read (a periodic repeated endpoint, a Dirichlet node no kept row reads)
+    reads as uniform; there the two branches differ by rounding alone."""
     arr = np.asarray(volatility, dtype=float)
     if arr.ndim == 0:
         return False
@@ -577,11 +516,11 @@ def volatility_varies(volatility: Any, read: np.ndarray) -> bool:
 
 
 def initial_density_as_held(m_initial: Any) -> np.ndarray:
-    """Level 0 as the FP-FDM step holds it: the caller's initial density at every node, in every BC layout, a node
-    whose BC prescribes a value included (#2984). The step's rows hold the prescribed value from level 1 on, so an
-    uncapped exit's level-0 content leaves in the first step and is counted in its outflow record; a capped exit's
-    queues. A coefficient that reads the density reads this row at step 0. The solver's door reads it, and the time
-    loop starts from it (#2975)."""
+    """Level 0 as the FP-FDM step holds it: the caller's initial density at every node, in every BC layout, a node whose
+    BC prescribes a value included. The step's rows hold the prescribed value from level 1 on, so an uncapped exit's
+    level-0 content leaves in the first step and is counted in its outflow record; a capped exit's queues. A
+    coefficient that reads the density reads this row at step 0. The solver's door reads it, and the time loop starts
+    from it."""
     return np.array(m_initial, dtype=np.float64, copy=True)
 
 
@@ -598,9 +537,8 @@ def _get_bc_type(boundary_conditions: Any) -> str | None:
     from mfgarchon.geometry.boundary import BoundaryConditions
 
     if not isinstance(boundary_conditions, BoundaryConditions):
-        return None  # None, or an object FP-FDM cannot honour: its dispatch refuses the latter (#1559)
+        return None  # None, or an object FP-FDM cannot honour: its dispatch refuses the latter
 
-    # Issue #543 Phase 2: Replace hasattr with try/except
     # Unified BC: has is_uniform property and type property
     try:
         # Try accessing type - may raise ValueError for mixed BC
@@ -633,13 +571,10 @@ def _build_diffusion_matrix_with_bc(
     """
     Build implicit diffusion matrix using LinearConstraint pattern.
 
-    .. deprecated:: 0.17.0
-        This function is deprecated as part of Issue #597 Milestone 2B.
-        Use `LaplacianOperator.as_scipy_sparse()` with `BoundaryConditions` instead.
+    No solver calls it: `LaplacianOperator.as_scipy_sparse()` with `BoundaryConditions` builds the solvers' matrix.
+    The same step both ways::
 
-        Migration example::
-
-            # OLD: Manual matrix assembly with LinearConstraint
+            # This function, with a LinearConstraint
             bc_constraint = LinearConstraint(weights={0: 1.0}, bias=0.0)  # Neumann
             A_diffusion, b_bc = _build_diffusion_matrix_with_bc(
                 shape=shape, spacing=spacing, D=D, dt=dt, ndim=ndim,
@@ -648,7 +583,7 @@ def _build_diffusion_matrix_with_bc(
             b_rhs = M_current.ravel() / dt + b_bc
             M_star = sparse.linalg.spsolve(A_diffusion, b_rhs).reshape(shape)
 
-            # NEW: Operator-based assembly with BoundaryConditions
+            # The operator, with BoundaryConditions
             from mfgarchon.operators.differential.laplacian import LaplacianOperator
             from mfgarchon.geometry.boundary import no_flux_bc
 
@@ -661,14 +596,11 @@ def _build_diffusion_matrix_with_bc(
             b_rhs = M_current.ravel() / dt
             M_star = sparse.linalg.spsolve(A_diffusion, b_rhs).reshape(shape)
 
-    Implements the matrix assembly protocol from docs/development/matrix_assembly_bc_protocol.md.
-
     The assembled system is: A @ m^{k+1} = b where:
     - A contains (1/dt + diffusion terms)
     - b is modified by BC bias terms
 
-    Phase 1 (Topology): Periodic BCs would use index wrapping (not handled here)
-    Phase 2 (Physics): Bounded BCs use coefficient folding via LinearConstraint
+    Bounded BCs use coefficient folding via LinearConstraint. A periodic axis is not handled here.
 
     Parameters
     ----------
@@ -696,8 +628,7 @@ def _build_diffusion_matrix_with_bc(
 
     Notes
     -----
-    The protocol's "Coefficient Folding" works as follows:
-    When stencil at row i accesses ghost column j:
+    Coefficient folding: when stencil at row i accesses ghost column j:
     1. Get LinearConstraint: u_ghost = sum(w_k * u[inner+k]) + bias
     2. Fold weights: A[i, inner+k] += stencil_weight * w_k
     3. Fold bias: b[i] -= stencil_weight * bias
@@ -710,7 +641,7 @@ def _build_diffusion_matrix_with_bc(
     if bc_constraint_max is None:
         bc_constraint_max = LinearConstraint(weights={0: 1.0}, bias=0.0)
 
-    # Triplet lists for COO format (protocol Section 3.2 performance note)
+    # Triplet lists for COO format
     row_indices = []
     col_indices = []
     data_values = []
@@ -737,9 +668,7 @@ def _build_diffusion_matrix_with_bc(
                 neighbor_idx[d] += offset
                 neighbor_col = neighbor_idx[d]
 
-                # ============================================
-                # PHASE 2: PHYSICS FOLDING (bounded BCs)
-                # ============================================
+                # Bounded BCs: fold the ghost weights
                 if 0 <= neighbor_col < shape[d]:
                     # Interior point - direct assignment
                     neighbor_flat = np.ravel_multi_index(tuple(neighbor_idx), shape)
@@ -794,16 +723,16 @@ def solve_timestep_explicit_with_drift(
     geometry: CartesianGrid,
     boundary_conditions: BoundaryConditions,
     source_term: np.ndarray | None = None,
-    cached_laplacian: Any | None = None,  # Issue #927: pre-computed Laplacian sparse matrix
+    cached_laplacian: Any | None = None,  # pre-computed Laplacian sparse matrix
 ) -> np.ndarray:
     """
     Solve one timestep using semi-implicit scheme with direct drift.
 
     Uses operator splitting (Lie splitting):
-    1. Implicit diffusion: (I - dt*Δ(D ·)) m* = m^k, D = σ²/2 per point (Itô, #2841)
+    1. Implicit diffusion: (I - dt*Δ(D ·)) m* = m^k, D = σ²/2 per point (Itô)
     2. Explicit advection: m^{k+1} = m* - dt * div(α * m*)
 
-    This is unconditionally stable for diffusion while allowing direct drift.
+    The diffusion step is unconditionally stable; the advection step has a CFL limit.
 
     Parameters
     ----------
@@ -818,8 +747,8 @@ def solve_timestep_explicit_with_drift(
     geometry : CartesianGrid
         The grid the density lives on
     boundary_conditions : BoundaryConditions
-        Boundary conditions on the faces of the axes ``geometry`` does not declare periodic. One that names a face of a
-        periodic axis, or carries any condition when every axis is periodic, is refused (#3125).
+        Boundary conditions on the faces of the axes ``geometry`` does not declare periodic. One that names a face of
+        a periodic axis, or carries any condition when every axis is periodic, is refused.
 
     Returns
     -------
@@ -828,12 +757,7 @@ def solve_timestep_explicit_with_drift(
 
     Notes
     -----
-    Uses LaplacianOperator.as_scipy_sparse() for diffusion matrix assembly.
-    This ensures correct one-sided stencils at Neumann boundaries, matching
-    the coefficient folding behavior validated in Issue #597 Milestone 2.
-
-    For full FP no-flux BCs with advection, use no_flux_bc() which properly
-    handles mass conservation at boundaries.
+    The diffusion matrix is LaplacianOperator.as_scipy_sparse()'s. With no_flux_bc() both steps conserve mass.
     """
     shape = M_current.shape
     N_total = int(np.prod(shape))
@@ -851,8 +775,8 @@ def solve_timestep_explicit_with_drift(
 
     # Step 1: implicit diffusion (I/dt - L_D) m* = m^k/dt, mass-conservative no-flux stencil.
     if varying_sigma:
-        # Per-point sigma (#1183), as Ito diffusion Delta(D m) (#2841): the unit mass-conservative Laplacian acting on
-        # D m, so w^T L = 0 (the weighted statement since #2145) carries over to any D.
+        # Per-point sigma, as Ito diffusion Delta(D m): the unit mass-conservative Laplacian acting on D m, so w^T L = 0
+        # carries over to any D.
         d_field = shared_at_repeated_endpoints(
             np.asarray(diffusion_from_volatility(sigma_arr, kind="field")), spans, shape
         )
@@ -863,7 +787,7 @@ def solve_timestep_explicit_with_drift(
         # Scalar (or uniform-array) sigma: unit mass-conservative Laplacian scaled by the scalar D.
         scalar_sigma = float(sigma_arr.reshape(-1)[0]) if sigma_arr.ndim > 0 else float(volatility)
         D = diffusion_from_volatility(scalar_sigma)
-        # Issue #927: reuse the cached unit Laplacian (constant sigma across time steps) if given.
+        # Reuse the cached unit Laplacian (constant sigma across time steps) if given.
         if cached_laplacian is not None:
             L_matrix = cached_laplacian
         else:
@@ -877,11 +801,9 @@ def solve_timestep_explicit_with_drift(
     # Solve implicit diffusion
     M_star = sparse.linalg.spsolve(A_diffusion, b_rhs).reshape(shape)
 
-    # Step 2: Explicit advection using direct drift.
-    # Issue #1181: pass boundary_conditions so a no-flux domain does not default to
-    # periodic (AdvectionOperator bc=None == periodic), which silently wraps wall mass.
-    # Issue #1184: conservative FV divergence so mass driven against a no-flux wall by
-    # strong drift does not leak (the explicit upwind advection was non-conservative there).
+    # Step 2: explicit advection by the drift handed. The boundary conditions are passed, since AdvectionOperator reads
+    # none as periodic, and the divergence is the conservative one, so that mass driven against a no-flux wall does not
+    # leak.
     advection_term = compute_advection_from_drift_nd(
         M_star, drift, geometry, bc=boundary_conditions, mass_conservative=True
     )
@@ -895,14 +817,14 @@ def solve_timestep_explicit_with_drift(
 
 
 def _refuse_partial_periodic(geometry: Any, dimension: int, consumer: str | None = None) -> None:
-    """Refuse a grid that declares some of its axes periodic and not others. Issue #2495.
+    """Refuse a grid that declares some of its axes periodic and not others.
 
     This assembly wraps every axis or none. A wall node is routed to `_BOUNDARY_HANDLERS`, which cannot wrap, so a
     channel -- no-flux walls beside a periodic axis -- would be assembled as no-flux on every face, with no error.
-    Which axes wrap is the grid's (`periodic_axes`, #3125).
+    Which axes wrap is the grid's (`periodic_axes`).
 
     Called where the handlers are dispatched, `solve_timestep_full_nd`, and by `FPFDMSolver` at hand-over, and by the
-    FP velocity builder, which names itself as ``consumer`` (#2904).
+    FP velocity builder, which names itself as ``consumer``.
     """
     periodic = periodic_axes(geometry) if geometry is not None else {}
     if periodic and len(periodic) < dimension:
@@ -924,13 +846,13 @@ def solve_fp_nd_full_system(
     backend: Any | None = None,
     volatility: float | np.ndarray | Any | None = None,
     advection_scheme: str = "divergence_upwind",
-    # Callable drift support (Phase 2 - Issue #487)
+    # Callable drift
     drift_field: Callable | None = None,
-    # Progress callback for HierarchicalProgress (Issue #640)
+    # Progress callback for HierarchicalProgress
     progress_callback: Callable[[int], None] | None = None,
     # MMS verification support
     source_term: Callable | None = None,
-    # Issue #919: Direct velocity field input
+    # A velocity array
     velocity_field: np.ndarray | None = None,
     volatility_kind: str | None = None,
     outflow: dict[str, np.ndarray] | None = None,
@@ -940,15 +862,11 @@ def solve_fp_nd_full_system(
     Solve multi-dimensional FP equation using full-dimensional sparse linear system.
 
     ``outflow``, when given, is filled with each DIRICHLET segment's cumulative outflow: the mass that left through it
-    by each time level, from 0 at the first, negative where mass came in (#2581, PR 2a). The implicit step records it;
-    the explicit steps refuse those walls. Internal: its one reader is FPFDMSolver's private record; a public outflow
-    surface is #2846's.
+    by each time level, from 0 at the first, negative where mass came in. The implicit step records it; the explicit
+    steps refuse those walls. Internal: its one reader is FPFDMSolver's private record (#2846).
 
     Evolves density forward in time from t=0 to t=T by directly assembling
     and solving the full multi-dimensional system at each timestep.
-
-    This approach avoids the catastrophic operator splitting errors that occur
-    with advection-dominated problems (high Peclet number).
 
     Parameters
     ----------
@@ -958,11 +876,10 @@ def solve_fp_nd_full_system(
         Value function over time-space grid. Shape: (Nt+1, N1, N2, ..., Nd)
         Used to compute drift velocity v = -coupling_coefficient * grad(U)
         Must be None when drift_field or velocity_field is provided:
-            supplying more than one drift input is ambiguous and raises (Issue #1632).
+            supplying more than one drift input is ambiguous and raises.
     velocity_field : np.ndarray | None
-        Precomputed velocity field α*(t, x). Shape: (Nt+1, *spatial_shape)
-        for 1D, or (Nt+1, ndim, *spatial_shape) for nD.
-        When provided, used directly without U→α conversion. (Issue #919)
+        Precomputed velocity field α*(t, x). Shape: (Nt+1, *spatial_shape) for 1D, or (Nt+1, ndim, *spatial_shape) for
+        nD. When provided, used directly without U→α conversion.
     problem : MFGProblem
         The MFG problem definition with geometry and parameters
     boundary_conditions : BoundaryConditions | None
@@ -972,9 +889,8 @@ def solve_fp_nd_full_system(
     backend : Any | None
         Array backend (currently unused, NumPy only)
     volatility : float | np.ndarray | Callable | None
-        The SDE volatility, not the diffusion (#2378 part 2a). None uses problem.volatility with the
-        problem's kind; an array needs volatility_kind; a callable sigma(t, x, m) is read per point
-        unless volatility_kind="tensor".
+        The SDE volatility, not the diffusion. None uses problem.volatility with the problem's kind; an array needs
+        volatility_kind; a callable sigma(t, x, m) is read per point unless volatility_kind="tensor".
     volatility_kind : str | None
         "field" (one sigma per point, spatial or (Nt+1, *grid)) or "tensor" (a (d, k) noise matrix,
         constant or per point) for an array; "tensor" for a tensor-valued callable.
@@ -984,9 +900,8 @@ def solve_fp_nd_full_system(
           (conservative via telescoping, oscillates for Peclet > 2)
         - "divergence_upwind": Divergence form + upwind fluxes
           (conservative via telescoping, stable, O(dx))
-        The gradient schemes and their aliases "centered" / "upwind" were removed in #2007 and raise.
     drift_field : Callable | None
-        Optional callable drift field (Phase 2 - Issue #487):
+        Optional callable drift field:
         - None: Use U_solution_for_drift to compute drift
         - Callable: State-dependent drift α(t, x, m) -> ndarray
           Signature: (t: float, x: list[ndarray], m: ndarray) -> ndarray
@@ -994,8 +909,8 @@ def solve_fp_nd_full_system(
           where ndim is spatial dimension.
     drift_free : bool
         The caller handed no drift, so ``U_solution_for_drift`` is zero and forms none: no drift coefficient is
-        resolved for a Hamiltonian that is not separable, or for none (#2977). A non-zero ``U_solution_for_drift`` with it
-        is refused.
+        resolved for a Hamiltonian that is not separable, or for none. A non-zero ``U_solution_for_drift`` with it is
+        refused.
 
     Returns
     -------
@@ -1006,13 +921,13 @@ def solve_fp_nd_full_system(
     -----
     - No splitting error: Direct discretization preserves operator coupling
     - Mass conservation: Proper flux balance at all boundaries
-    - Enforces non-negativity: m >= 0 everywhere
+    - Non-negativity: round-off below 0 is clipped, and a step that would need more is refused
     - Forward time evolution: k=0 -> Nt-1
     - Complexity: O(N^d) unknowns per timestep
 
     Mathematical Formulation
     ------------------------
-    FP Equation: dm/dt + div(m * v) = Laplacian(D m), D = sigma^2/2 per point; d_i d_j(A_ij m) for a tensor (Ito, #2841)
+    FP Equation: dm/dt + div(m * v) = Laplacian(D m), D = sigma^2/2 per point; d_i d_j(A_ij m) for a tensor (Ito)
 
     Direct Discretization:
         (I/dt + A + D) m^{n+1} = m^n / dt
@@ -1022,15 +937,13 @@ def solve_fp_nd_full_system(
     - A: advection operator (full multi-D upwind discretization)
     - D: diffusion operator (full multi-D Laplacian)
     """
-    # Checked before level 0 is written: a run with one time level takes no step (review 2 of #2849).
+    # Checked before level 0 is written: a run with one time level takes no step.
     _refuse_an_inadmissible_cap(boundary_conditions)
     # Get problem dimensions
     ndim = problem.geometry.dimension
     shape = tuple(problem.geometry.get_grid_shape())
     dt = problem.dt
-    # One dispatch on the declared kind, for an override and for the problem's own volatility alike
-    # (#2378 part 2a). Before, a missing override fell to the scalar/field path even when the problem
-    # declared a tensor, and the tensor path was reached only through a second, tensor-only keyword.
+    # One dispatch on the declared kind, for an override and for the problem's own volatility alike.
     volatility, volatility_kind = resolve_volatility_override(
         volatility, volatility_kind, problem=problem, consumer="solve_fp_nd_full_system"
     )
@@ -1042,15 +955,9 @@ def solve_fp_nd_full_system(
             "would form one, with no drift coefficient read for it (#2977). Pass drift_free=False with a U that forms a "
             "drift."
         )
-    # Issue #1420 / G-017: source the drift coefficient from the Hamiltonian's control_cost
-    # (the single source α* = -∇U/control_cost).
-    #
-    # Issue #1528 phase 2: resolve it lazily, at the point of use. fp_drift_coefficient
-    # raises for any Hamiltonian whose optimal control is not -∇U/control_cost
-    # (non-quadratic, regularized). Resolving it eagerly here made that raise fire before
-    # the drift channel was even consulted, so such a problem could not run through
-    # the nD FDM solver *even when supplying velocity_field* -- the channel that exists
-    # precisely to carry a precomputed alpha* for those Hamiltonians.
+    # The drift coefficient is the Hamiltonian's: alpha* = -c grad(U), c = 1/control_cost. `fp_drift_coefficient` raises
+    # for a Hamiltonian whose optimal control has no such form, so it is asked for only where the step reads it: such a
+    # problem still runs with a velocity handed.
     _resolved_coefficient: list[float] = []
 
     def resolve_coupling_coefficient() -> float:
@@ -1060,15 +967,15 @@ def solve_fp_nd_full_system(
         return _resolved_coefficient[0]
 
     def coefficient_the_step_reads() -> float:
-        """The scalar coefficient the step's handler reads (#1631, #2915). On the velocity route the drift's source
-        is the velocity, so no U-route coefficient is resolved: a consumed velocity carries alpha* per face and gets
-        the NaN marker; an unconsumed one is all zero (the #1632 guard refuses any other), U is the zero-U
-        dispatcher's, and 0.0 gives the drift exactly. Without a velocity the drift comes from U, and c is resolved.
+        """The scalar coefficient the step's handler reads. On the velocity route the drift's source is the velocity, so
+        no U-route coefficient is resolved: a consumed velocity carries alpha* per face and gets the NaN marker; an
+        unconsumed one is all zero (the guard below refuses any other), U is the zero-U dispatcher's, and 0.0 gives
+        the drift exactly. Without a velocity the drift comes from U, and c is resolved.
         """
         if velocity_field is None:
-            # A solve handed no drift (``drift_free``) forms none from its zero U, so #2977's refusal of a Hamiltonian
-            # that is not separable, or of none, does not reach it, and 0.0 gives that drift exactly. A separable one
-            # is resolved as before, #1542's and #2900's refusals included.
+            # A solve handed no drift (``drift_free``) forms none from its zero U, so no coefficient is asked of a
+            # Hamiltonian that is not separable, or of none, and 0.0 gives that drift exactly. A separable one is
+            # resolved, its refusals included.
             from mfgarchon.core.hamiltonian import SeparableHamiltonian
 
             if drift_free and not isinstance(getattr(problem, "hamiltonian_class", None), SeparableHamiltonian):
@@ -1080,17 +987,15 @@ def solve_fp_nd_full_system(
     spacing = problem.geometry.get_grid_spacing()
     grid = problem.geometry  # Geometry IS the grid
 
-    # Determine if using callable drift (Phase 2 - Issue #487)
+    # Is the drift a callable?
     use_callable_drift = drift_field is not None and callable(drift_field)
 
-    # Issue #919 Phase 2: velocity_field → pass to implicit solver directly
-    # via interface_velocity. No virtual-U conversion needed.
+    # A velocity goes to the implicit step as interface_velocity
     _velocity_array = velocity_field  # Store for per-timestep slicing
-    # A misspelled scheme must report itself as such rather than as a velocity-channel problem:
-    # the per-timestep assembly validates the name too, but only after this guard would have fired.
+    # A misspelled scheme is reported as such here, before the velocity guard below reads the name.
     _resolve_and_validate_scheme(advection_scheme)
-    # Whether the velocity is consumed is `_why_a_velocity_is_not_consumed`'s to say (#2915): keying it on the scheme
-    # alone made the accept-list false on the tensor-diffusion path, where no scheme reads it.
+    # Whether the velocity is consumed is `_why_a_velocity_is_not_consumed`'s to say: it depends on the scheme and on
+    # the volatility's kind.
     _unconsumed = _why_a_velocity_is_not_consumed(advection_scheme, use_tensor_diffusion)
     _velocity_is_consumed = velocity_field is not None and _unconsumed is None
     if use_tensor_diffusion:
@@ -1100,14 +1005,7 @@ def solve_fp_nd_full_system(
         _refuse_flux_off_the_implicit_step(boundary_conditions, "explicit step for a callable drift")
         _refuse_cap_off_the_implicit_step(boundary_conditions, "explicit step for a callable drift")
 
-    # Issue #1632. Two hazards, and the first belongs to the WHOLE chain below, not to one arm.
-    #
-    # AMBIGUITY: the chain is a precedence order, and every level of it silently discards the
-    # levels beneath. `velocity_field is not None` wins over both siblings; inside the second arm,
-    # `drift_field if use_callable_drift else U_solution_for_drift` makes a callable win over U.
-    # Guarding only the first arm left the second one open -- measured, U plus a callable drift
-    # returned the callable's answer with U discarded, |result - U-only| = 2.05e-02. So the check
-    # is on the chain: more than one drift input supplied is ambiguous, whichever pair it is.
+    # More than one drift input is ambiguous, whichever pair it is: each arm below would drop the others.
     _drift_inputs = [
         name
         for name, given in (
@@ -1124,11 +1022,8 @@ def solve_fp_nd_full_system(
             f"solve would run on one of them and report nothing about the others (Issue #1632). "
             f"Supply exactly one drift input."
         )
-    #
-    # CONSUMPTION: an unconsumed velocity is dropped outright. Harmless only when it is all zeros,
-    # because then the drift is zero either way. `Nt = velocity_field.shape[0]` is a further reason
-    # the arms are not interchangeable -- a velocity with fewer time slices than U shortens the
-    # solve -- but that is #919's contract for the velocity-only path, not this guard's to enforce.
+    # An unconsumed velocity would be dropped, which is harmless only when it is all zeros. A velocity's own number of
+    # time slices sets the length of the solve.
     if velocity_field is not None and not _velocity_is_consumed and np.any(velocity_field):
         _where = _unconsumed
         raise NotImplementedError(
@@ -1144,18 +1039,12 @@ def solve_fp_nd_full_system(
         )
     if velocity_field is not None:
         Nt = velocity_field.shape[0]
-        # Zero-U dispatcher. This arm wins over both siblings, which is why supplying a
-        # velocity together with any other drift input now raises above (Issue #1632) --
-        # reaching here means a velocity is the only drift input, so there is no U to lose.
+        # Zero-U dispatcher: a velocity is the only drift input here.
         drift = _DriftDispatcher(drift_field=None, Nt=Nt, spatial_shape=shape, dimension=ndim)
     elif U_solution_for_drift is not None:
         # Determine timestep count
         # Use U_solution shape for timestep count (allows flexible input sizes)
         Nt = U_solution_for_drift.shape[0]
-        # Issue #641: Create unified _DriftDispatcher for cleaner time loop
-        # `drift_field if use_callable_drift else ...` was unreachable once the count check
-        # landed: this arm needs `velocity_field is None` and `U_solution_for_drift is not None`,
-        # and the check then forces `drift_field is None`. Removing it is this change's own tail.
         drift = _DriftDispatcher(
             drift_field=U_solution_for_drift,
             Nt=Nt,
@@ -1174,13 +1063,13 @@ def solve_fp_nd_full_system(
     else:
         raise ValueError("Either velocity_field, U_solution_for_drift, or callable drift_field must be provided")
 
-    # Tensor diffusion (Phase 3.0) vs scalar diffusion, on the kind resolved above
+    # Tensor or scalar diffusion, on the kind resolved above
     if use_tensor_diffusion:
         # Tensor diffusion path
         tensor_base = volatility
         sigma_base = None  # Not used for tensor diffusion
     else:
-        # Scalar diffusion path (Phase 2.4): a scalar, a field, or a callable read per point.
+        # Scalar diffusion: a scalar, a field, or a callable read per point.
         if isinstance(volatility, numbers.Real):
             sigma_base = float(volatility)
         elif callable(volatility) or isinstance(volatility, np.ndarray):
@@ -1203,8 +1092,8 @@ def solve_fp_nd_full_system(
             f"Value function spatial shape {U_spatial_shape} doesn't match problem shape {shape}"
         )
 
-    # Issue #1683: the caller's initial density is refused, not clipped. MFGProblem already refuses a
-    # negative m_initial; a direct call bypasses that check, and the clip here zeroed what it found.
+    # The caller's initial density is refused where it is negative, not clipped: a direct call bypasses MFGProblem's
+    # check.
     if np.any(m_initial_condition < 0):
         raise ValueError(
             f"m_initial_condition contains negative values (min={float(np.min(m_initial_condition)):.6e}). "
@@ -1224,17 +1113,14 @@ def solve_fp_nd_full_system(
         return M_solution
     steps_out: list[dict[str, float]] | None = [] if outflow is not None else None
 
-    # Set default boundary conditions: none where every axis wraps, since there is no face to govern (#3125).
+    # Set default boundary conditions: none where every axis wraps, since there is no face to govern.
     if boundary_conditions is None:
         boundary_conditions = (
             BoundaryConditions(dimension=ndim) if len(periodic_axes(grid)) == ndim else no_flux_bc(dimension=ndim)
         )
     boundary_conditions = bound_to(boundary_conditions, grid)  # once: the steps' own binds make no copy
 
-    # Progress bar for forward timesteps
-    # n_time_points - 1 steps to go from t=0 to t=T
-    # Issue #640: When progress_callback is provided (from HierarchicalProgress),
-    # suppress internal bar to avoid duplicate progress display
+    # Progress bar over the n_time_points - 1 steps, off when progress_callback reports to HierarchicalProgress
     use_external_progress = progress_callback is not None
     from mfgarchon.utils.progress import create_progress_bar, should_show_progress
 
@@ -1248,9 +1134,7 @@ def solve_fp_nd_full_system(
     if source_term is not None:
         x_grid = grid.get_spatial_grid()  # (N, d) ndarray
 
-    # Issue #927: Pre-compute Laplacian matrix for constant-coefficient diffusion.
-    # For constant sigma, the Laplacian matrix is the same at every time step.
-    # Caching it avoids Nt redundant sparse matrix assemblies.
+    # For a constant sigma the Laplacian matrix is the same at every time step: assemble it once.
     _cached_laplacian = None
     _is_constant_sigma = not callable(getattr(problem, "volatility", None)) and not isinstance(
         getattr(problem, "volatility", None), np.ndarray
@@ -1273,9 +1157,9 @@ def solve_fp_nd_full_system(
 
         # What step k reads, in the order it reads it: the drift (a callable drift's output, U at t_k, or the velocity
         # at t_k), the coefficient (the volatility at t_k, or its tensor), then the source at t_{k+1} (implicit). The
-        # step takes them from this mapping, so a non-finite result can be traced to the first of them that entered it
-        # (#2975). U and the velocity are named by the argument FPFDMSolver.solve_fp_system took them under,
-        # potential_field and drift_field. With a velocity handed, U is the zero-U dispatcher's, which is not a read.
+        # step takes them from this mapping, so a non-finite result can be traced to the first of them that entered it.
+        # U and the velocity are named by the argument FPFDMSolver.solve_fp_system took them under, potential_field and
+        # drift_field. With a velocity handed, U is the zero-U dispatcher's, which is not a read.
         reads: dict[str, Any] = {}
         U_current = None
         if drift.is_callable():
@@ -1286,7 +1170,7 @@ def solve_fp_nd_full_system(
             if _velocity_array is None:
                 reads["potential_field"] = U_current
         if _velocity_array is not None:
-            # Issue #919: velocity_field -> face-centered interface velocity
+            # the velocity at each face
             reads["drift_field"] = _velocity_array[min(k, _velocity_array.shape[0] - 1)]
         if use_tensor_diffusion:
             reads["the volatility tensor"] = _tensor_at_step(tensor_base, k, dt, M_current, grid, shape, ndim)
@@ -1330,8 +1214,8 @@ def solve_fp_nd_full_system(
                     problem,
                     dt,
                     read["the volatility tensor"],
-                    # The tensor path has no interface_velocity parameter and derives its
-                    # advection from U; with a velocity handed, U is zero (#2915).
+                    # The tensor path has no interface_velocity parameter and derives its advection from U; with a
+                    # velocity handed, U is zero.
                     coefficient_the_step_reads(),
                     spacing,
                     grid,
@@ -1354,7 +1238,7 @@ def solve_fp_nd_full_system(
                     grid,
                     boundary_conditions,
                     source_term=read.get("source_term"),
-                    cached_laplacian=_cached_laplacian,  # Issue #927
+                    cached_laplacian=_cached_laplacian,
                 )
             # MFG-coupled mode: scalar diffusion + U/velocity-based drift - implicit solver
             return solve_timestep_full_nd(
@@ -1363,7 +1247,7 @@ def solve_fp_nd_full_system(
                 problem,
                 dt,
                 read["volatility"],
-                # Issue #1631: skip resolving a coefficient the handler will not read (#2915).
+                # A coefficient the handler does not read is not resolved.
                 coefficient_the_step_reads(),
                 spacing,
                 grid,
@@ -1383,8 +1267,8 @@ def solve_fp_nd_full_system(
         if steps_out is not None:
             steps_out.append(step_out or {})
 
-        # Issue #881: NaN/Inf detection after each timestep. A non-finite read that entered the step is named first
-        # (#2975); what is left is a failure computed from finite reads.
+        # NaN/Inf detection after each timestep. A non-finite read that entered the step is named first; what is left is
+        # a failure computed from finite reads.
         if not np.all(np.isfinite(M_next)):
 
             def where(name: str, i: int, k: int = k, reads: dict[str, Any] = reads) -> str:
@@ -1396,7 +1280,7 @@ def solve_fp_nd_full_system(
                 "FPFDMSolver",
                 reads,
                 # A re-run asks only whether a non-finite read reaches the result, so it skips the step's checks of
-                # whether the solution is admissible (#2981's review 3, class (i)).
+                # whether the solution is admissible.
                 lambda read: step(read, None, judge=False),
                 where,
             )
@@ -1407,17 +1291,9 @@ def solve_fp_nd_full_system(
                 "Check CFL condition: dt * sigma^2 / dx^2 should be < 0.5 for explicit schemes."
             )
 
-        # Issue #880 / #1671: clip round-off negatives, but refuse to manufacture mass.
-        #
-        # #880 added this guard for what it described as "small negative values (e.g. -1e-15)"
-        # leaking out of a positivity-preserving scheme. Clipping those is mass-neutral. The clip
-        # was written unbounded, so it also absorbed scheme failures: divergence_centered at high
-        # cell Peclet reaches densities near -1e+05, and raising each of those to zero ADDS that
-        # mass. Measured on Nx=21/Nt=10/T=1.0/FDM_CENTERED, that compounded to a total mass of
-        # 6378.77 while min(M) read +0.037 -- non-negative, finite, and entirely wrong.
-        #
-        # The test is the invariant itself, not a proxy for it: how much mass would the clip
-        # fabricate, relative to the mass present. Round-off gives ~1e-15; a failed scheme O(1).
+        # Round-off negatives are clipped. A step whose clip would add mass beyond round-off is refused: a failed
+        # scheme's large negatives, raised to 0, would leave a density that is finite, non-negative and wrong. The test
+        # is how much mass the clip would add, relative to the mass present.
         min_val = np.min(M_next)
         if min_val < 0:
             fabricated = mass_fabricated_by_clip(M_next)
@@ -1430,9 +1306,8 @@ def solve_fp_nd_full_system(
                 "restriction on dt. Reduce dt (increase Nt), refine the grid, or add "
                 "diffusion (sigma > 0)."
             )
-            # Issue #1683: the gate this path pioneered is now shared. The clip below stays
-            # inline because this loop needs `min_val` for its own sub-threshold warning;
-            # what must not fork is the *invariant* and the threshold, which are the owner's.
+            # The gate and its threshold are the shared owner's. The clip stays inline because this loop needs `min_val`
+            # for its own sub-threshold warning.
             clip_nonnegative_or_raise(
                 M_next,
                 context=f"FP solver: at timestep {k + 1}/{Nt - 1}, advection_scheme={advection_scheme!r}",
@@ -1449,7 +1324,7 @@ def solve_fp_nd_full_system(
                 )
             M_solution[k + 1] = np.maximum(M_solution[k + 1], 0)
 
-        # Issue #640: Report progress to hierarchical progress bar
+        # Report progress to the hierarchical progress bar
         if progress_callback is not None:
             progress_callback(1)
 
@@ -1463,10 +1338,10 @@ def solve_fp_nd_full_system(
 def _tensor_at_step(
     tensor_field: Any, timestep_idx: int, dt: float, M_current: np.ndarray, grid: Any, shape: tuple, ndim: int
 ) -> Any:
-    """The volatility tensor step ``timestep_idx`` reads: a callable Sigma(t, x, m) -> (d, d) evaluated at every node, as
-    ``(*shape, d, d)``, PSD-checked; an array is the step's as handed, and checked by the step. The PSD check judges the
-    finite matrices only, so a non-finite one reaches the step as read, whose failure path names an entry that enters
-    the result, and one the step discards (a periodic repeated endpoint) is not judged (#2975)."""
+    """The volatility tensor step ``timestep_idx`` reads: a callable Sigma(t, x, m) -> (d, d) evaluated at every node,
+    as ``(*shape, d, d)``, PSD-checked; an array is the step's as handed, and checked by the step. The PSD check
+    judges the finite matrices only, so a non-finite one reaches the step as read, whose failure path names an entry
+    that enters the result, and one the step discards (a periodic repeated endpoint) is not judged."""
     if not callable(tensor_field):
         return tensor_field
     t = timestep_idx * dt
@@ -1482,7 +1357,7 @@ def _tensor_at_step(
 
 def _where_in_a_read(read: Any, i: int, shape: tuple) -> str:
     """Where entry ``i`` (flat) of a step's read sits: the node, for a read with one value per node, else its index in
-    the read's own shape (a face, an axis component, a tensor entry) (#2975)."""
+    the read's own shape (a face, an axis component, a tensor entry)."""
     size = int(np.prod(shape))
     array = np.asarray(read)
     if array.size == size:
@@ -1512,8 +1387,8 @@ def solve_timestep_tensor_explicit(
     """
     Solve one timestep with tensor diffusion using explicit Forward Euler.
 
-    Implements: m^{k+1} = m^k + dt * (d_i d_j(D_ij m) - div(alpha * m)), D = 1/2 Sigma Sigma^T, which is
-    div(D grad m) for a constant D (Ito, #2841)
+    Implements: m^{k+1} = m^k + dt * (d_i d_j(D_ij m) - div(alpha * m)), D = 1/2 Sigma Sigma^T, which is div(D grad m)
+    for a constant D (Ito)
 
     Parameters
     ----------
@@ -1545,8 +1420,8 @@ def solve_timestep_tensor_explicit(
     drift : np.ndarray or None
         Direct drift field (for standalone FP). If provided, U_current is ignored.
     judge : bool
-        False on a failure-path re-run, which asks only whether a non-finite read reaches the result: the step's checks
-        of whether its solution is admissible do not run (#2981's review 3, class (i)).
+        False on a failure-path re-run, which asks only whether a non-finite read reaches the result: the step's
+        checks of whether its solution is admissible do not run.
 
     Returns
     -------
@@ -1580,12 +1455,9 @@ def solve_timestep_tensor_explicit(
     else:
         raise TypeError(f"tensor_field must be np.ndarray or callable, got {type(tensor_field)}")
 
-    # Compute the tensor diffusion term d_i d_j(D_ij m), div(D grad m) for a constant D.
-    # Sigma is the SDE volatility; the diffusion operator needs the PDE diffusion tensor
-    # D = (1/2) Sigma Sigma^T (docs/user/CONVENTIONS.md § Volatility and diffusion; Issue #811). The raw
-    # Sigma was applied as if it were D — e.g. isotropic Sigma = 0.3 I gave effective D = 0.3
-    # instead of D = sigma^2/2 = 0.045 (~6.7x overdiffusion). Route through the single-source
-    # converter so the tensor path matches the scalar path D = sigma^2/2 (2026-06-10 audit, #1249).
+    # Compute the tensor diffusion term d_i d_j(D_ij m), div(D grad m) for a constant D. Sigma is the SDE volatility;
+    # the diffusion operator needs the PDE diffusion tensor D = (1/2) Sigma Sigma^T (docs/user/CONVENTIONS.md §
+    # Volatility and diffusion), which the one converter gives.
     D_tensor = np.asarray(diffusion_from_volatility(Sigma, kind="tensor"))
     if D_tensor.ndim > 2:
         D_tensor = shared_at_repeated_endpoints(D_tensor, periodic_axis_spans(grid), shape)
@@ -1593,9 +1465,9 @@ def solve_timestep_tensor_explicit(
         # a constant A: d_i d_j(A_ij m) is div(A grad m), the kernel's own form
         diffusion_term = apply_diffusion(M_current, D_tensor, list(spacing), bc=boundary_conditions, geometry=grid)
     else:
-        # A per point, or read from a callable: Ito diffusion d_i d_j(A_ij m) (#2841), each component's unit operator
-        # (the kernel at e_i e_i^T for i = j, at e_i e_j^T + e_j e_i^T for i < j, both off-diagonal entries) acting on
-        # A_ij m; an off-diagonal that is zero everywhere contributes nothing and is not passed to the kernel
+        # A per point, or read from a callable: Ito diffusion d_i d_j(A_ij m), each component's unit operator (the
+        # kernel at e_i e_i^T for i = j, at e_i e_j^T + e_j e_i^T for i < j, both off-diagonal entries) acting on A_ij
+        # m; an off-diagonal that is zero everywhere contributes nothing and is not passed to the kernel
         def unit_operator(i: int, j: int) -> Callable[[np.ndarray], np.ndarray]:
             e = np.zeros((ndim, ndim))
             e[i, j] = e[j, i] = 1.0
@@ -1610,10 +1482,8 @@ def solve_timestep_tensor_explicit(
     # Compute advection term: div(alpha * m)
     # Use upwind scheme from fp_fdm_advection module
     if drift is not None:
-        # Direct drift provided (standalone FP mode).
-        # Issue #1181: pass boundary_conditions (the U-derived branch below already does)
-        # so a no-flux domain does not default to periodic and wrap wall mass.
-        # Issue #1184: conservative FV divergence (zero advective flux through no-flux walls).
+        # Direct drift provided (standalone FP mode). The boundary conditions are passed, since none reads as periodic,
+        # and the divergence is the conservative one, with no advective flux through a no-flux wall.
         advection_term = compute_advection_from_drift_nd(
             M_current,
             drift,
@@ -1622,10 +1492,7 @@ def solve_timestep_tensor_explicit(
             mass_conservative=True,
         )
     else:
-        # MFG coupled mode: derive drift from U
-        # Issue #1428: conservative FV divergence (zero advective flux through no-flux walls),
-        # matching the direct-drift branch above and every other FP path (#1184). Previously this
-        # branch alone used the non-conservative node divergence, leaking mass at no-flux walls.
+        # MFG coupled mode: derive drift from U. The divergence is the conservative one, as above.
         advection_term = compute_advection_term_nd(
             M_current,
             U_current,
@@ -1665,8 +1532,8 @@ def solve_timestep_full_nd(
     judge: bool = True,
 ) -> np.ndarray:
     """
-    Solve one timestep of the full nD FP equation, for the level at ``time``: the time at which a Dirichlet value
-    is read (#2512 row B2). With none, a value that declares ``t`` is refused; a constant needs none.
+    Solve one timestep of the full nD FP equation, for the level at ``time``: the time at which a Dirichlet value is
+    read. With none, a value that declares ``t`` is refused; a constant needs none.
 
     Assembles sparse matrix A and RHS b, then solves A*m_{k+1} = b.
 
@@ -1700,21 +1567,20 @@ def solve_timestep_full_nd(
           (conservative via telescoping, oscillates for Peclet > 2)
         - "divergence_upwind": Divergence form + upwind fluxes
           (conservative via telescoping, stable, O(dx)) [DEFAULT]
-        The gradient schemes and their aliases "centered" / "upwind" were removed in #2007 and raise.
     outflow : dict[str, float] | None
         When given, each DIRICHLET segment's name gains the mass that left through it over this step, negative where
-        mass came in: read off the no-flux row the capped exit uses, at every Dirichlet node (#2581, PR 2a). Internal,
-        as on `solve_fp_nd_full_system`.
+        mass came in: read off the no-flux row the capped exit uses, at every Dirichlet node. Internal, as on
+        `solve_fp_nd_full_system`.
     judge : bool
-        False on a failure-path re-run, which asks only whether a non-finite read reaches the result: the step's checks
-        of whether its solution is admissible do not run (#2981's review 3, class (i)).
+        False on a failure-path re-run, which asks only whether a non-finite read reaches the result: the step's
+        checks of whether its solution is admissible do not run.
 
     Returns
     -------
     np.ndarray
         Next density field. Shape: (N1, N2, ..., Nd)
     """
-    # Validate scheme name (standalone entry point: it does not trust its caller)
+    # Validate the scheme name: this function can be called directly.
     _resolve_and_validate_scheme(advection_scheme)
     # Total number of unknowns
     N_total = int(np.prod(shape))
@@ -1728,13 +1594,11 @@ def solve_timestep_full_nd(
     col_indices: list[int] = []
     data_values: list[float] = []
 
-    # Issue #1250 2026-06-10 audit: pre-validate BC type before the per-point loop.
-    # Uniform 'robin' has no correct implicit stencil here; silently routing it to the
-    # interior handler produces an absorbing wall (ghost-zero, +D/dx² row-sum).  Fail
-    # loud once rather than silently corrupting every boundary row.
+    # Checked once, before the per-point loop. A uniform 'robin' has no implicit stencil here: the interior handler
+    # would make an absorbing wall of it.
     _bc_is_uniform = getattr(boundary_conditions, "is_uniform", None)
     if _bc_is_uniform:
-        _bc_type_str = boundary_conditions.type  # safe: is_uniform True → .type won't raise
+        _bc_type_str = boundary_conditions.type  # is_uniform is True, so .type does not raise
         if _bc_type_str == "robin":
             raise NotImplementedError(
                 "Implicit FDM FP assembly does not support uniform 'robin' boundary conditions; "
@@ -1742,26 +1606,23 @@ def solve_timestep_full_nd(
                 "Use 'no_flux' or 'neumann' for zero-flux (reflecting) walls. (Issue #1250)"
             )
 
-    # A grid periodic on every axis wraps every node; which axes wrap is the grid's (#2495, #3125).
+    # A grid periodic on every axis wraps every node; which axes wrap is the grid's.
     _refuse_partial_periodic(grid, ndim)
     spans = periodic_axis_spans(grid)
     wraps_everywhere = all(span is not None for span in spans)
 
-    # Nodes that an inclusive periodic wrap makes duplicates of another node (Issue #1822).
-    # They get a constraint row instead of a stencil row: they are not unknowns.
+    # Nodes that an inclusive periodic wrap makes duplicates of another node. They get a constraint row instead of a
+    # stencil row: they are not unknowns.
     repeated_rows: list[int] = []
 
-    # Determine BC type (Issue #859: fail on unknown; an object without is_uniform is refused, #1559)
-    # Issue #1250 2026-06-10 audit: uniform 'neumann' is homogeneous-Neumann, identical
-    # to 'no_flux' for the FP equation; the operator paths already treat them identically
-    # (laplacian.py:307, advection.py:316).  Route to the same no-flux boundary handler.
+    # Determine the BC type. An unknown one, and an object without is_uniform, are refused. A uniform 'neumann' is
+    # homogeneous Neumann, which this handler takes as no-flux.
     try:
-        # A FLUX wall is the no-flux row with its flux on the right-hand side (`_flux_sources`, #2581).
+        # A FLUX wall is the no-flux row with its flux on the right-hand side (`_flux_sources`).
         is_no_flux = boundary_conditions.is_uniform and boundary_conditions.type in ("no_flux", "neumann", "flux")
         is_uniform = boundary_conditions.is_uniform
     except AttributeError:
-        # An object FP-FDM cannot honour fails loud, whatever it carries (#1559): the legacy fdm_bc_1d class,
-        # which this branch once routed per type, is removed, and nothing else without `is_uniform` is read.
+        # An object without `is_uniform` is no BC this solver can read.
         raise TypeError(
             f"Unsupported boundary_conditions type: {type(boundary_conditions).__name__}. "
             "Expected BoundaryConditions from mfgarchon.geometry.boundary (dirichlet_bc, no_flux_bc)."
@@ -1770,10 +1631,9 @@ def solve_timestep_full_nd(
     def row_kind(multi_idx: tuple[int, ...]) -> tuple[str, int | None]:
         """What a node's row is: "repeated" (with the node it repeats), "dirichlet", "wall" or "interior". The one
         classification the assembly below makes, and the unit stencil's pass before it."""
-        # On an endpoint-inclusive periodic grid the last node along a wrapping axis IS the first
-        # one. Assembling a stencil row for it solves for one cell too many on a torus one cell too
-        # long, and the duplicated pair drifts apart because their neighbourhoods differ -- the
-        # #1822 seam. Constrain it to the node it repeats.
+        # On an endpoint-inclusive periodic grid the last node along a wrapping axis IS the first one. Assembling a
+        # stencil row for it solves for one cell too many on a torus one cell too long, and the duplicated pair drifts
+        # apart because their neighbourhoods differ. Constrain it to the node it repeats.
         mirror = repeated_endpoint_mirror(spans, multi_idx)
         if mirror is not None:
             return "repeated", grid.get_index(tuple(mirror))
@@ -1787,13 +1647,13 @@ def solve_timestep_full_nd(
     multi_indices = [grid.get_multi_index(flat_idx) for flat_idx in range(N_total)]
     kinds = [row_kind(multi_idx) for multi_idx in multi_indices]
 
-    # A volatility that varies in space is Ito diffusion, Delta(D m) (#2841): the rows below are then assembled with
-    # D = 0, and the handlers' unit stencil (sigma = 1, so D = 1/2, with no time derivative and no advection) is scaled
-    # by D column by column (`ito_diffusion`). A row scaled by its own D_i was D Delta m, which does not conserve mass.
-    # The unit stencil is assembled at the kept rows (neither Dirichlet nor repeated) before the branch is chosen: its
-    # column support is the set of nodes whose volatility the Ito branch reads, which is all the choice reads (review 2
-    # of #2981), and the same rows are the Ito branch's. The scalar path assembles none, and neither does an array that
-    # does not vary over every node: it does not vary over the nodes the step reads either.
+    # A volatility that varies in space is Ito diffusion, Delta(D m): the rows below are then assembled with D = 0, and
+    # the handlers' unit stencil (sigma = 1, so D = 1/2, with no time derivative and no advection) is scaled by D column
+    # by column (`ito_diffusion`). A row scaled by its own D_i would be D Delta m, which does not conserve mass. The
+    # unit stencil is assembled at the kept rows (neither Dirichlet nor repeated) before the branch is chosen: its
+    # column support is the set of nodes whose volatility the Ito branch reads, which is all the choice reads, and the
+    # same rows are the Ito branch's. The scalar path assembles none, and neither does an array that does not vary over
+    # every node: it does not vary over the nodes the step reads either.
     unit_rows: tuple[list[int], list[int], list[float]] = ([], [], [])
     if isinstance(volatility, np.ndarray) and volatility_varies(volatility, np.arange(volatility.size)):
         unit_u = np.zeros_like(u_flat)
@@ -1833,8 +1693,8 @@ def solve_timestep_full_nd(
     def add_wall_rows(
         rows: tuple[list, list, list], unit: tuple[list, list, list], flat_idx: int, multi_idx: tuple[int, ...]
     ) -> None:
-        """The no-flux handler's row at a wall node, and its unit stencil when the volatility varies (#2841). The one
-        call the assembly below makes at a no-flux wall, and the capped exit's row (#2581, PR 2a)."""
+        """The no-flux handler's row at a wall node, and its unit stencil when the volatility varies. The one call the
+        assembly below makes at a no-flux wall, and the capped exit's row."""
         _BOUNDARY_HANDLERS[advection_scheme](
             *rows,
             flat_idx,
@@ -1873,7 +1733,7 @@ def solve_timestep_full_nd(
             repeated_rows.append(flat_idx)
             continue
 
-        # Dispatch to scheme-specific assembly function (Issue #859)
+        # The scheme's assembly function
         if kind == "dirichlet":
             # Dirichlet BC: row becomes identity (m = prescribed value)
             bc_value = _get_dirichlet_value_at_point(
@@ -1915,11 +1775,10 @@ def solve_timestep_full_nd(
     if source_term is not None:
         b_rhs = b_rhs + source_term
 
-    # Enforce Dirichlet RHS at boundary points (Issue #859, extended for mixed BC #1258), AFTER the
-    # source: a Dirichlet row reads m = g, a constraint rather than a balance, and a source added to it
-    # put g + dt*S into the solve -- an absorbing exit held at dt*S, 0.025 for S = 1 at dt = 0.025 under
-    # problem.solve (#2531). The rows themselves come from the per-point resolver above, so the values
-    # must be written wherever it can answer Dirichlet: `prescribed_nodes_and_values`, which a cold start asks too.
+    # The Dirichlet right-hand sides are written after the source: a Dirichlet row reads m = g, a constraint rather than
+    # a balance, so a source added to it would hold the wall at g + dt*S. The rows come from the per-point resolver
+    # above, so the values are written wherever it can answer Dirichlet: `prescribed_nodes_and_values`, which a cold
+    # start asks too.
     dirichlet_nodes, dirichlet_values = prescribed_nodes_and_values(boundary_conditions, shape, grid, time)
     for idx, bc_value in zip(dirichlet_nodes, dirichlet_values, strict=True):
         b_rhs[idx] = bc_value / dt
@@ -1930,23 +1789,21 @@ def solve_timestep_full_nd(
         b_rhs = b_rhs.copy()
         b_rhs[repeated_rows] = 0.0
 
-    # A prescribed flux (#2581) enters by linearity, m = m0 + A^-1 b_q with m0 the step without it: one more solve on
-    # the same matrix, none when every q is zero, so q = 0 is the no-flux step bit for bit. B-3's owner refuses the step
+    # A prescribed flux enters by linearity, m = m0 + A^-1 b_q with m0 the step without it: one more solve on the same
+    # matrix, none when every q is zero, so q = 0 is the no-flux step bit for bit. The flux's own gate refuses the step
     # where the clip would fabricate mass the flux decides, with the post-step guard's weights; otherwise a step whose
     # own clip is past the guard's threshold is the guard's, which decides the step with the flux as it decides any.
     # Upwind's matrix is an M-matrix (w^T A = w^T/dt), so an inflow's part is non-negative in exact arithmetic;
-    # spsolve's round-off negatives are measured on the step that holds them, and no upwind inflow row measured under
-    # this rule is refused (a 1152-row scan, and review 4's pulse and ramp into a nearly empty domain, on #2840). Each
-    # remedy below was run on refused rows before it was written (the approver's rulings on #2840).
+    # spsolve's round-off negatives are measured on the step that holds them.
     flux_sources = _flux_sources(boundary_conditions, grid, shape, spacing, time)
     has_flux = flux_sources is not None and bool(np.any(flux_sources))
 
-    # A capped exit (#2581, PR 2a): on its segment m >= 0, J.n <= c and m (c - J.n) = 0, as an active set within the
-    # step. Every exit node starts absorbing, its Dirichlet row. A node whose outflow over the step would exceed
-    # c |face| dt takes the FLUX(c) row instead -- the no-flux handler's row, with -c/(dx/2) on its right-hand side --
-    # and the step is solved again, until no absorbing node exceeds its cap. A node's outflow is read off that same
-    # no-flux row: with the Dirichlet row in its place, its balance is the mass the exit takes, so the cap, the switch
-    # and the outflow record all read the row the scheme already owns. The rows are built at the Dirichlet nodes alone.
+    # A capped exit: on its segment m >= 0, J.n <= c and m (c - J.n) = 0, as an active set within the step. Every exit
+    # node starts absorbing, its Dirichlet row. A node whose outflow over the step would exceed c |face| dt takes the
+    # FLUX(c) row instead -- the no-flux handler's row, with -c/(dx/2) on its right-hand side -- and the step is solved
+    # again, until no absorbing node exceeds its cap. A node's outflow is read off that same no-flux row: with the
+    # Dirichlet row in its place, its balance is the mass the exit takes, so the cap, the switch and the outflow record
+    # all read the row the scheme already owns. The rows are built at the Dirichlet nodes alone.
     capped_exits = _capped_exit_nodes(boundary_conditions, dirichlet_nodes, shape, grid, spacing)
     _refuse_a_cap_off_upwind([segment.name for segment, _ in capped_exits.values()], advection_scheme)
     A_step, b_step = A_matrix, b_rhs
@@ -1963,18 +1820,18 @@ def solve_timestep_full_nd(
             sparse.coo_matrix((wall_rows[2], (wall_rows[0], wall_rows[1])), shape=A_matrix.shape).tocsr(), wall_unit
         )
         balance = m_flat / dt + (source_term if source_term is not None else 0.0)
-    # Each pass solves the step without the flux and, with a FLUX wall, the flux's part apart, as B-3's owner below reads
-    # them: one solve a pass, two with a FLUX wall, and the last pass's are the step's.
+    # Each pass solves the step without the flux and, with a FLUX wall, the flux's part apart, as the flux's gate below
+    # reads them: one solve a pass, two with a FLUX wall, and the last pass's are the step's.
     while capped_exits:
         A_step, b_step = _with_capped_rows(A_matrix, b_rhs, walls, balance, capped, capped_exits)
         m_next_flat = sparse.linalg.spsolve(A_step, b_step)
         m_flux = sparse.linalg.spsolve(A_step, flux_sources) if has_flux else None
         m_full = m_next_flat + m_flux if has_flux else m_next_flat
         through = (balance - walls @ m_full) * weights  # mass per unit time through each Dirichlet node's walls
-        # The switch is part of the step (#2975). Its outflow at a capped node reads that node's wall row (sigma, U or
-        # the face velocities), m and the balance with the source, and `> cap` would read a NaN there as under the
-        # cap, keeping the Dirichlet row with the step finite. Such a node's entry of the result takes the NaN, so the
-        # step's failure path names the read it came from, as it names any read that enters the result.
+        # The switch is part of the step. Its outflow at a capped node reads that node's wall row (sigma, U or the face
+        # velocities), m and the balance with the source, and `> cap` would read a NaN there as under the cap, keeping
+        # the Dirichlet row with the step finite. Such a node's entry of the result takes the NaN, so the step's failure
+        # path names the read it came from, as it names any read that enters the result.
         unread_caps = [i for i in capped_exits if not np.isfinite(through[i])]
         if unread_caps:
             m_next_flat = np.array(m_next_flat, dtype=float, copy=True)
@@ -2010,8 +1867,8 @@ def solve_timestep_full_nd(
                 "the wall: for an inflow, use advection_scheme='divergence_upwind', whose step is monotone; for an "
                 "outflow, lower |q| or end it before the mass runs out."
             ),
-            # the guard reads the step on these weights, and at this step's q = 0 the step is m0, whose clip is past
-            # the gate here; q = 0 on every step is another run, whose state the flux never touched (review 5 of #2840)
+            # the guard reads the step on these weights, and at this step's q = 0 the step is m0, whose clip is past the
+            # gate here; q = 0 on every step is another run, whose state the flux never touched
             remedy_past_gate=(
                 "A q on this step with which the flux takes no node negative past the threshold hands the step to "
                 "FP-FDM's guard, which refuses it unless the step with the flux passes the gate; at q = 0 on this step "

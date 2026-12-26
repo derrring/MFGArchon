@@ -24,7 +24,6 @@ Comparison with other schemes:
     | divergence_upwind  | YES (flux)   | Always      | O(dx)    |
 
 Use Case:
-    - Demonstrating that conservation alone doesn't guarantee good results
     - Diffusion-dominated problems (low Peclet number)
     - Comparison studies of FDM schemes
 """
@@ -96,7 +95,7 @@ def add_interior_entries_divergence_centered(
     u_flat : np.ndarray
         Flattened value function for drift computation
     grid : TensorProductGrid
-        Grid geometry for index conversion, and the owner of which axes wrap (#3125)
+        Grid geometry for index conversion, and the owner of which axes wrap
     boundary_conditions : BoundaryConditions
         The BC, unread here: an interior row has no face, and the periodic axes are the grid's
     """
@@ -118,8 +117,8 @@ def add_interior_entries_divergence_centered(
         multi_idx_plus[d] = multi_idx[d] + 1
         multi_idx_minus[d] = multi_idx[d] - 1
 
-        # Wrap a periodic axis of the grid over its distinct nodes: `span` is shape[d] only on an
-        # endpoint-exclusive axis (Issue #1822, #3125).
+        # Wrap a periodic axis of the grid over its distinct nodes: `span` is shape[d] only on an endpoint-exclusive
+        # axis.
         span = periodic_axis_spans(grid)[d]
         is_periodic = span is not None
         if is_periodic:
@@ -351,21 +350,10 @@ def add_boundary_no_flux_entries_divergence_centered(
             u_plus = u_flat[flat_idx_plus]
             u_center = u_flat[flat_idx]
 
-            # Node 0 owns HALF a cell, [0, dx/2], because this grid is endpoint-inclusive and the
-            # wall lies ON the node (#2145). The divergence is the net flux over the CONTROL VOLUME,
-            # so it is F_{1/2} / (dx/2) and not F_{1/2} / dx -- which is what the line below this
-            # block used to say in words and in code. Dividing by the full cell halves every wall
-            # row: the scheme then telescopes against rectangle weights instead of the trapezoid
-            # weights that ARE these control volumes, so it conserved `sum(m)*dx` exactly and the
-            # true mass not at all. Measured on the #1975 census fixture (sigma 0.3, drift 3.2,
-            # 81 nodes, 200 steps of 1e-3 at a drifted wall), rectangle / trapezoid drift:
-            #
-            #     divergence_centered   before   -0.00000%  /  -25.45389%
-            #     divergence_centered   after   +37.00513%  /   -0.00000%
-            #
-            # so a quarter of the true mass was going missing while the test that watched it
-            # reported machine zero. `divergence_upwind` in fp_fdm_bc.py had the same defect and
-            # the same shape, -19.26153% there.
+            # Node 0 owns half a cell, [0, dx/2], because this grid is endpoint-inclusive and the wall lies on the node.
+            # The divergence is the net flux over that control volume, F_{1/2} / (dx/2). Over a full cell the scheme
+            # would telescope against rectangle weights, and conserve `sum(m)*dx` in place of the mass, whose trapezoid
+            # weights are these control volumes.
             wall_vol = dx / 2.0
 
             # Diffusion (conservative flux formulation):
@@ -375,10 +363,9 @@ def add_boundary_no_flux_entries_divergence_centered(
             col_indices.append(flat_idx_plus)
             data_values.append(-D / (dx * wall_vol))
 
-            # Velocity at node 1 for the shared face F_{1/2}. It MUST use the same central
-            # stencil the interior handler uses for node 1 (whose neighbors 0 and 2 exist),
-            # or F_{1/2} is double-valued, the fluxes do not telescope, and mass leaks at
-            # the wall (Issue #1149). One-sided only when node 2 is absent (n <= 2).
+            # Velocity at node 1 for the shared face F_{1/2}. It MUST use the same central stencil the interior handler
+            # uses for node 1 (whose neighbors 0 and 2 exist), or F_{1/2} is double-valued, the fluxes do not telescope,
+            # and mass leaks at the wall. One-sided only when node 2 is absent (n <= 2).
             multi_idx_plus2 = list(multi_idx)
             multi_idx_plus2[d] = 2
             if multi_idx_plus2[d] < shape[d]:
@@ -409,7 +396,7 @@ def add_boundary_no_flux_entries_divergence_centered(
             u_minus = u_flat[flat_idx_minus]
             u_center = u_flat[flat_idx]
 
-            # Node N owns half a cell too; see the left-wall block above for the derivation (#2145).
+            # Node N owns half a cell too: see the left wall above.
             wall_vol = dx / 2.0
 
             # Diffusion (conservative flux formulation):
@@ -419,10 +406,9 @@ def add_boundary_no_flux_entries_divergence_centered(
             col_indices.append(flat_idx_minus)
             data_values.append(-D / (dx * wall_vol))
 
-            # Velocity at node N-2 for the shared face F_{N-1/2}. Use the same central
-            # stencil the interior handler uses for node N-2 (whose neighbors N-3 and N-1
-            # exist), or F_{N-1/2} is double-valued and mass leaks at the wall (Issue #1149).
-            # One-sided only when node N-3 is absent (n <= 2).
+            # Velocity at node N-2 for the shared face F_{N-1/2}. Use the same central stencil the interior handler uses
+            # for node N-2 (whose neighbors N-3 and N-1 exist), or F_{N-1/2} is double-valued and mass leaks at the
+            # wall. One-sided only when node N-3 is absent (n <= 2).
             multi_idx_minus2 = list(multi_idx)
             multi_idx_minus2[d] = shape[d] - 3
             if multi_idx_minus2[d] >= 0:

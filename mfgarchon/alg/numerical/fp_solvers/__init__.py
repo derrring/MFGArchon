@@ -5,30 +5,22 @@ This module provides classical numerical analysis approaches for solving
 individual Fokker-Planck equations, including:
 - Finite difference methods (FPFDMSolver)
 - Particle-based methods (FPParticleSolver)
-- Semi-Lagrangian methods (FPSLSolver)
+- Semi-Lagrangian methods (FPSLSolver, forward splatting: the adjoint of HJB SL)
 
-Semi-Lagrangian Variants (Issue #710):
-- FPSLSolver: Forward SL (scatter/splat) - adjoint of HJB SL, RECOMMENDED
-- FPSLJacobianSolver (backward SL with Jacobian correction) was removed in #1756
-
-
-Internal modules (Issue #635 refactoring):
+Internal modules:
 - fp_particle_density: Dimension-agnostic density estimation utilities
 - fp_particle_bc: Dimension-agnostic boundary condition handling
 
-Note: Network solvers have been moved to `mfgarchon.alg.numerical.network_solvers`.
-FPNetworkSolver is re-exported here for backward compatibility.
+FPNetworkSolver is `mfgarchon.alg.numerical.network_solvers`'s, re-exported here.
 """
 
-# Re-export for backward compatibility (moved to network_solvers)
+# Re-exported from network_solvers
 from mfgarchon.alg.numerical.network_solvers import FPNetworkSolver
 
 from .base_fp import BaseFPSolver
 from .fp_fdm import FPFDMSolver
 from .fp_fvm import FPFVMSolver
 from .fp_particle import FPParticleSolver, KDEMethod, KDENormalization
-
-# FPSLSolver (Forward SL) is the recommended solver - exported from adjoint file
 from .fp_semi_lagrangian_adjoint import (
     FPSLSolver,
 )
@@ -38,12 +30,12 @@ from .particle_result import FPParticleResult
 __all__ = [
     "BaseFPSolver",
     "FPFDMSolver",
-    "FPFVMSolver",  # Issue #422 - conservative finite-volume FP solver
-    "FPNetworkSolver",  # Backward compat - prefer network_solvers import
+    "FPFVMSolver",  # conservative finite-volume FP solver
+    "FPNetworkSolver",  # from network_solvers
     "FPParticleSolver",
-    "FPSLSolver",  # Forward SL (adjoint of HJB SL) - RECOMMENDED
-    "KDEMethod",  # Issue #709 - KDE boundary correction methods
+    "FPSLSolver",  # Forward SL (adjoint of HJB SL)
+    "KDEMethod",  # KDE boundary correction methods
     "KDENormalization",
-    "ParticleDensityQuery",  # Issue #489 - Direct particle query
-    "FPParticleResult",  # Issue #489 - Result with query support
+    "ParticleDensityQuery",  # Direct particle query
+    "FPParticleResult",  # Result with query support
 ]

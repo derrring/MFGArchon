@@ -1,10 +1,10 @@
 """
-Dimension-agnostic boundary condition handling for particle-based FP solvers (Issue #635).
+Dimension-agnostic boundary condition handling for particle-based FP solvers.
 
 This module provides unified functions that work for any dimension:
 - Topology detection from boundary conditions
-- The contact loop: a step's first contacts with the particles' boundary, box and obstacles together (#2733), which
-  ends every CPU step, a periodic outer boundary's included (#2704)
+- The contact loop: a step's first contacts with the particles' boundary, box and obstacles together, which ends every
+  CPU step, a periodic outer boundary's included
 - Segment-aware BC checking
 
 All functions accept both 1D and nD inputs with consistent APIs.
@@ -48,8 +48,8 @@ def get_topology_per_dimension(geometry: Any, dimension: int) -> list[str]:
     - "periodic": Space wraps around (particles use modular arithmetic)
     - "bounded": Space has walls (particles reflect at boundaries)
 
-    Which axes wrap is the geometry's (`periodic_axes`, #3125): a boundary condition governs the faces of the other
-    axes and declares no topology.
+    Which axes wrap is the geometry's (`periodic_axes`): a boundary condition governs the faces of the other axes and
+    declares no topology.
 
     Parameters
     ----------
@@ -71,10 +71,10 @@ def needs_segment_aware_bc(boundary_conditions: BoundaryConditions | None, geome
     Check if boundary conditions require segment-aware handling.
 
     The fast path applies one action on every wall, reflect or wrap. It is taken where
-    `BoundaryConditions.uniform_segment` names one condition everywhere and a particle does not absorb under it, placed
-    segments included; and, where the walls carry several conditions, where no segment is placed by more than a face
-    label and every condition in play reflects a particle by `particle_action_for_bc_type`: each segment's, and
-    ``default_bc``'s whenever it is set (#2490).
+    `BoundaryConditions.uniform_segment` names one condition everywhere and a particle does not absorb under it,
+    placed segments included; and, where the walls carry several conditions, where no segment is placed by more than a
+    face label and every condition in play reflects a particle by `particle_action_for_bc_type`: each segment's, and
+    ``default_bc``'s whenever it is set.
 
     Returns True if:
     - one condition covers the boundary (`BoundaryConditions.uniform_segment`) and it absorbs
@@ -83,15 +83,15 @@ def needs_segment_aware_bc(boundary_conditions: BoundaryConditions | None, geome
     - the conditions differ and one of them does not reflect: an exit
     - no global segment covers the boundary and ``default_bc`` is set to a condition that does not reflect, even where
       the face segments leave it no wall: two REFLECTING faces beside a DIRICHLET default route per point
-    - the conditions differ and ``default_bc`` is ROBIN, which carries no coefficients (#2042)
+    - the conditions differ and ``default_bc`` is ROBIN, which carries no coefficients
 
     Returns False where `uniform_segment` names one reflecting condition (a global segment, or
     ``default_bc`` with no segment differing from it), or where no segment is placed and every condition in play
     reflects: a REFLECTING segment beside a NO_FLUX default reflects on both.
 
-    On a ``geometry`` that declares periodic axes (`wrapped_axes`, #3125) the answer is the axes': False where every
-    axis wraps, so no wall is left for a condition to govern, and True where some do and some do not, since a contact
-    on a periodic face wraps and one on a wall reads its condition. A ``boundary_conditions`` that names a face of a
+    On a ``geometry`` that declares periodic axes (`wrapped_axes`) the answer is the axes': False where every axis
+    wraps, so no wall is left for a condition to govern, and True where some do and some do not, since a contact on a
+    periodic face wraps and one on a wall reads its condition. A ``boundary_conditions`` that names a face of a
     periodic axis, or carries any condition when every axis is periodic, is refused.
 
     Parameters
@@ -130,14 +130,13 @@ def needs_segment_aware_bc(boundary_conditions: BoundaryConditions | None, geome
     if uniform is not None:
         return action(uniform) == "absorbing"
     # Several conditions: the fast path reflects every particle. A segment placed by more than a face label routes per
-    # point, where the BC's owner reads the placement; the fast path reads whole faces (#2739 review 1).
+    # point, where the BC's owner reads the placement; the fast path reads whole faces.
     if bc.placed_segments():
         return True
     # default_bc counts whenever it is set, even where the face segments leave it no wall; per point the owner decides
-    # which condition governs. Read by the segments alone, a reflecting segment beside default_bc=DIRICHLET took the
-    # reflecting fast path, and the walls the default makes absorbing reflected every particle (#2490).
+    # which condition governs. A reflecting segment beside default_bc=DIRICHLET, say, has walls that absorb.
     if bc.default_bc == BCType.ROBIN:
-        return True  # a bare BCType carries no beta to read an action from; per point the owner refuses it (#2042)
+        return True  # a bare BCType carries no beta to read an action from; per point the owner refuses it
     actions = [action(segment) for segment in bc.segments]
     if bc.default_bc is not None:
         actions.append(particle_action_for_bc_type(bc.default_bc))
@@ -145,15 +144,15 @@ def needs_segment_aware_bc(boundary_conditions: BoundaryConditions | None, geome
 
 
 # =============================================================================
-# The contact loop (#2733)
+# The contact loop
 # =============================================================================
 
 #: D2: two contact normals with 1 + n1.n2 at or below this are anti-parallel, the faces of a zero-width corridor.
 ANTI_PARALLEL = 1e-12
 #: D5: a step reflected more often than this returns to its start.
 MAX_REFLECTIONS = 20
-#: A step that wraps more often than this is refused (#2704): the loop searches once per period crossed, and a step of
-#: about 1e17 periods never ends, since its shift by one period rounds away.
+#: A step that wraps more often than this is refused: the loop searches once per period crossed, and a step of about
+#: 1e17 periods never ends, since its shift by one period rounds away.
 MAX_WRAPS = 1000
 #: D6: an end that fails `contains` moves along the last contact's inward normal by the first of these, relative to
 #: the box's diagonal, doubling up to the second.
@@ -162,8 +161,8 @@ OFFSET_LADDER = (1e-12, 1e-6)
 
 @dataclass(frozen=True)
 class SteppedParticles:
-    """One step's end for every particle (#2733): where each lands, or, for an absorbed one, where it met the exit; and
-    the step's counts, which ``FPParticleSolver.obstacle_placement_history`` records."""
+    """One step's end for every particle: where each lands, or, for an absorbed one, where it met the exit; and the
+    step's counts, which ``FPParticleSolver.obstacle_placement_history`` records."""
 
     positions: np.ndarray
     absorbed: np.ndarray
@@ -179,19 +178,21 @@ def reflect_at_first_contacts(
     reader: str = "FPParticleSolver",
     geometry: Any = None,
 ) -> SteppedParticles:
-    """End a particle step at its contacts with the particles' boundary, in path order (#2733 D1-D6).
+    """End a particle step at its contacts with the particles' boundary, in path order.
+
+    The comments below cite the rules here by their numbers, D2 to D6.
 
     ``starts`` are the positions before the step, inside ``domain`` by induction, and ``ends`` the raw Euler-Maruyama
     ends; ``box`` is the box the step is taken in, of shape (d, 2). One search, `ImplicitDomain.first_contact`, finds
     the first point where the path leaves ``domain``, over the obstacles and the box walls together.
 
     - **The action at a contact.** A contact on the box's boundary reads the boundary owner there
-      (`segment_at_box_contact`); every other contact reflects (D2's box rule). An absorbing contact ends the particle
-      there. A reflecting one reflects the rest of the step specularly in the outward normal at the contact (D3) and
-      re-traces it. A periodic one goes on with the rest of the step from its image on the opposite face (#2704), and
-      a step that wraps more than ``MAX_WRAPS`` times is refused by name.
+      (`segment_at_box_contact`); every other contact reflects (D2's box rule). An absorbing contact ends the
+      particle there. A reflecting one reflects the rest of the step specularly in the outward normal at the contact
+      (D3) and re-traces it. A periodic one goes on with the rest of the step from its image on the opposite face,
+      and a step that wraps more than ``MAX_WRAPS`` times is refused by name.
     - **A periodic face** is a face of an axis ``geometry`` declares periodic, else the geometry ``bc`` is bound to
-      (`wrapped_axes`, #3125, asked once per call; a ``bc`` that names such a face, or carries any condition when
+      (`wrapped_axes`, asked once per call; a ``bc`` that names such a face, or carries any condition when
       every axis is periodic, is refused). At a point on one (`periodic_corner_actions`) the owner's corner order over the
       other faces there decides only whether the particle is absorbed; otherwise each face the step crosses there, within the tie band along the path, acts on
       its own axis, a periodic one wrapping and any other reflecting.
@@ -247,8 +248,8 @@ def reflect_at_first_contacts(
         return SteppedParticles(positions, absorbed, counts)
 
     owner = on_the_box(bc, box)
-    # Which axes wrap is the geometry's the BC is bound to (#3125). Where every axis wraps there is no wall, and every
-    # contact on the box wraps; where some do, a contact is read per point.
+    # Which axes wrap is the geometry's the BC is bound to. Where every axis wraps there is no wall, and every contact
+    # on the box wraps; where some do, a contact is read per point.
     periodic = wrapped_axes(owner, owner._query_geometry(geometry))
     uniform = owner.uniform_segment
     if periodic:
@@ -332,9 +333,9 @@ def reflect_at_first_contacts(
         absorbed[rows[i[absorb]]] = True
         counts["absorbed"] += int(absorb.sum())
         live[i[absorb]] = False
-        # A periodic face (#2704): the rest of the step goes on from the contact's image on the opposite face, the path
-        # in the periodic cover, so the faces it meets after the wrap act in path order. The start is set on that
-        # face's bound and the end moved by the box's span along the axis.
+        # A periodic face: the rest of the step goes on from the contact's image on the opposite face, the path in the
+        # periodic cover, so the faces it meets after the wrap act in path order. The start is set on that face's bound
+        # and the end moved by the box's span along the axis.
         wrap = np.flatnonzero(action == "periodic")
         if wrap.size:
             axis = np.argmax(np.abs(nk[wrap]), axis=1)
@@ -452,10 +453,10 @@ def reflect_at_first_contacts(
 def _reaches_no_surface(
     domain: ImplicitDomain, b: np.ndarray, phi: np.ndarray, length: np.ndarray, eps: float
 ) -> np.ndarray:
-    """Which segments a -> b provably reach no surface of a domain that is not convex (#2733), given ``phi`` = phi(a),
-    a start inside: one shorter than ``|phi(a)| - eps``, since ``|phi|`` bounds the distance to the boundary from below
-    for the library's leaves and CSG nodes. Never a sample: a skip by sampling or by a distance heuristic is #2707's
-    tunnelling again. (A convex domain's skip, an end inside, is read in `reflect_at_first_contacts`.)"""
+    """Which segments a -> b provably reach no surface of a domain that is not convex, given ``phi`` = phi(a), a start
+    inside: one shorter than ``|phi(a)| - eps``, since ``|phi|`` bounds the distance to the boundary from below for
+    the library's leaves and CSG nodes. Never a sample: a skip by sampling or by a distance heuristic would let a
+    step pass through an obstacle. (A convex domain's skip, an end inside, is read in `reflect_at_first_contacts`.)"""
     return length < np.abs(phi) - eps
 
 
