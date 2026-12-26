@@ -585,7 +585,7 @@ def test_a_linear_coupling_cost_solves_as_the_same_potential_at_hjb_gfdm_colloca
         with warnings.catch_warnings():
             # The neighbourhoods' and the pair's diagnostics (duality mismatch) are not this pin's subject.
             warnings.simplefilter("ignore", UserWarning)
-            hjb = HJBGFDMSolver(problem, collocation_points=points, monotonicity_scheme="none")
+            hjb = HJBGFDMSolver(problem, collocation_points=points)
             if route == "coupled":
                 return np.asarray(problem.solve(hjb_solver=hjb, fp_solver=FPFDMSolver(problem), config=_PICARD).U)
             x = _x(problem)

@@ -212,9 +212,6 @@ class GFDMConfig(BaseConfig):
         Weight function type (default: "wendland")
     weight_scale : float
         Weight scale parameter (default: 1.0)
-    monotonicity_scheme : Literal["none", "joint_socp"]
-        Monotone stencil construction, as ``HJBGFDMSolver(monotonicity_scheme=)``. The QP sub-config that
-        selected the derivative-coefficient QP is deleted (#1689).
     neighborhood : NeighborhoodConfig
         Neighborhood construction settings
     derivative : DerivativeConfig
@@ -229,7 +226,6 @@ class GFDMConfig(BaseConfig):
     taylor_order: int = Field(default=2, ge=1, le=2)
     weight_function: str = "wendland"
     weight_scale: float = Field(default=1.0, gt=0)
-    monotonicity_scheme: Literal["none", "joint_socp"] = "none"
     neighborhood: NeighborhoodConfig = Field(default_factory=NeighborhoodConfig)
     derivative: DerivativeConfig = Field(default_factory=DerivativeConfig)
     boundary_accuracy: BoundaryAccuracyConfig = Field(default_factory=BoundaryAccuracyConfig)

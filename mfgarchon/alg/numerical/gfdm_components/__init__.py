@@ -8,7 +8,7 @@ Components:
 - GridCollocationMapper: Bidirectional grid ↔ collocation interpolation
 - BoundaryHandler: Boundary operations, LCR, ghost nodes
 - NeighborhoodBuilder: Stencil construction, Taylor matrices
-- GuardedFanParameters: the parameters of ``monotonicity_scheme="positive_qp_fan"``
+- JointSOCP, PositiveQPFan: the two monotone constructions ``HJBGFDMSolver(stencil=)`` takes
 
 Benefits of Composition:
 ------------------------
@@ -23,12 +23,14 @@ See docs/development/PARTICLE_SOLVER_TEMPLATE.md for composition pattern guide.
 
 from .boundary_handler import BoundaryHandler
 from .grid_collocation_mapper import GridCollocationMapper
+from .joint_socp import JointSOCP
 from .neighborhood_builder import NeighborhoodBuilder
-from .positive_qp_fan import GuardedFanParameters
+from .positive_qp_fan import PositiveQPFan
 
 __all__ = [
     "BoundaryHandler",
     "GridCollocationMapper",
-    "GuardedFanParameters",
+    "JointSOCP",
     "NeighborhoodBuilder",
+    "PositiveQPFan",
 ]

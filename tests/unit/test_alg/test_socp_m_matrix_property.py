@@ -20,7 +20,7 @@ the signed drift term flips an off-diagonal positive once
 condition; ``critical_drift_for_dmp``). Note this off-diagonal *sign* condition is
 **dt-independent** — a smaller dt restores diagonal dominance but not the sign. So
 the discrete maximum principle holds only in the diffusion-dominated regime
-``|alpha| <= alpha_crit``; the runtime ``check_dmp`` guard warns when a solve
+``|alpha| <= alpha_crit``; the runtime ``JointSOCP(check_dmp=True)`` guard warns when a solve
 exceeds it.
 """
 
@@ -30,6 +30,7 @@ import pytest
 
 import numpy as np
 
+from mfgarchon.alg.numerical.gfdm_components import JointSOCP
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 
@@ -74,8 +75,7 @@ def _make_solver(sigma: float, n_x: int = 21):
         problem,
         collocation_points,
         delta=0.15,
-        monotonicity_scheme="joint_socp",
-        monotonicity_application="precompute",
+        stencil=JointSOCP(),
     )
 
 
@@ -410,9 +410,7 @@ def _make_solver_check_dmp(sigma: float, check_dmp: bool, n_x: int = 21):
         problem,
         x_coords,
         delta=0.15,
-        monotonicity_scheme="joint_socp",
-        monotonicity_application="precompute",
-        check_dmp=check_dmp,
+        stencil=JointSOCP(check_dmp=check_dmp),
     )
 
 
@@ -429,7 +427,7 @@ def test_dmp_guard_fires_on_real_solve_path(mfg_caplog):
     silently returned. After the fix: _build_differentiation_matrices() is called lazily
     inside _maybe_warn_dmp so the guard actually runs.
 
-    Pinning condition: a joint_socp solve with check_dmp=True in advection-dominated
+    Pinning condition: a ``JointSOCP(check_dmp=True)`` solve in advection-dominated
     1D regime (small sigma, steep u_terminal) must emit the DMP warning via
     solve_hjb_system(), WITHOUT any manual pre-build of _D_grad.
     """

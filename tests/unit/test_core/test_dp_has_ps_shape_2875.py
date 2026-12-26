@@ -49,6 +49,7 @@ import pytest
 
 import numpy as np
 
+from mfgarchon.alg.numerical.gfdm_components import JointSOCP
 from mfgarchon.core.hamiltonian import (
     CongestionHamiltonian,
     ControlCostBase,
@@ -164,7 +165,7 @@ def _linearised(dim):
 
 def _gfdm(**options):
     def run(h):
-        if options.get("monotonicity_scheme") == "joint_socp":
+        if options.get("stencil") is not None:
             pytest.importorskip("cvxpy", reason="joint_socp requires cvxpy (the `numerical` extra)")
         from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 
@@ -256,7 +257,7 @@ READS = {
     "HJB-GFDM joint_socp Newton": (
         "HJBGFDMSolver._compute_hjb_jacobian_sparse",
         "dp",
-        _gfdm(monotonicity_scheme="joint_socp", monotonicity_application="precompute"),
+        _gfdm(stencil=JointSOCP()),
         "m of shape ()",
         [("lead", _point, (1,), (1, 1)), ("double", _point, (1,), (2,))],
     ),

@@ -1,7 +1,7 @@
 """HJB-GFDM against exact solutions on the BC cells #2512 (a) still owed it: NEUMANN with a datum in 2-D, ROBIN in 2-D
 and positive_qp_fan's NEUMANN, both by routing, and PERIODIC in 1-D and 2-D (stage A2a).
 
-Every solve is on the default configuration, ``monotonicity_scheme="none"`` with Newton (user ruling 2026-10-22, #2512
+Every solve is on the default configuration, ``stencil=None`` with Newton (user ruling 2026-10-22, #2512
 comment 6333790265), except positive_qp_fan's routing pin, which is that configuration's own cell. Each fixture is
 exp17's construction, as `test_positive_qp_fan_reflecting_1689` builds it: ``u* = phi + C (T - t)`` with ``m*`` frozen
 and ``V`` absorbing the residual, so the equation holds exactly, and implicit Euler is exact in time, so the error is
@@ -85,6 +85,7 @@ from test_positive_qp_fan_reflecting_1689 import (
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.gfdm_components import PositiveQPFan
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
@@ -268,7 +269,7 @@ def test_positive_qp_fan_reads_a_zero_neumann_datum_as_its_reflecting_face():
                 collocation_points=points,
                 boundary_indices=boundary,
                 delta=0.15,
-                monotonicity_scheme="positive_qp_fan",
+                stencil=PositiveQPFan(),
                 inner_solver="howard",
             )
             return np.asarray(

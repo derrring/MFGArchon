@@ -572,10 +572,7 @@ def _gfdm_pair(problem, carriage):
     own = no_flux_bc(dimension=1)
     hjb_kw = {"boundary_conditions": own} if carriage in ("both", "HJB only") else {}
     fp_kw = {"boundary_conditions": own} if carriage == "both" else {}
-    # monotonicity_scheme="none" is the solver's default, named so it does not warn
-    return HJBGFDMSolver(problem, collocation_points=points, monotonicity_scheme="none", **hjb_kw), FPFDMSolver(
-        problem, **fp_kw
-    )
+    return HJBGFDMSolver(problem, collocation_points=points, **hjb_kw), FPFDMSolver(problem, **fp_kw)
 
 
 def _changes_the_bc_after(hjb, problems, solves: int):

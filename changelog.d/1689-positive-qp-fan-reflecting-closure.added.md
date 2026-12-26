@@ -1,4 +1,4 @@
-- **`monotonicity_scheme="positive_qp_fan"` closes reflecting faces** (#1689 PR 4). A no-flux or Neumann face with
+- **`stencil=PositiveQPFan()` closes reflecting faces** (#1689 PR 4). A no-flux or Neumann face with
   the datum 0 of an axis-aligned box, whole faces in any combination with Dirichlet faces, is closed by two
   rows, each admitted by its certificate:
   - **a mirror row** on every interior node whose nearest reflecting face lies within `MIRROR_REACH` = 3/5 of its

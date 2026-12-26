@@ -105,7 +105,7 @@ def _meshless(use_newton: bool) -> MeshlessGalerkinHJBSolver:
 def _gfdm() -> HJBGFDMSolver:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return HJBGFDMSolver(_grid_problem(), np.linspace(0.0, 1.0, 15)[:, None], monotonicity_scheme="none")
+        return HJBGFDMSolver(_grid_problem(), np.linspace(0.0, 1.0, 15)[:, None])
 
 
 M_15, U_15, ITERATE_15 = np.ones((11, 15)) / 15, np.zeros(15), np.zeros((11, 15))

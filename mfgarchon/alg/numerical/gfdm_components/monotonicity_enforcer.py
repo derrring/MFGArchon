@@ -36,7 +36,7 @@ def verify_assembled_m_matrix(
     large relative to $D$ (a Péclet-like condition; see :func:`critical_drift_for_dmp`). This
     checks the assembled system directly.
 
-    The ``joint_socp`` scheme therefore does not provide an a-priori discrete-maximum-principle
+    ``JointSOCP`` therefore does not provide an a-priori discrete-maximum-principle
     (DMP) guarantee for the assembled system. The DMP claim for a *given* problem and
     discretization should be backed by running this check (the scoped claim): a passing
     ``is_m_matrix`` result certifies the assembled M-matrix / DMP property for that specific run, on the rows it

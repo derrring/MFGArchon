@@ -248,9 +248,6 @@ def _map_gfdm_to_hjb_kwargs(gfdm_cfg: Any, kwargs: dict[str, Any]) -> None:
     if "congestion_mode" in gfdm_cfg.model_fields_set:
         kwargs["congestion_mode"] = gfdm_cfg.congestion_mode
 
-    if "monotonicity_scheme" in gfdm_cfg.model_fields_set:
-        kwargs["monotonicity_scheme"] = gfdm_cfg.monotonicity_scheme
-
     # Neighborhood sub-config
     if "mode" in gfdm_cfg.neighborhood.model_fields_set:
         kwargs["neighborhood_mode"] = gfdm_cfg.neighborhood.mode

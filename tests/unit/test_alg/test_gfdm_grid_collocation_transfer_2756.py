@@ -64,7 +64,6 @@ def _solve(problem, points, M, u_terminal_values, **solver_kwargs):
     solver = HJBGFDMSolver(
         problem,
         collocation_points=np.asarray(points, dtype=float).reshape(len(points), -1),
-        monotonicity_scheme="none",
         **solver_kwargs,
     )
     U0 = np.tile(u_terminal_values, (_NT + 1, 1))

@@ -1172,7 +1172,7 @@ def why_the_cost_is_not_the_hamiltonians(hamiltonian: Any, cost: type | tuple[ty
     A reader that takes a quantity from the cost, or from the Lagrangian derived from it, in place of the Hamiltonian's
     own methods reads it only for a ``SeparableHamiltonian`` or ``QuadraticMFGHamiltonian`` and a cost of ``cost``
     (default: every cost class the library ships), exactly as the library ships them (`_why_not_as_it_ships`). User
-    ruling, 2026-11-11: the class rule, for the semi-Lagrangian DPP path, GFDM Howard and positive_qp_fan."""
+    ruling, 2026-11-11: the class rule, for the semi-Lagrangian DPP path, GFDM Howard and `PositiveQPFan`."""
     costs = (
         (QuadraticControlCost, L1ControlCost, BoundedControlCost, _MoreauYosidaControlCost) if cost is None else cost
     )

@@ -207,7 +207,7 @@ def test_a_source_read_on_two_sets_of_points_is_compared_on_each(clipped):
 
     def solve():
         problem = _problem(1.0, source_term_hjb=source)
-        hjb_solver = HJBGFDMSolver(problem, collocation_points=collocation.reshape(-1, 1), monotonicity_scheme="none")
+        hjb_solver = HJBGFDMSolver(problem, collocation_points=collocation.reshape(-1, 1))
         with pytest.warns(UserWarning, match="DUALITY MISMATCH"):  # the case's pair: GFDM and FDM, by design
             return problem.solve(
                 hjb_solver=hjb_solver, fp_solver=FPFDMSolver(problem), max_iterations=1, tolerance=1e-6, verbose=False

@@ -69,7 +69,6 @@ def _gfdm(segments, points=None, delta=0.25) -> HJBGFDMSolver:
             _problem(grid, nt=4),
             collocation_points=grid.get_spatial_grid() if points is None else points,
             delta=delta,
-            monotonicity_scheme="none",
         )
 
 

@@ -20,7 +20,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 
 from mfgarchon.alg.numerical.coupling.base_mfg import BaseCouplingIterator
-from mfgarchon.alg.numerical.gfdm_components import monotonicity_enforcer
+from mfgarchon.alg.numerical.gfdm_components import JointSOCP, monotonicity_enforcer
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
@@ -123,7 +123,6 @@ def _solver(
             problem,
             collocation_points=np.asarray(points).reshape(-1, 1),
             delta=0.2,
-            monotonicity_scheme="none",
             llf_augmentation=llf_augmentation,
             llf_l_H=llf_l_H,
             max_newton_iterations=max_newton_iterations,
@@ -385,7 +384,6 @@ def test_native_2d_grid_field_is_mapped_to_collocation_points():
             problem,
             collocation_points=collocation,
             delta=1.5,
-            monotonicity_scheme="none",
         )
 
     solver.solve_hjb_system(
@@ -411,7 +409,6 @@ def test_ambiguous_2d_field_requires_explicit_solve_override():
             problem,
             collocation_points=collocation,
             delta=1.5,
-            monotonicity_scheme="none",
         )
 
     solver.solve_hjb_system(
@@ -520,18 +517,15 @@ def test_dmp_guard_uses_each_nodes_resolved_diffusion(monkeypatch):
         "critical_drift_for_dmp",
         capture_diffusion,
     )
-    solver.check_dmp = True
-    solver.monotonicity_scheme = "joint_socp"
+    solver.stencil = JointSOCP(check_dmp=True)
     solver._maybe_warn_dmp(np.zeros(_N))
 
     next_field = field[::-1].copy()
     x = np.linspace(0.0, 1.0, _N)
     M = np.tile(np.exp(-10 * (x - 0.5) ** 2), (solver.problem.Nt + 1, 1))
-    solver.check_dmp = False
-    solver.monotonicity_scheme = "none"
+    solver.stencil = None
     solver.solve_hjb_system(M, 0.5 * x**2, **_volatility(next_field))
-    solver.check_dmp = True
-    solver.monotonicity_scheme = "joint_socp"
+    solver.stencil = JointSOCP(check_dmp=True)
     solver._maybe_warn_dmp(np.zeros(_N))
 
     assert len(captured) == 2

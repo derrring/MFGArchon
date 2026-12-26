@@ -145,7 +145,6 @@ def _grid_problem(bc=None) -> MFGProblem:
             p,
             collocation_points=np.linspace(0, 1, 11).reshape(-1, 1),
             boundary_conditions=bc,
-            monotonicity_scheme="none",
         ),
         lambda p, bc: MeshlessGalerkinFPSolver(
             p, collocation_points=np.linspace(0, 1, 11).reshape(-1, 1), delta=0.35, boundary_conditions=bc

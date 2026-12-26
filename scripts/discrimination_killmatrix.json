@@ -9273,9 +9273,6 @@
     "tests/unit/test_alg/test_positive_qp_fan_1689.py::test_positive_qp_fan_refuses_what_it_cannot_make_monotone[one dimension]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_positive_qp_fan_1689.py::test_positive_qp_fan_refuses_what_it_cannot_make_monotone[positive_qp_fan= with another scheme]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_positive_qp_fan_1689.py::test_positive_qp_fan_refuses_what_it_cannot_make_monotone[the Newton inner solver]": [
       "optimal_control_sign"
     ],
@@ -16725,7 +16722,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3625,
+      "kill_count": 3624,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -19065,7 +19062,6 @@
         "tests/unit/test_alg/test_positive_qp_fan_1689.py::test_positive_qp_fan_refuses_what_it_cannot_make_monotone[a fan that cannot close]",
         "tests/unit/test_alg/test_positive_qp_fan_1689.py::test_positive_qp_fan_refuses_what_it_cannot_make_monotone[ghost nodes]",
         "tests/unit/test_alg/test_positive_qp_fan_1689.py::test_positive_qp_fan_refuses_what_it_cannot_make_monotone[one dimension]",
-        "tests/unit/test_alg/test_positive_qp_fan_1689.py::test_positive_qp_fan_refuses_what_it_cannot_make_monotone[positive_qp_fan= with another scheme]",
         "tests/unit/test_alg/test_positive_qp_fan_1689.py::test_positive_qp_fan_refuses_what_it_cannot_make_monotone[the Newton inner solver]",
         "tests/unit/test_alg/test_positive_qp_fan_1689.py::test_positive_qp_fan_solves_the_discrete_bellman_equation_at_a_control_cost_other_than_one",
         "tests/unit/test_alg/test_positive_qp_fan_reflecting_1689.py::test_a_stored_all_zero_datum_reflects",
