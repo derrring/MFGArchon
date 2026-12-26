@@ -219,7 +219,6 @@ class HamiltonianMixin:
     Provides:
     - H(): Hamiltonian evaluation
     - dH_dm(): Hamiltonian derivative w.r.t. density
-    - get_hjb_residual_m_coupling_term(): Coupling terms
 
     Required attributes from the inheriting class:
     - components: MFGComponents | None
@@ -505,21 +504,6 @@ class HamiltonianMixin:
 
         # Call class-based Hamiltonian.dp() directly: dp(t, x, p, m)
         return H_class.dp(x=x, m=m_at_x, p=p, t=current_time)
-
-    def get_hjb_residual_m_coupling_term(
-        self,
-        M_density_at_n_plus_1: np.ndarray,
-        U_n_current_guess_derivatives: dict[str, np.ndarray],
-        x_idx: int,
-        t_idx_n: int,
-    ) -> float | None:
-        """Optional coupling term for residual computation.
-
-        Issue #673: Coupling is now part of the HamiltonianBase class.
-        This method returns None - coupling handled via H.dm().
-        """
-        # Issue #673: Coupling is inside Hamiltonian - no separate coupling_func
-        return None
 
 
 # ============================================================================

@@ -41,7 +41,7 @@ def _u(t, x):
     return G + np.exp(-D * K**2 * (T - t)) * np.sin(K * x)
 
 
-def _error(nx: int, analytic_jacobian: bool, length: float) -> tuple[float, np.ndarray]:
+def _error(nx: int, length: float) -> tuple[float, np.ndarray]:
     def _source(t, x):
         u_x = np.exp(-D * K**2 * (T - t)) * K * np.cos(K * np.asarray(x[0], dtype=float) / length)
         return 0.5 * u_x**2
@@ -56,7 +56,7 @@ def _error(nx: int, analytic_jacobian: bool, length: float) -> tuple[float, np.n
     )
     problem = MFGProblem(geometry=grid, T=T, Nt=NT, volatility=SIGMA * length, components=comps)
     x = np.asarray(grid.coordinates[0]) / length
-    solver = HJBFDMSolver(problem, analytic_jacobian=analytic_jacobian)
+    solver = HJBFDMSolver(problem)
     U = solver.solve_hjb_system(
         M_density=np.ones((NT + 1, nx)),
         U_terminal=_u(T, x),
@@ -70,17 +70,11 @@ def _error(nx: int, analytic_jacobian: bool, length: float) -> tuple[float, np.n
     return float(np.abs(U0 - _u(0.0, x)).max()), U0
 
 
-@pytest.mark.parametrize(
-    ("analytic_jacobian", "length"),
-    [(True, 1.0), (False, 1.0), (True, 4e-14), (False, 4e-14)],
-    ids=["vectorised", "per_point", "vectorised, tiny box", "per_point, tiny box"],
-)
-def test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order(analytic_jacobian: bool, length: float):
-    """Both residual exits: `analytic_jacobian=False` takes the per-point residual loop, which carries
-    its own copy of the wall-row substitution's call; without it that path's error grew to 2.5e+03 -> 6.8e+03."""
+@pytest.mark.parametrize("length", [1.0, 4e-14], ids=["unit box", "tiny box"])
+def test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order(length: float):
     errors = []
     for nx in (41, 81, 161):
-        err, U0 = _error(nx, analytic_jacobian, length)
+        err, U0 = _error(nx, length)
         assert U0[0] == G, f"left wall {U0[0]} against g = {G}"
         assert U0[-1] == G, f"right wall {U0[-1]} against g = {G}"
         errors.append(err)

@@ -696,11 +696,12 @@ Where a value is judged:
   - the source by its part: `source_term_hjb`, `coupling_cost`, `nonlocal_operator`.
 
   A row non-finite with every read finite is a failed step, and #2644's policy reports it;
-- **the Hamiltonian's `dp`, on two or more dimensions**, where that step's Jacobian reads it: at a node that is not
+- **the Hamiltonian's `dp`**, where that step's Jacobian reads it: at a node that is not
   Dirichlet, with $p$ finite there and the residual finite everywhere. A $\partial_p H$ written so that it divides 0 by
   0 at $p = 0$, such as $p/\lvert p\rvert^{1/2}$ for $H = \lvert p\rvert^{3/2}/1.5$, is refused at the first such
   node. Return its value there, 0 for this $H$, or, where `dp` is a `HamiltonianBase` subclass's own, leave it out, and
-  the library differences $H$;
+  the library differences $H$. A non-finite entry of the matrix that `HJBFDMSolver(jacobian=...)` returns is refused
+  under the same conditions;
 - **FP-FDM's and FP-FVM's time step**, on a step whose result is non-finite. The step's reads, in the order it reads
   them: the velocity (`drift_field`, or the optimal control the coupling hands), $U$ (`potential_field`) or a callable
   drift's output; the volatility or its tensor; the source. The step runs again with every non-finite entry set to 0,
@@ -759,10 +760,7 @@ Stated limits:
   such as a callable it re-evaluates, is not named, and the order goes on to the next read; with none named, the step's
   own failure stands, #2644's `ConvergenceError` for a failed Newton step. A `NonFiniteReadError`, a refusal of a
   callable (`CallableRefusedError`, § *A body must read a batch and a point the same*) and a programming error are let
-  out (`run_a_naming_read`);
-- in 1-D, a non-finite value that enters only the Newton step's Jacobian, the Hamiltonian's `dp`, is not named: the
-  step's own failure stands under #2644's policy, as before. The naming does not build a Jacobian the step did not
-  build; how the HJB namings ask the step is #2993's.
+  out (`run_a_naming_read`).
 
 Not read here yet (#2975, stage 2): FP-SL, HJB-FEM, the weak-form FP, GFDM, Howard and the meshless solvers
 (experimental, § *The meshless Galerkin pair is experimental*) beyond their doors; HJB-WENO's source, which it refuses only at the next stage and under the Hamiltonian's name; HJB-SL's source in either dimension (`_source_increment`, added after the value update), its
@@ -960,9 +958,7 @@ Who builds one:
 - **HJB-GFDM** builds them only with `stencil=JointSOCP()`; its
   default batch path passes gradient arrays of shape `(N, d)`.
 - **HJB-FDM** never builds one. It computes on NumPy (#2844) and evaluates $H$ in one batch on gradient arrays, in
-  every dimension. Its 1-D residual and Jacobian call `problem.H()` per point, with the legacy dict
-  `{(0,): u, (1,): p}`, only with `analytic_jacobian=False` (#1884). A Hamiltonian evaluated in batch must give, at every node, what it
-  gives at that node alone; `0.5*p[0]**2` does not, since in batch `p[0]` is node 0's momentum. A problem
+  every dimension. A Hamiltonian evaluated in batch must give, at every node, what it gives at that node alone; `0.5*p[0]**2` does not, since in batch `p[0]` is node 0's momentum. A problem
   checks this when it takes the Hamiltonian (§ *Callable signatures*) and refuses such a Hamiltonian. Write it row-wise,
   as in `0.5*np.sum(p**2, axis=-1)`.
 - **HJB semi-Lagrangian** passes arrays and does not use them. No FP solver uses them.
@@ -1133,6 +1129,7 @@ control $\alpha$ occupies the $Du$ slot, being its conjugate variable.
 | a graph coupling's `coupling_hjb`, `coupling_fp` | `(t, i, j, v_j, m_j)` |
 | `ControlCostBase.optimal_control` / `.lagrangian` | `(p)` / `(alpha)` |
 | `HJBHowardSolver`'s `control_lagrangian` | `(alpha)` |
+| `HJBFDMSolver`'s `jacobian` | `(t, u, m)` |
 | a conditional Hamiltonian / a conditional terminal cost | `(t, x, p, m, theta)` / `(x, theta)` |
 | a level set's `velocity`, a sampler's `navigable`, Nitsche's `f` / `u_exact` | `(x)` |
 | `ImplicitHeatSolver`'s `forcing` | `(t, x)` |
@@ -2104,9 +2101,9 @@ holds.
   allowance below. A name resolves to the problem's own where it differs from what it resolves to on the nearest class
   of the problem's MRO that is an MFGProblem the library defines; a name no library class defines is the problem's own
   wherever the problem has it.
-- **A retired name**: a subclass's own `hamiltonian`, `terminal_cost`, `g`, `rho0`, `initial_density`, `f`, `sigma` or
-  `setup_components`, or one set on the problem before `MFGProblem.__init__` runs, that is not None
-  (`route_inputs.RETIRED_NAMES`), names the library defined on a subclass or taught a problem to define, and which no
+- **A retired name**: a subclass's own `hamiltonian`, `terminal_cost`, `g`, `rho0`, `initial_density`, `f`, `sigma`,
+  `setup_components` or `get_hjb_residual_m_coupling_term`, or one set on the problem before `MFGProblem.__init__` runs, that is not None
+  (`route_inputs.RETIRED_NAMES`), names the library defined on a problem or taught one to define, and which no
   route reads. The refusal names the input that gives it: the Hamiltonian, the terminal condition, the initial density,
   the volatility, the Hamiltonian's `potential=` or `coupling=` for a running cost (`conditional_hamiltonian=` with a
   noise process), and the constructor for the components. A method of another name is the user's own.

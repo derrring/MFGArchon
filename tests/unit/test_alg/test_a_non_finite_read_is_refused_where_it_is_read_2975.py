@@ -763,24 +763,6 @@ def test_an_override_array_is_read_where_it_decides_the_diffusion_branch():
 # --- Review 1's repros, each at its 4ca7c9e0 outcome (the approver's ruling 6 of 2026-11-17). ---
 
 
-def test_the_per_point_residual_names_the_term_it_read():
-    """A1: HJBFDMSolver(analytic_jacobian=False) takes the per-point residual, whose naming was off."""
-    from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
-    from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
-
-    problem = _problem({"potential": lambda t, x: _at(x, _near(0.3), NAN)})
-    with pytest.raises(
-        NonFiniteReadError,
-        match=r"HJBFDMSolver's Newton step: SeparableHamiltonian's potential " + OWN + r": .*, x=\[0\.3",
-    ):
-        problem.solve(
-            hjb_solver=HJBFDMSolver(problem, analytic_jacobian=False),
-            fp_solver=FPFDMSolver(problem),
-            max_iterations=20,
-            verbose=False,
-        )
-
-
 @pytest.mark.filterwarnings("ignore:Newton stopped:RuntimeWarning", "ignore::scipy.sparse.linalg.MatrixRankWarning")
 @pytest.mark.parametrize("dimension", [1, 2])
 def test_a_source_that_returns_one_number_is_named(dimension):
@@ -1015,8 +997,7 @@ def _sl_wall_nan(method, bc, amplitude, node=(0.0, 0.6), t_hit=0.4, bad=NAN):
 
 
 def _x14(overflow):
-    """The per-point Newton path (`analytic_jacobian=False`), whose start-state residual overflows from finite reads: U at
-    T a zigzag, so -D U_xx is 1e308 at every other row, and a constant potential 1e308 against its twin's 0. Under
+    """1-D HJB-FDM, whose start-state residual overflows from finite reads: U at T a zigzag, so -D U_xx is 1e308 at every other row, and a constant potential 1e308 against its twin's 0. Under
     "record" both return the same U."""
     from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 
@@ -1028,9 +1009,7 @@ def _x14(overflow):
         m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0], dtype=float),
     )
     terminal = 1e308 * 0.1**2 / (4 * sigma**2 / 2) * (-1.0) ** np.arange(11)
-    solver = HJBFDMSolver(
-        problem, analytic_jacobian=False, advection_scheme="gradient_centered", on_inner_failure="record"
-    )
+    solver = HJBFDMSolver(problem, advection_scheme="gradient_centered", on_inner_failure="record")
     return solver.solve_hjb_system(M_density=np.ones((6, 11)), U_terminal=terminal, U_coupling_prev=np.zeros((6, 11)))
 
 
@@ -1099,7 +1078,7 @@ def _weno(nan):
     ("solve", "refusal"),
     [
         pytest.param(_sl_wall_nan("none", "no-flux", 2.0), None, id="B-1: SL none, no-flux, sub-steps"),
-        pytest.param(_x14, None, id="X14: the per-point path's overflow"),
+        pytest.param(_x14, None, id="X14: 1-D, the start-state residual overflows"),
         pytest.param(_x20("all"), None, id="X20: a Dirichlet wall's potential"),
         pytest.param(_x20("x_min"), None, id="X20: a Dirichlet wall's potential, x_min only"),
         pytest.param(_weno, None, id="WENO_DOOR_EXTRA: U_coupling_prev"),
@@ -1121,8 +1100,8 @@ def _weno(nan):
 def test_a_naming_does_not_refuse_what_main_returned(solve, refusal):
     """Class 2, a naming does not refuse what main returned (#2981's review 4). Where the step discards the NaN, the
     solve returns its twin's bytes, as c20b23e3 did. A naming that judged it first refused instead: HJB-SL's per-node
-    value update before the sub-step's no-flux boundary write overwrote the wall row (B-1), the per-point path's naming
-    without H's value recorded (X14), the n-D naming without the Dirichlet wall rows masked, or masked transposed, which
+    value update before the sub-step's no-flux boundary write overwrote the wall row (B-1), the 1-D naming
+    handed the residual for H's value (X14), the n-D naming without the Dirichlet wall rows masked, or masked transposed, which
     an x_min-only wall tells apart (X20), and a WENO door that reads `U_coupling_prev` (WENO_DOOR_EXTRA). Where the
     NaN enters HJB-SL's result -- a whole step makes no boundary write, ADI reads both periodic copies through their
     mean, and on a sub-step ADI runs before the no-flux write and carries the wall's NaN inward -- the step's result

@@ -843,8 +843,7 @@ def test_each_public_name_a_route_could_read_off_a_problem_is_an_input_or_an_acc
 # record; `hamiltonian` joined the retired names by #1919 7346783248): what the refusal of a problem's own advises
 RULED_KINDS = {
     "the Hamiltonian": (
-        "H", "hamiltonian_class", "lagrangian_class", "dH_dp", "dH_dm", "get_hjb_residual_m_coupling_term",
-        "running_cost",
+        "H", "hamiltonian_class", "lagrangian_class", "dH_dp", "dH_dm", "running_cost",
     ),
     "the coupling costs": ("declared_coupling_cost", "coupling_energy", "declared_terminal_coupling", "terminal_energy"),
     "the initial density": ("get_m_initial",),
@@ -858,7 +857,7 @@ RULED_RETIRED = {
     "terminal_cost": "the terminal condition", "hamiltonian": "the Hamiltonian", "g": "the terminal condition",
     "rho0": "the initial density",
     "initial_density": "the initial density", "f": "the running cost", "sigma": "the volatility",
-    "setup_components": "the components", "Dx": "the domain",
+    "setup_components": "the components", "Dx": "the domain", "get_hjb_residual_m_coupling_term": "the Hamiltonian",
 }  # fmt: skip
 # The input each kind's advice must name
 ADVICE_NAMES = {
