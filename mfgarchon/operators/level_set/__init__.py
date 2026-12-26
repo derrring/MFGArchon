@@ -23,7 +23,7 @@ Architecture Pattern:
         ↓
     Update geometry → Resolve PDE (existing solvers unchanged)
         ↓
-    Leverages existing infrastructure (Issues #595-598)
+    Leverages existing infrastructure
 
 Mathematical Background:
     Level set evolution:
@@ -39,9 +39,6 @@ References:
 - Osher & Sethian (1988): Fronts propagating with curvature-dependent speed
 - Osher & Fedkiw (2003): Level Set Methods and Dynamic Implicit Surfaces
 - Sethian (1999): Level Set Methods and Fast Marching Methods
-
-Created: 2026-01-18 (Issue #592 - Level Set Methods)
-Part of: Issue #592 Phase 3.1 - Level Set Infrastructure
 """
 
 from mfgarchon.operators.level_set.core import LevelSetEvolver, LevelSetFunction
@@ -62,7 +59,7 @@ __all__ = [
     # Geometry computations
     "compute_curvature",
     "reinitialize",
-    # Eikonal solvers (Issue #664)
+    # Eikonal solvers
     "EikonalSolver",
     "FastMarchingMethod",
     "FastSweepingMethod",

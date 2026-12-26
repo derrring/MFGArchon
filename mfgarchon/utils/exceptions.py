@@ -55,11 +55,10 @@ class MFGSolverError(Exception):
 
 
 class ConvergenceError(MFGSolverError, RuntimeError):
-    """An iterative solve stopped without converging, so the iterate it reached is not the answer (#2644).
+    """An iterative solve stopped without converging, so the iterate it reached is not the answer.
 
-    The one convergence-failure class (#2673): ``mfgarchon.utils.ConvergenceError`` and
-    ``mfgarchon.alg.numerical.hjb_solvers.ConvergenceError`` are this class. It is a ``RuntimeError`` too, so an
-    ``except RuntimeError`` written before the two were merged still catches it.
+    The one convergence-failure class: ``mfgarchon.utils.ConvergenceError`` and
+    ``mfgarchon.alg.numerical.hjb_solvers.ConvergenceError`` are this class. It is a ``RuntimeError`` too.
 
     Attributes:
         solver_type: The solve that stopped ("newton", "fixed_point", "howard", ...).
@@ -105,7 +104,7 @@ def report_inner_failure(
     on_record: str = "",
     stacklevel: int = 2,
 ) -> None:
-    """The one owner of an inner iteration that stopped without converging (#2644).
+    """The one owner of an inner iteration that stopped without converging.
 
     A member hands its failure here and says nothing itself. The failure carries its own ``message``, and the owner
     decides by ``policy``:
@@ -122,8 +121,7 @@ def report_inner_failure(
     if policy != "record":
         raise ValueError(f"{solver}: an inner failure's policy is {policy!r}; it is 'raise' or 'record' (#2644).")
     if record is None:
-        # Dropping it would leave the solve's record empty, so a coupler reading it would certify over this step
-        # (#2644 review 1, S9).
+        # Dropping it would leave the solve's record empty, so a coupler reading it would certify over this step.
         raise RuntimeError(
             f"{solver}: an inner failure to be recorded has no record to go to, because this solve began none. A "
             "solver whose inner solve iterates begins one on entry (#2644)."
@@ -423,8 +421,7 @@ def check_numerical_stability(
     )
 
 
-# General library exceptions (Issue #546)
-# These are for non-solver errors (I/O, configuration, dependencies)
+# General library exceptions, for non-solver errors (I/O, configuration, dependencies)
 
 
 class LibraryError(Exception):

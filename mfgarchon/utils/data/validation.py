@@ -129,11 +129,9 @@ def validate_mfg_solution(U: NDArray[np.floating], M: NDArray[np.floating], stri
         # Check mass conservation
         if M.ndim >= 2:
             # Compute total mass at each time step
-            # #2145: the grid's measure, not `sum(m)*dx`. The end nodes hold half a cell each.
-            # This function has no geometry, so it keeps the [0,1] assumption it already made --
-            # harmless here because a uniform rescale of the weights cancels in the ratio below,
-            # while the CHOICE of functional does not: one of the two is conserved at a no-flux
-            # wall and the other is not, which is the whole of #2145.
+            # The grid's measure, not `sum(m)*dx`. The end nodes hold half a cell each. This function has no geometry,
+            # so it assumes [0,1]. That is harmless: a uniform rescale of the weights cancels in the ratio below. The
+            # choice of functional does not cancel: only the trapezoid mass is conserved at a no-flux wall.
             from mfgarchon.utils.numerical.quadrature import integrate_on_weights, quadrature_weights_1d
 
             if M.shape[1] > 1:

@@ -29,9 +29,6 @@ References:
     - Glowinski et al. (1984): Numerical Methods for Nonlinear Variational Problems
     - Achdou & Capuzzo-Dolcetta (2010): Mean Field Games: Numerical Methods
     - Cottle et al. (2009): The Linear Complementarity Problem
-
-Created: 2026-01-17 (Issue #591 - Phase 2.1: Constraint Protocols)
-Part of: Issue #589 Phase 2 (Tier 2 BCs - Variational Constraints)
 """
 
 from __future__ import annotations

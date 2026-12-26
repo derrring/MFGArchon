@@ -84,7 +84,6 @@ References:
   Method." World Scientific (2003).
 
 Author: MFGarchon Development Team
-Created: 2025-11-04
 """
 
 from __future__ import annotations

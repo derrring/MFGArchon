@@ -116,7 +116,7 @@ class SparseMatrixBuilder:
 
         Raises:
             NotImplementedError: If the grid declares some of its axes periodic: ``boundary_conditions`` is a wall's.
-            ValueError: If the grid declares every axis periodic: it has no wall for ``boundary_conditions`` (#3125).
+            ValueError: If the grid declares every axis periodic: it has no wall for ``boundary_conditions``.
         """
         from mfgarchon.geometry.protocols.topology import periodic_axes
 

@@ -136,10 +136,10 @@ U, M, iterations, err_u, err_m = result
 **Purpose**: Modern progress bars, timing, and performance monitoring using Rich.
 
 **Key Features**:
-- Beautiful progress bars using Rich (v0.16.15+)
+- Progress bars using Rich
 - Precise timing utilities
 - Iteration progress tracking with convergence monitoring
-- `tqdm` alias provided for backward compatibility (now points to `RichProgressBar`)
+- `tqdm`, another name for `RichProgressBar`
 
 **Main Components**:
 - `SolverTimer`: Context manager for timing operations
@@ -182,7 +182,7 @@ with solver_progress(max_iterations=50, "HJB Solver") as progress:
 - Timing-only decoration is `time_solver_operation`, in `progress.py`
 
 A wrapper that decides a solve's budget, tolerance or progress for it is not provided: a solve reads each from its own
-arguments or its config (#2922).
+arguments or its config.
 
 **Benefits**:
 - Zero-effort enhancement of existing solvers
@@ -381,12 +381,10 @@ pip install colorlog
 ## 📈 Performance Impact
 
 ### Progress Monitoring
-- **Overhead**: <1% for typical solver operations
 - **Benefits**: Real-time feedback, better user experience
 - **Recommendation**: Enable by default
 
 ### Validation
-- **Overhead**: <0.1% for array validation
 - **Benefits**: Early error detection, better debugging
 - **Recommendation**: Use in development and production
 

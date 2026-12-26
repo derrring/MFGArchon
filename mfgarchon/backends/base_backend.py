@@ -4,25 +4,16 @@
 never sees a `BoundaryConditions`, never resolves a `BCType`, and holds no solver logic. A caller
 that needs a boundary condition applied is one layer too low.
 
-**What a backend is not.** Until 2026-08-17 this class also declared `hjb_step` and `fpk_step`,
-implemented in all five backends and called by **no solver in the package** -- a second, parallel
-solver family, alive only through its own tests and one example. They were what forced `dx: float`
-into the signature (3 of 29 methods), and `dx` is why the module read as unable to accept geometry
-"even in principle" (#1920). Removed; the question dissolves with them.
+**What a backend is not.** It has no step of an HJB or FP scheme, and takes no grid spacing: those are the solvers'.
 
-**Compiled kernels are a different axis.** Replacing a hot function with a compiled one -- numba
-today, Rust later -- does not change the array type and needs no dispatch layer or user choice: the
-function is simply faster. That belongs beside the function it replaces, not here. `NumbaBackend`
-is the counterexample: registered as a backend, it returns `np.array`/`np.zeros` like the numpy one
-and, after the step kernels went, contains zero `@njit`. It is a numpy backend under another name,
-and it is where a Rust "backend" would land if the distinction were not written down.
+**Compiled kernels are a different axis.** Replacing a hot function with a compiled one -- numba today, Rust later --
+does not change the array type and needs no dispatch layer or user choice: the function is simply faster. That belongs
+beside the function it replaces, not here.
 
-**Choosing a backend is not the user's problem.** scikit-learn and SciPy infer the namespace from
-the input array (Array API standard) rather than taking a name. This library still takes a name,
-which is a smaller interface than it looks: measured on this machine, torch is 9.2-361x slower than
-numpy and silently narrows float64 to float32 while the library asserts to 1e-10; jax's CPU sparse
-solve calls back into scipy; and there is no GPU target anywhere in `pyproject.toml` or `docs/`.
-Solvers pass `backend or "numpy"` for that reason.
+**Choosing a backend is not the user's problem.** scikit-learn and SciPy infer the namespace from the input array
+(Array API standard) rather than taking a name. This library still takes a name, and the default is numpy: torch is
+slower on this workload and on MPS narrows float64 to float32, below the library's tolerances, and jax's CPU sparse
+solve calls back into scipy. Solvers pass `backend or "numpy"` for that reason.
 """
 
 from __future__ import annotations
@@ -120,16 +111,12 @@ class BaseBackend(ABC):
     def std(self, a, axis=None):
         """Compute the POPULATION standard deviation (denominator ``N``, i.e. ``ddof=0``).
 
-        The convention is part of the contract, not left to the backing library. NumPy and
-        JAX default to ``ddof=0``; PyTorch defaults to Bessel-corrected ``unbiased=True``
-        (``N-1``). Leaving it unstated let four implementers each inherit their own
-        library's default, and TorchBackend silently returned a different quantity --
-        measured 0.314315110 against 0.312755227 for the same input, a ratio of exactly
+        The convention is part of the contract, not left to the backing library. NumPy and JAX default to ``ddof=0``;
+        PyTorch defaults to Bessel-corrected ``unbiased=True`` (``N-1``). The two differ by the factor
         ``sqrt(N/(N-1))``.
 
-        Population is chosen because three of the four already did it, and because these
-        arrays are discretised fields rather than samples from a population -- there is no
-        sampling correction to make.
+        Population is chosen because these arrays are discretised fields rather than samples from a population --
+        there is no sampling correction to make.
         """
 
     @abstractmethod

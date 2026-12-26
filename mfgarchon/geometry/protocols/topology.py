@@ -22,9 +22,6 @@ Example:
     if isinstance(geometry, SupportsManifold):
         metric = geometry.get_metric_tensor(points)
         # Use metric for geodesic Hamiltonian
-
-Created: 2026-01-17 (Issue #590 - Phase 1.1)
-Part of: Geometry & BC Architecture Implementation (Issue #589)
 """
 
 from __future__ import annotations
@@ -224,7 +221,6 @@ class SupportsLipschitz(Protocol):
             U ∩ ∂Ω = {y ∈ U : y_d = f(y₁, ..., y_{d-1})}
 
     Use Cases:
-        - GKS stability validation (Issue #535)
         - BC well-posedness checking
         - Numerical error analysis
         - Mesh quality validation
@@ -311,7 +307,6 @@ class SupportsLipschitz(Protocol):
             >>> assert not valid and "cusp" in msg.lower()
 
         Note:
-            - Used internally by GKS stability checker (Issue #535)
             - Validation may be expensive for complex geometries
             - For known-good geometries (TensorProductGrid), return True immediately
         """
@@ -352,7 +347,7 @@ class SupportsPeriodic(Protocol):
     """
 
     def get_bounds(self) -> tuple[NDArray[np.floating], NDArray[np.floating]]:
-        """The box ``(low, high)``: each periodic axis's period is its span, ``high - low`` (`periodic_axes`, #3125)."""
+        """The box ``(low, high)``: each periodic axis's period is its span, ``high - low`` (`periodic_axes`)."""
         ...
 
     @property
@@ -491,19 +486,14 @@ class SupportsPeriodic(Protocol):
             - Total distance: d = sqrt(∑_i d_i²)
             - Critical for nearest-neighbor queries on periodic domains
 
-        Implementers: do not restate the rule -- call
-        ``mfgarchon.geometry.boundary.periodic.wrap_displacement``, its single owner.
-        ~~d_i = min(|δ_i|, L_i - |δ_i|)~~ stood here as the normative form until 2026-08-08
-        and is wrong for |δ_i| > L_i: on a unit torus it gives 0.9 for a separation of 1.9
-        (true answer 0.1) and 6.7 for 7.7, a distance larger than the domain. Both shipped
-        implementers had transcribed it from this Note, which is how one rule became three
-        (Issue #1853; owner established in #1841, #1847).
+        Implementers: do not restate the rule -- call ``mfgarchon.geometry.boundary.periodic.wrap_displacement``, its
+        single owner. ``min(|δ_i|, L_i - |δ_i|)`` is not the rule: it is wrong for |δ_i| > L_i.
         """
         ...
 
 
 def validated_periodic_dims(periodic_dims: Sequence[int] | None, dimension: int) -> tuple[int, ...]:
-    """The axes a domain declares periodic, checked where the domain is built (#3125).
+    """The axes a domain declares periodic, checked where the domain is built.
 
     ``None`` declares none. Each entry is an axis of the domain, ``0`` to ``dimension - 1``, named once; the axes come
     back sorted.
@@ -525,7 +515,7 @@ def validated_periodic_dims(periodic_dims: Sequence[int] | None, dimension: int)
 
 
 def periodic_axes(geometry: Any) -> dict[int, float]:
-    """Which axes of ``geometry`` wrap, and with what period: the one answer (#3125).
+    """Which axes of ``geometry`` wrap, and with what period: the one answer.
 
     The axes are the ones the domain declares (``periodic_dimensions``, set by ``periodic_dims=`` when it is built),
     and each axis's period L is the span of its bounds, ``high - low``. A boundary condition does not decide it. A

@@ -16,10 +16,7 @@ Design Pattern:
             # Implementation for graph Laplacian L = D - A
             ...
 
-A grid's differential operators are not a trait: `mfgarchon.operators` builds them from the geometry (#3128).
-
-Created: 2026-01-17 (Issue #590 - Phase 1.1, extended in Phase 1.3)
-Part of: Geometry & BC Architecture Implementation (Issue #589)
+A grid's differential operators are not a trait: `mfgarchon.operators` builds them from the geometry.
 """
 
 from .graph import (

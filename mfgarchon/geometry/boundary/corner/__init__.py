@@ -1,5 +1,5 @@
 """
-Corner Handling for Boundary Conditions (Issue #521).
+Corner Handling for Boundary Conditions.
 
 This module provides unified corner handling across all solver types:
 
@@ -18,12 +18,12 @@ Velocity-based (specular reflection with corner_strategy):
     v_new = v - 2(v·n)n
 
 Normal-based (explicit strategy selection):
-    >>> from mfgarchon.geometry import DomainGeometry
-    >>> geom = DomainGeometry(bounds)
+    >>> from mfgarchon.geometry import TensorProductGrid, no_flux_bc
+    >>> geom = TensorProductGrid(bounds=bounds, Nx_points=[11, 11], boundary_conditions=no_flux_bc(dimension=2))
     >>> normal = geom.get_boundary_normal(point, corner_strategy="average")
 
-    Normal queries are methods on DomainGeometry because they need access
-    to geometry state. Available strategies: "average", "priority", "mollify".
+    Normal queries are methods on the geometry because they need access to geometry state. Available strategies:
+    "average", "priority", "mollify".
 
 Detection:
     >>> geom.is_near_corner(points)  # Boolean array
@@ -38,15 +38,11 @@ Module Structure:
 Architecture Notes:
     - Position functions are STATELESS (pure functions on arrays)
     - Velocity functions are STATELESS (pure functions, include normal computation)
-    - Normal queries need GEOMETRY STATE (methods on DomainGeometry)
-
-See Also:
-    - docs/development/CORNER_HANDLING_IMPLEMENTATION_STATUS.md
-    - Issue #521 for corner handling architecture
+    - Normal queries need GEOMETRY STATE (methods on the geometry)
 """
 
 # =============================================================================
-# Position-based functions (stateless, canonical implementation)
+# Position-based functions (stateless)
 # For a periodic axis, use mfgarchon.geometry.boundary.periodic instead
 # =============================================================================
 from .position import (

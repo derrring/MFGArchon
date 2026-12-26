@@ -1,31 +1,19 @@
 """
 Markov Chain Monte Carlo (MCMC) and Hamiltonian Monte Carlo (HMC) utilities.
 
-This module provides advanced MCMC methods for sampling from complex distributions
-in Mean Field Games, particularly useful for:
-- Bayesian inference in Neural MFG solvers (uncertainty quantification)
-- Sampling from equilibrium distributions in RL paradigm
-- Importance sampling from intractable posterior distributions
-- High-dimensional integration with complex geometry
+Samplers for a distribution known through its potential, up to a constant.
 
 Key Methods:
 - Metropolis-Hastings: General MCMC with acceptance/rejection
 - Hamiltonian Monte Carlo (HMC): Gradient-based MCMC using Hamiltonian dynamics
-- No-U-Turn Sampler (NUTS): Self-tuning HMC variant
+- HMC with a number of leapfrog steps set from the dimension (``NoUTurnSampler``, which is not NUTS)
 - Langevin Dynamics: Gradient-based sampling for smooth potentials
-- Ensemble samplers: Parallel chain methods for multimodal distributions
 
 Mathematical Framework:
 - Target Distribution: π(x) ∝ exp(-U(x)) where U(x) is potential energy
 - Hamiltonian: H(q,p) = U(q) + (1/2)p^T M^(-1) p
 - Hamilton's Equations: dq/dt = ∂H/∂p, dp/dt = -∂H/∂q
 - Metropolis Acceptance: α = min(1, exp(-ΔH))
-
-Applications in MFG:
-- Bayesian PINNs: Sample network weights to quantify uncertainty
-- Policy Sampling: Sample policies in MFRL from posterior distributions
-- Equilibrium Sampling: Sample from MFG equilibrium measures
-- Parameter Inference: Bayesian estimation of MFG model parameters
 """
 
 from __future__ import annotations
@@ -53,7 +41,7 @@ class MCMCConfig:
     # General MCMC parameters
     num_samples: int = 10000
     num_warmup: int = 1000  # Burn-in period
-    _: KW_ONLY  # the fields below are keyword-only (#2648)
+    _: KW_ONLY  # the fields below are keyword-only
     thinning: int = 1  # Take every nth sample
 
     # Step size and adaptation
@@ -401,22 +389,18 @@ class HamiltonianMonteCarlo(MCMCSampler):
 
 
 class NoUTurnSampler(HamiltonianMonteCarlo):
-    """No-U-Turn Sampler (NUTS) - self-tuning HMC variant."""
+    """HMC whose number of leapfrog steps is set from the dimension at the start. It is not the No-U-Turn sampler: it
+    builds no tree and tests for no U-turn."""
 
     def sample(self, initial_state: NDArray, num_samples: int) -> MCMCResult:
-        """Generate samples using NUTS algorithm."""
-        # Simplified NUTS implementation
-        # In practice, would implement the full tree doubling algorithm
+        """Draw ``num_samples`` states after the warm-up."""
 
-        # For now, use adaptive HMC with automatic step number selection
         self.config.num_leapfrog_steps = self._choose_num_steps(initial_state)
 
         return super().sample(initial_state, num_samples)
 
     def _choose_num_steps(self, state: NDArray) -> int:
-        """Choose number of leapfrog steps adaptively."""
-        # Simplified adaptive step selection
-        # Real NUTS uses sophisticated tree doubling
+        """Twice the square root of the dimension, between 5 and 50."""
         dimension = len(state)
         return max(5, min(50, int(np.sqrt(dimension) * 2)))
 
@@ -623,7 +607,8 @@ def bayesian_neural_network_sampling(
     **mcmc_kwargs,
 ) -> MCMCResult:
     """
-    Sample neural network weights using MCMC for Bayesian neural networks.
+    Sample neural network weights using MCMC for Bayesian neural networks. It draws 100 weights, whatever the network
+    takes, and differences the posterior for its gradient.
 
     Args:
         neural_network: Neural network function(weights, inputs) -> outputs

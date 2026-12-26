@@ -17,13 +17,6 @@ Functions:
     create_reflection_ghost_points: Create ghost points by reflection
     compute_normal_from_sdf: Compute outward normal using SDF gradient
     compute_normal_from_bounds: Compute outward normal for hyperrectangle
-
-Reference:
-    - Issue #576: Ghost node architecture
-    - Issue #531: GFDM boundary stencil degeneracy fix
-    - docs/archive/ghost_nodes_investigation_2025-12/
-
-Created: 2026-01-30
 """
 
 from __future__ import annotations

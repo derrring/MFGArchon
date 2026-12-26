@@ -1,8 +1,7 @@
 """
 MFGarchon Utilities Module.
 
-This module contains core utilities for the MFGarchon package.
-All plotting functionality has been permanently moved to mfgarchon.visualization.
+This module contains core utilities for the MFGarchon package. Plotting is in mfgarchon.visualization.
 
 For visualization, use for example:
     from mfgarchon.visualization import plot_convergence_summary, plot_mass_history
@@ -16,14 +15,7 @@ Organization:
 - notebooks/: Jupyter notebook integration
 - numerical/: Numerical computation utilities
 - data/: Data handling and validation
-
-Deprecation Note (v0.19.0):
-    Logging re-exports at this level (e.g., `from mfgarchon.utils import get_logger`)
-    are deprecated. Import directly from `mfgarchon.utils.mfg_logging` instead.
 """
-
-# NOTE: The `logging` alias (from . import mfg_logging as logging) was removed in v0.17.0
-# Users should import from mfgarchon.utils.mfg_logging or use the re-exported functions directly
 
 # Core utility functions (non-plotting)
 from .aux_func import npart, ppart
@@ -90,9 +82,8 @@ from .memory_management import (  # noqa: F401
 )
 
 # =============================================================================
-# Logging utilities - DEPRECATED at this level (Issue #620 Phase 2)
+# Logging utilities
 # Prefer: from mfgarchon.utils.mfg_logging import get_logger, configure_research_logging
-# These re-exports will be removed in v0.19.0
 # =============================================================================
 from .mfg_logging.decorators import (
     LoggingMixin,
@@ -119,9 +110,6 @@ from .notebooks.reporting import (  # noqa: F401
     create_mfg_research_report,
 )
 from .numerical.integration import get_integration_info, trapezoid
-
-# NOTE: adaptive_bandwidth_selection alias was removed in v0.17.0
-# Use estimate_kde_bandwidth directly instead
 from .numerical.particle.interpolation import (
     estimate_kde_bandwidth,
     interpolate_grid_to_particles,
@@ -140,7 +128,7 @@ from .solver_result import ConvergenceResult, MFGSolverResult, SolverResult
 __all__ = [
     # Availability flag: whether polars is installed (re-exported from data.polars_integration)
     "POLARS_AVAILABLE",
-    # Convergence monitoring (new names)
+    # Convergence monitoring
     "ConvergenceWrapper",
     "DistributionConvergenceMonitor",
     "RollingConvergenceMonitor",
@@ -156,7 +144,7 @@ __all__ = [
     "ConvergenceResult",
     "DimensionMismatchError",
     "DistributionComparator",
-    # Callable signature adapter (Issue #684)
+    # Callable signature adapter
     # Hamiltonian signature adapter
     # Logging
     "LoggedOperation",
@@ -167,7 +155,6 @@ __all__ = [
     "NumericalInstabilityError",
     "SolutionNotAvailableError",
     "SolverResult",
-    # NOTE: adaptive_bandwidth_selection was removed in v0.17.0, use estimate_kde_bandwidth
     "adaptive_convergence",
     "add_logging_to_class",
     "check_numerical_stability",

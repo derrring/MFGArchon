@@ -23,7 +23,6 @@ Perfect mazes are minimal spanning trees on grid graphs, ensuring:
 Reference: Jamis Buck, "Mazes for Programmers" (2015)
 
 Author: MFGarchon Team
-Date: October 2025
 """
 
 from __future__ import annotations
@@ -277,11 +276,11 @@ class MazeGeometry(GraphGeometry):
             cols: Number of columns in maze
             algorithm: Algorithm to use for generation
             seed: Random seed for reproducibility
-            boundary_conditions: Node-BC config (Issue #1471), inherited from GraphGeometry.
+            boundary_conditions: Node-BC config, inherited from GraphGeometry.
 
         Note: Maze is generated immediately upon initialization.
         """
-        super().__init__(boundary_conditions=boundary_conditions)  # Issue #1471: node-BC on the geometry
+        super().__init__(boundary_conditions=boundary_conditions)
         self.rows = rows
         self.cols = cols
         self.algorithm = algorithm

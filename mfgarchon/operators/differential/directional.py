@@ -21,17 +21,13 @@ Mathematical Background:
     - SDF (signed distance function): n = ∇φ / |∇φ|
     - Explicit: User-provided normal field
 
-    Universal Outward Normal Convention (Issue #661):
+    Universal Outward Normal Convention:
     - Outward normal points FROM domain TO exterior
     - ∂u/∂n > 0 means u increases in outward direction
     - Consistent across all geometry types
 
 References:
     - LeVeque (2007): Finite Difference Methods for ODEs and PDEs
-    - Issue #658: Operator Library Cleanup
-    - Issue #661: Universal Outward Normal Convention
-
-Created: 2026-01-25 (Issue #658 Phase 2)
 """
 
 from __future__ import annotations
@@ -107,8 +103,9 @@ class DirectDerivOperator(AffineOperator):
                 - "one_sided": 2nd-order one-sided at edges (forward at left, backward at right)
             bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
                 must then be in ``periods``.
-            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
-            periods: The periodic axes, each with its period L, as ``periodic_axes(geometry)`` gives them (#3125)
+            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that
+            declares t)
+            periods: The periodic axes, each with its period L, as ``periodic_axes(geometry)`` gives them
 
         Raises:
             ValueError: If direction shape is incompatible with field_shape
@@ -251,7 +248,7 @@ class NormalDerivOperator(DirectDerivOperator):
     - Structured grid boundaries (axis-aligned: ±eᵢ)
     - Signed distance function (SDF): n = ∇φ / |∇φ|
 
-    Universal Outward Normal Convention (Issue #661):
+    Universal Outward Normal Convention:
         - n points FROM domain interior TO exterior
         - ∂u/∂n > 0 means u increases outward
         - Consistent across structured grids, SDF, and meshfree
@@ -302,8 +299,9 @@ class NormalDerivOperator(DirectDerivOperator):
             scheme: Difference scheme for gradient computation
             bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
                 must then be in ``periods``.
-            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
-            periods: The periodic axes, each with its period L, as ``periodic_axes(geometry)`` gives them (#3125)
+            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that
+            declares t)
+            periods: The periodic axes, each with its period L, as ``periodic_axes(geometry)`` gives them
             normal_source: How normal was computed ("explicit", "sdf", "axis")
 
         Raises:
@@ -366,7 +364,7 @@ class NormalDerivOperator(DirectDerivOperator):
             scheme: Difference scheme for gradient computation
             bc: Boundary conditions of the faces of the axes that do not wrap
             time: Time for time-dependent BCs
-            periods: The periodic axes, each with its period L (#3125)
+            periods: The periodic axes, each with its period L
 
         Returns:
             NormalDerivOperator with outward normals from SDF gradient
@@ -443,7 +441,7 @@ class NormalDerivOperator(DirectDerivOperator):
             scheme: Difference scheme
             bc: Boundary conditions of the faces of the axes that do not wrap
             time: Time for time-dependent BCs
-            periods: The periodic axes, each with its period L (#3125)
+            periods: The periodic axes, each with its period L
 
         Returns:
             NormalDerivOperator with constant axis-aligned normal

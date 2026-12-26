@@ -20,12 +20,6 @@ Corner Handling:
 Anti-Zeno Safeguard:
     Optional damping prevents infinite corner bounces (Zeno trap):
     v_new = damping * (v - 2(v·n)n)
-
-Reference:
-    See Issue #521 for corner handling architecture.
-    See docs/development/CORNER_HANDLING_IMPLEMENTATION_STATUS.md
-
-Created: 2026-01-25 (Issue #521)
 """
 
 from __future__ import annotations

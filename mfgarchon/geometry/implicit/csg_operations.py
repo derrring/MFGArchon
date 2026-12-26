@@ -19,7 +19,6 @@ For signed distance functions:
 
 References:
 - Ricci (1973): An Constructive Geometry for Computer Graphics
-- TECHNICAL_REFERENCE_HIGH_DIMENSIONAL_MFG.md Section 4.3
 """
 
 import numpy as np
@@ -65,11 +64,8 @@ class UnionDomain(ImplicitDomain):
         if not all(d.dimension == self._dimension for d in domains):
             raise ValueError(f"All domains must have same dimension, got dimensions: {[d.dimension for d in domains]}")
 
-        # Issue #1041: expose `.bounds` so callers like
-        # FPParticleSolver._get_grid_params don't silently fall back to the unit
-        # hypercube. Mirrors the Hyperrectangle.bounds attribute (instance attr
-        # form, not @property — Hyperrectangle subclasses store as instance attr,
-        # which would conflict with a base-class @property without a setter).
+        # `.bounds` is what callers such as FPParticleSolver._get_grid_params read. An instance attribute, as on
+        # Hyperrectangle, whose subclasses store it so: a base-class @property without a setter would conflict.
         self.bounds: NDArray[np.float64] = self.get_bounding_box()
 
     @property
@@ -121,8 +117,8 @@ class UnionDomain(ImplicitDomain):
     def _line_sets(
         self, a: NDArray[np.float64], d: NDArray[np.float64], outside: bool, leaf: int
     ) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
-        """The union of the children's sets; with ``outside``, the intersection of their outsides, since
-        min_i phi_i >= 0 where every phi_i >= 0 (#2733 D1; see `ImplicitDomain._line_sets`)."""
+        """The union of the children's sets; with ``outside``, the intersection of their outsides, since min_i phi_i >= 0
+        where every phi_i >= 0 (see `ImplicitDomain._line_sets`)."""
         parts = []
         for domain in self.domains:
             parts.append(domain._line_sets(a, d, outside, leaf))
@@ -175,7 +171,7 @@ class IntersectionDomain(ImplicitDomain):
         if not all(d.dimension == self._dimension for d in domains):
             raise ValueError(f"All domains must have same dimension, got dimensions: {[d.dimension for d in domains]}")
 
-        # Issue #1041: expose `.bounds` (see UnionDomain for rationale).
+        # `.bounds`, as on UnionDomain
         self.bounds: NDArray[np.float64] = self.get_bounding_box()
 
     @property
@@ -234,9 +230,9 @@ class IntersectionDomain(ImplicitDomain):
     def _line_sets(
         self, a: NDArray[np.float64], d: NDArray[np.float64], outside: bool, leaf: int
     ) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
-        """The intersection of the children's sets; with ``outside``, the union of their outsides, since
-        max_i phi_i >= 0 where some phi_i >= 0 (#2733 D1; see `ImplicitDomain._line_sets`). A difference is this with
-        the subtracted domain's complement."""
+        """The intersection of the children's sets; with ``outside``, the union of their outsides, since max_i phi_i >= 0
+        where some phi_i >= 0 (see `ImplicitDomain._line_sets`). A difference is this with the subtracted domain's
+        complement."""
         parts = []
         for domain in self.domains:
             parts.append(domain._line_sets(a, d, outside, leaf))
@@ -324,7 +320,7 @@ class ComplementDomain(ImplicitDomain):
 
     @property
     def bounds(self) -> NDArray[np.float64]:
-        """Issue #1041: expose `.bounds` for FPParticleSolver compatibility.
+        """The bounding box, under the name FPParticleSolver reads.
 
         Same constraint as ``get_bounding_box``: requires ``set_bounding_box`` to
         have been called (ComplementDomain is unbounded by default).
@@ -351,7 +347,7 @@ class ComplementDomain(ImplicitDomain):
         self, a: NDArray[np.float64], d: NDArray[np.float64], outside: bool, leaf: int
     ) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
         """The child's set with ``outside`` turned over, since -phi <= 0 where phi >= 0: the complement is carried down
-        to the leaves as their closed outside, never formed as gaps between intervals (#2733 D1; see
+        to the leaves as their closed outside, never formed as gaps between intervals (see
         `ImplicitDomain._line_sets`)."""
         return self.domain._line_sets(a, d, not outside, leaf)
 
@@ -411,12 +407,10 @@ class DifferenceDomain(IntersectionDomain):
         self.domain1 = domain1
         self.domain2 = domain2
 
-        # Issue #1077 (c): detect empty navigable region at construction time.
-        # Sample a small fixed-seed batch from domain1; if ALL points fall inside
-        # domain2, the navigable region has zero measure and downstream rejection
-        # sampling would exhaust attempts without finding valid points.
-        # Using seed=0 makes the check deterministic; 128 samples is cheap and
-        # sufficient for the common case of an obstacle covering the entire base domain.
+        # Detect an empty navigable region at construction time. Sample a small fixed-seed batch from domain1; if ALL
+        # points fall inside domain2, the navigable region has zero measure and downstream rejection sampling would
+        # exhaust attempts without finding valid points. Using seed=0 makes the check deterministic; 128 samples is
+        # cheap and sufficient for the common case of an obstacle covering the entire base domain.
         _n_check = 128
         _check_pts = domain1.sample_uniform(_n_check, seed=0)
         if np.all(domain2.contains(_check_pts)):

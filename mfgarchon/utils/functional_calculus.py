@@ -29,8 +29,7 @@ Approximation Methods:
     1. Finite Differences: δU/δm ≈ (U[m + εδ_y] - U[m]) / ε
     2. Particle Approximation: m ≈ (1/N)Σᵢ δ_{yᵢ}, represent m by particles
 
-    An automatic-differentiation route (JAX/PyTorch) is not implemented here; see
-    Issue #1642 (capability E2) if one becomes necessary.
+    An automatic-differentiation route (JAX/PyTorch) is not implemented here.
 
 References:
     - Cardaliaguet et al. (2019): The Master Equation and Convergence Problem
@@ -184,12 +183,10 @@ class FiniteDifferenceFunctionalDerivative(_RefusesWritesOnceBuilt, FunctionalDe
                 derivative = (U_perturbed - U_baseline) / self.epsilon
             elif self.method == "central":
                 # Central difference: (U[m + ε/2 δ_y] - U[m - ε/2 δ_y]) / ε
-                # Backward perturbation. Issue #1514: do NOT clip to non-negativity here. The forward
-                # perturbation is uncapped and the quotient divides by the full ε, so clipping only the
-                # backward step (which fires when measure[y_idx] < ε/2, i.e. in density tails) makes the
-                # stencil asymmetric -> a silently biased derivative exactly at low-density points. The
-                # module's own contract (see the forward branch above) is that a perturbed measure need
-                # NOT be a probability measure, so the clip is both wrong and unnecessary.
+                # Backward perturbation. Do not clip it to non-negativity: the forward perturbation is not clipped and
+                # the quotient divides by the full ε, so a clip where measure[y_idx] < ε/2 would bias the derivative at
+                # low-density points. A perturbed measure need not be a probability measure (see the forward branch
+                # above).
                 backward_measure = measure.copy()
                 backward_measure[y_idx] -= self.epsilon / 2
 
@@ -324,7 +321,7 @@ class ParticleApproximationFunctionalDerivative(FunctionalDerivative):
     @staticmethod
     def _derivatives_at(functional: FunctionalOnMeasures, particles: NDArray, y_points: NDArray) -> NDArray:
         """The forward difference of ``functional`` at ``particles`` in each particle of ``y_points``. It takes the
-        particles as an argument, so a perturbed state reaches it without a write to the derivative (#3092)."""
+        particles as an argument, so a perturbed state reaches it without a write to the derivative."""
         derivatives = []
         epsilon = 1e-6
 

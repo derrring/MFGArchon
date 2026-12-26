@@ -8,7 +8,7 @@ This module provides BC applicators that bridge structured grids with implicit
 - Immersed boundary: Structured grid + embedded geometry
 - Semi-Lagrangian + SDF: Cartesian departure points + implicit domain
 
-Architecture (Issue #637, #712):
+Architecture:
     ImplicitApplicator inherits from MeshfreeApplicator and adds:
     - Normal-based Neumann/Robin BC (interpolation along boundary normals)
     - Periodic BC via wrapping to opposite boundary
@@ -68,12 +68,8 @@ class ImplicitApplicator(MeshfreeApplicator):
         ImplicitApplicator is specifically for hybrid/dual geometry scenarios.
     """
 
-    #: Overrides the parent's set: this subclass has its own `apply` with more branches. Measured on
-    #: a cloud WITH interior points -- a boundary-only ring makes every boundary point its own
-    #: nearest interior neighbour, the normal interpolation collapses to a no-op, and NO_FLUX reads
-    #: as silent when it is not. #1948
-    #: REFLECTING is a zero normal flux on a field. The two EXTRAPOLATION types have no branch here: they fell
-    #: to a fallback that imposed u = 0, so they are not declared, and the gate refuses them (#2717, review 2).
+    #: The types this class's own `apply` has a branch for, more than the parent's. REFLECTING is a zero normal flux on a
+    #: field. The two EXTRAPOLATION types have none, so the gate refuses them.
     _SUPPORTED_BC_TYPES: frozenset[BCType] = frozenset(
         {
             BCType.DIRICHLET,
@@ -129,7 +125,8 @@ class ImplicitApplicator(MeshfreeApplicator):
             field: Field values at points (shape: (N,) or (N, components))
             boundary_conditions: BC specification
             points: Spatial coordinates (shape: (N, dim))
-            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
+            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that
+            declares t)
             spacing: Grid spacing for gradient estimation (optional)
 
         Returns:
@@ -137,7 +134,7 @@ class ImplicitApplicator(MeshfreeApplicator):
 
         As `MeshfreeApplicator.apply`: a geometry periodic on some axes only is refused (`NotImplementedError`), and a
         BC that names a face of a periodic axis, or carries any condition when every axis is periodic, is refused
-        (`ValueError`, `wrapped_axes`, #3125).
+        (`ValueError`, `wrapped_axes`).
         """
         self._wraps_every_axis("apply", boundary_conditions)
         self._validate_bc(boundary_conditions)
@@ -187,25 +184,6 @@ class ImplicitApplicator(MeshfreeApplicator):
         Returns:
             Boolean mask of boundary points
         """
-        # Positional, not `tolerance=`. Seven classes define `is_on_boundary`; six name the
-        # tolerance `tolerance`, including `GeometryProtocol`, and exactly ONE names it `tol` --
-        # `ImplicitDomain`. Hyperrectangle, Hypersphere and the CSG domains do not define the method
-        # at all, they inherit it, which is why the whole implicit family carries `tol`.
-        # (~~"all seven subclasses name it"~~ [CORRECTED 2026-08-15] counted inheritors as
-        # definitions; the distinction matters because it makes #1943 a one-method rename.)
-        # Since this applicator exists FOR implicit geometries, the keyword form raised `TypeError`
-        # for every geometry the package ships, before any BC code ran.
-        #
-        # This workaround is safe HERE and must not be generalised: slot 2 is a tolerance in all
-        # seven definitions of `is_on_boundary`, but the sibling protocol methods disagree on what
-        # slot 2 even means -- `project_to_boundary` takes `max_iterations` in `ImplicitDomain` and
-        # `boundary_name` in `TensorProductGrid`, and `get_boundary_normal` takes `eps` versus
-        # `corner_strategy`. A positional call there would bind a different concept, silently.
-        #
-        # It looked exercised because `test_implicit_applicator.py` supplies its own `_CircleGeometry`
-        # whose signature matches this call rather than the protocol -- a fixture written against the
-        # caller instead of against the contract. Passing positionally works with both spellings; the
-        # underlying protocol divergence is filed separately. #1938
         return self.geometry.is_on_boundary(points, self._boundary_tolerance)
 
     def _compute_boundary_normals(self, boundary_points: NDArray[np.floating]) -> NDArray[np.floating]:
@@ -218,7 +196,7 @@ class ImplicitApplicator(MeshfreeApplicator):
         Returns:
             Unit normal vectors (M, dim)
         """
-        # get_boundary_normal is GeometryProtocol-guaranteed (protocol.py:230)
+        # get_boundary_normal is GeometryProtocol-guaranteed
         return self.geometry.get_boundary_normal(boundary_points)
 
     def _resolve_bc_value(
@@ -227,11 +205,10 @@ class ImplicitApplicator(MeshfreeApplicator):
         points: NDArray[np.floating],
         time: float | None,
     ) -> NDArray[np.floating] | float:
-        """The value of the BC's one condition (`the_one_condition`) at the boundary points: a constant, or a
-        callable g(t, x) read one point at a time through the one value owner (#2512 row B2).
+        """The value of the BC's one condition (`the_one_condition`) at the boundary points: a constant, or a callable
+        g(t, x) read one point at a time through the one value owner.
 
-        NO_FLUX and REFLECTING impose a zero normal flux whatever value the segment carries: a NO_FLUX value of 2.5
-        once imposed du/dn = 2.5 here (#1938).
+        NO_FLUX and REFLECTING impose a zero normal flux whatever value the segment carries.
         """
         if segment.bc_type in (BCType.NO_FLUX, BCType.REFLECTING):
             return 0.0

@@ -8,13 +8,12 @@ Unlike FDM applicators which use ghost cells for stencil operations,
 interpolation-based methods need **post-interpolation value correction**
 because interpolation doesn't naturally preserve boundary conditions.
 
-Architecture (Issue #636):
+Architecture:
 - **FDMApplicator**: Ghost cells BEFORE computation (for stencil operations)
 - **InterpolationApplicator**: Value enforcement AFTER interpolation
 
-The key insight is that after interpolating at departure points (Semi-Lagrangian)
-or query points (RBF), boundary values may violate the prescribed BC. This
-applicator corrects those values.
+After interpolating at departure points (Semi-Lagrangian) or query points (RBF), boundary values may violate the
+prescribed BC. This applicator corrects those values.
 
 Supported BC Types:
 - **Neumann/no_flux**: 2nd-order extrapolation: U[0] = (4*U[1] - U[2])/3
@@ -120,10 +119,8 @@ class InterpolationApplicator(BaseBCApplicator):
         extrapolation_order: Order of extrapolation for Neumann BC (default: 2)
     """
 
-    #: The types `_enforce_boundary_1d` has a branch for. The two `EXTRAPOLATION_*` members are absent:
-    #: they fell through that dispatch with the boundary value left as interpolated, not set to the
-    #: extrapolation, so they are refused (#1948). `extrapolation_order` is the order of the
-    #: zero-Neumann extrapolation and is unrelated to them.
+    #: The types `_enforce_boundary_1d` has a branch for. The two `EXTRAPOLATION_*` members are absent, so they are
+    #: refused. `extrapolation_order` is the order of the zero-Neumann extrapolation and is unrelated to them.
     _SUPPORTED_BC_TYPES: frozenset[BCType] = frozenset(
         {BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.REFLECTING, BCType.ROBIN}
     )
@@ -177,14 +174,13 @@ class InterpolationApplicator(BaseBCApplicator):
         Args:
             field: Solution array to enforce BC on (shape: any dimension)
             boundary_conditions: BC specification
-            spacing: Grid spacing, a scalar or one value per axis. Required for a non-zero Neumann
-                value g, which is imposed as du/dn = g against the outward normal; refused without
-                it (#2141).
+            spacing: Grid spacing, a scalar or one value per axis. Required for a non-zero Neumann value g, which is
+                imposed as du/dn = g against the outward normal; refused without it.
             time: Current time for time-dependent BC values
-            geometry: The grid the field lives on. Its periodic axes have no face (#3125), and a BC that names a face of
-                one, or carries any condition when every axis is periodic, is refused (`wrapped_axes`). The face owner reads a
-                ``region``, ``sdf_region`` or ``region_name`` placement on it (#2512 row B1); without it such a placement is refused unless
-                the whole BC is zero flux.
+            geometry: The grid the field lives on. Its periodic axes have no face, and a BC that names a face of one,
+                or carries any condition when every axis is periodic, is refused (`wrapped_axes`). The face owner
+                reads a ``region``, ``sdf_region`` or ``region_name`` placement on it; without it such a placement is
+                refused unless the whole BC is zero flux.
 
         Returns:
             Field with BC enforced at boundaries (modified in-place, also returned)
@@ -194,9 +190,7 @@ class InterpolationApplicator(BaseBCApplicator):
           - Left: U[0] = (4*U[1] - U[2]) / 3
           - Right: U[-1] = (4*U[-2] - U[-3]) / 3
 
-        - **Neumann** (du/dn = g, g != 0, outward normal): U[boundary] = U[neighbour] + g*h at
-          both walls. Until #2141 the segment's g was read and then dropped here, so g = 0 and
-          g = 0.7 gave bit-identical fields.
+        - **Neumann** (du/dn = g, g != 0, outward normal): U[boundary] = U[neighbour] + g*h at both walls.
 
         - **Dirichlet** (u = g): Direct assignment
           - U[boundary] = g
@@ -216,8 +210,8 @@ class InterpolationApplicator(BaseBCApplicator):
 
         h_per_axis = None if spacing is None else np.broadcast_to(np.asarray(spacing, dtype=float).ravel(), (ndim,))
 
-        # An axis the geometry declares periodic has no face (#3125). Where its last node is the first's twin, the two
-        # hold one value computed twice, and their mean is written to both (`enforce_periodic_value_nd`).
+        # An axis the geometry declares periodic has no face. Where its last node is the first's twin, the two hold one
+        # value computed twice, and their mean is written to both (`enforce_periodic_value_nd`).
         periods = wrapped_axes(boundary_conditions, geometry)
         if periods:
             if h_per_axis is None:
@@ -260,7 +254,7 @@ class InterpolationApplicator(BaseBCApplicator):
         """
         Enforce BC along one axis at one boundary (dimension-agnostic helper).
 
-        Delegates to shared enforcement utilities from enforcement.py (Issue #636).
+        Delegates to shared enforcement utilities from enforcement.py.
 
         Args:
             field: Solution array (modified in-place)
@@ -273,7 +267,6 @@ class InterpolationApplicator(BaseBCApplicator):
         """
         # Dispatch to shared utilities based on BC type
         if bc_type == "neumann":
-            # g was read and then dropped here until #2141, so a Neumann value never reached U.
             grad = 0.0 if bc_value is None else float(bc_value)
             enforce_neumann_value_nd(field, axis, side, grad_value=grad, spacing=spacing, order=order)
 
@@ -301,20 +294,19 @@ class InterpolationApplicator(BaseBCApplicator):
         time: float | None,
         shape: tuple[int, ...] | None = None,
     ) -> tuple[list[tuple[BoundaryFace, str, float | None]], list[tuple[BoundaryFace, str, float | None, Any]]]:
-        """Each face's ``(face, type, value)``, from the segment the face owner gives it (#2512 row B1); and, for a
-        field of ``shape``, each group of nodes several faces share as ``(face, type, value, index)``: the owner's
-        choice there (`BoundaryConditions.corner_nodes`), to be written along that face at those nodes after the
-        faces. The value is read only where the type's enforcement uses it (``_VALUED``).
+        """Each face's ``(face, type, value)``, from the segment the face owner gives it; and, for a field of ``shape``,
+        each group of nodes several faces share as ``(face, type, value, index)``: the owner's choice there
+        (`BoundaryConditions.corner_nodes`), to be written along that face at those nodes after the faces. The value
+        is read only where the type's enforcement uses it (``_VALUED``).
 
-        This applicator imposes one condition per face, and zero flux is one branch whatever spells it --
-        NO_FLUX, REFLECTING, or Neumann with g = 0. So the owner is asked with that equivalence
-        (`_same_enforcement`): a segment covering part of a face is accepted when it and the rest of the face
-        enforce the same way, and refused otherwise; under a blending ``corner_strategy`` a corner is refused only
-        where its faces enforce differently. When every condition the BC carries, its default included, is zero
-        flux, every face is zero flux whichever segment governs it, and no placement is read: a region the owner
-        cannot place without the solver's geometry (a ``region_name`` from `mixed_bc_from_regions`) is then
-        imposed, not refused (#2466, #2472). The faces are asked for by `BoundaryFace`, so no name is built here
-        (#2628).
+        This applicator imposes one condition per face, and zero flux is one branch whatever spells it -- NO_FLUX,
+        REFLECTING, or Neumann with g = 0. So the owner is asked with that equivalence (`_same_enforcement`): a
+        segment covering part of a face is accepted when it and the rest of the face enforce the same way, and refused
+        otherwise; under a blending ``corner_strategy`` a corner is refused only where its faces enforce differently.
+        When every condition the BC carries, its default included, is zero flux, every face is zero flux whichever
+        segment governs it, and no placement is read: a region the owner cannot place without the solver's geometry (a
+        ``region_name`` from `mixed_bc_from_regions`) is then imposed, not refused. The faces are asked for by
+        `BoundaryFace`, so no name is built here.
         """
         if not isinstance(bc, BoundaryConditions):
             raise TypeError(

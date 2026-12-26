@@ -1,5 +1,5 @@
 """
-Corner handling strategies for boundary conditions (Issue #521).
+Corner handling strategies for boundary conditions.
 
 This module defines the corner strategies available for normal-based
 boundary handling. Position-based reflection uses implicit diagonal
@@ -12,17 +12,11 @@ Strategies:
 
 Usage:
     The corner_strategy parameter is used in:
-    - DomainGeometry.get_boundary_normal(corner_strategy=...)
+    - a geometry's get_boundary_normal(corner_strategy=...)
     - BoundaryConditions(corner_strategy=...)
 
     Position-based functions (reflect_positions, wrap_positions) do NOT use
     this parameter - they always produce implicit diagonal reflection.
-
-Reference:
-    See Issue #521 for corner handling architecture.
-    See docs/development/CORNER_HANDLING_IMPLEMENTATION_STATUS.md for details.
-
-Created: 2026-01-25 (Issue #521)
 """
 
 from __future__ import annotations

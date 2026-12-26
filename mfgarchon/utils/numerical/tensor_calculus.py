@@ -1,14 +1,12 @@
 """
 Internal: Tensor Calculus Operators for Regular Grids.
 
-Function-based differential operators (gradient, laplacian, divergence, etc.)
-for structured grids. Used internally by geometry/operators/wrappers.py.
+Function-based differential operators (gradient, laplacian, divergence, etc.) for structured grids.
 
 Public API: Use ``mfgarchon.operators`` (LinearOperator classes) instead.
 
 References:
 -----------
-- docs/development/operator_architecture.md
 - LeVeque (2007): Finite Difference Methods for ODEs and PDEs
 """
 
@@ -110,8 +108,8 @@ def gradient(
     time : float
         Current time for time-dependent BCs.
     periods : dict[int, float], optional
-        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
-        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
+        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)`` gives
+        them; `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
 
     Returns
     -------
@@ -215,8 +213,8 @@ def divergence(
     time : float
         Current time for time-dependent BCs.
     periods : dict[int, float], optional
-        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
-        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
+        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)`` gives
+        them; `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
 
     Returns
     -------
@@ -278,11 +276,11 @@ def laplacian(
     time : float
         Current time for time-dependent BCs.
     geometry : grid, optional
-        The grid ``u`` lives on, on which the face owner decides a ``region`` or ``sdf_region``
-        placement (#2512 row B1); without it, the grid ``bc`` is bound to, if any. Its periodic axes wrap.
+        The grid ``u`` lives on, on which the face owner decides a ``region`` or ``sdf_region`` placement; without it,
+        the grid ``bc`` is bound to, if any. Its periodic axes wrap.
     periods : dict[int, float], optional
-        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
-        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
+        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)`` gives
+        them; `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
 
     Returns
     -------
@@ -334,8 +332,8 @@ def hessian(
     time : float
         Current time for time-dependent BCs.
     periods : dict[int, float], optional
-        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
-        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
+        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)`` gives
+        them; `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
 
     Returns
     -------
@@ -407,7 +405,7 @@ def diffusion(
     This is the unified diffusion operator that handles both isotropic and
     anisotropic cases. The coefficient type determines the computation:
 
-        - scalar D      → isotropic:  D·Δu = ∇·(D·I∇u)  (RFC #1596: coeff is D, not σ)
+        - scalar D      → isotropic:  D·Δu = ∇·(D·I∇u)  (coeff is D, not σ)
         - (d,d) matrix  → anisotropic: ∇·(D∇u) with constant tensor
         - (*shape,d,d)  → spatially varying anisotropic diffusion
 
@@ -417,7 +415,7 @@ def diffusion(
         Scalar field, shape (N0, N1, ..., Nd-1).
     coeff : float | NDArray
         Diffusion coefficient:
-        - scalar D: isotropic diffusion D·Δu (coeff is the diffusion D, not σ; RFC #1596)
+        - scalar D: isotropic diffusion D·Δu (coeff is the diffusion D, not σ)
         - (d, d) array: Constant diffusion tensor D
         - (*u.shape, d, d) array: Spatially varying tensor D(x)
     spacings : list[float]
@@ -429,12 +427,12 @@ def diffusion(
     time : float
         Current time for time-dependent BCs.
     geometry : grid, optional
-        The grid ``u`` lives on, on which the face owner decides a ``region`` or ``sdf_region``
-        placement (#2512 row B1); without it, the grid ``bc`` is bound to, if any. Its periodic axes wrap.
+        The grid ``u`` lives on, on which the face owner decides a ``region`` or ``sdf_region`` placement; without it,
+        the grid ``bc`` is bound to, if any. Its periodic axes wrap.
     periods : dict[int, float], optional
-        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
-        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
-        A ``bc`` that names a face of an axis that wraps, or carries any condition when every axis wraps, is refused.
+        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)`` gives
+        them; `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others. A ``bc`` that
+        names a face of an axis that wraps, or carries any condition when every axis wraps, is refused.
 
     Returns
     -------
@@ -453,7 +451,7 @@ def diffusion(
 
     Examples
     --------
-    >>> # Isotropic diffusion: σ = 0.1
+    >>> # Isotropic diffusion: D = 0.1
     >>> diff = diffusion(u, 0.1, [dx, dy], bc=bc)
     >>>
     >>> # Anisotropic: stronger in x than y
@@ -472,10 +470,8 @@ def diffusion(
     bc = bound_to(bc, geometry)
     periods = wrapped_axes(bc, geometry, periods, dimension=d)
 
-    # Dispatch based on coefficient type. RFC #1596 (Path A): coeff is the PDE diffusion tensor D,
-    # applied directly with NO internal squaring on any branch; conversion sigma->D lives in the one
-    # owner diffusion_from_volatility. (Before RFC #1596 the scalar branch squared while the
-    # vector/tensor branches used the input directly -- the #1549 shape-flip.)
+    # Dispatch based on coefficient type. coeff is the PDE diffusion tensor D, applied directly and squared on no
+    # branch: `diffusion_from_volatility` is the one owner of the conversion from sigma.
     if np.isscalar(coeff):
         # Isotropic: D·Δu (fast path)
         lap = laplacian(u, spacings, bc=bc, time=time, geometry=geometry, periods=periods)
@@ -569,8 +565,8 @@ def advection(
     time : float
         Current time for time-dependent BCs.
     periods : dict[int, float], optional
-        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)``
-        gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
+        The periodic axes of the grid the field lives on, each with its period, as ``periodic_axes(geometry)`` gives
+        them; `wrapped_axes` states what None and ``{}`` mean. ``bc`` governs the faces of the others.
 
     Returns
     -------
@@ -592,8 +588,8 @@ def advection(
     if form == "gradient":
         # v·∇m
         if method == "upwind":
-            # By the sign of the velocity (#2309): `gradient(scheme="upwind")` is the HJB momentum rule,
-            # which selects on the sign of the field and is non-monotone for transport.
+            # By the sign of the velocity: `gradient(scheme="upwind")` is the HJB momentum rule, which selects on the
+            # sign of the field and is non-monotone for transport.
             m_work = _apply_ghost_cells_nd(m, bc, time, spacings, periods=periods)
             result = np.zeros_like(m_work)
             for d in range(dimension):
@@ -632,8 +628,8 @@ def _apply_ghost_cells_nd(
     geometry: Any = None,
     periods: dict[int, float] | None = None,
 ) -> NDArray:
-    """One ghost layer at the grid's spacing (#2140): the periodic axes wrapped (#3125), the others from ``bc``, on
-    ``geometry`` when given."""
+    """One ghost layer at the grid's spacing: the periodic axes wrapped, the others from ``bc``, on ``geometry`` when
+    given."""
     from mfgarchon.geometry.boundary import pad_array_with_ghosts
 
     return pad_array_with_ghosts(u, bc, ghost_depth=1, time=time, geometry=geometry, spacing=spacings, periods=periods)
@@ -686,17 +682,11 @@ def _compute_full_tensor_kernel_2d(
 ) -> np.ndarray:
     """JIT-compiled kernel for 2D full tensor diffusion.
 
-    Axis order is the library's: ``axis 0`` is x with spacing ``dx``, ``axis 1`` is y with
-    ``dy``, matching ``np.meshgrid(..., indexing="ij")`` and ``_tensor_diffusion_nd``, which
-    is axis-generic and is the reference this kernel is pinned against.
+    Axis order is the library's: ``axis 0`` is x with spacing ``dx``, ``axis 1`` is y with ``dy``, matching
+    ``np.meshgrid(..., indexing="ij")`` and ``_tensor_diffusion_nd``, which is axis-generic.
 
-    Until #1911 this kernel read ``Ny, Nx = Sigma.shape`` and paired row 0 of the tensor with
-    ``axis 1``, i.e. it was written in the ``[y, x]`` matrix layout while every caller hands it
-    an ``[x, y]`` array. Both the tensor component AND the spacing were therefore applied to
-    the wrong axis, and the two errors do not cancel: on a Gaussian under `diag(0.15, 0.0628)`
-    the direction with the LARGER sigma spread LESS (Var growth 3.08e-04 against 7.17e-04,
-    ratio 0.43 where free diffusion predicts 5.71). A square grid with an isotropic tensor
-    hides it; `dx != dy` alone is enough to break it even at `D = 0.3 I`.
+    A square grid with an isotropic tensor hides a kernel that pairs a row of the tensor, or a spacing, with the other
+    axis.
     """
     Nx, Ny = Sigma.shape[0], Sigma.shape[1]
     result = np.zeros((Nx, Ny))
@@ -785,15 +775,11 @@ def _compute_full_tensor_kernel_2d(
             Fy_yp = s_yx_yp * dm_dx_yp + s_yy_yp * dm_dy_yp
             Fy_ym = s_yx_ym * dm_dx_ym + s_yy_ym * dm_dy_ym
 
-            # No-flux means the WHOLE normal flux vanishes at the wall, not merely its
-            # normal-gradient part (#2232). Edge-padded ghosts zero `dm_dx` at an x wall, which
-            # kills `s_xx * dm_dx` and leaves `s_xy * dm_dy` -- so with an off-diagonal tensor the
-            # wall face still carried flux, and since this divergence telescopes, the domain sum of
-            # the operator equals exactly those leftover boundary fluxes.
+            # No-flux means the whole normal flux vanishes at the wall, and not its normal-gradient part alone: with an
+            # off-diagonal tensor `s_xy * dm_dy` is a flux through an x wall whatever `dm_dx` is there. This divergence
+            # telescopes, so the domain sum of the operator is exactly the flux left at the walls.
             #
-            # For a DIAGONAL tensor `s_xy = s_yx = 0` and these four assignments are no-ops, which
-            # is why every scalar and diagonal path is bit-identical across this change, and why
-            # the defect could sit here behind a passing conservation test.
+            # A diagonal tensor cannot show the difference, since `s_xy = s_yx = 0`.
             if zero_wall_flux:
                 if i == 0:
                     Fx_xm = 0.0
@@ -804,12 +790,10 @@ def _compute_full_tensor_kernel_2d(
                 if j == Ny - 1:
                     Fy_yp = 0.0
 
-            # Divergence. On a node-centred grid the wall lies ON the end node, so that node owns
-            # HALF a cell along the axis it is a wall of, and only along that axis -- the face
-            # areas transverse to it are halved too, and the two halvings cancel there (#2233).
-            # Dividing by the full dx everywhere is the cell-centred volume, and it is what made
-            # the wall row converge to half of div(D grad u): order 0.00, error -> 0.099 on an
-            # affine tensor. With the half cell the same measurement is first order.
+            # Divergence. On a node-centred grid the wall lies ON the end node, so that node owns HALF a cell along the
+            # axis it is a wall of, and only along that axis: the face areas transverse to it are halved too, and the
+            # two halvings cancel there. Dividing by the full dx at the wall makes the wall row converge to half of
+            # div(D grad u). With the half cell it is first order there.
             cx = 2.0 / dx if (zero_wall_flux and (i == 0 or i == Nx - 1)) else 1.0 / dx
             cy = 2.0 / dy if (zero_wall_flux and (j == 0 or j == Ny - 1)) else 1.0 / dy
             result[i, j] = (Fx_xp - Fx_xm) * cx + (Fy_yp - Fy_ym) * cy
@@ -840,19 +824,17 @@ def _tensor_diffusion_1d(
     else:
         sigma_sq = Sigma
 
-    # Apply BC using flux-conservative ghost cells
-    # For tensor diffusion with no-flux BC, use mode='edge' for flux conservation.
-    # Rationale: Same as 2D case - divergence-form diffusion needs FLUX-based ghost cells.
+    # Under no-flux and Neumann the ghost is the wall node's own value (mode='edge'), so the wall face carries no flux.
+    # The wall node owns half a cell and is divided by a full one, so its row is half of the operator's, and a Neumann
+    # value is not read (#2801).
     if periods or bc is None:
-        # The axis wraps, at the layout its period decides (#3125); with no period and no bc, the ghost layer refuses.
+        # The axis wraps, at the layout its period decides; with no period and no bc, the ghost layer refuses.
         u_padded = _apply_ghost_cells_nd(u, bc, 0.0, (dx,), periods=periods)
-    # Check if this is a uniform no-flux/Neumann BC. `.type` is a uniform BC's one segment, read through the owner
-    # (`BoundaryConditions.uniform_segment`), and raises for any other BC (#2512 row B1).
+    # `.type` is a uniform BC's one segment, read through the owner (`BoundaryConditions.uniform_segment`), and raises
+    # for any other BC.
     elif bc.type.lower() in ["no_flux", "neumann"]:
-        # Use mode='edge' for flux conservation (zero flux at boundary)
         u_padded = np.pad(u, 1, mode="edge")
     else:
-        # Use unified interface for other BC types
         u_padded = _apply_ghost_cells_nd(u, bc, 0.0, (dx,))
 
     Nx = len(u)
@@ -877,21 +859,19 @@ def _is_no_flux(
     geometry: Any = None,
     periods: dict[int, float] | None = None,
 ) -> bool:
-    """Does every boundary face resolve to a zero-flux wall, the case whose boundary face flux must vanish (#2232)?
+    """Does every boundary face resolve to a zero-flux wall, the case whose boundary face flux must vanish?
 
-    A periodic axis (``periods``, #3125) has no wall: its faces are not zero-flux, so a grid with one reads False here,
-    or is refused when ``tensor`` has an off-diagonal entry, as a BC zero-flux on some faces only is.
+    A periodic axis (``periods``) has no wall: its faces are not zero-flux, so a grid with one reads False here, or is
+    refused when ``tensor`` has an off-diagonal entry, as a BC zero-flux on some faces only is.
 
-    Read face by face from the face owner (#2512 row B1), so a uniform ``no_flux_bc`` and the same no-flux
-    spelt one segment per face give one answer (#2626: the per-face spelling read False here and leaked mass
-    once ``tensor`` had cross terms). The kernels apply ``zero_wall_flux`` to every wall at once, so a BC that
-    is zero-flux on some faces only is refused when ``tensor`` has an off-diagonal entry (#2632); with a diagonal
-    ``tensor`` there is no cross flux to zero, and it reads False.
+    Read face by face from the face owner, so a uniform ``no_flux_bc`` and the same no-flux spelt one segment per face
+    give one answer. The kernels apply ``zero_wall_flux`` to every wall at once, so a BC that is zero-flux on some
+    faces only is refused when ``tensor`` has an off-diagonal entry; with a diagonal ``tensor`` there is no cross flux
+    to zero, and it reads False.
 
-    NEUMANN is deliberately NOT included, and that exclusion is the point of #2232. Homogeneous Neumann
-    states ``dm/dn = 0``; no-flux states ``(D grad m).n = 0``. With a diagonal tensor the two coincide. With
-    an off-diagonal tensor they are different conditions and only the second is a conservation law -- so a
-    caller who asked for NEUMANN keeps the gradient condition it asked for, unchanged.
+    NEUMANN is not included. Homogeneous Neumann states ``dm/dn = 0``; no-flux states ``(D grad m).n = 0``. With a
+    diagonal tensor the two coincide. With an off-diagonal tensor they are different conditions and only the second is
+    a conservation law -- so a caller who asked for NEUMANN keeps the gradient condition it asked for, unchanged.
     """
     from mfgarchon.geometry.boundary import BCType, BoundaryConditions, BoundaryFace
 
@@ -938,9 +918,7 @@ def _tensor_diffusion_2d(
     """2D tensor diffusion with optional Numba JIT."""
     from mfgarchon.geometry.boundary import pad_array_with_ghosts
 
-    # axis 0 is x, axis 1 is y -- the library's `indexing="ij"` order, and the order
-    # `_tensor_diffusion_nd` uses. Read as `Ny, Nx` until #1911, which put the tensor row and
-    # the spacing on the wrong axis together.
+    # axis 0 is x, axis 1 is y: the library's `indexing="ij"` order, and the order `_tensor_diffusion_nd` uses.
     Nx, Ny = u.shape
 
     # Expand constant tensor
@@ -949,25 +927,19 @@ def _tensor_diffusion_2d(
     else:
         Sigma_full = Sigma
 
-    # Apply BC using unified interface (Issue #577)
-    # For tensor diffusion with no-flux BC, use mode='edge' for flux conservation.
-    # Rationale: pad_array_with_ghosts uses O(h²) reflection optimized for VALUE-based
-    # operations (HJB, semi-Lagrangian). But divergence-form diffusion needs FLUX-based
-    # ghost cells: zero flux at boundary requires ghost=boundary (mode='edge'), not
-    # ghost=next_interior (reflection). See Issue #542 vs flux conservation.
+    # The BC's owner fills the ghosts. What conserves mass under no-flux is `zero_wall_flux` below, and not the ghosts.
     from mfgarchon.geometry.boundary.conditions import BoundaryConditions
 
     if bc is None or isinstance(bc, BoundaryConditions):
-        # The periodic axes wrap (#3125) and the BC gives the walls; with no bc, every axis must wrap.
+        # The periodic axes wrap and the BC gives the walls; with no bc, every axis must wrap.
         u_padded = pad_array_with_ghosts(
             u, bc, ghost_depth=1, time=time, geometry=geometry, spacing=(dx, dy), periods=periods
         )
     # Not a BoundaryConditions: read by its .type
     elif bc.type.lower() in ["no_flux", "neumann"]:
-        # Use mode='edge' for flux conservation (zero flux at boundary)
+        # The wall node's own value, so that the wall face carries no flux
         u_padded = np.pad(u, 1, mode="edge")
     else:
-        # Use unified interface for other BC types
         u_padded = pad_array_with_ghosts(
             u, bc, ghost_depth=1, time=time, geometry=geometry, spacing=(dx, dy), periods=periods
         )
@@ -978,8 +950,8 @@ def _tensor_diffusion_2d(
     if USE_NUMBA and NUMBA_AVAILABLE:
         return _compute_full_tensor_kernel_2d(u_padded, Sigma_full, dx, dy, zero_wall_flux)
 
-    # Pure NumPy fallback (simplified). Same axis order as the JIT kernel above: the x faces
-    # are along axis 0 and carry dx, the y faces along axis 1 and carry dy (#1911).
+    # Pure NumPy fallback (simplified). Same axis order as the JIT kernel above: the x faces are along axis 0 and carry
+    # dx, the y faces along axis 1 and carry dy.
     dm_dx_x = (u_padded[1:, 1:-1] - u_padded[:-1, 1:-1]) / dx
     dm_dy_y = (u_padded[1:-1, 1:] - u_padded[1:-1, :-1]) / dy
     dm_dy_x = 0.5 * ((u_padded[1:, 2:] - u_padded[1:, :-2]) + (u_padded[:-1, 2:] - u_padded[:-1, :-2])) / (2 * dy)
@@ -999,14 +971,14 @@ def _tensor_diffusion_2d(
     Fx = Sigma_x_faces[:, :, 0, 0] * dm_dx_x + Sigma_x_faces[:, :, 0, 1] * dm_dy_x
     Fy = Sigma_y_faces[:, :, 1, 0] * dm_dx_y + Sigma_y_faces[:, :, 1, 1] * dm_dy_y
 
-    # The same four faces the JIT kernel zeroes; see the comment there for why (#2232).
+    # The same four faces the JIT kernel zeroes; see the comment there for why.
     if zero_wall_flux:
         Fx[0, :] = 0.0
         Fx[-1, :] = 0.0
         Fy[:, 0] = 0.0
         Fy[:, -1] = 0.0
 
-    # The same half-cell volume as the JIT kernel; see the comment there (#2233).
+    # The same half-cell volume as the JIT kernel; see the comment there.
     cx = np.full((Nx, 1), 1.0 / dx)
     cy = np.full((1, Ny), 1.0 / dy)
     if zero_wall_flux:
@@ -1042,7 +1014,7 @@ def _tensor_diffusion_nd(
             f"give the other {d - len(periods)} axes a wall (#3125)."
         )
     if periods or bc is None:
-        # Every axis wraps, at the layout its period decides (#3125); with no period and no bc, the ghost layer refuses.
+        # Every axis wraps, at the layout its period decides; with no period and no bc, the ghost layer refuses.
         u_padded = _apply_ghost_cells_nd(u, bc, None, spacings, periods=periods)
     else:
         bc_type = bc.type.lower()
@@ -1052,7 +1024,7 @@ def _tensor_diffusion_nd(
             from mfgarchon.geometry.boundary.applicator_fdm import _refuse_a_type_with_no_ghost
             from mfgarchon.geometry.boundary.types import BCType
 
-            # the zero padding below would read a prescribed flux as a zero wall value (#2581)
+            # the zero padding below would read a prescribed flux as a zero wall value
             _refuse_a_type_with_no_ghost(BCType.FLUX, reader="The nD tensor diffusion's ghost padding")
         else:
             u_padded = np.pad(u, 1, mode="constant", constant_values=0.0)
@@ -1113,7 +1085,7 @@ def _tensor_diffusion_nd(
 
             F_i += Sigma_ij_faces * dm_dxj
 
-        # The two walls on this axis, zeroed for the same reason as in the 2-D kernel (#2232).
+        # The two walls on this axis, zeroed for the same reason as in the 2-D kernel.
         if zero_wall_flux:
             wall_low = [slice(None)] * d
             wall_low[i] = 0
@@ -1127,7 +1099,7 @@ def _tensor_diffusion_nd(
         slice_plus_i[i] = slice(1, None)
         slice_minus_i[i] = slice(None, -1)
 
-        # Half-cell volume on this axis's two wall slabs; see the 2-D kernel (#2233).
+        # Half-cell volume on this axis's two wall slabs; see the 2-D kernel.
         coeff = np.full(shape[i], 1.0 / spacings[i])
         if zero_wall_flux:
             coeff[0] = coeff[-1] = 2.0 / spacings[i]

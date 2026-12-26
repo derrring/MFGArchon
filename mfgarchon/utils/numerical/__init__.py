@@ -12,19 +12,10 @@ Submodules:
 - tensor_calculus: Internal — regular grid operators (use mfgarchon.operators instead)
 """
 
-# GFDM strategies are NOT re-exported here. They live in
-# `mfgarchon.alg.numerical.gfdm_components.gfdm_strategies`; import them from there.
+# GFDM strategies are not re-exported here: import them from `mfgarchon.alg.numerical.gfdm_components.gfdm_strategies`.
 #
-# A package `__init__` re-exports names of its own layer or below (#2938), and re-exporting them here
-# also closes an import cycle. `mfgarchon.utils` sits BELOW `mfgarchon.alg`, so importing upward from
-# here reaches `alg/__init__` -> fp_solvers -> network_solvers ->
-# `fp_network.py:35`, which needs a name from `utils.numerical` while this file is still stopped
-# at that line:
-#
-#     ImportError: cannot import name 'clip_nonnegative_or_raise' from partially initialized
-#     module 'mfgarchon.utils.numerical' (most likely due to a circular import)
-#
-# #1930.
+# A package `__init__` re-exports names of its own layer or below, and `mfgarchon.utils` sits below `mfgarchon.alg`.
+# Importing upward from here would also close an import cycle.
 
 # Kernels - general numerical functions (not particle-specific)
 from mfgarchon.utils.numerical.kernels import (
@@ -65,19 +56,17 @@ from mfgarchon.utils.numerical.particle import (
     monte_carlo_integrate,
 )
 
-# Re-export particle interpolation from new location for backward compatibility
+# Re-export particle interpolation
 from mfgarchon.utils.numerical.particle.interpolation import (
     estimate_kde_bandwidth,
     interpolate_grid_to_particles,
     interpolate_particles_to_grid,
 )
 
-# Tensor Calculus functions (gradient, laplacian, etc.) are no longer re-exported here.
-# They are internal infrastructure used by geometry/operators/wrappers.py.
-# Public API: use mfgarchon.operators (LinearOperator classes) instead.
+# Tensor calculus functions (gradient, laplacian, etc.) are not re-exported here. They are internal; the public API is
+# mfgarchon.operators (LinearOperator classes).
 
 __all__ = [
-    # GFDM operators (legacy; canonical: alg.numerical.gfdm_components.gfdm_strategies)
     # Monotonicity tracking
     "MonotonicityStats",
     "verify_m_matrix_property",
