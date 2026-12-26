@@ -28,7 +28,7 @@ def _population() -> dict[type, list[str]]:
     explicitly.
 
     Deliberately no `cls.__module__ != module.__name__` filter: it hid the cross-module alias at
-    `network_solvers/__init__.py:19` from the test written to catch that case (#1976 review)."""
+    `network_solvers/__init__.py` from the test written to catch that case (#1976 review)."""
     import mfgarchon.alg as alg_pkg
 
     found: dict[type, list[str]] = {}
@@ -83,7 +83,7 @@ _UNGATED = {
 
 #: Same class bound under more than one name. `NetworkFPSolver` is a second binding in the
 #: defining module (`fp_network.py:606`); `HJBNetworkSolver` is a cross-module re-export alias
-#: (`network_solvers/__init__.py:19`) that only becomes visible without a defining-module filter.
+#: (`network_solvers/__init__.py`) that only becomes visible without a defining-module filter.
 _ALIASES = {"FPNetworkSolver": ["NetworkFPSolver"], "NetworkHJBSolver": ["HJBNetworkSolver"]}
 
 #: Do a solver's boundary job without being solver subclasses, so no predicate here reaches them.
