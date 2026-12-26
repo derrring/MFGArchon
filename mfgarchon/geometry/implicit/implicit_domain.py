@@ -280,7 +280,7 @@ class ImplicitDomain(
             >>> bounds  # array([[-1, 1], [-1, 1]])
         """
 
-    # This class has no `.bounds`. Hyperrectangle has it as an instance attribute and the CSG composites as a property.
+    # This class has no `.bounds`. Hyperrectangle and the CSG composites have it.
 
     # contains() and sample_uniform() are ImplicitGeometry's
 
