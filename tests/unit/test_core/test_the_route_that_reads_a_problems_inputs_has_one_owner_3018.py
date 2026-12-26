@@ -844,7 +844,7 @@ def test_each_public_name_a_route_could_read_off_a_problem_is_an_input_or_an_acc
 RULED_KINDS = {
     "the Hamiltonian": (
         "H", "hamiltonian_class", "lagrangian_class", "dH_dp", "dH_dm", "get_hjb_residual_m_coupling_term",
-        "get_hjb_hamiltonian_jacobian_contrib", "running_cost",
+        "running_cost",
     ),
     "the coupling costs": ("declared_coupling_cost", "coupling_energy", "declared_terminal_coupling", "terminal_energy"),
     "the initial density": ("get_m_initial",),

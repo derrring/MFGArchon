@@ -543,7 +543,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     HamiltonianMixin (mathematical Hamiltonian):
     - H(): Hamiltonian function
     - dH_dm(): Hamiltonian derivative w.r.t. density
-    - get_hjb_hamiltonian_jacobian_contrib(): Jacobian for Newton methods
     - get_hjb_residual_m_coupling_term(): Coupling terms
 
     ConditionsMixin (problem setup):
@@ -2867,7 +2866,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     # Issue #670: _setup_default_initial_density() removed - m_initial must be explicit
 
     # Methods inherited from HamiltonianMixin:
-    # - H(), dH_dm(), get_hjb_hamiltonian_jacobian_contrib()
+    # - H(), dH_dm()
     # - get_hjb_residual_m_coupling_term(), _validate_hamiltonian_components()
     #
     # Methods inherited from ConditionsMixin:
