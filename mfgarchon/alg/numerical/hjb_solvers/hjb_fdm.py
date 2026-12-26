@@ -967,8 +967,8 @@ class HJBFDMSolver(BaseHJBSolver):
         if bad.size and np.all(np.isfinite(residual(U))):
             refuse_a_non_finite_read(
                 "HJBFDMSolver's Newton step",
-                f"t={time:g}, p={p[bad[0]].tolist()}, the first of {bad.size} node(s). Return its value at that p, or "
-                f"leave dp out and the library differences H",
+                f"t={time:g}, p={p[bad[0]].tolist()}, the first of {bad.size} node(s). Return its value at that p, "
+                f"or, where dp is a HamiltonianBase subclass's own, leave it out and the library differences H",
                 {"the Hamiltonian's dp": H_p[bad[0]]},
             )
         weights: list[tuple[Any, Any]] = [(0.5, 0.5)] * self.dimension

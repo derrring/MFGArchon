@@ -90,7 +90,6 @@ solver = HJBFDMSolver(
 - ✅ 2D/3D/nD problems (much faster than Newton)
 - ✅ Large grid sizes (N > 20 per dimension)
 - ✅ Smooth problems
-- ✅ When you don't have analytical Jacobian
 
 **Tuning Parameters**:
 - **relaxation** (ω):
@@ -161,7 +160,7 @@ solver = HJBFDMSolver(
 
 **Why**: Fixed-point is 30-128x faster for typical grid sizes
 
-**When to use Newton**: Only for very small grids (N < 15) or if you have analytical Jacobian
+**When to use Newton**: Only for very small grids (N < 15)
 
 ### 3D Problems (d=3)
 

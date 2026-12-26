@@ -6,5 +6,5 @@
     change the `u` it accepts, since the stop reads the residual.
   - **A `dp` that is NaN or infinite where the step reads it is refused by name.** A `dp` written `p / |p|`, or
     `p / |p|^0.5` for `H = |p|^1.5 / 1.5`, is NaN at `p = 0`, which a no-flux wall reaches. A script with such a `dp` ran
-    before and now raises. Return the value of the derivative at that `p`, or leave `dp` out: the library then
-    differences `H`.
+    before and now raises. Return the value of the derivative at that `p`, or, where `dp` is a `HamiltonianBase`
+    subclass's own, leave it out: the library then differences `H`.
