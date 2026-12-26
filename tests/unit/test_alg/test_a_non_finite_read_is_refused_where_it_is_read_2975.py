@@ -942,7 +942,6 @@ class _OwnValueNaNAt06(SeparableHamiltonian):
 
 @pytest.mark.filterwarnings(
     "ignore:Newton stopped:RuntimeWarning",
-    "ignore:JAX autodiff failed:RuntimeWarning",
     "ignore::scipy.sparse.linalg.MatrixRankWarning",
 )
 @pytest.mark.parametrize(
@@ -1093,7 +1092,6 @@ def _weno(nan):
     "ignore:HJB inner Newton did not converge:RuntimeWarning",
     "ignore:HJBFDMSolver did not converge:RuntimeWarning",
     "ignore:Newton stopped:RuntimeWarning",
-    "ignore:JAX autodiff failed:RuntimeWarning",
     "ignore:overflow encountered:RuntimeWarning",
     "ignore::scipy.sparse.linalg.MatrixRankWarning",
 )

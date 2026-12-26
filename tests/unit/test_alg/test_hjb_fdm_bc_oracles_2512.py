@@ -30,7 +30,6 @@ what changed, then re-measure and record the level, as for the discrimination ra
 
 from __future__ import annotations
 
-import warnings
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -460,18 +459,14 @@ def solve(
     u_T = cell.exact.u(cell.exact.T, X)
     shape = (nt + 1, *X[0].shape)
     solver = solver_cls(problem)
-    with warnings.catch_warnings():
-        # The 2-D Newton tries JAX autodiff on a NumPy residual and falls back to finite differences, at
-        # every step; the warning is hjb_fdm's and is not what this file measures.
-        warnings.filterwarnings("ignore", message="JAX autodiff failed", category=RuntimeWarning)
-        U = np.asarray(
-            solver.solve_hjb_system(
-                M_density=np.ones(shape),
-                U_terminal=u_T,
-                U_coupling_prev=np.broadcast_to(u_T, shape).copy(),
-                source_term=None if cell.exact.source is None else (lambda t, x: cell.exact.source(t, x)),
-            )
+    U = np.asarray(
+        solver.solve_hjb_system(
+            M_density=np.ones(shape),
+            U_terminal=u_T,
+            U_coupling_prev=np.broadcast_to(u_T, shape).copy(),
+            source_term=None if cell.exact.source is None else (lambda t, x: cell.exact.source(t, x)),
         )
+    )
     return grid, X, U, solver
 
 
