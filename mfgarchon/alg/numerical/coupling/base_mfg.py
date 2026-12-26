@@ -280,8 +280,7 @@ def resolve_backend(backend: Any, iterator_name: str) -> Any:
 
     An OBJECT is passed through untouched, and that matters: a ``NumPyBackend`` object took
     the allocation branch and solved correctly, so refusing it would be a capability
-    regression rather than a fix. ``docs/user/guides/phase2_features.md`` documents that both
-    spellings are accepted.
+    regression rather than a fix.
 
     Called twice, deliberately: once at construction (fail fast on an obviously bad value)
     and again inside ``iteration_state.allocate_iterate`` (catch a NAME or a bad type assigned to
