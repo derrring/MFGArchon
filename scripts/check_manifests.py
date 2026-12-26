@@ -123,12 +123,12 @@ def _imports_of(tree: Path) -> tuple[set[str], set[str]]:
 
 
 def _declared(pyproject: dict) -> set[str]:
+    """What an install of the package can bring: `[project].dependencies` and the extras. A dependency group is not
+    part of any install of the package, so it declares nothing here."""
     project = pyproject["project"]
     declared = {_normalise(x) for x in project.get("dependencies", [])}
     for group in project.get("optional-dependencies", {}).values():
         declared |= {_normalise(x) for x in group}
-    for group in pyproject.get("dependency-groups", {}).values():
-        declared |= {_normalise(x) for x in group if isinstance(x, str)}
     return declared
 
 
