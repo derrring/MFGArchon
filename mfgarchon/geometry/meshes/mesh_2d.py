@@ -24,7 +24,7 @@ class Mesh2D(_MeshGeneratorBase):
     def __init__(
         self,
         domain_type: str = "rectangle",
-        bounds: tuple[float, float, float, float] = (0.0, 1.0, 0.0, 1.0),
+        bounds: tuple[float, float, float, float] | None = None,
         holes: list[dict] | None = None,
         mesh_size: float = 0.1,
         **kwargs,
@@ -34,7 +34,7 @@ class Mesh2D(_MeshGeneratorBase):
 
         Args:
             domain_type: rectangle, "circle", "polygon", "custom", "cad_import"
-            bounds: (xmin, xmax, ymin, ymax) for rectangular domains
+            bounds: (xmin, xmax, ymin, ymax) of a "rectangle", by default the unit square; any other type refuses it
             holes: List of hole specifications [{"type": circle, "center": (x,y), "radius": r}, ...]
             mesh_size: Target mesh element size
             **kwargs: The domain type's own keywords; any other is refused. "circle" reads center and radius, "polygon"
@@ -43,7 +43,7 @@ class Mesh2D(_MeshGeneratorBase):
         super().__init__(
             dimension=2,
             domain_type=domain_type,
-            bounds_tuple=bounds,
+            bounds=bounds,
             holes=holes,
             mesh_size=mesh_size,
             **kwargs,
@@ -52,7 +52,7 @@ class Mesh2D(_MeshGeneratorBase):
     def _setup_domain_parameters(self, options: dict[str, Any]) -> None:
         """Take the keywords this domain type reads out of ``options`` and set them as attributes."""
         if self.domain_type == "rectangle":
-            self.xmin, self.xmax, self.ymin, self.ymax = self._bounds_tuple
+            self.xmin, self.xmax, self.ymin, self.ymax = options.pop("bounds", (0.0, 1.0, 0.0, 1.0))
 
         elif self.domain_type == "circle":
             self.center = options.pop("center", (0.5, 0.5))
@@ -350,7 +350,6 @@ class Mesh2D(_MeshGeneratorBase):
             metadata={
                 "domain_type": self.domain_type,
                 "mesh_size": self.mesh_size,
-                "bounds": self._bounds_tuple,
             },
         )
 

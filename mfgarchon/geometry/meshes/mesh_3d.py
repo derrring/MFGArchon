@@ -28,7 +28,7 @@ class Mesh3D(_MeshGeneratorBase):
     def __init__(
         self,
         domain_type: str = "box",
-        bounds: tuple[float, float, float, float, float, float] = (0.0, 1.0, 0.0, 1.0, 0.0, 1.0),
+        bounds: tuple[float, float, float, float, float, float] | None = None,
         holes: list[dict] | None = None,
         mesh_size: float = 0.1,
         **kwargs,
@@ -38,7 +38,7 @@ class Mesh3D(_MeshGeneratorBase):
 
         Args:
             domain_type: box, "sphere", "cylinder", "polyhedron", "custom", "cad_import"
-            bounds: (xmin, xmax, ymin, ymax, zmin, zmax) for box domains
+            bounds: (xmin, xmax, ymin, ymax, zmin, zmax) of a "box", by default the unit cube; any other type refuses it
             holes: List of hole specifications [{"type": sphere, "center": (x,y,z), "radius": r}, ...]
             mesh_size: Target mesh element size
             **kwargs: The domain type's own keywords; any other is refused. "sphere" reads center and radius, "cylinder"
@@ -49,7 +49,7 @@ class Mesh3D(_MeshGeneratorBase):
         super().__init__(
             dimension=3,
             domain_type=domain_type,
-            bounds_tuple=bounds,
+            bounds=bounds,
             holes=holes,
             mesh_size=mesh_size,
             **kwargs,
@@ -58,7 +58,9 @@ class Mesh3D(_MeshGeneratorBase):
     def _setup_domain_parameters(self, options: dict[str, Any]) -> None:
         """Take the keywords this domain type reads out of ``options`` and set them as attributes."""
         if self.domain_type == "box":
-            self.xmin, self.xmax, self.ymin, self.ymax, self.zmin, self.zmax = self._bounds_tuple
+            self.xmin, self.xmax, self.ymin, self.ymax, self.zmin, self.zmax = options.pop(
+                "bounds", (0.0, 1.0, 0.0, 1.0, 0.0, 1.0)
+            )
 
         elif self.domain_type == "sphere":
             self.center = options.pop("center", (0.5, 0.5, 0.5))

@@ -17,4 +17,6 @@
   - `LocalRBFOperator` and `create_operator(method="rbf")`, with its other spellings `"rbf-fd"` and `"local_rbf"`, are
     deleted: no solver could use them. Use `TaylorOperator`, `create_operator(method="direct")`.
   - `Mesh2D` and `Mesh3D` refuse a keyword that the chosen shape does not read, with a `TypeError` that names it. Before,
-    `Mesh2D(domain_type="circle", raduis=2.0)` was a circle of the default radius. Their attribute `kwargs` is deleted.
+    `Mesh2D(domain_type="circle", raduis=2.0)` was a circle of the default radius. `bounds` is one of these keywords:
+    only `"rectangle"` and `"box"` read it. Their attribute `kwargs` is deleted, and so is the key `bounds` of a 2-D
+    mesh's `metadata`: read `bounds` on the geometry.

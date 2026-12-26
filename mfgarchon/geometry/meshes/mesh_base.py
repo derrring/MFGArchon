@@ -83,7 +83,7 @@ class _MeshGeneratorBase(UnstructuredMesh):
         self,
         dimension: int,
         domain_type: str,
-        bounds_tuple: tuple,
+        bounds: tuple | None = None,
         holes: list[dict] | None = None,
         mesh_size: float = 0.1,
         **kwargs: Any,
@@ -93,17 +93,18 @@ class _MeshGeneratorBase(UnstructuredMesh):
         Args:
             dimension: Spatial dimension (2 or 3)
             domain_type: Domain shape identifier (e.g. "rectangle", "box")
-            bounds_tuple: Bounding coordinates in dimension-specific format
+            bounds: The box of a shape that is one; any other shape refuses it
             holes: List of hole specifications
             mesh_size: Target mesh element size
             **kwargs: The domain shape's own keywords; any other is refused
         """
         super().__init__(dimension=dimension)
         self.domain_type = domain_type
-        self._bounds_tuple = bounds_tuple
         self.holes = holes or []
         self.mesh_size = mesh_size
 
+        if bounds is not None:
+            kwargs["bounds"] = bounds
         self._setup_domain_parameters(kwargs)
         if kwargs:
             raise TypeError(f"{type(self).__name__}(domain_type={domain_type!r}) does not read: {', '.join(kwargs)}")
