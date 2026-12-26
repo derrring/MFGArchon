@@ -253,11 +253,7 @@ def sphere_sdf(x):
     return sdf_sphere(np.stack(x, axis=-1), center=[0, 0], radius=1.0)
 
 grad = sdf_gradient(points, sphere_sdf)
-# grad ≈ [[0.5, 0], [0, 0.5]] (normalized radial direction)
-
-# Use for obstacle avoidance
-obstacle_grad = sdf_gradient(agent_position, obstacle_sdf)
-avoidance_force = -obstacle_grad  # Push away from obstacle
+# grad ≈ [[1, 0], [0, 1]]: the unit radial direction at each point
 ```
 
 ---
@@ -266,24 +262,33 @@ avoidance_force = -obstacle_grad  # Push away from obstacle
 
 ### 1. Obstacle Avoidance in MFG
 
+A cost for being near an obstacle is a running cost, so it is the Hamiltonian's `potential`
+(`docs/user/CONVENTIONS.md`, § *The HJB equation, and the sign of every term in it*: $V$ is a cost). A callable is
+handed `x` as a tuple of coordinates.
+
 ```python
-from mfgarchon.geometry.implicit.sdf_utils import sdf_sphere, sdf_box, sdf_union, sdf_gradient
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+from mfgarchon.geometry.implicit.sdf_utils import sdf_sphere, sdf_box, sdf_union
+
+# The points of a grid on the unit square, shape (N, 2)
+grid_x = grid_y = np.linspace(0, 1, 41)
+grid_spacing = grid_x[1] - grid_x[0]
+points = np.stack(np.meshgrid(grid_x, grid_y, indexing="ij"), axis=-1).reshape(-1, 2)
+
 
 # Define obstacles
-points = grid_points  # Your spatial grid
 def obstacles_sdf(x):
     at = np.stack(x, axis=-1)
     return sdf_union(sdf_sphere(at, center=[0.3, 0.5], radius=0.1), sdf_box(at, bounds=[[0.6, 0.8], [0.4, 0.6]]))
 
+
 obstacles = obstacles_sdf(tuple(np.moveaxis(points, -1, 0)))
 
-# Gradient for obstacle avoidance
-def obstacle_hamiltonian(x, p):
-    dist = obstacles_sdf(x)
-    grad = sdf_gradient(np.stack(x, axis=-1), obstacles_sdf)
-    # Add penalty near obstacles
-    penalty = np.exp(-10 * dist)
-    return 0.5 * np.sum(p**2, axis=-1) + 100 * penalty
+# A penalty that decays with the distance to the obstacles
+H = SeparableHamiltonian(
+    control_cost=QuadraticControlCost(1.0),
+    potential=lambda t, x: 100 * np.exp(-10 * obstacles_sdf(x)),
+)
 ```
 
 ---
@@ -305,9 +310,8 @@ inside_domain = l_shape < 0
 ### 3. Boundary Conditions
 
 ```python
-# Neumann BC on circular boundary
+# The points within one grid spacing of the obstacles' boundary
 boundary_mask = np.abs(obstacles) < grid_spacing
-# Apply Neumann condition only where boundary_mask is True
 ```
 
 ---
@@ -341,7 +345,7 @@ plt.show()
 
 ### Primitives
 
-```python
+```text
 sdf_sphere(
     points: ndarray,
     center: array_like,
@@ -358,7 +362,7 @@ sdf_box(
 
 ### CSG Operations
 
-```python
+```text
 sdf_union(*sdfs: ndarray) -> ndarray  # min(sdf1, sdf2, ...)
 
 sdf_intersection(*sdfs: ndarray) -> ndarray  # max(sdf1, sdf2, ...)
@@ -372,7 +376,7 @@ sdf_difference(sdf_a: ndarray, sdf_b: ndarray) -> ndarray  # A \ B
 
 ### Smooth Operations
 
-```python
+```text
 sdf_smooth_union(
     sdf_a: ndarray,
     sdf_b: ndarray,
@@ -390,7 +394,7 @@ sdf_smooth_intersection(
 
 ### Gradient
 
-```python
+```text
 sdf_gradient(
     points: ndarray,
     sdf_func: callable,  # Function of x, a coordinate tuple: x -> distances
@@ -404,7 +408,7 @@ sdf_gradient(
 
 SDF utilities provide simple function-based wrappers around the full object-oriented SDF system:
 
-```python
+```text
 # Full infrastructure (for complex cases)
 from mfgarchon.geometry.implicit import Hypersphere, Hyperrectangle, UnionDomain
 

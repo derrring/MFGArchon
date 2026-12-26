@@ -22,6 +22,9 @@ no `sense` keyword, and no maximisation mode.
 A maximisation problem is negated before it reaches the library:
 
 ```python
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+
+
 # maximise E[ reward(X_t) ]  is stated to MFGArchon as
 def reward(x):
     return -sum((xi - 0.5) ** 2 for xi in x)  # what the agents would maximise

@@ -270,10 +270,13 @@ For finite difference methods, BCs are enforced via ghost cells:
 ```python
 from mfgarchon.geometry.boundary import pad_array_with_ghosts
 
-# field has shape (Ny, Nx) - interior points only.
+# field holds the grid's nodes, one axis per coordinate: shape (Nx, Ny).
+# The spacing is one value per axis, in the same order.
 # The domain bounds travel on `bc`; they are not a separate argument.
-padded = pad_array_with_ghosts(field, bc, spacing=(dy, dx))
-# padded has shape (Ny+2, Nx+2) - includes ghost cells
+dx, dy = geometry.spacing
+bc = neumann_bc(dimension=2)
+padded = pad_array_with_ghosts(field, bc, spacing=(dx, dy))
+# padded has shape (Nx + 2, Ny + 2): one ghost layer on each face
 ```
 
 For a time-stepping loop, allocate once with `PreallocatedGhostBuffer` instead;
@@ -334,7 +337,7 @@ def inlet_profile(t):
 bc = dirichlet_bc(dimension=2, value=inlet_profile)
 
 # Apply at specific time
-padded = pad_array_with_ghosts(field, bc, time=0.5, spacing=(dy, dx))
+padded = pad_array_with_ghosts(field, bc, time=0.5, spacing=(dx, dy))
 ```
 
 For spatially-varying BCs, `x` is one boundary point, a coordinate tuple:
@@ -377,9 +380,12 @@ BCs can be created without specifying dimension, then bound when attached to geo
 # Create BC without dimension
 bc = neumann_bc()  # dimension=None
 
-# Dimension auto-detected when used with geometry
-grid = TensorProductGrid(bounds=[[0,1], [0,1]], num_points=[51, 51])
-grid.boundary_conditions = bc  # Automatically binds to dimension=2
+# The grid binds a copy to its own dimension; `bc` itself stays unbound
+grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[51, 51], boundary_conditions=bc)
+assert grid.boundary_conditions.dimension == 2
+
+# An assignment binds in the same way
+grid.boundary_conditions = dirichlet_bc(value=0.0)
 ```
 
 The assignment is for a grid no problem holds yet. Once a problem is built from the grid, the grid refuses it, as it

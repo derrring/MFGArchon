@@ -68,9 +68,11 @@ Step-by-step learning from basics to advanced:
 |:------|:--------|
 | [Quickstart](quickstart.md) | 5-minute setup |
 | [Conventions](CONVENTIONS.md) | Signs, volatility vs diffusion, callable signatures, array layout — the one place each convention is stated |
+| [Multi-Dimensional Problems](multidimensional_mfg_guide.md) | The grid, callables and results in two and three dimensions |
 | [Boundary Conditions](guides/boundary_conditions.md) | BC types, mixed BC, ghost cells, periodic compatibility |
-| [HJB Solver Selection](HJB_SOLVER_SELECTION_GUIDE.md) | Choosing the right numerical method |
-| [HJB Solver Selection](HJB_SOLVER_SELECTION_GUIDE.md) | FDM vs GFDM vs SL vs WENO |
+| [HJB Solver Selection](HJB_SOLVER_SELECTION_GUIDE.md) | Choosing a numerical method |
+| [Signed Distance Functions](sdf_utilities.md) | Shapes, their unions and intersections, gradients |
+| [Particle Interpolation](particle_interpolation.md) | Between a grid field and scattered positions |
 
 ### Examples
 
@@ -97,7 +99,7 @@ Which component owns which parameter, and the sign of every term: [Conventions](
 ### Solving
 
 ```python
-# Default solver (FDM upwind + Picard coupling)
+# Default: finite differences (upwind) on a grid, coupled by a damped fixed-point iteration
 result = problem.solve()
 
 # With scheme selection
@@ -114,7 +116,7 @@ result = problem.solve(max_iterations=200, tolerance=1e-5, verbose=True)
 result.U          # Value function u(t,x), shape (Nt+1, Nx_points) in 1-D, (Nt+1, *Nx_points) in general
 result.M          # Density m(t,x), same shape
 result.converged  # Boolean
-result.iterations # Number of Picard iterations
+result.iterations # Number of fixed-point iterations
 ```
 
 ---
