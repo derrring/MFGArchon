@@ -3,8 +3,6 @@ Validation for custom MFG functions (Hamiltonian, drift, running_cost).
 
 This module validates user-provided mathematical functions to catch
 errors before they propagate into solver iterations.
-
-Issue #686: Custom function validation (Hamiltonian, drift, running_cost)
 """
 
 from __future__ import annotations
@@ -23,7 +21,7 @@ if TYPE_CHECKING:
 
     from mfgarchon.geometry.protocol import GeometryProtocol
 
-# --- Finite-difference consistency checking (Issue #1642, capability C1) -----
+# --- Finite-difference consistency checking -----
 #
 # The consistency check is allowed to *gate* (set is_valid False, so the caller's
 # `raise ValidationError(result)` fires), but only on an exhibited witness: a
@@ -88,7 +86,7 @@ def _call_h(fn: Any, x: Any, m: Any, p: Any, t: float = 0.0) -> Any:
     """Evaluate a Hamiltonian, or one of its derivatives, the way its kind expects.
 
     A family object (`_is_family_callable`: a ``HamiltonianBase``/``LagrangianBase`` instance, a method bound to one,
-    or a classmethod bound to a family class) takes ``(t, x, p, m)`` since #2378 phase 5 and is called by keyword. A raw
+    or a classmethod bound to a family class) takes ``(t, x, p, m)`` and is called by keyword. A raw
     user callable goes through its binding (``HAMILTONIAN_SLOTS``), like every user callable the library accepts.
     """
     from mfgarchon.types.callable_protocols import HAMILTONIAN_SLOTS, _remembered, point_tuple, refuse_overridden
@@ -161,7 +159,7 @@ def _as_returned(value: Any) -> Any:
 
 def _floats_entry_by_entry(value: Any) -> np.ndarray:
     """What a source returned, as floats: an object array entry by entry, since numpy alone reads ``None`` there as NaN.
-    A return that holds no number raises (``TypeError``) rather than reading as a NaN value (#2901, #2974)."""
+    A return that holds no number raises (``TypeError``) rather than reading as a NaN value (#2901)."""
     array = np.asarray(value)
     if array.dtype == object:
         return np.array([float(v) for v in array.reshape(-1).tolist()]).reshape(array.shape)
@@ -247,7 +245,7 @@ def _read_source(
 
 
 def _has_a_grid_probe(geometry: GeometryProtocol) -> bool:
-    """Whether a construction check's grid probe applies on ``geometry`` (#2901, stage 1c-iii).
+    """Whether a construction check's grid probe applies on ``geometry``.
 
     The grid probe (`_get_sample_inputs`) hands a Hamiltonian's sources x as one point's coordinates, p of the
     coordinate dimension and m one number. A check reads a source in the forms its readers hand it, and the geometry's
@@ -260,15 +258,15 @@ def _has_a_grid_probe(geometry: GeometryProtocol) -> bool:
     its node data rather than its declared type, so a network geometry that declares another type is probed, and
     refused there (#2972).
 
-    Every other geometry type keeps it. The solvers the stage's census saw reading a problem on a grid, an implicit
-    domain, a mesh or a maze (``GeometryType.MAZE``) hand x a point's coordinates or a batch of them; on a maze that is
-    the particle FP, which reads the control at its particles' coordinates. On a point cloud it saw none read H.
+    Every other geometry type keeps it. The solvers that read a problem on a grid, an implicit domain, a mesh or a
+    maze (``GeometryType.MAZE``) hand x a point's coordinates or a batch of them; on a maze that is the particle FP,
+    which reads the control at its particles' coordinates. On a point cloud none reads H.
 
     Nothing compares a network Hamiltonian's sources. With the built-in control, ``__call__``, the rates
     ``optimal_control`` returns and ``source_term`` come from one formula. With a custom ``hamiltonian_func``, both
     readers of the rates, ``FPNetworkSolver`` and ``NetworkPolicyIterationHJBSolver``, refuse it (#1545). A problem on
     a network takes a ``NetworkHamiltonian``, which it binds to its geometry, and refuses any other by name when it is
-    built (#1472). No network solver reads ``dm`` or ``dp``.
+    built. No network solver reads ``dm`` or ``dp``.
     """
     from mfgarchon.geometry import GeometryType
 
@@ -278,7 +276,7 @@ def _has_a_grid_probe(geometry: GeometryProtocol) -> bool:
 def _draws_its_nodes(geometry: GeometryProtocol) -> bool:
     """Whether ``geometry`` draws its points afresh at each ``get_spatial_grid()``, by its declared type: an implicit
     domain samples a point cloud from its SDF at each call (#2778). So its problem's arrays and a check's reads stand
-    at different points, and no read pairs a node with its entry in ``m_initial`` (#2974)."""
+    at different points, and no read pairs a node with its entry in ``m_initial``."""
     from mfgarchon.geometry import GeometryType
 
     return geometry.geometry_type is GeometryType.IMPLICIT
@@ -350,8 +348,8 @@ def validate_custom_functions(
     Supports HamiltonianBase instances (preferred) and raw callables.
 
     Args:
-        hamiltonian: HamiltonianBase instance (called as H(t, x, p, m) by keyword) or a raw
-            callable H(t, x, p, m), bound by name or position (#2375 ruling 8)
+        hamiltonian: HamiltonianBase instance (called as H(t, x, p, m) by keyword) or a raw callable H(t, x, p, m),
+            bound by name or position
         dH_dm: Derivative dH/dm: a family bound method (called by keyword) or a raw callable(t, x, p, m)
         dH_dp: Derivative dH/dp: a family bound method (called by keyword) or a raw callable(t, x, p, m)
         geometry: Geometry for sample point generation
@@ -362,13 +360,12 @@ def validate_custom_functions(
         optimal_control: The optimal control, the same kinds as dH_dp. Optional; checked to be -dH/dp (#2901).
         times: The consistency probes' times. A problem hands 0, T/2 and T (#2901).
         m_initial: The problem's initial density, one value per node, which `validate_hamiltonian` reads at its sample
-            node (#2974). A problem hands it; without it the sample's m is 1.
+            node. A problem hands it; without it the sample's m is 1.
 
     Returns:
         ValidationResult with any issues found
 
-    Issue #686: Custom function validation
-    Issue #1642 (C1): consistency findings propagate to is_valid
+    Consistency findings propagate to is_valid.
     """
     results: list[ValidationResult] = []
 
@@ -395,9 +392,9 @@ def validate_custom_functions(
 
 
 def _interior_probe_nodes(nodes: np.ndarray) -> list[np.ndarray]:
-    """`_probe_nodes` off the box's boundary, the centre first: the nodes `_refuse_a_non_finite_source` reads an in-domain
-    callable at, and the first the one `validate_hamiltonian` reads a Hamiltonian's own ``__call__`` at (#2974). A grid
-    with an axis of 2 nodes has none."""
+    """`_probe_nodes` off the box's boundary, the centre first: the nodes `_refuse_a_non_finite_source` reads an
+    in-domain callable at, and the first the one `validate_hamiltonian` reads a Hamiltonian's own ``__call__`` at. A
+    grid with an axis of 2 nodes has none."""
     lower, upper = nodes.min(axis=0), nodes.max(axis=0)
     return [q for q in _probe_nodes(nodes) if not bool(np.any((q == lower) | (q == upper)))]
 
@@ -405,13 +402,13 @@ def _interior_probe_nodes(nodes: np.ndarray) -> list[np.ndarray]:
 def _refuse_a_non_finite_node_source(
     problem: Any, operators: list[Any], hjb_times: list[float], count: int, held: Any, read: Any, first_read: Any
 ) -> None:
-    """`_refuse_a_non_finite_source` on a network (#2974). The network HJB solvers read a held source in the node form,
-    an integer node: ``NetworkHJBSolver`` at the stages of its ODE and policy iteration at t_0 ... t_{Nt-1}, so the one
+    """`_refuse_a_non_finite_source` on a network. The network HJB solvers read a held source in the node form, an
+    integer node: ``NetworkHJBSolver`` at the stages of its ODE and policy iteration at t_0 ... t_{Nt-1}, so the one
     grid time both read is t_0. A source that also takes p or m is handed the arrays the caller gives the solver, not
-    the problem's, and none is held. A held source is read at every node, a node a
-    ``NodeBC`` governs among them: policy iteration hands it there too, and a non-finite value there stops its
-    convergence. A ``NodeBC``'s callable value is read at its nodes at the HJB side's times, which policy iteration
-    hands it, through `_read_constant` as the graph applicator reads it."""
+    the problem's, and none is held. A held source is read at every node, a node a ``NodeBC`` governs among them:
+    policy iteration hands it there too, and a non-finite value there stops its convergence. A ``NodeBC``'s callable
+    value is read at its nodes at the HJB side's times, which policy iteration hands it, through `_read_constant` as
+    the graph applicator reads it."""
     from mfgarchon.core.hamiltonian import held_sources
     from mfgarchon.geometry.boundary.types import _read_constant
     from mfgarchon.types.callable_protocols import bound_attribute, spread_samples
@@ -442,7 +439,7 @@ def _refuse_a_non_finite_node_source(
             bound = bound_attribute(operator, attr, slots, role=parameter)
             name = f"{type(operator).__name__}'s {parameter}"
             for node in nodes_read:
-                # The graph is the geometry's, which the operator the caller gave may not yet be bound to (#1472)
+                # The graph is the geometry's, which the operator the caller gave may not yet be bound to
                 neighbors = problem.geometry.network_data.get_neighbors(node)
                 read(
                     name,
@@ -467,18 +464,16 @@ def _refuse_a_non_finite_node_source(
 
 def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) -> None:
     """Refuse a caller-supplied value or callable that is non-finite where the solvers will read it, where it enters, by
-    name (#2974). ``MFGProblem`` calls it twice. First, after it has built ``m_initial`` and ``u_terminal`` and before
-    the consistency check and the soft wall's composition, for everything but the coupling costs and what takes v.
-    Then, with ``after_binding``, right after it binds the coupling costs, where it always has: for the costs and for
-    what takes v (`_refuse_a_non_finite_read_of_the_bound_terms`). Nothing between the two reads a source the second
-    reads.
+    name. ``MFGProblem`` calls it twice. First, after it has built ``m_initial`` and ``u_terminal`` and before the
+    consistency check and the soft wall's composition, for everything but the coupling costs and what takes v. Then,
+    with ``after_binding``, right after it binds the coupling costs: for the costs and for what takes v
+    (`_refuse_a_non_finite_read_of_the_bound_terms`). Nothing between the two reads a source the second reads.
 
-    It reads only states that every `NumericalScheme` that solves the problem hands each callable, as #2974's
-    recording census over the enum found them and its R1 test pins them, and each through the function the solve reads
-    it with, handed what the iterator's cold start hands: m from ``get_m_initial``, v from ``terminal_value`` at it,
-    but at a node the FP prescribes from level 1 on (#2991).
-    Expert-mode solvers, which ``problem.solve`` is handed rather than builds, and the iterator's warm start
-    (``set_warm_start_data``), which ``problem.solve`` does not offer, are outside that census.
+    It reads only states that every `NumericalScheme` that solves the problem hands each callable, and each through
+    the function the solve reads it with, handed what the iterator's cold start hands: m from ``get_m_initial``, v
+    from ``terminal_value`` at it, but at a node the FP prescribes from level 1 on. Expert-mode solvers, which
+    ``problem.solve`` is handed rather than builds, and the iterator's warm start (``set_warm_start_data``), which
+    ``problem.solve`` does not offer, are outside it.
 
     - ``m_initial``, ``u_terminal``, a scalar or array volatility, ``T`` and ``state_penalty_scale`` whole;
     - times: nodes of the problem's time grid only, t_n = n dt. The interior nodes t_1, t_{Nt // 2} and t_{Nt - 1},
@@ -499,15 +494,15 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
       (``_read_of_the_density``). A held source declared with any other slots is the check's own error, and raises. A
       boundary segment's callable value is read at the boundary probe nodes it governs (``segment_for_point``), where
       its type reads its value (``FIELDS_READ``): a NO_FLUX or REFLECTING segment's is not read, as its constant is not;
-    - m and v: the first Picard iteration hands the HJB the initial density at every t_n, but from t_1 on the FP's value
-      at a node it prescribes (#2991), and v the terminal value at it, ``terminal_value(get_m_initial())``, which is
-      ``u_terminal`` without a terminal coupling; the FP is handed the
-      initial density, with v only at T. So a callable that takes them is handed those values at its nodes, and the
-      FP's source, if it takes v, is not read: no finite-volume scheme reads it at T. Where a terminal coupling is
-      declared and the problem binds none (off a grid), v is the HJB solver's binding's, and what takes v is not read.
-      ``coupling_cost`` is read through ``_coupling_part`` at the initial density and the interior times, and
-      ``nonlocal_operator`` applied to that v, each evaluated on the whole grid and judged at the probe nodes;
-      ``terminal_coupling`` through ``terminal_value``, at T, at every node;
+    - m and v: the first Picard iteration hands the HJB the initial density at every t_n, but from t_1 on the FP's
+      value at a node it prescribes, and v the terminal value at it, ``terminal_value(get_m_initial())``, which is
+      ``u_terminal`` without a terminal coupling; the FP is handed the initial density, with v only at T. So a
+      callable that takes them is handed those values at its nodes, and the FP's source, if it takes v, is not read:
+      no finite-volume scheme reads it at T. Where a terminal coupling is declared and the problem binds none (off a
+      grid), v is the HJB solver's binding's, and what takes v is not read. ``coupling_cost`` is read through
+      ``_coupling_part`` at the initial density and the interior times, and ``nonlocal_operator`` applied to that v,
+      each evaluated on the whole grid and judged at the probe nodes; ``terminal_coupling`` through
+      ``terminal_value``, at T, at every node;
     - on a network (`_refuse_a_non_finite_node_source`), a held source in the node form at t_0, the one grid time both
       network HJB solvers read, at sampled nodes, and a ``NodeBC``'s callable value at up to five of its nodes (the
       first, the last and three spread between) at the HJB side's times.
@@ -740,9 +735,9 @@ def _refuse_a_non_finite_source(problem: Any, *, after_binding: bool = False) ->
     stop_if_refused()
 
     # A boundary segment's callable value, at each probe node on a face of the box, read with the segment that governs
-    # that node, as the solvers read it. The ends of an axis the geometry declares periodic are no face (#3125). The BC
-    # is the problem's one (`get_boundary_conditions`, #2530), and the segment is the one `segment_for_point` names. A
-    # BC or a placement that its owner refuses is left to its readers.
+    # that node, as the solvers read it. The ends of an axis the geometry declares periodic are no face. The BC is the
+    # problem's one (`get_boundary_conditions`), and the segment is the one `segment_for_point` names. A BC or a
+    # placement that its owner refuses is left to its readers.
     try:
         conditions = problem.get_boundary_conditions()
     except _EVALUATION_ERRORS:
@@ -790,12 +785,12 @@ def _refuse_a_non_finite_read_of_the_bound_terms(
     stop_if_refused: Any,
 ) -> None:
     """`_refuse_a_non_finite_source`'s reads that need the coupling costs bound, made right after `MFGProblem` binds
-    them, where it always has (#2974). Each through the function the solve reads it with:
+    them. Each through the function the solve reads it with:
 
     - ``coupling_cost`` through `_coupling_part`, with the problem's own binding, at ``m_initial`` and the interior
       times;
-    - ``terminal_coupling`` through ``problem.terminal_value(m_initial)``, the iterator's cold start at T but at a node
-      the FP prescribes, where the first iteration hands the FP's value (#2991; CONVENTIONS, § *What construction
+    - ``terminal_coupling`` through ``problem.terminal_value(m_initial)``, the iterator's cold start at T but at a
+      node the FP prescribes, where the first iteration hands the FP's value (CONVENTIONS, § *What construction
       refuses as non-finite*);
     - what takes v -- ``source_term_hjb`` taking v, through `_call_problem_source`, and ``nonlocal_operator`` -- at the
       v the first iteration hands: ``terminal_value(m_initial)``, at the density every row of the cold start holds but
@@ -861,15 +856,14 @@ def validate_hamiltonian(
     - No NaN/Inf in output: the one check at construction of a Hamiltonian's own ``__call__`` being finite, at one
       state: t 0, the centre probe node off the boundary (`_interior_probe_nodes`; the sample node on a grid with no
       interior, or on an implicit domain), p 0, and m ``m_initial``'s value there (1 without it). A source the
-      Hamiltonian holds is read at that state first, by `_refuse_a_non_finite_source`, and refused there by name
-      (#2974).
+      Hamiltonian holds is read at that state first, by `_refuse_a_non_finite_source`, and refused there by name.
 
     On a network geometry nothing is read here: no grid probe applies there (`_has_a_grid_probe`).
 
     Args:
         hamiltonian: HamiltonianBase instance or callable
         geometry: Geometry for sample point
-        m_initial: The initial density, one value per node, read at the sample node (#2974)
+        m_initial: The initial density, one value per node, read at the sample node
 
     Returns:
         ValidationResult
@@ -882,7 +876,7 @@ def validate_hamiltonian(
     if err is not None:
         return err
     # The node is the owner's centre probe node, where the grid has an interior: there every solve reads the
-    # Hamiltonian, and the owner reads every source it holds at this state first, by name (#2974).
+    # Hamiltonian, and the owner reads every source it holds at this state first, by name.
     nodes = None if _draws_its_nodes(geometry) else _grid_nodes(geometry, dimension)
     if nodes is not None:
         centre = _interior_probe_nodes(nodes)
@@ -1080,9 +1074,9 @@ def _grid_nodes(geometry: GeometryProtocol, dimension: int) -> np.ndarray | None
 
 
 def _node_rows(nodes: np.ndarray, points: list[np.ndarray], geometry: GeometryProtocol) -> list[int]:
-    """The row of ``nodes`` each of ``points`` is, for reading an array that holds one entry per node (#2974). A point
-    that is no node means the geometry returned other nodes on another read, which `_draws_its_nodes` says of none
-    but an implicit domain."""
+    """The row of ``nodes`` each of ``points`` is, for reading an array that holds one entry per node. A point that is no
+    node means the geometry returned other nodes on another read, which `_draws_its_nodes` says of none but an
+    implicit domain."""
     rows = []
     for point in points:
         at = np.flatnonzero(np.all(nodes == point, axis=1))
@@ -1320,19 +1314,17 @@ def validate_hamiltonian_consistency(
         dH_dp_numerical[i] = (H(t, x, p+eps*e_i, m) - H(t, x, p-eps*e_i, m)) / (2*eps)
         and -optimal_control[i] against dH_dp_numerical[i]
 
-    Severity (Issue #1642, capability C1). This validator can invalidate its
-    result, so a caller doing `if not result.is_valid: raise ValidationError(...)`
-    will fire. It does so only on an **exhibited witness** — a probe point where
-    H is smooth, all values are finite, and the discrepancy clears both a relative
-    margin and the differencing roundoff bound by a wide factor. Every weaker
-    signal (small discrepancy, kink at the probe, non-finite value, failure to
-    evaluate somewhere) is a warning, because a false positive here would refuse a correct
-    problem at construction time. The exceptions are a source that cannot be evaluated at any
-    probe, and a return the owner of its shape refuses (#2875, #2901).
+    Severity. This validator can invalidate its result, so a caller doing `if not result.is_valid: raise
+    ValidationError(...)` will fire. It does so only on an **exhibited witness** — a probe point where H is smooth,
+    all values are finite, and the discrepancy clears both a relative margin and the differencing roundoff bound by a
+    wide factor. Every weaker signal (small discrepancy, kink at the probe, non-finite value, failure to evaluate
+    somewhere) is a warning, because a false positive here would refuse a correct problem at construction time. The
+    exceptions are a source that cannot be evaluated at any probe, and a return the owner of its shape refuses (#2875,
+    #2901).
 
     Args:
-        hamiltonian: HamiltonianBase instance (called as H(t, x, p, m) by keyword) or a raw
-            callable H(t, x, p, m), bound by name or position (#2375 ruling 8)
+        hamiltonian: HamiltonianBase instance (called as H(t, x, p, m) by keyword) or a raw callable H(t, x, p, m),
+            bound by name or position
         dH_dm: Claimed derivative dH/dm: a family bound method (called by keyword) or a raw callable(t, x, p, m)
         geometry: Geometry for sample point
         tolerance: Relative tolerance for the warning tier
@@ -1479,7 +1471,7 @@ def validate_hamiltonian_consistency(
     for name in ("dH_dm", "dH_dp", "optimal_control"):
         if name not in failures:
             continue
-        # dH_dm is read by no grid solver (#2901's census, at 45fe3298), so one that raises everywhere is warned about.
+        # dH_dm is read by no grid solver, so one that raises everywhere is warned about.
         if failed[name] == evaluated and name != "dH_dm":
             # A method that raises wherever H can be evaluated is not a gap between probes: whatever reads it fails.
             result.add_error(
@@ -1524,8 +1516,7 @@ def _largest_wall_node(walled: Any, unwalled: Any, nodes: np.ndarray, t: float, 
 def validate_composed_wall(
     walled: Any, unwalled: Any, geometry: GeometryProtocol, times: Sequence[float] = (0.0,)
 ) -> ValidationResult:
-    """The soft wall composed into a ``SeparableHamiltonian``'s potential, read back through the composed ``__call__``
-    (#2002, #2901).
+    """The soft wall composed into a ``SeparableHamiltonian``'s potential, read back through the composed ``__call__``.
 
     ``MFGProblem`` composes ``state_penalty`` into the Hamiltonian's potential, and the solvers read the composed H. A
     ``__call__`` that does not read the potential drops the wall from every solve, silently. At each of ``times``, at the

@@ -48,7 +48,7 @@ def _has_implicit_boundary(geometry: GeometryProtocol) -> bool:
     Returns:
         True if geometry has SDF-based boundary detection
     """
-    # Trait-first check (Issue #794, CLAUDE.md: no hasattr duck-typing)
+    # Trait-first check
     from mfgarchon.geometry.traits import BoundaryAware, BoundaryDef
 
     if isinstance(geometry, BoundaryAware):
@@ -124,14 +124,13 @@ def get_applicator_for_geometry(
         from .applicator_graph import GraphApplicator
 
         # Get node count from geometry
-        # Issue #543: Use getattr() to normalize attribute naming
         num_nodes = getattr(geometry, "num_nodes", None) or getattr(geometry, "num_spatial_points", None)
         if num_nodes is None:
             raise ValueError("Graph geometry must have 'num_nodes' or 'num_spatial_points' attribute")
         return GraphApplicator(num_nodes=num_nodes)
 
     elif discretization == DiscretizationType.MESHFREE:
-        # Issue #637: Use ImplicitApplicator if geometry has SDF-based boundaries
+        # Use ImplicitApplicator if geometry has SDF-based boundaries
         # Otherwise use MeshfreeApplicator
         if _has_implicit_boundary(geometry):
             from .applicator_implicit import ImplicitApplicator
@@ -168,7 +167,8 @@ def apply_bc(
         geometry: Geometry object implementing GeometryProtocol
         field: Field array to apply BCs to (interior values)
         boundary_conditions: BC specification
-        time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
+        time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that
+        declares t)
         discretization: Discretization method (default: FDM)
         ghost_depth: Ghost cell depth for FDM (default: 1)
         points: Collocation points for meshfree methods (optional).
@@ -180,7 +180,7 @@ def apply_bc(
     Raises:
         ValueError: when ``boundary_conditions`` conditions a face ``geometry`` declares periodic, or, on a geometry
             periodic on every axis, carries any segment or a ``default_bc``: the FDM route's ghost layer and the
-            meshfree applicator refuse it (`wrapped_axes`, #3125).
+            meshfree applicator refuse it (`wrapped_axes`).
 
     Example:
         >>> from mfgarchon.geometry import TensorProductGrid
@@ -203,8 +203,7 @@ def apply_bc(
         discretization = DiscretizationType[discretization.upper()]
 
     if discretization == DiscretizationType.FDM:
-        # Issue #577 Phase 3: Use pad_array_with_ghosts() for all BCs
-        # Geometry parameter enables region_name resolution for mixed BCs
+        # The geometry parameter enables region_name resolution for mixed BCs
         from .applicator_fdm import pad_array_with_ghosts
 
         return pad_array_with_ghosts(
@@ -216,7 +215,7 @@ def apply_bc(
         )
 
     elif discretization in (DiscretizationType.GFDM, DiscretizationType.MESHFREE):
-        # Meshfree: use MeshfreeApplicator with unified API
+        # Meshfree
         from .applicator_meshfree import MeshfreeApplicator
 
         applicator = MeshfreeApplicator(geometry=geometry)
@@ -225,7 +224,6 @@ def apply_bc(
         if points is None:
             points = geometry.get_collocation_points()
 
-        # Use unified apply() method (Issue #636 Phase 2)
         return applicator.apply(field, boundary_conditions, points, time=time)
 
     elif discretization == DiscretizationType.FEM:
@@ -258,12 +256,9 @@ def validate_bc_compatibility(
         List of warning/error messages (empty if compatible)
 
     Note:
-        BC-**type** support (which BC types a discretization honors) is NOT checked here. The
-        authoritative source is each solver's ``supported_bc_types`` (the #1456 gate), enforced at
-        solve time. This function only checks the BC/geometry dimension match. (Issue #1558: the
-        former per-discretization support table was a dead no-op -- it read ``default_bc``, which is
-        None for segment-based BCs -- and a second, contradictory capability source, e.g. it flagged
-        Robin as "limited" for GFDM while ``hjb_gfdm._SUPPORTED_BC_TYPES`` includes Robin.)
+        BC-**type** support (which BC types a discretization honors) is NOT checked here. The authoritative source is
+        each solver's ``supported_bc_types`` (the #1456 gate), enforced at solve time. This function only checks the
+        BC/geometry dimension match.
 
     Example:
         >>> from mfgarchon.geometry import TensorProductGrid

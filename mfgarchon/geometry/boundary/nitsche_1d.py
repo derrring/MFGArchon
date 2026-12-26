@@ -26,8 +26,6 @@ where γ is the penalty parameter (typically γ ∈ [10, 100]).
 - Nitsche (1971): Über ein Variationsprinzip zur Lösung von Dirichlet-Problemen
 - Freund & Stenberg (1995): On weakly imposed boundary conditions
 - Embar et al. (2010): Imposing Dirichlet boundary conditions with Nitsche's method
-
-Created: 2026-01-18 (Issue #593 Phase 4.1)
 """
 
 from __future__ import annotations

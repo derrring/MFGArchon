@@ -30,9 +30,6 @@ Example:
     ...     boundary_indices=coll.boundary_indices,
     ... )
 
-See Also:
-    - Issue #482: Boundary Point Generation Module for Meshfree Methods
-    - docs/development/COLLOCATION_POINT_GENERATION_REPORT.md
 """
 
 from __future__ import annotations
@@ -45,7 +42,7 @@ import numpy as np
 
 from mfgarchon.geometry.boundary.periodic import wrap_displacement, wrap_positions
 
-# Issue #543: Runtime import for isinstance() checks
+# Runtime import for isinstance() checks
 from mfgarchon.geometry.protocol import GeometryProtocol
 from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.utils.mfg_logging import get_logger
@@ -108,7 +105,7 @@ class CollocationPointSet:
 
     @property
     def boundary_indices(self) -> NDArray:
-        """Indices of boundary points (for backward compatibility with GFDM)."""
+        """Indices of boundary points, as `HJBGFDMSolver` takes them."""
         return np.where(self.is_boundary)[0]
 
     @property
@@ -149,8 +146,8 @@ class CollocationPointSet:
 
 
 class _BoxNeighbours:
-    """Distances between ``points`` in a box, the short way round on its periodic axes (#2911). The box samplers build
-    their trees and take their differences here."""
+    """Distances between ``points`` in a box, the short way round on its periodic axes. The box samplers build their
+    trees and take their differences here."""
 
     def __init__(self, points: NDArray, bounds: list[tuple[float, float]], periodic: Iterable[int] = ()):
         from scipy.spatial import cKDTree
@@ -188,7 +185,7 @@ class _BoxNeighbours:
 
 class _PeriodicPoissonDisk(PoissonDiskSampler):
     """`PoissonDiskSampler` on a box with periodic axes, ``periods`` by axis: its smallest distance holds the short way
-    round (#2911)."""
+    round."""
 
     def __init__(self, bounds: list[tuple[float, float]], config: MCConfig, periods: dict[int, float]):
         super().__init__(bounds, config)
@@ -297,7 +294,7 @@ class CartesianGridCollocation(BaseCollocationStrategy):
 
     def _get_dimension(self) -> int:
         """Get dimension from grid."""
-        # Issue #543: Use GeometryProtocol instead of hasattr()
+        # Use GeometryProtocol instead of hasattr()
         if not isinstance(self.geometry, GeometryProtocol):
             raise TypeError(
                 f"Geometry must implement GeometryProtocol, got {type(self.geometry).__name__}. "
@@ -307,7 +304,7 @@ class CartesianGridCollocation(BaseCollocationStrategy):
 
     def _get_bounds(self) -> list[tuple[float, float]]:
         """Get domain bounds."""
-        # Issue #543: Use GeometryProtocol.get_bounds() instead of hasattr()
+        # Use GeometryProtocol.get_bounds() instead of hasattr()
         if not isinstance(self.geometry, GeometryProtocol):
             raise TypeError(f"Geometry must implement GeometryProtocol, got {type(self.geometry).__name__}")
 
@@ -424,7 +421,7 @@ class CartesianGridCollocation(BaseCollocationStrategy):
         Sample boundary points on faces of Cartesian domain.
 
         Distributes points across the two faces of each axis with walls, and puts a point at each corner of the box
-        first. A periodic axis has no face (#2911): the points go round it, and a corner is where two walls meet.
+        first. A periodic axis has no face: the points go round it, and a corner is where two walls meet.
 
         Raises:
             ValueError: where ``n_points`` points cannot be placed: on a torus, which has no boundary; below
@@ -573,14 +570,14 @@ class ImplicitDomainCollocation(BaseCollocationStrategy):
 
     def _get_dimension(self) -> int:
         """Get dimension from implicit domain."""
-        # Issue #543: Use GeometryProtocol instead of hasattr()
+        # Use GeometryProtocol instead of hasattr()
         if not isinstance(self.geometry, GeometryProtocol):
             raise TypeError(f"Geometry must implement GeometryProtocol, got {type(self.geometry).__name__}")
         return self.geometry.dimension
 
     def _get_bounds(self) -> list[tuple[float, float]]:
         """Get bounding box of implicit domain."""
-        # Issue #543: Use GeometryProtocol.get_bounds() instead of hasattr()
+        # Use GeometryProtocol.get_bounds() instead of hasattr()
         if not isinstance(self.geometry, GeometryProtocol):
             raise TypeError(f"Geometry must implement GeometryProtocol, got {type(self.geometry).__name__}")
 
@@ -1022,18 +1019,16 @@ class ImplicitDomainCollocation(BaseCollocationStrategy):
         """
         Compute SDF gradient, preferring analytical if available.
 
-        Note:
-            Issue #662: Numerical fallback delegated to canonical implementation
-            in utils/numerical/function_gradient.py
+        The numerical fallback is utils/numerical/function_gradient.py.
         """
-        # Issue #543: Use try/except for optional method instead of hasattr()
+        # Use try/except for optional method instead of hasattr()
         # Try analytical gradient first
         try:
             return self.geometry.signed_distance_gradient(points)
         except AttributeError:
             pass
 
-        # Finite difference fallback (Issue #662: use canonical implementation)
+        # Finite difference fallback
         from mfgarchon.utils.numerical.function_gradient import function_gradient
 
         return function_gradient(self.geometry.signed_distance, points, eps=eps)
@@ -1042,10 +1037,8 @@ class ImplicitDomainCollocation(BaseCollocationStrategy):
         """
         Compute outward unit normals at boundary points.
 
-        Note:
-            Issue #662: Uses canonical implementation from geometry/sdf_gradient.py.
+        The implementation is geometry/sdf_gradient.py.
         """
-        # Issue #662: Use canonical implementation
         from mfgarchon.geometry.sdf_gradient import geometry_outward_normal
 
         # Try analytical gradient first, then numerical
@@ -1076,7 +1069,6 @@ def _optimize_mesh_ratio_interior(
     - Optional wall force as safety net (minimal, only near domain boundary)
 
     This preserves N_col exactly while improving mesh quality.
-    Typical results: h/q ~ 1.8-2.0 (close to theoretical optimal 1.414 for square grid).
 
     Args:
         interior: Interior points (N_int, d) - will be optimized
@@ -1567,23 +1559,21 @@ class CollocationSampler:
 
     def _select_strategy(self) -> BaseCollocationStrategy:
         """Select appropriate strategy based on geometry type."""
-        # Issue #543: Use try/except and concrete types instead of hasattr()
         geom = self.geometry
 
         # Check for TensorProductGrid by name (concrete type check)
         if type(geom).__name__ == "TensorProductGrid":
             return CartesianGridCollocation(geom)
 
-        # Check for Hyperrectangle - use CartesianGridCollocation for axis-aligned box
-        # This produces evenly-spaced boundary points via linspace, which is critical
-        # for GFDM mesh ratio optimization (Issue #711)
+        # A Hyperrectangle takes CartesianGridCollocation: its boundary points are evenly spaced (linspace), which GFDM
+        # mesh ratio optimization needs
         from mfgarchon.geometry.implicit import Hyperrectangle, ImplicitDomain
 
         # A subclass that writes its own distance is not the box.
         if isinstance(geom, Hyperrectangle) and type(geom).signed_distance is Hyperrectangle.signed_distance:
             return CartesianGridCollocation(geom)
 
-        # Nothing here would wrap a point that leaves the domain's bounding box along a periodic axis (#2911).
+        # Nothing here would wrap a point that leaves the domain's bounding box along a periodic axis.
         if isinstance(geom, ImplicitDomain):
             wrapped = geom._axes_a_leaf_wraps()
             if wrapped:

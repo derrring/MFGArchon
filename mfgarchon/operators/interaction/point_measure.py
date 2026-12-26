@@ -1,4 +1,4 @@
-"""What a coupling cost binds against: a point measure, points with one quadrature weight each (#1642 stage 1b-2).
+"""What a coupling cost binds against: a point measure, points with one quadrature weight each.
 
 A coupling cost is a specification of F[m] free of any discretization (`mfgarchon.core.coupling_costs`). Binding it
 means choosing the points F's flat derivative is read at and the weights its integrals are taken with. That pair is a
@@ -8,8 +8,8 @@ every cost binds through one route:
 - ``GridPointMeasure`` (``mfgarchon.core.coupling_costs``): a problem's grid nodes in the grid's C order, with the
   problem's measure (its trapezoid weights);
 - ``LumpedMassPointMeasure`` (``alg.numerical.fem``): HJB-FEM P1's dofs with the mesh's own measure at them, which
-  ``HJBFEMSolver`` binds the cost on (stage 1b-2, #3065);
-- a collocation cloud's points with their clipped Voronoi cells (#2761, item 7).
+  ``HJBFEMSolver`` binds the cost on;
+- a collocation cloud's points with their clipped Voronoi cells.
 
 `bind_on_measure` is the one place a measure is put to use. It checks the measure's contract and refuses a cost
 that cannot bind on a point measure. A cost binds through `bind_on`, the protocol `BindsOnPointMeasure`.
@@ -48,9 +48,9 @@ class PointMeasure(Protocol):
       grid's box.
 
     The points are read as points of Euclidean space: `InteractionCost`'s direct quadrature takes their differences
-    ``x - y``, so on a domain with a periodic axis the interaction is the implementer's responsibility, since a measure
-    carries no topology. On the grid's measure `InteractionCost` takes the grid path, which refuses a periodic axis by
-    name (#2725); HJB-FEM takes a mesh, which declares no periodic axis (#3125).
+    ``x - y``, so on a domain with a periodic axis the interaction is the implementer's responsibility, since a
+    measure carries no topology. On the grid's measure `InteractionCost` takes the grid path, which refuses a periodic
+    axis by name (#2725); HJB-FEM takes a mesh, which declares no periodic axis.
     """
 
     @property

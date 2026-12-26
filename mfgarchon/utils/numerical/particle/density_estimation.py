@@ -2,9 +2,8 @@
 Kernel density estimation (KDE) of a particle ensemble on a regular grid.
 
 ``gaussian_kde_gpu`` estimates through a compute backend with a Gaussian or Wendland C2 kernel in 1-D,
-``gaussian_kde_gpu_nd`` through one with a Gaussian kernel in d dimensions, and ``gaussian_kde_numpy`` through
-scipy's ``gaussian_kde``. It is generic numerics, in the numerics layer beside the particle interpolation it reads
-(#2938, stage 2c).
+``gaussian_kde_gpu_nd`` through one with a Gaussian kernel in d dimensions, and ``gaussian_kde_numpy`` through scipy's
+``gaussian_kde``.
 """
 
 from typing import TYPE_CHECKING
@@ -23,7 +22,7 @@ except ImportError:
     SCIPY_AVAILABLE = False
 
 
-# Kernel options for kde_gpu (Issue #1028)
+# Kernel options for the backend estimates
 SUPPORTED_KERNELS = ("gaussian", "wendland_c2")
 
 
@@ -66,16 +65,14 @@ def gaussian_kde_gpu(
     """
     GPU-accelerated 1D kernel density estimation.
 
-    Converts N particles to density estimate on Nx grid points using
-    vectorized GPU operations. This is the critical bottleneck for
-    particle-based MFG solvers (typically 70% of compute time).
+    Converts N particles to density estimate on Nx grid points using vectorized GPU operations.
 
     Mathematical formulation:
         rho(x) = (1/N) sum_{i=1}^N K_h(x - X_i)
 
     where K_h is the chosen kernel.
 
-    Supported kernels (Issue #1028):
+    Supported kernels:
 
     - "gaussian" (default): K_h(z) = (1/(h * sqrt(2 pi))) exp(-z^2 / (2 h^2)).
       Infinite support; h is the kernel width `kde_kernel_covariance` gives for
@@ -97,11 +94,6 @@ def gaussian_kde_gpu(
         - Reduce over particles dimension
 
     Complexity: O(Nx * N) but fully parallelized on GPU
-
-    Expected Speedup (Gaussian path, vs scipy.stats.gaussian_kde):
-        - N=10k:   10-15x
-        - N=50k:   20-30x
-        - N=100k:  30-50x
 
     Parameters
     ----------
@@ -135,7 +127,7 @@ def gaussian_kde_gpu(
     N = len(particles)
 
     if kernel == "gaussian":
-        # The kernel scipy.stats.gaussian_kde builds for `bandwidth` (#2556).
+        # The kernel scipy.stats.gaussian_kde builds for `bandwidth`.
         from mfgarchon.utils.numerical.particle.interpolation import kde_kernel_covariance
 
         actual_bandwidth = float(np.sqrt(kde_kernel_covariance(particles, bandwidth)[0, 0]))
@@ -150,16 +142,14 @@ def gaussian_kde_gpu(
     particles_tensor = backend.from_numpy(particles)
     grid_tensor = backend.from_numpy(grid)
 
-    # Backend compatibility - PyTorch/JAX device management (Issue #543 acceptable)
-    # hasattr checks are appropriate for external library feature detection
+    # PyTorch/JAX device management. hasattr detects a feature of an external library here.
     if hasattr(backend, "device") and backend.device is not None:
         device = backend.device
-        if hasattr(particles_tensor, "to"):  # PyTorch tensor.to(device) method (Issue #543 acceptable)
+        if hasattr(particles_tensor, "to"):  # PyTorch tensor.to(device) method
             particles_tensor = particles_tensor.to(device)
-        if hasattr(grid_tensor, "to"):  # PyTorch tensor.to(device) method (Issue #543 acceptable)
+        if hasattr(grid_tensor, "to"):  # PyTorch tensor.to(device) method
             grid_tensor = grid_tensor.to(device)
 
-    # Backend compatibility - PyTorch vs JAX tensor reshaping (Issue #543 acceptable)
     # PyTorch uses .reshape(), JAX uses indexing notation
     if hasattr(particles_tensor, "reshape"):  # PyTorch
         particles_2d = particles_tensor.reshape(1, -1)  # (1, N)
@@ -209,17 +199,15 @@ def gaussian_kde_gpu_internal(
     kernel: str = "gaussian",
 ):
     """
-    Internal GPU KDE that accepts GPU tensors directly (Phase 2.1).
+    Internal GPU KDE that accepts GPU tensors directly.
 
-    It keeps the KDE on the device inside the particle evolution loop; the loop takes one step's positions to the
-    host for the kernel's width (`FPParticleSolver._gpu_density`, #2556). Used by _solve_fp_system_gpu().
+    It keeps the KDE on the device inside the particle evolution loop; the loop takes one step's positions to the host
+    for the kernel's width (`FPParticleSolver._gpu_density`). Used by _solve_fp_system_gpu().
 
     Key difference from gaussian_kde_gpu():
     - Accepts backend tensors (not numpy arrays)
     - Returns backend tensor (not numpy array)
     - No transfers: stays on GPU throughout
-
-    This is the Phase 2.1 optimization that enables 5-10x speedup.
 
     Parameters
     ----------
@@ -233,7 +221,7 @@ def gaussian_kde_gpu_internal(
     backend : BaseBackend
         Backend providing tensor operations
     kernel : str
-        One of "gaussian", "wendland_c2" (Issue #1028).
+        One of "gaussian", "wendland_c2".
 
     Returns
     -------
@@ -245,13 +233,13 @@ def gaussian_kde_gpu_internal(
 
     xp = backend.array_module
 
-    # Backend compatibility - tensor shape access (Issue #543 acceptable)
+    # Backend compatibility - tensor shape access
     if hasattr(particles_tensor, "shape"):
         N = particles_tensor.shape[0]
     else:
         N = len(particles_tensor)
 
-    # Backend compatibility - PyTorch vs JAX tensor reshaping (Issue #543 acceptable)
+    # Backend compatibility - PyTorch vs JAX tensor reshaping
     if hasattr(particles_tensor, "reshape"):  # PyTorch
         particles_2d = particles_tensor.reshape(1, -1)  # (1, N)
         grid_2d = grid_tensor.reshape(-1, 1)  # (Nx, 1)
@@ -348,8 +336,8 @@ def gaussian_kde_gpu_nd(
     N, d = particles.shape
     M = len(grid_points)
 
-    # The kernel scipy builds for `bandwidth` (#2556). Whitening by its Cholesky factor L turns the Mahalanobis
-    # distance into a Euclidean one: |L^{-1} v|^2 = v^T Sigma^{-1} v.
+    # The kernel scipy builds for `bandwidth`. Whitening by its Cholesky factor L turns the Mahalanobis distance into a
+    # Euclidean one: |L^{-1} v|^2 = v^T Sigma^{-1} v.
     covariance = kde_kernel_covariance(particles, bandwidth)
     whitening = np.linalg.inv(np.linalg.cholesky(covariance))
     particles = particles @ whitening.T
@@ -362,15 +350,15 @@ def gaussian_kde_gpu_nd(
     particles_tensor = backend.from_numpy(particles)
     grid_tensor = backend.from_numpy(grid_points)
 
-    # Backend compatibility - PyTorch/JAX device management (Issue #543 acceptable)
+    # Backend compatibility - PyTorch/JAX device management
     if hasattr(backend, "device") and backend.device is not None:
         device = backend.device
-        if hasattr(particles_tensor, "to"):  # PyTorch tensor.to(device) method (Issue #543 acceptable)
+        if hasattr(particles_tensor, "to"):  # PyTorch tensor.to(device) method
             particles_tensor = particles_tensor.to(device)
-        if hasattr(grid_tensor, "to"):  # PyTorch tensor.to(device) method (Issue #543 acceptable)
+        if hasattr(grid_tensor, "to"):  # PyTorch tensor.to(device) method
             grid_tensor = grid_tensor.to(device)
 
-    # Backend compatibility - PyTorch vs JAX tensor reshaping (Issue #543 acceptable)
+    # Backend compatibility - PyTorch vs JAX tensor reshaping
     if hasattr(particles_tensor, "reshape"):  # PyTorch
         particles_3d = particles_tensor.reshape(1, N, d)  # (1, N, d)
         grid_3d = grid_tensor.reshape(M, 1, d)  # (M, 1, d)
@@ -381,7 +369,7 @@ def gaussian_kde_gpu_nd(
     # Squared distances in whitened coordinates: (x - X_j)^T Sigma^{-1} (x - X_j)
     diff = grid_3d - particles_3d  # (M, N, d)
 
-    # Backend compatibility - PyTorch dim vs NumPy/JAX axis (Issue #543 acceptable)
+    # Backend compatibility - PyTorch dim vs NumPy/JAX axis
     if hasattr(diff, "dim"):  # PyTorch
         dist_sq = (diff**2).sum(dim=-1)  # (M, N)
     else:  # NumPy or JAX
@@ -392,7 +380,7 @@ def gaussian_kde_gpu_nd(
     normalization = float(np.sqrt((2 * np.pi) ** d * np.linalg.det(covariance)))
     kernel_vals = kernel_vals / normalization
 
-    # Backend compatibility - PyTorch dim vs NumPy/JAX axis (Issue #543 acceptable)
+    # Backend compatibility - PyTorch dim vs NumPy/JAX axis
     if hasattr(kernel_vals, "dim"):  # PyTorch
         density_tensor = kernel_vals.sum(dim=1) / N
     else:  # NumPy or JAX
@@ -412,8 +400,8 @@ def gaussian_kde_numpy(
     """
     Gaussian KDE through scipy.stats.gaussian_kde, on the CPU.
 
-    No library code calls it: the benchmark and the tests compare the backend estimates with it
-    (#2938, stage 2c). Much slower than the backend version for large N.
+    No library code calls it: the benchmark and the tests compare the backend estimates with it. Much slower than the
+    backend version for large N.
 
     Note: scipy.stats.gaussian_kde interprets numeric bandwidth as
     a factor to multiply by data std, not absolute bandwidth, which is

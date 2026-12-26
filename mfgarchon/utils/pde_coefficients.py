@@ -37,13 +37,13 @@ def has_quadratic_control_cost(hamiltonian: Any) -> bool:
 
 
 def why_the_drift_is_not_the_control_costs(hamiltonian: Any) -> str | None:
-    """Why ``-c*grad(U)`` is not known to be ``hamiltonian``'s drift, or ``None`` when it is (#2900, #2914).
+    """Why ``-c*grad(U)`` is not known to be ``hamiltonian``'s drift, or ``None`` when it is.
 
     It is known only for a Hamiltonian and its cost exactly as the library ships them: the Hamiltonian a
-    ``SeparableHamiltonian`` or ``QuadraticMFGHamiltonian``, the library's classes whose drift is their control cost's
-    (by census, #2915), its cost a ``QuadraticControlCost``, and neither instance holding a family method of its own.
-    Read by the one owner of "as the library ships it", `_why_not_as_it_ships`. The check is by type, so a subclass,
-    a wrapper or an instance entry is not certified whatever it serves, and is read as served instead (#2915)."""
+    ``SeparableHamiltonian`` or ``QuadraticMFGHamiltonian``, the library's classes whose drift is their control
+    cost's, its cost a ``QuadraticControlCost``, and neither instance holding a family method of its own. Read by the
+    one owner of "as the library ships it", `_why_not_as_it_ships`. The check is by type, so a subclass, a wrapper or
+    an instance entry is not certified whatever it serves, and is read as served instead."""
     from mfgarchon.core.hamiltonian import (
         QuadraticControlCost,
         QuadraticMFGHamiltonian,
@@ -58,12 +58,12 @@ def why_the_drift_is_not_the_control_costs(hamiltonian: Any) -> str | None:
 
 def drift_is_the_control_costs(hamiltonian: Any) -> bool:
     """Whether ``-c*grad(U)``, with ``c = 1/lambda_`` from the shipped cost's field, is ``hamiltonian``'s drift: only for
-    a Hamiltonian and its cost exactly as the library ships them (`why_the_drift_is_not_the_control_costs`, #2914)."""
+    a Hamiltonian and its cost exactly as the library ships them (`why_the_drift_is_not_the_control_costs`)."""
     return why_the_drift_is_not_the_control_costs(hamiltonian) is None
 
 
 #: Where a refusal of -c*grad(U) points: the one statement of which FP solvers read optimal_control themselves, and of
-#: what each one refuses (#2900). A refusal names no other scheme.
+#: what each one refuses. A refusal names no other scheme.
 WHERE_OWN_CONTROLS_ARE_READ = (
     "The FP solvers that read optimal_control themselves, and what each of them refuses, are in "
     'docs/user/CONVENTIONS.md, section "What the Fokker-Planck solver receives".'
@@ -71,11 +71,10 @@ WHERE_OWN_CONTROLS_ARE_READ = (
 
 
 def refuse_the_scalar_drift(hamiltonian: Any, context: str, ran_on: str, why: str = "") -> NoReturn:
-    """The refusal of ``-c*grad(U)`` as the drift of a Hamiltonian ``drift_is_the_control_costs`` does not hold for
-    (#2900). It says what was run (``context``) and on what (``ran_on``), why the Hamiltonian is not as the library
-    ships it (`why_the_drift_is_not_the_control_costs`, the owner's own reason, #2914), and why the site refuses
-    (``why``, after the reason every such site shares), then points to ``WHERE_OWN_CONTROLS_ARE_READ``. It names no
-    other scheme."""
+    """The refusal of ``-c*grad(U)`` as the drift of a Hamiltonian ``drift_is_the_control_costs`` does not hold for. It
+    says what was run (``context``) and on what (``ran_on``), why the Hamiltonian is not as the library ships it
+    (`why_the_drift_is_not_the_control_costs`, the owner's own reason), and why the site refuses (``why``, after the
+    reason every such site shares), then points to ``WHERE_OWN_CONTROLS_ARE_READ``. It names no other scheme."""
     name = type(hamiltonian).__name__
     whose = f"{name} is not as the library ships it ({why_the_drift_is_not_the_control_costs(hamiltonian)})"
     raise NotImplementedError(
@@ -87,35 +86,19 @@ def refuse_the_scalar_drift(hamiltonian: Any, context: str, ran_on: str, why: st
 
 
 def assert_quadratic_drift(problem: Any, *, context: str) -> None:
-    """Fail loud if ``problem.hamiltonian_class`` is a ``SeparableHamiltonian`` whose control cost is
-    NOT quadratic -- the case where the scalar FP drift ``-c*grad(U)`` misrepresents the optimal
-    control (Issue #1542 / RFC #1574 Phase 0).
+    """Raise if ``problem.hamiltonian_class`` is a ``SeparableHamiltonian`` whose control cost is not quadratic, the case
+    where the scalar FP drift ``-c*grad(U)`` is not the optimal control.
 
-    Named ``assert_quadratic_minimize_drift`` until #2373. The direction half of that name asserted
-    a distinction the library no longer has, and what survives is the quadratic test alone -- which
-    is about the wrong FORM of drift, not a wrong sign.
+    The scalar ``c = 1/control_cost`` gives the true optimal control ``alpha*`` only for a quadratic
+    ``SeparableHamiltonian``. A regularized (e.g. Moreau--Yosida) cost has a soft-thresholded ``alpha*``, a different
+    form and not a different sign, so advecting with ``-c*grad(U)`` would transport the mass by another drift with no
+    error. The FP solvers that read ``H.optimal_control`` themselves (FVM, FEM, meshless Galerkin, particle) call it
+    too.
 
-    The scalar ``c = 1/control_cost`` closure (and the byte-identical ``-p/control_cost`` the
-    Hamiltonian owner returns for it) is the true optimal control ``alpha*`` only for a
-    quadratic ``SeparableHamiltonian``. A regularized (e.g. Moreau--Yosida) cost has a
-    soft-thresholded ``alpha*`` -- a different FORM, not a different sign -- so advecting with
-    ``-c*grad(U)`` would silently transport mass with the wrong physics.
-
-    This is the guard the FVM / FEM / meshless-Galerkin FP families inherited implicitly through
-    :func:`fp_drift_coefficient`. Extracting it keeps that fail-loud after those families route the
-    drift through ``H.optimal_control`` directly (Issue #1528 PR-1) instead of reading the scalar --
-    a routing change that is byte-neutral for the quadratic-MINIMIZE case but would otherwise let a
-    non-quadratic ``SeparableHamiltonian`` run silently (a capability change deferred to
-    Phase 1, not this byte-safe refactor).
-
-    No-op (returns ``None``) for a quadratic-MINIMIZE ``SeparableHamiltonian`` (its scalar
-    ``-c*grad(U)`` and the byte-identical ``H.optimal_control`` owner are both the true optimal
-    control), and also for a non-separable Hamiltonian or no Hamiltonian at all (both outside this
-    guard's quadratic-MINIMIZE-vs-not scope). What happens on that non-separable / no-Hamiltonian
-    no-op depends on the caller: :func:`fp_drift_coefficient` refuses it itself (#2977); FVM and the weak-form
-    FEM / meshless-Galerkin family form ``alpha*`` from ``H.optimal_control`` themselves and do NOT fall through to a
-    scalar (Issue #1528). Which Hamiltonians each of them accepts is stated in docs/user/CONVENTIONS.md, "What the
-    Fokker-Planck solver receives".
+    Returns ``None`` for a quadratic ``SeparableHamiltonian``, for any other Hamiltonian and for none: what becomes of
+    those is the caller's. :func:`fp_drift_coefficient` refuses them; FVM and the weak-form FEM / meshless-Galerkin
+    family form ``alpha*`` from ``H.optimal_control`` and do not fall through to a scalar. Which Hamiltonians each of
+    them accepts is stated in docs/user/CONVENTIONS.md, "What the Fokker-Planck solver receives".
 
     Parameters
     ----------
@@ -146,34 +129,22 @@ def assert_quadratic_drift(problem: Any, *, context: str) -> None:
 
 
 def fp_drift_coefficient(problem: Any, *, context: str = "fp_drift_coefficient") -> float:
-    """Single-source the MFG drift coefficient ``c`` (drift ``= -c·∇U``) from the Hamiltonian's
-    control law (Issue #1420 / gotcha G-017).
+    """The MFG drift coefficient ``c`` (drift ``= -c·∇U``), read from the Hamiltonian's control law.
 
-    For a smooth separable quadratic control cost ``H_control = |p|²/(2·control_cost)`` (MINIMIZE),
-    the optimal feedback is ``α* = -∇U/control_cost``, so ``c = 1/control_cost``. ``control_cost`` is
-    owned by the Hamiltonian (``problem.hamiltonian_class.control_cost.lambda_``) — the single source
-    also consumed by ``H.optimal_control`` and the HJB Jacobian. A problem-level ``coupling_coefficient`` was a
-    private copy that had to equal ``1/control_cost`` and silently diverged from it (``MFGProblem`` default 0.5),
-    making the coupled solve converge to the wrong fixed point (G-017; exp16 Tier-2 had the Towel equilibrium ~4-5x too
-    wide); it is deleted (#2977).
+    For a smooth separable quadratic control cost ``H_control = |p|²/(2·control_cost)``, the optimal feedback is
+    ``α* = -∇U/control_cost``, so ``c = 1/control_cost``. ``control_cost`` is owned by the Hamiltonian
+    (``problem.hamiltonian_class.control_cost.lambda_``), which ``H.optimal_control`` and the HJB Jacobian read too.
 
-    Every other Hamiltonian is refused (#2977): a ``DualHamiltonian``, a ``CongestionHamiltonian``, any Hamiltonian that
-    is not a quadratic ``SeparableHamiltonian``, and a problem with none. The library reads the scalar ``c`` in ``-c·∇U``
-    from a quadratic separable cost alone, so that Hamiltonian is its one deciding place: the problem-level
-    ``coupling_coefficient`` this read for the others, a value no Hamiltonian decided (default 0.5), is deleted.
+    Every other Hamiltonian is refused: a ``DualHamiltonian``, a ``CongestionHamiltonian``, any Hamiltonian that is not
+    a quadratic ``SeparableHamiltonian``, and a problem with none.
 
-    Fail-loud on a *smooth-but-not-quadratic-MINIMIZE* ``SeparableHamiltonian`` (Issue #1542 / RFC #1574
-    Phase 0): a ``SeparableHamiltonian`` whose control cost is non-quadratic
-    (e.g. Moreau--Yosida-regularized) can reach this function because ``resolve_fp_drift_kwargs`` gates
-    the routing on ``is_smooth()`` alone (sense-blind), so it steers such a Hamiltonian to the
-    ``potential_field=U`` channel where the FP solver forms ``-c·∇U``. But the scalar ``-c·∇U`` form is
-    the optimal control *only* for the quadratic-MINIMIZE case; the true drift is
-    ``α* = H.optimal_control(...)`` (soft-thresholded for a regularized cost).
-    Returning a scalar here would advect with the wrong sign / wrong form silently, so
-    this raises ``NotImplementedError`` instead — the caller must route the drift through the velocity
-    channel (Phase 1). This enforces the invariant the docstring previously only asserted.
+    A ``SeparableHamiltonian`` whose control cost is smooth and not quadratic (e.g. Moreau--Yosida-regularized) can
+    reach this function, because ``resolve_fp_drift_kwargs`` routes on ``is_smooth()`` and sends it to the
+    ``potential_field=U`` channel, where the FP solver forms ``-c·∇U``. Its drift is ``α* = H.optimal_control(...)``,
+    soft-thresholded for a regularized cost, so it raises ``NotImplementedError``: the caller must route the drift
+    through the velocity channel.
 
-    Fail-loud on a ``SeparableHamiltonian`` that ``drift_is_the_control_costs`` does not hold for (#2900): ``-c·∇U`` is
+    A ``SeparableHamiltonian`` that ``drift_is_the_control_costs`` does not hold for is refused as well: ``-c·∇U`` is
     not its drift. ``context`` names the caller that forms the drift from the scalar, so the refusal says what was run,
     on a problem of which dimension, and points to where the solvers that read ``optimal_control`` are described.
     """
@@ -184,13 +155,10 @@ def fp_drift_coefficient(problem: Any, *, context: str = "fp_drift_coefficient")
         return 1.0 / h_class.control_cost.lambda_
     if isinstance(h_class, SeparableHamiltonian) and isinstance(h_class.control_cost, QuadraticControlCost):
         refuse_the_scalar_drift(h_class, context, f"a {getattr(problem, 'dimension', '?')}-D problem")
-    # A SeparableHamiltonian that fell past the quadratic branch has a non-quadratic (e.g.
-    # regularized) control cost. The scalar drift `-c·∇U` does not represent its
-    # optimal control, so fail loud (single-sourced guard) rather than advect with the wrong physics
-    # (Issue #1542 / RFC #1574 Phase 0).
+    # A SeparableHamiltonian that fell past the quadratic branch has a non-quadratic (e.g. regularized) control cost,
+    # whose optimal control is not `-c·∇U`: refused by the one owner of that check.
     assert_quadratic_drift(problem, context="fp_drift_coefficient")
-    # Every other Hamiltonian, and a problem with none: c is read from a quadratic SeparableHamiltonian alone, and nothing
-    # else decides one (#2977).
+    # Every other Hamiltonian, and a problem with none: c is read from a quadratic SeparableHamiltonian alone.
     if h_class is None:
         raise ValueError(
             f"{context}: the problem holds no Hamiltonian, so there is no control cost to read the drift coefficient "
@@ -204,14 +172,11 @@ def fp_drift_coefficient(problem: Any, *, context: str = "fp_drift_coefficient")
 
 
 def scalar_volatility(volatility: Any, *, consumer: str) -> float:
-    """A volatility as one scalar, for a consumer that can use nothing else (#2376).
+    """A volatility as one scalar, for a consumer that can use nothing else.
 
-    ``volatility`` is what the consumer was handed -- ``problem.volatility`` or a per-solve override.
-    There is no scalar view of a volatility that is not a scalar, and this
-    function does not invent one. An array or callable raises, naming ``consumer``, where the retired
-    ``problem.sigma`` returned the mean of an array and the literal ``1.0`` for a callable -- a
-    factor of 400 in ``D`` for ``lambda x: 0.05`` against ``0.05``. Calling this is the consumer's
-    declaration that it cannot handle a field.
+    ``volatility`` is what the consumer was handed -- ``problem.volatility`` or a per-solve override. There is no
+    scalar view of a volatility that is not a scalar, and this function does not invent one. An array or callable
+    raises, naming ``consumer``. Calling this is the consumer's declaration that it cannot handle a field.
 
     Raises
     ------
@@ -234,24 +199,22 @@ def scalar_volatility(volatility: Any, *, consumer: str) -> float:
 def resolve_volatility_override(
     volatility: Any, volatility_kind: str | None, *, problem: Any, consumer: str
 ) -> tuple[Any, str | None]:
-    """The volatility a solve reads, and its kind: the per-solve override if one was passed, else
-    the problem's own (#2378 phase 4 part 2a).
+    """The volatility a solve reads, and its kind: the per-solve override if one was passed, else the problem's own.
 
-    One rule for an override, the problem-level one (#2375 ruling 6): a scalar has no kind; an array
-    declares ``volatility_kind="field"`` (isotropic, one value per point) or ``"tensor"`` (a trailing
-    ``(d, k)`` noise matrix), because a ``(d, d)`` tensor and a ``d x d`` field have the same shape;
-    a callable may declare ``"tensor"`` and is otherwise read per point. The library does not read the
-    kind from the shape. A consumer dispatches on the returned kind, never on the value's shape and
-    never on whether the value IS ``problem.volatility`` -- the override and the problem's own
-    volatility go through the same branches.
+    One rule for an override, the problem-level one: a scalar has no kind; an array declares
+    ``volatility_kind="field"`` (isotropic, one value per point) or ``"tensor"`` (a trailing ``(d, k)`` noise matrix),
+    because a ``(d, d)`` tensor and a ``d x d`` field have the same shape; a callable may declare ``"tensor"`` and is
+    otherwise read per point. The library does not read the kind from the shape. A consumer dispatches on the returned
+    kind, never on the value's shape and never on whether the value IS ``problem.volatility`` -- the override and the
+    problem's own volatility go through the same branches.
 
     Raises
     ------
     ValueError
-        For a kind with no array or callable to read it, an unknown kind, an array without a kind, or
-        a per-axis ``(d,)`` vector, which is the diagonal tensor ``np.diag(v)`` and not a field. For a scalar
-        or an array override holding NaN or an infinity, the one decider of that override's finiteness
-        (#2618, #2974); a callable override is read at the point of use.
+        For a kind with no array or callable to read it, an unknown kind, an array without a kind, or a per-axis
+        ``(d,)`` vector, which is the diagonal tensor ``np.diag(v)`` and not a field. For a scalar or an array
+        override holding NaN or an infinity, the one decider of that override's finiteness; a callable override is
+        read at the point of use.
     """
     if volatility is None:
         if volatility_kind is not None:
@@ -300,21 +263,12 @@ def resolve_volatility(
 ) -> Any:
     r"""Resolve the SDE volatility ``sigma`` from a backend ``problem_params`` dict.
 
-    Single source for the diffusion-coefficient lookup shared by the four computational
-    backends (numpy / jax / torch / numba). Before this resolver the backends read the
-    coefficient under **three different keys with three different semantics and defaults**
-    -- numba ``"sigma"`` (default 1.0), numpy/jax ``"sigma_sq"`` (``sigma**2``, default 0.01),
-    torch ``"diffusion"`` (the volatility despite the name, default 0.1) -- so a single
-    ``problem_params`` dict could not be ported across backends without remapping
-    (Issue #1282 item 3; coordinate with Issue #1189's ``"sigma"`` canonicalization).
-
     Resolution order (canonical first):
 
     1. ``problem_params["sigma"]`` -- the key this resolver treats as canonical; it holds the SDE
        volatility under a name ``docs/user/CONVENTIONS.md`` § Names retires elsewhere. Returned
        verbatim; the caller computes ``D = sigma**2 / 2``.
-    2. ``default`` -- the backend's historical no-key default, so callers that omit the
-       parameter see no behavior change.
+    2. ``default`` -- the value the caller names for a dict without the key.
 
     Returns ``sigma`` (not ``D``); each backend applies its own ``sigma -> D`` conversion
     (``0.5 * sigma**2`` for numpy/jax/numba,
@@ -326,8 +280,7 @@ def resolve_volatility(
     problem_params : dict
         Backend problem-parameter dict.
     default : float
-        Volatility used when the canonical key is absent. Required
-        (keyword-only) so each backend explicitly preserves its prior no-key default.
+        Volatility used when the canonical key is absent. Required, so that each caller states it.
 
     Returns
     -------
@@ -347,24 +300,18 @@ def resolve_diffusion_source(
 ) -> float:
     """Resolve a scalar / callable / array volatility (``sigma``) source to a scalar at one point.
 
-    Single source for the per-solve volatility *lookup* shared by the HJB and FP solver
-    families (Issue #1412, generalizing #1071 to the diffusion coefficient). Before this,
-    only ``HJBGFDMSolver`` centralized the lookup (its private ``_resolve_diffusion_source``);
-    every other solver read ``problem.sigma`` raw or honored a passed ``volatility_field``
-    override at only some of its sites, so an override could be consumed by HJB and silently
-    ignored by FP — the same silent cross-path divergence #1316 fixed for HJB-GFDM, but on the
-    FP side. The ``sigma -> D`` conversion stays in
-    :func:`~mfgarchon.utils.numerical.volatility.diffusion_from_volatility`; this function only
-    resolves *which* scalar ``sigma`` a given solve sees.
+    The volatility *lookup* that the HJB-GFDM and particle solvers share, so that a per-solve override is read by one
+    rule on both sides. The ``sigma -> D`` conversion stays in
+    :func:`~mfgarchon.utils.numerical.volatility.diffusion_from_volatility`; this function only resolves *which*
+    scalar ``sigma`` a given solve sees.
 
-    Resolution. The batch path (no ``index``) reduces to one representative scalar; this is not a
-    convention ``MFGProblem`` shares -- it holds the volatility as supplied and has no scalar view of
-    a field (#2376) -- so a caller that needs the field passes ``index``:
+    Resolution. The batch path (no ``index``) reduces to one representative scalar; this is not a convention
+    ``MFGProblem`` shares -- it holds the volatility as supplied and has no scalar view of a field -- so a caller that
+    needs the field passes ``index``:
 
-    - **callable** ``source(x)``: evaluate at ``points[index]`` when ``index`` is given, else at
-      the domain center ``points.mean(axis=0)`` (the batch path). A callable source therefore
-      requires ``points``; passing ``points=None`` for a callable is a programming error and
-      raises (fail-loud, not a silent ``sigma=1`` fallback — the #1316 regression class).
+    - **callable** ``source(x)``: evaluate at ``points[index]`` when ``index`` is given, else at the domain center
+      ``points.mean(axis=0)`` (the batch path). A callable source therefore requires ``points``; passing
+      ``points=None`` for a callable is a programming error and raises.
     - **array** (``ndim >= 1``): index by ``index`` when given and in range, else collapse to
       ``mean`` (the batch path applies one global scalar).
     - **scalar**: returned as ``float`` directly.
@@ -554,7 +501,7 @@ class CoefficientField:
         dt: float | None,
     ) -> Any:
         """The callable coefficient's return at ``timestep_idx``, ``grid`` and ``density``, before `evaluate_at` checks
-        it: the one read of it, which `evaluate_at` and `_refuse_a_non_finite_source` both make (#2974)."""
+        it: the one read of it, which `evaluate_at` and `_refuse_a_non_finite_source` both make."""
         t_current = timestep_idx * dt if dt is not None else timestep_idx
         return self._bound(t=t_current, x=points_of(grid, self.dimension), m=density)
 
@@ -853,10 +800,9 @@ class CoefficientField:
         """
         Check that a single d×d tensor is symmetric and positive semi-definite.
 
-        Single-sourced through :func:`~mfgarchon.utils.numerical.volatility.validate_symmetric_psd`
-        (RFC #1596), the same symmetric-std-dev-matrix gate the grid diffusion consumers
-        (``adi_diffusion_step``, ``DiffusionOperator`` tensor path) use, so the admissibility check
-        has one owner.
+        Single-sourced through :func:`~mfgarchon.utils.numerical.volatility.validate_symmetric_psd`, the same
+        symmetric-std-dev-matrix gate the grid diffusion consumers (``adi_diffusion_step``, ``DiffusionOperator``
+        tensor path) use, so the admissibility check has one owner.
 
         Raises ``ValueError`` if the tensor is not symmetric or has a negative eigenvalue.
         """
@@ -985,7 +931,7 @@ def get_spatial_grid(problem: MFGProblem) -> np.ndarray | tuple[np.ndarray, ...]
     """
     from mfgarchon.geometry.base import CartesianGrid
 
-    # Node axes only from the type that declares them and their order (#2490).
+    # Node axes only from the type that declares them and their order.
     geometry = getattr(problem, "geometry", None)
     if not isinstance(geometry, CartesianGrid):
         raise AttributeError(
@@ -1001,7 +947,7 @@ def get_spatial_grid(problem: MFGProblem) -> np.ndarray | tuple[np.ndarray, ...]
 
 class _DriftDispatcher:
     """
-    Internal data dispatcher for drift/velocity in FP equation (Issue #641).
+    Internal data dispatcher for drift/velocity in FP equation.
 
     This is an **internal** class for FP solver plumbing.
 
@@ -1149,10 +1095,8 @@ class _DriftDispatcher:
 class _DriftArrayDispatcher(_DriftDispatcher):
     """Wraps a precomputed velocity array as a callable-like dispatcher.
 
-    Issue #919: Allows FP solvers to receive velocity directly (not potential U).
-    Reports is_callable()=True so the time-stepping loop routes through
-    the explicit drift path (solve_timestep_explicit_with_drift), which
-    accepts velocity directly.
+    Allows FP solvers to receive velocity directly (not potential U). Reports is_callable()=True so the time-stepping
+    loop routes through the explicit drift path (solve_timestep_explicit_with_drift), which accepts velocity directly.
 
     Parameters
     ----------

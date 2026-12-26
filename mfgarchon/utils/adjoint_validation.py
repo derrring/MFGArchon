@@ -1,8 +1,8 @@
 """
 Adjoint Operator Duality Validation for MFG Solver Pairing.
 
-This module provides validation logic for ensuring HJB-FP solver pairs satisfy
-the required duality relationships for convergent MFG schemes (Issue #580).
+This module provides validation logic for ensuring HJB-FP solver pairs satisfy the required duality relationships for
+convergent MFG schemes.
 
 Mathematical Background
 -----------------------
@@ -41,13 +41,8 @@ solver pairs:
 
 The assembled operators are not compared, so whether a pair is an exact transpose is not checked: a same-family pair
 configured apart -- another numerical Hamiltonian, or another advection scheme -- is reported by its family, and so is
-FDM's default pairing, which is not an exact transpose (#1689 part 2; computing it from the operators is #2671).
+FDM's default pairing, which is not an exact transpose (#2671 is to compute it from the operators).
 
-References
-----------
-- Issue #580: Adjoint-aware solver pairing
-- Issue #543: Validator pattern (getattr instead of hasattr)
-- Issue #706: Adjoint operators mathematical theory
 """
 
 from __future__ import annotations
@@ -76,7 +71,7 @@ class DualityStatus(Enum):
 
     DISCRETE_DUAL = "discrete_dual"  # one Type A family; the operators are not compared (#2671)
     CONTINUOUS_DUAL = "continuous_dual"  # Type B: GFDM, PINN
-    NOT_DUAL = "not_dual"  # Mixed families, or an SL pair sub-stepping on one side only (#2440)
+    NOT_DUAL = "not_dual"  # Mixed families, or an SL pair sub-stepping on one side only
     VALIDATION_SKIPPED = "validation_skipped"  # Missing _scheme_family
 
 
@@ -141,8 +136,7 @@ def check_solver_duality(
     """
     Validate duality relationship between HJB and FP solvers.
 
-    This function checks if two solvers form a valid adjoint pair for MFG
-    convergence. It uses _scheme_family traits (Issue #543 validator pattern)
+    This function checks if two solvers form a valid adjoint pair for MFG convergence. It uses _scheme_family traits
     to determine the duality type without fragile class name matching.
 
     Args:
@@ -160,7 +154,7 @@ def check_solver_duality(
         >>> assert result.is_valid_pairing()
         >>> assert result.status == DualityStatus.DISCRETE_DUAL
 
-        >>> # FP-GFDM is withdrawn (#2583), so the GFDM HJB has no dual FP until #2584:
+        >>> # FP-GFDM is withdrawn, so the GFDM HJB has no dual FP until #2584:
         >>> from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
         >>> result = check_solver_duality(HJBGFDMSolver, FPFDMSolver, warn_on_mismatch=False)
         >>> assert not result.is_valid_pairing()
@@ -170,7 +164,7 @@ def check_solver_duality(
     hjb_class = hjb_solver if isinstance(hjb_solver, type) else type(hjb_solver)
     fp_class = fp_solver if isinstance(fp_solver, type) else type(fp_solver)
 
-    # Extract scheme families using validator pattern (Issue #543)
+    # Extract scheme families
     hjb_family = getattr(hjb_class, "_scheme_family", None)
     fp_family = getattr(fp_class, "_scheme_family", None)
 
@@ -234,9 +228,8 @@ def check_solver_duality(
             recommendation="Use solvers from the same scheme family for proper duality",
         )
 
-    # Case 3b: an SL pair of instances of which one half sub-steps and the other does not. The pair
-    # is stable only when they cut a step alike (#1880), and a hand-built pair gets FPSLSolver's own
-    # default whatever the HJB half does (#2440).
+    # Case 3b: an SL pair of instances of which one half sub-steps and the other does not. The pair is stable only when
+    # they cut a step alike, and a hand-built pair gets FPSLSolver's own default whatever the HJB half does.
     if hjb_family == SchemeFamily.SL and not isinstance(hjb_solver, type) and not isinstance(fp_solver, type):
         mismatch = _sl_substep_mismatch(hjb_solver, fp_solver)
         if mismatch is not None:
@@ -259,7 +252,7 @@ def check_solver_duality(
             )
 
     # Case 3c: a meshless Galerkin pair of instances whose two halves differ in a key its one owner compares, on what
-    # each half built (#3080). The FP's own boundary_conditions= is not one of them (#3104).
+    # each half built. The FP's own boundary_conditions= is not one of them (#3104).
     if (
         hjb_family == SchemeFamily.MESHLESS_GALERKIN
         and not isinstance(hjb_solver, type)
@@ -287,10 +280,9 @@ def check_solver_duality(
             )
 
     # Case 4: Same family → Check duality type
-    # Type A families: Discrete transpose (exact). MESHLESS_GALERKIN is the meshfree Type-A
-    # member (Galerkin MLS, A_FP = A_HJB^T exact; Issue #1131); FEM is its mesh-based sibling
-    # (Galerkin Lagrange, exact transpose: the FP advection block is assembled as -C^T of the
-    # HJB convective form, and mass/stiffness are symmetric).
+    # Type A families: Discrete transpose (exact). MESHLESS_GALERKIN is the meshfree Type-A member (Galerkin MLS, A_FP =
+    # A_HJB^T exact); FEM is its mesh-based sibling (Galerkin Lagrange, exact transpose: the FP advection block is
+    # assembled as -C^T of the HJB convective form, and mass/stiffness are symmetric).
     discrete_families = {
         SchemeFamily.FDM,
         SchemeFamily.SL,
@@ -300,15 +292,13 @@ def check_solver_duality(
     }
 
     if hjb_family in discrete_families:
-        # FDM: the default upwind pairing (gradient_upwind HJB + divergence_upwind FP) is
-        # structure-preserving (both mass-conservative, consistent) but the FP operator is
-        # assembled independently and is NOT a bit-exact transpose in general; the exact
-        # L_FP = L_HJB^T is opt-in via the iterator's adjoint_mode="jacobian_transpose".
-        # SL (splatting = transpose of interpolation, #708) and MESHLESS_GALERKIN (Galerkin
-        # MLS, #1131) are exact transposes by construction.
-        # NOTE: apart from the SL sub-step switch (Case 3b) and the meshless Galerkin pair's built operators
-        # (Case 3c), this check matches only the _scheme_family enum, not the actual scheme pairing, so it does
-        # not detect a mismatched same-family pair -- a different interpolation_method, for one (#1812).
+        # FDM: the default upwind pairing (gradient_upwind HJB + divergence_upwind FP) is structure-preserving (both
+        # mass-conservative, consistent) but the FP operator is assembled independently and is NOT a bit-exact transpose
+        # in general; the exact L_FP = L_HJB^T is opt-in via the iterator's adjoint_mode="jacobian_transpose". SL
+        # (splatting = transpose of interpolation) and MESHLESS_GALERKIN (Galerkin MLS) are exact transposes by
+        # construction. NOTE: apart from the SL sub-step switch (Case 3b) and the meshless Galerkin pair's built
+        # operators (Case 3c), this check matches only the _scheme_family enum, not the actual scheme pairing, so it
+        # does not detect a mismatched same-family pair -- a different interpolation_method, for one (#1812).
         if hjb_family == SchemeFamily.FDM:
             message = (
                 "Valid discrete dual pair: FDM schemes (structure-preserving; exact "
@@ -349,20 +339,16 @@ def check_solver_duality(
 def _sl_substep_mismatch(hjb_solver: Any, fp_solver: Any) -> str | None:
     """How the two halves of an SL pair differ in whether they sub-step, or None when they agree.
 
-    The switch is what #1880 turned on: with the FP half's sub-stepping off, a seeded asymmetry grew
-    ~3.3x per sweep on its fixture, and the mirror pair diverges too. The count is not compared: on #1880's fixture an FP
-    half at ``cfl_target=0.45`` took 1609 sub-steps against 825, and one at 1.5 took fewer, and both
-    decayed the asymmetry at 0.978 per sweep, as the matched pair does (#2440).
+    With sub-stepping on in one half only, an asymmetry of the density can grow from sweep to sweep. The number of
+    sub-steps is not compared: halves that both sub-step, at different ``cfl_target``, damp it as a matched pair does.
 
-    Not seen: a ``cfl_target`` far above 1. A half sub-stepped that coarsely behaves as if off -- an FP
-    half at 50 grew the asymmetry 3.308x per sweep, exactly as with its sub-stepping off -- while its
-    declared switch says on. Such a target is accepted with a warning when the half is built (#2458),
-    and not compared here.
+    Not seen: a ``cfl_target`` far above 1. A half sub-stepped that coarsely behaves as if its sub-stepping were off,
+    while its declared switch says on. Such a target is accepted with a warning when the half is built, and not
+    compared here.
 
     Not compared, returning None:
-    - an HJB half on the DPP or canonical-CS path, which never sub-steps. There is no oracle for
-      which FP schedule pairs with it: the factory's pair and a sub-stepping FP half each converge
-      on some fixtures and not others (#2441);
+    - an HJB half on the DPP or canonical-CS path, which never sub-steps. There is no oracle for which FP schedule
+      pairs with it: the factory's pair and a sub-stepping FP half each converge on some fixtures and not others;
     - a half that declares no schedule.
     """
     traces = getattr(hjb_solver, "traces_characteristics", None)
@@ -387,9 +373,8 @@ def validate_scheme_config(
     """
     Validate that a NumericalScheme matches the actual solver pair.
 
-    This function is used in Phase 3 when users specify a scheme via Safe Mode
-    (problem.solve(scheme=NumericalScheme.FDM_UPWIND)) but manually inject
-    mismatched solvers via Expert Mode.
+    This function is used when users specify a scheme via Safe Mode (problem.solve(scheme=NumericalScheme.FDM_UPWIND))
+    but manually inject mismatched solvers via Expert Mode.
 
     Args:
         scheme: NumericalScheme enum value or string

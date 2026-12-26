@@ -6,33 +6,16 @@ compatible with FP solver APIs. These helpers make it explicit what type of
 drift is being used without requiring a full Strategy Pattern hierarchy.
 
 The Fokker-Planck equation is:
-    ∂m/∂t + ∇·(α m) = ∂ᵢ∂ⱼ(Dᵢⱼ m)   (Itô; Δ(D m) for a field, #2841)
+    ∂m/∂t + ∇·(α m) = ∂ᵢ∂ⱼ(Dᵢⱼ m) (Itô; Δ(D m) for a field)
 
 where α(t,x,m) is the drift field. This module helps construct α for various
 physical scenarios.
 
-IMPORTANT - Current Implementation Status:
-    The BaseFPSolver API supports drift_field as None, np.ndarray, or Callable.
-    However, as of v0.13, concrete FP solvers (FPFDMSolver, FPParticleSolver, etc.)
-    only support None and np.ndarray. Callable support is planned for Phase 2.
+``solve_fp_system(..., drift_field=)`` takes None (no drift) or an array of shape
+(Nt, Nx) or (Nt, Nx, d). FPFDMSolver and FPParticleSolver also take a callable,
+which is what these helpers return.
 
-    Current Usage:
-        # Zero drift (works now)
-        M = fp_solver.solve_fp_system(m0, drift_field=None)
-
-        # Precomputed array drift (works now)
-        drift_array = compute_drift_field(...)  # shape (Nt, Nx) or (Nt, Nx, d)
-        M = fp_solver.solve_fp_system(m0, drift_field=drift_array)
-
-    Future Usage (Phase 2):
-        # Callable drift (coming soon)
-        M = fp_solver.solve_fp_system(m0, drift_field=zero_drift())
-    These helper functions are provided now to:
-    1. Document intended usage patterns for future API
-    2. Enable early adoption when callable support lands
-    3. Make code intent explicit even when using precomputed arrays
-
-Usage (future API, Phase 2):
+Usage:
     from mfgarchon.utils.drift_helpers import (
         zero_drift,
         prescribed_drift,

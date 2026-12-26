@@ -123,7 +123,7 @@ class CPUParticleStrategy(ParticleStrategy):
         backend: "BaseBackend | None",
     ) -> np.ndarray:
         """CPU implementation using NumPy + scipy."""
-        refuse_what_this_route_does_not_read(problem, type(self))  # #3018
+        refuse_what_this_route_does_not_read(problem, type(self))
         # Use existing CPU implementation
         return FPParticleSolver._solve_fp_system_cpu_static(
             m_initial,
@@ -185,7 +185,7 @@ class GPUParticleStrategy(ParticleStrategy):
         backend: "BaseBackend | None",
     ) -> np.ndarray:
         """GPU implementation using internal GPU KDE."""
-        refuse_what_this_route_does_not_read(problem, type(self))  # #3018
+        refuse_what_this_route_does_not_read(problem, type(self))
         # Use existing GPU implementation
         return FPParticleSolver._solve_fp_system_gpu_static(
             m_initial,
@@ -271,7 +271,7 @@ class HybridParticleStrategy(ParticleStrategy):
         better performance by avoiding transfer overhead for small problems while
         using full GPU acceleration for large problems.
         """
-        refuse_what_this_route_does_not_read(problem, type(self))  # #3018
+        refuse_what_this_route_does_not_read(problem, type(self))
         # Decision threshold: Use GPU when KDE benefit outweighs transfer overhead
         # For KDE: compute cost O(N*Nx), transfer cost O(N+Nx)
         # GPU wins when: speedup * (N*Nx) > overhead + (N+Nx)
@@ -285,7 +285,7 @@ class HybridParticleStrategy(ParticleStrategy):
 
         if num_particles < gpu_threshold:
             # Small problem: Use CPU (avoids GPU transfer overhead)
-            # Issue #1283: CPUParticleStrategy has no __init__; passing args raises TypeError.
+            # CPUParticleStrategy has no __init__; passing args raises TypeError.
             cpu_strategy = CPUParticleStrategy()
             return cpu_strategy.solve(
                 m_initial,
@@ -301,7 +301,7 @@ class HybridParticleStrategy(ParticleStrategy):
             # Large problem: Use full GPU (benefits from parallelism)
             if self.backend is None:
                 # No GPU available, fall back to CPU
-                # Issue #1283: CPUParticleStrategy has no __init__; passing args raises TypeError.
+                # CPUParticleStrategy has no __init__; passing args raises TypeError.
                 cpu_strategy = CPUParticleStrategy()
                 return cpu_strategy.solve(
                     m_initial,

@@ -15,9 +15,6 @@ Mathematical Background:
 References:
     - Jiang & Shu (1996): Efficient Implementation of Weighted ENO Schemes
     - Osher & Fedkiw (2003): Level Set Methods, Chapter 6
-
-Created: 2026-01-18 (Issue #606 - WENO5 Operator Refactoring)
-Refactored from: mfgarchon/alg/numerical/weno/weno5_gradients.py (Issue #605)
 """
 
 from __future__ import annotations

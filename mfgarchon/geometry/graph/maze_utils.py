@@ -12,7 +12,6 @@ These utilities enhance maze quality by:
 - Ensuring robust multi-zone connectivity
 
 Author: MFGarchon Team
-Date: October 2025
 """
 
 from __future__ import annotations

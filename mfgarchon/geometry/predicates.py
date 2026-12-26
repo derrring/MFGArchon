@@ -10,8 +10,6 @@ Usage:
 
     grid.mark_region("inlet", predicate=box_region([0, 0], [0.1, 1]))
     grid.mark_region("obstacle", predicate=sphere_region([0.5, 0.5], 0.1))
-
-Created: 2026-03-28 (BC Roadmap Phase 1.3 - Region Registry)
 """
 
 from __future__ import annotations

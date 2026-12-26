@@ -5,8 +5,7 @@ This module implements the standard Particle-Mesh (PM) technique:
 1. Deposit particles onto regular grid via CIC (Cloud-in-Cell)
 2. Interpolate grid density to arbitrary query points
 
-This is the "industrial standard" in computational physics [Hockney & Eastwood 1988],
-providing guaranteed O(h²) accuracy with mass conservation.
+This is the standard scheme of Hockney & Eastwood (1988), O(h²) accurate and mass conserving.
 
 Mathematical Background:
     CIC Deposition (2D):
@@ -27,9 +26,6 @@ Usage for GFDM:
 
 References:
     - Hockney & Eastwood (1988), "Computer Simulation Using Particles", Ch. 5
-    - Issue #721: CIC density estimation for particle methods
-
-Created: 2026-02-02
 """
 
 from __future__ import annotations

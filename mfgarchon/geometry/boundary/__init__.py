@@ -1,9 +1,9 @@
 """
 Boundary condition management for MFG problems.
 
-Provides boundary condition specifications for 1D, 2D, and nD domains,
-supporting Dirichlet, Neumann, Robin, and no-flux conditions. A periodic axis is the domain's, not a boundary
-condition: the geometry declares it (`periodic_dims=`, `periodic_axes`; #3125).
+Provides boundary condition specifications for 1D, 2D, and nD domains, supporting Dirichlet, Neumann, Robin, and
+no-flux conditions. A periodic axis is the domain's, not a boundary condition: the geometry declares it
+(`periodic_dims=`, `periodic_axes`).
 
 Architecture (4-layer model):
 - **Layer 1 — Specification**: types.py, conditions.py
@@ -55,11 +55,11 @@ from .conditions import (
     uniform_bc,
 )
 
-# Variational inequality constraints (Issue #591)
+# Variational inequality constraints
 from .constraint_protocol import ConstraintProtocol
 from .constraints import BilateralConstraint, ObstacleConstraint
 
-# Unified dispatch entry point (Issue #527)
+# Unified dispatch entry point
 from .dispatch import (
     apply_bc,
     get_applicator_for_geometry,
@@ -119,15 +119,12 @@ __all__ = [
 ]
 
 
-# =============================================================================
-# Backward compatibility: lazy imports for symbols that were in the old __all__
-# =============================================================================
-# These are no longer in __all__ but remain importable via __getattr__
-# for lazy loading (avoids importing everything eagerly).
+# Lazy imports for symbols that are not in __all__: importable via __getattr__, which avoids importing everything
+# eagerly.
 
 
 def __getattr__(name: str):
-    """Lazy import for backward-compatible symbols not in __all__."""
+    """Lazy import for the symbols that are not in __all__."""
     # Applicators
     _applicator_map = {
         # Graph
@@ -203,7 +200,7 @@ def __getattr__(name: str):
         "CornerStrategyLiteral": ("corner", "CornerStrategyLiteral"),
         "DEFAULT_CORNER_STRATEGY": ("corner", "DEFAULT_CORNER_STRATEGY"),
         "validate_corner_strategy": ("corner", "validate_corner_strategy"),
-        "wrap_positions": ("periodic", "wrap_positions"),  # the periodic owner; the corner shim is removed (#2550)
+        "wrap_positions": ("periodic", "wrap_positions"),  # the periodic owner
         # Ghost point utilities
         "compute_normal_from_bounds": ("ghost", "compute_normal_from_bounds"),
         "compute_normal_from_sdf": ("ghost", "compute_normal_from_sdf"),
@@ -214,7 +211,6 @@ def __getattr__(name: str):
         # Periodic utilities
         "create_periodic_ghost_points": ("periodic", "create_periodic_ghost_points"),
         "periodic_wrap_positions": ("periodic", "wrap_positions"),
-        # Legacy/deprecated
         "MixedBoundaryConditions": ("conditions", "MixedBoundaryConditions"),
     }
 

@@ -8,15 +8,13 @@ This submodule provides tools for particle-based methods including:
 - Boundary condition handling for particles
 - Density-based adaptive sampling
 
-Note: Kernel functions (Gaussian, Wendland, etc.) have been moved to
-mfgarchon.utils.numerical.kernels as they are general numerical functions.
-Re-exported here for backward compatibility.
+Kernel functions (Gaussian, Wendland, etc.) live in mfgarchon.utils.numerical.kernels and are re-exported here.
 
 Organization:
 - sampling: Monte Carlo integration, variance reduction, density-based sampling
 - mcmc: MCMC samplers (Metropolis-Hastings, HMC, NUTS, Langevin)
 - interpolation: Particle-grid conversion utilities
-- kde_boundary: Boundary-corrected KDE for density estimation (Issue #709)
+- kde_boundary: Boundary-corrected KDE for density estimation
 
 Typical Usage:
     from mfgarchon.utils.numerical.particle import (
@@ -34,11 +32,11 @@ Typical Usage:
         MCMCConfig,
     )
 
-    # For kernels, prefer the new location:
+    # The kernels, from their own module:
     from mfgarchon.utils.numerical.kernels import GaussianKernel, WendlandKernel
 """
 
-# Kernels - re-export from new location for backward compatibility
+# Kernels, re-exported
 from mfgarchon.utils.numerical.kernels import (
     CubicKernel,
     CubicSplineKernel,
@@ -50,8 +48,7 @@ from mfgarchon.utils.numerical.kernels import (
     create_kernel,
 )
 
-# CIC density estimation (Issue #721)
-# 方案A: Grid CIC + Interpolation (industrial standard)
+# CIC density estimation
 from mfgarchon.utils.numerical.particle.cic import (
     GridCIC,
     cic_deposit_2d,
@@ -66,12 +63,12 @@ from mfgarchon.utils.numerical.particle.interpolation import (
     interpolate_particles_to_grid,
 )
 
-# Boundary-corrected KDE (Issue #709)
+# Boundary-corrected KDE
 from mfgarchon.utils.numerical.particle.kde_boundary import (
     beta_kde,
-    # Unified API
+    # Any dimension
     create_ghost_particles,
-    # Legacy aliases
+    # One dimension, or d
     create_ghost_particles_1d,
     create_ghost_particles_nd,
     reflection_kde,
@@ -128,17 +125,17 @@ __all__ = [
     "interpolate_particles_to_grid",
     "estimate_kde_bandwidth",
     # Boundary conditions
-    # Boundary-corrected KDE (Issue #709)
+    # Boundary-corrected KDE
     "create_ghost_particles",
     "reflection_kde",
     "renormalization_kde",
     "beta_kde",
-    # Legacy aliases
+    # One dimension, or d
     "create_ghost_particles_1d",
     "create_ghost_particles_nd",
     "reflection_kde_1d",
     "reflection_kde_nd",
-    # CIC density estimation (Issue #721) - 方案A
+    # CIC density estimation
     "GridCIC",
     "cic_deposit_2d",
     "cic_deposit_nd",

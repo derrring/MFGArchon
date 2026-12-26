@@ -26,8 +26,7 @@ if HAS_JAX:
     from jax import device_put, grad, jacfwd, jacrev, jit, vmap
     from jax.lax import cond, scan
 
-    # Through the single owner (#1923). This was an unconditional write AT MODULE IMPORT, so
-    # whether a user's float32 backend survived depended on import order.
+    # Through the single owner
     from mfgarchon.utils.acceleration.jax_precision import require_x64
 
     require_x64("jax_utils (Newton's method needs float64 for tight tolerances)")
@@ -317,8 +316,8 @@ def apply_boundary_conditions(u: JAXArray, bc_type: str = "neumann", bc_value: f
 
     Args:
         u: Array to apply boundary conditions to
-        bc_type: Type of boundary condition ('neumann' or 'dirichlet'); any other is refused. A periodic axis is
-            the geometry's (#3125), and a wrap needs the array's layout, which this function is not given.
+        bc_type: Type of boundary condition ('neumann' or 'dirichlet'); any other is refused. A periodic axis is the
+            geometry's, and a wrap needs the array's layout, which this function is not given.
         bc_value: Boundary condition value
 
     Returns:
@@ -447,7 +446,7 @@ def compute_hamiltonian(u_x: JAXArray, m: JAXArray, volatility: float) -> JAXArr
     Args:
         u_x: Spatial derivative of value function
         m: Density function
-        volatility: SDE volatility σ; not read by this function (#2378 part 2b renamed it from sigma)
+        volatility: SDE volatility σ; not read by this function
 
     Returns:
         Hamiltonian value

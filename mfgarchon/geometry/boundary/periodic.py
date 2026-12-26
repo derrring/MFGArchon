@@ -1,9 +1,8 @@
 """
-Periodic boundary condition utilities (Issue #711).
+Periodic boundary condition utilities.
 
-This module provides utilities for periodic axes, parallel to enforcement.py, which
-handles DIRICHLET/NEUMANN/ROBIN. A periodic axis is the domain's, not a boundary
-condition: the geometry declares it (`periodic_axes`, #3125).
+This module provides utilities for periodic axes, parallel to enforcement.py, which handles DIRICHLET/NEUMANN/ROBIN. A
+periodic axis is the domain's, not a boundary condition: the geometry declares it (`periodic_axes`).
 
 Architecture:
     BCType.DIRICHLET/NEUMANN/ROBIN → enforcement.py (value-based)
@@ -19,10 +18,7 @@ Functions:
     create_periodic_ghost_points: Augment point cloud for KD-tree search
 
 Reference:
-    - Issue #711: Periodic BC support for GFDM
     - geometry/protocols/topology.py: SupportsPeriodic protocol
-
-Created: 2026-01-29 (Issue #711 refactor)
 """
 
 from __future__ import annotations
@@ -69,10 +65,9 @@ def wrap_positions(
         >>> wrapped = wrap_positions(positions, bounds, periodic_dims=(0,))
 
     Note:
-        This is the canonical utility for particle position wrapping.
-        Used by MeshfreeApplicator._apply_periodic_bc() and others.
+        Every particle position is wrapped here, or through `wrap_axis`.
     """
-    # A (d,) point comes back as (d,), and a (1, d) array as (1, d): the shape the input had, not the row count (#2691).
+    # A (d,) point comes back as (d,), and a (1, d) array as (1, d): the shape the input had, not the row count.
     was_1d = np.ndim(positions) == 1
     positions = np.atleast_2d(positions)
     result = positions.copy()
@@ -104,7 +99,7 @@ def wrap_axis(x: Any, lo: float, hi: float, xp: Any = np, dtype: Any = None) -> 
     """
     One axis of the wrap: positions taken into [lo, hi) modulo L = hi - lo, on any array namespace with ``%``,
     ``where``, ``abs``, ``asarray``, ``nextafter`` and ``finfo`` (NumPy, or torch through a backend's
-    ``array_module``). It is the one wrap `wrap_positions` and the 1-D GPU helper both read (#2830).
+    ``array_module``). It is the one wrap `wrap_positions` and the 1-D GPU helper both read.
 
     lo + ((x - lo) % L) leaves [lo, hi) by rounding: it reaches hi when L = fl(hi - lo) rounds above the span, or when
     the remainder of a position just below lo rounds up to L; and it lands below lo where the remainder comes back
@@ -168,7 +163,7 @@ _LAYOUT_TOLERANCE = 1e-6
 
 
 def periodic_layout(axis: int, period: float, n: int, spacing: float) -> PeriodicGridConvention:
-    """Where the last node of a periodic axis sits, decided from its period, node count and spacing (#3125, #2910).
+    """Where the last node of a periodic axis sits, decided from its period, node count and spacing.
 
     ``period`` is the axis's L, the span of the domain's bounds (``periodic_axes``). ``n`` nodes at ``spacing`` h
     either reach L, so the last node is the first's twin (``ENDPOINT_INCLUSIVE``, L/h = n - 1), or stop one cell short
@@ -192,7 +187,7 @@ def periodic_layout(axis: int, period: float, n: int, spacing: float) -> Periodi
 def periodic_spans(
     periods: dict[int, float], shape: tuple[int, ...] | list[int], spacing: tuple[float, ...] | list[float]
 ) -> tuple[int | None, ...]:
-    """How many distinct nodes each axis wraps over, or None for an axis that does not wrap (#2910, #3125).
+    """How many distinct nodes each axis wraps over, or None for an axis that does not wrap.
 
     An axis in ``periods`` spans ``n - 1`` distinct nodes when its last node is the first's twin and ``n`` when it is
     not, as `periodic_layout` decides from the axis's period, node count ``n`` and spacing.
@@ -206,7 +201,7 @@ def periodic_spans(
 
 
 def repeated_endpoint_mirror(spans: tuple[int | None, ...], multi_idx: tuple[int, ...]) -> tuple[int, ...] | None:
-    """The node ``multi_idx`` repeats under an inclusive wrap, or ``None`` if it repeats none (#1822, #3125).
+    """The node ``multi_idx`` repeats under an inclusive wrap, or ``None`` if it repeats none.
 
     ``spans`` are the axes' periodic spans (`periodic_spans`). On an inclusive periodic axis the last node is not an
     unknown: it is node 0 under another index. An assembly that gives it a stencil row of its own is solving for one
@@ -225,11 +220,10 @@ def shared_at_repeated_endpoints(
     values: NDArray, spans: tuple[int | None, ...], shape: tuple[int, ...]
 ) -> NDArray[np.floating]:
     """``values`` on the grid (grid axes leading), each repeated endpoint of an inclusive periodic axis given the value
-    at the node it repeats (#1822, #2841).
+    at the node it repeats.
 
-    ``spans`` are the grid's periodic spans (`periodic_axis_spans`, #3125). The node is the same point, so it has one
-    value: the first node's is read, and written to both. Where no axis repeats an endpoint ``values`` is returned as
-    is.
+    ``spans`` are the grid's periodic spans (`periodic_axis_spans`). The node is the same point, so it has one value:
+    the first node's is read, and written to both. Where no axis repeats an endpoint ``values`` is returned as is.
     """
     if not any(span is not None and span < n for span, n in zip(spans, shape, strict=True)):
         return values
@@ -252,12 +246,8 @@ def wrap_displacement(
     which maps the displacement into [-L_i/2, L_i/2] -- the shortest way round the torus.
 
     Takes `periods` rather than a geometry, because that dict is exactly what the
-    :class:`~mfgarchon.geometry.protocols.topology.SupportsPeriodic` protocol promises
-    (``get_periods()``). Consumers can therefore work with ANY geometry satisfying the protocol.
-    The previous arrangement -- an identical loop living as ``Hyperrectangle.wrap_displacement`` --
-    tied the one caller to the one class that happened to implement it, and `TensorProductGrid`
-    satisfies the protocol without it, so a periodic grid passed the `isinstance` guard and then
-    raised `AttributeError` (Issue #1841).
+    :class:`~mfgarchon.geometry.protocols.topology.SupportsPeriodic` protocol promises (``get_periods()``). Consumers
+    can therefore work with ANY geometry satisfying the protocol.
 
     Args:
         delta: Displacement vectors, shape (N, d) or (d,) for a single vector
@@ -273,10 +263,8 @@ def wrap_displacement(
         array([-0.1])
     """
     if delta.ndim > 2:
-        # `wrapped[:, dim_idx]` below indexes axis 1, which is the coordinate axis only for
-        # rank 1 and 2. Silently wrapping one slab of a rank-3 stack returns a correctly
-        # SHAPED array of wrong distances -- the failure mode this function was made the
-        # single owner to prevent -- so refuse instead of guessing (Issue #1853).
+        # `wrapped[:, dim_idx]` below indexes axis 1, which is the coordinate axis only for rank 1 and 2. Silently
+        # wrapping one slab of a rank-3 stack returns a correctly SHAPED array of wrong distances, so it is refused.
         raise ValueError(
             f"wrap_displacement expects shape (N, d) or (d,), got ndim={delta.ndim} "
             f"with shape {delta.shape}. Reshape to (N, d) and restore the leading axes afterwards."
@@ -289,8 +277,8 @@ def wrap_displacement(
     if single_vector:
         delta = delta.reshape(1, -1)
 
-    # float, not delta.dtype: an integer displacement array would truncate the wrapped value on
-    # write-back, so two points half a non-integral period apart report distance 0 (Issue #1853).
+    # float, not delta.dtype: an integer displacement array would truncate the wrapped value on write-back, so two
+    # points half a non-integral period apart report distance 0.
     wrapped = np.asarray(delta, dtype=float)
     wrapped = wrapped.copy() if wrapped is delta else wrapped
     for dim_idx, length in periods.items():
@@ -307,9 +295,8 @@ def periodic_distance(
     """
     Euclidean distance with periodic axes reduced to the minimum image.
 
-    Single owner of the *distance* form, as :func:`wrap_displacement` is of the displacement
-    form. Both ``Hyperrectangle`` and ``TensorProductGrid`` delegate here; keeping a copy of
-    this body in each class is what let one rule become three in the first place (Issue #1853).
+    Single owner of the *distance* form, as :func:`wrap_displacement` is of the displacement form. Both
+    ``Hyperrectangle`` and ``TensorProductGrid`` delegate here.
 
     Args:
         points1: Shape (N, d) or (d,).
@@ -371,7 +358,6 @@ def create_periodic_ghost_points(
         >>> # aug_pts.shape == (300, 2)
 
     Note:
-        Issue #711: Canonical utility for periodic meshfree methods.
         Used by TaylorOperator for GFDM on periodic domains.
     """
     points = np.atleast_2d(points)
@@ -423,9 +409,8 @@ def create_reflection_ghost_points(
     """
     Create augmented point cloud with reflected ghost copies for boundary KDE.
 
-    For KDE at domain boundaries, the kernel extends into "empty" space outside
-    the domain, causing ~50% density underestimation. Reflecting particles about
-    boundaries fixes this bias for no-flux/Neumann BC (Issue #709).
+    For KDE at domain boundaries, the kernel extends into "empty" space outside the domain, causing ~50% density
+    underestimation. Reflecting particles about boundaries fixes this bias for no-flux/Neumann BC.
 
     Unlike periodic ghost points which create 3^|P| copies, reflection only
     creates copies for particles within `margin` of each boundary face.
@@ -452,8 +437,7 @@ def create_reflection_ghost_points(
         >>> # Only particles near boundaries are reflected
 
     Note:
-        Issue #709: Boundary KDE correction for particle methods.
-        For periodic BC, use create_periodic_ghost_points() instead.
+        For a periodic axis, use create_periodic_ghost_points() instead.
     """
     points = np.atleast_2d(points)
     n_points, ndim = points.shape

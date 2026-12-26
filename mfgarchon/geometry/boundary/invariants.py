@@ -1,24 +1,20 @@
-"""What each boundary condition asserts about a solved field, as a number. Issue #1574.
+"""What each boundary condition asserts about a solved field, as a number.
 
 A solver declaring a ``BCType`` is making a claim. This module is the one place that says what
 the claim MEANS operationally, so the claim can be measured instead of trusted -- and so the
 measurement is the same one wherever it is taken.
 
 It lives in the library rather than in ``tests/`` because tests are not the only consumer:
-``scripts/capability_matrix.py`` drives the public solve surface, and #1574's phase 1b wants the
-declaration gate itself to be able to reach these. It was previously reimplemented in at least
-three test files, with the seam computed inline in each.
+``scripts/capability_matrix.py`` drives the public solve surface and reads these.
 
-Two kinds of residual, and confusing them is the recurring error:
+Two kinds of residual:
 
 - **Exact** -- zero in exact arithmetic at every resolution, so an absolute tolerance is right.
   A periodic seam (the two entries are one physical point) and a Dirichlet wall value (it is
   pinned) are of this kind.
-- **Convergent** -- zero only in the limit, so only a trend may be asserted. Mass under a no-flux
-  wall and a discrete normal derivative are of this kind: the schemes here do not claim
-  conservation by construction, and an absolute tolerance on them measures the grid rather than
-  the solver. Measured, periodic mass drift halves per refinement (5.6e-02, 2.9e-02, 1.5e-02 at
-  Nx=21/41/81); asserting ``< 1e-9`` on it reported six solvers as defective.
+- **Convergent** -- zero only in the limit, so only a trend may be asserted. Mass under a no-flux wall and a discrete
+  normal derivative are of this kind: the schemes here do not claim conservation by construction, and an absolute
+  tolerance on them measures the grid rather than the solver.
 """
 
 from __future__ import annotations
@@ -60,65 +56,31 @@ def seam(field: NDArray[np.floating]) -> float:
 def mass_drift(field: NDArray[np.floating], x: NDArray[np.floating] | Any) -> float:
     """Relative change in total mass between the first and last time row.
 
-    ``np.trapezoid`` is the right quadrature on an endpoint-inclusive periodic grid: it equals the
-    rectangle rule over the N-1 distinct nodes exactly WHEN THE SEAM IS CLOSED, because two
-    half-weights sum to one full weight only when they weight one value. ``seam()`` in this module
-    is the check. On a WALLED endpoint-inclusive grid the two end nodes carry half a cell each and
-    ``sum(m)*dx`` over-counts them by ``dx*(m[0]+m[-1])/2`` -- true of the weights, but which
-    quadrature is the mass there depends on the state, below.
+    ``x`` is a grid, whose own quadrature weights give the mass in any dimension, or the coordinates of a 1-D axis,
+    uniform or not, integrated by ``np.trapezoid``. An n-D field with 1-D axis coordinates is refused by name: that pair
+    has no measure.
 
-    WHAT THIS RETURNS WHEN THE SCHEME CONSERVES THE RECTANGLE SUM, ON A UNIFORM GRID. Write the
-    endpoint share ``s = dx*(m[0]+m[-1])/2 / (sum(m)*dx)``. Then ``trapezoid == (sum(m)*dx)*(1-s)``
-    identically, so when ``sum(m)*dx`` is held fixed this returns exactly
-    ``|(1-s_last)/(1-s_first) - 1|``: the change in endpoint share, and nothing else.
+    On an endpoint-inclusive periodic axis the trapezoid equals the rectangle rule over the N-1 distinct nodes exactly
+    WHEN THE SEAM IS CLOSED (:func:`seam`), because two half-weights sum to one full weight only when they weight one
+    value. On a walled axis the two end nodes carry half a cell each, and ``sum(m)*dx`` over-counts them by
+    ``dx*(m[0]+m[-1])/2``.
 
-    That arithmetic, and the one-line check below, need a single ``dx``. This package builds grids
-    that have none -- ``TensorProductGrid(spacing_type="custom", ...)`` is endpoint-inclusive with
-    ``is_uniform=False`` and ``spacing=None``. There the identity fails outright (gap 0.88 on
-    ``x**1.5``, 0.9998 on ``x**3``). THE FUNCTION IS STILL RIGHT THERE: it takes ``x`` rather than
-    ``dx`` and ``np.trapezoid`` integrates a non-uniform grid, verified 0.000e+00 on both. Only the
-    explanation and the shortcut are uniform-grid statements.
+    So for a scheme that conserves ``sum(m)*dx`` instead, on a uniform grid, this returns exactly
+    ``|(1-s_last)/(1-s_first) - 1|`` with ``s = dx*(m[0]+m[-1])/2 / (sum(m)*dx)``: the change in the endpoint share, and
+    not a loss of mass. Whether a scheme does is read from ``M.sum(axis=1)*dx`` at the first and last rows, not from its
+    name.
 
-    CHECK THAT CONDITION RATHER THAN ASSUMING IT. On a uniform grid it is one line --
-    ``M.sum(axis=1)*dx`` at the first and last rows -- and no scheme name substitutes for it.
-    Measured on the no-flux wall, which was four walls dispatched by ``advection_scheme`` until
-    #2007 removed the two ``gradient_*`` schemes:
-
-    - A spatially varying ``volatility_field`` broke the rectangle sum for ALL FOUR: 4.3e-02
-      (``divergence_*``) and 4.5e-02 (``gradient_*``) on a 0.05|0.40 step, scaling smoothly with
-      the variation and machine-zero for a constant ARRAY, so it is the variation and not the
-      array (#1183). It cost ``gradient_*`` the trapezoid too, 4.4e-02.
-    - Under a SCALAR sigma the families differ. ~~``divergence_*`` holds ``sum(m)*dx`` to 1e-14 at
-      any drift~~ **[SUPERSEDED 2026-08-28 by #2145]** -- it holds the TRAPEZOID to 1e-14 at any
-      drift, and `sum(m)*dx` not at all: measured on the #1975 census fixture, +25.37733% rectangle
-      against -1.98e-12% trapezoid. The old sentence was true of the old wall, whose control volume
-      was a full cell; the wall rows now divide by ``h/2`` and telescope against the trapezoid
-      weights, which ARE those control volumes.
-    - ~~THIS FUNCTION IS 1-D ONLY and raises on an n-D field~~ **[SUPERSEDED 2026-08-28 by #2145]**:
-      it accepts a grid and works in n-D through ``geometry.integrate``. It still refuses an n-D
-      field with 1-D AXIS COORDINATES, by name, because that pair has no measure. ``bc_residual``
-      follows it; ``seam`` handled n-D already.
-    - ``gradient_*`` held the trapezoid instead, and only at zero drift, where this returned 1e-14
-      while the share moved 6e-03. Under wall-normal drift it held neither -- -23.6% at cell Peclet
-      0.19, -99.97% at 0.89 -- and #2007 removed it.
-
-    So resolution at the wall is a property of the STATE, not of the setup. Neither "diffusive" nor
-    "zero drift" implies it; both admit states concentrated on an end node, where this halves rather
-    than approximates and no quadrature on this grid has a defensible answer -- ``sum(m)*dx`` reads
-    full only by giving the end node a cell reaching outside the declared bounds, and the
-    finite-volume half-cell reading agrees with the trapezoid. Compare ``s`` of the FIRST and LAST
-    time rows before trusting the single number; where it moves, report the state instead. The
-    cases that fix the scope, and the four-wall table, are in PR #2142's description.
+    A state concentrated on an end node is not resolved there, and no quadrature on this grid has a defensible answer for
+    it. Compare ``s`` of the FIRST and LAST time rows before trusting the single number; where it moves, report the state
+    instead.
     """
     arr = np.asarray(field)
     if arr.ndim == 1:
         raise ValueError("mass_drift needs a (time, space) field; a single row has no drift")
 
-    # `x` may be the coordinates of a 1-D axis, or a GRID. The grid path is the one owner of the
-    # measure (`TensorProductGrid.quadrature_weights`, #2145) and is what makes this work in n-D;
-    # the coordinate path stays because five call sites pass an axis and `np.trapezoid` computes
-    # the same weights on it. Passing a grid is the form to prefer -- an n-D field has no single
-    # `x` to hand over, which is why this used to raise on one.
+    # `x` may be the coordinates of a 1-D axis, or a GRID. The grid path is the one owner of the measure
+    # (`TensorProductGrid.quadrature_weights`) and is what makes this work in n-D; on an axis `np.trapezoid` computes
+    # the same weights. Passing a grid is the form to prefer: an n-D field has no single `x` to hand over.
     integrate = getattr(x, "integrate", None)
     if callable(integrate):
         totals = np.asarray(integrate(arr), dtype=float)

@@ -1,11 +1,7 @@
 """
 Unified geometry base classes for MFGarchon.
 
-This module consolidates GeometryProtocol and BaseGeometry into a single
-Geometry ABC that provides both data interface and solver operation interface.
-
-Created: 2025-11-09
-Part of: Issue #245 Phase 2 - Geometry Architecture Consolidation
+The Geometry ABC provides both a data interface and a solver operation interface.
 """
 
 from __future__ import annotations
@@ -32,13 +28,8 @@ from .traits import BoundaryDef, ConnectivityType, StructureType
 
 
 def nearest_point_on_box_boundary(points: NDArray, min_coords: NDArray, max_coords: NDArray) -> NDArray:
-    """Nearest point on the boundary of an axis-aligned box ``[min_coords, max_coords]``.
-
-    Single source for the closest-boundary projection across the axis-aligned geometries. The base
-    ``Geometry`` default and ``TensorProductGrid`` previously carried two divergent, both-wrong
-    versions: one snapped a coordinate without clipping the others (returned points OFF the boundary
-    for exterior queries near a corner), the other snapped by the ORIGINAL point's unbounded-plane
-    distance (non-nearest, e.g. ``[1.2, 0.1] -> [1.0, 0.0]`` instead of ``[1.0, 0.1]``).
+    """Nearest point on the boundary of an axis-aligned box ``[min_coords, max_coords]``: the one closest-boundary
+    projection of the axis-aligned geometries.
 
     Correct for interior, exterior, and on-boundary points:
       - exterior / on-boundary: clipping to the box lands ON the boundary and IS the nearest boundary
@@ -217,7 +208,7 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         ...
 
     # ============================================================================
-    # Solver Operation Interface (NEW - eliminates hasattr patterns)
+    # Solver Operation Interface
     # ============================================================================
 
     @abstractmethod
@@ -317,8 +308,8 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         """
         Check if this geometry declares its own boundary conditions, not a default it answers with.
 
-        The problem's BC owner (`MFGProblem.get_boundary_conditions`, #2530) reads a declaring geometry's BC
-        first, and refuses a components BC beside it that declares a different condition.
+        The problem's BC owner (`MFGProblem.get_boundary_conditions`) reads a declaring geometry's BC first, and
+        refuses a components BC beside it that declares a different condition.
 
         Returns:
             True if BC were explicitly set (not using default)
@@ -329,8 +320,8 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         return False
 
     def _walls(self) -> tuple[NDArray, NDArray] | None:
-        """Where each axis has its two walls: its bounds, or -inf and inf on a periodic axis, which has none (#2911).
-        None where the geometry has no bounds."""
+        """Where each axis has its two walls: its bounds, or -inf and inf on a periodic axis, which has none. None where
+        the geometry has no bounds."""
         bounds = self.get_bounds()
         if bounds is None:
             return None
@@ -390,15 +381,15 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         """
         Get outward normal vectors at boundary points.
 
-        Universal Outward Normal Convention (Issue #661):
+        Universal Outward Normal Convention:
             - n points FROM domain interior TO exterior
             - du/dn > 0 means u increases in the outward direction
 
-        Corner Handling (Issue #521):
+        Corner Handling:
             At corners (where multiple boundaries meet), the normal is ambiguous.
             The corner_strategy parameter controls behavior:
             - "average": Average of adjacent face normals (recommended for particles)
-            - "priority": First boundary found (legacy behavior)
+            - "priority": First boundary found
             - "mollify": Treat corner as curved (for SDF-like behavior)
 
         Args:
@@ -487,7 +478,7 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         """
         Check if points are near domain corners (where multiple boundaries meet).
 
-        Dimension-agnostic implementation (Issue #521):
+        Dimension-agnostic implementation:
             - 1D: No corners (endpoints are faces, not corners)
             - 2D: 4 corners (2 boundaries meet)
             - 3D: 8 corners (3 boundaries) + 12 edges (2 boundaries)
@@ -539,9 +530,7 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
             return points.copy()
 
         min_coords, max_coords = bounds_result
-        # Single source (Issue #1574): nearest point on the axis-aligned box boundary, correct for
-        # interior / exterior / on-boundary. The prior body snapped one coordinate without clipping
-        # the others, returning off-boundary points for exterior queries near a corner.
+        # The nearest point on the axis-aligned box boundary, for an interior, exterior or on-boundary point.
         _refuse_without_a_wall(self, min_coords)
         return nearest_point_on_box_boundary(points, min_coords, max_coords)
 
@@ -581,8 +570,7 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
             Dictionary mapping region names to region info.
 
         Default implementation returns axis-aligned boundary regions, two for each axis that is not periodic: a
-        periodic axis has no end (#2911), so a torus has no region.
-        Override for complex domain boundaries.
+        periodic axis has no end, so a torus has no region. Override for complex domain boundaries.
         """
         bounds_result = self._walls()
         if bounds_result is None:
@@ -602,7 +590,7 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
         return regions
 
     # =========================================================================
-    # Boundary Helper Methods (Added for Issue #545 - Unified BC Workflow)
+    # Boundary Helper Methods
     # =========================================================================
     # These methods provide convenient access to boundary information by
     # wrapping the core boundary methods (is_on_boundary, get_boundary_normal).
@@ -628,13 +616,12 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
             Array of indices (1D integer array) of boundary points
 
         Example:
-            >>> geometry = TensorGrid(dimension=2, bounds=[(0, 1), (0, 1)], Nx=50, Ny=50)
+            >>> geometry = TensorProductGrid(
+            ...     bounds=[(0, 1), (0, 1)], Nx_points=[51, 51], boundary_conditions=no_flux_bc(dimension=2)
+            ... )
             >>> collocation_points = geometry.get_collocation_points()
             >>> boundary_indices = geometry.get_boundary_indices(collocation_points)
             >>> boundary_points = collocation_points[boundary_indices]
-
-        Added:
-            v0.16.17 for Issue #545 (Unified BC workflow)
         """
         on_boundary = self.is_on_boundary(points, tolerance)
         return np.where(on_boundary)[0]
@@ -660,16 +647,15 @@ class Geometry(_RefusesWritesOnceBuilt, ABC):
             - normals: Array of shape (m, d) - outward unit normals at boundary points
 
         Example:
-            >>> geometry = TensorGrid(dimension=2, bounds=[(0, 1), (0, 1)], Nx=50, Ny=50)
+            >>> geometry = TensorProductGrid(
+            ...     bounds=[(0, 1), (0, 1)], Nx_points=[51, 51], boundary_conditions=no_flux_bc(dimension=2)
+            ... )
             >>> collocation_points = geometry.get_collocation_points()
             >>> boundary_indices, normals = geometry.get_boundary_info(collocation_points)
             >>>
             >>> # Apply boundary reflection (particle solver)
             >>> for idx, normal in zip(boundary_indices, normals):
             ...     velocities[idx] = reflect_velocity(velocities[idx], normal)
-
-        Added:
-            v0.16.17 for Issue #545 (Unified BC workflow)
         """
         boundary_indices = self.get_boundary_indices(points, tolerance)
 
@@ -712,7 +698,7 @@ class CartesianGrid(Geometry):
         runs from its min face to its max face. Every reader of the attribute relies on that order: the face rule and
         region marking read node 0 as the min face, the measure's trapezoid weights are the gaps between consecutive
         nodes, and a point is read at its nearest node. A reader reads the attribute only from this type, which is the
-        one that declares it and its order (#2490): where it cannot proceed without node coordinates it refuses another
+        one that declares it and its order: where it cannot proceed without node coordinates it refuses another
         geometry by name, and where it has another path it takes that one. ``TensorProductGrid`` enforces the order
         wherever an axis enters it, at construction and when it is unpickled or copied, and holds each axis as its own
         read-only copy.
@@ -726,7 +712,7 @@ class CartesianGrid(Geometry):
 
     coordinates: tuple[NDArray, ...]
 
-    # --- Trait properties (Issue #732 Tier 1b) ---
+    # --- Trait properties ---
 
     @property
     def connectivity_type(self) -> ConnectivityType:
@@ -810,7 +796,7 @@ class UnstructuredMesh(Geometry):
         """Spatial dimension (2 or 3 for meshes)."""
         return self._dimension
 
-    # --- Trait properties (Issue #732 Tier 1b) ---
+    # --- Trait properties ---
 
     @property
     def connectivity_type(self) -> ConnectivityType:
@@ -1022,7 +1008,7 @@ class UnstructuredMesh(Geometry):
         return super().is_on_boundary(points, tolerance)
 
     # ============================================================================
-    # Mesh Utilities (from old BaseGeometry)
+    # Mesh Utilities
     # ============================================================================
 
     @abstractmethod
@@ -1183,13 +1169,8 @@ class UnstructuredMesh(Geometry):
             The ``BoundaryConditions`` object attached to this geometry, or ``None`` if none is
             attached (callers then fall back to the problem-level BC).
 
-        Notes:
-            This previously returned ``get_boundary_handler()`` — boundary-HANDLER *metadata*
-            (e.g. ``{"type": "unstructured_mesh", "boundary_faces": None}``), not a
-            ``BoundaryConditions``. As the higher-priority accessor in the solver BC-resolution
-            order, that dict shadowed the real problem-level ``BoundaryConditions`` and broke the
-            FEM bc_adapter (which expects ``bc.segments``). Use ``get_boundary_handler()`` directly
-            for handler configuration; this method is strictly the BC accessor.
+        Notes: ``get_boundary_handler()`` gives the boundary handler's configuration, which is not a
+        ``BoundaryConditions``.
         """
         from mfgarchon.geometry.boundary.conditions import BoundaryConditions
 
@@ -1197,8 +1178,8 @@ class UnstructuredMesh(Geometry):
         return bc if isinstance(bc, BoundaryConditions) else None
 
     def has_explicit_boundary_conditions(self) -> bool:
-        """True when a ``BoundaryConditions`` is attached: the mesh's declaration, which the problem's BC owner
-        reads before a components BC (#2530, row B9), as it reads a grid's."""
+        """True when a ``BoundaryConditions`` is attached: the mesh's declaration, which the problem's BC owner reads
+        before a components BC, as it reads a grid's."""
         return self.get_boundary_conditions() is not None
 
     def get_collocation_points(self) -> NDArray:
@@ -1392,8 +1373,7 @@ class GraphGeometry(Geometry, SupportsGraphLaplacian, SupportsAdjacency):
         - Solver decides discrete vs continuous treatment
         - Geometry provides graph structure + optional spatial info
 
-    Trait Protocol Notes (Issue #590):
-        GraphGeometry implements GRAPH-SPECIFIC traits (Phase 1.3):
+    Trait Protocol Notes: GraphGeometry implements GRAPH-SPECIFIC traits:
         - ✅ SupportsGraphLaplacian: Discrete graph Laplacian L = D - A
         - ✅ SupportsAdjacency: Adjacency matrix and neighbor queries
         - Optional: SupportsSpatialEmbedding (for spatially-embedded graphs)
@@ -1424,18 +1404,17 @@ class GraphGeometry(Geometry, SupportsGraphLaplacian, SupportsAdjacency):
     _regions: dict[str, np.ndarray]
 
     def __init__(self, boundary_conditions=None):
-        """Graph geometry owns the node boundary conditions (Issue #1471).
+        """Graph geometry owns the node boundary conditions.
 
-        Node-BC lives at this abstraction so NetworkGeometry (grid/random/scale-free) and
-        MazeGeometry inherit it uniformly (graph is the highest abstraction over both). The carrier
-        is a ``GraphBCConfig`` (multi-region node BC: DIRICHLET / ABSORBING / SOURCE / NEUMANN /
-        CUSTOM; an edge BC is refused, #2493); ``None`` means no explicit BC (the NEUMANN / zero-flux
-        default), matching the prior behaviour.
+        Node-BC lives at this abstraction so NetworkGeometry (grid/random/scale-free) and MazeGeometry inherit it
+        uniformly (graph is the highest abstraction over both). The carrier is a ``GraphBCConfig`` (multi-region node
+        BC: DIRICHLET / ABSORBING / SOURCE / NEUMANN / CUSTOM; an edge BC is refused); ``None`` means no explicit BC
+        (the NEUMANN / zero-flux default).
 
         Parameters
         ----------
         boundary_conditions : GraphBCConfig or None
-            Declarative node boundary conditions, or ``None``. Anything else is refused by name (#2292).
+            Declarative node boundary conditions, or ``None``. Anything else is refused by name.
         """
         from mfgarchon.geometry.boundary.applicator_graph import accept_graph_boundary_conditions
 
@@ -1459,7 +1438,7 @@ class GraphGeometry(Geometry, SupportsGraphLaplacian, SupportsAdjacency):
         """Type of geometry (always NETWORK for all graph types)."""
         return GeometryType.NETWORK
 
-    # --- Trait properties (Issue #732 Tier 1b) ---
+    # --- Trait properties ---
 
     @property
     def connectivity_type(self) -> ConnectivityType:
@@ -1488,9 +1467,9 @@ class GraphGeometry(Geometry, SupportsGraphLaplacian, SupportsAdjacency):
 
     def node_x(self, index: int) -> int:
         """Node ``index`` in the form a network body reads ``x``: an ``int``, the node ``NETWORK_HAMILTONIAN_SLOTS``
-        names (#3012). A door that hands a network Hamiltonian a node builds it here. ``index`` is an ``int`` or a numpy
-        integer, one of the graph's nodes; a bool, a float, a string or any other value is refused by name, and so is an
-        index off the graph."""
+        names. A door that hands a network Hamiltonian a node builds it here. ``index`` is an ``int`` or a numpy
+        integer, one of the graph's nodes; a bool, a float, a string or any other value is refused by name, and so is
+        an index off the graph."""
         if isinstance(index, (bool, np.bool_)) or not isinstance(index, (int, np.integer)):
             raise TypeError(
                 f"{type(self).__name__}.node_x takes a node index, an int or a numpy integer, and was handed {index!r} of "
@@ -1659,7 +1638,7 @@ class GraphGeometry(Geometry, SupportsGraphLaplacian, SupportsAdjacency):
         return [int(j) for j in range(len(A)) if A[node_idx, j] > 0]
 
     # ============================================================================
-    # Region Marking (Issue #590 Phase 1.3 — SupportsRegionMarking)
+    # Region Marking (SupportsRegionMarking)
     # ============================================================================
 
     def mark_region(
@@ -1771,7 +1750,7 @@ class GraphGeometry(Geometry, SupportsGraphLaplacian, SupportsAdjacency):
         return (self.num_spatial_points,)
 
     def get_boundary_conditions(self):
-        """Node boundary conditions owned by the graph geometry (Issue #1471).
+        """Node boundary conditions owned by the graph geometry.
 
         Returns a ``GraphBCConfig`` (node BC over node sets) or ``None``. This is the graph
         analogue of the continuum ``BoundaryConditions`` on ``TensorProductGrid`` — the boundary
@@ -1782,12 +1761,12 @@ class GraphGeometry(Geometry, SupportsGraphLaplacian, SupportsAdjacency):
         return getattr(self, "_node_bc", None)
 
     def has_explicit_boundary_conditions(self) -> bool:
-        """True when an explicit node-BC config is set (Issue #1471); mirrors the continuum gate."""
+        """True when an explicit node-BC config is set; mirrors the continuum gate."""
         return getattr(self, "_node_bc", None) is not None
 
     def set_boundary_conditions(self, boundary_conditions) -> None:
-        """Set the node-BC config (Issue #1471): a ``GraphBCConfig`` or ``None`` (#2292). Refused once a built problem
-        holds the geometry (#3092): build a new geometry, and a new problem from it."""
+        """Set the node-BC config: a ``GraphBCConfig`` or ``None``. Refused once a built problem holds the geometry
+        (#3092): build a new geometry, and a new problem from it."""
         from mfgarchon.geometry.boundary.applicator_graph import accept_graph_boundary_conditions
 
         self._node_bc = accept_graph_boundary_conditions(
@@ -1807,7 +1786,7 @@ class GraphGeometry(Geometry, SupportsGraphLaplacian, SupportsAdjacency):
             - Abstract graphs: returns node indices [[0], [1], ..., [N-1]]
         """
         # For spatially embedded graphs with positions
-        # Issue #543: Use getattr() for optional attribute instead of hasattr
+        # The attribute is optional
         node_pos = getattr(self, "node_positions", None)
         if node_pos is not None:
             return node_pos

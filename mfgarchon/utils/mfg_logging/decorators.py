@@ -242,8 +242,8 @@ class LoggingMixin:
     """
     Mixin class to add logging capabilities to any class.
 
-    Its attributes are written before the base's ``__init__`` runs, so it composes with a class that refuses writes once
-    its own ``__init__`` has returned: an ``MFGProblem`` refuses them once built, ``enable_logging()`` included (#3092).
+    Its attributes are written before the base's ``__init__`` runs, so it composes with a class that refuses writes
+    once its own ``__init__`` has returned: an ``MFGProblem`` refuses them once built, ``enable_logging()`` included.
     """
 
     #: The logger's name; ``None`` names it after the class

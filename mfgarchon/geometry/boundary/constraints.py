@@ -37,9 +37,6 @@ References:
     - Glowinski et al. (1984): Numerical Methods for Nonlinear Variational Problems
     - Achdou & Capuzzo-Dolcetta (2010): Mean Field Games: Numerical Methods
     - Kinderlehrer & Stampacchia (2000): An Introduction to Variational Inequalities
-
-Created: 2026-01-17 (Issue #591 - Phase 2.1: Constraint Implementations)
-Part of: Issue #589 Phase 2 (Tier 2 BCs - Variational Constraints)
 """
 
 from __future__ import annotations
@@ -71,15 +68,10 @@ class ObstacleConstraint:
       stencil-visibility machinery) removes a REGION from the domain. Nothing there constrains
       the value of anything.
 
-    The name is kept because "obstacle problem" is the standard term for this variational
-    inequality, but a reader arriving from a geometric obstacle -- the same package, a nearly
-    identical word -- will read it the other way. Hence this paragraph.
+    "Obstacle problem" is the standard term for this variational inequality.
 
-    A third thing that is NEITHER: a soft wall, i.e. a cost for being somewhere. That is
-    ``alpha``-free and ``u``-free, so it is a POTENTIAL, and it lives at
-    ``problem.state_penalty``, composed into the Hamiltonian's V. It was called ``obstacle``
-    until #2002, where it was documented as this class's inequality and implemented as a
-    position penalty; that field now raises.
+    A third thing that is NEITHER: a soft wall, i.e. a cost for being somewhere. That is ``alpha``-free and
+    ``u``-free, so it is a POTENTIAL, and it lives at ``problem.state_penalty``, composed into the Hamiltonian's V.
 
     The orthography, stated once: the bare noun ``obstacle*`` is geometry, the ``*Constraint``
     suffix is the variational inequality, and the potential has a name containing neither.
@@ -330,20 +322,9 @@ class ObstacleConstraint:
         if u.shape != self.obstacle.shape:
             raise ValueError(f"Field shape {u.shape} doesn't match obstacle shape {self.obstacle.shape}")
 
-        # Binding means "at the bound OR past it", derived from the SAME inequality `is_feasible`
-        # tests, so the two predicates cannot disagree about what "at the bound" means.
-        #
-        # ~~`np.abs(u - psi) < tol`~~ [FIXED 2026-08-15, #1941] was two-sided while `is_feasible` is
-        # one-sided, so a point that VIOLATES the constraint was reported INACTIVE. Measured with
-        # `lower = -1` and `u = [-2, -1, 0, 1, 2]`: `is_feasible` False, active set
-        # `[False, True, False, False, False]` -- `u[0]` violates by 1.0 and is inactive, while
-        # `u[1]`, exactly on the bound, is active. At `tol = 1e-10` a violation of 1e-9 was both
-        # infeasible and inactive.
-        #
-        # That matters beyond the inconsistency: an active-set method iterates on the constraints it
-        # believes are binding, and it runs on infeasible iterates by construction -- that is the
-        # state before projection. The old form returned an empty active set on exactly the points
-        # that needed attention.
+        # Binding means "at the bound OR past it", derived from the SAME inequality `is_feasible` tests, so the two
+        # predicates cannot disagree about what "at the bound" means. An active-set method runs on infeasible iterates,
+        # the state before projection, so a point that violates the constraint has to be in the active set.
         if self.constraint_type == "lower":
             active = u <= self.obstacle + tol
         else:  # upper
@@ -549,10 +530,8 @@ class BilateralConstraint:
         if u.shape != self.lower_bound.shape:
             raise ValueError(f"Field shape {u.shape} doesn't match bounds shape {self.lower_bound.shape}")
 
-        # Active if AT or PAST either bound, derived from the same inequalities `is_feasible` tests.
-        # A third copy of the two-sided form lived here (`|u - bound| < tol`) and had the same
-        # defect as `ObstacleConstraint.get_active_set`: a point below the lower bound or above the
-        # upper one was reported inactive. Found by the test written for the obstacle case. #1941
+        # Active if AT or PAST either bound, derived from the same inequalities `is_feasible` tests, as in
+        # `ObstacleConstraint.get_active_set`.
         active_lower = u <= self.lower_bound + tol
         active_upper = u >= self.upper_bound - tol
         active = active_lower | active_upper

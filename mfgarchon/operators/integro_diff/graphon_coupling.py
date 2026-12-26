@@ -14,8 +14,6 @@ nonlocal integral operators computed by quadrature.
 
 Inherits from scipy.sparse.linalg.LinearOperator for matrix-free usage.
 
-Issue #963: GraphonCouplingOperator.
-
 Mathematical background:
     In graphon MFG, the HJB and FP equations have nonlocal coupling:
 

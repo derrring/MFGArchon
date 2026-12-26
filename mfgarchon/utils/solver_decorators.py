@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """
 Solver progress helpers: a mixin that gives a solver a progress tracker it can switch off, and two functions for
-manual progress integration. The decorators that wrapped a solve and decided its progress budget and verbosity on
-their own were removed (#2922).
+manual progress integration.
 """
 
 from __future__ import annotations

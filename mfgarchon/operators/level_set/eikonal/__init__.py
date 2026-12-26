@@ -31,8 +31,6 @@ References:
 - Sethian (1996): A fast marching level set method for monotonically advancing fronts
 - Tsitsiklis (1995): Efficient algorithms for globally optimal trajectories
 - Zhao (2005): A fast sweeping method for Eikonal equations
-
-Created: 2026-02-06 (Issue #664 - Eikonal Solver Implementation)
 """
 
 from mfgarchon.operators.level_set.eikonal.fast_marching import FastMarchingMethod

@@ -1,10 +1,9 @@
 """Manufactured solutions: one owner for turning an exact pair into MFG source terms.
 
-The method of manufactured solutions is the only EXTERNAL oracle a scheme has. Pick exact
-``u*`` and ``m*``, substitute them into the MFG system, and whatever is left over is fed back as a
-source term; the scheme must then reproduce ``u*`` and ``m*`` and its error must fall at its order.
-Everything else this repository can check compares one implementation against another, and it has
-repeatedly measured two implementations agreeing while both were wrong.
+The method of manufactured solutions is the only EXTERNAL oracle a scheme has. Pick exact ``u*`` and ``m*``,
+substitute them into the MFG system, and whatever is left over is fed back as a source term; the scheme must then
+reproduce ``u*`` and ``m*`` and its error must fall at its order. A check of one implementation against another passes
+where both are wrong.
 
 WHAT THIS OWNS
 --------------
@@ -14,9 +13,8 @@ Hamiltonian:
     S_hjb = -d_t u + H(x, grad u, m) - tr(D . Hess u)
     S_fp  =  d_t m + div(m * alpha*)  - tr(D . Hess m)
 
-where ``alpha*`` is the optimal control (the FP drift) and ``D`` is the diffusion tensor. That is
-where a sign goes wrong quietly (this repository already has #1645, a DPP sign bug), so a
-:class:`ManufacturedPair` carries its own analytic derivatives -- written once per family -- and
+where ``alpha*`` is the optimal control (the FP drift) and ``D`` is the diffusion tensor. That is where a sign goes
+wrong quietly, so a :class:`ManufacturedPair` carries its own analytic derivatives -- written once per family -- and
 the two functions below own the assembly.
 
 Two fixtures manufacture a coupled pair and are the callers this is written for:
@@ -37,10 +35,9 @@ happens:
 - ``H``            -> the problem's own :meth:`HamiltonianBase.evaluate_H`.
 - ``alpha*``       -> the problem's own :meth:`optimal_control`, which owns the convention. Deriving
   ``alpha* = -grad u / lambda`` here instead would be silently wrong for any non-quadratic cost.
-- ``sigma -> D``   -> :func:`mfgarchon.utils.numerical.volatility.diffusion_from_volatility`, including
-  its ``kind`` argument and its refusal to guess. A ``(d, d)`` volatility is the symmetric
-  standard-deviation matrix ``S`` with ``D = (1/2) S S^T`` (RFC #1596), NOT a covariance -- reading
-  it as one is a silent factor of ``S``.
+- ``sigma -> D`` -> :func:`mfgarchon.utils.numerical.volatility.diffusion_from_volatility`, including its ``kind``
+  argument and its refusal to guess. A ``(d, d)`` volatility is the symmetric standard-deviation matrix ``S`` with ``D
+  = (1/2) S S^T``, NOT a covariance -- reading it as one is a silent factor of ``S``.
 
 Only ``div(alpha*)`` is not directly available from an owner. It is obtained as
 ``div(alpha*) = c * tr(Hess u)`` for a drift linear in ``p``, and the coefficient ``c`` is
@@ -50,10 +47,9 @@ that measurement and is refused.
 
 WHY THE HESSIAN AND NOT THE LAPLACIAN
 -------------------------------------
-The diffusion term is written ``tr(D . Hess)``, not ``(sigma^2 / 2) Lap``. For isotropic
-``D = (sigma^2/2) I`` the two agree exactly, so nothing is lost. What is gained is the off-diagonal:
-``sum_{i != j} D_ij d2u/dx_i dx_j`` is precisely the cross-derivative term of #2198, and a
-Laplacian-shaped source cannot express it at all.
+The diffusion term is written ``tr(D . Hess)``, not ``(sigma^2 / 2) Lap``. For isotropic ``D = (sigma^2/2) I`` the two
+agree exactly, so nothing is lost. What is gained is the off-diagonal: ``sum_{i != j} D_ij d2u/dx_i dx_j`` is the
+cross-derivative term, and a Laplacian-shaped source cannot express it at all.
 
 Note what this does NOT buy on its own: under an isotropic ``D`` every off-diagonal Hessian entry
 is multiplied by exactly zero, so a wrong cross-derivative in a pair is invisible to the assembled
@@ -92,9 +88,9 @@ if TYPE_CHECKING:
 
     from mfgarchon.core.hamiltonian import HamiltonianBase
 
-# A field callable: (t, x) -> (N,) for scalars, (t, x) -> (N, d) for gradients, (t, x) -> (N, d, d)
-# for Hessians, with x a coordinate tuple, each of whose d entries has shape (N,): the form every user
-# callable reads x in (#2875). Read by the names it declares, like a source term.
+# A field callable: (t, x) -> (N,) for scalars, (t, x) -> (N, d) for gradients, (t, x) -> (N, d, d) for Hessians, with x
+# a coordinate tuple, each of whose d entries has shape (N,): the form every user callable reads x in. Read by the names
+# it declares, like a source term.
 Field = Callable[[float, "NDArray"], "NDArray"]
 
 
@@ -103,8 +99,8 @@ class ManufacturedPair:
     """An exact ``(u*, m*)`` together with the analytic derivatives a source assembly needs.
 
     Every field is a callable read by the names it declares, of ``(t, x)``, with ``x`` a coordinate tuple. Gradients
-    return ``(N, d)``, Hessians ``(N, d, d)``, everything else ``(N,)``. A pair has no geometry, so a field's batch and
-    point reads are compared on the batches its reader hands it (#2875, #3033).
+    return ``(N, d)``, Hessians ``(N, d, d)``, everything else ``(N,)``. A pair has no geometry, so a field's batch
+    and point reads are compared on the batches its reader hands it.
 
     The derivatives are supplied rather than computed. Differentiating numerically would put the
     differentiation's own truncation error into a source that is supposed to be exact, and the
@@ -142,9 +138,8 @@ class ManufacturedPair:
 # --------------------------------------------------------------------------------------------
 # Shape contract
 # --------------------------------------------------------------------------------------------
-# The module pins a convention; enforcing it is not optional. An (N, 1) where an (N,) is expected
-# broadcasts to (N, N) with no error and feeds the solver a source of the wrong size -- the exact
-# failure `test_coupled_mms_2d_no_flux._split` was written against.
+# The module pins a convention; enforcing it is not optional. An (N, 1) where an (N,) is expected broadcasts to (N, N)
+# with no error and feeds the solver a source of the wrong size.
 
 
 def _points(x: NDArray) -> NDArray:
@@ -455,13 +450,8 @@ def check_pair(pair: ManufacturedPair, t: float, x: NDArray, *, tolerance: float
 
 
 # --------------------------------------------------------------------------------------------
-# Generating a pair from (geometry, BC family)  --  Issue #2201
+# Generating a pair from (geometry, BC family)
 # --------------------------------------------------------------------------------------------
-# Every manufactured pair in this repository was hand-written for one geometry and one boundary
-# condition, so "this solver is MMS-unreachable" was ambiguous between a real gap and a fixture
-# that was never admissible for it. Six `ManufacturedPair(...)` constructions existed when this
-# was written, in four files; three of them exist to test THIS module (one is deliberately wrong,
-# to make `check_pair` fire) and are not candidates for generation.
 
 
 @dataclass(frozen=True)
@@ -475,9 +465,9 @@ class GeneratedPair:
     change the first time a family distinguishes them, which is the point at which an interface
     change is most expensive.
 
-    ``bc_m`` is the FP solver's own BC: pass it as ``FPFDMSolver(boundary_conditions=bc_m)``. Placed on
-    the shared problem/geometry instead, a DIRICHLET is an exit and the FP absorbs, m = 0 (#2512,
-    convention row 5), so ``m`` would not sit at ``m_floor``.
+    ``bc_m`` is the FP solver's own BC: pass it as ``FPFDMSolver(boundary_conditions=bc_m)``. Placed on the shared
+    problem/geometry instead, a DIRICHLET is an exit and the FP absorbs, m = 0 (convention row 5), so ``m`` would not
+    sit at ``m_floor``.
     """
 
     pair: ManufacturedPair
@@ -526,33 +516,23 @@ def pair_for(
 ) -> GeneratedPair:
     """A ``(u*, m*)`` that satisfies ``bc_type`` on ``geometry``'s walls exactly, with its BCs.
 
-    The shape is a separable product of one profile per axis, on the geometry's own bounds:
-    ``cos(pi z)`` for NO_FLUX (zero normal derivative), ``cos(2 pi z)`` on a geometry periodic on every
-    axis, with ``bc_type=None`` (value and derivative agree across the seam, #3125), ``sin(pi z)`` for DIRICHLET (vanishes on every wall), with
-    ``z`` the coordinate normalised onto ``[0, 1]`` per axis. Derivatives are analytic, as
-    :class:`ManufacturedPair` requires -- differentiating numerically would put the difference's own
-    truncation error into a source that is supposed to be exact.
+    The shape is a separable product of one profile per axis, on the geometry's own bounds: ``cos(pi z)`` for NO_FLUX
+    (zero normal derivative), ``cos(2 pi z)`` on a geometry periodic on every axis, with ``bc_type=None`` (value and
+    derivative agree across the seam), ``sin(pi z)`` for DIRICHLET (vanishes on every wall), with ``z`` the coordinate
+    normalised onto ``[0, 1]`` per axis. Derivatives are analytic, as :class:`ManufacturedPair` requires --
+    differentiating numerically would put the difference's own truncation error into a source that is supposed to be
+    exact.
 
-    ``m`` carries ``m_floor`` and ``u`` does not, and that asymmetry is measured rather than
-    stylistic. A homogeneous-Dirichlet density is zero at the wall, so the exact solution touches
-    zero there and any negative truncation error at the wall IS a negative density: driving
-    ``FPFDMSolver`` with such a pair raises at timestep 1 of 17, ``density went to -2.928e-02``,
-    from ``clip_nonnegative_or_raise``. With ``m_floor > 0`` the same study runs and gives the
-    first Dirichlet-wall convergence order this repository has measured: interior EOC 1.05 and 0.99
-    over nx = 21, 41, 81, which is what the default ``divergence_upwind`` should give. That was measured
-    before #2531, when the MMS source also entered the Dirichlet rows and the solve saw the wall at
-    ``m_floor + dt*S``. Commit c29e04ba records nx and the step count but not T, sigma, the dimension or the
-    driver, so the figure has not been re-measured since.
+    ``m`` carries ``m_floor`` and ``u`` does not. A homogeneous-Dirichlet density is zero at the wall, so the exact
+    solution touches zero there and any negative truncation error at the wall is a negative density, which
+    ``FPFDMSolver`` refuses. With ``m_floor > 0`` the study runs.
 
-    ROBIN is refused, and the reason is not in this function. Measured at the time of writing:
-    ``FPFDMSolver``, ``FPFVMSolver``, ``FPSLSolver`` and ``HJBFDMSolver`` all
-    raise ``NotImplementedError`` at CONSTRUCTION for a ROBIN segment (``_validate_bc_support``,
-    #1456); only ``HJBGFDMSolver`` accepts one, and per ``robin_bc``'s own docstring only for the
-    ``Robin(0, 1)`` case (``n . grad u = g``), while the FEM pair reads Robin coefficients but takes
-    a constant ``g`` only. A generated Robin pair would have no consumer able to run it. The
-    generator side is ready when that changes: ``g`` for a Robin wall is not a constraint the pair
-    must satisfy but a quantity computed FROM it, ``g = alpha*m + beta*d_n m`` evaluated at the
-    wall, so only ``_profile`` and the BC construction below need a branch.
+    ROBIN is refused, because no solver could run the pair: ``FPFDMSolver``, ``FPFVMSolver``, ``FPSLSolver`` and
+    ``HJBFDMSolver`` all raise ``NotImplementedError`` at CONSTRUCTION for a ROBIN segment (``_validate_bc_support``);
+    only ``HJBGFDMSolver`` accepts one, and per ``robin_bc``'s own docstring only for the ``Robin(0, 1)`` case (``n .
+    grad u = g``), while the FEM pair reads Robin coefficients but takes a constant ``g`` only. ``g`` for a Robin wall
+    is not a constraint the pair must satisfy but a quantity computed FROM it, ``g = alpha*m + beta*d_n m`` evaluated
+    at the wall, so only ``_profile`` and the BC construction below need a branch.
     """
     from mfgarchon.geometry.boundary import BoundaryConditions, dirichlet_bc, no_flux_bc
     from mfgarchon.geometry.protocols.topology import periodic_axes

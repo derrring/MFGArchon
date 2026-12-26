@@ -39,7 +39,6 @@ Example:
     >>> M_on_grid = projector.project_fp_to_hjb(M_at_particles)
 
 References:
-    - Issue #257: Dual Geometry Architecture for Hybrid MFG Solvers
     - Achdou & Capuzzo-Dolcetta (2010): Mean field games: numerical methods
     - Particle-mesh methods in computational physics
 """
@@ -240,7 +239,6 @@ class GeometryProjector(_RefusesWritesOnceBuilt):
             hjb_is_grid = isinstance(self.hjb_geometry, CartesianGrid)
             fp_is_grid = isinstance(self.fp_geometry, CartesianGrid)
 
-            # Issue #543: Use try/except instead of hasattr() for optional attribute
             # Check for particle-like geometry (has num_particles attribute or is PointCloudGeometry)
             hjb_has_particles = False
             if not hjb_is_grid:
@@ -541,8 +539,7 @@ class GeometryProjector(_RefusesWritesOnceBuilt):
 
         Fast fallback for nD particle → grid projection.
         """
-        # Get grid bounds (Issue #1056: get_bounds() is the uniform accessor; the downstream
-        # indexing bounds[0][i]/bounds[1][i] expects exactly its (min_coords, max_coords) form).
+        # Get grid bounds, in the (min_coords, max_coords) form the indexing below expects
         bounds = self.hjb_geometry.get_bounds()  # (min_coords, max_coords)
 
         dimension = len(grid_shape)

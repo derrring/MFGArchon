@@ -49,11 +49,8 @@ def _compute_sdf_gradient(
 
     Returns:
         Gradient vector (same shape as point)
-
-    Note:
-        Issue #662: Consolidated into utils/numerical/function_gradient.py
     """
-    # Import canonical implementation (Issue #662)
+    # Local import: the numerical package is imported only where a gradient is taken
     from mfgarchon.utils.numerical.function_gradient import function_gradient
 
     # Validate input
@@ -61,7 +58,7 @@ def _compute_sdf_gradient(
     if not np.all(np.isfinite(point)):
         raise ValueError(f"SDF gradient: Point contains non-finite values: {point}")
 
-    # Use canonical implementation with adaptive epsilon
+    # An adaptive epsilon
     grad = function_gradient(
         lambda rows: read_region(sdf_func, rows[0], role="domain_sdf", one_point=True),
         point,
@@ -69,7 +66,7 @@ def _compute_sdf_gradient(
         adaptive_eps=True,
     )
 
-    # Warn if gradient is suspiciously small (preserve original behavior)
+    # Warn if the gradient is suspiciously small
     grad_norm = np.linalg.norm(grad)
     if grad_norm < 1e-10:
         import warnings
@@ -85,7 +82,7 @@ def _compute_sdf_gradient(
 
 
 class PeriodicGridConvention(Enum):
-    """Which periodic grid a wrap-around operation is acting on. Issue #1822.
+    """Which periodic grid a wrap-around operation is acting on.
 
     A periodic axis (`periodic_axes`) says the domain wraps. It does NOT say where the last node sits, and
     the two answers give different neighbours for the same index:
@@ -100,18 +97,13 @@ class PeriodicGridConvention(Enum):
         (``LaplacianOperator``, ``IsotropicDiffusion``) builds. ``N`` distinct nodes, spacing
         ``L / N``, and the node one step left of ``x[0]`` is ``x[-1]``.
 
-    Both are live in this package, they differ by exactly one node, and a wrap that assumes the
-    wrong one shifts every periodic stencil by a cell while still returning a finite, plausible
-    field. Measured both ways on ``Nx=21``: wrapping an inclusive grid as exclusive gave
-    ``HJBWENOSolver`` a periodic seam of 2.63e-01 from exactly periodic input and stalled
-    ``ImplicitHeatSolver``'s seam at 1.5e-02 under refinement (#1825); wrapping an exclusive grid
-    as inclusive took the operator layer's Laplacian from 1.3e-02 to 6.3e+02 of error. Neither
-    raises, which is why this is carried rather than guessed at each site.
+    Both are live in this package, they differ by exactly one node, and a wrap that assumes the wrong one shifts every
+    periodic stencil by a cell while still returning a finite, plausible field, so the reading is carried rather than
+    guessed at each site.
 
-    **How it gets decided.** `periodic_layout` decides it, from the axis's period L, its node count n and
-    its spacing h: L/h = n - 1 is ``ENDPOINT_INCLUSIVE`` and L/h = n is ``ENDPOINT_EXCLUSIVE``, and anything
-    else is refused (#3125). A caller hands over the periods (``periods=``, `periodic_axes`), never a
-    layout.
+    **How it gets decided.** `periodic_layout` decides it, from the axis's period L, its node count n and its spacing
+    h: L/h = n - 1 is ``ENDPOINT_INCLUSIVE`` and L/h = n is ``ENDPOINT_EXCLUSIVE``, and anything else is refused. A
+    caller hands over the periods (``periods=``, `periodic_axes`), never a layout.
     """
 
     ENDPOINT_INCLUSIVE = "endpoint_inclusive"
@@ -123,11 +115,10 @@ def repeated_endpoint_count(convention: PeriodicGridConvention) -> int:
 
     One under ``ENDPOINT_INCLUSIVE`` (``x[-1]`` *is* ``x[0]``), zero under ``ENDPOINT_EXCLUSIVE``.
 
-    Every periodic wrap in the package is one of two expressions of this single number, which is
-    why it is a function and not two constants: a ghost fill steps over the repeat
-    (``skip``), and a modular neighbour index divides by the count of distinct cells
-    (``span = N - repeated_endpoint_count(...)``). Written out separately at each site they drift,
-    and the drift is silent -- both readings return a finite, plausible field.
+    Every periodic wrap in the package is one of two expressions of this single number, which is why it is a function
+    and not two constants: a ghost fill steps over the repeat (``skip``), and a modular neighbour index divides by the
+    count of distinct cells (``span = N - repeated_endpoint_count(...)``). Both readings return a finite, plausible
+    field, so a site that got it wrong would not show it.
     """
     return 1 if convention is PeriodicGridConvention.ENDPOINT_INCLUSIVE else 0
 
@@ -138,18 +129,17 @@ class BCType(Enum):
 
     Standard BC Types:
         DIRICHLET: Fixed value at boundary (u = g)
-        NEUMANN: Fixed normal derivative at boundary (du/dn = g). On a BC the HJB and FP share, g is
-            the HJB's datum. The FP reads g = 0 as zero flux (NO_FLUX) and refuses a nonzero g, which says
-            nothing about the agents' mass at the wall; the two equations' BCs are then specified separately.
-            An FP solver refuses a NEUMANN handed to it explicitly, which would mean dm/dn = g (#2512, row B3).
+        NEUMANN: Fixed normal derivative at boundary (du/dn = g). On a BC the HJB and FP share, g is the HJB's datum.
+            The FP reads g = 0 as zero flux (NO_FLUX) and refuses a nonzero g, which says nothing about the agents'
+            mass at the wall; the two equations' BCs are then specified separately. An FP solver refuses a NEUMANN
+            handed to it explicitly, which would mean dm/dn = g.
         ROBIN: Mixed condition (alpha*u + beta*du/dn = g)
-        FLUX: A prescribed total flux, J.n = q with J_i = alpha_i*m - d_j(A_ij*m), for a Fokker-Planck solver's own BC
-            (#2581). q is mass per unit time per unit boundary measure, outward positive, and q = 0 is NO_FLUX. It
-            is not NEUMANN: J.n = q and -D*dm/dn = q differ by (v.n - dD/dn)*m, so they part wherever
-            v.n != dD/dn. FP-side only, so it is
-            refused on a BC the HJB and FP share, and a step is refused where the flux takes the density negative past
-            the gate (B-3, `refuse_what_a_flux_takes_negative`; any other step whose own negatives are past the gate is
-            the scheme's, flux included) (#2581, user rulings 2026-10-09 and 2026-10-30).
+        FLUX: A prescribed total flux, J.n = q with J_i = alpha_i*m - d_j(A_ij*m), for a Fokker-Planck solver's own
+            BC. q is mass per unit time per unit boundary measure, outward positive, and q = 0 is NO_FLUX. It is not
+            NEUMANN: J.n = q and -D*dm/dn = q differ by (v.n - dD/dn)*m, so they part wherever v.n != dD/dn. FP-side
+            only, so it is refused on a BC the HJB and FP share, and a step is refused where the flux takes the
+            density negative past the gate (`refuse_what_a_flux_takes_negative`; any other step whose own negatives
+            are past the gate is the scheme's, flux included).
 
     Impermeable Boundary Types (NO_FLUX and REFLECTING):
         These represent the SAME physical concept - an impermeable wall where
@@ -255,7 +245,7 @@ class BoundaryEntity:
         return hash((self.axes, self.sides))
 
     def to_string(self, axis_names: dict[int, str] | None = None) -> str:
-        """Convert to legacy string format.
+        """Convert to the string format.
 
         >>> BoundaryEntity((0,), ("min",)).to_string()           # "x_min"
         >>> BoundaryEntity((0, 1), ("min", "max")).to_string()   # "x_min_y_max"
@@ -304,7 +294,7 @@ class BoundaryFace(BoundaryEntity):
         return self.sides[0]
 
 
-# String aliases for backward compatibility
+# String aliases
 _BOUNDARY_STRING_TO_FACE: dict[str, BoundaryFace] = {
     # 1D
     "left": BoundaryFace(0, "min"),
@@ -351,22 +341,16 @@ def parse_boundary_face(boundary: str | int | BoundaryFace | None) -> BoundaryFa
         # Check alias table first
         if boundary in _BOUNDARY_STRING_TO_FACE:
             return _BOUNDARY_STRING_TO_FACE[boundary]
-        # Numeric-axis formats. Both spellings exist in the tree and mean the same thing:
-        # `BoundaryEntity.to_string` emits "axis{N}_{side}" for axes past w, and `dim{N}_{side}` is
-        # emitted by `flux_diagnostics._get_boundary_names`, by `create_standard_boundary_names`
-        # below for axes past z, and by the `get_boundary_regions` tables of `geometry/base.py`,
-        # `graph/network_geometry.py` and `implicit/point_cloud.py` for axes past v. Two other
-        # emitters were deleted when their readers began asking the face owner:
-        # `_compat._get_boundary_name_nd` (#2512 row B1, #2628) and
-        # `applicator_particle._get_boundary_id` (row B1, stage B1d). Accepting only the first
-        # spelling meant a segment declared on "dim3_min" resolved to axis 0 -- see below.
+        # Numeric-axis formats. Both spellings exist in the tree and mean the same thing: `BoundaryEntity.to_string`
+        # emits "axis{N}_{side}" for axes past w, and `dim{N}_{side}` is emitted by
+        # `flux_diagnostics._get_boundary_names`, by `create_standard_boundary_names` below for axes past z, and by the
+        # `get_boundary_regions` tables of `geometry/base.py`, `graph/network_geometry.py` and `implicit/point_cloud.py`
+        # for axes past v.
         #
-        # Two further spellings exist and are deliberately NOT accepted: those three tables emit
-        # "v_min" for axis 4, and `adjoint/diagnostics.py::_get_axis_name` emits "x_1_min" for
-        # dim > 3. Both resolved to axis 0 before and to None now, and neither reaches this function
-        # -- they are dict keys. `tensor_grid.py` carries a fifth, independent regex resolver that
-        # `mark_region` uses instead of this one. So "one resolver" is true of the path this
-        # function serves and not of the tree; the rest is #1936's ground.
+        # Two further spellings are deliberately NOT accepted: "v_min", which those tables emit for axis 4, and
+        # "x_1_min", which `adjoint/diagnostics.py::_get_axis_name` emits for dim > 3. Both are dict keys there and do
+        # not reach this function. `mark_region` in `tensor_grid.py` reads a face name through its own resolver, not
+        # this one.
         for prefix in ("axis", "dim"):
             if boundary.startswith(prefix) and "_" in boundary:
                 head, _, side = boundary.partition("_")
@@ -375,13 +359,8 @@ def parse_boundary_face(boundary: str | int | BoundaryFace | None) -> BoundaryFa
                         return BoundaryFace(int(head[len(prefix) :]), side)
                     except ValueError:
                         pass
-        # ~~"{letter}_{side}" for unknown letters -> BoundaryFace(0, side)~~ [REMOVED 2026-08-15]
-        # An unrecognised prefix now returns None rather than guessing axis 0. That branch turned a
-        # naming mismatch into a *dropped boundary condition*: "dim3_min" became axis 0, so a
-        # Dirichlet exit declared on the fourth axis was applied to the first, while the axis it was
-        # written for silently took the default. "inlet_min" resolved the same way. Returning None
-        # lets the caller fall through to its declared default, which is a wrong answer the caller
-        # asked for rather than one this function invented. #1939
+        # An unrecognised prefix returns None rather than guessing an axis, which would apply the condition to a wall it
+        # was not written for. The caller falls through to its declared default.
     return None
 
 
@@ -393,10 +372,10 @@ def _normal_selects_face(segment: BCSegment, face: BoundaryFace) -> bool:
 
 
 def normal_holds(segment: BCSegment, normals: np.ndarray, where: str) -> np.ndarray:
-    """For each outward unit normal (a row of ``normals``), is it within ``segment.normal_tolerance`` (a cosine) of
-    the segment's ``normal_direction``? Read against a box face's normal (`_normal_selects_face`) and a mesh facet's
-    (`BoundaryConditions.segments_for_facets`, #2512 row B1). `BCSegment.matches_point` on a domain given by an SDF
-    reads the normal from the SDF's gradient instead, with its own comparison."""
+    """For each outward unit normal (a row of ``normals``), is it within ``segment.normal_tolerance`` (a cosine) of the
+    segment's ``normal_direction``? Read against a box face's normal (`_normal_selects_face`) and a mesh facet's
+    (`BoundaryConditions.segments_for_facets`). `BCSegment.matches_point` on a domain given by an SDF reads the normal
+    from the SDF's gradient instead, with its own comparison."""
     normals = np.atleast_2d(np.asarray(normals, dtype=float))
     target = np.asarray(segment.normal_direction, dtype=float).ravel()
     norm = float(np.linalg.norm(target))
@@ -409,10 +388,10 @@ def normal_holds(segment: BCSegment, normals: np.ndarray, where: str) -> np.ndar
 
 
 def region_axis(segment: BCSegment, key: str | int, dimension: int, axis_names: dict[int, str] | None = None) -> int:
-    """The axis a ``region`` key names, for every reader of a ``region`` (#2490 B1e-2): a name, among ``axis_names``
-    (by default x, y, z, w), or an integer, ``numbers.Integral`` included (a numpy integer). It must name one of the
-    domain's ``dimension`` axes. Anything else is refused: a float is not truncated to an axis, a negative index does
-    not count from the last axis, and a bool is not an index."""
+    """The axis a ``region`` key names, for every reader of a ``region``: a name, among ``axis_names`` (by default x, y,
+    z, w), or an integer, ``numbers.Integral`` included (a numpy integer). It must name one of the domain's
+    ``dimension`` axes. Anything else is refused: a float is not truncated to an axis, a negative index does not count
+    from the last axis, and a bool is not an index."""
     if axis_names is None:
         axis_names = {0: "x", 1: "y", 2: "z", 3: "w"}
     if isinstance(key, str):
@@ -437,8 +416,7 @@ def region_holds(
 ) -> np.ndarray:
     """For each point (a row of ``points``), does ``segment.region`` hold it: every named axis within its range, to
     ``tolerance``? The point family's one reading of ``region``: `BCSegment.matches_point` and a mesh facet's midpoint
-    (`BoundaryConditions.segments_for_facets`, #2512 row B1). Each key is read by `region_axis`, as the face readers
-    read it."""
+    (`BoundaryConditions.segments_for_facets`). Each key is read by `region_axis`, as the face readers read it."""
     points = np.atleast_2d(np.asarray(points, dtype=float))
     held = np.ones(points.shape[0], dtype=bool)
     for axis_key, (range_min, range_max) in segment.region.items():
@@ -458,10 +436,10 @@ def sdf_region_holds(segment: BCSegment, points: np.ndarray, tolerance: float) -
 
 
 def refuse_a_non_continuum_bc_type(bc_type: object, where: str, field_name: str) -> None:
-    """A continuum condition's type is a ``BCType``, or it is refused by name (#2292): the one check a segment's
-    ``bc_type`` and a ``BoundaryConditions``' ``default_bc`` both go through. A ``GraphBCType`` shares "dirichlet" and
-    "neumann" with ``BCType`` as value strings while being a different member, and no continuum reader has a reading of
-    "source" or "custom"; "absorbing" it would read as an exit."""
+    """A continuum condition's type is a ``BCType``, or it is refused by name: the one check a segment's ``bc_type`` and
+    a ``BoundaryConditions``' ``default_bc`` both go through. A ``GraphBCType`` shares "dirichlet" and "neumann" with
+    ``BCType`` as value strings while being a different member, and no continuum reader has a reading of "source" or
+    "custom"; "absorbing" it would read as an exit."""
     if not isinstance(bc_type, BCType):
         raise TypeError(
             f"{where}: {field_name} must be a BCType, got {bc_type!r}. A GraphBCType is a graph node's condition, given "
@@ -469,9 +447,9 @@ def refuse_a_non_continuum_bc_type(bc_type: object, where: str, field_name: str)
         )
 
 
-# The fields of a segment that its type's readers read, for every BCType (#2974): the condition's datum, and Robin's two
+# The fields of a segment that its type's readers read, for every BCType: the condition's datum, and Robin's two
 # weights, which every reader takes through `segment_robin_coefficients` for a Robin segment alone. NO_FLUX and
-# REFLECTING impose a zero normal flux whatever value they carry (#1938); the extrapolations carry none.
+# REFLECTING impose a zero normal flux whatever value they carry; the extrapolations carry none.
 FIELDS_READ: dict[BCType, tuple[str, ...]] = {
     BCType.DIRICHLET: ("value",),
     BCType.NEUMANN: ("value",),
@@ -501,7 +479,7 @@ class BCSegment(_RefusesWritesOnceBuilt):
     - `normal_direction`: Match by outward normal direction
     - `normal_tolerance`: Cosine threshold for normal matching
 
-    **Marked regions** (Issue #596 Phase 2.5):
+    **Marked regions**:
     - `region_name`: References regions marked via geometry.mark_region()
     - Enables semantic naming and complex region shapes
 
@@ -514,7 +492,7 @@ class BCSegment(_RefusesWritesOnceBuilt):
         sdf_region: SDF function defining segment region (phi < 0 means in segment)
         normal_direction: Target outward normal for matching (unit vector)
         normal_tolerance: Cosine of max angle between actual and target normal (0.7 = ~45 deg)
-        region_name: Name of region marked via geometry.mark_region() (Issue #596 Phase 2.5)
+        region_name: Name of region marked via geometry.mark_region()
         priority: Priority for overlapping segments (higher overrides lower)
 
     Examples:
@@ -548,7 +526,7 @@ class BCSegment(_RefusesWritesOnceBuilt):
         ...     priority=2,
         ... )
 
-        Marked region (Issue #596 Phase 2.5):
+        Marked region:
         >>> # First mark region on geometry
         >>> geometry.mark_region("inlet", predicate=lambda x: x[0] < 0.1)
         >>> # Then reference it in BC segment
@@ -562,16 +540,15 @@ class BCSegment(_RefusesWritesOnceBuilt):
 
     name: str
     bc_type: BCType
-    # BC value: a constant, or a callable g(t, x) -- time first, bound by its parameter names (#2512 row B2).
-    # Read it through `segment_value`, the one reading of it.
+    # BC value: a constant, or a callable g(t, x) -- time first, bound by its parameter names. Read it through
+    # `segment_value`, the one reading of it.
     value: float | Callable = 0.0
 
     # Robin BC coefficients: alpha*u + beta*du/dn = g, each a constant (`segment_robin_coefficients`)
     alpha: float | Any = 1.0  # Weight on u (Dirichlet term)
     beta: float | Any = 0.0  # Weight on du/dn (Neumann term)
 
-    # Boundary matching: str for named boundaries ("x_min", "left"),
-    # int for Gmsh physical group tags (Issue #732 Tier 1)
+    # Boundary matching: str for named boundaries ("x_min", "left"), int for Gmsh physical group tags
     boundary: str | int | None = None
     region: dict[str | int, tuple[float, float]] | None = None
 
@@ -580,15 +557,15 @@ class BCSegment(_RefusesWritesOnceBuilt):
     normal_direction: np.ndarray | None = None
     normal_tolerance: float = 0.7  # cos(~45 deg)
 
-    # Marked region matching (Issue #596 Phase 2.5)
+    # Marked region matching
     # References regions marked via geometry.mark_region(name, ...)
     region_name: str | None = None
 
     priority: int = 0
 
     # Flux-limited absorption (for DIRICHLET exits): a capacity c per unit boundary measure, mass per unit time, the
-    # same unit for every family (#2581, ruling A-1); the exit is m >= 0, J.n <= c, m (c - J.n) = 0. None = no cap.
-    # FP-FDM honours it on a DIRICHLET(0) exit of its own BC (#2581); every other FP solver refuses it (#2575).
+    # same unit for every family; the exit is m >= 0, J.n <= c, m (c - J.n) = 0. None = no cap. FP-FDM honours it on a
+    # DIRICHLET(0) exit of its own BC; every other FP solver refuses it.
     flux_capacity: float | None = None
 
     @property
@@ -606,13 +583,13 @@ class BCSegment(_RefusesWritesOnceBuilt):
         return parse_boundary_face(self.boundary)
 
     def __post_init__(self) -> None:
-        """Validate BCSegment specification (Issue #596 Phase 2.5)."""
+        """Validate BCSegment specification."""
         refuse_a_non_continuum_bc_type(self.bc_type, f"BCSegment {self.name!r}", "bc_type")
-        # Issue #612: Fix validation - boundary+region are complementary filters, not exclusive
+        # boundary and region are complementary filters, not exclusive
         # Valid combinations:
         #   - boundary alone (entire boundary wall)
         #   - region alone (any boundary with coords in range)
-        #   - boundary + region (specific part of specific wall) ✅
+        #   - boundary + region (specific part of specific wall)
         #   - sdf_region alone or sdf_region + normal_direction (SDF-based matching)
         #   - region_name alone (marked regions)
 
@@ -661,13 +638,12 @@ class BCSegment(_RefusesWritesOnceBuilt):
                 f"(2) SDF domain (sdf_region, normal_direction), or (3) marked regions (region_name)."
             )
         # Bind a callable value now, so one written (x, t) or with unnamed parameters is refused when the segment is
-        # built, not when a solver first reads it (#2512 row B2, user ruling).
+        # built, not when a solver first reads it.
         if callable(self.value):
             self.value_binding()
         # A constant that is NaN or infinite is refused where the segment is built, by the one reading of a boundary
-        # datum, `_read_constant`, which reads it again at use (#2974): only a field its type's readers read
-        # (`FIELDS_READ`). A callable's returns are read at the construction probes by `_refuse_a_non_finite_source`,
-        # and at use.
+        # datum, `_read_constant`, which reads it again at use: only a field its type's readers read (`FIELDS_READ`). A
+        # callable's returns are read at the construction probes by `_refuse_a_non_finite_source`, and at use.
         for name in FIELDS_READ[self.bc_type]:
             given = getattr(self, name)
             if _a_real_constant(given):
@@ -710,7 +686,7 @@ class BCSegment(_RefusesWritesOnceBuilt):
         2. Coordinate range matching (rectangular domains)
         3. SDF region matching (general domains)
         4. Normal direction matching (general domains)
-        5. Region name matching (Issue #596 Phase 2.5)
+        5. Region name matching
 
         Args:
             point: Spatial coordinates as 1D array of shape (dimension,)
@@ -722,14 +698,13 @@ class BCSegment(_RefusesWritesOnceBuilt):
             tolerance: Tolerance for geometric comparisons
             axis_names: Optional mapping from axis index to name (e.g., {0: "x", 1: "y"})
             domain_sdf: Optional domain SDF for normal-based matching
-            geometry: The grid whose marked-region mask places a region_name segment
-                     (Issue #596 Phase 2.5); a region name that is a face label is read
-                     without one (#2490).
+            geometry: The grid whose marked-region mask places a region_name segment; a region name that is a face
+                     label is read without one.
             normal_at: Where the outward normal of ``domain_sdf`` is read; by default ``point``.
-                     `BoundaryConditions.segment_for_point` passes the point as it was asked, and reads the
-                     regions at its nearest point of the box (#2780). Moved onto a corner of a box SDF, the
-                     point would read the kink's diagonal, which matches neither face above a ``normal_tolerance``
-                     of 1/sqrt(2) and both at or below it.
+                     `BoundaryConditions.segment_for_point` passes the point as it was asked, and reads the regions at
+                     its nearest point of the box. Moved onto a corner of a box SDF, the point would read the kink's
+                     diagonal, which matches neither face above a ``normal_tolerance`` of 1/sqrt(2) and both at or
+                     below it.
 
         Returns:
             True if this BC segment applies to the given point
@@ -762,12 +737,8 @@ class BCSegment(_RefusesWritesOnceBuilt):
 
         # Method 1: Check boundary identifier match (rectangular domains)
         #
-        # Compared as FACES, not as strings. `parse_boundary_face` is the owner and it resolves
-        # aliases -- "left" and "x_min" are the same face -- but this site used `!=` on the raw
-        # strings, so the same `BoundaryConditions` object answered differently depending on which
-        # route asked. Measured end-to-end on a 1-D FP-FDM solve: with `boundary="x_min"` the
-        # absorbing wall gave `m[0] = 0.0`; with `boundary="left"`, the alias `BCSegment`'s own
-        # docstring lists first, it gave 3.9e-02 -- the wall had silently become no-flux. #1939
+        # Compared as FACES, not as strings. `parse_boundary_face` is the owner and it resolves aliases: "left" and
+        # "x_min" are the same face.
         if self.boundary is not None and self.boundary != "all":
             if boundary_id is None:
                 return False
@@ -787,9 +758,8 @@ class BCSegment(_RefusesWritesOnceBuilt):
         if self.sdf_region is not None and not sdf_region_holds(self, point[None, :], tolerance)[0]:
             return False
 
-        # Method 4: Check normal direction match. On a box domain (no SDF) the outward normal is the
-        # face's own, read from `boundary_id`; before, it was not read at all, so the segment matched on
-        # every face (#2512 row B1).
+        # Method 4: Check normal direction match. On a box domain (no SDF) the outward normal is the face's own, read
+        # from `boundary_id`.
         if self.normal_direction is not None and domain_sdf is None:
             face = parse_boundary_face(boundary_id)
             if face is None:
@@ -815,7 +785,7 @@ class BCSegment(_RefusesWritesOnceBuilt):
                 if cos_angle < self.normal_tolerance:
                     return False
 
-        # Method 5: a marked region, read as the face rule reads it (#2490 B1e-1)
+        # Method 5: a marked region, read as the face rule reads it
         if self.region_name is not None:
             from .conditions import region_name_holds_point
 
@@ -834,14 +804,14 @@ class BCSegment(_RefusesWritesOnceBuilt):
 
         Args:
             point: Spatial coordinates as 1D array
-            t: The time to read a time-dependent value at. With none, a value that declares ``t`` is refused,
-               not read at a default time (#2512 row B2); a constant, or ``g(x)``, needs none.
+            t: The time to read a time-dependent value at. With none, a value that declares ``t`` is refused, not read
+               at a default time; a constant, or ``g(x)``, needs none.
 
         Returns:
             BC value at this point and time
 
-        Read through the one owner, `segment_value` (#2512 row B2): a callable is g(t, x), bound by its parameter
-        names, so ``point`` is passed as ``x`` and ``t`` as ``t``; a constant follows the owner's rules.
+        Read through the one owner, `segment_value`: a callable is g(t, x), bound by its parameter names, so ``point``
+        is passed as ``x`` and ``t`` as ``t``; a constant follows the owner's rules.
 
         Raises:
             NotImplementedError: If the value is one the owner refuses.
@@ -883,7 +853,7 @@ def _declares_time(value: Any, segment: BCSegment | None = None) -> bool:
 
 
 def bind_boundary_value(fn: Callable[..., Any]) -> BoundCallable:
-    """Bind a boundary value callable to ``(t, x)`` by its parameter names, and refuse it otherwise (#2512 row B2)."""
+    """Bind a boundary value callable to ``(t, x)`` by its parameter names, and refuse it otherwise."""
     return _remembered(fn, BOUNDARY_VALUE_SLOTS, "boundary value")
 
 
@@ -904,8 +874,8 @@ def segment_value(
     where: str,
     time_keyword: str | None = None,
 ) -> Any:
-    """The one reading of a boundary segment's value, for every reader (#2512 row B2): `boundary_value`, with the
-    binding the segment made of a callable value when it was built.
+    """The one reading of a boundary segment's value, for every reader: `boundary_value`, with the binding the segment
+    made of a callable value when it was built.
 
     A FLUX's value is q itself, which a None constant would read as 0 and solve as NO_FLUX: it is refused here, the read
     every FLUX reader makes, whenever and however the value became None (#2581)."""
@@ -935,17 +905,15 @@ def boundary_value(
     binding: BoundCallable | None = None,
     time_keyword: str | None = None,
 ) -> Any:
-    """The one reading of a boundary value -- a segment's, or a ``default_value`` (#2512 row B2).
+    """The one reading of a boundary value -- a segment's, or a ``default_value``.
 
-    **A callable** is ``g(t, x)``, time first (#2378 phase 5, #2375 ruling 8; user ruling for boundary values). It
-    is bound by its parameter names when the segment is built (`BCSegment.value_binding`) and called by keyword with
-    what it declares: ``(t, x)``, ``(x)`` or ``(t)``. A reader passes ``x`` as one point, a 1-D array of
-    shape ``(d,)``, ``d = 1`` included, and the callable reads it as a tuple of scalars. A reader with no time passes
-    ``t=None``, and one with no point ``x=None``. A
-    callable that declares what its reader lacks is refused there, at first use, and the message names ``where``,
-    the reader and the face. A reader that takes a time but was given none names its parameter in ``time_keyword``,
-    and the refusal says to pass it; a reader with no time to take advises a value that needs none. It returns one
-    number at the point.
+    **A callable** is ``g(t, x)``, time first. It is bound by its parameter names when the segment is built
+    (`BCSegment.value_binding`) and called by keyword with what it declares: ``(t, x)``, ``(x)`` or ``(t)``. A reader
+    passes ``x`` as one point, a 1-D array of shape ``(d,)``, ``d = 1`` included, and the callable reads it as a tuple
+    of scalars. A reader with no time passes ``t=None``, and one with no point ``x=None``. A callable that declares
+    what its reader lacks is refused there, at first use, and the message names ``where``, the reader and the face. A
+    reader that takes a time but was given none names its parameter in ``time_keyword``, and the refusal says to pass
+    it; a reader with no time to take advises a value that needs none. It returns one number at the point.
 
     **A constant, and what a callable returns**, are read by one function, `_read_constant`, in three
     layers. First the dtype: an array, masked or not, must have an integer or a floating dtype, and any other array
@@ -995,8 +963,8 @@ def _dtype_refusal(value: Any) -> str | None:
 
     An array, masked or not, must have an integer or a floating dtype; anything else is refused at the container,
     whatever it holds, so nothing is walked: a boolean or complex array, an object array (and so any value nested in
-    one), a string, bytes, datetime or timedelta array (audit session ruling on review 1 of #2601). A scalar is
-    refused here only if it is a boolean or a complex number; layer 3 reads every other one.
+    one), a string, bytes, datetime or timedelta array. A scalar is refused here only if it is a boolean or a complex
+    number; layer 3 reads every other one.
     """
     if isinstance(value, (bool, np.bool_)):
         return "boolean"
@@ -1019,8 +987,8 @@ _VALUE_ADVICE = "give a real number, a real array of one element, or a callable 
 
 def _a_real_constant(value: Any) -> bool:
     """Whether a segment's ``value``, ``alpha`` or ``beta`` is a real number given as such, a Python or numpy real or a
-    numeric array of one element, which `BCSegment.__post_init__` reads where the segment is built (#2974). A bool, a
-    callable or anything else is left to its reader at use, as before."""
+    numeric array of one element, which `BCSegment.__post_init__` reads where the segment is built. A bool, a callable
+    or anything else is left to its reader at use."""
     if isinstance(value, (bool, np.bool_)):
         return False
     if isinstance(value, numbers.Real):
@@ -1047,8 +1015,7 @@ def _read_constant(
        gives; a masked element is 0, and so is whatever `_describe_bc_value` calls zero; a finite real a float holds
        is its value; anything else, a non-finite number, and an int too large for a float, is refused.
 
-    One function for constants and returns, so a value reads the same whichever way it arrives (#2512 row B2; the
-    layers close reviews 1 and 2 of #2598, one class rather than one corner at a time).
+    One function for constants and returns, so a value reads the same whichever way it arrives.
     """
     from mfgarchon.geometry.boundary.bc_utils import _describe_bc_value
 
@@ -1057,7 +1024,7 @@ def _read_constant(
         raise NotImplementedError(f"{kind} has a boolean value, which is not a boundary datum: {advice} (#2593).")
     if leaf == "complex":
         # Before the zero test: `_describe_bc_value` reads np.complex128(1j) as zero, since `float()` drops the
-        # imaginary part, so a purely imaginary datum would become 0 in silence (#2512 row B2).
+        # imaginary part, so a purely imaginary datum would become 0 in silence.
         raise NotImplementedError(f"{kind} has a complex value {value!r}; {where} takes a real boundary datum.")
     if leaf == "dtype":
         raise NotImplementedError(
@@ -1097,13 +1064,13 @@ def _read_constant(
         raise NotImplementedError(
             f"{kind} has a value of type {type(value).__name__} no float holds, which {where} cannot read: {advice} (#2861)."
         ) from None
-    # A non-finite value is the one owner's to refuse, naming the value and its reader (#2975; #2593 before).
+    # A non-finite value is the one owner's to refuse, naming the value and its reader (#2975).
     refuse_a_non_finite_read(where, f"the value it would impose; {advice}", {kind: constant})
     return constant
 
 
 def segment_robin_coefficients(segment: BCSegment, *, where: str, as_stored: bool = False) -> tuple[Any, Any]:
-    """The one reading of a segment's Robin coefficients ``(alpha, beta)``, for every reader (#2512 row B2).
+    """The one reading of a segment's Robin coefficients ``(alpha, beta)``, for every reader.
 
     Each is a constant, read by `boundary_value`'s constant contract. A
     callable coefficient is refused: no reader evaluates one per point or per time (#1237). ``None`` is refused
@@ -1111,7 +1078,7 @@ def segment_robin_coefficients(segment: BCSegment, *, where: str, as_stored: boo
 
     ``as_stored=True`` returns the two coefficients as the segment stores them, unread, for a reader that only
     compares two segments and writes no row -- an equivalence: the owner's `_same_condition`, HJB-GFDM's
-    `_same_bc_row`, the interpolation applicator's `_same_enforcement` (#2512 row B1).
+    `_same_bc_row`, the interpolation applicator's `_same_enforcement`.
     """
     if as_stored:
         return tuple(getattr(segment, name) for name in ("alpha", "beta"))

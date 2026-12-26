@@ -34,8 +34,6 @@ Convergence:
 References:
 - Zhao (2005): A fast sweeping method for Eikonal equations, Math. Comp.
 - Tsai et al. (2003): Fast sweeping algorithms for a class of HJ equations
-
-Created: 2026-02-06 (Issue #664)
 """
 
 from __future__ import annotations

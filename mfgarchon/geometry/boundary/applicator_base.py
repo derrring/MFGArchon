@@ -1,12 +1,8 @@
 """
-Backward-compatible re-export module.
-
-All definitions have been moved to:
+Re-exports the definitions of:
 - protocols.py: Base classes, protocols, enums, handler protocols
 - calculators.py: Calculator implementations, topology classes
 - ghost_cells.py: Ghost cell formula functions
-
-This module re-exports everything for backward compatibility.
 """
 
 from .calculators import *  # noqa: F403

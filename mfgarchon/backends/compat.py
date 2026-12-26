@@ -1,8 +1,7 @@
 """
 Backend Compatibility Layer (Tier 2)
 
-Provides helper functions for backend-agnostic operations during migration period.
-This is a bridge between current NumPy-centric code and full backend protocol.
+Provides helper functions for backend-agnostic operations.
 
 Usage:
     from mfgarchon.backends.compat import to_numpy
@@ -24,9 +23,9 @@ if TYPE_CHECKING:
 def _is_torch_tensor(x: Any) -> bool:
     """Whether ``x`` is a ``torch.Tensor``, subclasses included, without importing torch.
 
-    Not ``hasattr(x, "device")``: a NumPy >= 2 ndarray has ``.device`` too (#2825). Not the
-    module name either: a subclass defined outside torch (torchvision's tensors) keeps its own.
-    A tensor exists only once torch is imported, so an unloaded torch means ``x`` is not one.
+    Not ``hasattr(x, "device")``: a NumPy >= 2 ndarray has ``.device`` too. Not the module name either: a subclass
+    defined outside torch (torchvision's tensors) keeps its own. A tensor exists only once torch is imported, so an
+    unloaded torch means ``x`` is not one.
     """
     torch = sys.modules.get("torch")
     return torch is not None and isinstance(x, torch.Tensor)

@@ -14,7 +14,6 @@ Key concept: A domain D ⊂ ℝ^d is represented implicitly by a function:
 
 References:
 - Osher & Fedkiw (2003): Level Set Methods and Dynamic Implicit Surfaces
-- TECHNICAL_REFERENCE_HIGH_DIMENSIONAL_MFG.md Section 4
 """
 
 from abc import abstractmethod
@@ -56,7 +55,7 @@ SEAM_DOUBLES = 1024
 
 @dataclass(frozen=True)
 class SegmentIntervals:
-    """The parts of segments a -> b inside a domain, as parameters t of a + t (b - a) in [0, 1] (#2733 D1).
+    """The parts of segments a -> b inside a domain, as parameters t of a + t (b - a) in [0, 1].
 
     ``t[i, k]`` is the k-th interval (lo, hi) of segment i: closed, sorted and disjoint, with rows padded by NaN.
     Each leaf solves its own form, a slab test or a quadratic, and a CSG node combines its children's intervals as Roth
@@ -96,7 +95,7 @@ class SegmentIntervals:
 
 @dataclass(frozen=True)
 class FirstContact:
-    """Each segment's first contact with its domain's boundary, read from `ImplicitDomain.segment_intervals` (#2733 D1).
+    """Each segment's first contact with its domain's boundary, read from `ImplicitDomain.segment_intervals`.
 
     ``inside_at_start`` is whether t = 0 lies in an interval: the admission of the start point, decided by the leaves'
     own forms rather than by a band around phi = 0. From a start inside, the contact is where the path leaves the
@@ -119,11 +118,11 @@ class FirstContact:
 
 class ImplicitDomain(
     ImplicitGeometry,
-    # Boundary traits (Issue #590 Phase 1.2) - SDF-based geometries naturally support these
+    # Boundary traits
     SupportsBoundaryNormal,
     SupportsBoundaryProjection,
     SupportsBoundaryDistance,
-    # Topology traits (Issue #590 Phase 1.2)
+    # Topology traits
     SupportsManifold,  # SDFs with C² continuity form smooth manifolds
     SupportsLipschitz,  # SDFs are typically 1-Lipschitz
 ):
@@ -163,7 +162,7 @@ class ImplicitDomain(
         """
         return GeometryType.IMPLICIT
 
-    # --- Trait properties (Issue #732 Tier 1b) ---
+    # --- Trait properties ---
 
     @property
     def connectivity_type(self) -> ConnectivityType:
@@ -189,16 +188,14 @@ class ImplicitDomain(
         representations. This method estimates the number of points by computing
         the volume and assuming a typical mesh spacing of 0.1.
 
-        The result is **cached on first call** (Issue #1037): ``compute_volume``
-        uses Monte-Carlo sampling without a fixed seed, so subsequent calls would
-        return slightly different values. Cached returns guarantee the property
-        is deterministic within one process — required by callers like
-        ``MFGComponents._setup_custom_initial_density`` that pre-allocate based
-        on the value and then iterate the spatial grid.
+        The result is **cached on first call**: ``compute_volume`` uses Monte-Carlo sampling without a fixed seed, so
+        subsequent calls would return slightly different values. Cached returns guarantee the property is
+        deterministic within one process — required by callers like ``MFGComponents._setup_custom_initial_density``
+        that pre-allocate based on the value and then iterate the spatial grid.
 
         Note: For actual discretization, use sample_uniform() or meshfree methods.
         """
-        # Issue #1037: cache to avoid MC-volume non-determinism across calls
+        # Cached: a Monte-Carlo volume differs from one call to the next
         if self._num_spatial_points_cached is not None:
             return self._num_spatial_points_cached
 
@@ -210,7 +207,7 @@ class ImplicitDomain(
             n_points = int(volume / (h**self.dimension))
             result = max(n_points, 100)  # Minimum of 100 points
         except (ValueError, RuntimeError) as e:
-            # Issue #547: Volume computation can fail for complex implicit domains
+            # Volume computation can fail for complex implicit domains
             logger.warning(
                 "Volume computation failed for %dD implicit domain: %s. "
                 "Using bounding box approximation (may overestimate point count).",
@@ -283,12 +280,10 @@ class ImplicitDomain(
             >>> bounds  # array([[-1, 1], [-1, 1]])
         """
 
-    # Note: subclasses that don't already maintain a `self.bounds` instance
-    # attribute (Hyperrectangle does) should expose `.bounds` themselves —
-    # see CSG composites (UnionDomain/IntersectionDomain/DifferenceDomain/
-    # ComplementDomain) for the Issue #1041 fix that adds them.
+    # A subclass exposes `.bounds` itself: Hyperrectangle as an instance attribute, the CSG composites in
+    # csg_operations.py.
 
-    # Note: contains() and sample_uniform() now inherited from ImplicitGeometry
+    # contains() and sample_uniform() are ImplicitGeometry's
 
     def compute_volume(self, n_monte_carlo: int = 100000) -> float:
         """
@@ -328,7 +323,7 @@ class ImplicitDomain(
         signed distance function. For an exact SDF, ||∇φ|| = 1, but we
         normalize to handle approximate SDFs.
 
-        Universal Outward Normal Convention (Issue #661):
+        Outward normal convention:
             - n points FROM domain interior TO exterior
             - ∂u/∂n > 0 means u increases in the outward direction
             - For SDF φ with convention φ < 0 inside: n = ∇φ / |∇φ|
@@ -345,8 +340,7 @@ class ImplicitDomain(
             - For points not exactly on the boundary, this gives the normal
               to the closest boundary point
             - Uses central finite differences for gradient: O(eps²) accuracy
-            - Implementation delegates to geometry_outward_normal() for
-              consistency (Issue #662 consolidation)
+            - The implementation is geometry_outward_normal()
 
         Example:
             >>> sphere = Hypersphere(center=[0, 0], radius=1.0)
@@ -354,11 +348,11 @@ class ImplicitDomain(
             >>> np.allclose(normal, [1.0, 0.0])  # Points radially outward
             True
         """
-        # Use canonical implementation from geometry/sdf_gradient.py (Issue #662)
+        # The implementation is geometry/sdf_gradient.py
         from mfgarchon.geometry.sdf_gradient import geometry_outward_normal
 
         if np.all(np.isinf(self.signed_distance(x))):
-            return np.zeros(np.shape(x))  # no boundary, so no normal (#2911): a torus
+            return np.zeros(np.shape(x))  # no boundary, so no normal: a torus
         return geometry_outward_normal(self.signed_distance, x, eps=eps)
 
     def project_to_boundary(
@@ -432,19 +426,7 @@ class ImplicitDomain(
 
         A point is on the boundary if |φ(x)| < tolerance where φ is the SDF.
 
-        `tolerance`, matching `GeometryProtocol.is_on_boundary` and the eighteen other
-        implementers (#1943). This family spelled it `tol`, so positional calls worked either way
-        and **any keyword call broke on one side of the split**, with which side decided only by
-        which geometry the caller happened to be handed. Measured before the fix:
-
-            Hyperrectangle.is_on_boundary(pts, tol=0.03)        -> [True, False]
-            Hyperrectangle.is_on_boundary(pts, tolerance=0.03)  -> TypeError
-
-        and `ImplicitApplicator._detect_boundary_points` used the keyword form -- an applicator that
-        exists *for* this family, calling it in the spelling this family did not accept.
-
-        Six subclasses inherit this method rather than overriding it, so this is the one definition the
-        whole family reads.
+        The subclasses inherit this method, so it is the one definition the family reads.
 
         Args:
             x: Point(s) to check - shape (d,) or (N, d)
@@ -467,7 +449,7 @@ class ImplicitDomain(
         return np.abs(sd) < tolerance
 
     # =========================================================================
-    # Trait Protocol Implementations (Issue #590 Phase 1.2)
+    # Trait Protocol Implementations
     # =========================================================================
 
     def get_outward_normal(
@@ -542,17 +524,15 @@ class ImplicitDomain(
 
         Implements SupportsBoundaryProjection protocol.
 
-        Each outside point is projected onto the boundary along the SDF normal, then moved inward by
-        `tolerance`, or by up to 1e4 * `tolerance` where the projection converged linearly and stopped
-        short. That is the nearest interior point wherever the projection reaches the boundary point
-        nearest it (#2679).
+        Each outside point is projected onto the boundary along the SDF normal, then moved inward by `tolerance`, or
+        by up to 1e4 * `tolerance` where the projection converged linearly and stopped short. That is the nearest
+        interior point wherever the projection reaches the boundary point nearest it.
 
-        The projection does not place a point where phi is not the true distance to the domain: a point
-        trapped against the outer box where an obstacle crosses or is flush with it, and a point inside a
-        union, overlapping obstacles or an approximate SDF (#2689). Such a point is refused, naming it: nothing
-        here can place it nearest, and the walk toward the bounding-box centre that used to place it crossed the
-        obstacle (#2688). A particle step is not placed here: the particle solver ends each step at its first contact
-        with the boundary (`reflect_at_first_contacts`, #2733).
+        The projection does not place a point where phi is not the true distance to the domain: a point trapped
+        against the outer box where an obstacle crosses or is flush with it, and a point inside a union, overlapping
+        obstacles or an approximate SDF (#2689). Such a point is refused, naming it: nothing here can place it
+        nearest. A particle step is not placed here: the particle solver ends each step at its first contact with the
+        boundary (`reflect_at_first_contacts`).
 
         Args:
             points: Points to project, shape (num_points, dimension) or (dimension,)
@@ -612,7 +592,7 @@ class ImplicitDomain(
         return points_interior[0] if is_single else points_interior
 
     def segment_intervals(self, a: NDArray[np.float64], b: NDArray[np.float64]) -> SegmentIntervals:
-        """The parts of each segment a -> b inside this domain, exactly, with the surfaces that bound them (#2733 D1).
+        """The parts of each segment a -> b inside this domain, exactly, with the surfaces that bound them.
 
         Args:
             a, b: The segments' ends, shape (N, d), or (d,) for one segment, which is returned as N = 1.
@@ -622,7 +602,7 @@ class ImplicitDomain(
 
         Raises:
             NotImplementedError: a domain with no exact form, one given only by its phi (`_line_sets`), or a
-                Hyperrectangle with periodic axes (#2704).
+                Hyperrectangle with periodic axes.
             ValueError: ends of different shapes, of another dimension, or not finite, or ends whose extent b - a
                 overflows.
         """
@@ -670,8 +650,8 @@ class ImplicitDomain(
         the origin a seam's computed ends can fail the gate (#2794).
 
         The exact reads catch a crack a few ulps wide on a fine axis, which the even reads would step over. A computed
-        end can lie a double off its surface, so the ends are read too, and a read's own coordinate on that axis is set,
-        not computed (#2791). The midpoint covers a gap holding no double on an axis that runs along a crack. Where two
+        end can lie a double off its surface, so the ends are read too, and a read's own coordinate on that axis is
+        set, not computed. The midpoint covers a gap holding no double on an axis that runs along a crack. Where two
         obstacles touch at p and rounding drops the degenerate interval at p, the gap through both holds p, which
         `contains` accepts, and its midpoint can be p: the reads that land inside the obstacles keep it a wall, and
         obstacles narrower than the read spacing can be passed (#2794)."""
@@ -712,8 +692,8 @@ class ImplicitDomain(
         return np.where(kept[..., None], out_t, np.nan), np.where(kept[..., None], out_tag, _NO_SURFACE)
 
     def first_contact(self, a: NDArray[np.float64], b: NDArray[np.float64]) -> FirstContact:
-        """Each segment's first contact with this domain's boundary, from `segment_intervals` (#2733 D1); see
-        `FirstContact`. Arguments and refusals are `segment_intervals`'s."""
+        """Each segment's first contact with this domain's boundary, from `segment_intervals`; see `FirstContact`.
+        Arguments and refusals are `segment_intervals`'s."""
         a, b = self._segment_ends(a, b)
         found = self.segment_intervals(a, b)
         lo, hi = found.t[:, 0, 0], found.t[:, 0, 1]
@@ -750,7 +730,7 @@ class ImplicitDomain(
         cell: NDArray[np.float64] | None = None,
     ) -> float:
         """The longest piece of this domain's trace on a face of ``box`` within ``cell``, read on the face moved inward
-        by ``s`` (#2733 PR 2): what a particle crossing the box there can cross.
+        by ``s``: what a particle crossing the box there can cross.
 
         ``axis`` and ``side`` (0 for the min face, 1 for the max) name the face. ``cell`` bounds the face's own axes, shape
         (d - 1, 2); the whole face by default. The trace is read where the domain lies on the box's inner side, so a
@@ -840,10 +820,10 @@ class ImplicitDomain(
     def _line_sets(
         self, a: NDArray[np.float64], d: NDArray[np.float64], outside: bool, leaf: int
     ) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
-        """Along each line a + t d: the closed set where phi <= 0, or with ``outside`` where phi >= 0, as sorted
-        disjoint intervals of shape (N, K, 2) with NaN rows, and each end's surface packed as one integer
-        (`_surface_tag`). ``leaf`` is the index of this node's first leaf in the ``_leaves()`` of the domain the search
-        began at. A leaf solves its own form and a CSG node combines its children's sets (#2733 D1).
+        """Along each line a + t d: the closed set where phi <= 0, or with ``outside`` where phi >= 0, as sorted disjoint
+        intervals of shape (N, K, 2) with NaN rows, and each end's surface packed as one integer (`_surface_tag`).
+        ``leaf`` is the index of this node's first leaf in the ``_leaves()`` of the domain the search began at. A leaf
+        solves its own form and a CSG node combines its children's sets.
 
         Here, with no form to solve, it is refused. A search that steps along the segment by phi, sphere tracing, is
         exact only where phi is a distance or bounds one, and that is stated (`get_lipschitz_constant`) and never
@@ -856,8 +836,7 @@ class ImplicitDomain(
         )
 
     def _axes_a_leaf_wraps(self) -> list[int]:
-        """The axes that a box in this domain declares periodic. `Hyperrectangle.signed_distance` has no wall on them
-        (#2911)."""
+        """The axes that a box in this domain declares periodic. `Hyperrectangle.signed_distance` has no wall on them."""
         return sorted({axis for leaf in self._leaves() for axis in periodic_axes(leaf)})
 
     def _leaves(self) -> tuple["ImplicitDomain", ...]:
@@ -1106,14 +1085,13 @@ class ImplicitDomain(
         return self.sample_uniform(self.num_spatial_points)
 
     # =========================================================================
-    # Region Marking (SupportsRegionMarking protocol - Issue #590 Phase 1.3)
+    # Region Marking (SupportsRegionMarking protocol)
     # =========================================================================
 
     # The named regions: none until `mark_region` writes a new table, so a read writes nothing (#3092)
     _regions_dict: Mapping[str, Callable[[NDArray], NDArray[np.bool_]]] = MappingProxyType({})
 
-    # Issue #1037: cache for num_spatial_points to prevent MC-volume non-determinism
-    # across calls within one process. None until first computation.
+    # The num_spatial_points cache. None until the first computation.
     _num_spatial_points_cached: int | None = None
 
     @property
@@ -1168,8 +1146,7 @@ class ImplicitDomain(
             ...     return np.where(on_boundary & in_sector, -1.0, 1.0)
             >>> circle.mark_region("exit", sdf_region=sector_sdf)
 
-        Note:
-            Issue #549 / #590 Phase 1.3: Enables BC via region_name parameter
+        Note: A BC segment names a region through its region_name
         """
         if name in self._regions:
             raise ValueError(f"Region '{name}' already exists. Available regions: {list(self._regions.keys())}")
@@ -1417,7 +1394,7 @@ def _combine_line_sets(
     parts: list[tuple[NDArray[np.float64], NDArray[np.int64]]], need: int
 ) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
     """The set of each line that at least ``need`` of ``parts`` cover: their union for 1, their intersection for
-    ``len(parts)`` (#2733 D1). Each part is a `_line_sets` result.
+    ``len(parts)``. Each part is a `_line_sets` result.
 
     A sweep over every part's ends, in parameter order, counting the parts that cover; at an equal parameter an
     opening end comes before a closing one, so that closed intervals that touch are joined, and a point where one

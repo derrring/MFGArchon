@@ -21,7 +21,6 @@ Properties:
 
 Reference: Classic dungeon generation technique
 Author: MFGarchon Team
-Date: October 2025
 """
 
 from __future__ import annotations

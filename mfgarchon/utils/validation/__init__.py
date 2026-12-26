@@ -25,12 +25,9 @@ Usage:
 
 Note: For convergence/divergence monitoring during solving, use:
     from mfgarchon.utils.convergence import DistributionConvergenceMonitor
-
-Issue #689: Validation module infrastructure
-Parent: #685 (Comprehensive Input Validation Initiative)
 """
 
-# Array validation (Issue #687)
+# Array validation
 from mfgarchon.utils.validation.arrays import (
     validate_array_dtype,
     validate_array_shape,
@@ -40,7 +37,7 @@ from mfgarchon.utils.validation.arrays import (
     validate_non_negative,
 )
 
-# Components validation (Issue #679, #681-#684)
+# Components validation
 from mfgarchon.utils.validation.components import (
     validate_boundary_conditions,
     validate_components,
@@ -49,7 +46,7 @@ from mfgarchon.utils.validation.components import (
     validate_u_terminal,
 )
 
-# Custom function validation (Issue #686)
+# Custom function validation
 from mfgarchon.utils.validation.functions import (
     validate_custom_functions,
     validate_hamiltonian,
@@ -64,7 +61,7 @@ from mfgarchon.utils.validation.protocol import (
     Validator,
 )
 
-# Runtime validation (Issue #688)
+# Runtime validation
 # Note: For convergence/divergence monitors, use mfgarchon.utils.convergence
 from mfgarchon.utils.validation.runtime import (
     check_bounds,
