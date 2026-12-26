@@ -117,7 +117,6 @@
       "artifact": {
         "exception": "NotImplementedError",
         "library_said": {
-          "UserWarning: HJBGFDMSolver: no `monotonicity_scheme` specified; defaulting to 'none' (no QP correction). This produces bare": 2,
           "UserWarning: Hybrid neighborhood: N/N points (N%) had fewer than k=N neighbors within delta=N Used k-NN fallback.": 1,
           "UserWarning: initial density mass N on the grid measure, not N The library no longer rescales it (#N), so the solve runs wi": 1
         },

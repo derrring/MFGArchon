@@ -14,7 +14,9 @@ from scipy.optimize import approx_fprime
 from mfgarchon.alg.numerical.gfdm_components import (
     BoundaryHandler,
     GridCollocationMapper,
+    JointSOCP,
     NeighborhoodBuilder,
+    PositiveQPFan,
 )
 from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import (
     TaylorOperator,
@@ -22,7 +24,7 @@ from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import (
 )
 
 # GFDM infrastructure (Strategy Pattern)
-from mfgarchon.alg.numerical.gfdm_components.positive_qp_fan import GuardedFanParameters, PositiveQPFan
+from mfgarchon.alg.numerical.gfdm_components.positive_qp_fan import PositiveQPFanOperator
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import (
     assemble_hjb_jacobian_diag,
     assemble_hjb_residual,
@@ -74,27 +76,25 @@ def _joint_socp_refusal(unplaced: dict[int, str], points: np.ndarray) -> str:
     remedies = []
     if any(reason.startswith("SOCP-infeasible") for reason in reasons):
         remedies.append(
-            "Where the SOCP is infeasible: socp_max_stencil_enlargements=N retries each such row with up to "
-            "N * socp_enlargement_step more neighbours. The added points are visibility-filtered only when obstacle_sdf "
+            "Where the SOCP is infeasible: JointSOCP(max_stencil_enlargements=N) retries each such row with up to "
+            "N * enlargement_step more neighbours. The added points are visibility-filtered only when obstacle_sdf "
             "is passed; without it they can cross a wall, so a domain with obstacles should pass it. Unless it is "
-            "already set, socp_allow_relaxed_rows=True accepts relaxed-SOCP rows, which carry slack on the M-matrix or "
-            "the cone constraint: they are reported, not monotone, and not counted as feasible. A reason that lists the "
-            "relaxed SOCP means the row failed that too."
+            "already set, JointSOCP(allow_relaxed_rows=True) accepts relaxed-SOCP rows, which carry slack on the "
+            "M-matrix or the cone constraint: they are reported, not monotone, and not counted as feasible. A reason "
+            "that lists the relaxed SOCP means the row failed that too."
         )
     if "its neighbourhood does not contain it" in reasons:
         remedies.append(
             "A row whose neighbourhood does not contain it has obstacle_sdf at most visibility_margin at its node, so "
             "the visibility filter removed the node from its own stencil. A node on or inside the obstacle "
             "(obstacle_sdf <= 0) is not an interior node of the domain: remove it, or make it a boundary node. "
-            "Otherwise move it out of the margin, or reduce visibility_margin. socp_allow_relaxed_rows does not "
-            "apply to it."
+            "Otherwise move it out of the margin, or reduce visibility_margin. allow_relaxed_rows does not apply to it."
         )
     if "no neighbourhood" in reasons:
         remedies.append("A row with no neighbourhood is refused whatever the options.")
     return (
-        f"HJBGFDMSolver(monotonicity_scheme='joint_socp'): {len(rows)} interior row(s) have no joint-SOCP stencil, so "
-        f"the scheme cannot give them the monotone weights it names (#1689). Rows, first 10: {listed}. "
-        + " ".join(remedies)
+        f"HJBGFDMSolver(stencil=JointSOCP(...)): {len(rows)} interior row(s) have no joint-SOCP stencil, so it cannot give "
+        f"them monotone weights (#1689). Rows, first 10: {listed}. " + " ".join(remedies)
     )
 
 
@@ -147,7 +147,7 @@ class HJBGFDMSolver(BaseHJBSolver):
     2. Taylor expansion with weighted least squares for derivative approximation
     3. Newton iteration for nonlinear HJB equations
     4. Support for various boundary conditions
-    5. An optional monotone stencil construction, ``monotonicity_scheme="joint_socp"``
+    5. An optional monotone stencil construction, ``stencil=JointSOCP()`` or ``stencil=PositiveQPFan()``
 
     Implements BoundaryCapable protocol for unified BC handling (Issue #527).
 
@@ -274,7 +274,6 @@ class HJBGFDMSolver(BaseHJBSolver):
             "taylor_order": config.taylor_order,
             "weight_function": config.weight_function,
             "weight_scale": config.weight_scale,
-            "monotonicity_scheme": config.monotonicity_scheme,
             "neighborhood_mode": config.neighborhood.mode,
             "k_neighbors": config.neighborhood.k_neighbors,
             "adaptive_neighborhoods": config.neighborhood.adaptive,
@@ -308,16 +307,13 @@ class HJBGFDMSolver(BaseHJBSolver):
         # MIN_ALPHA stall that freezes Newton on advection-dominant / no-flux-BC regimes).
         # 'howard' needs a quadratic control cost, of any lambda (validated in solve), and takes the value-form BC rows
         # of _bc_row_for_point: Dirichlet, Neumann or no-flux, and ROBIN(alpha=0, beta=1).
-        # It no longer requires monotonicity_scheme='joint_socp' (#2066): without SOCP stencils
-        # it takes its operators from the collocation operator and warns that monotonicity --
-        # a convergence hypothesis, not a runnability one -- is not guaranteed.
+        # Without JointSOCP's stencils it takes its operators from the collocation operator and warns that
+        # monotonicity -- a convergence hypothesis, not a runnability one -- is not guaranteed (#2066).
         inner_solver: str = "newton",
         boundary_indices: np.ndarray | None = None,
         boundary_conditions: BoundaryConditions | None = None,
-        # Monotone stencil construction: "none" or "joint_socp". See the docstring.
-        monotonicity_scheme: str | None = None,
-        monotonicity_application: str | None = None,
         *,
+        stencil: JointSOCP | PositiveQPFan | None = None,
         # Adaptive neighborhood parameters
         adaptive_neighborhoods: bool = False,
         k_min: int | None = None,
@@ -343,11 +339,6 @@ class HJBGFDMSolver(BaseHJBSolver):
         obstacle_sdf: Callable[..., np.ndarray] | None = None,
         visibility_samples: int = 10,
         visibility_margin: float = 0.0,
-        # DMP runtime guard (Issue #1074): warn when the solved drift exceeds the
-        # assembled-M-matrix threshold for joint_socp. Off by default (zero overhead,
-        # numerically byte-identical) — the assembled discrete-maximum-principle is only
-        # diagnostic, not enforced.
-        check_dmp: bool = False,
         # LLF (Local Lax-Friedrichs) augmented diffusion (Issue #1059, paper P2 branch).
         # Adds per-node artificial viscosity nu_i to the diffusion term so that the
         # local Peclet condition Pe_h(i) = l_H(i)*h_i / (sigma^2 + 2*nu_i) <= 1/(2C)
@@ -358,20 +349,6 @@ class HJBGFDMSolver(BaseHJBSolver):
         llf_augmentation: bool = False,
         llf_cone_constant: float = 0.5,  # C in nu_i = max(0, C*l_H*h - sigma^2/2)
         llf_l_H: float | np.ndarray | None = None,  # per-node Lipschitz bound |dH/dp|
-        # SOCP-infeasibility-triggered adaptive stencil enlargement (Issue #1106),
-        # joint_socp scheme only. When > 0, a stencil that is still infeasible
-        # after C-bisection is rebuilt with additional next-nearest neighbors and
-        # the SOCP retried, up to this many enlargement steps. Default 0 (OFF):
-        # the paper / default path is byte-identical. The enlarged neighbor set is
-        # contained inside the precomputed SOCP stencils and does NOT mutate the
-        # shared runtime neighborhoods (no cascade into operator / FP / BC).
-        socp_max_stencil_enlargements: int = 0,
-        socp_enlargement_step: int = 2,
-        # joint_socp scheme only: accept relaxed-SOCP rows where the exact SOCP is infeasible (#1689). Default False
-        # refuses such a cloud by naming its rows.
-        socp_allow_relaxed_rows: bool = False,
-        # positive_qp_fan scheme only: its fan and Laplacian parameters, defaults at the paper's values (#1689).
-        positive_qp_fan: GuardedFanParameters | None = None,
     ):
         """
         Initialize the GFDM HJB solver.
@@ -394,47 +371,32 @@ class HJBGFDMSolver(BaseHJBSolver):
                 **In d >= 2 the choice also changes the advection's discretisation.** Howard is handed
                 ``discretisation="upwind_projection"``, a one-sided stencil along the policy direction, which is
                 first order in space; in 1-D it is handed ``"central"``. Under
-                ``monotonicity_scheme="positive_qp_fan"``, which is 2-D only, it is handed ``"guarded_fan"`` instead
-                of either. On #2512's exact reflected solution in
-                2-D (comment 6333097202), ``monotonicity_scheme="none"`` converges at second order with Newton and at
-                first order with Howard.
+                ``stencil=PositiveQPFan()``, which is 2-D only, it is handed ``"guarded_fan"`` instead of either. On
+                #2512's exact reflected solution in 2-D (comment 6333097202), the default stencils converge at second
+                order with Newton and at first order with Howard.
             boundary_indices: Indices of boundary collocation points
             boundary_conditions: A BoundaryConditions, or None to use the problem's.
-            monotonicity_scheme: Which monotonicity construction to enforce on the GFDM
-                Laplacian (and, for joint_socp, the per-edge cone on the gradient stencil):
-                - "none": no constraints (fastest; no monotonicity guarantee).
-                - "joint_socp": joint SOCP — M-matrix on the interior rows of $-\\Delta_h$
-                  + per-edge cone $\\|D_{ij}\\|_2 \\leq C h_i L_{ij}$, closing the discrete
-                  comparison principle on those rows (audit-major contribution). A boundary row is its
-                  BC row, and a no-flux or Neumann one is not an M-matrix row (#1689 comment 6246936251).
-                  Scope (Issue #1074): joint_socp enforces the M-matrix property PER
-                  STENCIL (each row's off-diagonals satisfy the sign/dominance
-                  constraints). This does NOT in general guarantee that the ASSEMBLED
-                  HJB iteration matrix $I/dt - D L + \\alpha D_{grad}$ is an M-matrix:
-                  the signed drift term can flip an off-diagonal positive at high
-                  Peclet, so the discrete maximum principle is not a-priori guaranteed
-                  by per-stencil feasibility. Use ``check_dmp=True`` (runtime warning)
-                  or ``monotonicity_enforcer.verify_assembled_m_matrix(...)`` to check
-                  the assembled M-matrix / DMP property for a specific problem and
-                  discretization.
-                - "positive_qp_fan" (#1689): the positive-QP Laplacian and the guarded fan, with Howard's
-                  exact sectorwise policy (``inner_solver="howard"``). Every interior row of the
-                  policy-evaluation matrix is an M-matrix row, for every policy: off-centre Laplacian weights
-                  are non-negative by certificate, and a control's advection row has non-negative
-                  off-diagonals by its sector. Two-dimensional, ``SeparableHamiltonian`` with
-                  ``QuadraticControlCost``. It closes Dirichlet faces and homogeneous reflecting faces (no-flux,
-                  or Neumann with g = 0) of an axis-aligned box, whole faces in any combination: a
-                  reflecting face by mirror rows on the interior nodes within reach of it, certified by the
-                  paper's obliqueness condition, and value-copy rows on its sampled nodes
-                  (`gfdm_components.positive_qp_fan`, #1689 PR 4). An obstacle in a domain with a reflecting face,
-                  a door, a curved boundary, a no-flux or Neumann datum not verifiably 0, a Robin face and a
-                  periodic face are refused by name; so is a row the scheme cannot build. Parameters:
-                  ``positive_qp_fan``.
-                Default: "none". The derivative-coefficient QP, ``"qp_m_matrix"``, is deleted (#1689): it
-                constrained the solution's Taylor coefficients, not the stencil's weights.
-            monotonicity_application: ``"precompute"`` (the only one ``joint_socp`` has: its weights
-                are solved once at construction) or None, which means the same. Any other value is refused,
-                with either scheme; with ``"none"`` the two have no effect.
+            stencil: How the interior rows' weights are built.
+                - None, the default: weighted least squares on a Taylor expansion. **These stencils are not monotone.**
+                  Off-centre Laplacian weights can be negative, so the discrete problem has no comparison principle,
+                  and a row beside a boundary can give derivatives that oscillate (#1034).
+                - ``JointSOCP(...)``: non-negative off-centre Laplacian weights and the per-edge cone
+                  $\\|D_{ij}\\|_2 \\leq C h_i L_{ij}$, solved for each interior row. It runs in 1-D and 2-D, with either
+                  ``inner_solver``. It holds row by row, which does not make the assembled matrix
+                  $I/dt - D L + \\alpha D_{grad}$ an M-matrix: a large drift can turn an off-diagonal positive.
+                  ``JointSOCP(check_dmp=True)`` warns when a solve's drift is large enough for that, and
+                  ``monotonicity_enforcer.verify_assembled_m_matrix`` checks one matrix (#1074).
+                - ``PositiveQPFan(...)`` (#1689): the positive Laplacian rows and the guarded fans, with Howard's exact
+                  policy over a fan's sectors. Every interior row of the policy-evaluation matrix is an M-matrix row,
+                  for every policy. It needs two dimensions, ``inner_solver="howard"`` and a ``SeparableHamiltonian``
+                  with a ``QuadraticControlCost``. It closes Dirichlet faces and homogeneous reflecting faces (no-flux,
+                  or Neumann with g = 0) of an axis-aligned box, whole faces in any combination. An obstacle in a
+                  domain with a reflecting face, a door, a curved boundary, a no-flux or Neumann datum not verifiably
+                  0, a Robin face and a periodic face are refused by name; so is a row it cannot build.
+
+                A boundary row is its boundary condition's, and a no-flux or Neumann one is not an M-matrix row, except
+                under ``PositiveQPFan``, which writes a value-copy row there (#1689). The parameters of the last two
+                are documented on `gfdm_components.JointSOCP` and `gfdm_components.PositiveQPFan`, and both need cvxpy.
             adaptive_neighborhoods: Enable adaptive delta enlargement to guarantee well-posed problems.
                 When enabled, points with insufficient neighbors get locally enlarged delta.
                 Maintains theoretical soundness while ensuring practical robustness.
@@ -522,30 +484,6 @@ class HJBGFDMSolver(BaseHJBSolver):
                 options: (a) cone bound from stencil, (b) from ``dH/dp`` at previous
                 Picard iterate, (c) user-supplied (this parameter).  Fail-loud if
                 ``llf_augmentation=True`` and this is None.
-            socp_max_stencil_enlargements: SOCP-infeasibility-triggered adaptive
-                stencil enlargement budget (Issue #1106), ``joint_socp`` scheme
-                only. When > 0, a stencil whose joint SOCP is infeasible is
-                rebuilt with ``socp_enlargement_step`` additional
-                next-nearest neighbors and the SOCP retried, up to this many
-                steps; the extra Taylor degrees of freedom can flip a
-                geometrically starved (wall / corner / obstacle-adjacent) stencil
-                from infeasible to feasible. Default 0 (OFF): the paper / default
-                path is byte-identical. The enlarged neighbor set is contained in
-                the precomputed SOCP stencils and does not mutate the shared
-                runtime neighborhoods.
-            socp_enlargement_step: Number of next-nearest neighbors added per
-                enlargement step (Issue #1106). Default 2.
-            socp_allow_relaxed_rows: ``joint_socp`` scheme only (#1689). An interior
-                row whose joint SOCP is infeasible, enlargement included when it is
-                enabled, is refused by default: construction raises, naming the rows.
-                True gives such rows the relaxed SOCP's weights, which carry slack on
-                the M-matrix or the cone constraint, so they are not monotone. They
-                are reported in one WARNING, with their count and the largest M-matrix
-                slack ``eps_M``, and are not counted as feasible. A row whose
-                neighbourhood does not contain it is refused either way.
-            positive_qp_fan: ``positive_qp_fan`` scheme only (#1689): a ``GuardedFanParameters`` of the
-                fan's apertures and radii and the Laplacian's pools, each validated against the range the
-                scheme supports. None takes the defaults, the paper's values.
         """
         super().__init__(problem)
 
@@ -556,84 +494,13 @@ class HJBGFDMSolver(BaseHJBSolver):
         if getattr(self.problem, "volatility_kind", None) == "tensor":
             raise NotImplementedError(_TENSOR_VOLATILITY_REFUSAL)
 
-        # --- Resolve (scheme, application) ---
-        #   monotonicity_scheme:      "none" | "joint_socp"
-        #   monotonicity_application: "precompute" for joint_socp, whose weights are solved at
-        #                             construction; ignored for "none".
-        # The derivative-coefficient QP, "qp_m_matrix", and its "adaptive"/"always" applications are
-        # deleted (#1689 members 2 and 6): they constrained u's Taylor coefficients, not the stencil.
-
-        # Issue #1034: warn when user defaults to "none" (bare Wendland-Taylor LSQ).
-        # This default produces a method whose M-matrix structure is not enforced;
-        # boundary stencils can produce oscillatory derivatives that destabilize
-        # FP-Particle coupling on long-time-horizon problems (e.g., 1D ToB at T=8
-        # with KL=0.098 and 11 spurious modes — see Issue #1034 for full evidence).
-        # Validated in mfg-research/.../exp08_towel_2d_validation/_preflight_1d/
-        # post_mortem_1d_tob_debug.md.
-        if monotonicity_scheme is None and monotonicity_application is None:
-            import warnings as _w
-
-            _w.warn(
-                "HJBGFDMSolver: no `monotonicity_scheme` specified; defaulting to "
-                "'none' (no QP correction). This produces bare Wendland-Taylor LSQ "
-                "stencils whose M-matrix structure is not enforced — boundary "
-                "stencils can produce oscillatory derivatives that destabilize "
-                "FP-Particle coupling on long-time-horizon problems. For a "
-                "monotone scheme on a 2-D box with Dirichlet and homogeneous reflecting faces and a SeparableHamiltonian with a "
-                "quadratic control cost, pass "
-                "`monotonicity_scheme='positive_qp_fan', inner_solver='howard'`, whose every interior row is an "
-                "M-matrix row (#1689). Otherwise pass `monotonicity_scheme='joint_socp'` "
-                "(non-negative off-centre Laplacian weights and a per-edge cone, "
-                "solved per stencil, for interior rows; whether its discrete maximum principle holds is "
-                "decided per problem and run, not a priori; `check_dmp=True` checks it). "
-                "See Issue #1034. Pass `monotonicity_scheme='none'` explicitly "
-                "to suppress this warning if the bare scheme is intentional.",
-                UserWarning,
-                stacklevel=2,
+        if stencil is not None and not isinstance(stencil, (JointSOCP, PositiveQPFan)):
+            raise TypeError(
+                "HJBGFDMSolver: stencil must be None, JointSOCP(...) or PositiveQPFan(...), both from "
+                f"mfgarchon.alg.numerical.gfdm_components; got {stencil!r}."
             )
-
-        if monotonicity_scheme is not None or monotonicity_application is not None:
-            scheme = monotonicity_scheme if monotonicity_scheme is not None else "none"
-            valid_schemes = ("none", "joint_socp", "positive_qp_fan")
-            if scheme not in valid_schemes:
-                raise ValueError(f"monotonicity_scheme must be one of {valid_schemes}; got '{scheme}'.")
-            valid_apps = ("precompute", None)
-            if monotonicity_application not in valid_apps:
-                raise ValueError(
-                    f"monotonicity_application must be one of {valid_apps}; got '{monotonicity_application}'."
-                )
-            application = "ignored" if scheme == "none" else "precompute"
-        else:
-            # Default: no monotonicity constraints
-            scheme = "none"
-            application = "ignored"
-
-        # Canonical storage
-        self.monotonicity_scheme = scheme
-        self.monotonicity_application = application
-
-        # The internal routing name `qp_optimization_level`: "none" selects the batch Hamiltonian path,
-        # "precompute" the per-point Newton path joint_socp's precomputed weights need.
-        if scheme == "none":
-            self.qp_optimization_level = "none"
-        elif scheme == "joint_socp":
-            # joint_socp precomputes weights at __init__ (per-edge cone + M-matrix
-            # via SOCP); semantically this IS a precompute application. Setting
-            # `qp_optimization_level = "precompute"` selects the per-point HJB Newton
-            # path. Setting it to "none" instead would route through the batch
-            # Hamiltonian path which evaluates H(t, x, p, m) differently and breaks
-            # numerical equivalence with the legacy `precompute_socp_weights +
-            # patch_operator` workflow used in research code.
-            self.qp_optimization_level = "precompute"
-        else:
-            # positive_qp_fan solves its HJB through Howard on its own operator (#1689); every other reader of
-            # this solver's derivatives takes the default operator, as under "none".
-            self.qp_optimization_level = "none"
-
-        # Method name
-        self.hjb_method_name = {"none": "GFDM", "positive_qp_fan": "GFDM-PositiveQPFan"}.get(
-            scheme, f"GFDM-JointSOCP-{application}"
-        )
+        self.stencil = stencil
+        self.hjb_method_name = "GFDM" if stencil is None else f"GFDM-{type(stencil).__name__}"
 
         # Set defaults if still None
         if max_newton_iterations is None:
@@ -659,14 +526,8 @@ class HJBGFDMSolver(BaseHJBSolver):
         if inner_solver not in ("newton", "howard"):
             raise ValueError(f"inner_solver must be 'newton' or 'howard', got {inner_solver!r}")
         self.inner_solver = inner_solver
-        if positive_qp_fan is not None and scheme != "positive_qp_fan":
-            raise ValueError(
-                f"HJBGFDMSolver: positive_qp_fan= parameters are read only by monotonicity_scheme='positive_qp_fan', "
-                f"and the scheme is {scheme!r}."
-            )
-        if scheme == "positive_qp_fan":
+        if isinstance(stencil, PositiveQPFan):
             self._refuse_outside_positive_qp_fan_scope()
-        self._positive_qp_fan_parameters = positive_qp_fan if positive_qp_fan is not None else GuardedFanParameters()
 
         # ONE source for "which domain is this", resolved before anything reads it (#1841).
         # Boundary detection and the operator's periodic wrap both need to know which axes are
@@ -717,8 +578,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         self.interior_indices = np.setdiff1d(np.arange(self.n_points), self.boundary_indices)
 
         # DMP runtime guard state (Issue #1074): lazily-computed critical drift and a
-        # warn-once latch. Active only when check_dmp=True (default off → no overhead).
-        self.check_dmp = check_dmp
+        # warn-once latch, read under JointSOCP(check_dmp=True).
         self._dmp_alpha_crit: float | None = None
         self._dmp_warned = False
 
@@ -757,11 +617,6 @@ class HJBGFDMSolver(BaseHJBSolver):
         else:
             self._llf_l_H = None  # type: ignore[assignment]
             self._llf_sigma_eff = None
-
-        # SOCP adaptive stencil enlargement (Issue #1106), joint_socp scheme only.
-        self._socp_max_stencil_enlargements: int = int(socp_max_stencil_enlargements)
-        self._socp_enlargement_step: int = int(socp_enlargement_step)
-        self._socp_allow_relaxed_rows: bool = bool(socp_allow_relaxed_rows)
 
         # Congestion mode for Hamiltonian coupling
         self.congestion_mode = congestion_mode
@@ -849,15 +704,15 @@ class HJBGFDMSolver(BaseHJBSolver):
             )
 
         # Ghost nodes keep the PDE row at a Neumann boundary node and close it with mirrored neighbour values, so that
-        # row's Laplacian is read; joint_socp builds monotone rows for interior nodes only, and a boundary row would
-        # carry bare Wendland-Taylor weights under a scheme that names monotone ones (#1689).
-        if self._use_ghost_nodes and self.monotonicity_scheme in ("joint_socp", "positive_qp_fan"):
-            scheme = self.monotonicity_scheme
+        # row's Laplacian is read; both constructions build monotone rows for interior nodes only, and a boundary row
+        # would carry bare Wendland-Taylor weights beside them (#1689).
+        if self._use_ghost_nodes and stencil is not None:
+            name = type(stencil).__name__
             raise ValueError(
-                f"HJBGFDMSolver(monotonicity_scheme={scheme!r}, use_ghost_nodes=True) is refused: ghost nodes keep the "
-                f"PDE row at a Neumann boundary node, and {scheme} gives monotone weights to interior rows only, so that "
-                "row would carry bare Wendland-Taylor weights (#1689). Use use_ghost_nodes=False, where a Neumann node's "
-                "row is its BC row, or monotonicity_scheme='none'."
+                f"HJBGFDMSolver(stencil={name}(...), use_ghost_nodes=True) is refused: ghost nodes keep the PDE row at a "
+                f"Neumann boundary node, and {name} gives monotone weights to interior rows only, so that row would carry "
+                "bare Wendland-Taylor weights (#1689). Use use_ghost_nodes=False, where a Neumann node's row is its BC "
+                "row, or stencil=None."
             )
 
         # Wind-dependent BC requires ghost nodes
@@ -1040,11 +895,11 @@ class HJBGFDMSolver(BaseHJBSolver):
             # Legacy fallback
             self._build_taylor_matrices()
 
-        # Initialize precomputed joint SOCP stencils first (joint_socp scheme only).
+        # Initialize precomputed joint SOCP stencils first (JointSOCP only).
         # Audit-major Phase 1B: enforce M-matrix + per-edge cone at all interior nodes
         # where the joint SOCP is feasible (paper Theorem `thm:joint_socp_feasibility`).
         self._joint_socp_stencils = None
-        if self.monotonicity_scheme == "joint_socp":
+        if isinstance(stencil, JointSOCP):
             from mfgarchon.alg.numerical.gfdm_components.joint_socp import (
                 PrecomputedJointSocpStencils,
             )
@@ -1061,14 +916,14 @@ class HJBGFDMSolver(BaseHJBSolver):
                 # C * cone_constant_C_growth <= C_max (#1689 review 1).
                 cone_constant_C_max=8.0,
                 # The relaxed SOCP's rows carry slack on the M-matrix or the cone constraint, so they are not the
-                # weights this scheme names: they are taken only when the caller opts in, and reported (#1689).
-                use_relaxed_fallback=self._socp_allow_relaxed_rows,
+                # weights this construction names: they are taken only when the caller opts in, and reported (#1689).
+                use_relaxed_fallback=stencil.allow_relaxed_rows,
                 lambda_M=1.0e4,
                 lambda_C=1.0e4,
                 # SOCP-infeasibility-triggered adaptive stencil enlargement
                 # (Issue #1106). Default 0 (OFF) — paper / default path unchanged.
-                max_stencil_enlargements=self._socp_max_stencil_enlargements,
-                enlargement_step=self._socp_enlargement_step,
+                max_stencil_enlargements=stencil.max_stencil_enlargements,
+                enlargement_step=stencil.enlargement_step,
                 # Same obstacle visibility filter the base neighborhoods were
                 # post-filtered with (Issue #1124 / #1102): enlargement must not
                 # re-add a cross-wall / cross-obstacle neighbor that the base
@@ -1102,22 +957,22 @@ class HJBGFDMSolver(BaseHJBSolver):
             if stencils.relaxed_rows:
                 rows = sorted(stencils.relaxed_rows)
                 logger.warning(
-                    f"HJBGFDMSolver(joint_socp, socp_allow_relaxed_rows=True): {len(rows)} interior row(s) use "
+                    f"HJBGFDMSolver(stencil=JointSOCP(allow_relaxed_rows=True)): {len(rows)} interior row(s) use "
                     f"relaxed-SOCP weights, max eps_M = {stats['max_eps_M']:.4g}. They carry slack on the M-matrix or "
                     f"the cone constraint, so they are not monotone and are not counted as feasible (#1689). Rows, "
                     f"first 10: {rows[:10]}."
                 )
 
-        # positive_qp_fan's operator (#1689): the positive Laplacian rows and the guarded fans of the interior nodes,
+        # PositiveQPFan's operator (#1689): the positive Laplacian rows and the guarded fans of the interior nodes,
         # each admitted by its certificate, read by HJBHowardSolver(discretisation="guarded_fan").
-        self._positive_qp_fan: PositiveQPFan | None = None
-        if self.monotonicity_scheme == "positive_qp_fan":
+        self._positive_qp_fan: PositiveQPFanOperator | None = None
+        if isinstance(stencil, PositiveQPFan):
             faces, reflecting = self._positive_qp_fan_closure()
             interior_indices = np.setdiff1d(np.arange(self.n_points), self.boundary_indices)
-            self._positive_qp_fan = PositiveQPFan(
+            self._positive_qp_fan = PositiveQPFanOperator(
                 self.collocation_points,
                 interior_indices,
-                self._positive_qp_fan_parameters,
+                stencil,
                 obstacle_sdf=obstacle_sdf,
                 visibility_samples=visibility_samples,
                 visibility_margin=visibility_margin,
@@ -1125,7 +980,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 reflecting_nodes=reflecting,
             )
             self._positive_qp_fan_faces = faces
-            logger.info(f"positive_qp_fan: {len(interior_indices)} interior rows, {self._positive_qp_fan.report}")
+            logger.info(f"PositiveQPFan: {len(interior_indices)} interior rows, {self._positive_qp_fan.report}")
 
         # Lazy-initialized cache attributes
         # These are expensive to compute and only created when needed
@@ -1134,16 +989,16 @@ class HJBGFDMSolver(BaseHJBSolver):
         self._cached_derivative_weights: dict | None = None  # Pre-computed GFDM weights
 
     def _refuse_outside_positive_qp_fan_scope(self) -> None:
-        """D5 of #1689 (comment 6191566926): what monotonicity_scheme='positive_qp_fan' can make monotone. A geometry
+        """D5 of #1689 (comment 6191566926): what ``PositiveQPFan`` can make monotone. A geometry
         with a periodic axis is refused here (#2713): its closure is built for the faces of a box, and a periodic axis
         has none, so the boundary loop of `_positive_qp_fan_closure` would find nothing to refuse."""
         from mfgarchon.core.hamiltonian import QuadraticControlCost, why_the_cost_is_not_the_hamiltonians
 
-        head = "HJBGFDMSolver(monotonicity_scheme='positive_qp_fan')"
+        head = "HJBGFDMSolver(stencil=PositiveQPFan(...))"
         if self.dimension != 2:
             raise ValueError(
                 f"{head} is two-dimensional: its fan is angular, and this cloud has dimension {self.dimension} (#1689). "
-                "Use monotonicity_scheme='joint_socp'."
+                "Use stencil=JointSOCP()."
             )
         periodic = sorted(periodic_axes(self.problem.geometry))
         if periodic:
@@ -1166,12 +1021,12 @@ class HJBGFDMSolver(BaseHJBSolver):
                 f"{head} needs a SeparableHamiltonian with a QuadraticControlCost as the library ships them: its exact "
                 f"sector argmin is the projection a quadratic cost makes it, and its policy and Lagrangian are read from "
                 f"the cost; this problem's Hamiltonian is {type(hamiltonian).__name__} with {type(control_cost).__name__}, "
-                f"which is not ({why}) (#1689, #2901). Use monotonicity_scheme='joint_socp' with inner_solver='newton'."
+                f"which is not ({why}) (#1689, #2901). Use stencil=JointSOCP() with inner_solver='newton'."
             )
 
     def _positive_qp_fan_closure(self) -> tuple[dict[tuple[float, ...], float], np.ndarray]:
-        """How positive_qp_fan closes the boundary (#1689 PR 4, R-D3 and R-D4): the reflecting faces of the box, each
-        an outward normal mapped to its offset (`PositiveQPFan`'s ``reflecting_faces``), and the boundary points that
+        """How ``PositiveQPFan`` closes the boundary (#1689 PR 4, R-D3 and R-D4): the reflecting faces of the box, each
+        an outward normal mapped to its offset (`PositiveQPFanOperator`'s ``reflecting_faces``), and the boundary points that
         take value-copy rows.
 
         Each boundary point's classified condition decides, with no BC value evaluated beyond a stored datum: a
@@ -1191,7 +1046,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         each step, before it reads the BC rows it installs: a BC adopted after construction (the components'
         boundary_conditions given late, on a geometry that declares none, #3018) whose reflecting faces, or whose
         value-copy points, are not the ones the operator was built with is refused."""
-        head = "HJBGFDMSolver(monotonicity_scheme='positive_qp_fan')"
+        head = "HJBGFDMSolver(stencil=PositiveQPFan(...))"
         reflecting_types = (BCType.NO_FLUX, BCType.NEUMANN)
         refused: list[tuple[int, str]] = []
         reflecting: list[int] = []
@@ -1264,7 +1119,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 + (f". First 10: {shown}." if refused else ".")
                 + door
                 + " It closes Dirichlet faces and homogeneous reflecting faces (no-flux, or Neumann with g = 0) of "
-                "an axis-aligned box, in any combination of whole faces. monotonicity_scheme='joint_socp' runs such a "
+                "an axis-aligned box, in any combination of whole faces. stencil=JointSOCP() runs such a "
                 "problem, with monotone interior rows only."
             )
         faces_reflecting = {
@@ -1290,9 +1145,9 @@ class HJBGFDMSolver(BaseHJBSolver):
         return faces_reflecting, np.asarray(reflecting, dtype=int)
 
     def _positive_qp_fan_bc_rows(self, time_idx: int) -> dict[int, tuple[np.ndarray, float]]:
-        """positive_qp_fan's boundary rows ``{i: (row_coeffs, bc_target)}`` for HJBHowardSolver (#1689 PR 4): a
+        """``PositiveQPFan``'s boundary rows ``{i: (row_coeffs, bc_target)}`` for HJBHowardSolver (#1689 PR 4): a
         Dirichlet point's value-form row (`_bc_row_for_point`, as `_value_form_bc_rows` builds it), and a reflecting
-        point's value-copy row ``u_b - u_j = 0`` to its nearest interior node (`PositiveQPFan.copy_rows`). A point whose
+        point's value-copy row ``u_b - u_j = 0`` to its nearest interior node (`PositiveQPFanOperator.copy_rows`). A point whose
         PDE row `_keeps_pde_row` keeps gets none, as in `_value_form_bc_rows` (#1885)."""
         n = self.n_points
         current_time = time_idx * (self.problem.T / self.problem.Nt) if getattr(self.problem, "Nt", 0) > 0 else 0.0
@@ -1309,7 +1164,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 rows[i] = self._bc_row_for_point(i, bc_enum, segment, normal, self.dimension, n, current_time)
             else:
                 raise ValueError(
-                    f"HJBGFDMSolver(monotonicity_scheme='positive_qp_fan'): boundary point {i} has a {bc_enum} condition "
+                    f"HJBGFDMSolver(stencil=PositiveQPFan(...)): boundary point {i} has a {bc_enum} condition "
                     "and no value-copy row; the scheme writes no other row for it (#1689). `_positive_qp_fan_closure` "
                     "refuses such a BC first."
                 )
@@ -1914,16 +1769,14 @@ class HJBGFDMSolver(BaseHJBSolver):
         # Track current point for debugging/statistics
         self._current_point_idx = point_idx
 
-        # Get QP level and check for ghost particles
-        qp_level = getattr(self, "qp_optimization_level", "none")
         neighborhood = self.neighborhoods[point_idx]
         has_ghost = neighborhood.get("has_ghost", False)
 
-        # Fast path: the GFDM operator, at level "none" with no ghost particles
-        if qp_level == "none" and not has_ghost:
+        # Fast path: the GFDM operator, where JointSOCP builds no weights and there are no ghost particles
+        if not isinstance(self.stencil, JointSOCP) and not has_ghost:
             return self._gfdm_operator.approximate_derivatives_at_point(u_values, point_idx)
 
-        # Slow path: this solver's own least squares, for ghost particles and at joint_socp's "precompute" level
+        # Slow path: this solver's own least squares, for ghost particles and under JointSOCP
         if self.taylor_matrices[point_idx] is None:
             return {}
 
@@ -2281,13 +2134,13 @@ class HJBGFDMSolver(BaseHJBSolver):
         positive once ``|α| > α_crit = D·min_edge(L_ij/‖D_grad_ij‖)`` (see
         :func:`critical_drift_for_dmp`). So the discrete maximum principle holds only in the
         diffusion-dominated regime. This is a *diagnostic* warning (numerically inert); active only
-        when ``check_dmp=True`` and the scheme is ``joint_socp``. The drift is computed from the
+        under ``JointSOCP(check_dmp=True)``. The drift is computed from the
         current iterate via the assembled gradient operator, consistent with the Jacobian, as ``|grad u| / lambda``
         with the control cost's ``lambda``. That is the drift only where the Hamiltonian and its quadratic cost are as
         the library ships them (`why_the_drift_is_not_the_control_costs`, #2914); elsewhere the check is not run, and
         says so once, and the solve is unaffected (#2901).
         """
-        if not self.check_dmp or self._dmp_warned or self.monotonicity_scheme != "joint_socp":
+        if self._dmp_warned or not (isinstance(self.stencil, JointSOCP) and self.stencil.check_dmp):
             return
         from mfgarchon.utils.pde_coefficients import why_the_drift_is_not_the_control_costs
 
@@ -2447,7 +2300,7 @@ class HJBGFDMSolver(BaseHJBSolver):
 
     def _classified_boundary_points(self):
         """``(i, bc_enum, segment, normal)`` for every boundary point, by `_classify_boundary_point`, in the order of
-        ``self.boundary_indices``. No BC value is evaluated. The one loop `_value_form_bc_rows` and positive_qp_fan's
+        ``self.boundary_indices``. No BC value is evaluated. The one loop `_value_form_bc_rows` and ``PositiveQPFan``'s
         boundary check read."""
         try:
             use_per_point_bc = self.boundary_conditions.is_mixed
@@ -3259,15 +3112,15 @@ class HJBGFDMSolver(BaseHJBSolver):
         running_cost slot (see `running_cost` closure below), so Howard solves the full non-LQ
         HJB ``-d_t u + |grad u|^2 / (2 lambda) - V(x) - f(m) - (sigma^2/2) Lap u = 0`` (#2375 ruling 3). Refused
         below: a non-quadratic control cost (#1071). A quadratic one's lambda reaches the solve twice: in the policy,
-        through ``alpha_star`` from ``dp()`` or, under positive_qp_fan, ``optimal_control`` in ``cone_policy``; and in
+        through ``alpha_star`` from ``dp()`` or, under ``PositiveQPFan``, ``optimal_control`` in ``cone_policy``; and in
         the right-hand side, through ``control_cost.lagrangian``.
         """
         from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
 
-        # The Newton route the refusals below name. positive_qp_fan is a Howard discretisation and refuses Newton.
+        # The Newton route the refusals below name. PositiveQPFan is a Howard discretisation and refuses Newton.
         newton = (
-            "monotonicity_scheme='joint_socp' with inner_solver='newton'"
-            if self.monotonicity_scheme == "positive_qp_fan"
+            "stencil=JointSOCP() with inner_solver='newton'"
+            if isinstance(self.stencil, PositiveQPFan)
             else "inner_solver='newton'"
         )
 
@@ -3707,8 +3560,8 @@ class HJBGFDMSolver(BaseHJBSolver):
         # gate above guarantees a QuadraticControlCost, so L(alpha) = lambda/2 |alpha|^2.
         control_lagrangian = (lambda alpha: control_cost.lagrangian(alpha)) if control_cost is not None else None
         assembly_sigma = self._sigma_for_assembly()
-        # positive_qp_fan (#1689): its policy and its Lagrangian are both the control cost's.
-        guarded = self.monotonicity_scheme == "positive_qp_fan"
+        # PositiveQPFan (#1689): its policy and its Lagrangian are both the control cost's.
+        guarded = isinstance(self.stencil, PositiveQPFan)
         howard = HJBHowardSolver(
             self.problem,
             stencil_provider=self,
@@ -3754,18 +3607,18 @@ class HJBGFDMSolver(BaseHJBSolver):
         # Path selection for HJB residual/Jacobian computation (Issue #766, #775):
         #
         # 1. Hamiltonian batch path (use_hamiltonian_batch=True):
-        #    Active when: hamiltonian_class is available AND qp_optimization_level="none"
+        #    Active when: hamiltonian_class is available and the stencils are not JointSOCP's
         #    Uses batch H(t, x, p, m) and H.dp(t, x, p, m) from HamiltonianBase
         #    Works with any Hamiltonian subclass (SeparableHamiltonian, etc.)
         #    Fast: numpy vectorized over all collocation points at once
         #
         # 2. Per-point path (fallback):
-        #    Active when: NOT the batch path -- joint_socp's precomputed weights, is_custom=True without a
+        #    Active when: NOT the batch path -- JointSOCP's precomputed weights, is_custom=True without a
         #    hamiltonian_class, or no hamiltonian_class at all. Calls problem.H() per-point
         #    over collocation points. (Issue #1071 Phase 5 retired the dead legacy-LQ
         #    vectorized residual branch that ran only for is_custom=False mock problems.)
         H_class = getattr(self.problem, "hamiltonian_class", None)
-        use_hamiltonian_batch = H_class is not None and self.qp_optimization_level == "none"
+        use_hamiltonian_batch = H_class is not None and not isinstance(self.stencil, JointSOCP)
 
         # Compute actual time for batch Hamiltonian calls
         current_time = time_idx * (self.problem.T / self.problem.Nt)

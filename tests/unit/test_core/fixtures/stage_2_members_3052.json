@@ -71,7 +71,7 @@
 {"path": "alg/numerical/gfdm_components/gfdm_strategies.py", "qualname": "TaylorOperator._compute_weights", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "alg/numerical/gfdm_components/grid_collocation_mapper.py", "qualname": "GridCollocationMapper.__init__", "type": "ValueError", "members": 2, "raises": 2},
 {"path": "alg/numerical/gfdm_components/grid_collocation_mapper.py", "qualname": "GridCollocationMapper._build_interpolation_matrix", "type": "RuntimeError", "members": 1, "raises": 1},
-{"path": "alg/numerical/gfdm_components/positive_qp_fan.py", "qualname": "PositiveQPFan.__init__", "type": "ValueError", "members": 3, "raises": 4},
+{"path": "alg/numerical/gfdm_components/positive_qp_fan.py", "qualname": "PositiveQPFanOperator.__init__", "type": "ValueError", "members": 3, "raises": 4},
 {"path": "alg/numerical/hjb_solvers/base_hjb.py", "qualname": "_extract_bands", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "alg/numerical/hjb_solvers/base_hjb.py", "qualname": "_volatility_at_n", "type": "NotImplementedError", "members": 1, "raises": 1},
 {"path": "alg/numerical/hjb_solvers/base_hjb.py", "qualname": "checked_inner_tolerance", "type": "ValueError", "members": 1, "raises": 1},

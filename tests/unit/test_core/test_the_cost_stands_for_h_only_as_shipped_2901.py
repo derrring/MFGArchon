@@ -7,7 +7,7 @@ and a cost exactly as the library ships them; anything else is refused, saying w
 
 - **The readers refuse a Hamiltonian or a cost that is not as shipped** (mutation-verified pins): HJB-SL's DPP path and
   ``diffusion_method='canonical_cs'``, ``BaseHJBSolver._control_cost_lambda``, HJB-GFDM's ``inner_solver='howard'`` and
-  ``monotonicity_scheme='positive_qp_fan'``, and ``HJBHowardSolver(discretisation='guarded_fan')``. Before, each decided
+  ``stencil=PositiveQPFan()``, and ``HJBHowardSolver(discretisation='guarded_fan')``. Before, each decided
   by a test of its own, and a subclass whose ``__call__`` carried another term was solved without it.
 - **``MFGComponents`` derives a Lagrangian only there** (a mutation-verified pin), through a ``regularize()`` wrapper too.
 - **The FP route asks the Hamiltonian, not its cost, whether it is smooth** (a mutation-verified pin).
@@ -29,6 +29,7 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.gfdm_components import JointSOCP, PositiveQPFan
 from mfgarchon.core import hamiltonian as hm
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
@@ -311,7 +312,7 @@ def test_positive_qp_fan_reads_the_cost_only_as_shipped(make, reason):
                 boundary_indices=boundary,
                 delta=0.3,
                 inner_solver="howard",
-                monotonicity_scheme="positive_qp_fan",
+                stencil=PositiveQPFan(),
             )
         )
 
@@ -442,9 +443,7 @@ def _dmp_solve(make_problem, check_dmp, caplog):
             problem,
             x[:, None],
             delta=0.25,
-            monotonicity_scheme="joint_socp",
-            monotonicity_application="precompute",
-            check_dmp=check_dmp,
+            stencil=JointSOCP(check_dmp=check_dmp),
         )
     )
     m = np.ones((problem.Nt + 1, x.size))

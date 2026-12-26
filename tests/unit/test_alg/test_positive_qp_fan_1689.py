@@ -1,4 +1,4 @@
-"""#1689 PR 3: ``monotonicity_scheme="positive_qp_fan"`` -- the positive-QP Laplacian, the guarded fan and Howard's
+"""#1689 PR 3: ``stencil=PositiveQPFan()`` -- the positive-QP Laplacian, the guarded fan and Howard's
 sectorwise policy -- against the decoupled LQ HJB in closed form, and the configurations it refuses.
 
 The oracle is exp14's problem, on which the research measured this operator: ``-u_t + |grad u|^2 / (2c) -
@@ -21,8 +21,8 @@ from scipy.sparse import eye
 from scipy.stats import qmc
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.gfdm_components import GuardedFanParameters
-from mfgarchon.alg.numerical.gfdm_components.positive_qp_fan import PositiveQPFan, cone_policy
+from mfgarchon.alg.numerical.gfdm_components import PositiveQPFan
+from mfgarchon.alg.numerical.gfdm_components.positive_qp_fan import PositiveQPFanOperator, cone_policy
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
@@ -89,7 +89,7 @@ def _solve(problem, points, boundary, nt, terminal, **extra):
         collocation_points=points,
         boundary_indices=boundary,
         delta=4.0,
-        monotonicity_scheme="positive_qp_fan",
+        stencil=PositiveQPFan(),
         inner_solver="howard",
         **extra,
     )
@@ -227,7 +227,6 @@ def test_positive_qp_fan_is_exact_on_a_linear_value_at_any_control_cost(lam):
         "a congestion Hamiltonian",
         "the Newton inner solver",
         "ghost nodes",
-        "positive_qp_fan= with another scheme",
         "a fan that cannot close",
     ],
 )
@@ -251,17 +250,17 @@ def test_positive_qp_fan_refuses_what_it_cannot_make_monotone(row):
             HJBGFDMSolver(
                 problem,
                 collocation_points=np.linspace(0, 1, 11)[:, None],
-                monotonicity_scheme="positive_qp_fan",
+                stencil=PositiveQPFan(),
                 inner_solver="howard",
             )
         return
     points, boundary = _cloud(225, "jittered")
-    kwargs = {"collocation_points": points, "boundary_indices": boundary, "monotonicity_scheme": "positive_qp_fan"}
+    kwargs = {"collocation_points": points, "boundary_indices": boundary, "stencil": PositiveQPFan()}
     with_howard = {**kwargs, "delta": 4.0, "inner_solver": "howard"}
     if row == "an L1 control cost":
         from mfgarchon.core.hamiltonian import L1ControlCost
 
-        with pytest.raises(ValueError, match=r"QuadraticControlCost.*joint_socp"):
+        with pytest.raises(ValueError, match=r"QuadraticControlCost.*JointSOCP"):
             HJBGFDMSolver(_lq_problem(4, control_cost=L1ControlCost()), **with_howard)
     elif row == "a congestion Hamiltonian":
         from mfgarchon.core.hamiltonian import CongestionHamiltonian
@@ -275,15 +274,10 @@ def test_positive_qp_fan_refuses_what_it_cannot_make_monotone(row):
     elif row == "ghost nodes":
         with pytest.raises(ValueError, match=r"use_ghost_nodes=True\) is refused"):
             HJBGFDMSolver(_lq_problem(4), use_ghost_nodes=True, **with_howard)
-    elif row == "positive_qp_fan= with another scheme":
-        with pytest.raises(ValueError, match=r"read only by monotonicity_scheme='positive_qp_fan'"):
-            HJBGFDMSolver(
-                _lq_problem(4), positive_qp_fan=GuardedFanParameters(), **{**with_howard, "monotonicity_scheme": "none"}
-            )
     else:
         # Without the widened caps, the nodes within about 0.3h of the frame have no fan with every gap below 120.
         with pytest.raises(ValueError, match=r"interior row\(s\) cannot be built.*no fan with every gap at most 120"):
-            HJBGFDMSolver(_lq_problem(4), positive_qp_fan=GuardedFanParameters(widened_caps_deg=()), **with_howard)
+            HJBGFDMSolver(_lq_problem(4), **{**with_howard, "stencil": PositiveQPFan(widened_caps_deg=())})
 
 
 def test_the_positive_laplacian_scales_with_the_cloud():
@@ -293,7 +287,7 @@ def test_the_positive_laplacian_scales_with_the_cloud():
     pytest.importorskip("cvxpy", reason="positive_qp_fan requires cvxpy (the `numerical` extra)")
     points, _ = _cloud(225, "jittered")
     interior = np.arange(225)
-    big = PositiveQPFan(points, interior, GuardedFanParameters())
-    small = PositiveQPFan(points * (1e-3 / L_BOX), interior, GuardedFanParameters())
+    big = PositiveQPFanOperator(points, interior, PositiveQPFan())
+    small = PositiveQPFanOperator(points * (1e-3 / L_BOX), interior, PositiveQPFan())
     scaled = small.laplacian * (1e-3 / L_BOX) ** 2
     assert abs(scaled - big.laplacian).max() <= 1e-10 * abs(big.laplacian).max()

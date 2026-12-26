@@ -1,4 +1,4 @@
-"""#1689 PR 4: ``monotonicity_scheme="positive_qp_fan"`` on reflecting faces -- the mirror row under the paper's
+"""#1689 PR 4: ``stencil=PositiveQPFan()`` on reflecting faces -- the mirror row under the paper's
 obliqueness certificate (eq:bc_gamma_main) and the value-copy row -- against an exact reflected reference, and what it
 refuses (R-D3).
 
@@ -28,8 +28,8 @@ from scipy.special import i0
 from scipy.stats import qmc
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.alg.numerical.gfdm_components import GuardedFanParameters
-from mfgarchon.alg.numerical.gfdm_components.positive_qp_fan import MIRROR_GAMMA0, PositiveQPFan
+from mfgarchon.alg.numerical.gfdm_components import PositiveQPFan
+from mfgarchon.alg.numerical.gfdm_components.positive_qp_fan import MIRROR_GAMMA0, PositiveQPFanOperator
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver, HJBHowardSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
@@ -110,7 +110,7 @@ def _problem(bc, nt=NT):
     )
 
 
-def _solver(problem, points, boundary, **extra):
+def _solver(problem, points, boundary, stencil=PositiveQPFan(), **extra):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return HJBGFDMSolver(
@@ -118,7 +118,7 @@ def _solver(problem, points, boundary, **extra):
             collocation_points=points,
             boundary_indices=boundary,
             delta=0.15,
-            monotonicity_scheme="positive_qp_fan",
+            stencil=stencil,
             inner_solver="howard",
             **extra,
         )
@@ -181,10 +181,10 @@ def test_each_mirror_row_is_the_papers_qp():
 
     points, boundary = _sobol(900)
     interior = np.setdiff1d(np.arange(len(points)), boundary)
-    fan = PositiveQPFan(
+    fan = PositiveQPFanOperator(
         points,
         interior,
-        GuardedFanParameters(),
+        PositiveQPFan(),
         reflecting_faces={(-1.0, 0.0): 0.0, (1.0, 0.0): 1.0, (0.0, -1.0): 0.0, (0.0, 1.0): 1.0},
         reflecting_nodes=boundary,
     )
@@ -268,7 +268,7 @@ def _late_frame_problem(bc, nt=4):
     return problem
 
 
-#: The rows that reach `PositiveQPFan`, whose constructor refuses without cvxpy before anything else. The others are
+#: The rows that reach `PositiveQPFanOperator`, whose constructor refuses without cvxpy before anything else. The others are
 #: refused first.
 _REACHES_THE_POSITIVE_FAN = {
     "an obstacle in a domain with a reflecting face",
@@ -327,7 +327,7 @@ def test_the_reflecting_closure_refuses_what_it_cannot_close(row):
         with pytest.raises(
             ValueError, match=r"no mirror row across it .* no weights meeting the P2 moments were found"
         ):
-            PositiveQPFan(dense, interior, GuardedFanParameters(), reflecting_faces=faces)
+            PositiveQPFanOperator(dense, interior, PositiveQPFan(), reflecting_faces=faces)
         return
     if row == "a layer node failing only the obliqueness certificate":
         # Review 2 agent A's fixture: a node 0.04 off y = 0, 19 face nodes 0.073 to 0.092 either side of it and one node
@@ -340,7 +340,7 @@ def test_the_reflecting_closure_refuses_what_it_cannot_close(row):
         with pytest.raises(
             ValueError, match=r"\[10\.0, 0\.04\]: a layer node .* meets the obliqueness certificate gamma_hat >= 0\.5"
         ):
-            PositiveQPFan(dense, interior, GuardedFanParameters(), reflecting_faces=faces)
+            PositiveQPFanOperator(dense, interior, PositiveQPFan(), reflecting_faces=faces)
         return
     if row == "an obstacle in a domain with a reflecting face":
         from mfgarchon.geometry.implicit import Hypersphere
@@ -361,7 +361,7 @@ def test_the_reflecting_closure_refuses_what_it_cannot_close(row):
                 _frame_problem(no_flux_bc(dimension=2)),
                 points,
                 boundary,
-                positive_qp_fan=GuardedFanParameters(widened_caps_deg=()),
+                stencil=PositiveQPFan(widened_caps_deg=()),
             )
         return
     if row == "a corner given a value-copy row after construction":

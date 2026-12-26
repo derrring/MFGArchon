@@ -1,4 +1,4 @@
-- **`HJBGFDMSolver(monotonicity_scheme="positive_qp_fan", inner_solver="howard")`: the positive-QP Laplacian and
+- **`HJBGFDMSolver(stencil=PositiveQPFan(), inner_solver="howard")`: the positive-QP Laplacian and
   the guarded fan, with Howard's exact sectorwise policy** (#1689 PR 3).
   - A node's Laplacian row is the positive P2 row (`min ||L||^2`, `A^T L = e_lap`, off-centre `L_j >= 0`) over its
     21, 31, 41 or 61 nearest nodes. Its controls range over the sectors of a guarded fan, rays whose adjacent gaps
@@ -12,7 +12,7 @@
   - `HJBHowardSolver(discretisation="guarded_fan", control_cost=...)` is the discretisation it runs on; its policy
     is the exact argmin over each node's sectors, the projection of `control_cost.optimal_control` onto the
     sector's cone.
-  - Parameters: `positive_qp_fan=GuardedFanParameters(...)`, from `mfgarchon.alg.numerical.gfdm_components`, with
+  - Parameters: those of `PositiveQPFan(...)`, from `mfgarchon.alg.numerical.gfdm_components`, with
     defaults at the paper's values. A value outside the range the scheme supports is refused by name, with the
     reason.
   - Scope: two-dimensional, `SeparableHamiltonian` with `QuadraticControlCost`. Its boundary conditions are
@@ -22,5 +22,3 @@
   - Oracle: the decoupled LQ HJB in closed form converges at first order, and each step solves the discrete Bellman
     equation, at control cost 1 and 4, with the minimum over each node's sectors computed independently of the
     scheme's policy.
-- The warning for a missing `monotonicity_scheme` recommends `positive_qp_fan` for a 2-D box with Dirichlet and
-  homogeneous reflecting faces and a `SeparableHamiltonian` with a quadratic control cost, and `joint_socp` otherwise.

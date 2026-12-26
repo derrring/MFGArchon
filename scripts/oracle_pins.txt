@@ -516,7 +516,7 @@ pin    meshless/coverage tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2
 pin    meshless/whole_file slow:tests/unit/test_alg/test_meshless_galerkin_bc_oracles_2512.py
 
 # HJB-GFDM (user ruling 2026-10-22, #2512 comment 6333790265): 16 cells, one oracle for each distinct discrete equation.
-# 10 BC cells, BC type x dimension, on the default configuration: monotonicity_scheme="none" with Newton.
+# 10 BC cells, BC type x dimension, on the default configuration: stencil=None with Newton.
 oracle hjb_gfdm/dirichlet_1d   tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_the_bc_value_reaches_the_solution_at_second_order[dirichlet-uniform-newton]
 oracle hjb_gfdm/dirichlet_1d   tests/unit/test_alg/test_gfdm_bc_value_2513.py::test_the_bc_value_reaches_the_solution_at_second_order[dirichlet-per_face-newton]
 oracle hjb_gfdm/dirichlet_1d   tests/unit/test_alg/test_dirichlet_value_at_its_level_2512.py::test_gfdm_reads_a_dirichlet_value_at_its_level[1-newton]
@@ -554,7 +554,7 @@ oracle hjb_gfdm/no_flux_2d_joint_socp_newton  slow:tests/unit/test_alg/test_gfdm
 oracle hjb_gfdm/no_flux_2d_joint_socp_howard  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[howard-42]
 oracle hjb_gfdm/no_flux_2d_joint_socp_howard  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[howard-3]
 oracle hjb_gfdm/no_flux_2d_joint_socp_howard  slow:tests/unit/test_alg/test_gfdm_no_flux_rate_2d_2512.py::test_joint_socp_converges_at_its_equations_order_on_reflecting_walls[howard-7]
-# positive_qp_fan writes boundary rows of its own (mirror and value-copy rows), so it has its own BC cells: the ones it
+# PositiveQPFan writes boundary rows of its own (mirror and value-copy rows), so it has its own BC cells: the ones it
 # admits, Dirichlet and homogeneous reflecting faces on a 2-D box. Its no_flux_2d cell is also its discretisation cell.
 # Its neumann_2d cell is NEUMANN with a zero datum, which it admits as a reflecting face: a routing cell, listing its
 # routing pin and no_flux_2d's targets (owed by #2512 comments 6333097202 and 6333790265, entered in stage A2a).

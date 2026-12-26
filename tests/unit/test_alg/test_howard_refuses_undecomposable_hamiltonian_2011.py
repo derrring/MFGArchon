@@ -66,12 +66,12 @@ from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 
 L, T, NX, NT = 1.0, 0.2, 21, 10
-# "none" rather than `joint_socp`: what this file pins is Howard's DECOMPOSITION gate, not SOCP
-# stencils. joint_socp needs cvxpy (the `numerical` extra) and would make all 17 tests below skip
+# `stencil=None` rather than `JointSOCP()`: what this file pins is Howard's DECOMPOSITION gate, not SOCP
+# stencils. JointSOCP needs cvxpy (the `numerical` extra) and would make all 17 tests below skip
 # wherever it is absent -- including the accept controls, which is the half you least want silently
 # missing. SOCP itself is covered by test_socp_m_matrix_property, test_socp_stencil_enlargement and
 # test_joint_socp_mirror_symmetry, which are about SOCP.
-BARE_STENCILS = {"monotonicity_scheme": "none"}
+BARE_STENCILS = {"stencil": None}
 
 
 def _first_coord(x):

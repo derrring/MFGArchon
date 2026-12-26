@@ -67,6 +67,7 @@ import pytest
 
 import numpy as np
 
+from mfgarchon.alg.numerical.gfdm_components import JointSOCP
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.mfg_components import MFGComponents
@@ -146,12 +147,8 @@ def test_mms_reaches_gfdm_and_it_converges():
     assert 1.7 < order < 2.3, f"expected ~2, measured {order:.2f} (errors {e_c:.3e} -> {e_f:.3e})"
 
 
-_HOWARD = {
-    "inner_solver": "howard",
-    # "none" rather than joint_socp (cvxpy, the `numerical` extra): this test pins that `source_term`
-    # REACHES the Howard branch, not SOCP stencils.
-    "monotonicity_scheme": "none",
-}
+# The default stencils rather than JointSOCP's: this file pins that `source_term` REACHES the Howard branch.
+_HOWARD = {"inner_solver": "howard"}
 
 
 def test_the_howard_inner_solver_also_honours_the_source():
@@ -229,7 +226,7 @@ def test_the_source_reaches_gfdm_in_2d():
 def test_the_per_point_residual_path_also_honours_the_source():
     """A THIRD arithmetic site, with its own sign, and nothing else reaches it.
 
-    `qp_optimization_level != "none"` switches off the batch residual and uses the per-point
+    `JointSOCP` switches off the batch residual and uses the per-point
     loop, where the source enters at `hjb_gfdm.py` as `H = H + additive_source[i]` -- separate
     from `h_eval.assemble_hjb_residual` (Newton batch) and from `howard_running_cost`'s `-rc`.
     Three sites, three conventions to keep straight. Flipping the sign at that one line leaves
@@ -243,7 +240,7 @@ def test_the_per_point_residual_path_also_honours_the_source():
     # joint_socp is the one scheme that still routes to the per-point loop: the derivative-coefficient
     # QP that did, "qp_m_matrix", is deleted (#1689).
     pytest.importorskip("cvxpy")
-    kw = {"monotonicity_scheme": "joint_socp"}
+    kw = {"stencil": JointSOCP()}
     correct = _linf(21, nt=4, **kw)
     flipped = _linf(21, nt=4, sign=+1.0, **kw)
     assert flipped > 1.0, f"flipped source should not converge on the per-point path, got {flipped:.3e}"

@@ -48,8 +48,8 @@ C = 2.0 * np.pi / L
 K = np.pi / L
 DA1 = -1.0 / (2.0 * T)
 
-_HOWARD = {"inner_solver": "howard", "monotonicity_scheme": "none"}
-_NEWTON = {"monotonicity_scheme": "none"}
+_HOWARD = {"inner_solver": "howard"}
+_NEWTON = {}
 
 
 def _a1(t):

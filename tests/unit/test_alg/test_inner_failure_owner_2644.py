@@ -377,7 +377,6 @@ def test_hjb_gfdm_records_the_residual_of_the_step_it_returns():
         problem,
         collocation_points=x.reshape(-1, 1),
         delta=3.0 * L / (NX - 1),
-        monotonicity_scheme="none",
         max_newton_iterations=1,
         on_inner_failure="record",
     )

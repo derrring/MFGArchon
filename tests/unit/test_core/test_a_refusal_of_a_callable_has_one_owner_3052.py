@@ -607,9 +607,9 @@ def test_gfdms_howard_probe_does_not_hold_a_refusal_in_a_not_implemented_error()
     on[0] = True
     m = np.tile(0.5 + x, (6, 1))
     with pytest.raises(ReadsDisagreeError, match=re.escape("potential")) as refused:
-        HJBGFDMSolver(
-            problem, collocation_points=x[:, None], delta=0.3, inner_solver="howard", monotonicity_scheme="none"
-        ).solve_hjb_system(m, (x - 0.5) ** 2, np.zeros_like(m))
+        HJBGFDMSolver(problem, collocation_points=x[:, None], delta=0.3, inner_solver="howard").solve_hjb_system(
+            m, (x - 0.5) ** 2, np.zeros_like(m)
+        )
     assert type(refused.value) is ReadsDisagreeError
 
 

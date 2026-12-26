@@ -283,10 +283,9 @@ class HJBHowardSolver:
         The MFG problem (used for `Nt`, `T`, `sigma`).
     stencil_provider : HJBGFDMSolver
         A constructed `HJBGFDMSolver`. Howard reads SOCP-corrected `D_lap`/`D_grad` from its
-        `_joint_socp_stencils` (`monotonicity_scheme='joint_socp'`,
-        `monotonicity_application='precompute'`), else from its operator's
+        `_joint_socp_stencils` (`stencil=JointSOCP()`), else from its operator's
         `get_derivative_weights`. Under `discretisation="guarded_fan"` it reads the Laplacian and
-        the fans from `_positive_qp_fan` (`monotonicity_scheme='positive_qp_fan'`) instead, and
+        the fans from `_positive_qp_fan` (`stencil=PositiveQPFan()`) instead, and
         the boundary type check from the same provider. The provider's `collocation_points` and
         boundary-segment classification (`_bc_segment_per_point`) are also consumed.
     alpha_star : Callable | None
@@ -317,7 +316,7 @@ class HJBHowardSolver:
         - `"central"`: bare central gradient. Does NOT preserve monotonicity
           under advection-dominant regime; included for comparison only.
         - `"guarded_fan"` (#1689): the provider's positive-QP Laplacian and guarded fans, from
-          `HJBGFDMSolver(monotonicity_scheme="positive_qp_fan")`. The policy is the exact argmin
+          `HJBGFDMSolver(stencil=PositiveQPFan())`. The policy is the exact argmin
           over each node's fan sectors (`positive_qp_fan.cone_policy`), and each advection row has
           non-negative off-diagonals, so every interior row of the policy-evaluation matrix is an
           M-matrix row. Its boundary rows are the provider's (`_positive_qp_fan_bc_rows`): a
@@ -423,14 +422,14 @@ class HJBHowardSolver:
                     "subclass, a shipped L1ControlCost or BoundedControlCost, an L1 cost regularized, and a cost "
                     "instance holding its own method; 'upwind_projection' and 'upwind_per_axis' for the quadratic and "
                     "bounded costs, but not for an L1 cost's policy, regularized or not, where they did not converge; "
-                    "and HJBGFDMSolver(monotonicity_scheme='joint_socp')."
+                    "and HJBGFDMSolver(stencil=JointSOCP())."
                 )
             if getattr(stencil_provider, "_positive_qp_fan", None) is None or not callable(
                 getattr(stencil_provider, "_positive_qp_fan_closure", None)
             ):
                 raise RuntimeError(
                     "HJBHowardSolver(discretisation='guarded_fan') reads its Laplacian, its fans and its boundary type "
-                    "check from a stencil_provider built with HJBGFDMSolver(monotonicity_scheme='positive_qp_fan'), "
+                    "check from a stencil_provider built with HJBGFDMSolver(stencil=PositiveQPFan()), "
                     "and this one does not carry them (#1689)."
                 )
             if not use_provider_bc_rows:
@@ -448,22 +447,11 @@ class HJBHowardSolver:
                     "HJBHowardSolver: control_cost is read only by discretisation='guarded_fan'; with "
                     f"{discretisation!r} the policy comes from alpha_star and the Lagrangian from control_lagrangian."
                 )
-            # #2066: this REFUSED without `_joint_socp_stencils`, for operators it can obtain
-            # elsewhere. Howard needs D_lap, D_grad and an interior/boundary split; none of those is
-            # SOCP-specific, and `get_derivative_weights` on the live TaylorOperator/LocalRBFOperator
-            # returns the SAME dict keys the SOCP object does -- neighbor_indices, grad_weights,
-            # lap_weights, center_idx_in_neighbors -- which is what `_build_dlap_from_weights` consumes.
-            #
-            # Monotonicity is a real hypothesis (Bokanowski-Maroso-Zidani 2009, see the module
-            # docstring) but it is a hypothesis about CONVERGENCE, not about whether the solve can run,
-            # and this module already ships `discretisation="central"` documented as "Does NOT preserve
-            # monotonicity ... included for comparison only". Refusing here while offering that is
-            # inconsistent. Worse, the old gate did not deliver the property it appeared to guard: a
-            # `joint_socp` run gave SOCP-infeasible interior nodes non-monotone weights -- relaxed rows,
-            # or bare Wendland-Taylor LSQ -- and this check passed anyway, because it tested for the
-            # OBJECT rather than for monotonicity. Since #1689 such a node is refused at construction;
-            # `socp_allow_relaxed_rows=True` lifts the refusal for an infeasible SOCP only, and reports
-            # those rows.
+            # Howard needs D_lap, D_grad and an interior/boundary split. `JointSOCP`'s stencils give the first two, and so
+            # does `get_derivative_weights` on the provider's operator, with the same dict keys. Monotonicity is a
+            # hypothesis of policy iteration's convergence (Bokanowski-Maroso-Zidani 2009, see the module docstring), not
+            # of whether the solve can run, so a provider without `JointSOCP`'s stencils is warned about, not refused
+            # (#2066).
             _socp = getattr(stencil_provider, "_joint_socp_stencils", None)
             _generic = getattr(stencil_provider, "_gfdm_operator", None)
             if _socp is None and getattr(_generic, "get_derivative_weights", None) is None:
@@ -471,15 +459,15 @@ class HJBHowardSolver:
                     "HJBHowardSolver: stencil_provider offers neither `_joint_socp_stencils` nor a "
                     "`_gfdm_operator` exposing `get_derivative_weights`, so there is no source for "
                     "the D_lap/D_grad operators policy evaluation needs. Construct the provider with "
-                    "monotonicity_scheme='joint_socp', monotonicity_application='precompute' for "
-                    "monotone stencils, or with any scheme that builds a Taylor/RBF operator (#2066)."
+                    "HJBGFDMSolver(stencil=JointSOCP()) for monotone interior rows, or with stencil=None, whose "
+                    "Taylor operator gives them (#2066)."
                 )
             if _socp is None:
                 warnings.warn(
                     "HJBHowardSolver: running on non-SOCP stencils. Policy iteration's global "
                     "convergence (Bokanowski-Maroso-Zidani 2009) assumes a MONOTONE scheme, and bare "
                     "Wendland-Taylor weights are not monotone in general. The solve will run; its "
-                    "convergence is not covered by that hypothesis. monotonicity_scheme='joint_socp' gives "
+                    "convergence is not covered by that hypothesis. HJBGFDMSolver(stencil=JointSOCP()) gives "
                     "monotone interior rows (#2066); a boundary row is its BC row, and a no-flux one is not an "
                     "M-matrix row (#1689 comment 6246936251).",
                     UserWarning,
@@ -787,11 +775,7 @@ class HJBHowardSolver:
                     f"previous timestep and return a finite field that answers a different "
                     f"problem. Check the Hamiltonian's decomposition (inner_solver='howard' "
                     f"assumes a quadratic control cost) and the stencil conditioning; "
-                    + (
-                        "monotonicity_scheme='joint_socp' with inner_solver='newton'"
-                        if guarded
-                        else "inner_solver='newton'"
-                    )
+                    + ("stencil=JointSOCP() with inner_solver='newton'" if guarded else "inner_solver='newton'")
                     + " needs no decomposition. (Issue #2072)"
                 )
 

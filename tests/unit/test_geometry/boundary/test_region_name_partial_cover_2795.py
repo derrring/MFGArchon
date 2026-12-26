@@ -140,7 +140,6 @@ def test_a_marked_exit_window_absorbs_only_in_its_cells_on_both_drift_routes_and
         derivative_method="taylor",
         taylor_order=2,
         weight_function="wendland",
-        monotonicity_scheme="none",
     )
     fp = FPParticleSolver(problem, num_particles=2000, seed=7)
     with warnings.catch_warnings():

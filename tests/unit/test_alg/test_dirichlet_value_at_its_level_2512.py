@@ -126,11 +126,7 @@ def test_fem_reads_a_dirichlet_value_at_its_level(arm, d):
 @pytest.mark.parametrize(("d", "inner"), [(1, "newton"), (1, "howard"), (2, "newton")])
 def test_gfdm_reads_a_dirichlet_value_at_its_level(d, inner):
     n = 11 if d == 1 else 7
-    kwargs = (
-        {"monotonicity_scheme": "none"}
-        if inner == "newton"
-        else {"inner_solver": "howard", "monotonicity_scheme": "none"}
-    )
+    kwargs = {} if inner == "newton" else {"inner_solver": "howard"}
     grid = TensorProductGrid(bounds=[(0.0, 1.0)] * d, Nx_points=[n] * d, boundary_conditions=dirichlet_bc(dimension=d))
     u = _exact(_rate(_problem(grid), d), d)
     grid = TensorProductGrid(

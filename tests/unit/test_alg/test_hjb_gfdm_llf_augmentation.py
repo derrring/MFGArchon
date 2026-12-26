@@ -82,7 +82,6 @@ class TestLLFAugmentationPinning:
             solver = HJBGFDMSolver(
                 problem,
                 pts,
-                monotonicity_scheme="none",
                 llf_augmentation=True,
                 llf_l_H=10.0,
             )
@@ -106,9 +105,7 @@ class TestLLFAugmentationPinning:
         problem, pts = problem_and_pts  # problem.volatility = 0.5
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            solver = HJBGFDMSolver(
-                problem, pts, monotonicity_scheme="none", llf_augmentation=True, llf_cone_constant=0.5, llf_l_H=0.01
-            )
+            solver = HJBGFDMSolver(problem, pts, llf_augmentation=True, llf_cone_constant=0.5, llf_l_H=0.01)
         base = solver._llf_sigma_eff.copy()  # nu_i = 0 -> sigma_eff = problem.volatility = 0.5
         n = solver.n_points
         M = np.ones((problem.Nt + 1, n)) / n
@@ -145,7 +142,6 @@ class TestLLFAugmentationPinning:
             solver = HJBGFDMSolver(
                 problem,
                 pts,
-                monotonicity_scheme="none",
                 llf_augmentation=True,
                 llf_l_H=10.0,
             )
@@ -165,7 +161,6 @@ class TestLLFAugmentationPinning:
             solver = HJBGFDMSolver(
                 problem,
                 pts,
-                monotonicity_scheme="none",
                 llf_augmentation=True,
                 llf_l_H=10.0,
             )
@@ -188,7 +183,6 @@ class TestLLFAugmentationPinning:
             solver = HJBGFDMSolver(
                 problem,
                 pts,
-                monotonicity_scheme="none",
                 llf_augmentation=True,
                 llf_l_H=10.0,
             )
@@ -203,7 +197,7 @@ class TestLLFAugmentationPinning:
         sigma_base = float(problem.volatility)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
-            solver = HJBGFDMSolver(problem, pts, monotonicity_scheme="none")
+            solver = HJBGFDMSolver(problem, pts)
         for i in range(min(5, solver.n_points)):
             got = solver._get_volatility_value(i)
             assert abs(got - sigma_base) < 1e-12, f"LLF OFF: _get_volatility_value({i}) = {got} != sigma = {sigma_base}"
@@ -220,12 +214,8 @@ class TestLLFValidation:
     def test_missing_l_H_raises(self, problem_and_pts):
         """llf_augmentation=True without llf_l_H raises ValueError (fail-loud)."""
         problem, pts = problem_and_pts
-        # Suppress unrelated UserWarning from no monotonicity_scheme; ValueError is what
-        # we're testing, and it fires before the warning in the constructor path.
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)
-            with pytest.raises(ValueError, match="llf_l_H"):
-                HJBGFDMSolver(problem, pts, monotonicity_scheme="none", llf_augmentation=True)
+        with pytest.raises(ValueError, match="llf_l_H"):
+            HJBGFDMSolver(problem, pts, llf_augmentation=True)
 
     def test_negative_l_H_raises(self, problem_and_pts):
         """Negative l_H values raise ValueError."""
@@ -236,7 +226,6 @@ class TestLLFValidation:
                 HJBGFDMSolver(
                     problem,
                     pts,
-                    monotonicity_scheme="none",
                     llf_augmentation=True,
                     llf_l_H=-1.0,
                 )
@@ -259,7 +248,6 @@ class TestLLFNumerics:
             solver = HJBGFDMSolver(
                 problem,
                 pts,
-                monotonicity_scheme="none",
                 llf_augmentation=True,
                 llf_l_H=0.0,
             )
@@ -288,7 +276,6 @@ class TestLLFNumerics:
             solver = HJBGFDMSolver(
                 problem,
                 pts,
-                monotonicity_scheme="none",
                 llf_augmentation=True,
                 llf_cone_constant=C,
                 llf_l_H=l_H,
@@ -322,7 +309,6 @@ class TestLLFNumerics:
             solver = HJBGFDMSolver(
                 problem,
                 pts,
-                monotonicity_scheme="none",
                 llf_augmentation=True,
                 llf_cone_constant=C,
                 llf_l_H=l_H_arr,
@@ -344,7 +330,6 @@ class TestLLFNumerics:
             solver_c05 = HJBGFDMSolver(
                 problem,
                 pts,
-                monotonicity_scheme="none",
                 llf_augmentation=True,
                 llf_cone_constant=0.5,
                 llf_l_H=l_H,
@@ -352,7 +337,6 @@ class TestLLFNumerics:
             solver_c10 = HJBGFDMSolver(
                 problem,
                 pts,
-                monotonicity_scheme="none",
                 llf_augmentation=True,
                 llf_cone_constant=1.0,
                 llf_l_H=l_H,
@@ -399,11 +383,10 @@ class TestLLFJacobianEffect:
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
-            solver_off = HJBGFDMSolver(problem, pts, monotonicity_scheme="none")
+            solver_off = HJBGFDMSolver(problem, pts)
             solver_on = HJBGFDMSolver(
                 problem,
                 pts,
-                monotonicity_scheme="none",
                 llf_augmentation=True,
                 llf_l_H=10.0,
             )
@@ -450,7 +433,7 @@ class TestLLFJacobianEffect:
         problem, pts = problem_and_pts
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
-            solver = HJBGFDMSolver(problem, pts, monotonicity_scheme="none", llf_augmentation=True, llf_l_H=10.0)
+            solver = HJBGFDMSolver(problem, pts, llf_augmentation=True, llf_l_H=10.0)
         solver._build_differentiation_matrices()
         assert solver._llf_sigma_eff is not None, "LLF sigma_eff must be populated at init"
 
@@ -492,7 +475,7 @@ class TestLLFJacobianEffect:
         problem, pts = problem_and_pts
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
-            solver = HJBGFDMSolver(problem, pts, monotonicity_scheme="none", llf_augmentation=True, llf_l_H=10.0)
+            solver = HJBGFDMSolver(problem, pts, llf_augmentation=True, llf_l_H=10.0)
         solver._build_differentiation_matrices()
         assert solver._llf_sigma_eff is not None, "LLF sigma_eff must be populated at init"
 

@@ -45,7 +45,7 @@ from mfgarchon.geometry.boundary import BCSegment, BCType, BoundaryConditions, d
 L, T, NX, NT = 2.0, 1.0, 21, 10
 X = np.linspace(0.0, L, NX)
 TERMINALS = {"zero": np.zeros(NX), "constant": np.full(NX, 0.1), "linear": 0.1 + 0.05 * X}
-HOWARD = {"inner_solver": "howard", "monotonicity_scheme": "none"}
+HOWARD = {"inner_solver": "howard"}
 
 
 def _problem(grid):
@@ -72,7 +72,6 @@ def _solve_1d(terminal, **solver_kwargs):
         _problem(grid),
         collocation_points=X.reshape(-1, 1),
         delta=3.0 * L / (NX - 1),
-        monotonicity_scheme="none",
         **solver_kwargs,
     )
     U_T = TERMINALS[terminal]
@@ -137,7 +136,7 @@ def test_both_inner_solvers_impose_it_in_2d(inner, terminal):
     grid = TensorProductGrid(
         bounds=[(0.0, 1.0), (0.0, 1.0)], Nx_points=[n, n], boundary_conditions=dirichlet_bc(dimension=2, value=0.0)
     )
-    kwargs = HOWARD if inner == "howard" else {"monotonicity_scheme": "none"}
+    kwargs = HOWARD if inner == "howard" else {}
     # 2-D Newton does not converge here (above), so both solve under "record" and read the record. The walls asserted
     # below are imposed on the Dirichlet rows whatever the iteration does: measured at #2644's head, |U - g| there is 0.0
     # at every step below NT, Newton's 10 unconverged ones among them; so the row asserts the record's count (#2644

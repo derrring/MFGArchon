@@ -1,4 +1,4 @@
-`test_opted_in_relaxed_rows_are_mains`, #1689's oracle for `socp_allow_relaxed_rows=True`, compared the relaxed
+`test_opted_in_relaxed_rows_are_mains`, #1689's oracle for `JointSOCP(allow_relaxed_rows=True)`, compared the relaxed
 rows' L, D and eps_M with main's captured output at `atol=1e-12`, calling that a floor for cross-platform last bits
 (#2751). It is not one. On Linux the first comparison to fail was row 73's L, off by 2.3e-10. CLARABEL stopping one
 iteration earlier or later in a relaxed solve moves the rows by up to 2.5e-6 in L, 3.0e-5 in D and 6.8e-9 in eps_M,

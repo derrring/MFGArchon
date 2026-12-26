@@ -5,8 +5,8 @@
     `use_ghost_nodes=True`, which keeps its PDE row. Measured with the buffer switched off against on, on 1-D and 2-D clouds, mixed Dirichlet
     and Neumann walls, an obstacle with the visibility filter and local coordinate rotation, under the Newton and the
     Howard inner solvers: the solves were identical, bit for bit.
-  - `HJBGFDMSolver(monotonicity_scheme="joint_socp", use_ghost_nodes=True)` is refused by name. Ghost nodes keep the
-    PDE row at a Neumann boundary node, and `joint_socp` gives monotone weights to interior rows only. The buffer raised
+  - `HJBGFDMSolver(stencil=JointSOCP(), use_ghost_nodes=True)` is refused by name. Ghost nodes keep the
+    PDE row at a Neumann boundary node, and `JointSOCP` gives monotone weights to interior rows only. The buffer raised
     `IndexError` on most such clouds. On a 1-D cloud whose only Neumann node was index 0, whose ghost indices alias the
     cloud's last points, it solved with the buffer's weights in that row, and switching the buffer off moved U by
     2.1e-01.
