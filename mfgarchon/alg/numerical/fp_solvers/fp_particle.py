@@ -1694,7 +1694,7 @@ class FPParticleSolver(BaseFPSolver):
 
         Returns:
             M_solution: Density evolution on grid, shape (Nt+1, *grid_shape), and (Nt+2, *grid_shape) with a callable
-                drift or a volatility that varies (#2412)
+                drift or a volatility that is not a scalar (#2412)
         """
         # potential_field is the name here and drift_field the alias, as in solve_fp_system.
         if potential_field is not None:

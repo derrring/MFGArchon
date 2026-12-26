@@ -104,7 +104,7 @@ class SchemeFamily(Enum):
     FVM = "fvm"  # Finite Volume
     FEM = "fem"  # Finite Element Methods
     GFDM = "gfdm"  # Meshfree GFDM (strong-form, Type B)
-    # Meshfree Galerkin / MLS (weak-form, Type A). Experimental (#3057).
+    # Meshfree Galerkin / MLS (weak-form). Experimental (#3057).
     MESHLESS_GALERKIN = "meshless_galerkin"
     FEEC = "feec"  # Finite Element Exterior Calculus (mixed H(div)/L2, structure-preserving; scaffold)
     PINN = "pinn"  # Physics-Informed Neural Network; no solver of the library has it
