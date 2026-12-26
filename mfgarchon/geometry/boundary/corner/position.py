@@ -1,5 +1,5 @@
 """
-Position-based boundary rules for particles on a box (Issue #521; #2550).
+Position-based boundary rules for particles on a box.
 
 The owners for walls (CONVENTIONS.md § *Particles at a wall*):
 - reflect_positions: Fold reflection (NO_FLUX/REFLECTING BC), through fold_axis, the per-axis fold the 1-D GPU helper
@@ -17,12 +17,6 @@ Corner Handling:
 
     Example: A particle at (-0.1, -0.1) in domain [0,1]x[0,1] is reflected
     to (0.1, 0.1) - diagonal reflection at the corner.
-
-Reference:
-    See Issue #521 for corner handling architecture and design decisions.
-
-Created: 2025-01-25 (Issue #521)
-Refactored: 2026-01-29 (Issue #711 - moved periodic to boundary/periodic.py)
 """
 
 from __future__ import annotations
@@ -37,9 +31,9 @@ if TYPE_CHECKING:
 
 def fold_axis(x: Any, lo: float, hi: float, xp: Any = np, dtype: Any = None) -> Any:
     """
-    One axis of the fold: positions reflected into [lo, hi], with period 2 (hi - lo), on any array namespace with ``%``,
-    ``where``, ``clip``, ``abs``, ``asarray`` and ``finfo`` (NumPy, or torch through a backend's ``array_module``). It is
-    the one fold `reflect_positions` and the 1-D GPU helper both read (#2830).
+    One axis of the fold: positions reflected into [lo, hi], with period 2 (hi - lo), on any array namespace with
+    ``%``, ``where``, ``clip``, ``abs``, ``asarray`` and ``finfo`` (NumPy, or torch through a backend's
+    ``array_module``). It is the one fold `reflect_positions` and the 1-D GPU helper both read.
 
     The second half of a period maps back as lo + (period - pos), which cannot land below lo where the remainder is
     nonnegative. Rounding can still leave a result past a wall: lo + pos, for pos <= L, lands past hi when
@@ -95,8 +89,8 @@ def _within_a_spacing(before: Any, after: Any, low: Any, high: Any, xp: Any, rul
 def _widened(x: Any, dtype: Any, xp: Any) -> Any:
     """``x`` taken to ``dtype`` when that holds more than ``x``'s own dtype (a non-float ``x`` holds less), so that a
     per-axis rule (`fold_axis`, `periodic.wrap_axis`) never computes in a narrower dtype than it returns. Computed
-    narrower and widened afterwards, the result would keep the narrower dtype's bounds, which can lie outside [lo, hi]:
-    float32(1.1) is past 1.1 (#2830)."""
+    narrower and widened afterwards, the result would keep the narrower dtype's bounds, which can lie outside [lo,
+    hi]: float32(1.1) is past 1.1."""
     if dtype is None:
         return x
     try:
@@ -113,9 +107,8 @@ def reflect_positions(
     """
     Reflect positions back into domain using fold reflection (n-D).
 
-    At corners, all dimensions are processed simultaneously, producing
-    diagonal reflection. This is equivalent to 'average' corner strategy
-    for position-based reflection (Issue #521).
+    At corners, all dimensions are processed simultaneously, producing diagonal reflection. This is equivalent to
+    'average' corner strategy for position-based reflection.
 
     The fold reflection algorithm handles particles that travel multiple
     domain widths in a single step, correctly "folding" them back into
@@ -137,11 +130,9 @@ def reflect_positions(
         >>> # (1.2, 0.8) -> (0.8, 0.8) reflection at x boundary
 
     Note:
-        This function is the canonical implementation for position-based
-        boundary reflection. All particle BC handlers should use this.
-        See Issue #521 for corner handling architecture.
+        Every particle BC handler that reflects positions uses this function.
     """
-    # A (d,) point comes back as (d,), and a (1, d) array as (1, d): the shape the input had, not the row count (#2691).
+    # A (d,) point comes back as (d,), and a (1, d) array as (1, d): the shape the input had, not the row count.
     was_1d = np.ndim(positions) == 1
     positions = np.atleast_2d(positions)
     result = positions.copy()
@@ -169,10 +160,10 @@ def reflect_positions(
 
 
 def non_finite_refusal(row: int, position: list[float], count: int, total: int) -> ValueError:
-    """The refusal of a non-finite particle position (#2550), stated once for every reader that makes it:
-    `walls_reached`, and the device check of the 1-D GPU helper (`utils.particle_utils.apply_boundary_conditions_gpu`),
-    which cannot call it on device arrays. ``row`` is the first such row, ``position`` its coordinates as a list, and
-    ``count`` how many of the ``total`` rows are such."""
+    """The refusal of a non-finite particle position, stated once for every reader that makes it: `walls_reached`, and
+    the device check of the 1-D GPU helper (`utils.particle_utils.apply_boundary_conditions_gpu`), which cannot call
+    it on device arrays. ``row`` is the first such row, ``position`` its coordinates as a list, and ``count`` how many
+    of the ``total`` rows are such."""
     return ValueError(
         f"walls_reached: row {row} of the particle positions is not finite, {position} ({count} such row(s) of "
         f"{total}). Its fold, wrap and exit are undefined, so no wall rule can place it: it is refused here, as the "

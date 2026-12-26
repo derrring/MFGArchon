@@ -3,15 +3,12 @@
 Unified geometry protocol for MFG problems.
 
 This module defines the protocols that all geometry objects must satisfy:
-- GeometryProtocol: Core geometry interface (dimension, points, grid)
-- BoundaryAwareProtocol: Boundary information interface (detection, normals, projection)
+- GeometryProtocol: Core geometry interface (dimension, points, grid) and boundary information (detection, normals,
+  projection)
+  - BoundaryAwareProtocol: The same protocol, under a second name
 
 The separation allows BC applicators to work with any geometry that provides
 boundary information, while keeping geometry definition and BC application separate.
-
-Created: 2025-11-05
-Updated: 2025-11-27 - Added BoundaryAwareProtocol for unified BC handling
-Part of: Unified Geometry Parameter Design
 """
 
 from __future__ import annotations
@@ -125,9 +122,7 @@ class GeometryProtocol(Protocol):
                 - num_spatial_points: int - Total number of spatial points
                 - spatial_shape: tuple - Shape of spatial arrays
                 - spatial_bounds: tuple of tuples or None - Bounds [(min, max), ...]
-                - legacy_1d_attrs: dict or None - Legacy 1D attributes (xmin, xmax, etc.)
-
-        Added in v0.10.1 for polymorphic geometry handling.
+                - legacy_1d_attrs: dict or None - 1D attributes (xmin, xmax, etc.)
         """
         ...
 
@@ -147,8 +142,7 @@ class GeometryProtocol(Protocol):
             - Unstructured/meshfree: (N,) where N is total number of points
 
         Notes:
-            This method replaces legacy problem.Nx, problem.Ny attributes.
-            All solvers should use geometry.get_grid_shape() instead.
+            Every solver reads the shape here.
 
         Examples:
             >>> # 1D grid
@@ -169,9 +163,7 @@ class GeometryProtocol(Protocol):
             May return None if BCs are not yet specified (deferred to solve time).
 
         Notes:
-            This is the standard method all solvers should use to access BCs.
-            Replaces inconsistent patterns like get_boundary_handler() and
-            direct attribute access.
+            This is the method every solver should use to access BCs.
         """
         ...
 
@@ -231,7 +223,7 @@ class GeometryProtocol(Protocol):
         """
         Get outward unit normal vectors at boundary points.
 
-        Universal Outward Normal Convention (Issue #661):
+        Outward normal convention:
             - n points FROM domain interior TO exterior
             - ∂u/∂n > 0 means u increases in the outward direction
             - For reflecting BC: particle velocity component along n reverses sign
@@ -314,7 +306,7 @@ class GeometryProtocol(Protocol):
         ...
 
     # =========================================================================
-    # Boundary Helper Methods (Added for Issue #545 - Unified BC Workflow)
+    # Boundary Helper Methods
     # =========================================================================
 
     def get_boundary_indices(
@@ -336,13 +328,12 @@ class GeometryProtocol(Protocol):
             Array of indices (1D integer array) of boundary points
 
         Example:
-            >>> geometry = TensorGrid(dimension=2, bounds=[(0, 1), (0, 1)], Nx=50, Ny=50)
+            >>> geometry = TensorProductGrid(
+            ...     bounds=[(0, 1), (0, 1)], Nx_points=[51, 51], boundary_conditions=no_flux_bc(dimension=2)
+            ... )
             >>> collocation_points = geometry.get_collocation_points()
             >>> boundary_indices = geometry.get_boundary_indices(collocation_points)
             >>> boundary_points = collocation_points[boundary_indices]
-
-        Added:
-            v0.16.17 for Issue #545 (Unified BC workflow)
         """
         on_boundary = self.is_on_boundary(points, tolerance)
         return np.where(on_boundary)[0]
@@ -368,16 +359,15 @@ class GeometryProtocol(Protocol):
             - normals: Array of shape (m, d) - outward unit normals at boundary points
 
         Example:
-            >>> geometry = TensorGrid(dimension=2, bounds=[(0, 1), (0, 1)], Nx=50, Ny=50)
+            >>> geometry = TensorProductGrid(
+            ...     bounds=[(0, 1), (0, 1)], Nx_points=[51, 51], boundary_conditions=no_flux_bc(dimension=2)
+            ... )
             >>> collocation_points = geometry.get_collocation_points()
             >>> boundary_indices, normals = geometry.get_boundary_info(collocation_points)
             >>>
             >>> # Apply boundary reflection (particle solver)
             >>> for idx, normal in zip(boundary_indices, normals):
             ...     velocities[idx] = reflect_velocity(velocities[idx], normal)
-
-        Added:
-            v0.16.17 for Issue #545 (Unified BC workflow)
         """
         boundary_indices = self.get_boundary_indices(points, tolerance)
 
@@ -393,11 +383,10 @@ class GeometryProtocol(Protocol):
 
 
 # =============================================================================
-# Backward Compatibility Alias
+# A second name for GeometryProtocol
 # =============================================================================
 
-# BoundaryAwareProtocol is now merged into GeometryProtocol
-# Every domain has a boundary - boundary methods are mandatory
+# Every domain has a boundary, so the boundary methods are mandatory and part of GeometryProtocol
 BoundaryAwareProtocol = GeometryProtocol  # Deprecated alias
 
 
@@ -548,8 +537,7 @@ def is_boundary_aware(geometry: object) -> bool:
     """
     Check if an object implements GeometryProtocol (which includes boundary methods).
 
-    Since boundary methods are now mandatory in GeometryProtocol, this is
-    equivalent to is_geometry_compatible().
+    The boundary methods are mandatory in GeometryProtocol, so this is equivalent to is_geometry_compatible().
 
     Args:
         geometry: Object to check
@@ -572,7 +560,7 @@ def validate_boundary_aware(geometry: object) -> None:
     """
     Validate that an object implements GeometryProtocol (including boundary methods).
 
-    Since boundary methods are now mandatory, this validates the full protocol.
+    The boundary methods are mandatory, so this validates the full protocol.
 
     Args:
         geometry: Object to validate
@@ -617,7 +605,6 @@ def detect_geometry_type(geometry: object) -> GeometryType:
         >>> detect_geometry_type(network)
         <GeometryType.NETWORK: 'network'>
     """
-    # Issue #543: Use try/except instead of hasattr() for optional attribute
     # Check for explicit geometry_type attribute
     try:
         geom_type = geometry.geometry_type

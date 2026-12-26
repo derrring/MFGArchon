@@ -84,7 +84,7 @@ def args_to_config(args: argparse.Namespace) -> dict[str, Any]:
     }
 
     # max_iterations and tolerance are not in the configuration: run_solver_from_cli hands them to the solve as its
-    # explicit arguments (#2922)
+    # explicit arguments
 
     # Execution parameters
     config["execution"] = {"verbose": args.verbose and not args.quiet}
@@ -221,7 +221,7 @@ def main():
 
 if __name__ == "__main__":
     # Entry point: catch library exceptions and convert to exit codes
-    # This is the ONLY place sys.exit() should be called (Issue #546)
+    # This is the only place sys.exit() should be called
     try:
         main()
     except Exception as e:

@@ -25,8 +25,6 @@ Discretization Methods:
 - Use TensorProductGrid for finite difference solvers (all dimensions)
 - Use Mesh* (Gmsh) for FEM/FVM problems (d≤3)
 - Use implicit.* (SDF) for high-dimensional particle-collocation (d≥4)
-
-Note: SimpleGrid1D/2D/3D have been removed. Use TensorProductGrid instead.
 """
 
 from __future__ import annotations
@@ -78,13 +76,13 @@ from .graph import (
     maze_VoronoiGenerator,
 )
 
-# Network backend (from graph subdirectory - canonical location)
+# Network backend
 from .graph.network_backend import NetworkBackendType, OperationType, get_backend_manager, set_preferred_backend
 
-# Legacy network imports (from old file names - now in graph subdirectory)
+# Networks
 from .graph.network_geometry import compute_network_statistics, create_network
 
-# Grid geometry - Import from subdirectories (canonical locations)
+# Grid geometry
 from .grids.tensor_grid import TensorProductGrid
 
 # Implicit geometry
@@ -119,7 +117,7 @@ from .masks import (
 # Mesh geometry
 from .meshes import Mesh1D, Mesh2D, Mesh3D, MeshData, MeshManager, MeshPipeline, MeshVisualizationMode
 
-# Region predicate factories (BC Roadmap Phase 1.3)
+# Region predicate factories
 from .predicates import box_region, halfspace_region, sdf_region, sphere_region
 
 # Unified geometry protocol
@@ -137,7 +135,7 @@ from .protocol import (
     validate_geometry,
 )
 
-# Geometry traits (Issue #732 Tier 1b)
+# Geometry traits
 from .traits import (
     BoundaryAware,
     BoundaryDef,
@@ -170,7 +168,7 @@ __all__ = [
     # Unified geometry protocol
     "GeometryProtocol",
     "GeometryType",
-    # Geometry traits (Issue #732 Tier 1b)
+    # Geometry traits
     "ConnectivityType",
     "StructureType",
     "BoundaryDef",
@@ -180,7 +178,7 @@ __all__ = [
     "AMRNotImplementedError",
     "create_amr_grid",
     "is_adaptive",
-    # Cloud geodesic distance (Issue #1093)
+    # Cloud geodesic distance
     "compute_geodesic_distance",
     "build_geodesic_field",
     # Boundary-aware protocol
@@ -211,7 +209,7 @@ __all__ = [
     "ImplicitDomain",
     "IntersectionDomain",
     "UnionDomain",
-    # Region predicate factories (BC Roadmap Phase 1.3)
+    # Region predicate factories
     "box_region",
     "sphere_region",
     "sdf_region",

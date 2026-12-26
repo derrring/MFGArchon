@@ -1,72 +1,23 @@
 """One owner for the implicit (theta-scheme) diffusion step at a Neumann wall.
 
-WHY THIS EXISTS (#2237). Six implementations of this step were in the library. Five produced the
-SAME operator and one produced a different one, with no single place recording which was which.
-Measured by reconstructing each one's operator from its action on the standard basis -- not by
-reading the code, which had already produced three wrong conclusions:
+On an endpoint-inclusive grid the wall lies on the end node and that node owns h/2, so the mass is the trapezoid
+integral, with weights ``w = (1/2, 1, ..., 1, 1/2)``, and not the uniform sum. Each of the two walls conserves one of
+them exactly, and neither conserves both:
 
-    implementation                                        vs #1        1^T A = 1^T ?
-    hjb_sl_adi.solve_implicit_diffusion_1d                --           yes (1.1e-16)
-    hjb_sl_adi.solve_1d_diffusion_along_axis (ADI)        1.11e-16     yes (1.1e-16)
-    fp_semi_lagrangian_adjoint (FPSLSolver, inline)       0.000e+00    yes (1.1e-16)
-    adjoint.operators.build_diffusion_matrix_1d           2.22e-16     yes (1.1e-16)
-    fp_semi_lagrangian (FPSLJacobianSolver, inline)       2.72e-02     no  (0.972 to 1.027)
+- ``half_wall``: the wall row carries half the interior coefficient. It conserves ``sum(m)``, and is first order at the
+  wall.
+- ``mirror``: the ghost-point reflection ``u_{-1} = u_1``, the full ``2*theta*alpha``. It conserves the trapezoid
+  integral, and is second order at the wall.
 
-at N = 7, sigma = 0.4, dt = 0.01, alpha = 0.0288, all at theta = 0.5. The last row's solver was
-removed in #1756. The first row was named
-`solve_crank_nicolson_diffusion_1d` until #2463 made theta a parameter of the SL pair. `adjoint.operators.build_diffusion_matrix_2d` is
-the sixth and is not in that table: the census probed the 1D path, so a 2D assembly carrying its
-own copy of the same wall was invisible to it. It was found afterwards by sweeping the tree for a
-`dt/dx^2` expression beside a tridiagonal assembly, with the five above as the control.
+So ``mirror`` is the wall of this grid, and every caller names it. ``half_wall`` has no caller. It stays so that
+`tests/unit/test_utils/test_neumann_cn_wall_2237.py` can show that each wall conserves its own measure and not the
+other.
 
-THE TWO WALLS, and which measure each conserves. On an endpoint-inclusive grid the wall lies ON the
-end node and that node owns h/2, so the mass is the TRAPEZOID integral, weights
-``w = (1/2, 1, ..., 1, 1/2)`` -- not the uniform sum. The two walls each conserve one of them
-exactly and neither conserves both. Measured on the step operator A, n = 5/9/21:
+This holds for this module's callers and not for the library. A tensor diffusion pads its ghosts by the edge value in
+1-D and at a Neumann wall in 3-D and above, which is the half wall (#2801).
 
-                    max|1^T A - 1^T|          max|w^T A - w^T|
-    ``half_wall``   0 / 4.4e-16 / 2.2e-16     6.3e-03 / 2.4e-02 / 1.2e-01
-    ``mirror``      1.3e-02 / 4.8e-02 / 2.2e-01   2.2e-16 / 2.2e-16 / 3.3e-16
-
-- ``half_wall`` -- the wall row carries HALF the interior coefficient. Conserves ``sum(m)``.
-- ``mirror`` -- the ghost-point reflection ``u_{-1} = u_1``, the full ``2*theta*alpha``. Conserves
-  the trapezoid integral. Second order at the wall: EOC 2.00, 2.00, 2.00 against an exact heat
-  solution, against 0.73, 0.87, 0.94 for ``half_wall``, and 1.7e3 times more accurate at nx = 161.
-
-THIS IS NOT AN OPEN TRADE-OFF; #2145 SETTLED IT. On this grid ``w^T L = 0`` is the
-statement that holds and ``1^T L = 0`` is column conservation under the wrong weights, so the half
-wall pays its accuracy for nothing. #2145 moved `LaplacianOperator`'s matrix onto the mirror stencil.
-
-#2243 MOVED THE REST. Every call site OF THIS MODULE now names ``mirror``; ``half_wall`` has none.
-Measured in the PR that closed #2243 -- the wall EOC 0.73/0.87/0.94 -> 2.00/2.00/2.00 through the
-shipped routines, and `FPSLSolver` landing exactly on `FPSLJacobianSolver`, which had ``mirror``
-from the start (that solver was removed in #1756).
-
-**That is a statement about this module's consumers and NOT about the library.** A separate family
-implements the same wall through ghost padding rather than through a stencil, and is still on the
-half wall: `geometry.boundary` ZeroGradientCalculator, and `operators.differential.DiffusionOperator` with a tensor,
-in 1-D and at a Neumann wall in 3-D and above (#2801). They were consistent with the SL/CN family before #2243 and are not now. Filed separately; do not read the paragraph above as
-covering them.
-
-``half_wall`` REMAINS A NAME, with no caller, and deliberately: it is what makes the pin in
-`tests/unit/test_utils/test_neumann_cn_wall_2237.py` discriminating. That test asserts each wall
-conserves its own measure AND measurably not the other, so deleting the loser would leave a check
-that passes on any wall. Keeping it costs one dict entry; it is not an offer, and `treatment` has
-no default so nothing acquires it by omission.
-
-One caution that outlived the switch, [FIXED 2026-09-06, #2260]: the library carried two mass
-conventions, and they paired with the two walls. `utils.numerical.flux_diagnostics.compute_mass_conservation_error`
-used ``sum(M) * cell_volume``, which ``half_wall`` conserved; the ``np.trapezoid`` sites are the
-ones ``mirror`` conserves. Since #2243 the solvers are all on ``mirror``, so a mass check written
-with the rectangle rule reported drift that was the convention's and not the solver's -- exactly the
-shape of the eight failures #2233 hit and #2189 recorded after #2145, and what made an
-exactly-conservative SL solve read as ~2.7% drift and ``is_conservative=False`` (#2260).
-`compute_mass_conservation_error` now uses the grid measure (`quadrature_weights_nd`), the same one
-``mirror`` conserves, so this caution no longer applies to it. A caller with its own
-``sum(M) * cell_volume`` inline is still on the wrong convention.
-
-What each wall does is pinned in `tests/unit/test_utils/test_neumann_cn_wall_2237.py`, against both
-weightings and against an exact heat solution -- oracles independent of the scheme.
+A caller that measures mass as ``sum(M) * cell_volume`` sees a drift under ``mirror`` that is the rectangle rule's and
+not the solver's. `utils.numerical.flux_diagnostics.compute_mass_conservation_error` measures it on the grid's weights.
 """
 
 from __future__ import annotations
@@ -99,12 +50,10 @@ _WALL_FACTOR: dict[str, float] = {"half_wall": 1.0, "mirror": 2.0}
 def wall_factor(treatment: WallTreatment) -> float:
     """How many interior coefficients the wall row carries: 1.0 for ``half_wall``, 2.0 for ``mirror``.
 
-    The whole difference between the two treatments is this number, so it has one definition. It is
-    exposed separately from `neumann_cn_stencil` because a consumer may hold the wall decision
-    without holding a diffusion number: `adjoint.operators._build_1d_laplacian` assembles the bare
-    negative Laplacian (interior row ``[-1, 2, -1]``, wall row ``[factor, -factor]``) and ``alpha``
-    enters later, at the caller. Before #2243 that site carried its own ``1.0``, which is how it
-    stayed outside #2237's census.
+    The whole difference between the two treatments is this number, so it has one definition. It is exposed separately
+    from `neumann_cn_stencil` because a consumer may hold the wall decision without holding a diffusion number:
+    `adjoint.operators._build_1d_laplacian` assembles the bare negative Laplacian (interior row ``[-1, 2, -1]``, wall
+    row ``[factor, -factor]``) and ``alpha`` enters later, at the caller.
     """
     factor = _WALL_FACTOR.get(treatment)
     if factor is None:
@@ -121,11 +70,9 @@ def wall_factor(treatment: WallTreatment) -> float:
 class NeumannCNStencil:
     """Every coefficient of the theta-scheme at a zero-flux wall, derived in one place.
 
-    The six implementations #2237 found each recomputed all of these, and agreed on all but
-    ``factor``. They are exposed as numbers rather than as an assembled operator because the
-    consumers want different products from them -- a stepped field, the diagonals of a batched
-    Thomas solve, a sparse matrix -- and forcing one product on all three would replace a
-    duplicated constant with a worse coupling.
+    They are exposed as numbers rather than as an assembled operator because the consumers want different products
+    from them -- a stepped field, the diagonals of a batched Thomas solve, a sparse matrix -- and forcing one product
+    on all three would replace a duplicated constant with a worse coupling.
 
     ``implicit`` names the operator on ``u^{n+1}``, ``explicit`` the one on ``u^n``:
 
@@ -156,7 +103,7 @@ class NeumannCNStencil:
 
 
 def cn_alpha(dt: float, volatility: float, dx: float) -> float:
-    """The diffusion number ``alpha = D dt / dx^2``, with ``D = sigma^2 / 2`` (#811, one owner)."""
+    """The diffusion number ``alpha = D dt / dx^2``, with ``D = sigma^2 / 2``."""
     return diffusion_from_volatility(volatility) * dt / dx**2
 
 
@@ -168,14 +115,9 @@ def neumann_cn_stencil(
 ) -> NeumannCNStencil:
     """Derive the stencil for one theta-step at the diffusion number ``alpha`` (see `cn_alpha`).
 
-    ``treatment`` selects the wall row and nothing else; the interior is identical either way. It
-    is required rather than defaulted: the defect this module was written for is six call sites
-    each carrying a wall nobody had to state, and a default would let a seventh do the same. There
-    WAS a seventh -- `adjoint.operators._build_1d_laplacian`, found while doing #2243, invisible to
-    #2237's census because it holds the wall without holding ``alpha``; it now shares this module's
-    `wall_factor`. See the module docstring for what each treatment conserves, measured. Callers
-    holding ``alpha`` already -- the ADI sweep does -- pass it straight in; nothing here needs
-    ``dt``, ``sigma`` or ``dx``.
+    ``treatment`` selects the wall row and nothing else; the interior is identical either way. It is required, since
+    neither wall is a safe default: the module docstring says what each one conserves. Callers holding ``alpha``
+    already -- the ADI sweep does -- pass it straight in; nothing here needs ``dt``, ``sigma`` or ``dx``.
     """
     factor = wall_factor(treatment)
     implicit_off = -theta * alpha
@@ -211,9 +153,8 @@ def neumann_cn_step(
     Solves ``(I - theta*alpha*L) u^{n+1} = (I + (1-theta)*alpha*L) u^n`` with
     ``alpha = D dt / dx^2`` and ``D = sigma^2 / 2`` taken from the single owner of that conversion.
 
-    ``treatment`` selects the wall row and nothing else; the interior is identical either way, and
-    it has no default -- see `neumann_cn_stencil`. What each conserves, and the accuracy each
-    costs, is in the module docstring, measured.
+    ``treatment`` selects the wall row and nothing else; the interior is identical either way, and it has no default
+    -- see `neumann_cn_stencil`. What each conserves, and its order at the wall, is in the module docstring.
     """
     values = np.asarray(u, dtype=float)
     if values.ndim != 1:

@@ -54,7 +54,7 @@ class MCConfig:
     control_function: Callable[[NDArray], NDArray] | None = None
 
     # Adaptive sampling
-    _: KW_ONLY  # the fields below are keyword-only (#2648)
+    _: KW_ONLY  # the fields below are keyword-only
     error_tolerance: float = 1e-3
 
     # Stratification (for stratified sampling)
@@ -157,10 +157,9 @@ class StratifiedMCSampler(MCSampler):
     def sample(self, num_samples: int) -> NDArray:
         """Generate stratified samples: ``num_samples // strata**d`` uniform points in every stratum.
 
-        Every stratum must get a point, so ``num_strata_per_dim**d`` greater than ``num_samples`` is refused (#2648):
-        it used to keep the first ``num_samples`` strata in C order, which confines the first coordinate to its low
-        strata -- at d = 5 with the defaults, the mean of x0 came back 0.05 against 0.5. When ``num_samples`` is not
-        a multiple of the strata, the remainder is not drawn, and the estimate uses the points that were.
+        Every stratum must get a point, so ``num_strata_per_dim**d`` greater than ``num_samples`` is refused: a point
+        in only some of them would confine the sample to those. When ``num_samples`` is not a multiple of the strata,
+        the remainder is not drawn, and the estimate uses the points that were.
         """
         strata_per_dim = self.config.num_strata_per_dim
         total_strata = strata_per_dim**self.dimension
@@ -253,12 +252,12 @@ class QuasiMCSampler(MCSampler):
 class ImportanceMCSampler(MCSampler):
     """Importance sampling: draw from a density p on the domain and estimate an integral as mean(f / p).
 
-    Contract (#2648, ruling 8): ``importance_function`` is a probability density on the domain D -- finite,
-    non-negative, positive wherever the integrand is non-zero -- whose integral Z over D is 1. The expectation of the
-    estimate is then the integral of f over D divided by Z, which is unbiased at Z = 1, and a density matched to the
-    integrand gives a zero-variance estimate. A density that vanishes where f does not misses that part of the
-    integral; the sampler keeps its check points where p = 0, and ``monte_carlo_integrate`` estimates the missing part
-    there (`_refuse_integrand_outside_the_support`).
+    Contract: ``importance_function`` is a probability density on the domain D -- finite, non-negative, positive
+    wherever the integrand is non-zero -- whose integral Z over D is 1. The expectation of the estimate is then the
+    integral of f over D divided by Z, which is unbiased at Z = 1, and a density matched to the integrand gives a
+    zero-variance estimate. A density that vanishes where f does not misses that part of the integral; the sampler
+    keeps its check points where p = 0, and ``monte_carlo_integrate`` estimates the missing part there
+    (`_refuse_integrand_outside_the_support`).
 
     - **``NORMALIZATION_TOL``** is the floor of the relative mass error these checks let through. It is read twice:
       the normalization window is max(``NORMALIZATION_TOL``, 4 check errors), and up to ``NORMALIZATION_TOL`` of the
@@ -371,9 +370,7 @@ class PoissonDiskSampler(MCSampler):
     """
     Poisson Disk Sampling using Bridson's algorithm.
 
-    Guarantees minimum distance between points, preventing ill-conditioned
-    GFDM stencils from point clustering. This is essential for meshfree
-    methods where point spacing affects numerical stability.
+    Guarantees a minimum distance between points, so that no GFDM stencil is ill-conditioned by clustered ones.
 
     The algorithm uses a background grid for O(1) neighbor lookups,
     achieving O(N) overall complexity.
@@ -641,7 +638,7 @@ class ControlVariates:
         return reduced_values
 
 
-#: The ``sampling_method`` values ``monte_carlo_integrate`` dispatches; any other is refused (#2648, ruling 8).
+#: The ``sampling_method`` values ``monte_carlo_integrate`` dispatches; any other is refused.
 SAMPLING_METHODS = ("uniform", "stratified", "sobol", "halton", "latin_hypercube", "importance")
 
 
@@ -752,10 +749,10 @@ def _refuse_integrand_outside_the_support(
     here; the part it sees is the draw's own estimate of the integral of |f| over p > 0 (``scale`` times the mean
     |contribution|). A missing fraction above ``ImportanceMCSampler.NORMALIZATION_TOL`` is refused, naming the
     fraction and the check point where |f| is largest -- a mass criterion, so an f that is merely subnormal where p
-    underflows to 0 is not refused while the draw sees some of |f| (review 2 of #2664). Where the draw sees none of it,
-    the fraction is 1 however small |f| is there, and the refusal stands (review 4). A NaN or infinite f at such a point is refused by name, since
-    no fraction of it can be formed (review 3). Both masses are taken relative to the larger of the largest |f| there
-    and the largest |contribution| drawn, so neither sum overflows. Sampled: a miss between check points is not seen (#2648)."""
+    underflows to 0 is not refused while the draw sees some of |f|. Where the draw sees none of it, the fraction is 1
+    however small |f| is there, and the refusal stands. A NaN or infinite f at such a point is refused by name, since
+    no fraction of it can be formed. Both masses are taken relative to the larger of the largest |f| there and the
+    largest |contribution| drawn, so neither sum overflows. Sampled: a miss between check points is not seen."""
     points = sampler.zero_density_points
     if len(points) == 0:
         return
@@ -863,14 +860,14 @@ def adaptive_monte_carlo(
 def integrate_gaussian_quadrature_mc(
     mean: NDArray, cov: NDArray, integrand: MCIntegrand, num_samples: int = 10000, seed: int | None = None
 ) -> MCResult:
-    """The integral of ``integrand`` over all of R^d, by importance sampling from N(mean, cov) (#2648, ruling 8).
+    """The integral of ``integrand`` over all of R^d, by importance sampling from N(mean, cov).
 
-    This is not the Gaussian-weighted expectation E_N[f] that Gauss-Hermite quadrature computes. The points are
-    drawn from N(mean, cov) directly and the estimate is mean(f(x) / p(x)), p the normal density, unbiased for the
-    integral of f over R^d. Its variance is finite only when the integral of f^2 / p is: an integrand with heavier
-    tails than the Gaussian, or one that is not integrable (f = 1), gives an estimate whose standard error means
-    nothing. f / p is formed in log space and rescaled by its largest value in the draw before averaging, so neither
-    p nor 1 / p overflows on its own (review 2 of #2664); the estimate overflows only when that largest f / p does.
+    This is not the Gaussian-weighted expectation E_N[f] that Gauss-Hermite quadrature computes. The points are drawn
+    from N(mean, cov) directly and the estimate is mean(f(x) / p(x)), p the normal density, unbiased for the integral
+    of f over R^d. Its variance is finite only when the integral of f^2 / p is: an integrand with heavier tails than
+    the Gaussian, or one that is not integrable (f = 1), gives an estimate whose standard error means nothing. f / p
+    is formed in log space and rescaled by its largest value in the draw before averaging, so neither p nor 1 / p
+    overflows on its own; the estimate overflows only when that largest f / p does.
 
     ``cov`` must be symmetric positive definite, and is refused by name otherwise. ``seed`` fixes the draw.
     """
@@ -885,7 +882,7 @@ def integrate_gaussian_quadrature_mc(
             f"integrate_gaussian_quadrature_mc: cov must be a symmetric {len(mean)}x{len(mean)} matrix; a Cholesky "
             "factor would read only its lower triangle."
         )
-    # Cholesky, not inv() (Issue #1066): stable for an ill-conditioned covariance, and its diagonal gives log det.
+    # Cholesky, not inv(): stable for an ill-conditioned covariance, and its diagonal gives log det.
     try:
         factor = np.linalg.cholesky(cov)
     except np.linalg.LinAlgError as exc:
@@ -960,15 +957,15 @@ def sample_from_density(
         Random seed for reproducibility.
     navigable : callable or None, default=None
         ``navigable(x)``, read by name with ``x`` a coordinate tuple, is a boolean array saying where a particle may
-        be: ``lambda x: domain.contains(np.stack(x, axis=-1))`` for a domain with obstacles. When given, every returned particle is navigable
-        (#2688):
+        be: ``lambda x: domain.contains(np.stack(x, axis=-1))`` for a domain with obstacles. When given, every
+        returned particle is navigable:
 
         - A jitter that lands where ``navigable`` is False is redrawn within the same cell, so the cell's mass
           goes to its navigable part. Nothing is clipped or dropped.
-        - The cells carrying mass with no navigable point on a 5-per-axis probe lattice hold mass inside an
-          obstacle, which moving would change the caller's measure. Their share of the mass, over every cell
-          that carries any, goes to `mass_fabrication_gate.leave_out_or_raise`: above its threshold the sample is
-          refused, naming the share; at or below it those cells are left out (#2706).
+        - The cells carrying mass with no navigable point on a 5-per-axis probe lattice hold mass inside an obstacle,
+          which moving would change the caller's measure. Their share of the mass, over every cell that carries any,
+          goes to `mass_fabrication_gate.leave_out_or_raise`: above its threshold the sample is refused, naming the
+          share; at or below it those cells are left out.
         - The uniform fallbacks, for a zero density or degenerate probabilities, redraw the same way over the
           bounding box.
 
@@ -1083,7 +1080,7 @@ _MAX_REDRAW_ROUNDS = 1000
 def _leave_out_cells_with_no_navigable_point(
     probs: NDArray, coordinates: list[NDArray], navigable: Callable[..., NDArray | bool]
 ) -> NDArray:
-    """The cell probabilities with the cells that hold no navigable point left out, or a refusal (#2688, #2706).
+    """The cell probabilities with the cells that hold no navigable point left out, or a refusal.
 
     A cell carrying mass whose probe lattice -- 5 points per axis, the node among them -- has no navigable point holds
     mass outside the navigable set, which no redraw within the cell can place. Its share of the mass, over every cell that
@@ -1134,7 +1131,7 @@ def _redraw_until_navigable(
     navigable: Callable[..., NDArray | bool],
     within: str,
 ) -> None:
-    """Redraw, in place, the particles where ``navigable`` is False, until none is (#2688)."""
+    """Redraw, in place, the particles where ``navigable`` is False, until none is."""
     pending = np.flatnonzero(~np.asarray(read_region(navigable, particles, role="navigable", moving=True), dtype=bool))
     for _ in range(_MAX_REDRAW_ROUNDS):
         if pending.size == 0:

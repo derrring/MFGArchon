@@ -16,7 +16,7 @@ Available Stencils:
         - gradient_forward: 1st-order, positive bias
         - gradient_backward: 1st-order, negative bias
         - gradient_upwind: the Rouy-Tourin upwind momentum (`upwind_momentum`'s preset)
-        - upwind_momentum / upwind_momentum_derivatives: the HJB numerical Hamiltonian's momentum (#2313)
+        - upwind_momentum / upwind_momentum_derivatives: the HJB numerical Hamiltonian's momentum
 
     Second-order derivatives:
         - laplacian_stencil_1d: Standard 3-point stencil
@@ -34,8 +34,6 @@ Usage:
 Note:
     For boundary-aware operators with LinearOperator interface,
     use mfgarchon.operators.differential instead.
-
-Created: 2026-01-24 (Operator module reorganization)
 """
 
 from mfgarchon.operators.stencils.finite_difference import (

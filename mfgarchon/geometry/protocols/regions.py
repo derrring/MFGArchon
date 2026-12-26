@@ -22,9 +22,6 @@ Example:
         value=1.0,
         boundary="inlet",  # References marked region
     )
-
-Created: 2026-01-17 (Issue #590 - Phase 1.1)
-Part of: Geometry & BC Architecture Implementation (Issue #589)
 """
 
 from __future__ import annotations
@@ -43,7 +40,7 @@ class SupportsBoundaryNormal(Protocol):
     """
     Geometry can compute outward normal vectors at boundary points.
 
-    Universal Outward Normal Convention (Issue #661):
+    Outward normal convention:
         - n points FROM domain interior TO exterior
         - ∂u/∂n > 0 means u increases in the outward direction
         - For reflecting BC: velocity component along n reverses sign
@@ -250,8 +247,6 @@ class SupportsRegionMarking(Protocol):
         >>> geometry.mark_region("exit", predicate=lambda x: x[1] > 0.9)
         >>> inlet_mask = geometry.get_region_mask("inlet")
         >>> both_mask = geometry.intersect_regions("inlet", "exit")
-
-    Created: 2026-01-17 (Issue #590 - Phase 1.3)
     """
 
     def mark_region(

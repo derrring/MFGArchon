@@ -12,7 +12,7 @@ Mathematical Background:
 
     The full gradient ∇u = (∂u/∂x₁, ..., ∂u/∂xd) is a tuple of PartialDerivOperators.
 
-Relationship to DirectDerivOperator (Issue #658):
+Relationship to DirectDerivOperator:
     Mathematically, ∂u/∂xᵢ = eᵢ·∇u where eᵢ is the unit vector along axis i.
     Thus PartialDerivOperator is a special case of DirectDerivOperator.
 
@@ -26,11 +26,6 @@ Relationship to DirectDerivOperator (Issue #658):
 References:
     - LeVeque (2007): Finite Difference Methods for ODEs and PDEs
     - Strang (2007): Computational Science and Engineering
-
-Created: 2026-01-17 (Issue #595 - Operator Refactoring)
-Part of: Issue #590 Phase 1.2 - TensorProductGrid Operator Traits
-Migrated: 2026-01-25 (Issue #625 - tensor_calculus → stencils migration)
-Renamed: 2026-01-25 (Issue #658 - GradientComponentOperator → PartialDerivOperator)
 """
 
 from __future__ import annotations
@@ -49,7 +44,7 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.boundary import BoundaryConditions
 
 
-# WENO5 scheme support (Issue #606)
+# WENO5 scheme support
 from mfgarchon.operators.reconstruction.weno import compute_weno5_derivative_1d
 
 
@@ -79,10 +74,6 @@ class PartialDerivOperator(AffineOperator):
         >>>
         >>> # All gradient components
         >>> grad_ops = tuple(PartialDerivOperator(d, spacings, shape) for d in range(ndim))
-
-    Note:
-        Renamed from GradientComponentOperator in v0.18.0 (Issue #658).
-        The old name is available as a deprecated alias.
     """
 
     def __init__(
@@ -151,15 +142,11 @@ class PartialDerivOperator(AffineOperator):
 
         Returns:
             Directional derivative, flattened, shape (N,)
-
-        Note:
-            Issue #625: Migrated from tensor_calculus to stencils module.
-            Now computes only the requested component (more efficient).
         """
         # Reshape to field
         u = u_flat.reshape(self.field_shape)
 
-        # WENO5 scheme: use dedicated implementation (Issue #606)
+        # WENO5 scheme: use dedicated implementation
         if self.scheme == "weno5":
             # Currently only 1D supported
             if len(self.field_shape) != 1:
@@ -170,7 +157,7 @@ class PartialDerivOperator(AffineOperator):
 
             return du_dxi.ravel()
 
-        # Standard schemes: use stencils module directly (Issue #625)
+        # Standard schemes: use stencils module directly
         from mfgarchon.operators.stencils.finite_difference import (
             fix_boundaries_one_sided,
             gradient_backward,
@@ -247,7 +234,7 @@ class PartialDerivOperator(AffineOperator):
 
 
 # =============================================================================
-# Gradient Operator (Issue #658 Phase 3)
+# Gradient Operator
 # =============================================================================
 
 
@@ -281,8 +268,6 @@ class GradientOperator:
     Note:
         For scalar output like v·∇u, use DirectDerivOperator instead.
         For boundary normal derivative ∂u/∂n, use NormalDerivOperator.
-
-    Created: 2026-01-25 (Issue #658 Phase 3)
     """
 
     def __init__(
@@ -398,15 +383,9 @@ def wall_gradient_from_values(
     """``gradient`` with the wall slices of each axis in ``axes`` replaced by a one-sided difference of ``values``.
 
     The geometry's central operator reads a wall node's value from the FDM ghost, which imposes the boundary
-    condition: what an FD residual needs, and not a property of U. A velocity taken from U needs U's slope
-    there. The cell-centred no-flux ghost gives half of it; the node-centred mirror #1935 needs gives the
-    boundary datum whatever U is, which froze the SL pair's wall characteristic (#2467) and stalls particles
-    at the wall (#2470).
-
-    Measured on `test_hjb_semi_lagrangian.py`'s sigma = 0 fixture, whose exact solution is the Hopf-Lax
-    closed form (x - 1/2)^2 / (2 (1 + tau)) + tau with wall slope -1 / (2 (1 + tau)): at 201 points the max
-    error is 5.3e-04 from the ghost's half slope, wall/interior 1.60, and 3.3e-04 from this, wall/interior
-    1.007. A gradient forced to the datum gives 7.7e-03.
+    condition: what an FD residual needs, and not a property of U. A velocity taken from U needs U's slope there. The
+    cell-centred no-flux ghost gives half of it; the node-centred mirror gives the boundary datum whatever U is, which
+    freezes a characteristic at the wall (#2467) and stalls particles there (#2470).
 
     The difference is second order on an axis of 3 or more points. A 2-point axis holds one difference,
     (u_1 - u_0) / h, and both walls take it. A 1-point axis holds none and is left as the operator gave it.

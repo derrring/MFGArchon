@@ -9,9 +9,9 @@ Modules:
 - **convergence_metrics.py**: General-purpose utilities
   - DistributionComparator: Wasserstein, KL divergence, moments
   - RollingConvergenceMonitor: Window-based statistical convergence
-  - sweep_change, l2_change: the change one coupling sweep made, in the problem's measure (#2555)
-  - worst_sweep_change, refuse_non_finite_change: the max over a multi-field sweep's fields, and the
-    refusal of a non-finite change (#2578)
+  - sweep_change, l2_change: the change one coupling sweep made, in the problem's measure
+  - worst_sweep_change, refuse_non_finite_change: the max over a multi-field sweep's fields, and the refusal of a
+    non-finite change
 
 - **convergence_monitors.py**: MFG-specific monitors
   - DistributionConvergenceMonitor: Multi-criteria (Wasserstein, KL, moments)

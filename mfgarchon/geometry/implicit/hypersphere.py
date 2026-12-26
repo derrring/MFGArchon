@@ -13,10 +13,7 @@ Advantages:
 - Exact signed distance function (O(d) complexity)
 - Rotationally symmetric
 - Natural for radial problems
-- Perfect for obstacles
-
-References:
-- TECHNICAL_REFERENCE_HIGH_DIMENSIONAL_MFG.md Section 4.2
+- Usable as an obstacle
 """
 
 from collections.abc import Sequence
@@ -78,9 +75,8 @@ class Hypersphere(ImplicitDomain):
         if self.radius <= 0:
             raise ValueError(f"Radius must be positive, got {radius}")
 
-        # Issue #1077: radius=inf/nan slips past the `<= 0` check (inf/nan comparisons are
-        # False), then yields an infinite bounding box -> np.random.uniform(-inf, inf) -> NaN
-        # in rejection sampling. Fail fast.
+        # radius=inf/nan passes the `<= 0` check (its comparisons are False) and would give an infinite bounding box, so
+        # NaN in rejection sampling. Refused.
         if not np.isfinite(self.radius):
             raise ValueError(f"Radius must be finite, got {radius}")
 
@@ -155,13 +151,13 @@ class Hypersphere(ImplicitDomain):
         self, a: NDArray[np.float64], d: NDArray[np.float64], outside: bool, leaf: int
     ) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
         """The quadratic |a + t d - c|^2 = r^2, solved exactly by the stable form, which takes the root that does not
-        cancel and the other from the product of the two (#2733 D1; see `ImplicitDomain._line_sets`). The constant term
-        is computed as (|a - c| - r)(|a - c| + r) from the phi that `signed_distance` computes, so its sign, and with
-        it whether t = 0 is held, agrees with `contains` at a; the roots' product has that sign. Three limits: that
-        holds unless the discriminant's 4 |d|^2 const underflows to zero, as for a start one ulp off the unit sphere and
-        a step shorter than about 5e-155, or unless |d|^2 overflows, as for a step longer than about 1.3e154; and a
-        line tangent at a representable point can miss the tangency, since this constant is the one `contains` reads
-        and not |a - c|^2 - r^2."""
+        cancel and the other from the product of the two (see `ImplicitDomain._line_sets`). The constant term is
+        computed as (|a - c| - r)(|a - c| + r) from the phi that `signed_distance` computes, so its sign, and with it
+        whether t = 0 is held, agrees with `contains` at a; the roots' product has that sign. Three limits: that holds
+        unless the discriminant's 4 |d|^2 const underflows to zero, as for a start one ulp off the unit sphere and a
+        step shorter than about 5e-155, or unless |d|^2 overflows, as for a step longer than about 1.3e154; and a line
+        tangent at a representable point can miss the tangency, since this constant is the one `contains` reads and
+        not |a - c|^2 - r^2."""
         f = a - self.center
         quad, lin = np.einsum("nd,nd->n", d, d), 2.0 * np.einsum("nd,nd->n", f, d)
         norm = np.linalg.norm(f, axis=1)
@@ -200,8 +196,7 @@ class Hypersphere(ImplicitDomain):
             particles: Array of shape (n_samples, d)
 
         Complexity:
-            Expected O(n_samples * d * (2/π)^(d/2)) attempts
-            Acceptance rate ≈ V_sphere / V_box ≈ (π/4)^(d/2)
+            A drawn point is kept with probability V_sphere / V_box = (π/4)^(d/2) / Γ(d/2 + 1)
 
         Note:
             For d > 10, consider using surface sampling + radial distribution.
@@ -258,7 +253,7 @@ class Hypersphere(ImplicitDomain):
             V_d(r) = (π^(d/2) / Γ(d/2 + 1)) * r^d
 
         Args:
-            n_monte_carlo: Unused (kept for interface compatibility)
+            n_monte_carlo: Not used: the volume is exact
 
         Returns:
             Exact volume

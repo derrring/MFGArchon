@@ -17,11 +17,10 @@ Two evaluation paths, selected from the geometry:
     FFT is disabled. The dense matrix ``W_ij = K(|x_i - x_j|)`` is applied as
     ``F = W @ (m * w)`` with quadrature weights ``w`` (cell volumes).
 
-Both paths weight node ``j`` by ``w_j``: the FFT path convolves ``m * w``. On a regular grid
-``w`` is the trapezoid weights of its endpoint-inclusive axes (``quadrature_weights_nd``),
-the measure a problem on that grid integrates with, so the two paths agree to FFT round-off
-and both are second-order. The rectangle rule ``prod(spacings)`` they replace gave each end
-node a full cell reaching past the domain, an O(dx) error (#1642).
+Both paths weight node ``j`` by ``w_j``: the FFT path convolves ``m * w``. On a regular grid ``w`` is the trapezoid
+weights of its endpoint-inclusive axes (``quadrature_weights_nd``), the measure a problem on that grid integrates
+with, so the two paths agree to FFT round-off and both are second-order. The rectangle rule ``prod(spacings)`` would
+give each end node a full cell reaching past the domain, an O(dx) error.
 
 The convolution is Euclidean on both paths: it does not wrap, so it is not the interaction on
 a periodic domain. `mfgarchon.core.coupling_costs.InteractionCost`, which builds it on a problem's grid, refuses a
@@ -29,8 +28,6 @@ periodic axis.
 
 Inherits :class:`scipy.sparse.linalg.LinearOperator` for matrix-free use in
 iterative solvers and operator algebra (``F @ m``, ``F.T @ g``).
-
-Issue #1023: ``operators/interaction/`` subpackage.
 """
 
 from __future__ import annotations
@@ -173,7 +170,7 @@ class ConvolutionCouplingOperator(_RefusesWritesOnceBuilt, LinearOperator):
 
     def _grid_weights(self, cell_volume: float | NDArray | None, N: int) -> NDArray:
         """The regular grid's per-node weights, flattened: ``cell_volume`` when given per node, else the trapezoid
-        weights of its axes (#1642)."""
+        weights of its axes."""
         if cell_volume is None:
             from mfgarchon.utils.numerical.quadrature import quadrature_weights_nd
 

@@ -7,9 +7,6 @@ enabling particle-particle projection in hybrid MFG solvers (e.g., GFDM + Partic
 Two patterns are supported:
 1. Fixed collocation + moving particles: Requires projection between different point sets
 2. Co-moving particles: Identity projection when same particle set is used
-
-Created: 2025-11-12
-Part of: Issue #269 - Particle-Particle Projection Support
 """
 
 from __future__ import annotations
@@ -257,7 +254,7 @@ class PointCloudGeometry(_RefusesWritesOnceBuilt):
         """
         return None
 
-    # Boundary Helper Methods (Added for Issue #545 - Unified BC Workflow)
+    # Boundary Helper Methods
     def get_boundary_indices(
         self,
         points: NDArray[np.floating],

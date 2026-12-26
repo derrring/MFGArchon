@@ -12,10 +12,6 @@ set, optionally with obstacle constraints), different geometry primitive:
 FMM/FSM on `TensorProductGrid` vs Dijkstra on cloud + k-NN connectivity for
 `ImplicitDomain`-flavoured meshfree setups.
 
-Issue #1093. Validated in:
-    mfg-research/experiments/gfdm_monotonicity_audit/minors/
-        exp09_obstacle_navigation_full/geodesic_distance.py
-
 SDF convention (docs/user/CONVENTIONS.md § Geometry): `obstacles_sdf(x) <= 0` means **inside obstacle**;
 `obstacles_sdf(x) > 0` means **outside obstacle (navigable)**.
 
@@ -47,8 +43,8 @@ from mfgarchon.utils.mfg_logging import get_logger
 
 logger = get_logger(__name__)
 
-# The most rows of edge samples handed to the obstacle in one read. One read per edge costs a comparison of its reads per
-# edge (#3033); one read of every edge's samples holds them all at once, and its comparison copies them.
+# The most rows of edge samples handed to the obstacle in one read. One read per edge costs a comparison of its reads
+# per edge; one read of every edge's samples holds them all at once, and its comparison copies them.
 _SAMPLE_ROWS_PER_READ = 65_536
 
 
@@ -83,9 +79,7 @@ def compute_geodesic_distance(
         no edge filtering is performed (pure k-NN Dijkstra; geodesic
         equals Euclidean modulo k-NN connectivity approximation).
     k_neighbors : int, default 25
-        Connectivity of the k-NN graph. Higher k = more edges = better
-        geodesic approximation but slower precompute. The research-side
-        validation used k=25.
+        Connectivity of the k-NN graph. Higher k = more edges = better geodesic approximation but slower precompute.
     n_segment_samples : int, default 8
         Number of samples per edge for the obstacle-crossing test.
         Sample positions are equispaced in `[0.05, 0.95]`; endpoints are
@@ -103,11 +97,8 @@ def compute_geodesic_distance(
 
     Notes
     -----
-    Complexity: `O(N · k_neighbors)` edge constructions + `O((N + E) log N)`
-    Dijkstra. For `N = 1200`, `k = 25` (the validated regime), precompute
-    is ~1 s on a typical workstation. `obstacles_sdf` is read on the edges'
-    samples, whole edges at a time, at most 65,536 rows per read, or one
-    edge's samples where an edge has more.
+    Complexity: `O(N · k_neighbors)` edge constructions + `O((N + E) log N)` Dijkstra. `obstacles_sdf` is read on the
+    edges' samples, whole edges at a time, at most 65,536 rows per read, or one edge's samples where an edge has more.
 
     Examples
     --------

@@ -1,21 +1,15 @@
 """
 Geometry trait enums, and the one protocol a dispatcher reads.
 
-Three of the eight atomic traits of SPEC-GEO-1.0 (GEOMETRY_AND_TOPOLOGY.md), as enums that the
-Geometry subclasses return from properties of the same name:
+Three traits, as enums that the Geometry subclasses return from properties of the same name:
 
     ConnectivityType -> ``connectivity_type``: how neighbor relationships are determined
     StructureType    -> ``structure_type``:    whether the geometry has logical (i,j,k) indexing
     BoundaryDef      -> ``boundary_def``:      how the domain boundary is defined
 
-Only ``boundary_def`` is read in the package: ``_has_implicit_boundary`` in
-``geometry/boundary/dispatch.py`` checks ``isinstance(geometry, BoundaryAware)`` and compares it
-with ``BoundaryDef.IMPLICIT``. ``connectivity_type`` and ``structure_type`` are declared and read
-by nothing; whether they become the dispatch mechanism is the dispatch consolidation's decision.
-
-References:
-    - GEOMETRY_AND_TOPOLOGY.md (SPEC-GEO-1.0) Sections 2.1, 2.2, 2.5
-    - Issue #732 Tier 1b
+Only ``boundary_def`` is read in the package: ``_has_implicit_boundary`` in ``geometry/boundary/dispatch.py`` checks
+``isinstance(geometry, BoundaryAware)`` and compares it with ``BoundaryDef.IMPLICIT``. ``connectivity_type`` and
+``structure_type`` are declared and read by nothing.
 """
 
 from __future__ import annotations

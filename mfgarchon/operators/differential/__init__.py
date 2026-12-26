@@ -32,7 +32,7 @@ Usage:
     >>> d_dx = PartialDerivOperator(direction=0, spacings=[dx, dy], field_shape=(Nx, Ny))
     >>> du_dx = d_dx(u)
     >>>
-    >>> # Normal derivative (Issue #658 Phase 2)
+    >>> # Normal derivative
     >>> from mfgarchon.operators.differential import NormalDerivOperator
     >>> D_n = NormalDerivOperator.from_axis(axis=0, sign=-1, spacings=[dx], field_shape=(N,))
     >>> du_dn = D_n(u)  # Outward normal derivative
@@ -59,7 +59,7 @@ from mfgarchon.operators.differential.interface_jump import InterfaceJumpOperato
 from mfgarchon.operators.differential.laplacian import LaplacianOperator
 
 __all__ = [
-    # One constructor per kind: the operator of a geometry (#3128)
+    # One constructor per kind: the operator of a geometry
     "laplacian_operator",
     "gradient_operator",
     "divergence_operator",
@@ -69,7 +69,7 @@ __all__ = [
     "DiffusionOperator",
     # First-order operators (grid-based)
     "PartialDerivOperator",
-    "GradientOperator",  # Full gradient ∇u (Issue #658 Phase 3)
+    "GradientOperator",  # Full gradient ∇u
     "DirectDerivOperator",
     "NormalDerivOperator",
     "DivergenceOperator",

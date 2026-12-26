@@ -35,8 +35,6 @@ def interpolate_1d_gpu(x_query, x_grid, y_grid, backend: BaseBackend):
     3. Compute linear weights (parallel)
     4. Interpolate (parallel)
 
-    Expected speedup: 5-10x vs scipy.interpolate.interp1d
-
     Parameters
     ----------
     x_query : backend tensor
@@ -148,7 +146,7 @@ def interpolate_1d_numpy(x_query: np.ndarray, x_grid: np.ndarray, y_grid: np.nda
     return y_interp
 
 
-#: Why "dirichlet" is refused by the 1-D helpers (#2485, #2550): they return positions, so they can only clamp.
+#: Why "dirichlet" is refused by the 1-D helpers: they return positions, so they can only clamp.
 _DIRICHLET_REFUSAL = (
     "bc_type 'dirichlet' is refused. This function returns positions, so it cannot remove a particle at an absorbing "
     "wall, and a clamp to the wall keeps the mass that should leave through it (#2485, #2550). Read which particles "
@@ -166,8 +164,7 @@ def apply_boundary_conditions_gpu(particles, xmin: float, xmax: float, bc_type: 
     All operations performed in parallel on GPU.
 
     The fold and the wrap are the owners' own per-axis rules, `corner.fold_axis` and `periodic.wrap_axis`, on the
-    device (CONVENTIONS.md § *Particles at a wall*; #2830). The NumPy fallback below reads the owners, and
-    `test_particle_wall_owners_2550.py` pins this helper against them.
+    device (CONVENTIONS.md § *Particles at a wall*). The NumPy fallback below reads the owners.
 
     Parameters
     ----------
@@ -192,8 +189,8 @@ def apply_boundary_conditions_gpu(particles, xmin: float, xmax: float, bc_type: 
 
     xp = backend.array_module
     Lx = xmax - xmin
-    # The owner's refusal of a non-finite position (`corner.walls_reached`, #2550), on the device, with the owner's
-    # message: the check is one scalar read per call, and the 1-D GPU loop already reads its drift back every step.
+    # The owner's refusal of a non-finite position (`corner.walls_reached`), on the device, with the owner's message:
+    # the check is one scalar read per call, and the 1-D GPU loop already reads its drift back every step.
     if not bool(xp.isfinite(particles).all()):
         from mfgarchon.geometry.boundary.corner import non_finite_refusal
 
@@ -203,14 +200,14 @@ def apply_boundary_conditions_gpu(particles, xmin: float, xmax: float, bc_type: 
         raise non_finite_refusal(row, [value], int((~finite).sum()), finite.size)
 
     if bc_type == "periodic":
-        # The owner's per-axis wrap, on the device (#2830); an axis with no span is left as it is, as the owner leaves it
+        # The owner's per-axis wrap, on the device; an axis with no span is left as it is, as the owner leaves it
         if Lx > 1e-14:
             from mfgarchon.geometry.boundary.periodic import wrap_axis
 
             particles = wrap_axis(particles, xmin, xmax, xp)
 
     elif bc_type == "no_flux":
-        # The owner's per-axis fold, on the device (#2830)
+        # The owner's per-axis fold, on the device
         if Lx > 1e-14:
             from mfgarchon.geometry.boundary.corner import fold_axis
 
@@ -284,10 +281,9 @@ def sample_from_density_gpu(density, grid, N: int, backend: BaseBackend, seed: i
     backend : BaseBackend
         Backend providing tensor operations
     seed : int, optional
-        Random seed. Drives a LOCAL generator, so a seeded call is reproducible without touching
-        any global stream. `seed=None` draws from -- and therefore advances -- the caller's global
-        stream, which is the compatibility contract for callers that seed `torch` or `np.random`
-        themselves.
+        Random seed. Drives a LOCAL generator, so a seeded call is reproducible without touching any global stream.
+        `seed=None` draws from -- and therefore advances -- the caller's global stream, for callers that seed `torch`
+        or `np.random` themselves.
 
     Returns
     -------
@@ -331,11 +327,9 @@ def sample_from_density_gpu(density, grid, N: int, backend: BaseBackend, seed: i
 
     # Sample uniform random numbers.
     #
-    # The seed drives a LOCAL generator on both paths. `torch.manual_seed` reseeds the
-    # process-global stream, so one seeded solve moved every unrelated torch draw in the same
-    # interpreter -- the defect #1838 removed on the numpy side, reintroduced on this one the
-    # moment a seed reached here. `seed=None` keeps drawing from each library's global stream,
-    # which is the compatibility contract a caller that seeds `np.random` or `torch` relies on.
+    # The seed drives a LOCAL generator on both paths: `torch.manual_seed` would reseed the process-global stream, so
+    # one seeded solve would move every unrelated torch draw in the same interpreter. `seed=None` draws from each
+    # library's global stream, for a caller that seeds `np.random` or `torch`.
     if is_torch_backend:
         generator = None
         if seed is not None:
@@ -343,11 +337,8 @@ def sample_from_density_gpu(density, grid, N: int, backend: BaseBackend, seed: i
             generator.manual_seed(int(seed))
         U = xp.rand(N, device=cdf.device, dtype=cdf.dtype, generator=generator)
     else:
-        # Unreachable today, and by construction rather than by configuration: the only caller,
-        # `_solve_fp_system_gpu`, assigns into a preallocated array (`X_particles_gpu[0, :] = ...`),
-        # and a JAX array raises `TypeError: JAX arrays are immutable` on that. So the GPU solve
-        # path is torch-only. Seeded anyway -- a `seed` argument that is silently ignored is a lie
-        # whether or not anyone reaches it.
+        # No caller reaches this: `_solve_fp_system_gpu`, the only one, assigns into a preallocated array, which a JAX
+        # array refuses, so the GPU solve is torch-only. It is seeded anyway, so that no `seed` is accepted and ignored.
         draw = np.random if seed is None else np.random.default_rng(seed)
         U = backend.from_numpy(draw.random(N))
 
@@ -357,7 +348,7 @@ def sample_from_density_gpu(density, grid, N: int, backend: BaseBackend, seed: i
     # Clamp to valid range
     indices = xp.clip(indices, 1, len(grid))
 
-    # Sample particles at grid points (simple version)
+    # Particles land on the grid's nodes
     # More sophisticated: linear interpolation between grid points
     particles = grid[indices - 1]
 
@@ -437,7 +428,7 @@ def sample_from_scattered_density(
     periodic_bounds : list of (float, float), optional
         Domain bounds for periodic topology, e.g. [(0, 1), (0, 1)].
         If provided, uses ghost point augmentation to create valid
-        Delaunay triangles across periodic boundaries (Issue #714).
+        Delaunay triangles across periodic boundaries.
     periodic_dims : tuple of int, optional
         Dimensions with periodic topology. If None and periodic_bounds
         is provided, all dimensions are treated as periodic.
@@ -473,8 +464,7 @@ def sample_from_scattered_density(
     Notes
     -----
     - Without periodic: only samples within convex hull of input points
-    - With periodic: samples across boundary using ghost point augmentation,
-      then wraps results to fundamental domain (Issue #714)
+    - With periodic: samples across boundary using ghost point augmentation, then wraps results to fundamental domain
     - If all densities are zero, falls back to uniform sampling over simplices
     - Computational complexity: O(N_points log N_points) for triangulation,
       O(num_samples) for sampling
@@ -492,7 +482,7 @@ def sample_from_scattered_density(
     # Ensure non-negative
     density = np.maximum(density, 0.0)
 
-    # Issue #714: Handle periodic topology via ghost point augmentation
+    # Periodic topology: ghost copies of the points
     if periodic_bounds is not None:
         from mfgarchon.geometry.boundary.periodic import create_periodic_ghost_points, wrap_positions
 
@@ -587,7 +577,7 @@ def sample_from_scattered_density(
         # Convert to Cartesian
         particles[i] = barycentric @ vertices
 
-    # Issue #714: Wrap particles to fundamental domain if periodic
+    # Wrap particles to fundamental domain if periodic
     if periodic_bounds is not None:
         particles = wrap_positions(particles, periodic_bounds, periodic_dims)
 

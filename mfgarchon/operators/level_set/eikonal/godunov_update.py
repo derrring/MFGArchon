@@ -27,8 +27,6 @@ References:
 - Sethian (1996): Fast marching methods, SIAM Review
 - Rouy & Tourin (1992): A viscosity solutions approach to shape-from-shading
 - Zhao (2005): Fast sweeping method, Math. Comp.
-
-Created: 2026-02-06 (Issue #664)
 """
 
 from __future__ import annotations

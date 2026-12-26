@@ -31,8 +31,6 @@ References:
 - Sethian (1996): A fast marching level set method, PNAS
 - Sethian (1999): Level Set Methods and Fast Marching Methods (book)
 - Adalsteinsson & Sethian (1995): A fast level set method for propagating interfaces
-
-Created: 2026-02-06 (Issue #664)
 """
 
 from __future__ import annotations

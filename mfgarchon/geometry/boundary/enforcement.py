@@ -1,5 +1,5 @@
 """
-Shared BC Value Enforcement Utilities (Issue #636).
+Shared BC Value Enforcement Utilities.
 
 This module provides dimension-agnostic utilities for enforcing boundary
 condition values on solution arrays. These utilities are used by multiple
@@ -56,8 +56,7 @@ def enforce_neumann_value_nd(
         axis: Dimension index (0, 1, 2, ...)
         side: "min" or "max" boundary
         grad_value: Neumann BC gradient value (default: 0.0 for zero-flux)
-        spacing: Grid spacing h. Required for a non-zero gradient, and refused when missing: the
-            former default, 1.0, applied g as g/h (#2141, as #2140 on the ghost path).
+        spacing: Grid spacing h. Required for a non-zero gradient, and refused when missing.
         order: Extrapolation order for zero-flux case
             - order=1: u[0] = u[1] (O(h) accurate, simple copy)
             - order=2: u[0] = (4*u[1] - u[2])/3 (O(h²) accurate)
@@ -71,9 +70,8 @@ def enforce_neumann_value_nd(
             - min side: u[0] = u[1] + g*h     (outward normal -x, so du/dx = -g)
             - max side: u[-1] = u[-2] + g*h   (outward normal +x, so du/dx = +g)
 
-        Both walls are `neighbour + g*h`; the asymmetry is in du/dx, not in this formula.
-        Writing the min side as `u[1] - g*h` implements du/dx = +g, which is du/dn = -g --
-        the defect #2141 recorded and #1265 had already fixed on the ghost path (a0f40fe1).
+        Both walls are `neighbour + g*h`; the asymmetry is in du/dx, not in this formula. Writing the min side as
+        `u[1] - g*h` would implement du/dx = +g, which is du/dn = -g.
 
     Example:
         >>> field = np.array([0.9, 1.0, 1.1, 1.2, 1.3])
@@ -112,11 +110,6 @@ def enforce_neumann_value_nd(
             field[boundary_slicer] = field[neighbor_slicer]
     else:
         # Non-zero gradient, g = du/dn (OUTWARD normal): both walls are neighbour + g*h.
-        # The min arm read `- grad_value` until #2141; that implements du/dx = +g, which against
-        # the outward normal -x is du/dn = -g. Measured before the change, 2-D via
-        # HJBFDMSolver.solve_hjb_system with neumann_bc(value=0.7): low wall -0.700000, high wall
-        # +0.700000. The high arm was already correct -- flipping both is the wrong fix, and the
-        # high-wall reading is what catches it.
         if spacing is None:
             raise TypeError(
                 "enforce_neumann_value_nd needs spacing= to impose a non-zero Neumann value: with no "
@@ -170,12 +163,11 @@ def enforce_periodic_value_nd(
     ``L + dx``. They are one degree of freedom that the scheme has computed twice, so enforcement
     is the projection that makes them agree -- their mean, which privileges neither end.
 
-    Do NOT restore the halo form ``field[0] = field[-2]; field[-1] = field[1]``. That is correct
-    only for an array carrying one ghost cell per side, where index 0 and -1 are duplicates of the
-    opposite interior. Applied to a halo-free grid it moves both endpoints one cell in opposite
-    directions and destroys the periodicity it claims to enforce: on ``sin(2 pi x)`` with N=21 it
-    took a seam of 2.4e-16 to 6.2e-01 (Issue #1820). No caller in this package passes a haloed
-    array; if one ever does, it needs its own function rather than a reinterpretation of this one.
+    The halo form ``field[0] = field[-2]; field[-1] = field[1]`` is wrong here. It is correct only for an array
+    carrying one ghost cell per side, where index 0 and -1 are duplicates of the opposite interior. Applied to a
+    halo-free grid it moves both endpoints one cell in opposite directions and destroys the periodicity it claims to
+    enforce. No caller in this package passes a haloed array; if one ever does, it needs its own function rather than
+    a reinterpretation of this one.
 
     Args:
         field: Solution array (modified in-place)
@@ -224,8 +216,8 @@ def enforce_robin_value_nd(
         alpha: Coefficient on u
         beta: Coefficient on du/dn
         rhs_value: Right-hand side value g
-        spacing: Grid spacing h, forwarded to ``enforce_neumann_value_nd`` in the pure-Neumann case,
-            which refuses a non-zero value without it (#2141)
+        spacing: Grid spacing h, forwarded to ``enforce_neumann_value_nd`` in the pure-Neumann case, which refuses a
+            non-zero value without it
 
     Example:
         >>> # Robin BC: u + 0.5*du/dn = 1.0

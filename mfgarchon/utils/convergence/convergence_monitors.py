@@ -7,11 +7,8 @@ Mean Field Game problems with coupled HJB-FP systems:
 
 - _ErrorHistoryTracker: Internal helper for tracking error statistics
 - DistributionConvergenceMonitor: Multi-criteria monitor with Wasserstein/KL/moments
-  (renamed from AdvancedConvergenceMonitor)
 - SolverTypeDetector: Detect if solver uses particle methods
-  (renamed from ParticleMethodDetector)
 - ConvergenceWrapper: Universal wrapper for adaptive convergence
-  (renamed from AdaptiveConvergenceWrapper)
 
 These utilities are designed for MFG problems where:
 - U (value function) and M (distribution) need separate convergence tracking
@@ -46,7 +43,6 @@ class _ErrorHistoryTracker:
     """
     Internal helper to track error history and compute statistics.
 
-    This replaces OscillationDetector with a simpler, statistics-only interface.
     No threshold-based decisions - just collects data and reports statistics.
     """
 
@@ -113,7 +109,7 @@ class _ErrorHistoryTracker:
 
 
 # =============================================================================
-# DISTRIBUTION CONVERGENCE MONITOR (renamed from AdvancedConvergenceMonitor)
+# DISTRIBUTION CONVERGENCE MONITOR
 # =============================================================================
 
 
@@ -272,14 +268,9 @@ class DistributionConvergenceMonitor:
         u_errors = [d["u_l2_error"] for d in self.convergence_history]
         wasserstein_dists = [d.get("wasserstein_distance", np.nan) for d in self.convergence_history]
 
-        # Convergence detection. `converged` is the state of the LAST iterate, not whether any
-        # iterate ever satisfied the criteria (#1684 item 3). The old reading was
-        # `len(converged_iterations) > 0`, so a run that converged and then diverged reported
-        # success -- measured, appending diverging entries after a converged one left this
-        # True with a final u error of 5e19. Nothing is lost by the change:
-        # `convergence_iteration` below still records the first iterate that met the criteria,
-        # so "did it ever converge" remains answerable, and is now distinct from "did it end
-        # converged" instead of being reported as it.
+        # Convergence detection. `converged` is the state of the LAST iterate, not whether any iterate ever satisfied
+        # the criteria: a run can converge and then diverge. `convergence_iteration` below records the first iterate
+        # that met them.
         converged_iterations = [i for i, d in enumerate(self.convergence_history) if d["converged"]]
 
         summary = {
@@ -316,7 +307,7 @@ class DistributionConvergenceMonitor:
 
 
 # =============================================================================
-# SOLVER TYPE DETECTOR (renamed from ParticleMethodDetector)
+# SOLVER TYPE DETECTOR
 # =============================================================================
 
 
@@ -440,7 +431,7 @@ class SolverTypeDetector:
 
 
 # =============================================================================
-# CONVERGENCE WRAPPER (renamed from AdaptiveConvergenceWrapper)
+# CONVERGENCE WRAPPER
 # =============================================================================
 
 
@@ -468,7 +459,7 @@ class ConvergenceWrapper:
     ):
         """
         Initialize convergence wrapper. It decides no setting of the solve it wraps: the solve's own arguments and
-        config state its budget, tolerances and progress (#2922).
+        config state its budget, tolerances and progress.
 
         Args:
             solver: MFG solver to wrap (if used as wrapper)
@@ -580,8 +571,8 @@ class ConvergenceWrapper:
             raise RuntimeError("No original solve method available")
 
     def _particle_aware_solve(self, *args, **kwargs):
-        """Particle-aware solve with distribution convergence criteria. The caller's arguments reach the wrapped solve
-        as given: the wrapper adds none of its own (#2922)."""
+        """Particle-aware solve with distribution convergence criteria. The caller's arguments reach the wrapped solve as
+        given: the wrapper adds none of its own."""
         if self.verbose:
             print("SOLVING WITH DISTRIBUTION CONVERGENCE CRITERIA")
             print("-" * 50)
@@ -645,9 +636,8 @@ class ConvergenceWrapper:
 
             # Add mass tracking
             if M.shape[0] > 1:
-                # #2145: the grid's own measure, from the coordinates already in hand. The end
-                # nodes hold half a cell each, so `sum(m)*dx` is a different functional and reports
-                # a different drift -- the two disagree by dx*(m[0]+m[-1])/2 at every step.
+                # The grid's own measure, from the coordinates already in hand. The end nodes hold half a cell each, so
+                # `sum(m)*dx` is a different functional: the two disagree by dx*(m[0]+m[-1])/2.
                 from mfgarchon.utils.numerical.quadrature import integrate_on_weights, quadrature_weights_1d
 
                 w = quadrature_weights_1d(x_grid)
@@ -709,8 +699,7 @@ def create_distribution_monitor(**kwargs) -> DistributionConvergenceMonitor:
 
 
 def _refuse_classical_tol(kwargs: dict[str, Any], door: str) -> None:
-    """``classical_tol`` is removed (#2922): it named a tolerance the classical path's solve did not read, and the
-    particle path handed it to the solve positionally. Unknown keywords go to the distribution monitor, which only the
+    """``classical_tol`` is not a setting of the wrapper. Unknown keywords go to the distribution monitor, which only the
     particle path builds, so the classical path would drop it unread; it is refused by name instead."""
     if "classical_tol" in kwargs:
         raise TypeError(

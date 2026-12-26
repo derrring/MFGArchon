@@ -32,19 +32,9 @@ logger = get_logger(__name__)
 def _verdict(result: Any) -> dict[str, bool]:
     """The solve's own convergence verdict, or `{}` when the result carries none.
 
-    One owner for the question both call sites below ask. They used to ask it of the SOLVER, via
-    an attribute nothing in this package carries any more (#1684 item 4), which reported "did not
-    converge" for every tracked run and recorded nothing at all in the benchmark loop.
-
-    It was a real field once: `SolverResult.convergence_achieved` was a declared, assigned dataclass
-    field until `da7b8dfc` (2025-10-08) renamed it to `converged`, leaving a deprecated property that
-    `53a79ddd` (2025-12-06) removed. So these are call sites a rename left behind, not reads of
-    something that never existed -- an earlier version of this comment asserted the latter.
-
-    Returning `{}` rather than `{"converged": False}` is the point: absent means the verdict was
-    not measured, False means it was measured and negative. A monitoring decorator must not
-    invent the difference, and must not raise on an unfamiliar return value either -- it wraps
-    arbitrary callables and is not entitled to crash what it observes.
+    Read off the RESULT and not off the solver. `{}` and `{"converged": False}` differ: absent means the verdict was not
+    measured, False means it was measured and negative. An unfamiliar return value does not raise, since the callers
+    wrap arbitrary callables.
     """
     if hasattr(result, "converged"):
         return {"converged": bool(result.converged)}
@@ -132,11 +122,8 @@ class PerformanceMonitor:
         Args:
             storage_path: Path to store performance data (default: ./performance_data)
         """
-        # No mkdir here. `global_performance_monitor = PerformanceMonitor()` runs at module
-        # level, so this constructor created `performance_data/` in the CALLER's working
-        # directory as a side effect of `import mfgarchon`. `_load_stored_data` below only
-        # reads, and guards on `.exists()`; `_save_data` is the one path that needs the
-        # directory, and it creates it. #1674, same shape as #1917.
+        # No mkdir here: `global_performance_monitor` below is built at module level, so a directory made here would
+        # appear in the caller's working directory at import. `_save_data`, the one path that needs it, creates it.
         self.storage_path = storage_path or Path("performance_data")
 
         self.metrics_history: dict[str, list[PerformanceMetrics]] = {}
@@ -240,24 +227,12 @@ class PerformanceMonitor:
 
                     # Extract convergence information
                     convergence_info = {}
-                    # This branch is unreachable for a SolverResult, which is what every in-package solver
-                    # returns: `convergence_info` is not one of its fields (checked against
-                    # `__dataclass_fields__`; control: `converged` is). So the `elif` below is the only path
-                    # that runs, which is why the defect it carried stayed invisible. Left in place rather
-                    # than deleted -- it is a real duck-typed contract for a caller outside this package --
-                    # but a reader should not take it for the live path.
+                    # A `SolverResult` has no `convergence_info`, so every in-package solver takes the `elif`. This
+                    # branch is for a caller outside the package whose result carries one.
                     if track_convergence and hasattr(result, "convergence_info"):
                         convergence_info = result.convergence_info
                     elif track_convergence and args and hasattr(args[0], "iterations_run"):
-                        # For iterative solvers. The verdict lives on the RESULT: the attribute this used
-                        # to read off the SOLVER is gone from the package (#1684 item 4). It was a real
-                        # `SolverResult` field until `da7b8dfc` renamed it to `converged`; these two sites
-                        # were always reading it off the wrong object, so the rename simply removed the
-                        # last thing that could have made them work. Read through a defaulting getattr it
-                        # reported "did not converge" for every run, converged or not, beside a genuine
-                        # iteration count. When the result carries no verdict the key is now OMITTED rather
-                        # than defaulted: absent means not measured, False means measured and negative, and
-                        # collapsing those is the defect.
+                        # For iterative solvers. The verdict is the result's (`_verdict`); with none the key is omitted.
                         solver = args[0]
                         convergence_info = {"iterations": getattr(solver, "iterations_run", 0)}
                         convergence_info.update(_verdict(result))
@@ -291,7 +266,6 @@ class PerformanceMonitor:
                     return result
 
                 except Exception as e:
-                    # Issue #547: Use logger instead of print for consistency
                     # Still track failed execution time before re-raising
                     execution_time = time.time() - start_time
                     logger.warning(
@@ -512,12 +486,8 @@ def benchmark_solver(
 
             try:
                 solver = solver_class(problem, **config)
-                # Read the verdict and DROP the result before the memory measurement below.
-                # `solver.solve()` used to discard its return value, so the result's arrays were
-                # freed before `rss` was read; binding it to a name and holding it across that
-                # read would silently inflate `peak_memory_mb` by the size of U and M -- the
-                # primary product of a benchmarking function, changed as a side effect of
-                # capturing a boolean.
+                # Read the verdict and drop the result before the memory measurement below: held across it, U and M
+                # would count in `peak_memory_mb`.
                 verdict = _verdict(solver.solve())
 
                 execution_time = time.time() - start_time
@@ -531,9 +501,6 @@ def benchmark_solver(
                     "success": True,
                 }
 
-                # Extract convergence info if available. This used to read the verdict off the
-                # SOLVER, via an attribute that no longer exists there (#1684 item 4), so
-                # `converged` was never recorded here at all.
                 if hasattr(solver, "iterations_run"):
                     run_data["iterations"] = solver.iterations_run
                 run_data.update(verdict)

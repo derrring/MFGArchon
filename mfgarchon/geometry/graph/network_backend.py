@@ -575,7 +575,7 @@ class NetworkBackendManager(_RefusesWritesOnceBuilt):
 
 
 # Global backend manager instance
-# Thread-safe lazy singleton (Issue #759)
+# Thread-safe lazy singleton
 _backend_manager: NetworkBackendManager | None = None
 _backend_manager_lock = threading.Lock()
 

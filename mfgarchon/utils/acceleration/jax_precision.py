@@ -1,23 +1,11 @@
-"""One owner for `jax_enable_x64` (#1923).
+"""One owner for `jax_enable_x64`.
 
-`jax.config.update("jax_enable_x64", ...)` is a **process-global** switch. Three sites wrote it and
-they did not agree:
+`jax.config.update("jax_enable_x64", ...)` is a **process-global** switch: the last writer wins, and which is last
+depends on import and call order. A wrong setting raises nothing, it changes the precision of a result.
 
-    backends/jax_backend.py             False when precision='float32', True otherwise  (a policy)
-    utils/acceleration/jax_utils.py     unconditional True, at MODULE IMPORT
-    alg/.../meshless_galerkin/mls_basis.py  unconditional True, PER CALL
-
-Last writer wins, and which is last depends on import and call order. Nothing failed when they
-disagreed: the result is a precision, not an exception. Measured on
-`jax.experimental.sparse.linalg.spsolve` against scipy on a tridiagonal system with a known answer,
-the error was 2.4e-07 -- float32 -- where scipy gave 4.4e-16; setting the flag explicitly took it to
-bit-identical agreement at every size.
-
-THE ASYMMETRY THAT DECIDES THE DESIGN. Two of those writes are requirements ("this computation needs
-float64") and one is a policy ("the user asked for float32"). A requirement that silently overwrites
-a policy is the defect; so is a policy that silently starves a requirement. Neither can be resolved
-by ordering, because both are legitimate -- so the owner makes the conflict *visible* instead of
-picking a winner by import order.
+A write is one of two things: a requirement ("this computation needs float64") or a policy ("the user asked for
+float32"). Neither may silently overwrite the other, and no order decides between them, since both are legitimate. So
+the owner makes the conflict visible: a requirement that a policy forbids raises.
 """
 
 from __future__ import annotations
@@ -55,9 +43,8 @@ def set_x64_policy(enabled: bool, source: str) -> None:
 def require_x64(reason: str) -> None:
     """Declare that the caller needs float64, and fail loud if a policy forbids it.
 
-    Silently flipping the switch is what this replaces: a per-call `update(..., True)` inside a
-    library routine turned a user's float32 backend into a float64 one for the rest of the process,
-    with no diagnostic and no way to notice except by measuring a precision.
+    A silent ``update(..., True)`` inside a library routine would turn a user's float32 backend into a float64 one for
+    the rest of the process.
     """
     if _POLICY is False:
         raise RuntimeError(

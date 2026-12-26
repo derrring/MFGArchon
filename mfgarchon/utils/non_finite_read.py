@@ -3,10 +3,9 @@
 A non-finite value a solver reads makes the solve raise at the step whose result it reaches, or at the decision it
 enters, naming the first non-finite value that step read and where. A value the step reads and discards is not judged:
 a Dirichlet row its boundary condition overwrites, a repeated periodic endpoint the step drops. An entry is discarded
-when the step's result does not depend on it for any value, NaN included: a zero weight discards a finite value but not
-a NaN, so a NaN multiplied by a boundary value of 0 reaches the result and is named. Without this, such a value reached
-the solution and came back as a finite wrong answer, a non-finite one returned without an error, or an error that named
-the time step, the CFL condition or a linear solve (docs/user/CONVENTIONS.md, "What the solve refuses as non-finite").
+when the step's result does not depend on it for any value, NaN included: a zero weight discards a finite value but
+not a NaN, so a NaN multiplied by a boundary value of 0 reaches the result and is named (docs/user/CONVENTIONS.md,
+"What the solve refuses as non-finite").
 
 `refuse_a_non_finite_read` is the one function that decides it, and `NonFiniteReadError` the one error it raises. A
 reader calls it on its failure path, naming the read behind a non-finite result, or at a decision a read value enters;
@@ -16,7 +15,7 @@ few reads are refused where they are read, because what they decide consumes eve
 arrays a door is handed as the solution's own row, read as the solver will hold it, a boundary value, a volatility
 override, the iterator's initial mass.
 
-Construction's own reads are #2974's owner, `utils.validation.functions._refuse_a_non_finite_source`.
+Construction's own reads have another owner, `utils.validation.functions._refuse_a_non_finite_source`.
 """
 
 from __future__ import annotations
@@ -33,8 +32,8 @@ if TYPE_CHECKING:
 class NonFiniteReadError(ValueError):
     """A value a solver reads during the solve holds a NaN or an infinity (#2975).
 
-    A `ValueError`, since the input is at fault and not the solver, so a caller that catches `ValueError` still catches
-    it; and its own type, so that a caller, and #2644's policy for inner solves, can tell it from non-convergence
+    A `ValueError`, since the input is at fault and not the solver, so a caller that catches `ValueError` still
+    catches it; and its own type, so that a caller, and the policy for inner solves, can tell it from non-convergence
     (`ConvergenceError`). Raised only by `refuse_a_non_finite_read`.
     """
 
@@ -69,11 +68,11 @@ def run_a_naming_read(read: Callable[[], Any]) -> Any | None:
     A naming re-reads, after its step failed, values the step may not have read on those inputs: a term only the
     naming evaluates (the state penalty, a potential or a density term H holds, a composed source's parts), H at a
     substitute density, or the step's own evaluation at a state whose failure the step's handler took. A computation's
-    failure there (`ValueError`, `RuntimeError`, `ArithmeticError`) says nothing about which value entered: the read is
-    not named, the naming goes on to its next read, and with none named the step's own failure stands. A
+    failure there (`ValueError`, `RuntimeError`, `ArithmeticError`) says nothing about which value entered: the read
+    is not named, the naming goes on to its next read, and with none named the step's own failure stands. A
     `NonFiniteReadError` is a naming and leaves; a refusal of a callable (`CallableRefusedError`) is a fact about the
-    callable and leaves as it is, since it is none of those three (#3052); anything else is a programming error and
-    leaves too (#2981's review 4).
+    callable and leaves as it is, since it is none of those three; anything else is a programming error and leaves
+    too.
     """
     try:
         return read()
@@ -98,16 +97,14 @@ def refuse_the_first_read_that_entered(
     The non-finite entries are listed in reading order, each read's in its flat order, and set to 0.0. A re-run asks
     only whether a non-finite read reaches the result, so ``step`` must not run the step's checks of whether its
     solution is admissible: 0.0 can make it inadmissible where the read's value would not (a volatility tensor whose
-    diagonal 0.0 is not PSD), and such a check's refusal would leave in place of the naming (#2981's review 3). The
-    smallest
-    prefix of that list whose restoration makes the result non-finite again ends at the first entry that entered, and
-    is found by bisection, in O(log n) re-runs. That needs the result to be monotone in the restored set, so that
-    restoring more entries cannot make it finite again. It is: a NaN or an infinity does not cancel through the step's
-    sums, products and linear solves, and #2975's census removed or reads at every decision on the step that dropped
-    one. The entry is refused through `refuse_a_non_finite_read`, with that read's earlier non-finite entries, which the
-    bisection found discarded, given as 0.0, so the first it reports is the one that entered, and its count of
-    non-finite values runs from that entry on. The re-runs' warnings are
-    not reported: they repeat the step's own.
+    diagonal 0.0 is not PSD), and such a check's refusal would leave in place of the naming. The smallest prefix of
+    that list whose restoration makes the result non-finite again ends at the first entry that entered, and is found
+    by bisection, in O(log n) re-runs. That needs the result to be monotone in the restored set, so that restoring
+    more entries cannot make it finite again. It is: a NaN or an infinity does not cancel through the step's sums,
+    products and linear solves, and every decision on the step that would drop one reads it. The entry is refused
+    through `refuse_a_non_finite_read`, with that read's earlier non-finite entries, which the bisection found
+    discarded, given as 0.0, so the first it reports is the one that entered, and its count of non-finite values runs
+    from that entry on. The re-runs' warnings are not reported: they repeat the step's own.
 
     Returns without raising when no read is non-finite, or when the result stays non-finite with every non-finite entry
     set to 0.0. That is a computed failure, and the caller reports it; a NaN that entered beside it is then not named

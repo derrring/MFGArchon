@@ -8,7 +8,7 @@ For the Fokker-Planck equation:
     ∂m/∂t + ∇·J = 0
 
 where the probability flux is:
-    J = αm - ∇(D m)  (advection + diffusion; αm - D∇m for a constant D, #2841)
+    J = αm - ∇(D m) (advection + diffusion; αm - D∇m for a constant D)
 
 Mass conservation requires:
     ∫_Ω ∂m/∂t dx = -∮_∂Ω J·n dS = 0  (for no-flux BC)
@@ -102,7 +102,7 @@ class FluxSummary:
     flux_history: list[BoundaryFluxResult]
     is_conservative: bool
     boundary_breakdown: dict[str, dict[str, float]]  # per-boundary statistics
-    # New fields for separating physical vs algorithmic mass loss
+    # For separating physical vs algorithmic mass loss
     integrated_boundary_flux: float = 0.0  # sum of net_flux * dt
     algorithmic_leak: float = 0.0  # actual change - integrated flux
     algorithmic_leak_percent: float = 0.0  # as percentage of initial mass
@@ -178,8 +178,8 @@ class FluxDiagnostics:
         Args:
             m: Density field, shape (Nx+1,) for 1D, (Nx+1, Ny+1) for 2D
             velocity_field: The velocity α, same shape as m; None is zero velocity. A velocity is the caller's, from
-                the Hamiltonian's own control: this module holds no problem, so it decides no drift coefficient of
-                its own (#2977, which deleted a u path whose coefficient, default 1.0, no Hamiltonian decided)
+                the Hamiltonian's own control: this module holds no problem, so it decides no drift coefficient of its
+                own
             diffusion: Diffusion coefficient D = σ²/2, scalar or spatially varying
 
         Returns:
@@ -214,19 +214,16 @@ class FluxDiagnostics:
         return np.arange(n, dtype=float) * float(self.spacing[axis])
 
     def _axis_weights(self, axis: int, n: int) -> NDArray:
-        """The control volume each node owns along ``axis``, from the one owner (#2145).
+        """The control volume each node owns along ``axis``, from the one owner.
 
-        It calls ``quadrature_weights_1d`` rather than writing the formula again: a second
-        derivation is what #2145 found in 169 places.
-
-        ``sum(f) * dx`` is NOT this, and the difference is not a rounding detail: it gives the two
-        end nodes a full cell each and over-counts by ``dx*(f[0]+f[-1])/2``. On a boundary face that
-        is the same error one dimension down, which is why the face integrals below use it too.
+        ``sum(f) * dx`` is not this: it gives the two end nodes a full cell each and over-counts by
+        ``dx*(f[0]+f[-1])/2``. On a boundary face that is the same error one dimension down, which is why the face
+        integrals below use it too.
         """
         return quadrature_weights_1d(self._axis_coordinates(axis, n))
 
     def _node_weights(self, shape: tuple[int, ...]) -> NDArray:
-        """The control volume each node owns, from the one owner (#2145, #1642)."""
+        """The control volume each node owns, from the one owner."""
         return quadrature_weights_nd([self._axis_coordinates(k, n) for k, n in enumerate(shape)])
 
     def _compute_flux_1d(
@@ -245,10 +242,10 @@ class FluxDiagnostics:
         """
         dx = self.spacing[0]
 
-        # Total mass, on the grid's own measure (#2145)
+        # Total mass, on the grid's own measure
         total_mass = float(integrate_on_weights(m, self._axis_weights(0, m.shape[0])))
 
-        # The diffusive flux of a varying D is -∂(D m)/∂x, Ito's (#2841); a scalar D keeps -D ∂m/∂x
+        # The diffusive flux of a varying D is -∂(D m)/∂x, Ito's; a scalar D keeps -D ∂m/∂x
         q, D_left, D_right = (m, D, D) if np.isscalar(D) else (np.asarray(D) * m, 1.0, 1.0)
 
         # Left boundary flux (positive = into domain from left = entering)
@@ -303,8 +300,8 @@ class FluxDiagnostics:
         """
         dx, dy = self.spacing
 
-        # Total mass, on the grid's own measure (#2145): the tensor product of the per-axis
-        # weights, so a corner owns (h_x/2)(h_y/2) rather than a full cell.
+        # Total mass, on the grid's own measure: the tensor product of the per-axis weights, so a corner owns
+        # (h_x/2)(h_y/2) rather than a full cell.
         w_x = self._axis_weights(0, m.shape[0])
         w_y = self._axis_weights(1, m.shape[1])
         total_mass = float(integrate_on_weights(m, self._node_weights(m.shape)))
@@ -319,7 +316,7 @@ class FluxDiagnostics:
             alpha_x = alpha[..., 0]
             alpha_y = alpha[..., 1]
 
-        # The diffusive flux of a varying D is -∇(D m), Ito's (#2841), not D's mean times -∇m; a scalar keeps -D ∇m
+        # The diffusive flux of a varying D is -∇(D m), Ito's, not D's mean times -∇m; a scalar keeps -D ∇m
         q, D_val = (m, D) if np.isscalar(D) else (np.asarray(D) * m, 1.0)
 
         boundary_fluxes = {}
@@ -401,7 +398,7 @@ class FluxDiagnostics:
             # Vector velocity field: shape (*grid_shape, dimension)
             alpha_components = [alpha[..., d] for d in range(self.dimension)]
 
-        # The diffusive flux of a varying D is -∇(D m), Ito's (#2841), not D's mean times -∇m; a scalar keeps -D ∇m
+        # The diffusive flux of a varying D is -∇(D m), Ito's, not D's mean times -∇m; a scalar keeps -D ∇m
         q, D_val = (m, D) if np.isscalar(D) else (np.asarray(D) * m, 1.0)
 
         boundary_fluxes = {}
@@ -598,21 +595,14 @@ def compute_mass_conservation_error(
 ) -> dict[str, float]:
     """Quick mass conservation check without full flux diagnostics.
 
-    Uses the grid measure (#2145, #2260): trapezoid weights along each axis, built from
-    ``spacing`` the same way ``FluxDiagnostics._axis_weights`` does -- via
-    ``quadrature_weights_nd`` rather than a second derivation, since #2145 already found 169
-    places that had one. ``spacing`` implies a uniform axis, so the exact origin of the
-    rebuilt coordinates does not matter: the weights depend only on differences between them.
+    Uses the grid measure: trapezoid weights along each axis, built from ``spacing`` through
+    ``quadrature_weights_nd``, as ``FluxDiagnostics._axis_weights`` are. ``spacing`` implies a uniform axis, so the
+    exact origin of the rebuilt coordinates does not matter: the weights depend only on differences between them.
 
-    ``sum(M) * prod(spacing)`` -- the rectangle rule this replaced -- gives every boundary
-    node a full cell reaching outside the declared domain, over-counting by
-    ``spacing * (M[..., 0] + M[..., -1]) / 2`` per axis. On an endpoint-inclusive grid (what
-    ``TensorProductGrid`` builds) that is not a rounding difference: an exactly-conservative
-    solve can read as several percent drift from it alone, and ``is_conservative`` was
-    publishing a verdict in that wrong measure. Measured directly: `FPSLSolver`, driven
-    transport (the fixture in ``tests/unit/test_alg/test_sl_cn_wall_2243.py``, potential
-    ``u = -0.5x``, nx=41, nt=200), grid-measure drift 8.549e-15 -- reported by the pre-fix
-    formula on the identical output as 9.2685% and ``is_conservative=False``.
+    ``sum(M) * prod(spacing)``, the rectangle rule, gives every boundary node a full cell reaching outside the
+    declared domain, over-counting by ``spacing * (M[..., 0] + M[..., -1]) / 2`` per axis. On an endpoint-inclusive
+    grid, which is what ``TensorProductGrid`` builds, an exactly conservative solve can read as several percent of
+    drift from that alone.
 
     Args:
         M: Density evolution array, shape (Nt+1, Nx+1) for 1D
@@ -620,9 +610,7 @@ def compute_mass_conservation_error(
         spacing: Grid spacing
 
     Returns:
-        Dictionary with mass conservation statistics. ``"measure"`` names the quadrature
-        this verdict is about, per #2260's own closing question -- it was never optional
-        once the answer is a boolean rather than a number a reader can re-interpret.
+        Dictionary with mass conservation statistics. ``"measure"`` names the quadrature this verdict is about.
     """
     if isinstance(spacing, (int, float)):
         spacing = (spacing,)

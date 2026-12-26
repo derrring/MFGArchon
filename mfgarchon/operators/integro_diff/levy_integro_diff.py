@@ -10,12 +10,7 @@ where {z_k, w_k} are quadrature nodes/weights for the Lévy measure nu.
 Inherits from scipy.sparse.linalg.LinearOperator, following the same
 pattern as operators/differential/ (LaplacianOperator, etc.).
 
-Issue #923: Part of Layer 1 (Generalized PDE & Institutional MFG Plan).
-
-Design constraints (from Dev Plan Rev 4):
-- Adjoint: J* = W^{-1} J^T W where W = grid integration weights
-- Tests MUST include non-uniform grid adjoint consistency
-- File named levy_integro_diff.py to avoid confusion with interface_jump.py
+The adjoint is J* = W^{-1} J^T W, with W the grid's integration weights.
 """
 
 from __future__ import annotations
@@ -156,8 +151,6 @@ class LevyIntegroDiffOperator(LinearOperator):
 
         This ensures <J[v], m>_W = <v, J*[m]>_W for the discrete inner product
         <f, g>_W = sum_i W_i f_i g_i.
-
-        Binding Constraint #2 from Dev Plan Rev 4.
         """
         W = self._integration_weights
         # J* = W^{-1} J^T (W m)

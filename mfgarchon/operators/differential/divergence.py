@@ -19,10 +19,6 @@ Mathematical Background:
 References:
     - LeVeque (2002): Finite Volume Methods for Hyperbolic Problems
     - Toro (2009): Riemann Solvers and Numerical Methods for Fluid Dynamics
-
-Created: 2026-01-17 (Issue #595 Phase 2 - Operator Refactoring)
-Part of: Geometry Operator LinearOperator Migration
-Migrated: 2026-01-25 (Issue #625 - tensor_calculus → stencils migration)
 """
 
 from __future__ import annotations
@@ -69,7 +65,7 @@ class DivergenceOperator(AffineOperator):
         field_shape: Shape of scalar fields (Nx, Ny, ...) or (Nx,) for 1D
         bc: Boundary conditions of the faces of the axes that do not wrap (None governs no face)
         time: Time for time-dependent BCs
-        periods: The periodic axes, each with its period L (#3125)
+        periods: The periodic axes, each with its period L
         dimension: Number of spatial dimensions
         shape: Operator shape (N, dimension × N)
         dtype: Data type (float64)
@@ -120,10 +116,11 @@ class DivergenceOperator(AffineOperator):
             field_shape: Shape of scalar field arrays (Nx, Ny, ...) or Nx for 1D
             bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
                 must then be in ``periods``.
-            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
+            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that
+            declares t)
             periods: The periodic axes of the grid the field lives on, each with its period L, as
-                ``periodic_axes(geometry)`` gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. A
-                ``bc`` that names a face of such an axis, or carries any condition when every axis wraps, is refused.
+                ``periodic_axes(geometry)`` gives them; `wrapped_axes` states what None and ``{}`` mean. A ``bc`` that
+                names a face of such an axis, or carries any condition when every axis wraps, is refused.
 
         Note:
             The vector field input has shape (dimension, Nx, Ny, ...).
@@ -167,16 +164,13 @@ class DivergenceOperator(AffineOperator):
         Example:
             >>> # 2D case: F.shape = (2, 50, 50) → F_flat.shape = (5000,)
             >>> # Output: div_F_flat.shape = (2500,)
-
-        Note:
-            Issue #625: Migrated from tensor_calculus to stencils module.
         """
         from mfgarchon.operators.stencils.finite_difference import gradient_central
 
         # Reshape to vector field (dimension, Nx, Ny, ...)
         F = F_flat.reshape((self.dimension, *self.field_shape))
 
-        # The ghosts wrap a periodic axis and carry the BC on the others (#3125); each component is padded separately.
+        # The ghosts wrap a periodic axis and carry the BC on the others; each component is padded separately.
         from mfgarchon.geometry.boundary import pad_array_with_ghosts
 
         F_work = np.stack(

@@ -6,7 +6,7 @@ This module provides convergence utilities that work for any PDE solver,
 not just MFG problems. It includes:
 
 - DistributionComparator: Wasserstein, KL divergence, moments
-- RollingConvergenceMonitor: Window-based statistical convergence (renamed from StochasticConvergenceMonitor)
+- RollingConvergenceMonitor: Window-based statistical convergence
 - sweep_change: the change one coupling sweep made, in the problem's measure
 
 These utilities can be used for standalone HJB, FP, heat equation,
@@ -123,7 +123,7 @@ class DistributionComparator:
 
 
 # =============================================================================
-# ROLLING CONVERGENCE MONITOR (renamed from StochasticConvergenceMonitor)
+# ROLLING CONVERGENCE MONITOR
 # =============================================================================
 
 
@@ -295,19 +295,18 @@ RELATIVE_CHANGE_FLOOR = 1e-12
 
 def space_time_l2(history: np.ndarray, dt: float, *, l2: Callable[[np.ndarray], Any]) -> float:
     """The discrete L2 norm of a ``(time, *spatial)`` history, ``sqrt(dt * sum_n l2(history[n]) ** 2)``, with ``l2`` the
-    spatial measure's (#2555, #2566). :func:`l2_change` measures a change in it, and the outer Newton phase its residual
-    (#1885)."""
+    spatial measure's. :func:`l2_change` measures a change in it, and the outer Newton phase its residual."""
     return float(np.sqrt(dt * np.sum(np.square(l2(history)))))
 
 
 def l2_change(new: np.ndarray, old: np.ndarray, dt: float, *, l2: Callable[[np.ndarray], Any]) -> tuple[float, float]:
-    """The absolute and relative discrete L2 change of a ``(time, *spatial)`` history (#2555).
+    """The absolute and relative discrete L2 change of a ``(time, *spatial)`` history.
 
-    ``l2`` is the L2 norm of the problem's spatial measure, ``problem.spatial_measure().l2``, its one owner (#2566),
-    which reduces the trailing spatial axes to one value per time row; time rows are weighted by ``dt``. So
-    ``absolute = sqrt(dt * sum_n l2((new - old)[n]) ** 2)`` and ``relative`` divides it by the same norm of ``new``,
-    unless that norm is at most :data:`RELATIVE_CHANGE_FLOOR`. ``l2`` is keyword-only, so a caller that hands an
-    integral in its place is refused rather than read as a norm.
+    ``l2`` is the L2 norm of the problem's spatial measure, ``problem.spatial_measure().l2``, its one owner, which
+    reduces the trailing spatial axes to one value per time row; time rows are weighted by ``dt``. So ``absolute =
+    sqrt(dt * sum_n l2((new - old)[n]) ** 2)`` and ``relative`` divides it by the same norm of ``new``, unless that
+    norm is at most :data:`RELATIVE_CHANGE_FLOOR`. ``l2`` is keyword-only, so a caller that hands an integral in its
+    place is refused rather than read as a norm.
     """
     absolute = space_time_l2(new - old, dt, l2=l2)
     norm_new = space_time_l2(new, dt, l2=l2)
@@ -324,12 +323,11 @@ def sweep_change(
     *,
     l2: Callable[[np.ndarray], Any],
 ) -> dict[str, float]:
-    """The change one coupling sweep made, for U and for M: the one owner of what is compared (#2555).
+    """The change one coupling sweep made, for U and for M: the one owner of what is compared.
 
-    ``U_map`` and ``M_map`` are the map's OUTPUT, before damping, acceleration or averaging; ``U_old``
-    and ``M_old`` are its input. That pair is #1684 item 7's ruling: the damped step is
-    ``theta * (map - old)``, so measuring it lets a smaller damping factor buy the verdict. Convergence
-    is a property of the map; damping is a property of the path.
+    ``U_map`` and ``M_map`` are the map's OUTPUT, before damping, acceleration or averaging; ``U_old`` and ``M_old``
+    are its input. The damped step is ``theta * (map - old)``, so measuring it lets a smaller damping factor buy the
+    verdict. Convergence is a property of the map; damping is a property of the path.
 
     Each change is :func:`l2_change` through ``l2``, the L2 norm of the problem's spatial measure. The outer tolerance
     bounds the relative values (``docs/user/CONVENTIONS.md`` § 9); the absolute values are compared
@@ -350,7 +348,7 @@ def sweep_change(
 
 
 def refuse_non_finite_change(change: Mapping[str, float], where: str | None = None) -> None:
-    """Raise ``ValueError`` naming every non-finite value in ``change``, and ``where`` it came from (#2578).
+    """Raise ``ValueError`` naming every non-finite value in ``change``, and ``where`` it came from.
 
     The one message for the verdict's owner and for :func:`worst_sweep_change`. A NaN compares false
     with everything, so a ``max`` that meets one keeps or drops it by position, and no verdict may be
@@ -365,13 +363,12 @@ def refuse_non_finite_change(change: Mapping[str, float], where: str | None = No
 
 
 def worst_sweep_change(per_field: Sequence[Mapping[str, float]], field: str) -> dict[str, float]:
-    """The change a multi-field sweep is judged on: the max over fields of each value (#2555, #2578).
+    """The change a multi-field sweep is judged on: the max over fields of each value.
 
-    A multi-field iterator (populations, graph nodes, regimes) measures each field's change in its own
-    measure with :func:`sweep_change`, and the criterion takes the max over fields. Builtin ``max`` keeps
-    a NaN only when it comes first -- ``max([1e-7, nan])`` is ``1e-7`` -- so a NaN in any later field
-    reached the verdict as a finite change. Only this aggregation knows which field it was, so the
-    refusal is here and names it.
+    A multi-field iterator (populations, graph nodes, regimes) measures each field's change in its own measure with
+    :func:`sweep_change`, and the criterion takes the max over fields. Builtin ``max`` keeps a NaN only when it comes
+    first -- ``max([1e-7, nan])`` is ``1e-7`` -- so a NaN in any later field would reach the verdict as a finite
+    change. Only this aggregation knows which field it was, so the refusal is here and names it.
 
     Args:
         per_field: One :func:`sweep_change` result per field, in field order.

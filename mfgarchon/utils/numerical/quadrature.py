@@ -1,11 +1,7 @@
 """The measure on a node set. One owner, depending on nothing but numpy.
 
-Lives here rather than on the grid because both directions need it and only one of them can own an
-import: ``geometry.collocation`` imports ``utils.numerical``, so ``utils.numerical`` cannot import
-``geometry``. A leaf module both can reach is the only place a shared primitive fits.
-
-See Issue #2145 for the decision this implements and the census of the 169 places that answered it
-independently before there was an owner.
+It lives here and not on the grid because both directions read it and only one of them can own an import:
+``geometry.collocation`` imports ``utils.numerical``, so ``utils.numerical`` cannot import ``geometry``.
 """
 
 from __future__ import annotations
@@ -29,8 +25,8 @@ __all__ = [
 
 
 def beyond_the_allowance(beyond: Any, wall: float, half_gap: float) -> Any:
-    """Whether a coordinate ``beyond`` a wall by that much counts as outside it, and not as on it (#2769). On it is at most
-    1e-3 of ``2 * half_gap``, the gap between the wall's node and its neighbour, or the single-precision rounding of the
+    """Whether a coordinate ``beyond`` a wall by that much counts as outside it, and not as on it. On it is at most 1e-3
+    of ``2 * half_gap``, the gap between the wall's node and its neighbour, or the single-precision rounding of the
     wall if that is larger, and less than half the gap."""
     return (beyond > max(2e-3 * half_gap, np.spacing(np.float32(abs(wall))) / 2)) | (beyond >= half_gap)
 
@@ -42,8 +38,8 @@ def quadrature_weights_1d(
 
         w[0] = (x[1] - x[0]) / 2 ;  w[i] = (x[i+1] - x[i-1]) / 2 ;  w[-1] = (x[-1] - x[-2]) / 2
 
-    ``bounds`` is the axis's ``(low, high)``. Each end node also owns the strip between it and its wall, so the weights
-    sum to ``high - low``. On a ``periodic`` axis the two end nodes share the gap across the seam instead (#2769).
+    ``bounds`` is the axis's ``(low, high)``. Each end node also owns the strip between it and its wall, so the
+    weights sum to ``high - low``. On a ``periodic`` axis the two end nodes share the gap across the seam instead.
     Without ``bounds`` the domain is the nodes' own span, for a caller that knows no other.
 
     So an end node ON the wall owns half a cell, as in the trapezoid rule and as on ``TensorProductGrid``'s default
@@ -52,9 +48,8 @@ def quadrature_weights_1d(
     rounded node on the wall, and its weight gives up the overhang, so the sum still holds.
 
     ``sum(f) * dx`` is a different functional: with nodes on the walls it gives each end node a full cell reaching
-    outside the bounds and over-counts by ``dx*(f[0]+f[-1])/2`` -- 3.5% on a standard fixture,
-    before anything evolves. The same statement holds one dimension down, so a boundary FACE uses
-    these weights along the axes it spans.
+    outside the bounds and over-counts by ``dx*(f[0]+f[-1])/2``. The same statement holds one dimension down, so a
+    boundary FACE uses these weights along the axes it spans.
 
     Written on coordinates rather than on a single ``dx``, so a graded axis is not a special case.
     """
@@ -98,9 +93,8 @@ def quadrature_weights_nd(
     ``bounds`` holds each axis's ``(low, high)`` and ``periodic`` the axes that wrap, as `quadrature_weights_1d` reads
     them; without ``bounds`` the domain is the box the nodes span.
 
-    ``d = 1`` is not a special case -- it returns `quadrature_weights_1d` of the single axis. That
-    matters: a caller that reaches for a 1-D helper and an nD helper has two implementations of one
-    convention, which is the defect #2237 and #2243 were about. There is one here.
+    ``d = 1`` is not a special case -- it returns `quadrature_weights_1d` of the single axis, so the two helpers are
+    one implementation.
     """
     axes = list(coordinates)
     if not axes:
@@ -116,7 +110,7 @@ def quadrature_weights_nd(
 
 def trailing_axes(field: NDArray, weights: NDArray, what: str = "the weights") -> tuple[int, ...]:
     """The trailing axes of ``field`` that are shaped like ``weights``, which a reduction over the weights' nodes
-    reduces, so that a ``(time, *spatial)`` history gives one value per time row (#1642, #2566).
+    reduces, so that a ``(time, *spatial)`` history gives one value per time row.
 
     A field whose trailing axes are not shaped like ``weights`` is refused rather than broadcast; ``what`` names the
     weights in that message.
@@ -134,7 +128,7 @@ def trailing_axes(field: NDArray, weights: NDArray, what: str = "the weights") -
 
 
 def integrate_on_weights(field: NDArray, weights: NDArray, what: str = "the weights") -> NDArray | float:
-    """``sum(field * weights)`` over the trailing axes: the one expression of an integral on node weights (#1642).
+    """``sum(field * weights)`` over the trailing axes: the one expression of an integral on node weights.
 
     ``weights`` is shaped like the spatial field, so a ``(time, *spatial)`` history integrates to one value per time
     row. A field whose trailing axes are not shaped like ``weights`` is refused (`trailing_axes`).

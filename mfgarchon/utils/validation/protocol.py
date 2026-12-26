@@ -5,8 +5,6 @@ This module defines the core types used across all validation modules:
 - ValidationResult: Outcome of a validation check
 - ValidationError: Exception for validation failures
 - Validator protocol: Interface for custom validators
-
-Issue #689: Validation module infrastructure.
 """
 
 from __future__ import annotations

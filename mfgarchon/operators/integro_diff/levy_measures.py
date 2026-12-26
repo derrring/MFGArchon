@@ -6,8 +6,6 @@ in the Lévy-Itô decomposition: dX_t = b dt + sigma dW_t + integral z N(dt,dz).
 
 For finite-activity processes (integral nu(dz) < infinity), jumps arrive
 as a compound Poisson process with rate lambda = integral nu(dz).
-
-Issue #923: Part of Layer 1 (Generalized PDE & Institutional MFG Plan).
 """
 
 from __future__ import annotations
@@ -65,9 +63,8 @@ class GaussianJumps:
 
     Truncated at +/- truncate_at * sigma for finite support.
 
-    This models symmetric or asymmetric jumps with moderate tails.
-    Suitable for trade tariff shocks (Institutional Proposal Project A)
-    where jump sizes are approximately normally distributed.
+    This models symmetric or asymmetric jumps with moderate tails. Suitable where jump sizes are approximately
+    normally distributed.
 
     Parameters
     ----------

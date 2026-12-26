@@ -20,9 +20,6 @@ Design Philosophy:
     Two approaches supported:
     1. High-level API: Specify BC by region names ("exit", "source", "boundary")
     2. Low-level API: Direct node indices and values
-
-Created: 2025-11-27
-Part of: Unified Boundary Condition Architecture
 """
 
 from __future__ import annotations
@@ -79,7 +76,7 @@ _EDGES_NOT_APPLIED = (
 def _refuse_a_foreign_bc_type(kind: str, name: str, bc_type: object) -> None:
     """A graph condition's type is a ``GraphBCType``. A continuum ``BCType`` shares two value strings with it,
     "dirichlet" and "neumann", while being a different member, and any other type matches no branch of
-    ``GraphApplicator.apply``: either way the condition would be dropped without a word (#2292)."""
+    ``GraphApplicator.apply``: either way the condition would be dropped without a word."""
     if isinstance(bc_type, GraphBCType):
         return
     from .types import BCType
@@ -92,12 +89,12 @@ def _refuse_a_foreign_bc_type(kind: str, name: str, bc_type: object) -> None:
 
 
 # =============================================================================
-# The forms a graph boundary-condition input is taken in (#2292): one table, read by every acceptor
+# The forms a graph boundary-condition input is taken in: one table, read by every acceptor
 # =============================================================================
 
 _NODES = "a list, tuple or range of nodes, or a 1-D integer numpy array (an ndarray, not a subclass)"
 #: The float dtypes a values array is taken in: each holds only numbers a float holds, so none saturates under the cast
-#: to the float field. A long double is not among them, whatever its width on the host (#2292 review 5, M1).
+#: to the float field. A long double is not among them, whatever its width on the host.
 _FLOATS = (np.float16, np.float32, np.float64)
 _RULE = "a callable that takes the graph's node count and returns such nodes"
 #: Each class of graph BC input and the forms it is taken in. Every acceptor reads its input through the reader of its
@@ -150,24 +147,24 @@ def _is_real(item: object) -> bool:
 
 
 def _plain_array(item: object) -> TypeGuard[np.ndarray]:
-    """A numpy array of the base class, the one whose ``tolist()`` the readers' meaning rests on. A subclass can
-    redefine it: a masked array's masked entries read as None, which numpy wrote as NaN (#2292 review 4, F1)."""
+    """A numpy array of the base class, the one whose ``tolist()`` the readers' meaning rests on. A subclass can redefine
+    it: a masked array's masked entries read as None, which numpy writes as NaN."""
     return type(item) is np.ndarray
 
 
 def _is_value(item: object) -> bool:
     """The form of a value: a real number a float holds. A value is written into a float field, so ``float()`` must
-    succeed and keep it. It raises for an int beyond float range or a Real that defines no conversion, and saturates to
-    inf for some Reals beyond it (sympy's, mpmath's, gmpy2's mpfr), so a finite number that becomes inf, or a number that
-    becomes NaN, is refused too (#2292 reviews 4 and 5). A NaN or an infinity has this form: `_read_graph_constant`
-    refuses it, as it reads every constant (#2861)."""
+    succeed and keep it. It raises for an int beyond float range or a Real that defines no conversion, and saturates
+    to inf for some Reals beyond it (sympy's, mpmath's, gmpy2's mpfr), so a finite number that becomes inf, or a
+    number that becomes NaN, is refused too. A NaN or an infinity has this form: `_read_graph_constant` refuses it, as
+    it reads every constant (#2861)."""
     if not _is_real(item):
         return False
     try:
         as_float = float(cast("float", item))
     except (ArithmeticError, TypeError, ValueError):
         # The conversion's own failures. A Real whose __float__ raises anything else propagates that error as itself:
-        # the fail-fast ratchet admits no broad handler (#2292 review 5, SF3).
+        # the fail-fast ratchet admits no broad handler.
         return False
     if math.isnan(as_float):
         return item != item  # only a NaN is a NaN
@@ -195,13 +192,13 @@ def _conditions(items: object, where: str, of: str) -> tuple:
 
 def _read_graph_constant(value: object, kind: str) -> float:
     """A constant in the form `_is_value` tests, read by `types._read_constant`, as a grid boundary value's constant and
-    what a graph callable returns are, so one value reads the same whichever way it arrives (#2861, #2512 row B2)."""
+    what a graph callable returns are, so one value reads the same whichever way it arrives."""
     return _read_constant(value, kind=kind, where="the graph applicator", advice="pass a finite real number")
 
 
 class _Constant(_RefusesWritesOnceBuilt):
-    """A constant node value, read where it is built (#2292). It reads no slot, so a reader's time checks pass it, and
-    `_graph_value_at` returns it as built (#2296). It refuses a write once a built problem holds it (#3092)."""
+    """A constant node value, read where it is built. It reads no slot, so a reader's time checks pass it, and
+    `_graph_value_at` returns it as built. It refuses a write once a built problem holds it (#3092)."""
 
     __slots__ = ("_writes_refused", "constant")
     passes: tuple[str, ...] = ()
@@ -211,10 +208,10 @@ class _Constant(_RefusesWritesOnceBuilt):
 
 
 def _value_reader(value: object, where: str) -> BoundCallable | _Constant:
-    """``value`` in the form ``ACCEPTED_FORMS["value"]`` names, as the one object every reader calls, or refused by
-    name. A callable is bound here, once, to ``(t, node)`` by its parameter names, by the rule a grid boundary value is
-    bound by (`bind_user_callable`, #2296): one whose parameters cannot be read is refused, which position alone would
-    have swapped."""
+    """``value`` in the form ``ACCEPTED_FORMS["value"]`` names, as the one object every reader calls, or refused by name.
+    A callable is bound here, once, to ``(t, node)`` by its parameter names, by the rule a grid boundary value is
+    bound by (`bind_user_callable`): one whose parameters cannot be read is refused, which position alone would have
+    swapped."""
     if callable(value):
         try:
             return _remembered(value, NODE_VALUE_SLOTS, "graph node value")
@@ -228,7 +225,7 @@ def _value_reader(value: object, where: str) -> BoundCallable | _Constant:
 
 def _rule_reader(rule: object, where: str) -> BoundCallable:
     """A CUSTOM condition's ``rule`` in the form ``ACCEPTED_FORMS["rule"]`` names, bound to ``(t, node, field)``, or
-    refused by name (#2296)."""
+    refused by name."""
     if not callable(rule):
         raise TypeError(f"{where} is {_shown(rule)}; it takes {ACCEPTED_FORMS['rule']} (#2296).")
     try:
@@ -240,10 +237,10 @@ def _rule_reader(rule: object, where: str) -> BoundCallable:
 def _graph_value_at(
     read: BoundCallable | _Constant, where: str, *, t: float | None, node: int, field: NDArray | None = None
 ) -> float:
-    """The one place a graph node's value or CUSTOM rule is read (#2296). One that reads ``t`` is refused by name when
-    no time is given: a default of 0 read it at t = 0 in silence. What a callable returns is read as a grid boundary
-    value's return is, by `types._read_constant`, the one reader of both (#2512 row B2); a constant was read by it when
-    it was built (#2861)."""
+    """The one place a graph node's value or CUSTOM rule is read. One that reads ``t`` is refused by name when no time is
+    given, since a default of 0 would read it at t = 0 in silence. What a callable returns is read as a grid boundary
+    value's return is, by `types._read_constant`, the one reader of both; a constant was read by it when it was built
+    (#2861)."""
     if isinstance(read, _Constant):
         return read.constant
     if t is None and "t" in read.passes:
@@ -260,7 +257,7 @@ def _graph_value_at(
 
 def _refuse_a_time_read_into_rows(read: BoundCallable | _Constant, where: str) -> None:
     """A 2-D ``(Nt, N)`` field takes one value per node for every row, at the one time it is applied at, so a value or
-    rule that reads ``t`` is refused there by name rather than written at that time into every row (#2296)."""
+    rule that reads ``t`` is refused there by name rather than written at that time into every row."""
     if "t" in read.passes:
         raise TypeError(
             f"{where}: it reads t, and a 2-D (Nt, N) field would take its value at one time in every row. Apply the "
@@ -293,7 +290,7 @@ def _node_values(values: object, count: int, where: str) -> tuple | None:
 
 def _threshold(threshold: object, where: str) -> float:
     """``threshold`` in the form ``ACCEPTED_FORMS["threshold"]`` names, unconverted, or refused by name. Finite by
-    comparison: float() would round a Fraction, and math.isfinite overflows on a large int (#2292)."""
+    comparison: float() would round a Fraction, and math.isfinite overflows on a large int."""
     if not _is_real(threshold) or not -math.inf < cast("float", threshold) < math.inf:
         raise TypeError(f"{where} is {threshold!r}; it takes {ACCEPTED_FORMS['threshold']} (#2292).")
     return cast("float", threshold)  # the cast is for mypy: the value is returned as given
@@ -301,7 +298,7 @@ def _threshold(threshold: object, where: str) -> float:
 
 def _given_nodes(nodes: object, where: str, form: str = "factory_nodes") -> tuple | Callable[[int], list[int]] | None:
     """A node argument in the form ``ACCEPTED_FORMS[form]`` names: a callable as given, None for none where the form
-    takes it, or nodes read by `_nodes`. An empty collection is no condition (#2292)."""
+    takes it, or nodes read by `_nodes`. An empty collection is no condition."""
     if callable(nodes) or (nodes is None and form == "factory_nodes"):
         return cast("Callable[[int], list[int]] | None", nodes)
     return _nodes(nodes, where, form)
@@ -313,12 +310,12 @@ class NodeBC:
     Boundary condition specification for a set of nodes.
 
     Frozen, with its nodes kept as a tuple, so a condition cannot change after it is built; its nodes are checked
-    against a graph when an applicator takes it (#2292).
+    against a graph when an applicator takes it.
 
     Attributes:
         nodes: Node indices, kept as a tuple, or callable(num_nodes) -> indices
         bc_type: Type of boundary condition, a ``GraphBCType``
-        value: BC value, a constant or a callable of (t, node), time first (#2296)
+        value: BC value, a constant or a callable of (t, node), time first
         name: Optional name for this BC region (e.g., "exit", "source")
         rule: A CUSTOM condition's rule, a callable of (t, node, field) -> the node's new value, and only CUSTOM's
     """
@@ -334,7 +331,7 @@ class NodeBC:
         if not callable(self.nodes):
             object.__setattr__(self, "nodes", _nodes(self.nodes, f"NodeBC {self.name!r}: nodes", "condition_nodes"))
         # A CUSTOM condition's rule reads the field as well, so it has a field of its own, and `value` is not read for
-        # it: one field carrying both contracts applied, raised or did nothing by the caller's signature (#2296).
+        # it: one field carrying both contracts applied, raised or did nothing by the caller's signature.
         if self.bc_type is GraphBCType.CUSTOM:
             if self.rule is None or not (_is_value(self.value) and self.value == 0):
                 raise TypeError(
@@ -371,11 +368,11 @@ class NodeBC:
 
     @property
     def _reader(self) -> BoundCallable | _Constant:
-        """The value's or rule's binding, made once when this condition was built (#2296)."""
+        """The value's or rule's binding, made once when this condition was built."""
         return cast("BoundCallable | _Constant", self.__dict__["_read"])
 
     def get_value(self, node: int, t: float | None) -> float:
-        """This condition's value at ``node`` and time ``t``, through the binding made when it was built (#2296)."""
+        """This condition's value at ``node`` and time ``t``, through the binding made when it was built."""
         if self.bc_type is GraphBCType.CUSTOM:
             raise TypeError(f"NodeBC {self.name!r}: a CUSTOM condition has a rule, read with the field, not a value.")
         return _graph_value_at(self._reader, f"NodeBC {self.name!r}: value", t=t, node=node)
@@ -409,8 +406,8 @@ class GraphBCConfig:
     """
     Configuration for graph boundary conditions.
 
-    Provides a declarative way to specify BCs for graph problems. Frozen, with its conditions kept as tuples,
-    so a configuration checked once cannot change after it is handed over (#2292).
+    Provides a declarative way to specify BCs for graph problems. Frozen, with its conditions kept as tuples, so a
+    configuration checked once cannot change after it is handed over.
 
     Example:
         >>> config = GraphBCConfig(
@@ -426,7 +423,7 @@ class GraphBCConfig:
     edge_bcs: tuple[EdgeBC, ...] = ()
 
     def __post_init__(self) -> None:
-        # The tuple first: an iterator is consumed by the check below, and would be stored empty (#2292).
+        # The tuple first: an iterator is consumed by the check below, and would be stored empty.
         object.__setattr__(self, "node_bcs", _conditions(self.node_bcs, "GraphBCConfig: node_bcs", "NodeBC"))
         object.__setattr__(self, "edge_bcs", _conditions(self.edge_bcs, "GraphBCConfig: edge_bcs", "EdgeBC"))
         for i, bc in enumerate(self.node_bcs):
@@ -478,9 +475,8 @@ class GraphApplicator(BaseGraphApplicator):
 
     """
 
-    #: (type, field) cells `apply` leaves unchanged on purpose, each with its reason. Declared rather than
-    #: left to a source comment, so a caller and the conformance table can tell a deliberate no-op
-    #: from an unhandled cell (#1948, maintainer ruling 2026-10-04).
+    #: (type, field) cells `apply` leaves unchanged on purpose, each with its reason. Declared rather than left to a
+    #: source comment, so a caller and the conformance table can tell a deliberate no-op from an unhandled cell.
     _DECLARED_IDENTITY: ClassVar[MappingProxyType[tuple[GraphBCType, str], str]] = MappingProxyType(
         {
             (GraphBCType.DIRICHLET, "density"): (
@@ -492,9 +488,9 @@ class GraphApplicator(BaseGraphApplicator):
         }
     )
 
-    #: The fields each condition writes at its nodes in `apply` (#2292): every field `_DECLARED_IDENTITY` does not
-    #: declare it leaves unchanged, derived below the class. Two conditions that write one field at one node would leave
-    #: it to whichever `apply` reads last, so `add_node_bc` refuses the second.
+    #: The fields each condition writes at its nodes in `apply`: every field `_DECLARED_IDENTITY` does not declare it
+    #: leaves unchanged, derived below the class. Two conditions that write one field at one node would leave it to
+    #: whichever `apply` reads last, so `add_node_bc` refuses the second.
     _WRITES: ClassVar[MappingProxyType[GraphBCType, tuple[str, ...]]]
 
     def __init__(self, num_nodes: int):
@@ -506,7 +502,7 @@ class GraphApplicator(BaseGraphApplicator):
         """
         super().__init__(num_nodes)
 
-        # Node BC storage; a name may name several conditions, and a lookup by it refuses that (#2292)
+        # Node BC storage; a name may name several conditions, and a lookup by it refuses that
         self._node_bcs: list[NodeBC] = []
         self._node_bcs_by_name: dict[str, list[NodeBC]] = {}
 
@@ -538,8 +534,8 @@ class GraphApplicator(BaseGraphApplicator):
     @classmethod
     def of_the_geometry(cls, geometry: GraphGeometry) -> GraphApplicator | None:
         """The geometry's node boundary conditions as an applicator, read from the geometry now, or None where it carries
-        none. The geometry is their one holder (#1471), so a reader builds this where it applies them (#1472 stage 2a).
-        Once a built problem holds the geometry, its node BC cannot change (#3092)."""
+        none. The geometry is their one holder, so a reader builds this where it applies them. Once a built problem
+        holds the geometry, its node BC cannot change (#3092)."""
         node_bc = geometry.get_boundary_conditions()
         if node_bc is None:
             return None
@@ -566,7 +562,7 @@ class GraphApplicator(BaseGraphApplicator):
                 - degree_threshold: For "degree" type (default: 1)
                 - boundary_nodes: For "custom" type, which needs it
                 - boundary_value: The boundary nodes' Dirichlet value, for every type (default: 0.0)
-                Any other keyword is refused (#2292).
+                Any other keyword is refused.
 
         Returns:
             Configured GraphApplicator
@@ -605,8 +601,8 @@ class GraphApplicator(BaseGraphApplicator):
                 kwargs.get("boundary_nodes"), "GraphApplicator.from_network_geometry: boundary_nodes", "condition_nodes"
             )
 
-        # A detector's list, or the given nodes read once into a tuple: empty is no condition. A truth test on the
-        # given object dropped a bare 0 and a one-element array of node 0 (#2292).
+        # A detector's list, or the given nodes read once into a tuple: empty is no condition. A truth test on the given
+        # object would drop a bare 0 and a one-element array of node 0.
         if boundary_nodes:
             applicator.set_dirichlet_nodes(boundary_nodes, value=kwargs.get("boundary_value", 0.0), name="boundary")
 
@@ -622,36 +618,19 @@ class GraphApplicator(BaseGraphApplicator):
     def _node_degrees(geometry) -> np.ndarray:
         """Combinatorial degree: how many neighbours each node has.
 
-        `(adj != 0).sum(axis=1)`, not `adj.sum(axis=1)`. The latter is the weighted degree -- the
-        node STRENGTH -- and on a weighted graph it is not the degree at all. Both detectors below
-        used it, so on a path graph `0-1-2-3` with edge weight 0.5 they returned `[1, 2]`, the two
-        NON-leaves, and the boundary condition was applied to the interior. #1940
-
-        ~~The declared owner, `network_backend.node_degrees`, returns the combinatorial degree, so
-        this agrees with it.~~ [CORRECTED 2026-08-15] The owner does not agree with ITSELF: of the
-        three backends, igraph (`:186`) and networkit (`:271`) return the combinatorial degree while
-        networkx (`:362`) returns `dict(graph.degree(weight="weight"))`, the strength. Measured on
-        the weighted path above: igraph gives [1 2 2 1], networkx gives [0.5 1. 1. 0.5]. So there is
-        no single owner to route through -- that is a pre-existing single-source violation, filed
-        separately. This computes the quantity a leaf detector needs and says which one it is.
-
-        The weighted sum is NOT wrong everywhere, and the correct sites are more than I first listed:
-        `network_geometry.py:174`, `network_backend.py:161/243`, `alg/numerical/coupling/
-        graph_coupling.py:238` (another `D - A`), and `alg/numerical/network_solvers/
-        fp_network.py:240`, whose CFL bound needs it -- measured, lambda_max of the weighted
-        Laplacian is 12.55, so 2*max_weighted_degree = 17.0 bounds it and 2*max_combinatorial = 6.0
-        does not. All deliberately untouched. `network_geometry.py:217/218` are a third case:
-        `metadata["average_degree"]` and `["max_degree"]` are strengths under a degree name --
-        pre-existing, metadata only, not changed here.
+        `(adj != 0).sum(axis=1)`, not `adj.sum(axis=1)`: the latter is the weighted degree, the node strength, by which
+        a leaf of a weighted graph need not be told from an interior node. The network backends do not agree on it:
+        `node_degrees` is the combinatorial degree on igraph and networkit and the strength on networkx, so it is
+        computed here from the adjacency. A graph Laplacian `D - A`, and a bound on its spectrum, need the strength.
         """
-        # Issue #543: Use try/except instead of hasattr() for optional attribute
+        # The attribute is optional
         try:
             network_data = geometry.network_data
         except AttributeError:
             network_data = None
         adj = None if network_data is None else network_data.adjacency_matrix
         if adj is None:
-            # A graph geometry without `network_data`, such as a maze, gives its own adjacency (#2292).
+            # A graph geometry without `network_data`, such as a maze, gives its own adjacency.
             try:
                 adj = geometry.get_adjacency_matrix()
             except AttributeError:
@@ -670,14 +649,14 @@ class GraphApplicator(BaseGraphApplicator):
     @staticmethod
     def _detect_spatial_boundary_nodes(geometry, tolerance: float = 1e-6) -> list[int]:
         """Detect nodes on spatial bounding box (for spatially-embedded networks)."""
-        # Issue #543: Use try/except instead of hasattr() for optional attribute
+        # The attribute is optional
         try:
             network_data = geometry.network_data
         except AttributeError:
             network_data = None
         positions = None if network_data is None else network_data.node_positions
         if positions is None:
-            # A graph geometry without `network_data`, such as a maze, gives its own positions (#2292).
+            # A graph geometry without `network_data`, such as a maze, gives its own positions.
             try:
                 positions = geometry.get_node_positions()
             except AttributeError:
@@ -711,7 +690,7 @@ class GraphApplicator(BaseGraphApplicator):
 
         Args:
             nodes: Node indices or callable(num_nodes) -> indices
-            value: BC value, a constant or a callable of (t, node), time first (#2296)
+            value: BC value, a constant or a callable of (t, node), time first
             name: Name for this BC region
 
         Returns:
@@ -763,7 +742,7 @@ class GraphApplicator(BaseGraphApplicator):
 
         Args:
             nodes: Node indices or callable
-            value: Source strength, a constant or a callable of (t, node), time first (#2296)
+            value: Source strength, a constant or a callable of (t, node), time first
             name: Name for this BC region
 
         Returns:
@@ -787,7 +766,7 @@ class GraphApplicator(BaseGraphApplicator):
 
         Args:
             nodes: Node indices or callable
-            bc_func: The rule, a callable of (t, node, field) -> the node's new value, time first (#2296)
+            bc_func: The rule, a callable of (t, node, field) -> the node's new value, time first
             name: Name for this BC region
 
         Returns:
@@ -799,13 +778,13 @@ class GraphApplicator(BaseGraphApplicator):
             ...     return 0.5 * field[node]
             >>> applicator.set_custom_bc([0, 99], robin_bc)
         """
-        # Checked here first, so a refusal names bc_func as the caller gave it (#2292 review 4, S1).
+        # Checked here first, so a refusal names bc_func as the caller gave it.
         _rule_reader(bc_func, "GraphApplicator.set_custom_bc: bc_func")
         bc = NodeBC(nodes=nodes, bc_type=GraphBCType.CUSTOM, rule=bc_func, name=name)
         return self.add_node_bc(bc)
 
     def add_node_bc(self, bc: NodeBC) -> GraphApplicator:
-        """Add a node BC specification. Its nodes are checked against this graph now (#2292)."""
+        """Add a node BC specification. Its nodes are checked against this graph now."""
         if not isinstance(bc, NodeBC):
             raise TypeError(f"GraphApplicator.add_node_bc: got a {type(bc).__name__}, not a NodeBC (#2292).")
         nodes = set(self._resolve_nodes(bc))
@@ -828,8 +807,8 @@ class GraphApplicator(BaseGraphApplicator):
         raise NotImplementedError(f"GraphApplicator.add_edge_bc: {_EDGES_NOT_APPLIED}")
 
     def _checked_nodes(self, nodes, where: str, param: str = "nodes") -> list[int]:
-        """``nodes`` as a list of node indices of this graph, or refused by name: an index outside
-        ``[0, num_nodes)`` would otherwise be skipped without a word (#2292)."""
+        """``nodes`` as a list of node indices of this graph, or refused by name: an index outside ``[0, num_nodes)``
+        would otherwise be skipped without a word."""
         indices = list(_nodes(nodes, f"{where}: {param}"))
         foreign = [n for n in indices if isinstance(n, (bool, np.bool_)) or not isinstance(n, numbers.Integral)]
         if foreign:
@@ -869,7 +848,7 @@ class GraphApplicator(BaseGraphApplicator):
 
         Args:
             field: Node values (shape: (num_nodes,) or (Nt, num_nodes))
-            t: Current time. A condition whose value reads t needs it, and is refused on a 2-D field (#2296).
+            t: Current time. A condition whose value reads t needs it, and is refused on a 2-D field.
             field_type: Type of field
                 - "value": HJB value function (u)
                 - "density": FP density (m)
@@ -884,11 +863,8 @@ class GraphApplicator(BaseGraphApplicator):
         Raises:
             ValueError: If `field_type` is not "value" or "density".
         """
-        # `Literal` is a type annotation, not a runtime check. Every branch below tests
-        # `field_type == "value"` or `== "density"`, so any other string -- including "VALUE",
-        # "hjb", or a typo -- matched nothing and the field came back unmodified with no error.
-        # The failure mode was silence, which is what makes it worth a guard rather than a
-        # docstring line. #1940
+        # `Literal` is a type annotation, not a runtime check: any other string would match no branch below and leave
+        # the field unmodified with no error.
         if field_type not in ("value", "density"):
             raise ValueError(
                 f"field_type must be 'value' or 'density', got {field_type!r}. "
@@ -903,8 +879,8 @@ class GraphApplicator(BaseGraphApplicator):
         for bc in self._node_bcs:
             for node in self._resolve_nodes(bc):
                 if bc.bc_type == GraphBCType.DIRICHLET:
-                    # Issue #1471: a Dirichlet value pin belongs to the VALUE field (HJB u), not the
-                    # density field (FP m) — pinning m to a value-function value is wrong.
+                    # A Dirichlet value pin belongs to the VALUE field (HJB u), not the density field (FP m) — pinning m
+                    # to a value-function value is wrong.
                     if field_type == "value":
                         value = self._value_of(bc, node, t, is_2d)
                         if is_2d:
@@ -913,9 +889,9 @@ class GraphApplicator(BaseGraphApplicator):
                             result[node] = value
 
                 elif bc.bc_type == GraphBCType.ABSORBING:
-                    # Issue #1478: an absorbing / exit node is ONE physical BC with dual operations
-                    # (adjoint duality): the HJB value carries the exit cost (Dirichlet u = value), and
-                    # the FP density is absorbed (m -> 0, mass exits). Apply the right one per field.
+                    # An absorbing / exit node is ONE physical BC with dual operations (adjoint duality): the HJB value
+                    # carries the exit cost (Dirichlet u = value), and the FP density is absorbed (m -> 0, mass exits).
+                    # Apply the right one per field.
                     if field_type == "value":
                         value = self._value_of(bc, node, t, is_2d)
                         if is_2d:
@@ -956,7 +932,7 @@ class GraphApplicator(BaseGraphApplicator):
 
     @staticmethod
     def _value_of(bc: NodeBC, node: int, t: float | None, is_2d: bool) -> float:
-        """``bc``'s value at ``node``, where a branch of `apply` writes it: on a 2-D field, not one that reads t (#2296)."""
+        """``bc``'s value at ``node``, where a branch of `apply` writes it: on a 2-D field, not one that reads t."""
         if is_2d:
             _refuse_a_time_read_into_rows(bc._reader, f"NodeBC {bc.name!r}: value")
         return bc.get_value(node, t)
@@ -973,7 +949,7 @@ class GraphApplicator(BaseGraphApplicator):
 
         Args:
             u: Value function at nodes
-            t: Current time, needed by a value that reads t (#2296)
+            t: Current time, needed by a value that reads t
 
         Returns:
             Value function with BCs applied
@@ -992,7 +968,7 @@ class GraphApplicator(BaseGraphApplicator):
 
         Args:
             m: Density at nodes
-            t: Current time, needed by a value that reads t (#2296)
+            t: Current time, needed by a value that reads t
 
         Returns:
             Density with BCs applied
@@ -1019,7 +995,7 @@ class GraphApplicator(BaseGraphApplicator):
             field: Node values
             boundary_nodes: List of node indices
             values: BC values: a value (a float, or a callable of (t, node), time first), or one float per node
-            t: Current time, needed by a callable that reads t (#2296)
+            t: Current time, needed by a callable that reads t
 
         Returns:
             Field with BCs applied
@@ -1066,11 +1042,7 @@ class GraphApplicator(BaseGraphApplicator):
         t: float = 0.0,
         edge_index_map: dict[tuple[int, int], int] | None = None,
     ) -> NDArray[np.floating]:
-        """Refused: no graph solver has an edge field, so an edge value written here reaches no solve (#2493).
-
-        It used to write ``values`` into ``edge_flow``: with no ``edge_index_map``, each edge at its position in ``edges``;
-        with one, skipping an edge the map does not list; and repeating the last of a short value list (#2292).
-        """
+        """Refused: no graph solver has an edge field, so an edge value written here reaches no solve (#2493)."""
         raise NotImplementedError(f"GraphApplicator.apply_edge_direct: {_EDGES_NOT_APPLIED}")
 
     # =========================================================================
@@ -1118,8 +1090,8 @@ class GraphApplicator(BaseGraphApplicator):
         return [i for i in range(self.num_nodes) if i not in boundary]
 
     def get_bc_by_name(self, name: str) -> NodeBC | None:
-        """Get node BC by name, or None if no condition has it. A name several conditions share is refused:
-        the ``set_*_nodes`` helpers each give one default name, so two calls of one helper share it (#2292)."""
+        """Get node BC by name, or None if no condition has it. A name several conditions share is refused: the
+        ``set_*_nodes`` helpers each give one default name, so two calls of one helper share it."""
         named = self._node_bcs_by_name.get(name, [])
         if len(named) > 1:
             raise ValueError(
@@ -1163,9 +1135,9 @@ GraphApplicator._WRITES = MappingProxyType(
 
 
 def _num_nodes(geometry) -> int:
-    """A graph geometry's node count. Network geometries call it ``num_nodes``; every ``GraphGeometry``, a maze
-    among them, gives ``num_spatial_points`` (#2292)."""
-    # Issue #543: getattr() normalizes the attribute naming across geometries
+    """A graph geometry's node count. Network geometries call it ``num_nodes``; every ``GraphGeometry``, a maze among
+    them, gives ``num_spatial_points``."""
+    # Network geometries name it `num_nodes`
     for name in ("num_nodes", "n_nodes", "num_spatial_points"):
         n = getattr(geometry, name, None)
         if n is not None:
@@ -1178,8 +1150,8 @@ def _num_nodes(geometry) -> int:
 def accept_graph_boundary_conditions(boundary_conditions, where: str) -> GraphBCConfig | None:
     """The node boundary conditions a graph geometry is handed: a ``GraphBCConfig``, or ``None`` for none.
 
-    Anything else, a continuum ``BoundaryConditions``, a list, or a bare ``NodeBC``, is refused here, by
-    name, rather than failing later where the problem is built (#2292).
+    Anything else, a continuum ``BoundaryConditions``, a list, or a bare ``NodeBC``, is refused here, by name, rather
+    than failing later where the problem is built.
     """
     if boundary_conditions is None or isinstance(boundary_conditions, GraphBCConfig):
         return boundary_conditions
@@ -1224,8 +1196,8 @@ def create_graph_applicator(
     """
     applicator = GraphApplicator(num_nodes)
 
-    # Each read once into a tuple, or refused by name: a truth test on the given object dropped a bare 0 and a
-    # one-element array of node 0, and raised on a longer array. None or empty is no condition (#2292).
+    # Each read once into a tuple, or refused by name: a truth test on the given object would drop a bare 0 and a
+    # one-element array of node 0, and raise on a longer array. None or empty is no condition.
     _value_reader(boundary_value, "create_graph_applicator: boundary_value")
     _value_reader(source_value, "create_graph_applicator: source_value")
     boundary = _given_nodes(boundary_nodes, "create_graph_applicator: boundary_nodes")
@@ -1264,16 +1236,16 @@ def create_maze_applicator(
         >>> applicator = create_maze_applicator(maze, auto_detect_exits=True)
     """
     applicator = GraphApplicator(_num_nodes(maze_geometry))
-    # Each read once into a tuple, or refused by name: a generator read twice came back empty, and a truth test
-    # dropped a bare 0. None or empty is no condition (#2292).
+    # Each read once into a tuple, or refused by name: a generator read twice comes back empty, and a truth test would
+    # drop a bare 0. None or empty is no condition.
     given_entries = _given_nodes(entry_nodes, "create_maze_applicator: entry_nodes")
     entry = NodeBC(nodes=given_entries, bc_type=GraphBCType.SOURCE, value=1.0, name="entry") if given_entries else None
     exits: Sequence[int] | Callable[[int], list[int]] | None = _given_nodes(
         exit_nodes, "create_maze_applicator: exit_nodes"
     )
 
-    # Auto-detect exits if none were given. A dead end named as an entry is the entry's: the explicit name overrides
-    # the heuristic, where both would have written the density at that node (#2292).
+    # Auto-detect exits if none were given. A dead end named as an entry is the entry's: the explicit name overrides the
+    # heuristic, where both would have written the density at that node.
     if auto_detect_exits and exit_nodes is None:
         entries = set() if entry is None else set(applicator._resolve_nodes(entry))
         exits = [n for n in GraphApplicator._detect_leaf_nodes(maze_geometry) if n not in entries]

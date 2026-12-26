@@ -1,8 +1,8 @@
 """
 Pointwise gradient of a callable by central differences: df/dx_i = (f(x + e e_i) - f(x - e e_i)) / (2 e).
 
-It differentiates a function at given points, where the operators in ``mfgarchon.operators`` differentiate a field on a
-grid. It knows no geometry; the normals of a signed distance function are ``mfgarchon.geometry.sdf_gradient``'s (#662).
+It differentiates a function at given points, where the operators in ``mfgarchon.operators`` differentiate a field on
+a grid. It knows no geometry; the normals of a signed distance function are ``mfgarchon.geometry.sdf_gradient``'s.
 """
 
 from __future__ import annotations
@@ -26,9 +26,7 @@ def function_gradient(
     """
     Compute gradient of scalar function at given points via central differences.
 
-    This is the canonical implementation for pointwise function gradient,
-    consolidating previous duplicates in boundary/types.py, collocation.py,
-    and applicator_implicit.py.
+    This is the one implementation of a pointwise function gradient.
 
     Args:
         func: Scalar function f: R^d -> R

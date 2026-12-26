@@ -200,8 +200,8 @@ The Mean Field Game system is defined with the following parameters:
         for key, value in config.items():
             if isinstance(value, int | float | str | bool):
                 if key in ["volatility", "sigma", "T", "coupling_coefficient"]:
-                    # Add mathematical context for key parameters. A user config may still spell the
-                    # volatility `sigma`; either way it is the SDE volatility, not a diffusion (#2378).
+                    # Add mathematical context for key parameters. A user config may still spell the volatility `sigma`;
+                    # either way it is the SDE volatility, not a diffusion.
                     if key in ("volatility", "sigma"):
                         config_markdown += f"- **SDE volatility** $\\sigma = {value}$\n"
                     elif key == "T":

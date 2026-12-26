@@ -16,9 +16,6 @@ Mathematical Background:
 References:
     - LeVeque (2007): Finite Difference Methods for ODEs and PDEs
     - Strang (2007): Computational Science and Engineering
-
-Created: 2026-01-17 (Issue #595 - Operator Refactoring)
-Part of: Issue #590 Phase 1.2 - TensorProductGrid Operator Traits
 """
 
 from __future__ import annotations
@@ -52,7 +49,7 @@ class LaplacianOperator(AffineOperator):
         spacings: Grid spacing per dimension [h₀, h₁, ..., hd₋₁]
         field_shape: Shape of input field (Nx, Ny, ...) or (Nx,) for 1D
         bc: Boundary conditions of the faces of the axes that do not wrap (None governs no face)
-        periods: The periodic axes, each with its period L (#3125)
+        periods: The periodic axes, each with its period L
         order: Discretization order (2, 4, 6, ...)
         shape: Operator shape (N, N) where N = ∏field_shape
         dtype: Data type (float64)
@@ -106,10 +103,11 @@ class LaplacianOperator(AffineOperator):
             bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
                 must then be in ``periods``.
             order: Discretization order (currently only order=2 supported)
-            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
+            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that
+            declares t)
             periods: The periodic axes of the grid the field lives on, each with its period L, as
-                ``periodic_axes(geometry)`` gives them (#3125). Such an axis wraps, over ``n - 1`` distinct nodes when
-                its last node is the first's twin and ``n`` otherwise (``periodic_layout``); `wrapped_axes` states what
+                ``periodic_axes(geometry)`` gives them. Such an axis wraps, over ``n - 1`` distinct nodes when its
+                last node is the first's twin and ``n`` otherwise (``periodic_layout``); `wrapped_axes` states what
                 None and ``{}`` mean. A ``bc`` that names a face of such an axis, or carries any condition when every
                 axis wraps, is refused.
 
@@ -152,7 +150,6 @@ class LaplacianOperator(AffineOperator):
         Returns:
             Laplacian of u, flattened, shape (N,)
         """
-        # Issue #625: Migrated from tensor_calculus to stencils
         from mfgarchon.operators.stencils.finite_difference import laplacian_with_bc
 
         # Reshape to field
@@ -201,7 +198,7 @@ class LaplacianOperator(AffineOperator):
 
         N = self.shape[1]
         ndim = len(self.field_shape)
-        # How many distinct nodes each periodic axis wraps over, the layout decided by its one owner (#3125).
+        # How many distinct nodes each periodic axis wraps over, the layout decided by its one owner.
         spans = periodic_spans(self.periods, self.field_shape, self.spacings)
         walls = [d for d in range(ndim) if spans[d] is None]
 
@@ -239,9 +236,9 @@ class LaplacianOperator(AffineOperator):
                 cols_list.append(all_idx)
                 vals_list.append(np.full(N, -2.0 / h2))
 
-                # The wrap uses the same node layout as `__call__`, whose ghost padding wraps over the same span
-                # (#1822). On an inclusive axis node n-1 IS node 0, so the wrap skips it: the left neighbour of node 0
-                # is n-2 and the right neighbour of node n-1 is 1.
+                # The wrap uses the same node layout as `__call__`, whose ghost padding wraps over the same span. On an
+                # inclusive axis node n-1 IS node 0, so the wrap skips it: the left neighbour of node 0 is n-2 and the
+                # right neighbour of node n-1 is 1.
                 span = spans[d]
 
                 # Left neighbor (wrapped)
@@ -275,8 +272,8 @@ class LaplacianOperator(AffineOperator):
                 cols_list.append(all_idx[interior] + stride)
                 vals_list.append(np.full(int(interior.sum()), 1.0 / h2))
 
-                # Neumann boundary: mirror ghost → neighbor gets +2/h² (Issue #668 fix). So wᵀL = 0 for the trapezoid
-                # weights w, and an implicit step conserves mass (#2145)
+                # Neumann boundary: mirror ghost → neighbor gets +2/h². So wᵀL = 0 for the trapezoid weights w, and an
+                # implicit step conserves mass
                 rows_list.append(all_idx[at_min])
                 cols_list.append(all_idx[at_min] + stride)
                 vals_list.append(np.full(int(at_min.sum()), 2.0 / h2))

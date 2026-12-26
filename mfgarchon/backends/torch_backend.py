@@ -44,7 +44,7 @@ try:
             MPS_FUNCTIONAL = True
             del test_tensor
         except (RuntimeError, TypeError) as e:
-            # Issue #547: MPS device creation can fail even when detected
+            # MPS device creation can fail even when detected
             MPS_FUNCTIONAL = False
             warnings.warn(
                 f"MPS device detected but not functional ({type(e).__name__}): {e}. Falling back to CPU.", stacklevel=2
@@ -121,11 +121,8 @@ class TorchBackend(BaseBackend):
         self.torch_device = self._select_device(self.device)
         self.device_type = self.torch_device.type
 
-        # Set precision.
-        # Issue #1283: torch.set_default_dtype() is a process-global side effect —
-        # constructing any TorchBackend would mutate dtype for all subsequent
-        # torch.tensor() calls in the process.  Use self.torch_dtype explicitly
-        # on all tensor construction instead; never touch the global default.
+        # torch.set_default_dtype() is a process-global side effect, so it is not called: every tensor is built with
+        # self.torch_dtype.
         if self.precision == "float32":
             self.torch_dtype = torch.float32
         elif self.precision == "float64":
@@ -133,13 +130,8 @@ class TorchBackend(BaseBackend):
         else:
             raise ValueError(f"Unsupported precision: {self.precision}")
 
-        # MPS cannot do float64. Reaching here means the user named BOTH explicitly, since `auto`
-        # no longer selects MPS under float64 (#1921) -- so this is a genuine conflict between two
-        # things the caller asked for, and silently resolving it is what this replaces.
-        #
-        # It used to warn and narrow to float32. A UserWarning is not enough for a precision
-        # downgrade in a library whose tolerances are 1e-10 and 1e-12: it makes them unreachable in
-        # principle rather than hard to hit.
+        # MPS cannot do float64. `auto` does not select MPS under float64, so the caller named both, and they conflict:
+        # refused, not narrowed with a warning, because the library's tolerances cannot be met in float32.
         if self.device_type == "mps" and self.precision == "float64":
             raise ValueError(
                 "device='mps' cannot provide precision='float64' -- MPS has no float64 at all. "
@@ -178,17 +170,8 @@ class TorchBackend(BaseBackend):
         if device_spec == "auto":
             # Automatic selection with priority: CUDA > MPS > CPU.
             #
-            # MPS IS SKIPPED WHEN float64 WAS ASKED FOR (#1921). MPS cannot do float64, and the
-            # backend used to accept the device and silently narrow the precision instead -- a
-            # choice the LIBRARY made overriding one the USER made. In a library whose convergence
-            # tolerances are 1e-10 and 1e-12 throughout, that does not make them hard to reach, it
-            # makes them unreachable in principle: `1 + 1e-10 != 1` does not survive the round trip.
-            #
-            # CPU keeps the precision and is also faster here -- measured over mean/max/trapezoid,
-            # torch is 9.2x slower than numpy at n = 1e6 and 361x at n = 1e4 -- so nothing is traded
-            # away by preferring it. An EXPLICIT device='mps' with precision='float64' is a
-            # different case: the user asked for both, they conflict, and `_setup_backend` raises
-            # rather than choosing for them.
+            # MPS is skipped when float64 was asked for: it cannot do float64, and float32 puts the library's tolerances
+            # out of reach. An explicit device='mps' with precision='float64' is refused in `_setup_backend` instead.
             if CUDA_AVAILABLE:
                 device = torch_device("cuda")
             elif MPS_AVAILABLE and MPS_FUNCTIONAL and self.precision != "float64":
@@ -335,8 +318,8 @@ class TorchBackend(BaseBackend):
     def std(self, a, axis=None):
         """Compute the population standard deviation (see BaseBackend.std for the convention).
 
-        ``correction=0`` is required: torch defaults to Bessel-corrected ``N-1`` while NumPy
-        and JAX default to ``N``, so the default silently returned a different quantity.
+        ``correction=0`` is required: torch defaults to Bessel-corrected ``N-1`` while NumPy and JAX default to ``N``,
+        so its default is a different quantity.
         """
         a_tensor = self._to_torch(a)
         return torch.std(a_tensor, dim=axis, correction=0)
@@ -368,7 +351,7 @@ class TorchBackend(BaseBackend):
             try:
                 return torch.vmap(func)
             except (AttributeError, TypeError, RuntimeError) as e:
-                # Issue #547: vmap can fail for incompatible function signatures
+                # Vmap can fail for incompatible function signatures
                 logger.debug(
                     "torch.vmap failed for function %s: %s. "
                     "Using non-vectorized version (performance may be degraded).",

@@ -5,8 +5,7 @@ This module contains the structural foundation for the boundary condition
 architecture: enums, protocols, and abstract base classes that define
 the interfaces for BC application across discretization methods.
 
-Extracted from applicator_base.py (mechanical refactor, no logic changes).
-Handler protocols, merged here from a former handler_protocol module (#1711).
+The solver-side handler protocols are here too.
 """
 
 from __future__ import annotations
@@ -87,11 +86,6 @@ class BoundaryCapable(Protocol):
     2. Configuration - setting BCs via a uniform interface
     3. Infrastructure integration - automatic applicator selection
 
-    **Integration Levels** (from BC_CAPABILITY_MATRIX.md):
-    - **Low gap**: Solver fully uses geometry/boundary/ infrastructure
-    - **Medium gap**: Solver uses some infrastructure (e.g., factory functions)
-    - **High gap**: Solver has custom BC handling (integration candidate)
-
     Example implementation for a solver:
         >>> class MyFDMSolver:
         ...     _SUPPORTED_BC_TYPES = frozenset({
@@ -168,7 +162,7 @@ class BoundaryCapable(Protocol):
 #   Layer 1: Topology (Memory/Indexing) - how boundaries connect
 #   Layer 2: Calculator (Physics Strategy) - what values to use
 #
-# See Issue #516 and docs/development/bc_architecture_analysis.md
+#
 # =============================================================================
 
 
@@ -177,10 +171,9 @@ class Topology(Protocol):
     """
     Protocol for boundary topology (Layer 1 of 2-layer BC architecture).
 
-    Topology handles the structural/memory aspects of boundary conditions: the
-    grid's dimension and interior shape, whose edges are physical boundaries
-    requiring ghost values from a Calculator. A periodic axis is the geometry's,
-    not a topology object's (`periodic_axes`, #3125).
+    Topology handles the structural/memory aspects of boundary conditions: the grid's dimension and interior shape,
+    whose edges are physical boundaries requiring ghost values from a Calculator. A periodic axis is the geometry's,
+    not a topology object's (`periodic_axes`).
 
     Example:
         >>> topology = BoundedTopology(dimension=2, shape=(100, 100))
@@ -224,10 +217,9 @@ class BoundaryCalculator(Protocol):
     Example:
         >>> # Scalar usage
         >>> calculator = DirichletCalculator(boundary_value=0.0)
-        >>> u_ghost = calculator.compute(interior_value=1.0, dx=0.1, side='min')
-        # Returns -1.0 (float)
+        >>> u_ghost = calculator.compute(interior_value=1.0, dx=0.1, side='min') # Returns -1.0 (float)
 
-        >>> # Vectorized usage (100x-1000x faster for large arrays)
+        >>> # Vectorized usage
         >>> interior = np.array([1.0, 2.0, 3.0])
         >>> u_ghost = calculator.compute(interior_value=interior, dx=0.1, side='min')
         # Returns array([-1.0, -2.0, -3.0]) (NDArray)
@@ -293,10 +285,9 @@ class BaseBCApplicator(ABC):
         """Discretization method this applicator handles."""
         ...
 
-    #: The `BCType` members this applicator has a branch for. `None` means undeclared, and the
-    #: gate below is then a no-op -- the same convention `BaseSolver._validate_bc_support` uses for
-    #: un-migrated solvers (#1456). Declaring a type asserts only that a branch exists; whether that
-    #: branch is CORRECT is a separate axis, tracked per cell (#1946).
+    #: The `BCType` members this applicator has a branch for. `None` means undeclared, and the gate below is then a no-op
+    #: -- the same convention `BaseSolver._validate_bc_support` uses (#1456). Declaring a type asserts only that a branch
+    #: exists; whether that branch is CORRECT is a separate axis, tracked per cell (#1946).
     _SUPPORTED_BC_TYPES: frozenset[BCType] | None = None
 
     @property
@@ -307,14 +298,11 @@ class BaseBCApplicator(ABC):
     def _validate_bc_support(self, bc: BoundaryConditions) -> None:
         """Fail loud if `bc` requests a `BCType` this applicator does not declare.
 
-        This mirrors `BaseSolver._validate_bc_support` (#1456) rather than inventing a second
-        mechanism: that gate works, fires, and `dispatch.py` already calls it the authoritative
-        source. The applicator layer had a namesake -- `supports_bc_type` -- whose body checks the
-        DIMENSION and which has zero callers anywhere; it is left alone and superseded here. #1948
+        This mirrors `BaseSolver._validate_bc_support` (#1456). `supports_bc_type` checks the DIMENSION, not the type
+        (#1948).
 
-        Without this gate an unhandled type falls out of the dispatch, and what happens next differs
-        per applicator: a silent no-op, a bare `pass`, `else: 0.0`, or a raise. Measured across the
-        (applicator x BCType) product, four different behaviours and only the raise is right.
+        Without this gate an unhandled type would fall out of the dispatch, and some applicators would then do nothing
+        in silence.
         """
         if self._SUPPORTED_BC_TYPES is None or bc is None:
             return
@@ -339,10 +327,8 @@ class BaseBCApplicator(ABC):
         """
         Check if this applicator supports the given BC.
 
-        NOTE: despite the name this checks the DIMENSION, not the BC type, and it has no callers
-        anywhere in the tree. For the type question use `supported_bc_types` /
-        `_validate_bc_support` above. Left in place rather than renamed because it is public
-        surface; #1948 tracks the decision.
+        NOTE: despite the name this checks the DIMENSION, not the BC type, and it has no callers anywhere in the tree.
+        For the type question use `supported_bc_types` / `_validate_bc_support` above (#1948).
 
         Default implementation checks dimension match.
         Subclasses can add additional checks.
@@ -373,8 +359,7 @@ class BaseStructuredApplicator(BaseBCApplicator):
     Uses ghost cell method for BC application on regular grids.
     Supports dimension dispatch for optimized 1D/2D/3D implementations.
 
-    This class provides shared infrastructure for ghost cell computation
-    following the Template Method Pattern (Issue #598):
+    This class provides shared infrastructure for ghost cell computation following the Template Method Pattern:
     - Shared validation logic
     - Shared ghost cell formulas (Dirichlet, Neumann, Robin)
     - Shared buffer creation utilities
@@ -406,7 +391,7 @@ class BaseStructuredApplicator(BaseBCApplicator):
         return self._grid_type
 
     # =========================================================================
-    # Shared Ghost Cell Formula Methods (Issue #598 - DRY Principle)
+    # Shared Ghost Cell Formula Methods
     # =========================================================================
 
     def _validate_field(self, field: NDArray) -> None:
@@ -588,7 +573,7 @@ class BaseGraphApplicator(BaseBCApplicator):
 
 
 # =============================================================================
-# Boundary Handler Protocols (merged here; the separate module is gone, #1711)
+# Boundary Handler Protocols
 # =============================================================================
 
 
@@ -737,7 +722,7 @@ __all__ = [
     "BaseUnstructuredApplicator",
     "BaseMeshfreeApplicator",
     "BaseGraphApplicator",
-    # Handler protocols (merged here; the separate module is gone, #1711)
+    # Handler protocols
     "BoundaryHandler",
     "validate_boundary_handler",
 ]

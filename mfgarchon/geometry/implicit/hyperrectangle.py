@@ -17,7 +17,6 @@ Advantages:
 - Easy periodic boundary conditions
 
 References:
-- TECHNICAL_REFERENCE_HIGH_DIMENSIONAL_MFG.md Section 4.1
 """
 
 from __future__ import annotations
@@ -73,8 +72,8 @@ class Hyperrectangle(ImplicitDomain):
 
         Args:
             bounds: Array of shape (d, 2) where bounds[i] = [min_i, max_i]
-            periodic_dims: The axes identified with their opposites, each named once: (0, 1) for a 2-D torus,
-                (0,) for a cylinder periodic in x, None for a bounded box (#711, #3125).
+            periodic_dims: The axes identified with their opposites, each named once: (0, 1) for a 2-D torus, (0,) for
+                a cylinder periodic in x, None for a bounded box.
 
         Raises:
             ValueError: If bounds are invalid (min >= max), or periodic_dims names an axis the box does not
@@ -108,7 +107,7 @@ class Hyperrectangle(ImplicitDomain):
         return self._dimension
 
     # =========================================================================
-    # SupportsPeriodic Protocol Implementation (Issue #711)
+    # SupportsPeriodic Protocol Implementation
     # =========================================================================
 
     @property
@@ -126,7 +125,7 @@ class Hyperrectangle(ImplicitDomain):
     def get_boundary_normal(self, x: NDArray[np.float64], eps: float = 1e-6) -> NDArray[np.float64]:
         """`ImplicitDomain.get_boundary_normal`; on a box with a periodic axis, read from the walls: the outward normal
         of the nearest one, or the average over the axes whose wall is within ``eps`` of being nearest (the high wall
-        where an axis's two are equally near), and zero on a torus (#2911). A subclass with its own distance keeps the
+        where an axis's two are equally near), and zero on a torus. A subclass with its own distance keeps the
         difference."""
         if not self._periodic_dims or type(self).signed_distance is not Hyperrectangle.signed_distance:
             return super().get_boundary_normal(x, eps)
@@ -138,15 +137,14 @@ class Hyperrectangle(ImplicitDomain):
         return normal / np.maximum(np.linalg.norm(normal, axis=-1, keepdims=True), 1e-12)
 
     def get_periods(self) -> dict[int, float]:
-        """Each periodic axis's period, from the one answer `periodic_axes` (#3125)."""
+        """Each periodic axis's period, from the one answer `periodic_axes`."""
         return periodic_axes(self)
 
     def wrap_coordinates(self, points: NDArray) -> NDArray:
         """
         Wrap coordinates to canonical fundamental domain.
 
-        Delegates to canonical wrap_positions() utility (DRY principle).
-        Only wraps periodic dimensions, non-periodic dims unchanged.
+        Delegates to wrap_positions(). Only wraps periodic dimensions, non-periodic dims unchanged.
 
         Args:
             points: Points to wrap, shape (num_points, dimension) or (dimension,)
@@ -157,8 +155,7 @@ class Hyperrectangle(ImplicitDomain):
         if not self._periodic_dims:
             return points
 
-        # Delegate to canonical utility (Issue #711: DRY)
-        # Use boundary.periodic (parallel to enforcement.py for DIRICHLET/NEUMANN)
+        # The owner is boundary.periodic
         from mfgarchon.geometry.boundary.periodic import wrap_positions
 
         bounds_list = [(self.bounds[d, 0], self.bounds[d, 1]) for d in range(self._dimension)]
@@ -174,10 +171,8 @@ class Hyperrectangle(ImplicitDomain):
 
         Total distance: d = sqrt(∑ d_i²), with periodic axes reduced to the minimum image.
 
-        Delegates to ``periodic_distance``, the single owner. The former inline
-        ``min(|Δx_i|, L_i - |Δx_i|)`` is only correct for |Δx_i| <= L_i: on a unit torus it
-        answered 0.9 for a separation of 1.9 (true answer 0.1) and 6.7 for 7.7, larger than
-        the domain itself (Issue #1853).
+        Delegates to ``periodic_distance``, the single owner: ``min(|Δx_i|, L_i - |Δx_i|)`` is only correct for |Δx_i|
+        <= L_i.
 
         Args:
             points1: Shape (num_points, dimension) or (dimension,).
@@ -189,10 +184,10 @@ class Hyperrectangle(ImplicitDomain):
         return periodic_distance(points1, points2, self.get_periods())
 
     def contains(self, x: NDArray, tol: float = 0.0) -> bool | NDArray:
-        """Whether point(s) lie in the closed box, which has no end along a periodic axis. At ``tol == 0`` it reads the bounds directly, ``a <= x <= b`` on every
-        axis, which is ``signed_distance(x) <= 0`` exactly: ``a - x <= 0`` holds just when ``a <= x`` in floating point.
-        The particle solver's contact loop reads it for every particle at every step (#2733). Another ``tol`` is read
-        through `signed_distance`."""
+        """Whether point(s) lie in the closed box, which has no end along a periodic axis. At ``tol == 0`` it reads the
+        bounds directly, ``a <= x <= b`` on every axis, which is ``signed_distance(x) <= 0`` exactly: ``a - x <= 0``
+        holds just when ``a <= x`` in floating point. The particle solver's contact loop reads it for every particle
+        at every step. Another ``tol`` is read through `signed_distance`."""
         if tol != 0.0:
             return super().contains(x, tol)
         x = np.asarray(x, dtype=float)
@@ -211,13 +206,11 @@ class Hyperrectangle(ImplicitDomain):
         For a point x and hyperrectangle [a, b]:
             φ(x) = max(max(a - x), max(x - b))
 
-        over the axes that are not periodic (#2911). A torus has no boundary, and φ is -inf there.
+        over the axes that are not periodic. A torus has no boundary, and φ is -inf there.
 
-        Exact Euclidean distance in the interior and on the boundary. In the
-        exterior it is the per-axis (Chebyshev) form, a strict lower bound off the
-        face normals: at (2, 2) for the unit box it returns 1.0 where the true
-        distance is √2 (probed; likewise 3.0 vs 3.606 at (3, 4)). Directly off a
-        face it is exact -- (2, 0.5) gives 1.0, which is correct.
+        Exact Euclidean distance in the interior and on the boundary. In the exterior it is the per-axis (Chebyshev)
+        form, a strict lower bound off the face normals: at (2, 2) for the unit box it returns 1.0 where the true
+        distance is √2. Directly off a face it is exact -- (2, 0.5) gives 1.0, which is correct.
 
         Sign and the zero level set are exact everywhere, so level-set geometry,
         inside/outside tests and boundary detection are unaffected; only the
@@ -277,11 +270,11 @@ class Hyperrectangle(ImplicitDomain):
     def _line_sets(
         self, a: NDArray[np.float64], d: NDArray[np.float64], outside: bool, leaf: int
     ) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
-        """The slab test, exact (#2733 D1; see `ImplicitDomain._line_sets`). On each moving axis the line is between
-        the two faces for t between the parameters where it meets them, and the box holds it from the largest entry to
-        the smallest exit. A still axis holds it everywhere or nowhere. A parameter's sign is the sign of the
-        difference it is computed from, so whether t = 0 is held agrees with `contains` at a, short of that quotient
-        underflowing to zero."""
+        """The slab test, exact (see `ImplicitDomain._line_sets`). On each moving axis the line is between the two faces
+        for t between the parameters where it meets them, and the box holds it from the largest entry to the smallest
+        exit. A still axis holds it everywhere or nowhere. A parameter's sign is the sign of the difference it is
+        computed from, so whether t = 0 is held agrees with `contains` at a, short of that quotient underflowing to
+        zero."""
         if self._periodic_dims:
             raise NotImplementedError(
                 f"segment_intervals on a Hyperrectangle periodic in axes {self._periodic_dims}: a periodic axis has no "
@@ -326,18 +319,18 @@ class Hyperrectangle(ImplicitDomain):
         """
         Sample particles uniformly from hyperrectangle.
 
-        Efficient implementation: no rejection sampling needed!
+        No rejection sampling is needed.
 
         Args:
             n_samples: Number of particles
-            max_attempts: Unused (kept for interface compatibility)
+            max_attempts: Not used: no rejection sampling
             seed: Random seed
 
         Returns:
             particles: Array of shape (n_samples, d)
 
         Complexity:
-            O(n_samples * d) - no rejection!
+            O(n_samples * d)
 
         Example:
             >>> domain = Hyperrectangle(np.array([[0, 1], [0, 1]]))
@@ -359,7 +352,7 @@ class Hyperrectangle(ImplicitDomain):
         Volume = ∏ᵢ (bᵢ - aᵢ)
 
         Args:
-            n_monte_carlo: Unused (kept for interface compatibility)
+            n_monte_carlo: Not used: the volume is exact
 
         Returns:
             Exact volume

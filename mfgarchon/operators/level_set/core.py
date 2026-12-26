@@ -24,8 +24,6 @@ References:
 - Osher & Fedkiw (2003): Level Set Methods and Dynamic Implicit Surfaces, Chapter 6
 - Sethian (1999): Level Set Methods and Fast Marching Methods
 - Shu & Osher (1988): Efficient implementation of essentially non-oscillatory shock-capturing schemes
-
-Created: 2026-01-18 (Issue #592 Milestone 3.1.1)
 """
 
 from __future__ import annotations
@@ -115,8 +113,8 @@ class LevelSetFunction:
         """
         Extract 1D coordinate arrays from geometry.
 
-        Returns the grid's tuple of 1D arrays, one per spatial dimension (#2490). For a 2D grid
-        with shape (Nx, Ny), returns (x_coords, y_coords).
+        Returns the grid's tuple of 1D arrays, one per spatial dimension. For a 2D grid with shape (Nx, Ny), returns
+        (x_coords, y_coords).
 
         Raises:
             TypeError: If geometry is not a TensorProductGrid (requires per-axis coordinates).
@@ -482,13 +480,9 @@ class LevelSetEvolver:
 
         This is monotone and entropy-satisfying for Hamilton-Jacobi equations.
 
-        Issue #1602: the previous implementation selected the one-sided stencil
-        from sign(∇φ) (via the shared ``gradient_upwind`` operator), which equals
-        the correct Godunov magnitude only for V > 0 and gives the downwind
-        (wrong-viscosity) update for V < 0 -- a shrinking domain then persists
-        past its true extinction time. In the interior this is the first-order
-        analogue of the weno5 path (:meth:`_compute_weno5_gradient_magnitude`),
-        which already selects on the velocity sign.
+        Selecting the one-sided stencil from sign(∇φ) instead, as ``gradient_upwind`` does, gives this magnitude only
+        for V > 0 and the downwind update for V < 0. In the interior this is the first-order analogue of the weno5
+        path (:meth:`_compute_weno5_gradient_magnitude`), which already selects on the velocity sign.
 
         Boundary handling: beyond a wall the neighbour is the boundary node itself, the ghost value of
         no-flux, so that one-sided difference is zero. A periodic axis takes the node across the seam.
