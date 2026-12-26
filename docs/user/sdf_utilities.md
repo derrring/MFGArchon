@@ -95,7 +95,8 @@ dist = sdf_box(points, bounds=[[0, 1]])
 ```python
 points = np.array([[0.5, 0.5], [0, 0], [2, 2]])
 dist = sdf_box(points, bounds=[[0, 1], [0, 1]])
-# [-0.5, 0.0, ~1.4] (center, corner, outside)
+# [-0.5, 0.0, 1.0] (center, corner, outside)
+# Outside a corner the value is a lower bound of the distance: here 1.0, where the distance is sqrt(2)
 ```
 
 #### 3D Example (Box)
@@ -286,7 +287,7 @@ obstacles = obstacles_sdf(tuple(np.moveaxis(points, -1, 0)))
 
 # A penalty that decays with the distance to the obstacles
 H = SeparableHamiltonian(
-    control_cost=QuadraticControlCost(1.0),
+    control_cost=QuadraticControlCost(lambda_=1.0),
     potential=lambda t, x: 100 * np.exp(-10 * obstacles_sdf(x)),
 )
 ```
@@ -408,7 +409,7 @@ sdf_gradient(
 
 SDF utilities provide simple function-based wrappers around the full object-oriented SDF system:
 
-```text
+```python
 # Full infrastructure (for complex cases)
 from mfgarchon.geometry.implicit import Hypersphere, Hyperrectangle, UnionDomain
 
@@ -442,15 +443,9 @@ All operations are fully vectorized using numpy for efficiency.
 
 ## Examples
 
-See `tests/unit/utils/test_sdf_utils.py` for comprehensive examples covering:
+See `tests/unit/test_utils/test_sdf_utils.py` for comprehensive examples covering:
 - 1D/2D/3D primitives
 - CSG operations
 - Smooth blending
 - Gradient computation
 - Edge cases
-
----
-
-**Documentation Version**: 1.0
-**Last Updated**: 2025-11-03
-**MFGArchon Version**: v0.9.0+

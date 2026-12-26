@@ -5,6 +5,7 @@ This guide explains how to specify and apply boundary conditions in MFGArchon.
 ## Quick Start
 
 ```python
+import numpy as np
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import (
     dirichlet_bc,
@@ -270,13 +271,16 @@ For finite difference methods, BCs are enforced via ghost cells:
 ```python
 from mfgarchon.geometry.boundary import pad_array_with_ghosts
 
-# field holds the grid's nodes, one axis per coordinate: shape (Nx, Ny).
-# The spacing is one value per axis, in the same order.
-# The domain bounds travel on `bc`; they are not a separate argument.
-dx, dy = geometry.spacing
 bc = neumann_bc(dimension=2)
+grid = TensorProductGrid(bounds=[(0.0, 2.0), (0.0, 1.0)], Nx_points=[41, 11], boundary_conditions=bc)
+
+# A field holds one value per node, one axis per coordinate: shape (Nx, Ny).
+# The spacing is one value per axis, in the same order.
+x, y = grid.meshgrid()
+field = x**2 + y
+dx, dy = grid.spacing  # 0.05, 0.1
 padded = pad_array_with_ghosts(field, bc, spacing=(dx, dy))
-# padded has shape (Nx + 2, Ny + 2): one ghost layer on each face
+assert padded.shape == (41 + 2, 11 + 2)  # one ghost layer on each face
 ```
 
 For a time-stepping loop, allocate once with `PreallocatedGhostBuffer` instead;
@@ -442,6 +446,8 @@ Replace non-periodic functions with their periodic counterparts:
 
 ```python
 import numpy as np
+
+C, L = 1.0, 2.0  # the potential's height, the length of the domain
 
 # WRONG: Quadratic potential on periodic domain
 V_quad = lambda x: C * (x[0] - L/2)**2  # Gradient discontinuity at boundary!

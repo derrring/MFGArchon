@@ -88,7 +88,7 @@ def sdf_sphere(
     1D (interval):
     >>> points = np.array([0.0, 0.5, 1.0, 1.5])
     >>> dist = sdf_sphere(points, center=[0.5], radius=0.5)
-    >>> # [-0.5, 0.0, 0.0, 0.5]
+    >>> # [0.0, -0.5, 0.0, 0.5]
 
     2D (circle):
     >>> points = np.array([[0, 0], [1, 0], [2, 0]])
@@ -146,7 +146,7 @@ def sdf_box(
     2D rectangle:
     >>> points = np.array([[0.5, 0.5], [0, 0], [2, 2]])
     >>> dist = sdf_box(points, bounds=[[0, 1], [0, 1]])
-    >>> # [-0.5, 0.0, ~1.4]
+    >>> # [-0.5, 0.0, 1.0]: outside a corner, a lower bound of the distance sqrt(2)
 
     3D box:
     >>> points = np.array([[0.5, 0.5, 0.5], [-1, 0, 0]])
@@ -422,12 +422,12 @@ def sdf_gradient(
     >>> def sdf(x):
     ...     return sdf_sphere(np.stack(x, axis=-1), center=[0, 0], radius=1.0)
     >>> grad = sdf_gradient(points, sdf)
-    >>> # grad ≈ [[0.5, 0], [0, 0.5]] (normalized radial direction)
+    >>> # grad ≈ [[1, 0], [0, 1]]: the unit radial direction at each point
 
     Use for obstacle avoidance:
     >>> # Gradient points away from obstacle
     >>> obstacle_grad = sdf_gradient(agent_position, obstacle_sdf)
-    >>> avoidance_force = -obstacle_grad  # Push away from obstacle
+    >>> avoidance_force = obstacle_grad  # Push away from obstacle
     """
     points = np.asarray(points, dtype=np.float64)
     single_point = points.ndim == 1

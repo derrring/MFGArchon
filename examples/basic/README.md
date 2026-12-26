@@ -113,7 +113,7 @@ All examples save to `examples/outputs/basic/`:
 - Convergence data (CSV)
 - Structured logs
 
-**Note**: Output directory is gitignored. Use `examples/outputs/reference/` for tracked reference outputs.
+**Note**: Output directory is gitignored.
 
 ---
 

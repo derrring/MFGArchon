@@ -70,7 +70,7 @@ Step-by-step learning from basics to advanced:
 | [Conventions](CONVENTIONS.md) | Signs, volatility vs diffusion, callable signatures, array layout — the one place each convention is stated |
 | [Multi-Dimensional Problems](multidimensional_mfg_guide.md) | The grid, callables and results in two and three dimensions |
 | [Boundary Conditions](guides/boundary_conditions.md) | BC types, mixed BC, ghost cells, periodic compatibility |
-| [HJB Solver Selection](HJB_SOLVER_SELECTION_GUIDE.md) | Choosing a numerical method |
+| [HJB Solver Selection](HJB_SOLVER_SELECTION_GUIDE.md) | The inner solver of the finite-difference HJB step |
 | [Signed Distance Functions](sdf_utilities.md) | Shapes, their unions and intersections, gradients |
 | [Particle Interpolation](particle_interpolation.md) | Between a grid field and scattered positions |
 

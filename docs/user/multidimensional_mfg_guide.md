@@ -225,5 +225,6 @@ print(result_3d.U.shape)  # (9, 11, 11, 11)
 
 - **A domain that is not a box.** A `TensorProductGrid` is a box. A domain of another shape is built as a mesh
   (`mfgarchon.geometry.meshes.Mesh2D`), which has its own input forms.
-- **Other numerical schemes.** `problem.solve()` with no scheme uses finite differences for both equations. The
-  other schemes, and how to ask for one, are in the [solver selection guide](HJB_SOLVER_SELECTION_GUIDE.md).
+- **Other numerical schemes.** `problem.solve()` with no scheme uses finite differences for both equations. Another
+  scheme is asked for with `problem.solve(scheme=...)`, a member of `mfgarchon.types.NumericalScheme`
+  ([user documentation](README.md), § *Solving*).
