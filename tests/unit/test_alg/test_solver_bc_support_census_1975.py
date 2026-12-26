@@ -82,7 +82,7 @@ _UNGATED = {
 }
 
 #: Same class bound under more than one name. `NetworkFPSolver` is a second binding in the
-#: defining module (`fp_network.py`); `HJBNetworkSolver` is a cross-module re-export alias
+#: defining module (`fp_network.py:588`); `HJBNetworkSolver` is a cross-module re-export alias
 #: (`network_solvers/__init__.py`) that only becomes visible without a defining-module filter.
 _ALIASES = {"FPNetworkSolver": ["NetworkFPSolver"], "NetworkHJBSolver": ["HJBNetworkSolver"]}
 
