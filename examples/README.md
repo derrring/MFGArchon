@@ -55,7 +55,7 @@ Domain and geometry demos:
 - `dual_geometry_multiresolution.py` - Multi-resolution grids
 
 #### [solvers/](basic/solvers/)
-Solver comparisons:
+Properties of one solver:
 - `mass_conservation_visualization.py` - Mass conservation of the particle Fokker-Planck solver
 
 #### [utilities/](basic/utilities/)

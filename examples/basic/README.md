@@ -32,7 +32,7 @@ Domain and geometry examples:
 - **`dual_geometry_multiresolution.py`** - Multi-resolution grids
 
 ### [solvers/](solvers/)
-Solver method comparisons:
+Properties of one solver:
 - **`mass_conservation_visualization.py`** - Mass conservation of the particle Fokker-Planck solver
 
 ### [utilities/](utilities/)
