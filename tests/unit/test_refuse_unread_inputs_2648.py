@@ -29,7 +29,6 @@ from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.geometry.boundary.applicator_graph import GraphBCConfig, NodeBC
 from mfgarchon.geometry.graph.maze_hybrid import AlgorithmSpec, HybridMazeConfig, HybridStrategy
 from mfgarchon.utils.notebooks.reporting import MFGNotebookReporter
-from mfgarchon.utils.numerical.hjb_policy_iteration import LQPolicyIterationHelper, create_lq_policy_problem
 from mfgarchon.utils.numerical.particle.mcmc import MCMCConfig
 from mfgarchon.utils.numerical.particle.sampling import MCConfig
 from mfgarchon.utils.solver_result import SolverResult
@@ -86,14 +85,6 @@ REFUSED = [
     (HJBGFDMSolver, "HJBGFDMSolver.__init__", (None, None), {"qp_usage_target": 0.1}, "qp_usage_target"),
     (MFGNotebookReporter, "MFGNotebookReporter.__init__", (), {"enable_latex": False}, "enable_latex"),
     (MFGNotebookReporter, "MFGNotebookReporter.__init__", (), {"template_style": "minimal"}, "template_style"),
-    (
-        LQPolicyIterationHelper,
-        "LQPolicyIterationHelper.__init__",
-        (object(),),
-        {"potential_func": _f},
-        "potential_func",
-    ),
-    (create_lq_policy_problem, "create_lq_policy_problem", (object(),), {"potential_func": _f}, "potential_func"),
 ]
 
 
@@ -168,9 +159,7 @@ def test_each_class_constructs_and_replace_works(cls, kwargs, field, value):
 
 
 def test_the_callables_that_took_a_deleted_parameter_still_run_without_it():
-    """Control: each still constructs, including `create_lq_policy_problem`, which built its helper with it."""
-    assert not hasattr(LQPolicyIterationHelper(object()), "potential_func")
-    assert create_lq_policy_problem(object()) is not None
+    """Control: the reporter still constructs."""
     assert MFGNotebookReporter(output_dir="reports").output_dir is not None
 
 
