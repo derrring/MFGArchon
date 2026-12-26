@@ -696,12 +696,13 @@ Where a value is judged:
   - the source by its part: `source_term_hjb`, `coupling_cost`, `nonlocal_operator`.
 
   A row non-finite with every read finite is a failed step, and #2644's policy reports it;
-- **the Hamiltonian's `dp`**, where that step's Jacobian reads it: at a node that is not
+- **the Hamiltonian's `dp`, on two or more dimensions**, where that step's Jacobian reads it: at a node that is not
   Dirichlet, with $p$ finite there and the residual finite everywhere. A $\partial_p H$ written so that it divides 0 by
   0 at $p = 0$, such as $p/\lvert p\rvert^{1/2}$ for $H = \lvert p\rvert^{3/2}/1.5$, is refused at the first such
   node. Return its value there, 0 for this $H$, or, where `dp` is a `HamiltonianBase` subclass's own, leave it out, and
-  the library differences $H$. A non-finite entry of the matrix that `HJBFDMSolver(jacobian=...)` returns is refused
-  under the same conditions;
+  the library differences $H$;
+- **the matrix that `HJBFDMSolver(jacobian=...)` returns**, in every dimension: an entry that is NaN or infinite in
+  the row of a node that is not Dirichlet, with the residual finite everywhere;
 - **FP-FDM's and FP-FVM's time step**, on a step whose result is non-finite. The step's reads, in the order it reads
   them: the velocity (`drift_field`, or the optimal control the coupling hands), $U$ (`potential_field`) or a callable
   drift's output; the volatility or its tensor; the source. The step runs again with every non-finite entry set to 0,
@@ -760,7 +761,10 @@ Stated limits:
   such as a callable it re-evaluates, is not named, and the order goes on to the next read; with none named, the step's
   own failure stands, #2644's `ConvergenceError` for a failed Newton step. A `NonFiniteReadError`, a refusal of a
   callable (`CallableRefusedError`, § *A body must read a batch and a point the same*) and a programming error are let
-  out (`run_a_naming_read`).
+  out (`run_a_naming_read`);
+- in 1-D, a non-finite value that enters only the Newton step's Jacobian, the Hamiltonian's `dp`, is not named: the
+  step's own failure stands under #2644's policy, as before. The naming does not build a Jacobian the step did not
+  build; how the HJB namings ask the step is #2993's.
 
 Not read here yet (#2975, stage 2): FP-SL, HJB-FEM, the weak-form FP, GFDM, Howard and the meshless solvers
 (experimental, § *The meshless Galerkin pair is experimental*) beyond their doors; HJB-WENO's source, which it refuses only at the next stage and under the Hamiltonian's name; HJB-SL's source in either dimension (`_source_increment`, added after the value update), its
@@ -2102,11 +2106,11 @@ holds.
   of the problem's MRO that is an MFGProblem the library defines; a name no library class defines is the problem's own
   wherever the problem has it.
 - **A retired name**: a subclass's own `hamiltonian`, `terminal_cost`, `g`, `rho0`, `initial_density`, `f`, `sigma`,
-  `setup_components` or `get_hjb_residual_m_coupling_term`, or one set on the problem before `MFGProblem.__init__` runs, that is not None
+  `setup_components`, `Dx` or `get_hjb_residual_m_coupling_term`, or one set on the problem before `MFGProblem.__init__` runs, that is not None
   (`route_inputs.RETIRED_NAMES`), names the library defined on a problem or taught one to define, and which no
   route reads. The refusal names the input that gives it: the Hamiltonian, the terminal condition, the initial density,
   the volatility, the Hamiltonian's `potential=` or `coupling=` for a running cost (`conditional_hamiltonian=` with a
-  noise process), and the constructor for the components. A method of another name is the user's own.
+  noise process), the domain, and the constructor for the components. A method of another name is the user's own.
 - *Not yet met (#2684): the boundary conditions of a domain that holds none.* In the model/domain/conditions form
   such a domain (an implicit domain, a point cloud, a mesh without them) has no input for its boundary conditions,
   so `problem.components.boundary_conditions` may be assigned after construction: a route that reads it is not

@@ -1366,7 +1366,6 @@ def compute_hjb_jacobian(
         method="evaluate_dp",
     )  # (Nx, 1)
     wall, _ = dirichlet_wall_rows(bc, (Nx,), current_time, problem.geometry)
-    refuse_a_non_finite_dp(dH_dp, p_grid, m_grid, wall, current_time)
     dH_dp = dH_dp.ravel()
 
     # dp_i/dU_j is row i of the gradient operator the residual applied, the walls' rows included, so it is extracted
@@ -1426,22 +1425,6 @@ def _with_the_walls_rows(matrix: Any, wall: np.ndarray) -> sparse.csr_matrix:
     return sparse.csr_matrix(
         (np.concatenate([entries.data[kept], np.ones(walls.size)]), (rows, columns)), shape=entries.shape
     )
-
-
-def refuse_a_non_finite_dp(H_p: np.ndarray, p: np.ndarray, m: np.ndarray, wall: np.ndarray, time: float) -> None:
-    """Refuse by name a Hamiltonian's ``dp`` that is NaN or infinite at a finite p, in a row the Newton step keeps: one
-    that ``wall``, the Dirichlet nodes, does not mark. ``H_p`` and ``p`` hold one row per node. A step calls it where its
-    residual is finite; where that is not, the step's own failure names what the residual read."""
-    bad = np.flatnonzero(~np.isfinite(H_p).all(axis=1) & np.isfinite(p).all(axis=1) & ~np.ravel(wall))
-    if bad.size:
-        first = bad[0]
-        refuse_a_non_finite_read(
-            "HJBFDMSolver's Newton step",
-            f"t={time:g}, p={p[first].tolist()}, m={float(np.ravel(m)[first]):.6g}, the first of {bad.size} node(s). "
-            f"Return its value at that p, or, where dp is a HamiltonianBase subclass's own, leave it out and the "
-            f"library differences H",
-            {"the Hamiltonian's dp": H_p[first]},
-        )
 
 
 def matrix_of_a_callable(

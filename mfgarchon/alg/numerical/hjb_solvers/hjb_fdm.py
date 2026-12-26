@@ -285,7 +285,11 @@ class HJBFDMSolver(BaseHJBSolver):
                 - The time steps of this solver read it, and nothing else does: `build_linearized_operator`, which the
                   strict-adjoint Fokker-Planck reads, and `NewtonMFGSolver`, whose own Jacobian differentiates whole
                   sweeps, do not.
-                - With solver_type='fixed_point', which has no Newton step, it is refused.
+                - It is called with ``(t, u, m)`` and nothing else. The ``volatility=`` and ``cross_density=`` of
+                  `solve_hjb_system` do not reach it, and ``m`` is this population's density alone: under either,
+                  the terms they change are the caller's to write into the matrix.
+                - With solver_type='fixed_point' it is refused in every dimension: in nD that iteration solves no
+                  linear system, and 1D takes Newton whatever solver_type says.
             backend: 'numpy' or None, which are the same. The solver computes on NumPy and refuses any other (#2844).
         """
         import warnings
@@ -337,8 +341,8 @@ class HJBFDMSolver(BaseHJBSolver):
             raise ValueError(f"HJBFDMSolver: solver_type must be 'fixed_point' or 'newton', got {solver_type!r}")
         if jacobian is not None and solver_type == "fixed_point":
             raise ValueError(
-                "HJBFDMSolver: jacobian is the matrix of a Newton step, and solver_type='fixed_point' takes none. Leave "
-                "one of the two out."
+                "HJBFDMSolver: jacobian is the matrix of a Newton step, and solver_type='fixed_point' asks for the "
+                "iteration without one. Leave one of the two out."
             )
         self._jacobian: BoundCallable | None = (
             None if jacobian is None else bind_user_callable(jacobian, JACOBIAN_SLOTS, role="HJBFDMSolver jacobian")
@@ -973,8 +977,14 @@ class HJBFDMSolver(BaseHJBSolver):
             m=m,
             method="evaluate_dp",
         )
-        if not np.all(np.isfinite(H_p)) and np.all(np.isfinite(residual(U))):
-            base_hjb.refuse_a_non_finite_dp(H_p, p, m, wall, time)
+        bad = np.flatnonzero(~np.isfinite(H_p).all(axis=1) & np.isfinite(p).all(axis=1) & ~np.ravel(wall))
+        if bad.size and np.all(np.isfinite(residual(U))):
+            refuse_a_non_finite_read(
+                "HJBFDMSolver's Newton step",
+                f"t={time:g}, p={p[bad[0]].tolist()}, the first of {bad.size} node(s). Return its value at that p, "
+                f"or, where dp is a HamiltonianBase subclass's own, leave it out and the library differences H",
+                {"the Hamiltonian's dp": H_p[bad[0]]},
+            )
         weights: list[tuple[Any, Any]] = [(0.5, 0.5)] * self.dimension
         if self.use_upwind:
             one_sided = self._one_sided_differences_nd(U, time=time)

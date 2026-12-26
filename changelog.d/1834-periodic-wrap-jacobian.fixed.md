@@ -15,4 +15,3 @@
       too: off by 85% relative on a random state, on both schemes.
     - Under `EXTRAPOLATION_QUADRATIC`, whose ghost reaches two nodes in, those entries were dropped:
       33% relative. `HJBFDMSolver` refuses that BC, so only direct `compute_hjb_jacobian` callers saw it.
-  - **Unchanged:** no-flux, Neumann, Dirichlet and Robin give byte-identical Jacobians.
