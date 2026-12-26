@@ -64,15 +64,6 @@ class TestNoHashattrStructural:
 
         _assert_no_hasattr(MFGComponents.__post_init__, label="MFGComponents.__post_init__")
 
-    def test_mfg_components_get_hjb_jacobian_no_hasattr(self):
-        """HamiltonianMixin.get_hjb_hamiltonian_jacobian_contrib must not use hasattr() (line 640)."""
-        from mfgarchon.core.mfg_components import HamiltonianMixin
-
-        _assert_no_hasattr(
-            HamiltonianMixin.get_hjb_hamiltonian_jacobian_contrib,
-            label="HamiltonianMixin.get_hjb_hamiltonian_jacobian_contrib",
-        )
-
     def test_hamiltonian_regularize_no_hasattr(self):
         """ControlCostBase.regularize must not use hasattr() (line 298)."""
         from mfgarchon.core.hamiltonian import ControlCostBase

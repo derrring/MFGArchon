@@ -256,42 +256,6 @@ def resolve_volatility_override(
     return array, volatility_kind
 
 
-def resolve_volatility(
-    problem_params: dict[str, Any],
-    *,
-    default: float,
-) -> Any:
-    r"""Resolve the SDE volatility ``sigma`` from a backend ``problem_params`` dict.
-
-    Resolution order (canonical first):
-
-    1. ``problem_params["sigma"]`` -- the key this resolver treats as canonical; it holds the SDE
-       volatility under a name ``docs/user/CONVENTIONS.md`` § Names retires elsewhere. Returned
-       verbatim; the caller computes ``D = sigma**2 / 2``.
-    2. ``default`` -- the value the caller names for a dict without the key.
-
-    Returns ``sigma`` (not ``D``); each backend applies its own ``sigma -> D`` conversion
-    (``0.5 * sigma**2`` for numpy/jax/numba,
-    :func:`~mfgarchon.utils.numerical.volatility.diffusion_from_volatility_torch` for torch)
-    so the autograd / JIT computation graph is preserved.
-
-    Parameters
-    ----------
-    problem_params : dict
-        Backend problem-parameter dict.
-    default : float
-        Volatility used when the canonical key is absent. Required, so that each caller states it.
-
-    Returns
-    -------
-    sigma : float | torch.Tensor | jax.Array
-        The SDE volatility (same type as the stored value).
-    """
-    if "sigma" in problem_params:
-        return problem_params["sigma"]
-    return default
-
-
 def resolve_diffusion_source(
     source: float | np.ndarray | Callable,
     *,

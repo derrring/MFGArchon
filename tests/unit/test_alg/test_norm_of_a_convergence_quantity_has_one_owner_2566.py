@@ -261,17 +261,6 @@ ALLOWED = {
     "mfgarchon/geometry/boundary/nitsche_1d.py": {
         "Nitsche1DPoissonSolver.compute_l2_error": (STAGES_3_AND_4, ("quadrature",)),
     },
-    "mfgarchon/utils/acceleration/jax_utils.py": {
-        "compute_convergence_error": (
-            STAGES_3_AND_4,
-            (
-                "norm",
-                "norm",
-                "norm",
-                "norm",
-            ),
-        ),
-    },
     "mfgarchon/utils/convergence/convergence_metrics.py": {
         "DistributionComparator.statistical_moments": (STAGES_3_AND_4, ("sum of squares",)),
         "DistributionComparator.wasserstein_1d": (STAGES_3_AND_4, ("sum times a spacing",)),
@@ -1236,8 +1225,8 @@ def test_a_planted_norm_no_entry_names_fails(rel, planted, anchor, qualname):
             id="a norm compared with a tolerance inside an excluded place",
         ),
         pytest.param(
-            "mfgarchon/utils/acceleration/jax_utils.py",
-            "compute_convergence_error",
+            "mfgarchon/geometry/boundary/invariants.py",
+            "seam",
             None,
             None,
             id="a second norm inside an allowed place",
@@ -1263,10 +1252,10 @@ def test_a_norm_planted_inside_a_classified_place_fails(rel, qualname, anchor, p
 
 
 def test_an_allowance_whose_place_is_gone_fails():
-    rel = "mfgarchon/utils/acceleration/jax_utils.py"
-    assert ALLOWED[rel]["compute_convergence_error"][0] == STAGES_3_AND_4
+    rel = "mfgarchon/geometry/boundary/invariants.py"
+    assert ALLOWED[rel]["seam"][0] == STAGES_3_AND_4
     unnamed, stale, rivals, _ = _scan({rel: ""})
-    assert (rel, "compute_convergence_error") in stale, stale
+    assert (rel, "seam") in stale, stale
     assert {place[0] for place in stale} == {rel}, stale
     assert unnamed == {}
     assert rivals == []

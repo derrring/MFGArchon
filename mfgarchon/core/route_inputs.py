@@ -65,7 +65,6 @@ INPUTS: dict[str, str] = {
     "dH_dp": "the Hamiltonian",
     "dH_dm": "the Hamiltonian",
     "get_hjb_residual_m_coupling_term": "the Hamiltonian",
-    "get_hjb_hamiltonian_jacobian_contrib": "the Hamiltonian",
     "running_cost": "the Hamiltonian",
     "declared_coupling_cost": "the coupling costs",
     "coupling_energy": "the coupling costs",
