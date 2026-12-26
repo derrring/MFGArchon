@@ -92,9 +92,6 @@ print(f"Converged: {result.converged} in {result.iterations} iterations")
 
 **Guides** (`docs/user/guides/`):
 - [Boundary Conditions](docs/user/guides/boundary_conditions.md) - BC types, mixed BC, ghost cells
-- [Advanced BC](docs/user/advanced_boundary_conditions.md) - Variational inequalities, moving boundaries
-- [Backend Usage](docs/user/guides/backend_usage.md) - NumPy, JAX, PyTorch backends
-- [Maze Generation](docs/user/guides/maze_generation.md) - Graph-based MFG domains
 
 ---
 

@@ -1,6 +1,6 @@
 {
-  "bad_imports": 53,
-  "unknown_calls": 66,
-  "bad_kwargs": 27,
-  "drifted_sketches": 1
+  "bad_imports": 12,
+  "unknown_calls": 19,
+  "bad_kwargs": 6,
+  "drifted_sketches": 0
 }

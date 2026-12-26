@@ -69,9 +69,6 @@ Step-by-step learning from basics to advanced:
 | [Quickstart](quickstart.md) | 5-minute setup |
 | [Conventions](CONVENTIONS.md) | Signs, volatility vs diffusion, callable signatures, array layout — the one place each convention is stated |
 | [Boundary Conditions](guides/boundary_conditions.md) | BC types, mixed BC, ghost cells, periodic compatibility |
-| [Advanced BC](advanced_boundary_conditions.md) | Variational inequalities, moving boundaries |
-| [Backend Usage](guides/backend_usage.md) | NumPy, JAX, PyTorch backends |
-| [Maze Generation](guides/maze_generation.md) | Graph-based MFG domains |
 | [HJB Solver Selection](HJB_SOLVER_SELECTION_GUIDE.md) | Choosing the right numerical method |
 | [HJB Solver Selection](HJB_SOLVER_SELECTION_GUIDE.md) | FDM vs GFDM vs SL vs WENO |
 

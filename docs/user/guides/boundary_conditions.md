@@ -482,4 +482,3 @@ Neither reproduces on the canonical path, measured:
 ## See Also
 
 - `mfgarchon.geometry.boundary` module documentation
-- `docs/user/advanced_boundary_conditions.md` - Variational inequalities, moving boundaries
