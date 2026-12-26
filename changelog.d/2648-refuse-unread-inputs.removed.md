@@ -13,8 +13,6 @@
   - `VariationalMFGComponents`: `terminal_cost_dx_func`, `potential_func`, `potential_dx_func`, `problem_type`. A
     potential belongs in `lagrangian_func`.
   - `MultiPopulationProblem(cross_coupling=)`, `GraphBCConfig(default_bc_type=)`, `HybridMazeConfig(radial_center=)`.
-  - `HJBGFDMSolver(qp_usage_target=)`,
-    `MFGNotebookReporter(enable_latex=, template_style=)`, and `potential_func=` in `LQPolicyIterationHelper` and
-    `create_lq_policy_problem`.
+  - `HJBGFDMSolver(qp_usage_target=)`, `MFGNotebookReporter(enable_latex=, template_style=)`.
 - **`SolverResult.ergodic_constant` is removed** (#2652). No solver computed one, and there is no stationary mode, so
   reading it now raises `AttributeError` where it gave `None`, and passing `ergodic_constant=` raises `TypeError`.

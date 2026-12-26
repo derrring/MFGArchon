@@ -333,9 +333,6 @@ ALLOWED = {
         ),
         "FluxDiagnostics.get_summary": (STAGES_3_AND_4, ("max-abs",)),
     },
-    "mfgarchon/utils/numerical/hjb_policy_iteration.py": {
-        "policy_iteration_hjb": (STAGES_3_AND_4, ("norm",)),
-    },
     "mfgarchon/utils/numerical/nonlinear_solvers.py": {
         "PolicyIterationSolver.solve": (STAGES_3_AND_4, ("norm",)),
     },
