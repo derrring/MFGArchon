@@ -4,16 +4,21 @@ CONVENTIONS.md § *The measure*, *What a tolerance bounds*, states the stop; #18
 section 6, names these pins. With ``||.||`` the problem's measure's ``l2``, ``osc v = ||v - mean v||`` and ``P`` the rows
 that hold the PDE,
 
-    tau_n = rtol (osc U^{n+1} + dt osc_P F_n(U^{n+1})) / T + rho_n,  rho_n = 100 eps (||U^{n+1}|| + dt ||F_n(U^{n+1})||) / dt.
+    tau_n = rtol (osc U^{n+1} + dt osc_P F_n(U^{n+1})) / T + rho_n,
+    rho_n = 100 eps (||U^{n+1} - c|| + dt ||F_n(U^{n+1})||) / dt,
+
+c being the mean of ``U^{n+1} - dt H(x, 0, m)`` in FDM's and GFDM's Newton steps, and 0 where a wall is Dirichlet and on the
+other paths.
 
 - **The hand oracle** (pin 8, an external oracle): the weights are written by hand, ``h`` inside and ``h/2`` at the two
   walls of the unit interval, ``h^2``, ``h^2/2`` and ``h^2/4`` inside, on an edge and at a corner of the unit square, and
   ``1/n`` on a point set; ``P`` from plan v1.2's table; ``T = 1/2``, so a lost ``/T`` is seen. On each path the bound the
-  owner returns is the hand one, at the ``U^{n+1}`` the step was solved from; every norm the stop reads is the hand
-  norm; the accepted read is under the hand bound and the first read above it.
+  owner returns is the hand one, at the ``U^{n+1}`` the step was solved from, less c in ``rho_n``; every norm the stop
+  reads is the hand norm; the accepted read is under the hand bound and the first read above it.
 - **The gauge and the scale** (pin 1): at a step's ``U^{n+1}`` and ``F_n(U^{n+1})``, on every path and BC kind, the
   bound's relative part is unchanged when a constant is added to ``U^{n+1}`` and its ``-c`` to ``F_n`` on ``P``, and
   scales by ``s`` under ``(sU, sF)``, as ``rho_n`` does.
+- **The gauge of the answer** (#3183): GFDM's ``u`` from ``u_T + c`` is its ``u`` from ``u_T``, plus ``c``.
 - **The degenerate step** (pin 6): both oscillations vanish, so ``tau_n = rho_n``, and the step still stops.
 - **The fixed point's walls** (pin 9): the norm the fixed point hands its solver, applied to ``G(u) - u``, is Newton's
   ``||F_n(u)||``, on Dirichlet walls as on ``P``.
@@ -150,9 +155,9 @@ def _hand_osc(f, w, rows):
     return float(np.sqrt(np.sum(w * np.square(f - np.sum(w * f) / np.sum(w)))))
 
 
-def _hand_bound(u, f, w, rows, *, rtol, dt, T):
+def _hand_bound(u, f, w, rows, *, rtol, dt, T, c=0.0):
     relative = rtol * (_hand_osc(u, w, np.ones_like(rows)) + dt * _hand_osc(f, w, rows)) / T
-    return relative + 100 * EPS * (_hand_l2(u, w) + dt * _hand_l2(f, w)) / dt
+    return relative + 100 * EPS * (_hand_l2(u - c, w) + dt * _hand_l2(f, w)) / dt
 
 
 ORACLE = {  # path: (dimension, nodes per axis); every one under no-flux
@@ -176,6 +181,7 @@ def test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones(path, monkeypat
         weights = np.full(nodes.shape[0], 1.0 / nodes.shape[0])
     edge = np.any(np.isclose(nodes, 0.0) | np.isclose(nodes, 1.0), axis=1)
     rows = ~edge if path.startswith("gfdm") else np.ones(nodes.shape[0], dtype=bool)  # GFDM replaces its edge rows
+    running = np.cos(np.pi * nodes).sum(axis=1) + 1.0 + 0.5 * nodes[:, 0]  # V + m, which is -H(x, 0, m)
 
     events: list[tuple] = []
     bound, norm = base_hjb.hjb_step_threshold, base_hjb.hjb_residual_norm
@@ -196,10 +202,11 @@ def test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones(path, monkeypat
     U = np.asarray(_solve(path, problem, _solver(path, problem, points), points), dtype=float).reshape(Nt + 1, -1)
     monkeypatch.undo()
 
-    if path.startswith("gfdm"):  # GFDM reads the start before it forms the bound: that read is the step's
-        for i in range(1, len(events)):
-            if events[i][0] == "bound" and events[i - 1][0] == "read":
-                events[i - 1], events[i] = events[i], events[i - 1]
+    if path.startswith("gfdm"):
+        # GFDM reads U^{n+1}, then the constant field c0, and then forms the bound: the first read is the step's
+        for i in [i for i, event in enumerate(events) if event[0] == "bound"]:
+            events[i - 2 : i + 1] = [events[i], events[i - 2], None]
+        events = [event for event in events if event is not None]
     steps = []
     for event in events:
         if event[0] == "bound":
@@ -209,8 +216,11 @@ def test_the_bound_and_the_norm_the_stop_reads_are_the_hand_ones(path, monkeypat
     assert len(steps) == Nt, f"{path}: {len(steps)} bounds for {Nt} steps"
     for k, ((_, u_next, residual, tau), reads) in enumerate(steps):
         level = Nt - 1 - k
-        assert np.array_equal(u_next, U[level + 1]), f"{path}: step {level}'s bound was not formed at U^(n+1)"
-        hand = _hand_bound(u_next, residual, weights, rows, rtol=1e-6, dt=dt, T=T)
+        c = 0.0 if path == "fdm_nd_fixed_point" else np.mean(U[level + 1] + dt * running)
+        np.testing.assert_allclose(
+            u_next, U[level + 1] - c, rtol=0, atol=1e-15, err_msg=f"{path}: step {level}'s bound"
+        )
+        hand = _hand_bound(U[level + 1], residual, weights, rows, rtol=1e-6, dt=dt, T=T, c=c)
         assert tau == pytest.approx(hand, rel=1e-12, abs=0), (
             f"{path}: step {level}'s bound {tau:.6e}, by hand {hand:.6e}"
         )
@@ -263,6 +273,31 @@ def test_the_bounds_relative_part_has_the_gauge_and_the_scale_of_u(path, kind, m
         f"{path}, {kind}: the relative part did not scale with U"
     )
     assert scaled_floor == pytest.approx(s * floor, rel=1e-12, abs=0), f"{path}, {kind}: rho did not scale with U"
+
+
+def test_a_constant_in_the_terminal_cost_only_adds_itself_to_gfdms_answer(monkeypatch):
+    """The equation reads u through its derivatives alone, so U[u_T + c] = U[u_T] + c, up to what the stop allows without
+    c, T max tau_n. A step that keeps c in its unknown, or in its bound's floor alone, returns a u further off than that
+    and reports no failure: in the first c's rounding times the diffusion's 4 D / h^2 is in the residual, and in the second
+    the bound grows with c."""
+    T, Nt, x = 1.0, 20, np.linspace(0.0, 1.0, 201)
+    problem = _problem(1, x.size, no_flux_bc(dimension=1), T=T, Nt=Nt, potential=lambda t, x: 0.0 * np.asarray(x[0]))
+    bounds, owner = [], base_hjb.hjb_step_threshold
+    monkeypatch.setattr(hjb_gfdm, "hjb_step_threshold", lambda *a: bounds.append(owner(*a)) or bounds[-1])
+
+    def answer(c):
+        solver = HJBGFDMSolver(problem, collocation_points=x[:, None], monotonicity_scheme="none")
+        return solver.solve_hjb_system(
+            M_density=np.ones((Nt + 1, x.size)),
+            U_terminal=0.1 * np.cos(np.pi * x) + c,
+            U_coupling_prev=np.zeros((Nt + 1, x.size)),
+            volatility=2.0,
+        )
+
+    c, without = 1e8, answer(0.0)
+    allowed = T * max(bounds)
+    off = np.sqrt(np.mean((answer(c) - c - without) ** 2, axis=1)).max()
+    assert off <= allowed, f"u_T + {c:g} moved u by {off / allowed:.3g} of what the stop allows"
 
 
 # ----------------------------------------------------------------------------------------- the degenerate step

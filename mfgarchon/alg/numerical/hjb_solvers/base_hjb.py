@@ -21,6 +21,8 @@ from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from numpy.typing import ArrayLike
+
     from mfgarchon.core.mfg_problem import CouplingBinding
     from mfgarchon.geometry.boundary import BoundaryConditions, ConstraintProtocol
 
@@ -29,7 +31,7 @@ if TYPE_CHECKING:
 # Issue #638: Import Robin BC ghost cell computation
 # Issue #625: Migrated from tensor_calculus to operators/stencils (tensor_calculus deprecated v0.18.0)
 from mfgarchon.geometry.boundary import pad_array_with_ghosts
-from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
+from mfgarchon.geometry.boundary.applicator_fdm import a_row_reads_u_itself, dirichlet_wall_rows
 from mfgarchon.geometry.boundary.conditions import bound_to, wrapped_axes
 from mfgarchon.operators.stencils.finite_difference import (
     DEFAULT_NUMERICAL_HAMILTONIAN,
@@ -1594,7 +1596,8 @@ def hjb_step_threshold(
     complement of those the path's boundary writer replaces (None for every row). The norm, ``osc`` and ``osc_P`` are
     ``measure``'s, ``osc_P`` in the measure restricted to P. dt and T are the problem's. The first term scales with U and
     no constant added to U changes it; the second is the arithmetic's floor, F's terms including U^n / dt, with eps
-    double precision's and kappa `ARITHMETIC_FLOOR_FACTOR`. What the bound certifies is stated in CONVENTIONS,
+    double precision's and kappa `ARITHMETIC_FLOOR_FACTOR`. A step that solves for U less a constant hands U^{n+1} less
+    it, so that the floor is its own arithmetic's (`level_of_a_step`). What the bound certifies is stated in CONVENTIONS,
     § *The measure*, *What a tolerance bounds*.
     """
     dt, horizon = float(problem.dt), float(problem.T)
@@ -1603,6 +1606,37 @@ def hjb_step_threshold(
     relative = rtol * (measure.osc(u) + dt * measure.osc(f, rows=pde_rows)) / horizon
     floor = ARITHMETIC_FLOOR_FACTOR * np.finfo(float).eps * (measure.l2(u) + dt * measure.l2(f)) / dt
     return float(relative + floor)
+
+
+def level_of_a_step(
+    residual: Callable[[np.ndarray], np.ndarray], u_next: np.ndarray, reads_u: ArrayLike, dt: float
+) -> float:
+    """The constant c that a Newton step takes out of u: it solves for U^n - c from U^{n+1} - c, and adds c to the answer.
+
+    F_n reads u through its differences, apart from the time difference, so this is the same step. In doubles it is a
+    better one: u is rounded at the size of its values, and the diffusion multiplies that rounding by up to 4 D / h^2.
+    The fixed point needs none: at its default relaxation it converges only where 4 D / h^2 is at most about 1 / dt, and
+    there the stop's floor, 100 eps ||u|| / dt, is above that rounding.
+
+    c = c0 - dt mean(F_n(c0)) at the constant field c0, the mean of U^{n+1}: where no flux enters through the walls, c0
+    less dt times the mean of H(x, 0, m) - S.
+    c0 alone would leave in the unknown what the step adds to every node, dt times the running cost. F_n is read at a
+    constant field because at U^{n+1} it holds H at that field's own gradient, which a steep one makes large.
+    With no-flux or periodic walls and a monotone step, the comparison principle gives
+    |U^n - c| <= osc(U^{n+1}) + dt osc(H(x, 0, m) - S), which no constant in U^{n+1} or in the running cost enters. A
+    Neumann wall's flux adds a term that stays bounded as h goes to 0. The answer does not rest on that bound, since c is
+    added back and the step's own stop decides.
+
+    c is 0 where a row of F_n reads u itself, as a Dirichlet or a Robin wall's does: ``reads_u`` says so, for the step or
+    row by row.
+    """
+    if np.any(reads_u):
+        return 0.0
+    c0 = float(np.mean(u_next))
+    at_c0 = residual(np.full_like(u_next, c0, dtype=float))
+    with np.errstate(over="ignore", invalid="ignore"):  # finite entries can overflow in their sum
+        c = c0 - dt * float(np.mean(at_c0))
+    return c if np.isfinite(c) else 0.0
 
 
 def newton_hjb_step(
@@ -1777,30 +1811,37 @@ def solve_hjb_timestep_newton(
         return U_n_current_newton_iterate
 
     # The stop's bound, from the residual at U^{n+1}, the start, and the rows its Dirichlet walls do not replace (#1885).
-    residual_at_start = compute_hjb_residual(
-        U_n_plus_1_from_hjb_step,
-        U_n_plus_1_from_hjb_step,
-        M_density_at_n_plus_1,
-        problem,
-        t_idx_n,
-        per_point,
-        volatility_at_n,
-        use_upwind,
-        bc=bc,
-        domain_bounds=domain_bounds,
-        current_time=current_time,
-        bc_values=bc_values,
-        source_term=source_term,
-        source_callable=source_callable,
-        cross_density_at_n=cross_density_at_n,
-        numerical_hamiltonian=numerical_hamiltonian,
-    )
     U_next = np.asarray(U_n_plus_1_from_hjb_step, dtype=float)
+
+    def residual_at(u: np.ndarray) -> np.ndarray:
+        return compute_hjb_residual(
+            u,
+            U_next,
+            M_density_at_n_plus_1,
+            problem,
+            t_idx_n,
+            per_point,
+            volatility_at_n,
+            use_upwind,
+            bc=bc,
+            domain_bounds=domain_bounds,
+            current_time=current_time,
+            bc_values=bc_values,
+            source_term=source_term,
+            source_callable=source_callable,
+            cross_density_at_n=cross_density_at_n,
+            numerical_hamiltonian=numerical_hamiltonian,
+        )
+
+    residual_at_start = residual_at(U_next)
     wall, _ = dirichlet_wall_rows(bc, U_next.shape, current_time, problem.geometry)
+    level = level_of_a_step(residual_at, U_next, a_row_reads_u_itself(bc, wall), float(problem.dt))
+    U_n_plus_1_from_hjb_step = U_next - level
+    U_n_current_newton_iterate = U_n_plus_1_from_hjb_step.copy()
     threshold = hjb_step_threshold(
         newton_tolerance,
         problem.spatial_measure(),
-        U_next,
+        U_n_plus_1_from_hjb_step,
         residual_at_start,
         ~wall,
         problem,
@@ -2022,7 +2063,7 @@ def solve_hjb_timestep_newton(
                 f"Supported types: DIRICHLET, NEUMANN, NO_FLUX, ROBIN."
             )
 
-    return U_n_current_newton_iterate
+    return U_n_current_newton_iterate + level
 
 
 def solve_hjb_system_backward(

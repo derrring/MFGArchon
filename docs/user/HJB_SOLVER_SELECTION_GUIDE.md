@@ -90,7 +90,6 @@ solver = HJBFDMSolver(
 - ✅ 2D/3D/nD problems (much faster than Newton)
 - ✅ Large grid sizes (N > 20 per dimension)
 - ✅ Smooth problems
-- ✅ When you don't have analytical Jacobian
 
 **Tuning Parameters**:
 - **relaxation** (ω):
@@ -122,7 +121,7 @@ solver = HJBFDMSolver(
 - ✅ When you need high accuracy quickly
 
 **Features**:
-- Automatic Jacobian via finite differences
+- The exact Jacobian, from the Hamiltonian's `dp`
 - Sparse matrix solver
 - Optional line search (not yet implemented)
 
@@ -161,7 +160,7 @@ solver = HJBFDMSolver(
 
 **Why**: Fixed-point is 30-128x faster for typical grid sizes
 
-**When to use Newton**: Only for very small grids (N < 15) or if you have analytical Jacobian
+**When to use Newton**: Only for very small grids (N < 15)
 
 ### 3D Problems (d=3)
 
@@ -260,27 +259,6 @@ mfg_solver = FixedPointIterator(problem, hjb_solver, fp_solver, damping=DampingP
 `docs/user/CONVENTIONS.md` states the policies and which iterator defaults to which.
 
 **Implementation**: `DampingRun.update` in `mfgarchon/alg/numerical/coupling/damping_run.py`
-
-### Custom Jacobian (Advanced)
-
-If you have analytical Jacobian:
-
-```python
-def custom_jacobian(U):
-    """
-    Compute Jacobian analytically.
-
-    Returns:
-        J: Sparse matrix (N×N)
-    """
-    # Your analytical Jacobian here
-    return J_sparse
-
-solver = HJBFDMSolver(problem, solver_type="newton")
-# Then override jacobian_func attribute (advanced usage)
-```
-
-**Speedup**: Can make Newton competitive in 2D if Jacobian is cheap
 
 ---
 
