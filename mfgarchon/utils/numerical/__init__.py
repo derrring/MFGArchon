@@ -7,7 +7,7 @@ GFDM operators and particle interpolation.
 
 Submodules:
 - kernels: Kernel functions (Gaussian, Wendland, B-spline) for GFDM, KDE, SPH
-- nonlinear_solvers: Newton, fixed-point, policy iteration solvers
+- nonlinear_solvers: Newton and fixed-point solvers
 - particle: Particle-based methods (Monte Carlo, MCMC, interpolation)
 - tensor_calculus: Internal — regular grid operators (use mfgarchon.operators instead)
 """
@@ -39,7 +39,6 @@ from mfgarchon.utils.numerical.monotonicity_stats import (
 from mfgarchon.utils.numerical.nonlinear_solvers import (
     FixedPointSolver,
     NewtonSolver,
-    PolicyIterationSolver,
     SolverInfo,
 )
 
@@ -75,7 +74,6 @@ __all__ = [
     "FixedPointSolver",
     "NewtonSolver",
     "MAX_CLIP_MASS_FABRICATION",
-    "PolicyIterationSolver",
     "clip_nonnegative_or_raise",
     "mass_fabricated_by_clip",
     "SolverInfo",

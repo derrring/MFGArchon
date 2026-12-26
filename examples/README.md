@@ -55,8 +55,8 @@ Domain and geometry demos:
 - `dual_geometry_multiresolution.py` - Multi-resolution grids
 
 #### [solvers/](basic/solvers/)
-Solver comparisons:
-- `policy_iteration_lq_demo.py` - Policy iteration for LQ problems
+Properties of one solver:
+- `mass_conservation_visualization.py` - Mass conservation of the particle Fokker-Planck solver
 
 #### [utilities/](basic/utilities/)
 Tools and utilities:

@@ -32,8 +32,8 @@ Domain and geometry examples:
 - **`dual_geometry_multiresolution.py`** - Multi-resolution grids
 
 ### [solvers/](solvers/)
-Solver method comparisons:
-- **`policy_iteration_lq_demo.py`** - Policy iteration for LQ problems
+Properties of one solver:
+- **`mass_conservation_visualization.py`** - Mass conservation of the particle Fokker-Planck solver
 
 ### [utilities/](utilities/)
 Tools and utilities:
@@ -81,7 +81,6 @@ Different numerical methods and acceleration techniques.
 **When to use**:
 - Comparing solver performance
 - Enabling GPU acceleration
-- Policy iteration methods
 
 ### Utilities (⭐⭐ Moderate)
 Tools for analysis, I/O, and post-processing.
