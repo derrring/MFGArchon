@@ -1,9 +1,10 @@
 """
-What a coupled route reads from ``MFGSolverConfig.backend`` and ``.logging``.
+What ``problem.solve()`` reads from ``MFGSolverConfig.backend`` and ``.logging``.
 
-``backend.type`` goes to ``FixedPointIterator``, the one route that reads it. ``backend.device``, ``backend.precision``
-and every field of ``logging`` reach no solver: a value other than the default raises ``NotImplementedError``, so that
-a setting is not dropped.
+It hands ``backend.type`` to ``FixedPointIterator``, the one route that takes a backend. ``backend.device``,
+``backend.precision`` and every field of ``logging`` reach no solver: a value other than the default raises
+``NotImplementedError``, so that a setting is not dropped. A coupled route built directly, such as
+``FixedPointIterator(config=...)``, calls neither function and reads neither section.
 """
 
 from __future__ import annotations

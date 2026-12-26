@@ -14,7 +14,8 @@ A solver's settings go to ``create_paired_solvers``:
 >>> result = problem.solve(hjb_solver=hjb, fp_solver=fp, config=config)
 
 The package reads and writes no file. A TOML file is read with ``tomllib`` and its table handed to
-``MFGSolverConfig.model_validate``; ``model_dump_json`` writes a record. The problem itself (Hamiltonian, initial
+``MFGSolverConfig.model_validate``; ``model_dump_json(exclude_unset=True)`` writes a record of what was set. The
+problem itself (Hamiltonian, initial
 density, terminal cost, geometry) is an ``MFGProblem``, in Python.
 """
 
@@ -53,7 +54,7 @@ __all__ = [
     "FieldDamping",
     "BackendConfig",
     "LoggingConfig",
-    # What a coupled route reads from backend and logging
+    # What problem.solve() reads from backend and logging
     "backend_config_to_kwargs",
     "check_logging_config",
     # MFG solver config

@@ -20,10 +20,13 @@ from pydantic import (
     ConfigDict,
     Field,
     InstanceOf,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
     TypeAdapter,
     ValidationError,
     ValidationInfo,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -155,6 +158,52 @@ class BaseConfig(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
+
+    # No return annotation: pydantic would take one as the serialised type, and the serialization-mode JSON schema
+    # would then describe that type and not the model's fields.
+    @model_serializer(mode="wrap")
+    def _a_record_holds_every_field_that_was_set(  # type: ignore[no-untyped-def]
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ):
+        """Under ``exclude_unset`` a dump holds every field that was set, at every depth, whichever way it was set.
+
+        Pydantic decides ``exclude_unset`` per model from that model's own ``model_fields_set``. A field assigned into
+        a section the constructor was not given (``config.picard.max_iterations = 4``) is set in the section and not in
+        its parent, so pydantic leaves the whole section out, and the reloaded record would read the default where the
+        solve read 4. A field that is a config model, left out while it has a field set, is put back as its own
+        ``exclude_unset`` dump, narrowed by the caller's ``include`` and ``exclude`` as pydantic narrows them. A dump
+        without ``exclude_unset`` is pydantic's.
+        """
+        data = handler(self)
+        if not info.exclude_unset:
+            return data
+        include, exclude = info.include, info.exclude
+        for name in type(self).model_fields:
+            section = getattr(self, name)
+            if name in data or not isinstance(section, BaseConfig):
+                continue
+            if include is not None and name not in include:
+                continue
+            # A mapping narrows the section; a set, or a mapping's True, names it whole.
+            inner_include: Any = include[name] if isinstance(include, dict) and include[name] is not True else None
+            inner_exclude: Any = (
+                exclude.get(name) if isinstance(exclude, dict) else (exclude is not None and name in exclude)
+            )
+            if inner_exclude is True:
+                continue
+            set_in_section = section.model_dump(
+                mode=info.mode,
+                include=inner_include,
+                exclude=inner_exclude or None,
+                exclude_unset=True,
+                by_alias=bool(info.by_alias),
+                exclude_defaults=info.exclude_defaults,
+                exclude_none=info.exclude_none,
+                round_trip=info.round_trip,
+            )
+            if set_in_section:
+                data[name] = set_in_section
+        return data
 
 
 class LoggingConfig(BaseConfig):

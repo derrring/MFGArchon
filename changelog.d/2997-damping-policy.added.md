@@ -7,6 +7,7 @@
   `FictitiousPlayIterator`, whose solves take one: set, it decides; left None, the default, the route keeps its own;
   given both there and to the constructor, the solve refuses. The other routes take no config, so their damping is the
   constructor's alone. A policy whose schedules
-  are named is written to and read from YAML as a mapping; one with a callable schedule is not, and `to_yaml` raises.
+  are named is written and read as a mapping, by `model_dump` and by a TOML table; one with a callable schedule has no
+  such form, and `model_dump_json` raises.
   Presets: `DampingPolicy.constant(theta, theta_M=None)`, `DampingPolicy.aitken(start)` and
   `DampingPolicy.fictitious_play(alpha0, schedule, floor=, damp_value_function=)`.

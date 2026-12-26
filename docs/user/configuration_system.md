@@ -111,7 +111,8 @@ The model refuses an unknown key under `[solver]`, and the solver's constructor 
 `[hjb]`. TOML has no null: a field that admits `None` has `None` as its default, so it is left out.
 The Hamiltonian, the initial density and the terminal cost are functions, and stay in Python.
 
-`model_dump_json` writes a record of what a config set, and `model_validate_json` reads it back:
+`model_dump_json(exclude_unset=True)` writes a record of what a config set, at construction or by assignment
+afterwards, and `model_validate_json` reads it back:
 
 ```python
 record = config.model_dump_json(exclude_unset=True)

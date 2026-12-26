@@ -9,5 +9,5 @@
   - θ = 1 has a price. The interior L∞ error on #2468's σ = 0.1 oracle is 1.3 to 1.5 times larger, and a pair whose HJB
     half does not sub-step ran away faster on #1880's fixture (#2465). In its favour, HJB-SL's own error on a
     Cole–Hopf oracle is 7% to 39% smaller.
-  - Stated at `FPSLSolver`'s `diffusion_theta`, pointed to from `HJBSemiLagrangianSolver`'s and `SLConfig`'s, and in
+  - Stated at `FPSLSolver`'s `diffusion_theta`, pointed to from `HJBSemiLagrangianSolver`'s, and in
     `docs/user/CONVENTIONS.md` § 9's FP-SL note.

@@ -12,7 +12,7 @@ red under a simulated `Nx` removal. That file is one class; this one is a list.
 **1348 of them fail**, and **1153 of those failures are `NameError`** — examples written as narrative fragments that
 use names defined in a neighbouring docstring. `doctest`'s unit of isolation is the docstring, so those can never pass
 under any runner, and turning execution on package-wide is a documentation rewrite rather than a check. The 21 modules
-below are the ones whose examples already pass, all 160 of them.
+below are the ones whose examples already pass.
 
 **So this covers 21 of 160 modules with examples, and nothing else.** The number is in `test_the_allowlist_states_its_own_coverage`
 so that it cannot quietly be read as "the package's examples are checked". The complement is covered differently and

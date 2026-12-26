@@ -3079,7 +3079,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         absolute_tolerance = setting("absolute_tolerance", absolute_tolerance, None)
         verbose = setting("verbose", verbose, True)
         damping = setting("damping", None, None)
-        # The sections this route reads itself: hjb, fp, backend and logging
+        # The sections this route reads itself: backend and logging
         if config is None:
             config = MFGSolverConfig()
 

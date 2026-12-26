@@ -338,6 +338,81 @@ def test_a_field_set_to_none_states_nothing_only_where_its_type_admits_none(driv
         ROUTES[route](config)
 
 
+def test_picardconfig_takes_a_string_tolerance_and_a_float_budget():
+    """`PicardConfig` validates after pydantic's coercion, so a tolerance given as the string ``"1e-8"`` and a budget
+    given as the float ``1000.0`` are read as their values, as its fields' docstrings say. Validated before the
+    coercion, both are refused."""
+    picard = MFGSolverConfig.model_validate(
+        {"picard": {"tolerance": "1e-8", "max_iterations": 1000.0, "absolute_tolerance": "1e-10"}}
+    ).picard
+    assert (picard.tolerance, picard.max_iterations, picard.absolute_tolerance) == (1e-8, 1000, 1e-10)
+
+
+def test_a_record_holds_every_field_that_was_set_whichever_way_it_was_set():
+    """``model_dump(exclude_unset=True)`` is the record of a config, and the record validated again is the config: equal
+    field by field, and with the same fields set in each section, which is what a solve reads (#2922). Pydantic alone
+    leaves out a section the constructor was not given, whatever was assigned into it afterwards, and the record of
+    ``c.picard.max_iterations = 4`` then solves at the default budget (#3118)."""
+
+    def assigned_into_default_sections() -> MFGSolverConfig:
+        config = MFGSolverConfig()
+        config.picard.max_iterations = 4
+        config.backend.type = "numpy"
+        config.logging.level = "DEBUG"
+        return config
+
+    def a_section_assigned_whole() -> MFGSolverConfig:
+        config = MFGSolverConfig()
+        config.picard = PicardConfig(max_iterations=4)
+        return config
+
+    def one_field_given_and_others_assigned() -> MFGSolverConfig:
+        config = MFGSolverConfig(picard=PicardConfig(max_iterations=4))
+        config.picard.tolerance = 1e-7
+        config.backend.type = "numpy"
+        return config
+
+    expected = {
+        "nothing set": (MFGSolverConfig(), {}),
+        "assigned into default sections": (
+            assigned_into_default_sections(),
+            {"picard": {"max_iterations": 4}, "backend": {"type": "numpy"}, "logging": {"level": "DEBUG"}},
+        ),
+        "given at construction": (
+            MFGSolverConfig(picard=PicardConfig(max_iterations=4)),
+            {"picard": {"max_iterations": 4}},
+        ),
+        "a section assigned whole": (a_section_assigned_whole(), {"picard": {"max_iterations": 4}}),
+        "one field given and others assigned": (
+            one_field_given_and_others_assigned(),
+            {"picard": {"max_iterations": 4, "tolerance": 1e-7}, "backend": {"type": "numpy"}},
+        ),
+    }
+    sections = list(MFGSolverConfig.model_fields)
+    for case, (config, record) in expected.items():
+        assert config.model_dump(exclude_unset=True) == record, case
+        for reloaded in (
+            MFGSolverConfig.model_validate(config.model_dump(exclude_unset=True, mode="json")),
+            MFGSolverConfig.model_validate_json(config.model_dump_json(exclude_unset=True)),
+        ):
+            assert reloaded.model_dump() == config.model_dump(), case
+            assert [getattr(reloaded, name).model_fields_set for name in sections] == [
+                getattr(config, name).model_fields_set for name in sections
+            ], case
+    # The caller's include and exclude narrow a section that was put back as they narrow one pydantic kept.
+    config = one_field_given_and_others_assigned()
+    config.logging.level = "DEBUG"
+    assert config.model_dump(exclude_unset=True, exclude={"picard": {"max_iterations"}, "backend": True}) == {
+        "picard": {"tolerance": 1e-7},
+        "logging": {"level": "DEBUG"},
+    }
+    assert config.model_dump(exclude_unset=True, include={"logging"}) == {"logging": {"level": "DEBUG"}}
+    # A dump without exclude_unset is pydantic's: every field of every section.
+    assert {name: len(fields) for name, fields in MFGSolverConfig().model_dump().items()} == {
+        name: len(type(getattr(config, name)).model_fields) for name in sections
+    }
+
+
 @pytest.mark.parametrize("budget", [False, True])
 def test_a_bool_is_not_a_budget_on_any_route(budget):
     """A bool is not a count of sweeps: `PicardConfig` refuses it before pydantic would convert it to 0 or 1. numpy's
