@@ -158,7 +158,7 @@ def test_a_converged_step_returns_the_root_it_certified(arm: str):
         assert info.converged, f"{arm}: step {k} did not converge; the law has nothing to bind"
         returned = U[NT - 1 - k]
         # The step solves for U less one constant (`base_hjb.level_of_a_step`), which is 0 where a wall is Dirichlet
-        reads_u = "dirichlet" in arm or "exit" in arm
+        reads_u = arm.startswith(("dirichlet", "exit", "region_name"))
         moved = np.abs(returned - root).max() if reads_u else np.ptp(returned - root)
         assert moved <= (0.0 if reads_u else 4 * np.finfo(float).eps * np.abs(returned).max()), (
             f"{arm}: step {k} returned Newton's root moved by amounts that differ by {moved:.3e} from node to node; "

@@ -4,3 +4,7 @@
   as in 1-D, for every volatility kind, advection scheme and wall the step takes, and JAX is no longer tried first.
   - It reads the Hamiltonian's `dp`. A `dp` that is not the derivative of `H` slows the step or fails it, and does not
     change the `u` it accepts, since the stop reads the residual.
+  - **A `dp` that is NaN or infinite where the step reads it is refused by name.** A `dp` written `p / |p|`, or
+    `p / |p|^0.5` for `H = |p|^1.5 / 1.5`, is NaN at `p = 0`, which a no-flux wall reaches. A script with such a `dp` ran
+    before and now raises. Return the value of the derivative at that `p`, or leave `dp` out: the library then
+    differences `H`.

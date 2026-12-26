@@ -820,7 +820,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 return np.where(wall, U - g_wall, residual)
 
             def jacobian(U: NDArray) -> sparse.csr_matrix:
-                return self._step_jacobian(U, M_next, volatility_at_n, volatility_tensor_at_n, wall, time=time)
+                return self._step_jacobian(U, M_next, volatility_at_n, volatility_tensor_at_n, wall, F, time=time)
 
             # Issue #669: Newton-to-Value-Iteration adaptive fallback
             newton_failed = False
@@ -933,15 +933,19 @@ class HJBFDMSolver(BaseHJBSolver):
         volatility_at_n: float | NDArray | None,
         volatility_tensor_at_n: NDArray | None,
         wall: NDArray,
+        residual: Callable[[NDArray], NDArray],
         *,
         time: float,
     ) -> sparse.csr_matrix:
-        """The derivative at ``U`` of the Newton residual of `_solve_single_timestep`, by the chain rule.
+        """The derivative at ``U`` of ``residual``, the Newton residual of `_solve_single_timestep`, by the chain rule.
 
         On each axis that residual reads U through the backward and forward differences b = B U and f = F U, whose ghosts
         carry the BC: the momentum is p(b, f), with (b + f) / 2 for the central one, and the second difference is
         (f - b) / h. So the derivative is ``I / dt + sum_axes diag(H_p dp/db + D / h) B + diag(H_p dp/df - D / h) F``,
         with D the diffusion coefficient, and a Dirichlet row is the identity's.
+
+        A ``dp`` that is NaN or infinite at a finite p is refused by name, if the residual is finite: if it is not, the
+        step's own failure stands, and names what the residual read.
         """
         import scipy.sparse as sparse
 
@@ -959,6 +963,14 @@ class HJBFDMSolver(BaseHJBSolver):
             m=m,
             method="evaluate_dp",
         )
+        bad = np.flatnonzero(~np.isfinite(H_p).all(axis=1) & np.isfinite(p).all(axis=1) & ~np.ravel(wall))
+        if bad.size and np.all(np.isfinite(residual(U))):
+            refuse_a_non_finite_read(
+                "HJBFDMSolver's Newton step",
+                f"t={time:g}, p={p[bad[0]].tolist()}, the first of {bad.size} node(s). Return its value at that p, or "
+                f"leave dp out and the library differences H",
+                {"the Hamiltonian's dp": H_p[bad[0]]},
+            )
         weights: list[tuple[Any, Any]] = [(0.5, 0.5)] * self.dimension
         if self.use_upwind:
             one_sided = self._one_sided_differences_nd(U, time=time)

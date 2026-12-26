@@ -1618,7 +1618,8 @@ def level_of_a_step(
     The fixed point needs none: at its default relaxation it converges only where 4 D / h^2 is at most about 1 / dt, and
     there the stop's floor, 100 eps ||u|| / dt, is above that rounding.
 
-    c = c0 - dt mean(F_n(c0)) at the constant field c0, the mean of U^{n+1}: c0 less dt times the mean of H(x, 0, m) - S.
+    c = c0 - dt mean(F_n(c0)) at the constant field c0, the mean of U^{n+1}: where no flux enters through the walls, c0
+    less dt times the mean of H(x, 0, m) - S.
     c0 alone would leave in the unknown what the step adds to every node, dt times the running cost. F_n is read at a
     constant field because at U^{n+1} it holds H at that field's own gradient, which a steep one makes large.
     With no-flux or periodic walls and a monotone step, the comparison principle gives
