@@ -110,8 +110,6 @@ def _solve_and_measure(bc, nx: int = 21, tol: float = 1e-9):
                 u_next,
                 m,
                 problem,
-                5,
-                False,
                 0.3,
                 True,
                 bc=bc,

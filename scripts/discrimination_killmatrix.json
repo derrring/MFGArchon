@@ -699,9 +699,6 @@
     "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_naming_does_not_refuse_what_main_returned[WENO_DOOR_EXTRA: U_coupling_prev]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_naming_does_not_refuse_what_main_returned[X14: the per-point path's overflow]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_naming_does_not_refuse_what_main_returned[X20: a Dirichlet wall's potential, x_min only]": [
       "optimal_control_sign"
     ],
@@ -1138,10 +1135,6 @@
       "non_finite_read_owner_passes_a_nan"
     ],
     "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_particle_fps_door_refuses_non_finite_initial_particles_by_name": [
-      "optimal_control_sign",
-      "non_finite_read_owner_passes_a_nan"
-    ],
-    "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_per_point_residual_names_the_term_it_read": [
       "optimal_control_sign",
       "non_finite_read_owner_passes_a_nan"
     ],
@@ -2129,20 +2122,6 @@
     "tests/unit/test_alg/test_drift_predicate_reads_the_served_control_2907.py::test_the_shipped_hamiltonian_is_certified_and_fp_sl_takes_it": [
       "optimal_control_sign",
       "engquist_osher_derivative_drops_the_forward_branch"
-    ],
-    "tests/unit/test_alg/test_fd_jacobian_does_not_clip_1884.py::test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip[central-no_flux]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fd_jacobian_does_not_clip_1884.py::test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip[central-periodic]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fd_jacobian_does_not_clip_1884.py::test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip[upwind-no_flux]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_fd_jacobian_does_not_clip_1884.py::test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip[upwind-periodic]": [
-      "optimal_control_sign",
-      "periodic_endpoint_convention_inverted",
-      "periodic_wrap_endpoint_inverted"
     ],
     "tests/unit/test_alg/test_fem_boundary_tags_2540.py::test_a_region_tag_on_the_default_path_solves_as_the_wall_it_names": [
       "optimal_control_sign"
@@ -4952,17 +4931,6 @@
     "tests/unit/test_alg/test_hjb_1071_control_cost_lambda.py::test_control_cost_lambda_derived_from_hamiltonian_not_placeholder": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_matches_fd_solution": [
-      "optimal_control_sign",
-      "terminal_condition_pinned_at_initial_index",
-      "fp_initial_condition_written_at_final_index"
-    ],
-    "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_chooses_the_path": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_the_default_is_the_batch_path": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[21]": [
       "optimal_control_sign",
       "engquist_osher_derivative_drops_the_forward_branch"
@@ -5104,17 +5072,6 @@
       "optimal_control_sign",
       "periodic_endpoint_convention_inverted",
       "periodic_wrap_endpoint_inverted"
-    ],
-    "tests/unit/test_alg/test_hjb_fdm_dirichlet_oracle_2515.py::test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order[per_point]": [
-      "diffusion_scalar_2x",
-      "optimal_control_sign",
-      "hjb_marches_forward_in_time"
-    ],
-    "tests/unit/test_alg/test_hjb_fdm_dirichlet_oracle_2515.py::test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order[vectorised]": [
-      "diffusion_scalar_2x",
-      "optimal_control_sign",
-      "engquist_osher_derivative_drops_the_forward_branch",
-      "hjb_marches_forward_in_time"
     ],
     "tests/unit/test_alg/test_hjb_fdm_laplacian_time_2543.py::test_a_time_dependent_neumann_wall_holds_the_steps_datum": [
       "optimal_control_sign",
@@ -6467,62 +6424,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_hjb_jacobian_matches_residual_1894.py::test_the_jacobian_linearises_the_residual_at_the_boundary[1.0]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-central-analytic-engquist_osher]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-central-analytic-rouy_tourin]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-central-fd_fallback-engquist_osher]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-central-fd_fallback-rouy_tourin]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-upwind-analytic-engquist_osher]": [
-      "optimal_control_sign",
-      "engquist_osher_magnitude_is_the_larger_branch",
-      "engquist_osher_derivative_drops_the_forward_branch"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-upwind-analytic-rouy_tourin]": [
-      "optimal_control_sign",
-      "rouy_tourin_branch_swap",
-      "upwind_minimum_takes_a_one_sided_difference"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-upwind-fd_fallback-engquist_osher]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-upwind-fd_fallback-rouy_tourin]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-central-analytic-engquist_osher]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-central-analytic-rouy_tourin]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-central-fd_fallback-engquist_osher]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-central-fd_fallback-rouy_tourin]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-upwind-analytic-engquist_osher]": [
-      "optimal_control_sign",
-      "engquist_osher_magnitude_is_the_larger_branch",
-      "engquist_osher_derivative_drops_the_forward_branch"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-upwind-analytic-rouy_tourin]": [
-      "optimal_control_sign",
-      "rouy_tourin_branch_swap",
-      "upwind_minimum_takes_a_one_sided_difference"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-upwind-fd_fallback-engquist_osher]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-upwind-fd_fallback-rouy_tourin]": [
       "optimal_control_sign"
     ],
     "tests/unit/test_alg/test_hjb_newton_reports_returned_iterate.py::test_a_clipped_step_is_a_step_and_a_zero_budget_is_still_reported": [
@@ -11643,9 +11544,6 @@
     "tests/unit/test_core/test_callable_contract_2875.py::test_a_parameter_named_for_a_slot_is_given_that_slot[time first]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_callable_contract_2875.py::test_a_per_point_path_reads_a_raw_hamiltonian_as_its_separable_twin[FDM per point]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_callable_contract_2875.py::test_a_per_point_path_reads_a_raw_hamiltonian_as_its_separable_twin[WENO]": [
       "optimal_control_sign"
     ],
@@ -12840,9 +12738,6 @@
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[get_diffusion_coefficient_field]": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[get_hjb_residual_m_coupling_term]": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[get_m_initial]": [
       "optimal_control_sign"
     ],
@@ -13174,9 +13069,6 @@
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[get_diffusion_coefficient_field]": [
-      "optimal_control_sign"
-    ],
-    "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[get_hjb_residual_m_coupling_term]": [
       "optimal_control_sign"
     ],
     "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[get_m_initial]": [
@@ -14749,7 +14641,7 @@
       "verify": "float(diffusion_from_volatility(np.array([2.0]), kind='field')[0]) == 4.0"
     },
     "diffusion_scalar_2x": {
-      "kill_count": 340,
+      "kill_count": 338,
       "killed": [
         "tests/integration/test_diffusion_magnitude_gate.py::test_adi_diffusion_magnitude[1]",
         "tests/integration/test_diffusion_magnitude_gate.py::test_adi_diffusion_magnitude[2]",
@@ -14907,8 +14799,6 @@
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]",
-        "tests/unit/test_alg/test_hjb_fdm_dirichlet_oracle_2515.py::test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order[per_point]",
-        "tests/unit/test_alg/test_hjb_fdm_dirichlet_oracle_2515.py::test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order[vectorised]",
         "tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_at_second_order[dirichlet_1d-newton]",
         "tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_at_second_order[dirichlet_1d-picard]",
         "tests/unit/test_alg/test_hjb_fem_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_at_second_order[dirichlet_2d-newton]",
@@ -15246,7 +15136,7 @@
       "verify": "fp_drift_coefficient(_stub_problem(control_cost=2.0)) == 1.0"
     },
     "engquist_osher_derivative_drops_the_forward_branch": {
-      "kill_count": 134,
+      "kill_count": 131,
       "killed": [
         "tests/integration/test_fdm_solvers_mfg_complete.py::TestFDMSolversNumericalProperties::test_terminal_condition_satisfaction",
         "tests/integration/test_mms_validation.py::TestMMSHJB1D::test_backward_heat_periodic_convergence",
@@ -15304,7 +15194,6 @@
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_1d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]",
-        "tests/unit/test_alg/test_hjb_fdm_dirichlet_oracle_2515.py::test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order[vectorised]",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestBoundaryGradientBCAware1384::test_dirichlet_steep_terminal_converges",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverIntegration::test_solver_with_gaussian_density",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverIntegration::test_solver_with_uniform_density",
@@ -15358,8 +15247,6 @@
         "tests/unit/test_alg/test_hjb_jacobian_advection_1896.py::test_the_wall_rows_are_the_residuals_own_stencil[True-robin_alpha_eq_beta]",
         "tests/unit/test_alg/test_hjb_jacobian_advection_1896.py::test_the_wall_rows_are_the_residuals_own_stencil[True-robin_neumann_like]",
         "tests/unit/test_alg/test_hjb_jacobian_advection_1896.py::test_the_wall_rows_are_the_residuals_own_stencil[True-robin_sign_flipped]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-upwind-analytic-engquist_osher]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-upwind-analytic-engquist_osher]",
         "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[graph]",
         "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[multi-population]",
         "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[regime switching]",
@@ -15389,7 +15276,7 @@
       "verify": "float(upwind_momentum_derivatives(np.array([1.0]), np.array([-1.0]), \"engquist_osher\")[1][0]) == 0.0"
     },
     "engquist_osher_magnitude_is_the_larger_branch": {
-      "kill_count": 62,
+      "kill_count": 60,
       "killed": [
         "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline",
         "tests/unit/test_alg/test_adjoint_verify_runs_2338.py::test_the_check_runs_and_reports_which_pairing_is_adjoint[engquist_osher-False]",
@@ -15446,8 +15333,6 @@
         "tests/unit/test_alg/test_hjb_jacobian_advection_1896.py::test_the_wall_rows_are_the_residuals_own_stencil[True-robin_alpha_eq_beta]",
         "tests/unit/test_alg/test_hjb_jacobian_advection_1896.py::test_the_wall_rows_are_the_residuals_own_stencil[True-robin_neumann_like]",
         "tests/unit/test_alg/test_hjb_jacobian_advection_1896.py::test_the_wall_rows_are_the_residuals_own_stencil[True-robin_sign_flipped]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-upwind-analytic-engquist_osher]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-upwind-analytic-engquist_osher]",
         "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[graph]",
         "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[multi-population]",
         "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_one_hjb_solver_in_two_slots_is_refused[regime switching]",
@@ -15539,7 +15424,7 @@
       "verify": "_tensor_naming() == \"ValueError\""
     },
     "fp_initial_condition_written_at_final_index": {
-      "kill_count": 282,
+      "kill_count": 281,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_gauss_seidel_runs_and_produces_finite_M",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestFictitiousPlayFPDriftConvention::test_fictitious_play_density_is_non_negative",
@@ -15731,7 +15616,6 @@
         "tests/unit/test_alg/test_harmonic_is_fictitious_play_2415.py::test_fictitious_play_follows_the_average",
         "tests/unit/test_alg/test_harmonic_is_fictitious_play_2415.py::test_fictitious_play_records_the_map_residual",
         "tests/unit/test_alg/test_harmonic_is_fictitious_play_2415.py::test_hybrid_mode_records_the_u_map_residual",
-        "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_matches_fd_solution",
         "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_a_coupled_solve_is_not_converged_over_a_failed_inner_step[30-block gauss-seidel]",
         "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_a_coupled_solve_is_not_converged_over_a_failed_inner_step[30-fixed point]",
         "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_a_solver_in_one_slot_is_read_by_its_report",
@@ -16255,7 +16139,7 @@
       "verify": "_nd_start_on_a_nan_iterate() != \"NonFiniteReadError\""
     },
     "hjb_marches_forward_in_time": {
-      "kill_count": 73,
+      "kill_count": 71,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestFictitiousPlayFPDriftConvention::test_pre_fix_drift_field_produces_wrong_M",
         "tests/integration/test_coupling_source_reaches_every_loop_2207.py::test_each_population_solves_with_its_own_source[source_term_hjb]",
@@ -16287,8 +16171,6 @@
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_1d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]",
-        "tests/unit/test_alg/test_hjb_fdm_dirichlet_oracle_2515.py::test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order[per_point]",
-        "tests/unit/test_alg/test_hjb_fdm_dirichlet_oracle_2515.py::test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order[vectorised]",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverNumericalProperties::test_solution_finiteness",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverParameterSensitivity::test_different_newton_iterations",
         "tests/unit/test_alg/test_hjb_fdm_solver.py::TestHJBFDMSolverParameterSensitivity::test_different_tolerances",
@@ -16448,7 +16330,7 @@
       "verify": "hjb_residual_norm(np.array([1.0, 0.0]), SpatialMeasure(np.array([0.25, 0.25]), \"probe\")) == 1.0"
     },
     "non_finite_read_owner_passes_a_nan": {
-      "kill_count": 170,
+      "kill_count": 169,
       "killed": [
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_callable_tensor_is_named_as_non_finite_where_it_enters_and_not_where_it_is_discarded",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_callable_volatility_is_named_by_the_step_that_reads_it[array]",
@@ -16535,7 +16417,6 @@
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_owner_names_the_first_non_finite_value_whatever_it_is[inf]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_owner_names_the_first_non_finite_value_whatever_it_is[nan]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_particle_fps_door_refuses_non_finite_initial_particles_by_name",
-        "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_per_point_residual_names_the_term_it_read",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_weak_form_door_reads_the_deprecated_alias_only_where_it_is_the_row",
         "tests/unit/test_alg/test_constraint_projected_per_step_2036.py::test_the_terminal_condition_must_lie_in_the_constraint_set[nan_refused-1d]",
         "tests/unit/test_alg/test_constraint_projected_per_step_2036.py::test_the_terminal_condition_must_lie_in_the_constraint_set[nan_refused-2d]",
@@ -16627,7 +16508,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3603,
+      "kill_count": 3573,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -16795,7 +16676,6 @@
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_naming_does_not_refuse_what_main_returned[SL adi, periodic, whole steps]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_naming_does_not_refuse_what_main_returned[SL none, no-flux, whole steps]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_naming_does_not_refuse_what_main_returned[WENO_DOOR_EXTRA: U_coupling_prev]",
-        "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_naming_does_not_refuse_what_main_returned[X14: the per-point path's overflow]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_naming_does_not_refuse_what_main_returned[X20: a Dirichlet wall's potential, x_min only]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_naming_does_not_refuse_what_main_returned[X20: a Dirichlet wall's potential]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_naming_read_that_raises_is_not_named_and_the_order_goes_on[1-raise-a held density term]",
@@ -16887,7 +16767,6 @@
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_nd_value_iteration_names_the_read_at_its_start_state",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_newton_step_names_the_density_where_it_entered_h",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_particle_fps_door_refuses_non_finite_initial_particles_by_name",
-        "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_per_point_residual_names_the_term_it_read",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_weak_form_door_reads_the_deprecated_alias_only_where_it_is_the_row",
         "tests/unit/test_alg/test_adjoint_verify_runs_2338.py::test_an_hjb_solver_without_the_removed_modes_matrix_is_admitted",
         "tests/unit/test_alg/test_adjoint_verify_runs_2338.py::test_it_refuses_a_grid_with_no_interior",
@@ -17146,10 +17025,6 @@
         "tests/unit/test_alg/test_drift_predicate_reads_the_served_control_2907.py::test_a_hamiltonian_not_as_shipped_is_read_as_it_serves[plain_subclass_of_SeparableHamiltonian]",
         "tests/unit/test_alg/test_drift_predicate_reads_the_served_control_2907.py::test_a_hamiltonian_not_as_shipped_is_read_as_it_serves[property_serving_the_library_method]",
         "tests/unit/test_alg/test_drift_predicate_reads_the_served_control_2907.py::test_the_shipped_hamiltonian_is_certified_and_fp_sl_takes_it",
-        "tests/unit/test_alg/test_fd_jacobian_does_not_clip_1884.py::test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip[central-no_flux]",
-        "tests/unit/test_alg/test_fd_jacobian_does_not_clip_1884.py::test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip[central-periodic]",
-        "tests/unit/test_alg/test_fd_jacobian_does_not_clip_1884.py::test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip[upwind-no_flux]",
-        "tests/unit/test_alg/test_fd_jacobian_does_not_clip_1884.py::test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip[upwind-periodic]",
         "tests/unit/test_alg/test_fem_boundary_tags_2540.py::test_a_region_tag_on_the_default_path_solves_as_the_wall_it_names",
         "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_the_boundary_load_is_the_partition_of_unity_on_the_named_walls",
         "tests/unit/test_alg/test_fem_inhomogeneous_neumann_2294.py::test_the_fp_solver_refuses_the_neumann_spelling",
@@ -17858,9 +17733,6 @@
         "tests/unit/test_alg/test_harmonic_is_fictitious_play_2415.py::test_hybrid_mode_records_the_u_map_residual",
         "tests/unit/test_alg/test_hjb_1071_control_cost_lambda.py::test_base_helper_is_shared_across_solvers",
         "tests/unit/test_alg/test_hjb_1071_control_cost_lambda.py::test_control_cost_lambda_derived_from_hamiltonian_not_placeholder",
-        "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_chooses_the_path",
-        "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_matches_fd_solution",
-        "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_the_default_is_the_batch_path",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[21]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[41]",
         "tests/unit/test_alg/test_hjb_bc_enforcement_1900.py::test_removing_the_enforcement_still_leaves_the_no_flux_condition_satisfied[81]",
@@ -17894,8 +17766,6 @@
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_uniform_2d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_1d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[periodic_uniform_2d]",
-        "tests/unit/test_alg/test_hjb_fdm_dirichlet_oracle_2515.py::test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order[per_point]",
-        "tests/unit/test_alg/test_hjb_fdm_dirichlet_oracle_2515.py::test_a_dirichlet_solve_converges_to_the_exact_solution_at_first_order[vectorised]",
         "tests/unit/test_alg/test_hjb_fdm_laplacian_time_2543.py::test_a_time_dependent_neumann_wall_holds_the_steps_datum",
         "tests/unit/test_alg/test_hjb_fdm_nd_wall_rows_2537.py::test_a_bc_the_readers_used_to_disagree_on_solves_the_owners_answer[boundary_all]",
         "tests/unit/test_alg/test_hjb_fdm_nd_wall_rows_2537.py::test_a_bc_the_readers_used_to_disagree_on_solves_the_owners_answer[dirichlet_everywhere_else]",
@@ -18243,22 +18113,6 @@
         "tests/unit/test_alg/test_hjb_jacobian_matches_residual_1894.py::test_the_jacobian_linearises_the_residual_at_the_boundary[0.25]",
         "tests/unit/test_alg/test_hjb_jacobian_matches_residual_1894.py::test_the_jacobian_linearises_the_residual_at_the_boundary[0.5]",
         "tests/unit/test_alg/test_hjb_jacobian_matches_residual_1894.py::test_the_jacobian_linearises_the_residual_at_the_boundary[1.0]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-central-analytic-engquist_osher]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-central-analytic-rouy_tourin]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-central-fd_fallback-engquist_osher]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-central-fd_fallback-rouy_tourin]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-upwind-analytic-engquist_osher]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-upwind-analytic-rouy_tourin]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-upwind-fd_fallback-engquist_osher]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-upwind-fd_fallback-rouy_tourin]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-central-analytic-engquist_osher]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-central-analytic-rouy_tourin]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-central-fd_fallback-engquist_osher]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-central-fd_fallback-rouy_tourin]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-upwind-analytic-engquist_osher]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-upwind-analytic-rouy_tourin]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-upwind-fd_fallback-engquist_osher]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-upwind-fd_fallback-rouy_tourin]",
         "tests/unit/test_alg/test_hjb_newton_reports_returned_iterate.py::test_a_clipped_step_is_a_step_and_a_zero_budget_is_still_reported",
         "tests/unit/test_alg/test_hjb_newton_reports_returned_iterate.py::test_a_solve_stopped_by_a_non_finite_step_counts_and_records_the_steps_it_took",
         "tests/unit/test_alg/test_hjb_newton_reports_returned_iterate.py::test_a_step_that_could_not_be_computed_stops_the_solve",
@@ -19604,7 +19458,6 @@
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_parameter_named_for_a_slot_is_given_that_slot[a default ahead of x]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_parameter_named_for_a_slot_is_given_that_slot[a default behind x]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_parameter_named_for_a_slot_is_given_that_slot[time first]",
-        "tests/unit/test_core/test_callable_contract_2875.py::test_a_per_point_path_reads_a_raw_hamiltonian_as_its_separable_twin[FDM per point]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_per_point_path_reads_a_raw_hamiltonian_as_its_separable_twin[WENO]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_per_point_path_reads_a_raw_hamiltonian_as_its_separable_twin[semi-Lagrangian]",
         "tests/unit/test_core/test_callable_contract_2875.py::test_a_potential_cost_binds_its_v_once_and_evaluates_it_elsewhere",
@@ -19963,7 +19816,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[domain_type]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[get_boundary_conditions]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[get_diffusion_coefficient_field]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[get_hjb_residual_m_coupling_term]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[get_m_initial]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[get_u_terminal]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_an_override_of_each_input_is_refused_by_name_on_every_route[hamiltonian_class]",
@@ -20074,7 +19926,6 @@
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[domain_type]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[get_boundary_conditions]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[get_diffusion_coefficient_field]",
-        "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[get_hjb_residual_m_coupling_term]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[get_m_initial]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[get_u_terminal]",
         "tests/unit/test_core/test_the_route_that_reads_a_problems_inputs_has_one_owner_3018.py::test_with_noise_an_override_of_an_input_is_refused_naming_the_input_common_noise_reads[hamiltonian_class]",
@@ -20275,7 +20126,7 @@
       "verify": "abs(_measure_probe() - 21.0) < 1e-9"
     },
     "periodic_endpoint_convention_inverted": {
-      "kill_count": 128,
+      "kill_count": 127,
       "killed": [
         "tests/integration/test_fdm_solvers_mfg_complete.py::TestFDMSolversMFGIntegration::test_fdm_periodic_bc_solution",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_callable_tensor_is_named_as_non_finite_where_it_enters_and_not_where_it_is_discarded",
@@ -20289,7 +20140,6 @@
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_fp_steps_branch_choice_reads_exactly_the_volatility_its_matrix_reads[implicit-1-D periodic]",
         "tests/unit/test_alg/test_adjoint_verify_runs_2338.py::test_the_operator_follows_the_solvers_resolved_boundary_conditions",
         "tests/unit/test_alg/test_advection_coupled_conservation.py::TestCoupledAdvectionConservation::test_conservative_branch_accepts_explicit_periodic_bc",
-        "tests/unit/test_alg/test_fd_jacobian_does_not_clip_1884.py::test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip[upwind-periodic]",
         "tests/unit/test_alg/test_fp_drift_from_optimal_control_2900.py::test_on_the_widened_set_an_own_control_solves_as_the_library_hamiltonian_it_describes[1-D periodic]",
         "tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[periodic_1d]",
         "tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[periodic_2d]",
@@ -20412,7 +20262,7 @@
       "verify": "periodic_layout(0, 1.0, 11, 0.1) is PeriodicGridConvention.ENDPOINT_EXCLUSIVE"
     },
     "periodic_wrap_endpoint_inverted": {
-      "kill_count": 96,
+      "kill_count": 95,
       "killed": [
         "tests/integration/test_fdm_solvers_mfg_complete.py::TestFDMSolversMFGIntegration::test_fdm_periodic_bc_solution",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_callable_tensor_is_named_as_non_finite_where_it_enters_and_not_where_it_is_discarded",
@@ -20426,7 +20276,6 @@
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_fp_steps_branch_choice_reads_exactly_the_volatility_its_matrix_reads[implicit-1-D periodic]",
         "tests/unit/test_alg/test_adjoint_verify_runs_2338.py::test_the_operator_follows_the_solvers_resolved_boundary_conditions",
         "tests/unit/test_alg/test_advection_coupled_conservation.py::TestCoupledAdvectionConservation::test_conservative_branch_accepts_explicit_periodic_bc",
-        "tests/unit/test_alg/test_fd_jacobian_does_not_clip_1884.py::test_every_row_linearises_the_residual_at_a_gradient_beyond_the_old_clip[upwind-periodic]",
         "tests/unit/test_alg/test_fp_drift_from_optimal_control_2900.py::test_on_the_widened_set_an_own_control_solves_as_the_library_hamiltonian_it_describes[1-D periodic]",
         "tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[periodic_1d]",
         "tests/unit/test_alg/test_fp_fdm_bc_oracles_2512.py::test_an_exact_density_is_reproduced_at_its_rate_level_and_wall[periodic_2d]",
@@ -21035,7 +20884,7 @@
       "verify": "abs(quadrature_weights_1d(np.linspace(0.0, 1.0, 5))[0] - 0.25) < 1e-12"
     },
     "rouy_tourin_branch_swap": {
-      "kill_count": 43,
+      "kill_count": 41,
       "killed": [
         "tests/unit/test_alg/test_adjoint_verify_runs_2338.py::test_the_check_runs_and_reports_which_pairing_is_adjoint[rouy_tourin-True]",
         "tests/unit/test_alg/test_adjoint_verify_runs_2338.py::test_the_report_still_sees_a_pair_that_is_not_adjoint",
@@ -21067,8 +20916,6 @@
         "tests/unit/test_alg/test_hjb_jacobian_advection_1896.py::test_every_row_linearises_the_residual[rouy_tourin-rough-True-robin_alpha_eq_beta]",
         "tests/unit/test_alg/test_hjb_jacobian_advection_1896.py::test_every_row_linearises_the_residual[rouy_tourin-rough-True-robin_neumann_like]",
         "tests/unit/test_alg/test_hjb_jacobian_advection_1896.py::test_every_row_linearises_the_residual[rouy_tourin-rough-True-robin_sign_flipped]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-upwind-analytic-rouy_tourin]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-upwind-analytic-rouy_tourin]",
         "tests/unit/test_geometry/test_reinitialization_upwinds_by_sign_2310.py::test_a_signed_distance_function_is_a_fixed_point[linear_distance_long_run-grid0-phi0-kwargs0]",
         "tests/unit/test_geometry/test_reinitialization_upwinds_by_sign_2310.py::test_a_signed_distance_function_is_a_fixed_point[negative_minimum_default_call-grid1-phi1-kwargs1]",
         "tests/unit/test_geometry/test_reinitialization_upwinds_by_sign_2310.py::test_a_signed_distance_function_is_a_fixed_point[negative_walls_under_dirichlet-grid4-phi4-kwargs4]",
@@ -21087,7 +20934,7 @@
       "verify": "float(gradient_upwind(np.array([0.0, 1.0, 3.0]), axis=0, h=1.0)[1]) == 0.0"
     },
     "terminal_condition_pinned_at_initial_index": {
-      "kill_count": 52,
+      "kill_count": 51,
       "killed": [
         "tests/integration/test_coupling_source_reaches_every_loop_2207.py::test_each_population_solves_with_its_own_source[source_term_fp]",
         "tests/integration/test_coupling_source_reaches_every_loop_2207.py::test_each_population_solves_with_its_own_source[source_term_hjb]",
@@ -21115,7 +20962,6 @@
         "tests/unit/test_alg/test_fp_refuses_a_shared_robin_2512.py::test_the_robin_refusals_advice_runs",
         "tests/unit/test_alg/test_fp_shared_dirichlet_exit_2525.py::test_a_coupled_exit_cost_holds_u_at_g_and_absorbs_m",
         "tests/unit/test_alg/test_harmonic_is_fictitious_play_2415.py::test_hybrid_mode_records_the_u_map_residual",
-        "tests/unit/test_alg/test_hjb_analytic_jacobian_1607.py::test_analytic_jacobian_matches_fd_solution",
         "tests/unit/test_alg/test_hjb_fem_binds_the_coupling_cost_1642.py::test_newton_reads_an_off_grid_terminal_coupling_through_the_hjb_solvers_binding",
         "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_a_coupled_solve_is_not_converged_over_a_failed_inner_step[30-block gauss-seidel]",
         "tests/unit/test_alg/test_inner_failure_owner_2644.py::test_a_coupled_solve_is_not_converged_over_a_failed_inner_step[30-fixed point]",
@@ -21148,7 +20994,7 @@
       "verify": "preserve_terminal_condition(np.zeros((3, 4)), np.full(4, 7.0))[0, 0] == 7.0"
     },
     "upwind_minimum_takes_a_one_sided_difference": {
-      "kill_count": 33,
+      "kill_count": 31,
       "killed": [
         "tests/unit/test_alg/test_hjb_fp_adjoint_numerical_hamiltonian_2313.py::test_the_backward_solve_returns_a_root_of_its_own_presets_residual[rouy_tourin]",
         "tests/unit/test_alg/test_hjb_fp_adjoint_numerical_hamiltonian_2313.py::test_the_linearised_operator_is_the_derivative_of_the_hamiltonian_it_linearises[1d-rouy_tourin]",
@@ -21178,8 +21024,6 @@
         "tests/unit/test_alg/test_hjb_jacobian_advection_1896.py::test_every_row_linearises_the_residual[rouy_tourin-rough-True-robin_alpha_eq_beta]",
         "tests/unit/test_alg/test_hjb_jacobian_advection_1896.py::test_every_row_linearises_the_residual[rouy_tourin-rough-True-robin_neumann_like]",
         "tests/unit/test_alg/test_hjb_jacobian_advection_1896.py::test_every_row_linearises_the_residual[rouy_tourin-rough-True-robin_sign_flipped]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[no_flux-upwind-analytic-rouy_tourin]",
-        "tests/unit/test_alg/test_hjb_jacobian_periodic_wrap_1834.py::test_the_jacobian_is_the_derivative_of_the_residual[periodic-upwind-analytic-rouy_tourin]",
         "tests/unit/test_operators/test_stencils.py::TestGradientUpwind::test_result_shape",
         "tests/unit/test_operators/test_stencils.py::TestGradientUpwind::test_the_numerical_hamiltonian_is_monotone_and_godunov",
         "tests/unit/test_operators/test_stencils.py::TestGradientUpwind::test_the_selection_predicate_is_pinned_not_only_the_branch_bodies"

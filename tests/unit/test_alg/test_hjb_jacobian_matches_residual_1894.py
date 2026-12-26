@@ -56,11 +56,11 @@ def _directional_error(sigma: float, nx: int = 21, eps: float = 1e-6):
     m = np.exp(-10 * (x - 0.5) ** 2)
     m /= m.sum() * (1.0 / (nx - 1))
 
-    jac = compute_hjb_jacobian(u, u, m, problem, 5, True, None, True, bc=bc, domain_bounds=bounds).toarray()
+    jac = compute_hjb_jacobian(u, u, m, problem, None, True, bc=bc, domain_bounds=bounds).toarray()
 
     def residual(state):
         return np.asarray(
-            compute_hjb_residual(state, u_next, m, problem, 5, True, None, True, bc=bc, domain_bounds=bounds),
+            compute_hjb_residual(state, u_next, m, problem, None, True, bc=bc, domain_bounds=bounds),
             dtype=float,
         )
 
@@ -178,7 +178,7 @@ def test_periodic_wrap_with_a_volatility_field_does_not_collapse_the_jacobian():
     u = np.zeros(nx)
     m = np.ones(nx) / nx
 
-    jac = compute_hjb_jacobian(u, u, m, problem, t_idx_n=9, volatility_at_n=field, bc=grid.boundary_conditions)
+    jac = compute_hjb_jacobian(u, u, m, problem, volatility_at_n=field, bc=grid.boundary_conditions)
     dense = np.asarray(jac.todense())
 
     assert not np.allclose(dense, np.eye(nx) / dt), "the Jacobian collapsed to (1/dt) * I"

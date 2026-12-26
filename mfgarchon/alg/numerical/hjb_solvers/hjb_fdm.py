@@ -28,7 +28,13 @@ from mfgarchon.operators.stencils.finite_difference import (
     upwind_momentum,
     upwind_momentum_derivatives,
 )
-from mfgarchon.types.callable_protocols import evaluate_solver_source, point_tuple
+from mfgarchon.types.callable_protocols import (
+    JACOBIAN_SLOTS,
+    BoundCallable,
+    bind_user_callable,
+    evaluate_solver_source,
+    point_tuple,
+)
 from mfgarchon.utils.exceptions import ConvergenceError  # the one class; exported from hjb_solvers too (#2673)
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import NonFiniteReadError, refuse_a_non_finite_read, run_a_naming_read
@@ -225,7 +231,7 @@ class HJBFDMSolver(BaseHJBSolver):
         constraint: ConstraintProtocol | None = None,
         on_inner_failure: str | None = None,
         *,
-        analytic_jacobian: bool | None = None,
+        jacobian: Callable[..., NDArray | sparse.spmatrix] | None = None,
         backend: str | None = None,
     ):
         """
@@ -264,21 +270,26 @@ class HJBFDMSolver(BaseHJBSolver):
                   solve sets this for its sweeps and does not report convergence over a recorded step (#1878).
                 - 'fallback': retry a failed nD Newton step with value iteration, and record if that fails too. On
                   the 1-D Newton and the nD fixed point, which have no fallback, it records as 'record' does.
-            analytic_jacobian: Which 1D Newton path the solve takes.
-                - None (default) or True: the batch path.
-                - False: the per-point path.
-                The batch path evaluates the Hamiltonian on every node in one call, for the
-                residual and for the analytic (chain-rule) Jacobian, O(Nx) per Newton step. The
-                per-point path evaluates it one node at a time and assembles the Jacobian by
-                finite differences, O(Nx^2). A Hamiltonian that gives a different answer when
-                evaluated on several nodes at once than at each alone is refused when the problem
-                takes it (`refuse_a_hamiltonian_whose_reads_disagree`, #2875, #2901).
-                The batch path became the default in #1884. #1607 had kept it opt-in because it
-                then converged on fewer problems, which no longer reproduces at 5a16d60f: across
-                27 coupled LQ configurations (Nx 31-81, coupling 0.02-2, sigma 0.05-0.4,
-                no-flux and periodic) both converged on the same 19, to the same answer within
-                1.2e-12 and in the same number of Picard iterations, and both failed on the
-                other 8. The batch path was 6.4-11.6x faster.
+            jacobian: The matrix of the Newton step, ``jacobian(t, u, m)`` read by the names it declares, in place of the
+                one the solver assembles from the Hamiltonian's ``dp``. None (default) assembles it.
+                - It returns the derivative in u of the step's equations,
+                  ``F(u) = (u - u_next) / dt - D Lap u + H(t, x, grad u, m) - S`` as the solver discretizes them, the time
+                  term's ``I / dt`` included: a real (N, N) matrix, scipy.sparse or ndarray, one row per equation and one
+                  column per node, in C order.
+                - ``u`` is Newton's iterate and ``m`` the density the step reads, copies on the grid's shape. ``t`` is the
+                  time of the level the step solves for.
+                - The row of a Dirichlet node is the solver's own, and what the callable puts there is not read.
+                - It steers the iteration and does not enter the stop, which reads F: a wrong matrix costs steps, or
+                  the step fails. Where F has one root, as for a monotone scheme, the answer is the default's to the
+                  tolerance; 'gradient_centered' is not monotone in general.
+                - The time steps of this solver read it, and nothing else does: `build_linearized_operator`, which the
+                  strict-adjoint Fokker-Planck reads, and `NewtonMFGSolver`, whose own Jacobian differentiates whole
+                  sweeps, do not.
+                - It is called with ``(t, u, m)`` and nothing else. The ``volatility=`` and ``cross_density=`` of
+                  `solve_hjb_system` do not reach it, and ``m`` is this population's density alone: under either,
+                  the terms they change are the caller's to write into the matrix.
+                - With solver_type='fixed_point' it is refused in every dimension: in nD that iteration solves no
+                  linear system, and 1D takes Newton whatever solver_type says.
             backend: 'numpy' or None, which are the same. The solver computes on NumPy and refuses any other (#2844).
         """
         import warnings
@@ -295,9 +306,6 @@ class HJBFDMSolver(BaseHJBSolver):
                 f"HJBFDMSolver computes on NumPy and cannot use backend={backend!r}. Leave `backend` out, or pass "
                 "backend='numpy' (#2844)."
             )
-
-        # The batch path, with the O(Nx) chain-rule Jacobian, is the default (#1607, #1884).
-        self._analytic_jacobian = True if analytic_jacobian is None else bool(analytic_jacobian)
 
         # Validate and store advection scheme
         valid_schemes = {"gradient_centered", "gradient_upwind"}
@@ -331,6 +339,14 @@ class HJBFDMSolver(BaseHJBSolver):
             raise ValueError(f"relaxation must be in (0,1], got {relaxation}")
         if solver_type not in ("fixed_point", "newton"):
             raise ValueError(f"HJBFDMSolver: solver_type must be 'fixed_point' or 'newton', got {solver_type!r}")
+        if jacobian is not None and solver_type == "fixed_point":
+            raise ValueError(
+                "HJBFDMSolver: jacobian is the matrix of a Newton step, and solver_type='fixed_point' asks for the "
+                "iteration without one. Leave one of the two out."
+            )
+        self._jacobian: BoundCallable | None = (
+            None if jacobian is None else bind_user_callable(jacobian, JACOBIAN_SLOTS, role="HJBFDMSolver jacobian")
+        )
 
         # Backward compatibility: Store Newton config
         self._newton_config = {
@@ -529,12 +545,6 @@ class HJBFDMSolver(BaseHJBSolver):
                 with suppress(AttributeError):
                     logger.debug(f"[DEBUG Issue #542] BC has {len(bc.segments)} segments")
 
-            # The batch path: the batch residual and the O(Nx) analytic Jacobian, the default (#1607, #1884). A
-            # multi-population cross-density trajectory forces it, since the per-point problem.H() receives only a
-            # scalar own-population density (#1071). The two paths agree for a Hamiltonian that evaluates every node
-            # correctly at once, which the problem checks when it takes one (#2875, #2901).
-            per_point = cross_density is None and not self._analytic_jacobian
-
             # Use optimized 1D solver with BC-aware computation (Issue #542 fix)
             U_solution = base_hjb.solve_hjb_system_backward(
                 M_density_from_prev_picard=M_density,
@@ -543,7 +553,6 @@ class HJBFDMSolver(BaseHJBSolver):
                 problem=self.problem,
                 max_newton_iterations=self.max_newton_iterations,
                 newton_tolerance=self.newton_tolerance,
-                per_point=per_point,
                 volatility=volatility,
                 volatility_kind=volatility_kind,
                 use_upwind=self.use_upwind,
@@ -557,6 +566,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 if self.on_inner_failure == "fallback"
                 else self.on_inner_failure,  # 1-D has no fallback
                 constraint=self.constraint,
+                jacobian=self._jacobian,
             )
 
             return U_solution
@@ -820,6 +830,10 @@ class HJBFDMSolver(BaseHJBSolver):
                 return np.where(wall, U - g_wall, residual)
 
             def jacobian(U: NDArray) -> sparse.csr_matrix:
+                if self._jacobian is not None:
+                    return base_hjb.matrix_of_a_callable(
+                        self._jacobian, U + level, M_next, wall, lambda u: F(u - level), time
+                    )
                 return self._step_jacobian(U, M_next, volatility_at_n, volatility_tensor_at_n, wall, F, time=time)
 
             # Issue #669: Newton-to-Value-Iteration adaptive fallback
@@ -986,8 +1000,7 @@ class HJBFDMSolver(BaseHJBSolver):
             of_backward, of_forward = (H_p[:, d] * np.ravel(weight) for weight in weights[d])
             J += sparse.diags(of_backward + D[d] / self.spacing[d]) @ backward
             J += sparse.diags(of_forward - D[d] / self.spacing[d]) @ forward
-        prescribed = np.ravel(wall).astype(float)
-        return (sparse.diags(1.0 - prescribed) @ J + sparse.diags(prescribed)).tocsr()
+        return base_hjb._with_the_walls_rows(J, wall)
 
     def _one_sided_matrices(self, time: float) -> list[tuple[sparse.csr_matrix, sparse.csr_matrix]]:
         """The matrices of `_one_sided_operators`, kept while the BC is the same object."""

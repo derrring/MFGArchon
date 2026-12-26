@@ -14,11 +14,6 @@
   Clarke generalised Jacobian exists. Probing it does not lose accuracy, it disagrees with itself,
   which is why the bands are assembled from linear operators rather than extracted.
 
-  **Unchanged and still wrong: the per-point finite-difference fallback.** When this was written, the
-  analytic block was reached only under `HJBFDMSolver(analytic_jacobian=True)`; since #1884 it is the
-  default. The fallback, which `analytic_jacobian=False` still takes, remains
-  wrong at periodic row 0 and on upwind interior rows. Pre-existing, measured, not addressed here.
-
   Also corrected: `_extract_bands`' docstring claimed its O(Nx²) tier was reached in practice. It is
   reached, but by `Nx = 6` — `tests/conftest.py`'s `tiny_problem` — for a stated reason, not by the
   obstacle masks and Robin BCs the docstring named.

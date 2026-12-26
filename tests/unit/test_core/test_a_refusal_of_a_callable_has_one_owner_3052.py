@@ -167,7 +167,8 @@ _STAGE_1_LEFT = {
 #: ``NotImplementedError`` it adds to `HJBFDMSolver.build_linearized_operator`, which refuses a periodic geometry.
 #: One left with `HJBFDMSolver.__init__`'s refusal of an nD geometry that is no grid, now `require_uniform_grid`'s
 #: ``TypeError`` (#3133); the same refusal in `HJBSemiLagrangianSolver.__init__`, gone with it, was not one. Two left
-#: with `LaplacianOperator`'s ``coefficient_field`` (#2924).
+#: with `LaplacianOperator`'s ``coefficient_field`` (#2924), and two with HJB-FDM's per-point path, whose place
+#: `HJBFDMSolver.__init__`'s refusal of a ``jacobian`` beside the fixed point takes as a member (#1749).
 _STAGE_2 = json.loads((Path(__file__).resolve().parent / "fixtures" / "stage_2_members_3052.json").read_text())
 
 #: Stage 3 (#3052): the clauses taking ``Exception`` that plan v3's census 2 finds between a member's raise and the caller
