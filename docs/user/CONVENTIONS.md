@@ -436,7 +436,7 @@ of shape $(N, 1)$; $(1, N)$ for $p$ of shape $(N,)$ or $(N, 1)$; and on the netw
 return, of which they read the first entries. So are those that were silently wrong: on FEM a return
 of another size, on meshless Galerkin (experimental, § *The meshless Galerkin pair is experimental*) a transposed one, and on the network policy-iteration HJB a
 shorter one. For `dp`, refused are the returns that read right by accident on HJB-FDM, HJB-SL, the
-weak-form FEM Newton and HJB-GFDM's `joint_socp` Newton: $(N,)$ for $p$ of shape $(N, 1)$; $(1, N, d)$
+weak-form FEM Newton and HJB-GFDM's `JointSOCP` Newton: $(N,)$ for $p$ of shape $(N, 1)$; $(1, N, d)$
 for $(N, d)$; $(1, N)$ for $(N, 1)$; and, at construction, where `validate_hamiltonian_consistency`
 reads `dp` at a point, $(1, d)$ for a point $p$ of shape $(d,)$ and $()$ for one of shape $(1,)$. On
 `CongestionHamiltonian`, which divides its cost's `dp` by the congestion factor, a cost's return of

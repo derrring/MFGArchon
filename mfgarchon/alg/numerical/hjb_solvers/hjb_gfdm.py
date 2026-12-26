@@ -381,7 +381,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                   Off-centre Laplacian weights can be negative, so the discrete problem has no comparison principle,
                   and a row beside a boundary can give derivatives that oscillate (#1034).
                 - ``JointSOCP(...)``: non-negative off-centre Laplacian weights and the per-edge cone
-                  $\\|D_{ij}\\|_2 \\leq C h_i L_{ij}$, solved for each interior row. It runs in 1-D and 2-D, with either
+                  $\\|D_{ij}\\|_2 \\leq (C / h_i) L_{ij}$, solved for each interior row. It runs in 1-D and 2-D, with either
                   ``inner_solver``. It holds row by row, which does not make the assembled matrix
                   $I/dt - D L + \\alpha D_{grad}$ an M-matrix: a large drift can turn an off-diagonal positive.
                   ``JointSOCP(check_dmp=True)`` warns when a solve's drift is large enough for that, and
@@ -1683,7 +1683,7 @@ class HJBGFDMSolver(BaseHJBSolver):
 
             # Override BOTH Laplacian and gradient weights with joint SOCP weights at
             # interior nodes where SOCP is feasible (audit-major Phase 1B). Every other node keeps the
-            # default Wendland-Taylor weights: under joint_socp, whose ghost nodes are refused, a boundary node's
+            # default Wendland-Taylor weights: under JointSOCP, whose ghost nodes are refused, a boundary node's
             # row is replaced by its BC row before any solve reads it (`_apply_boundary_conditions_to_sparse_system`,
             # `_value_form_bc_rows`; #1689).
             if self._joint_socp_stencils is not None and self._joint_socp_stencils.has_stencil(i):
@@ -1701,7 +1701,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                     lap_weights = socp_weights["lap_weights"]
                     grad_weights = socp_weights["grad_weights"]
                     assert grad_weights.shape[1] == len(neighbor_indices) == len(lap_weights), (
-                        f"joint_socp stencil weight/index length mismatch at point {i}: "
+                        f"JointSOCP stencil weight/index length mismatch at point {i}: "
                         f"grad {grad_weights.shape}, lap {len(lap_weights)}, "
                         f"neighbors {len(neighbor_indices)} (Issue #1106 enlargement contract)"
                     )
@@ -1913,7 +1913,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                 # (byte-identical).
                 socp_nbr = socp["neighbor_indices"]
                 assert D_w.shape[1] == len(socp_nbr) == len(L_w), (
-                    f"joint_socp stencil weight/index length mismatch at point {point_idx}: "
+                    f"JointSOCP stencil weight/index length mismatch at point {point_idx}: "
                     f"grad {D_w.shape}, lap {len(L_w)}, neighbors {len(socp_nbr)} "
                     f"(Issue #1106 enlargement contract)"
                 )
@@ -2068,7 +2068,7 @@ class HJBGFDMSolver(BaseHJBSolver):
 
         Per-point path via problem.H(). The potential V(x) comes from the
         Hamiltonian class (e.g., SeparableHamiltonian._potential). Active wherever the batch path is not:
-        joint_socp's precomputed weights, or a problem with no hamiltonian_class. See Issue #766.
+        JointSOCP's precomputed weights, or a problem with no hamiltonian_class. See Issue #766.
         """
         from mfgarchon.core.derivatives import from_multi_index_dict
 
@@ -2129,7 +2129,7 @@ class HJBGFDMSolver(BaseHJBSolver):
     def _maybe_warn_dmp(self, u_current: np.ndarray) -> None:
         """Warn (once) when the current drift exceeds the assembled-M-matrix threshold (Issue #1074).
 
-        Per-stencil joint_socp feasibility does NOT imply the assembled HJB iteration matrix
+        Per-stencil JointSOCP feasibility does NOT imply the assembled HJB iteration matrix
         ``I/dt - D·L + α·D_grad`` is an M-matrix: the signed drift term flips an off-diagonal
         positive once ``|α| > α_crit = D·min_edge(L_ij/‖D_grad_ij‖)`` (see
         :func:`critical_drift_for_dmp`). So the discrete maximum principle holds only in the
@@ -2148,7 +2148,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         why = why_the_drift_is_not_the_control_costs(hamiltonian)
         if why is not None:
             logger.warning(
-                "DMP check not run (joint_socp, Issue #1074): %s is not as the library ships it (%s), so no control "
+                "DMP check not run (JointSOCP, Issue #1074): %s is not as the library ships it (%s), so no control "
                 "cost's lambda is read and |grad u| / lambda is not known to be its drift (#2901). The solve is "
                 "unaffected.",
                 type(hamiltonian).__name__,
@@ -2157,7 +2157,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             self._dmp_warned = True
             return
         # Issue #1253 2026-06-10 audit: _D_grad/_D_lap are built lazily and are
-        # None on the joint_socp per-point Newton path (_compute_hjb_jacobian_sparse
+        # None on the JointSOCP per-point Newton path (_compute_hjb_jacobian_sparse
         # never calls _build_differentiation_matrices). Build them here so the guard
         # actually runs on the real solve path, not just when the vectorized Jacobian
         # path happened to pre-build them as a side effect.
@@ -2180,7 +2180,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         max_alpha = float(np.max(np.linalg.norm(grad, axis=1)) / lambda_val)
         if max_alpha > self._dmp_alpha_crit:
             logger.warning(
-                "DMP not guaranteed (joint_socp, Issue #1074): max|drift| = %.3g exceeds the "
+                "DMP not guaranteed (JointSOCP, Issue #1074): max|drift| = %.3g exceeds the "
                 "assembled-M-matrix threshold alpha_crit = %.3g. Per-stencil SOCP feasibility does "
                 "not imply an assembled M-matrix once |drift| > alpha_crit (advection-dominated); the "
                 "discrete maximum principle holds only for |drift| <= alpha_crit.",
@@ -2454,7 +2454,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         directly (``A[i,:] = row``, ``b[i] = bc_target``); the Newton path forms its #1116
         residual RHS from the same rows instead. Ghost-node-enforced Neumann points are
         omitted (their PDE row stands) — only relevant when ``_use_ghost_nodes`` is on, which
-        the joint_socp Howard path does not use.
+        the JointSOCP Howard path does not use.
         """
         dimension = self.dimension
         n = self.n_points

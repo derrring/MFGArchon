@@ -460,7 +460,7 @@ class HJBHowardSolver:
                     "`_gfdm_operator` exposing `get_derivative_weights`, so there is no source for "
                     "the D_lap/D_grad operators policy evaluation needs. Construct the provider with "
                     "HJBGFDMSolver(stencil=JointSOCP()) for monotone interior rows, or with stencil=None, whose "
-                    "Taylor operator gives them (#2066)."
+                    "Taylor operator gives D_lap and D_grad that are not monotone (#2066)."
                 )
             if _socp is None:
                 warnings.warn(

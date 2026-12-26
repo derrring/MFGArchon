@@ -12,8 +12,8 @@
   | `monotonicity_scheme="positive_qp_fan"`, not in a release | `stencil=PositiveQPFan()` |
   | `positive_qp_fan=GuardedFanParameters(...)`, not in a release | `stencil=PositiveQPFan(...)` |
   | `socp_allow_relaxed_rows=True`, not in a release | `JointSOCP(allow_relaxed_rows=True)` |
-  | `solver.monotonicity_scheme`, `solver.check_dmp` | `solver.stencil`, `solver.stencil.check_dmp` |
-  | `solver.qp_optimization_level` | nothing: it restated the choice |
+  | `solver.monotonicity_scheme`, `solver.check_dmp` | `solver.stencil`, `solver.stencil.check_dmp`: read-only, so set them when building the solver |
+  | `solver.qp_optimization_level`, `solver.monotonicity_application` | nothing: the first restated the choice, the second had no effect |
 
   - The default no longer warns. Its stencils are not monotone, and the docstring of `stencil` says so.
   - `solver.hjb_method_name` is `"GFDM-JointSOCP"` where it was `"GFDM-JointSOCP-precompute"`.

@@ -74,8 +74,8 @@ class JointSOCP:
         their count and the largest M-matrix slack, and are not counted as feasible. A row whose neighbourhood does not
         contain its node is refused either way. Default False.
     check_dmp : bool
-        Warn, once per solver, when a solve's drift exceeds the threshold up to which the assembled matrix is an
-        M-matrix (#1074). The solution does not change. Default False.
+        Warn, once per solver, when a solve's drift exceeds the threshold up to which the interior rows of the
+        assembled matrix are M-matrix rows (#1074). The solution does not change. Default False.
     """
 
     max_stencil_enlargements: int = 0

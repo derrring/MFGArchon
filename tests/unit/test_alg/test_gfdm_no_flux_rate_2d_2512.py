@@ -9,15 +9,13 @@ error is the spatial one. The clouds are exp17's Sobol clouds, refined as N_int 
 neighbourhood radius scaled with the spacing, ``delta = 4.5 h`` with ``h = 1/sqrt(N_int)``, so delta is 0.15 at N_int 900. A fixed
 delta is not a refinement: there the error saturates near 6.7e-4 from N_int 900.
 
-The equations, and what was measured at 29cdb9d6 over these two refinements on scrambles 42, 3 and 7 (#2512 comment
-6333097202):
-- ``stencil=None`` with Newton: EOC 1.88 to 2.08, band [1.7, 2.3].
-- ``stencil=None`` with Howard: EOC 0.97 to 1.01. In d >= 2 Howard is handed ``discretisation="upwind_projection"``, a
-  one-sided advection stencil, so first order is the equation's own (`HJBGFDMSolver`'s ``inner_solver`` docstring).
-  The band [0.7, 1.3] excludes second order, so a switch to the central stencil is red here.
-- ``JointSOCP()`` with Newton: EOC 1.90 to 2.03, band [1.7, 2.3], slow.
-- ``JointSOCP()`` with Howard: EOC 0.82 to 0.91, still rising (0.71 to 0.72 from N_int 400); band [0.7, 1.3], slow.
-  Measured at 29cdb9d6 for the change that added this file.
+The equations. Each order is the scheme's own; #2512 comment 6333097202 holds the measurements:
+- ``stencil=None`` with Newton: second order, band [1.7, 2.3].
+- ``stencil=None`` with Howard: first order, band [0.7, 1.3]. In d >= 2 Howard is handed
+  ``discretisation="upwind_projection"``, a one-sided advection stencil (`HJBGFDMSolver`'s ``inner_solver``
+  docstring). The band excludes second order, so a switch to the central stencil is red here.
+- ``JointSOCP()`` with Newton: second order, band [1.7, 2.3], slow.
+- ``JointSOCP()`` with Howard: first order, approached from below on these clouds; band [0.7, 1.3], slow.
 - ``PositiveQPFan()`` with Howard has its own boundary rows and no rate on these clouds; its reflecting cell is
   1689's tolerance pin.
 
