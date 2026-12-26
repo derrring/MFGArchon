@@ -1,28 +1,21 @@
 """
-Configuration management for MFGarchon solvers.
+Configuration of a coupled solve, as pydantic models.
 
-This module provides the unified solver configuration system using Pydantic.
-Configurations specify HOW to solve problems (algorithmic choices), not WHAT
-problems to solve (mathematical definitions - those are MFGProblem instances).
+``MFGSolverConfig`` states how the solve iterates: ``picard`` (budget, tolerances, damping), ``backend`` and
+``logging``. It states no solver's settings: those are the solver's constructor keywords.
 
-Quick Start
------------
->>> from mfgarchon.config import FPConfig, HJBConfig, ParticleConfig, PicardConfig, SolverConfig
->>> config = SolverConfig(
-...     hjb=HJBConfig(method="fdm"),
-...     fp=FPConfig(method="particle", particle=ParticleConfig(num_particles=5000)),
-...     picard=PicardConfig(max_iterations=100, tolerance=1e-8),
-... )
+>>> from mfgarchon.config import MFGSolverConfig, PicardConfig
+>>> config = MFGSolverConfig(picard=PicardConfig(max_iterations=100, tolerance=1e-8))
+>>> result = problem.solve(config=config)
 
->>> # Or load from YAML
->>> from mfgarchon.config import load_solver_config
->>> config = load_solver_config("experiments/baseline.yaml")
+A solver's settings go to ``create_paired_solvers``:
 
-Key Principle
--------------
-Configuration is for SOLVERS (how to solve), not PROBLEMS (what to solve):
-- MFGProblem (Python): Mathematical definition (g, H, rho_0, geometry)
-- SolverConfig (YAML/Python): Algorithmic choices (method, tolerance, backend)
+>>> hjb, fp = create_paired_solvers(problem, NumericalScheme.FDM_UPWIND, hjb_config={"newton_tolerance": 1e-9})
+>>> result = problem.solve(hjb_solver=hjb, fp_solver=fp, config=config)
+
+The package reads and writes no file. A TOML file is read with ``tomllib`` and its table handed to
+``MFGSolverConfig.model_validate``; ``model_dump_json`` writes a record. The problem itself (Hamiltonian, initial
+density, terminal cost, geometry) is an ``MFGProblem``, in Python.
 """
 
 # =============================================================================
@@ -45,34 +38,7 @@ from .core import (
     SolverConfig,  # Backward compatibility alias for MFGSolverConfig
 )
 from .damping import DampingPolicy, FieldDamping
-
-# YAML I/O
-from .io import load_solver_config, save_solver_config, validate_yaml_config
-
-# MFG method configurations (unified)
-from .mfg_methods import (
-    BoundaryAccuracyConfig,
-    FDMConfig,
-    FEMConfig,
-    FPConfig,
-    GFDMConfig,
-    HJBConfig,
-    NeighborhoodConfig,
-    NetworkConfig,
-    NewtonConfig,
-    ParticleConfig,
-    SLConfig,
-    WENOConfig,
-)
-
-# Config → solver kwargs translator (Issue #1155)
-from .translator import (
-    backend_config_to_kwargs,
-    check_logging_config,
-    fp_config_to_kwargs,
-    hjb_config_to_kwargs,
-    translate_solver_config,
-)
+from .translator import backend_config_to_kwargs, check_logging_config
 
 # =============================================================================
 # PUBLIC API
@@ -87,30 +53,9 @@ __all__ = [
     "FieldDamping",
     "BackendConfig",
     "LoggingConfig",
-    # Method configs (unified)
-    "BoundaryAccuracyConfig",
-    "FDMConfig",
-    "FEMConfig",
-    "GFDMConfig",
-    "NeighborhoodConfig",
-    "SLConfig",
-    "WENOConfig",
-    "ParticleConfig",
-    "NetworkConfig",
-    "NewtonConfig",
-    # Composite solver configs
-    "HJBConfig",
-    "FPConfig",
-    # I/O
-    "load_solver_config",
-    "save_solver_config",
-    "validate_yaml_config",
-    # Translator (Issue #1155)
-    "hjb_config_to_kwargs",
-    "fp_config_to_kwargs",
+    # What a coupled route reads from backend and logging
     "backend_config_to_kwargs",
     "check_logging_config",
-    "translate_solver_config",
     # MFG solver config
     "MFGSolverConfig",
     # Array validation

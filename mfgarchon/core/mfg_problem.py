@@ -508,22 +508,6 @@ def _apart(given: Any, own: Any) -> str | None:
     return f"max |difference| {gap:.4e}, beyond {SAME_MEASURE_RTOL:g} of the largest, {scale:.4e}"
 
 
-def _set_leaves(section: Any, where: str) -> list[tuple[str, Any, str]]:
-    """Each field the caller set in a config section and in the sub-models it holds, as (where, the model holding it, its
-    name): the statements a hand-built solver's side meets (#2922). A sub-model the caller set is itself a statement, and
-    it is read whether or not it was set, since a field assigned on it is set there (`model_fields_set`)."""
-    from mfgarchon.config.core import BaseConfig
-
-    leaves: list[tuple[str, Any, str]] = []
-    for name in type(section).model_fields:
-        value = getattr(section, name)
-        if name in section.model_fields_set:
-            leaves.append((where, section, name))
-        if isinstance(value, BaseConfig):
-            leaves.extend(_set_leaves(value, f"{where}.{name}"))
-    return leaves
-
-
 def _as_pairs(bounds: Any) -> Any:
     """``bounds`` as the problem holds them: a tuple of ``(min, max)`` pairs where the caller or a geometry gave a list,
     so that they compare equal to a tuple (#3092); ``None`` and an array as given."""
@@ -3015,13 +2999,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 proof for a nonlinear map; ``mfgarchon.config.damping``, #3181). Each of the four settings
                 above, and ``damping``, comes from its one statement: the argument, or the field the
                 caller set in ``config.picard``; one given both ways is refused by name, equal or not,
-                and the config is not written into (#2922). ``config.hjb`` / ``config.fp`` fields the
-                caller set are translated to solver constructor kwargs (Issue #1155); fields with no
-                mapping raise NotImplementedError (fail-loud, Refs #1155). Beside a hand-built solver
-                (hjb_solver/fp_solver), which states its side's settings, a field the caller set in
-                that side's section, or in a sub-model it holds, is refused by name, a sub-model set
-                there among them; None set in a field whose type admits None states nothing
-                (#2922).
+                and the config is not written into (#2922). A config states no solver's settings: build
+                the pair with ``create_paired_solvers(problem, scheme, hjb_config={...})`` and pass it as
+                ``hjb_solver`` and ``fp_solver``.
             scheme: NumericalScheme for Safe Mode (FDM_UPWIND, SL_LINEAR, GFDM, etc.)
             hjb_solver: Pre-initialized HJB solver for Expert Mode
             fp_solver: Pre-initialized FP solver for Expert Mode
@@ -3137,20 +3117,10 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                         f"Unknown scheme string: {scheme!r}. Valid schemes: {[s.value for s in NumericalScheme]}"
                     ) from None
 
-            # Issue #1155: translate config.hjb / config.fp to solver kwargs.
-            # Non-default fields that have clear mappings are threaded; unknown /
-            # unsupported non-default fields raise NotImplementedError (fail-loud).
-            from mfgarchon.config.translator import fp_config_to_kwargs, hjb_config_to_kwargs
-
-            _hjb_ctor_kw = hjb_config_to_kwargs(config.hjb, scheme)
-            _fp_ctor_kw = fp_config_to_kwargs(config.fp, scheme)
-
             # Create validated dual pair (Phase 2 factory)
             hjb_solver, fp_solver = create_paired_solvers(
                 problem=self,
                 scheme=scheme,
-                hjb_config=_hjb_ctor_kw,
-                fp_config=_fp_ctor_kw,
                 validate_duality=True,  # Guaranteed dual by construction
             )
 
@@ -3173,20 +3143,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                     "  • Use Safe Mode: problem.solve(scheme=NumericalScheme.FDM_UPWIND)\n"
                     "  • Use Auto Mode: problem.solve() [omit both]"
                 )
-
-            # A hand-built solver states every setting of its side, so a field the caller set in config.hjb or config.fp
-            # beside it is a second statement, refused by name, unless it is None in a field whose type admits None (#2922,
-            # the user's rulings of 2026-12-01)
-            for section, side, solver in ((config.hjb, "hjb", hjb_solver), (config.fp, "fp", fp_solver)):
-                for where, leaf, name in _set_leaves(section, f"config.{side}"):
-                    setting_given_once(
-                        "problem.solve()",
-                        name,
-                        None,
-                        given=solver,
-                        given_as=f"problem.solve({side}_solver=), a hand-built solver",
-                        sections=((where, leaf),),
-                    )
 
             # Validate duality (educational warnings if mismatched)
             result = check_solver_duality(hjb_solver, fp_solver, warn_on_mismatch=True)
@@ -3213,17 +3169,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             # For now, get_recommended_scheme() returns FDM_UPWIND as safe default
             recommended_scheme = get_recommended_scheme(self)
 
-            # Issue #1155: translate config.hjb / config.fp to solver kwargs.
-            from mfgarchon.config.translator import fp_config_to_kwargs, hjb_config_to_kwargs
-
-            _hjb_ctor_kw = hjb_config_to_kwargs(config.hjb, recommended_scheme)
-            _fp_ctor_kw = fp_config_to_kwargs(config.fp, recommended_scheme)
-
             hjb_solver, fp_solver = create_paired_solvers(
                 problem=self,
                 scheme=recommended_scheme,
-                hjb_config=_hjb_ctor_kw,
-                fp_config=_fp_ctor_kw,
                 validate_duality=True,
             )
 

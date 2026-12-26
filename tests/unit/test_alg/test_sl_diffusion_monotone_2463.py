@@ -5,8 +5,8 @@ vector to one. It does so up to diffusion number ``positivity_edge(theta)`` = (2
 3/2 for Crank-Nicolson, every step for backward Euler. Each case runs at its theta's edge, or at 5 for
 backward Euler, so a call site that ignores the theta it was given fails the backward-Euler case.
 
-The theta enters through `SLConfig.diffusion_theta`, as a Safe-Mode user sets it, and reaches the FP half
-only through the pair factory -- so the FP cases also read the hand-off.
+The theta enters as the HJB half's ``diffusion_theta`` in `create_paired_solvers`' ``hjb_config``, and reaches the FP
+half only through the pair factory -- so the FP cases also read the hand-off.
 """
 
 from __future__ import annotations
@@ -16,9 +16,6 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
-from mfgarchon.config import MFGSolverConfig
-from mfgarchon.config.mfg_methods import SLConfig
-from mfgarchon.config.translator import hjb_config_to_kwargs
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.factory import create_paired_solvers
 from mfgarchon.geometry import TensorProductGrid
@@ -30,12 +27,6 @@ SIGMA = 1.0
 #: (theta, diffusion number): Crank-Nicolson at its edge, 3/2; backward Euler, which has none, at 5.
 EDGES = [(1.0, 5.0), (0.5, 1.5)]
 GEOMETRIES = [(1, "no_flux"), (1, "periodic"), (2, "no_flux"), (2, "periodic")]
-
-
-def _config(theta: float) -> MFGSolverConfig:
-    cfg = MFGSolverConfig()
-    cfg.hjb.sl = SLConfig(diffusion_theta=theta)
-    return cfg
 
 
 def _pair(dims: int, bc: str, theta: float, number: float):
@@ -52,8 +43,7 @@ def _pair(dims: int, bc: str, theta: float, number: float):
         conditions=Conditions(m_initial=lambda x: 1.0, u_terminal=lambda x: 0.0, T=1.0),
         Nt=10,
     )
-    kwargs = hjb_config_to_kwargs(_config(theta).hjb, NumericalScheme.SL_LINEAR)
-    hjb, fp = create_paired_solvers(problem, NumericalScheme.SL_LINEAR, hjb_config=kwargs)
+    hjb, fp = create_paired_solvers(problem, NumericalScheme.SL_LINEAR, hjb_config={"diffusion_theta": theta})
     dt = number * (1.0 / (n - 1)) ** 2 / (SIGMA**2 / 2.0)
     return hjb, fp, (n,) * dims, dt
 
@@ -129,9 +119,8 @@ def test_the_clip_names_a_theta_that_lets_the_solve_through():
     with pytest.raises(ValueError, match=r"diffusion_theta=1\.0"):
         problem.solve(scheme=NumericalScheme.SL_LINEAR, max_iterations=300, tolerance=1e-8, verbose=False)
 
-    result = problem.solve(
-        scheme=NumericalScheme.SL_LINEAR, config=_config(1.0), max_iterations=300, tolerance=1e-8, verbose=False
-    )
+    hjb, fp = create_paired_solvers(problem, NumericalScheme.SL_LINEAR, hjb_config={"diffusion_theta": 1.0})
+    result = problem.solve(hjb_solver=hjb, fp_solver=fp, max_iterations=300, tolerance=1e-8, verbose=False)
     assert result.converged
     assert np.asarray(result.M).min() >= 0.0
 

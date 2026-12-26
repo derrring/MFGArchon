@@ -42,8 +42,8 @@ from mfgarchon.utils.numerical.volatility import diffusion_from_volatility, vali
 #: time, and keeps a non-negative field non-negative only up to a diffusion number (``positivity_edge``,
 #: 3/2 here, further on small grids). Backward Euler, theta = 1, keeps it at every step and is first order. No linear scheme does
 #: both (Bolley & Crouzeix, RAIRO Anal. Numer. 12(3), 1978, Theorems 1 and 3). Which matters more is the
-#: user's choice (#2463): ``HJBSemiLagrangianSolver(diffusion_theta=...)`` or ``SLConfig.diffusion_theta``,
-#: which the pair factory hands to the FP half.
+#: user's choice (#2463): ``HJBSemiLagrangianSolver(diffusion_theta=...)``, which the pair factory hands to the FP
+#: half.
 DEFAULT_DIFFUSION_THETA = 0.5
 
 

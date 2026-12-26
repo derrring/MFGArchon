@@ -368,7 +368,7 @@ python -m mfgarchon.utils.cli \
 
 ### Dependencies
 ```bash
-# Installs every package in pyproject.toml's [project].dependencies, numpy, scipy, PyYAML and rich among them
+# Installs every package in pyproject.toml's [project].dependencies, numpy, scipy and rich among them
 pip install mfgarchon
 ```
 
@@ -424,7 +424,9 @@ with solver_progress(max_iterations, "My Solver") as progress:
 ### Research Workflow
 ```python
 # Complete research workflow with utilities
-from mfgarchon.config import load_solver_config
+import tomllib
+
+from mfgarchon.config import MFGSolverConfig
 from mfgarchon.utils import progress, validation, exceptions
 from mfgarchon.utils.solver_result import SolverResult
 
@@ -432,7 +434,8 @@ def run_experiment(config_file):
     """Complete experiment with error handling and monitoring."""
     try:
         # Load configuration
-        config = load_solver_config(config_file)
+        with open(config_file, "rb") as f:
+            config = MFGSolverConfig.model_validate(tomllib.load(f))
         
         # Solve with progress monitoring and timing
         with SolverTimer("Experiment") as timer:

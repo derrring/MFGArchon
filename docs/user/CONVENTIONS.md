@@ -1467,8 +1467,8 @@ time step. Howard replaces the per-time-step Newton only, never the coupling loo
 On the coupling-level API — `MFGProblem.solve`, the coupling iterators, `PicardConfig` —
 `max_iterations` and `tolerance` are the outer loop's. HJB-FDM and HJB-GFDM qualify theirs:
 `max_newton_iterations`, `newton_tolerance`. Elsewhere the bare name does not mean the outer loop:
-`NewtonConfig.max_iterations` / `.tolerance`, `HJBSemiLagrangianSolver(tolerance=)`,
-`NetworkHJBSolver(tolerance=)` and `HJBHowardSolver(max_iter=, tol=)` are inner-loop settings. What the
+`HJBSemiLagrangianSolver(tolerance=)`, `NetworkHJBSolver(tolerance=)` and
+`HJBHowardSolver(max_iter=, tol=)` are inner-loop settings. What the
 outer and the Newton tolerance bound is in § *The measure*, *What a tolerance bounds*.
 
 The fixed-point damping is `damping=`, a `DampingPolicy` (`mfgarchon.config.damping`), of two kinds. By schedule: one
@@ -2238,5 +2238,6 @@ Known to be unstated or open. A claim about these must not be read out of this f
 - The sign and normalisation of the reported Nash gap.
 - The remaining boundary-condition family (§ *Geometry*).
 - Whether a scalar coefficient of the model or of a method takes its textbook symbol or a word. The
-  library has both: `lambda_`, `GFDMConfig.delta` and `WENOConfig.epsilon` are symbols;
+  library has both: `lambda_`, `HJBGFDMSolver(delta=)` and `HJBSemiLagrangianSolver(diffusion_theta=)`
+  are symbols;
   `discount_rate` and `coupling_coefficient` are words.

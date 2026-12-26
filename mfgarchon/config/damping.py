@@ -117,8 +117,8 @@ class DampingPolicy:
 
     @classmethod
     def from_mapping(cls, mapping: dict[str, Any]) -> DampingPolicy:
-        """The policy a mapping states, as ``PicardConfig.to_yaml`` writes it: ``U`` and ``M`` each a `FieldDamping`'s
-        keywords, and ``aitken_start`` a number or null. A key outside these is refused by name."""
+        """The policy a mapping states, as a TOML table or ``model_dump`` gives it: ``U`` and ``M`` each a
+        `FieldDamping`'s keywords, and ``aitken_start`` a number or None. A key outside these is refused by name."""
         unknown = sorted(set(mapping) - {"U", "M", "aitken_start"})
         if unknown:
             raise ValueError(f"DampingPolicy: a policy states U, M and aitken_start, not {unknown}")
