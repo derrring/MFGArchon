@@ -161,7 +161,6 @@ LAYERS: dict[str, int] = {
     "utils.validation": 4,
     "alg": 5,
     "backends.strategies": 5,
-    "utils.numerical.hjb_policy_iteration": 5,
     "utils.adjoint_validation": 5,
     "utils.solver_decorators": 5,
     "utils.numerical.flux_diagnostics": 5,

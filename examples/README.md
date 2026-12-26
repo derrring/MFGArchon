@@ -56,7 +56,7 @@ Domain and geometry demos:
 
 #### [solvers/](basic/solvers/)
 Solver comparisons:
-- `policy_iteration_lq_demo.py` - Policy iteration for LQ problems
+- `mass_conservation_visualization.py` - Mass conservation of the particle Fokker-Planck solver
 
 #### [utilities/](basic/utilities/)
 Tools and utilities:
