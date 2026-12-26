@@ -269,7 +269,7 @@ class FixedPointSolver(NonlinearSolver):
 def _groups_that_share_no_row(pattern: sparse.spmatrix) -> NDArray:
     """A group for each column of ``pattern``, such that no row reads two columns of one group: the lowest free number,
     column by column (Curtis, Powell and Reid's grouping)."""
-    reads = sparse.csr_matrix(pattern != 0, dtype=np.int64)
+    reads = sparse.csr_matrix(pattern, dtype=np.int64)
     meets = (reads.T @ reads).tocsr()
     groups = np.full(reads.shape[1], -1)
     for column in range(groups.size):
@@ -375,8 +375,9 @@ class NewtonSolver(NonlinearSolver):
         # PETSc's SNESSetDivergenceTolerance default, and always on there for the same reason.
         self.divergence_tolerance = divergence_tolerance
         self.epsilon = finite_diff_epsilon
-        self.jacobian_pattern = jacobian_pattern
-        self._column_groups = None if jacobian_pattern is None else _groups_that_share_no_row(jacobian_pattern)
+        # `!= 0` leaves each entry once: a COO matrix may list one twice, and the fill would then add it twice
+        self.jacobian_pattern = None if jacobian_pattern is None else jacobian_pattern != 0
+        self._column_groups = None if jacobian_pattern is None else _groups_that_share_no_row(self.jacobian_pattern)
 
         # Configure JAX autodiff
         if use_jax_autodiff is True and not _JAX_AVAILABLE:
