@@ -3,7 +3,7 @@
 Visualize 2D Density Evolution with Semi-Lagrangian Enhancements
 
 This script demonstrates the density evolution in a 2D Mean Field Game
-using the enhanced Semi-Lagrangian solver (RK4 + cubic + RBF).
+using the enhanced Semi-Lagrangian solver (cubic + RBF).
 
 Shows agents navigating from initial position to goal while interacting
 through the mean field coupling.
@@ -117,13 +117,11 @@ def solve_mfg_with_enhancements(use_enhancements=True):
 
     if use_enhancements:
         print("\nEnhancements:")
-        print("  - RK4 characteristic tracing (scipy.solve_ivp)")
         print("  - Cubic spline interpolation")
         print("  - RBF interpolation fallback")
 
         hjb_solver = HJBSemiLagrangianSolver(
             problem,
-            characteristic_solver="rk4",
             interpolation_method="cubic",
             use_rbf_fallback=True,
             rbf_kernel="thin_plate_spline",
@@ -131,13 +129,11 @@ def solve_mfg_with_enhancements(use_enhancements=True):
         )
     else:
         print("\nBaseline:")
-        print("  - Explicit Euler characteristic tracing")
         print("  - Linear interpolation")
         print("  - No RBF fallback")
 
         hjb_solver = HJBSemiLagrangianSolver(
             problem,
-            characteristic_solver="explicit_euler",
             interpolation_method="linear",
             use_rbf_fallback=False,
             use_jax=False,
@@ -356,7 +352,6 @@ def main():
         print("Summary")
         print("=" * 80)
         print("\n[OK] Demonstrated 2D Semi-Lagrangian enhancements:")
-        print("  - RK4 characteristic tracing handles 2D velocity fields")
         print("  - Cubic interpolation provides smooth 2D density evolution")
         print("  - RBF fallback ensures robustness at boundaries")
         print("\n[OK] Density successfully evolved from start (0.3, 0.3) to goal (0.7, 0.7)")

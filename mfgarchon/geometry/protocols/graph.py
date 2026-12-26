@@ -243,7 +243,7 @@ class SupportsSpatialEmbedding(Protocol):
             >>> # 5.0 (Euclidean distance √(3² + 4²))
             >>>
             >>> # But graph distance might be 7 (Manhattan path on grid)
-            >>> graph_dist = network.get_graph_distance(0, 5, weighted=False)
+            >>> graph_dist = network.get_graph_distance(0, 5)
             >>> # 7 hops
         """
         ...
@@ -254,9 +254,7 @@ class SupportsGraphDistance(Protocol):
     """
     Geometry can compute graph-theoretic distances (shortest paths).
 
-    Graph distance is the length of the shortest path between two nodes:
-        - Unweighted: Number of hops (edges) in shortest path
-        - Weighted: Sum of edge weights along shortest path
+    Graph distance is the length of the shortest path between two nodes. The geometry states how long its edges are.
 
     This is fundamentally different from Euclidean distance for spatially-
     embedded graphs. Graph distance respects topology (can only travel along
@@ -279,7 +277,6 @@ class SupportsGraphDistance(Protocol):
         self,
         node_i: int,
         node_j: int,
-        weighted: bool = False,
     ) -> float:
         """
         Compute graph distance (shortest path length) between nodes.
@@ -287,48 +284,26 @@ class SupportsGraphDistance(Protocol):
         Args:
             node_i: Source node index
             node_j: Target node index
-            weighted: If True, use edge weights for path cost
-                     If False, count hops (all edges have weight 1)
 
         Returns:
             Shortest path length from node_i to node_j
-                - Unweighted: Integer number of hops
-                - Weighted: Float sum of edge weights
                 - Returns inf if no path exists
 
-        Example:
-            >>> # Unweighted: count edges in shortest path
-            >>> hops = network.get_graph_distance(0, 10, weighted=False)
-            >>> # 3 (path: 0 → 2 → 7 → 10, three edges)
-            >>>
-            >>> # Weighted: minimize total edge weight
-            >>> cost = network.get_graph_distance(0, 10, weighted=True)
-            >>> # 5.2 (path with minimum total weight)
-
         Note:
-            - Implementation typically uses Dijkstra's algorithm (weighted)
-              or BFS (unweighted)
             - For all-pairs distances, use Floyd-Warshall or precompute
             - Graph distance is a metric: d(i,j) ≥ 0, d(i,i) = 0, triangle inequality
         """
         ...
 
-    def compute_all_pairs_distance(
-        self,
-        weighted: bool = False,
-    ) -> NDArray:
+    def compute_all_pairs_distance(self) -> NDArray:
         """
         Compute distance matrix for all node pairs.
-
-        Args:
-            weighted: If True, use edge weights. If False, count hops.
 
         Returns:
             Distance matrix D of shape (N, N) where D[i, j] = distance from i to j
 
         Example:
-            >>> D = network.compute_all_pairs_distance(weighted=False)
-            >>> # D[i, j] = number of hops from node i to node j
+            >>> D = network.compute_all_pairs_distance()
             >>> diameter = np.max(D[D < np.inf])  # Graph diameter
             >>> avg_path_length = np.mean(D[D < np.inf])  # Average path length
 

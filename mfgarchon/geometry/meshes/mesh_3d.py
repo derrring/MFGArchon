@@ -8,7 +8,7 @@ supporting boxes, spheres, cylinders, complex shapes, and CAD import.
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -41,8 +41,10 @@ class Mesh3D(_MeshGeneratorBase):
             bounds: (xmin, xmax, ymin, ymax, zmin, zmax) for box domains
             holes: List of hole specifications [{"type": sphere, "center": (x,y,z), "radius": r}, ...]
             mesh_size: Target mesh element size
-            **kwargs: Additional domain-specific parameters. For "custom", geometry_func builds the geometry in gmsh, and
-                bodies in it that touch or overlap must be joined there, with gmsh.model.occ.fragment.
+            **kwargs: The domain type's own keywords; any other is refused. "sphere" reads center and radius, "cylinder"
+                center, radius, height and axis, "polyhedron" vertices and faces, "custom" geometry_func, "cad_import"
+                cad_file. For "custom", geometry_func builds the geometry in gmsh, and bodies in it that touch or
+                overlap must be joined there, with gmsh.model.occ.fragment.
         """
         super().__init__(
             dimension=3,
@@ -53,36 +55,36 @@ class Mesh3D(_MeshGeneratorBase):
             **kwargs,
         )
 
-    def _setup_domain_parameters(self):
-        """Setup parameters based on domain type."""
+    def _setup_domain_parameters(self, options: dict[str, Any]) -> None:
+        """Take the keywords this domain type reads out of ``options`` and set them as attributes."""
         if self.domain_type == "box":
             self.xmin, self.xmax, self.ymin, self.ymax, self.zmin, self.zmax = self._bounds_tuple
 
         elif self.domain_type == "sphere":
-            self.center = self.kwargs.get("center", (0.5, 0.5, 0.5))
-            self.radius = self.kwargs.get("radius", 0.4)
+            self.center = options.pop("center", (0.5, 0.5, 0.5))
+            self.radius = options.pop("radius", 0.4)
 
         elif self.domain_type == "cylinder":
-            self.center = self.kwargs.get("center", (0.5, 0.5))  # (x, y) center
-            self.radius = self.kwargs.get("radius", 0.4)
-            self.height = self.kwargs.get("height", 1.0)
-            self.axis = self.kwargs.get("axis", "z")  # "x", "y", or "z"
+            self.center = options.pop("center", (0.5, 0.5))  # (x, y) center
+            self.radius = options.pop("radius", 0.4)
+            self.height = options.pop("height", 1.0)
+            self.axis = options.pop("axis", "z")  # "x", "y", or "z"
 
         elif self.domain_type == "polyhedron":
-            self.vertices = self.kwargs.get("vertices", [])
-            self.faces = self.kwargs.get("faces", [])
+            self.vertices = options.pop("vertices", [])
+            self.faces = options.pop("faces", [])
             if len(self.vertices) < 4:
                 raise ValueError("Polyhedron must have at least 4 vertices")
             if len(self.faces) < 4:
                 raise ValueError("Polyhedron must have at least 4 faces")
 
         elif self.domain_type == "custom":
-            self.geometry_func = self.kwargs.get("geometry_func")
+            self.geometry_func = options.pop("geometry_func", None)
             if self.geometry_func is None:
                 raise ValueError("Custom domain requires 'geometry_func' parameter")
 
         elif self.domain_type == "cad_import":
-            self.cad_file = self.kwargs.get("cad_file")
+            self.cad_file = options.pop("cad_file", None)
             if self.cad_file is None:
                 raise ValueError("CAD import requires 'cad_file' parameter")
 

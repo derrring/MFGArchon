@@ -7,7 +7,7 @@ supporting rectangles, circles, complex shapes, holes, and CAD import.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -37,7 +37,8 @@ class Mesh2D(_MeshGeneratorBase):
             bounds: (xmin, xmax, ymin, ymax) for rectangular domains
             holes: List of hole specifications [{"type": circle, "center": (x,y), "radius": r}, ...]
             mesh_size: Target mesh element size
-            **kwargs: Additional domain-specific parameters
+            **kwargs: The domain type's own keywords; any other is refused. "circle" reads center and radius, "polygon"
+                vertices, "custom" geometry_func, "cad_import" cad_file.
         """
         super().__init__(
             dimension=2,
@@ -48,27 +49,27 @@ class Mesh2D(_MeshGeneratorBase):
             **kwargs,
         )
 
-    def _setup_domain_parameters(self):
-        """Setup parameters based on domain type."""
+    def _setup_domain_parameters(self, options: dict[str, Any]) -> None:
+        """Take the keywords this domain type reads out of ``options`` and set them as attributes."""
         if self.domain_type == "rectangle":
             self.xmin, self.xmax, self.ymin, self.ymax = self._bounds_tuple
 
         elif self.domain_type == "circle":
-            self.center = self.kwargs.get("center", (0.5, 0.5))
-            self.radius = self.kwargs.get("radius", 0.4)
+            self.center = options.pop("center", (0.5, 0.5))
+            self.radius = options.pop("radius", 0.4)
 
         elif self.domain_type == "polygon":
-            self.vertices = self.kwargs.get("vertices", [])
+            self.vertices = options.pop("vertices", [])
             if len(self.vertices) < 3:
                 raise ValueError("Polygon must have at least 3 vertices")
 
         elif self.domain_type == "custom":
-            self.geometry_func = self.kwargs.get("geometry_func")
+            self.geometry_func = options.pop("geometry_func", None)
             if self.geometry_func is None:
                 raise ValueError("Custom domain requires 'geometry_func' parameter")
 
         elif self.domain_type == "cad_import":
-            self.cad_file = self.kwargs.get("cad_file")
+            self.cad_file = options.pop("cad_file", None)
             if self.cad_file is None:
                 raise ValueError("CAD import requires 'cad_file' parameter")
 

@@ -113,18 +113,6 @@
       },
       "status": "PASS"
     },
-    "gfdm_rbf/construction": {
-      "artifact": {
-        "exception": "NotImplementedError",
-        "library_said": {
-          "UserWarning: Hybrid neighborhood: N/N points (N%) had fewer than k=N neighbors within delta=N Used k-NN fallback.": 1,
-          "UserWarning: initial density mass N on the grid measure, not N The library no longer rescales it (#N), so the solve runs wi": 1
-        },
-        "message": "HJBGFDMSolver derivative_method='rbf' is not supported (Issue #1553): since #1526 the RBF branch has no working differentiation-weight builder and would reopen the #1124 obstacle seam. Use derivative_"
-      },
-      "intended": "ABSENT BY DESIGN - not a regression. `HJBGFDMSolver(derivative_method='rbf')` raises NotImplementedError at construction since PR #1619, which closed #1553 by converting an AttributeError crash into a loud refusal. Do not read #1553 as the tracker for this cell: it is CLOSED and tracked the crash, not the absence. Reinstating RBF has NO open issue - the cell exists so that doing so cannot land unnoticed. [RE-ADJUDICATED 2026-08-29 for #1887] Carried VERBATIM. The status, the exception type and the refusal message are byte-identical to the pre-#1887 artifact; the only change is a UserWarning about the fixture's initial mass entering `library_said`, which is why `_note_still_applies` dropped the note. Nothing about this cell moved.",
-      "status": "UNSUPPORTED"
-    },
     "regime_switching/non_negativity": {
       "artifact": {
         "all_finite": true,

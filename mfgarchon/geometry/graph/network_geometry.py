@@ -444,16 +444,17 @@ class NetworkGeometry(GraphGeometry):
         self,
         node_i: int,
         node_j: int,
-        weighted: bool = False,
     ) -> float:
         """
         Compute graph distance (shortest path length) between nodes (SupportsGraphDistance trait).
 
+        On a `GridNetwork` this is the Manhattan distance, the shorter way round each axis where it is periodic. On the
+        other networks an edge is as long as its entry in the adjacency matrix, so the distance counts hops only where
+        every entry is 1.
+
         Args:
             node_i: Source node index
             node_j: Target node index
-            weighted: If True, use edge weights for path cost
-                     If False, count hops (all edges have weight 1)
 
         Returns:
             Shortest path length from node_i to node_j
@@ -462,9 +463,8 @@ class NetworkGeometry(GraphGeometry):
         Example:
             >>> network = GridNetwork(width=5, height=5)
             >>> network.create_network()
-            >>> # Manhattan distance on grid
-            >>> hops = network.get_graph_distance(0, 24, weighted=False)
-            >>> # 8 hops (from top-left to bottom-right on 5x5 grid)
+            >>> network.get_graph_distance(0, 24)  # from corner to opposite corner
+            8.0
 
         Note:
             For better performance when computing many distances, use
@@ -474,15 +474,9 @@ class NetworkGeometry(GraphGeometry):
         distance_matrix = self.compute_distance_matrix()
         return float(distance_matrix[node_i, node_j])
 
-    def compute_all_pairs_distance(
-        self,
-        weighted: bool = False,
-    ) -> np.ndarray:
+    def compute_all_pairs_distance(self) -> np.ndarray:
         """
-        Compute distance matrix for all node pairs (SupportsGraphDistance trait).
-
-        Args:
-            weighted: If True, use edge weights. If False, count hops.
+        Compute distance matrix for all node pairs (SupportsGraphDistance trait), each as `get_graph_distance` states.
 
         Returns:
             Distance matrix D of shape (N, N) where D[i, j] = distance from i to j
@@ -490,14 +484,9 @@ class NetworkGeometry(GraphGeometry):
         Example:
             >>> network = GridNetwork(width=5, height=5)
             >>> network.create_network()
-            >>> D = network.compute_all_pairs_distance(weighted=False)
+            >>> D = network.compute_all_pairs_distance()
             >>> diameter = np.max(D[D < np.inf])  # Graph diameter
             >>> # 8 (maximum distance in 5x5 grid)
-
-        Note:
-            This method wraps compute_distance_matrix() with protocol-compliant signature.
-            The weighted parameter is provided for protocol compatibility but may not
-            affect all implementations (depends on backend).
         """
         return self.compute_distance_matrix()
 

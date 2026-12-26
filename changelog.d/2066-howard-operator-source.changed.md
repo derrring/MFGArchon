@@ -3,7 +3,7 @@ derivative operator the provider carries, and **warns** rather than refusing whe
 not monotone (#2066).
 
 Howard needs three things: `D_lap`, `D_grad`, and an interior/boundary split. **None is
-SOCP-specific.** `get_derivative_weights` on the live `TaylorOperator` / `LocalRBFOperator` returns
+SOCP-specific.** `get_derivative_weights` on the live `TaylorOperator` returns
 the same dict keys the SOCP object does — `neighbor_indices`, `grad_weights`, `lap_weights`,
 `center_idx_in_neighbors` — which is the entire contract `_build_dlap_from_socp` and
 `_build_dgrad_central` consume.

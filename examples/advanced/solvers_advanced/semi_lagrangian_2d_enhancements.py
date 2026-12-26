@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
 """
-2D Semi-Lagrangian Enhancements Demonstration
+2D Semi-Lagrangian Interpolation Demonstration
 
-This example demonstrates the Semi-Lagrangian enhancements for 2D problems:
-1. RK4 characteristic tracing with scipy.solve_ivp
-2. Cubic spline interpolation for smooth 2D fields
-3. RBF interpolation fallback for robustness
-
-Shows all three enhancements working together on a 2D crowd navigation problem.
+This example solves a 2D crowd navigation problem with the semi-Lagrangian HJB solver, once with linear and once with
+cubic interpolation at the characteristics' feet, and compares the two.
 """
 
 from __future__ import annotations
@@ -106,19 +102,15 @@ def create_2d_crowd_navigation_problem(
 def solve_with_configuration(problem, config_name, config):
     """Solve problem with given solver configuration."""
     print(f"\nSolving with {config_name} configuration...")
-    print(f"  Characteristic: {config['characteristic_solver']}")
     print(f"  Interpolation: {config['interpolation_method']}")
-    print(f"  RBF fallback: {config['use_rbf_fallback']}")
 
     start_time = time.time()
 
     # Create solver with configuration
     hjb_solver = HJBSemiLagrangianSolver(
         problem,
-        characteristic_solver=config["characteristic_solver"],
         interpolation_method=config["interpolation_method"],
-        use_rbf_fallback=config["use_rbf_fallback"],
-        rbf_kernel=config.get("rbf_kernel", "thin_plate_spline"),
+        use_rbf_fallback=False,
         use_jax=False,
     )
 
@@ -176,9 +168,9 @@ def solve_with_configuration(problem, config_name, config):
 
 
 def compare_configurations():
-    """Compare baseline and enhanced configurations."""
+    """Compare the two interpolations."""
     print("\n" + "=" * 80)
-    print("2D Semi-Lagrangian Enhancements Demonstration")
+    print("2D Semi-Lagrangian Interpolation Demonstration")
     print("=" * 80)
 
     # Create problem
@@ -198,27 +190,8 @@ def compare_configurations():
 
     # Configurations to compare
     configs = {
-        "baseline": {
-            "characteristic_solver": "explicit_euler",
-            "interpolation_method": "linear",
-            "use_rbf_fallback": False,
-        },
-        "rk4": {
-            "characteristic_solver": "rk4",
-            "interpolation_method": "linear",
-            "use_rbf_fallback": False,
-        },
-        "cubic": {
-            "characteristic_solver": "explicit_euler",
-            "interpolation_method": "cubic",
-            "use_rbf_fallback": False,
-        },
-        "enhanced": {
-            "characteristic_solver": "rk4",
-            "interpolation_method": "cubic",
-            "use_rbf_fallback": True,
-            "rbf_kernel": "thin_plate_spline",
-        },
+        "linear": {"interpolation_method": "linear"},
+        "cubic": {"interpolation_method": "cubic"},
     }
 
     # Solve with each configuration
@@ -239,9 +212,9 @@ def visualize_results(results, problem):
     print("Creating Visualization")
     print("=" * 80)
 
-    _fig, axes = plt.subplots(2, 4, figsize=(20, 10))
+    _fig, axes = plt.subplots(2, 2, figsize=(10, 10))
 
-    config_names = ["baseline", "rk4", "cubic", "enhanced"]
+    config_names = ["linear", "cubic"]
 
     # Get grid for reshaping
     grid_shape = problem.geometry.grid.Nx_points
@@ -297,12 +270,8 @@ def visualize_results(results, problem):
 def main():
     """Run demonstration."""
     print("\n" + "=" * 80)
-    print(" 2D SEMI-LAGRANGIAN ENHANCEMENTS DEMONSTRATION")
+    print(" 2D SEMI-LAGRANGIAN INTERPOLATION DEMONSTRATION")
     print("=" * 80)
-    print("\nDemonstrating three major enhancements:")
-    print("  1. RK4 characteristic tracing (scipy.solve_ivp)")
-    print("  2. Cubic spline interpolation")
-    print("  3. RBF interpolation fallback")
     print()
 
     try:
@@ -320,18 +289,13 @@ def main():
         print(f"  {'Config':<15} {'Time (s)':<12} {'Value range':<25}")
         print("  " + "-" * 52)
 
-        for name in ["baseline", "rk4", "cubic", "enhanced"]:
+        for name in ["linear", "cubic"]:
             result = results[name]
             U = result["U"]
             time_val = result["time"]
             value_range = f"[{U.min():.4f}, {U.max():.4f}]"
             print(f"  {name:<15} {time_val:<12.3f} {value_range:<25}")
 
-        print("\nKey findings:")
-        print("  - RK4: More accurate characteristic tracing")
-        print("  - Cubic: Smoother interpolation in 2D")
-        print("  - RBF: Robustness for boundary cases")
-        print("  - Enhanced (all): Best accuracy and robustness")
         print()
 
         return 0

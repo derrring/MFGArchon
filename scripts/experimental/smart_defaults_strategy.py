@@ -12,8 +12,6 @@ Smart Defaults Strategy - Reduce cognitive load with intelligent automation
 solver = HJBSemiLagrangianSolver(
     problem=problem,
     interpolation_method="linear",  # 8 options to choose from
-    optimization_method="brent",    # 6 optimization methods
-    characteristic_solver="euler",  # 4 ODE solvers
     newton_tolerance=1e-6,          # Numerical parameter
     max_newton_iterations=50,       # Another parameter
     adaptive_time_stepping=True,    # Boolean flag

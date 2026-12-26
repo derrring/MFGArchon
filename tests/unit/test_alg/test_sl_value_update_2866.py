@@ -60,7 +60,6 @@ _COSTS = {
 # The call site of the update each path holds, by function, so a row cannot quietly stop reaching its path.
 _PATHS = {
     "adi": ({}, "_solve_timestep_semi_lagrangian"),
-    "rk4, per point": ({"characteristic_solver": "rk4"}, "_advect_pointwise"),
     "stochastic": ({"diffusion_method": "stochastic"}, "_stochastic_sl_step"),
 }
 _CANONICAL_CS = {"diffusion_method": "canonical_cs", "interpolation_method": "linear"}
@@ -135,12 +134,16 @@ def test_each_path_reads_the_exact_solution_in_2d(cost, path):
     np.testing.assert_allclose(U, _exact(control_cost, slope, terminal), rtol=0, atol=2e-5)
 
 
-def test_the_substepped_path_reads_the_exact_solution():
-    """Substepped when one step crosses more than ``cfl_target`` cells: the update's fifth call site."""
+@pytest.mark.parametrize(
+    ("slope", "caller"),
+    [(1.0, "_advect_pointwise"), ((1.0, 0.5), "_solve_timestep_semi_lagrangian_with_dt")],
+    ids=["1-D", "2-D"],
+)
+def test_the_substepped_path_reads_the_exact_solution(slope, caller):
+    """A step that crosses more than one cell is sub-stepped, and holds the update at a call site of its own."""
     control_cost = _Cubic()
-    slope = (1.0, 0.5)
     U, terminal, callers = _read(_separable(control_cost), slope, 21, 2, cfl_target=0.5)
-    assert "_solve_timestep_semi_lagrangian_with_dt" in callers, callers
+    assert caller in callers, callers
     np.testing.assert_allclose(U, _exact(control_cost, slope, terminal), rtol=0, atol=2e-5)
 
 
@@ -148,7 +151,7 @@ def _congestion():
     return CongestionHamiltonian(QuadraticControlCost(lambda_=1.0), congestion_factor=lambda m: 1.0 + 3.0 * m)
 
 
-@pytest.mark.parametrize("path", ["adi", "rk4, per point", "stochastic"])
+@pytest.mark.parametrize("path", ["adi", "stochastic"])
 def test_a_non_separable_hamiltonian_reads_right_where_the_update_reads_its_own_derivative(path):
     """``dH/dp`` is ``p/(lambda*c(m))`` here, not the control cost's ``p/lambda``: uniform m = 1, c = 4, exact ``c^2/8``."""
     U, terminal, _ = _read(_congestion(), 1.5, 41, 20, **_PATHS[path][0])

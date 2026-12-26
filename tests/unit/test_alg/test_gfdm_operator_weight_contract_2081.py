@@ -1,11 +1,10 @@
 """Issue #2081: the operator weight contract, and the closure that reconciles it.
 
-``DifferentialOperator.get_derivative_weights`` documents a **raw-value**
-(sensitivity) map, under which a row must sum to zero because a constant field
-has zero derivative. ``LocalRBFOperator`` satisfies that. ``TaylorOperator`` --
-the default, ``method="direct"`` -- and ``UpwindOperator`` do not: their weights
-multiply *deviations* ``b_j = u_j - u_center``, so a row sums to something far
-from zero. Two conventions behind one method name.
+``DifferentialOperator.get_derivative_weights`` may return weights that multiply
+raw values, whose row sums to zero because a constant field has zero derivative.
+``TaylorOperator`` -- the default, ``method="direct"`` -- and ``UpwindOperator``
+return weights that multiply *deviations* ``b_j = u_j - u_center`` instead, so a
+row sums to something far from zero and the caller closes it.
 
 Nothing pinned the *operators*: before this file, ``grep -rl "create_operator"
 tests/`` returned zero files, so a change flipping either operator's convention
@@ -17,10 +16,9 @@ These tests pin:
   (a) every operator in the ``create_operator`` registry is exact on an
       anisotropic quadratic (Laplacian) and a per-axis linear field (gradient),
       in 1D and 2D, through the production API -- the operators are correct;
-  (b) each operator's *convention*, so a silent flip in either direction fails;
+  (b) each operator's *convention*, so a silent flip fails;
   (c) the invariant the whole stack rests on: the row closure is **mandatory**
-      for a deviation-convention operator and **idempotent** for a sum-rule
-      one, so a consumer may apply it unconditionally;
+      for these operators;
   (d) that the three closure spellings found at the four live consumer sites
       are the same algebra. NOTE: these are re-implementations in this file,
       compared against each other and against ``op.laplacian``. They do not
@@ -35,10 +33,8 @@ writes ``g_weights[0]`` into every gradient row reproduces a field that varies i
 one axis. Both were confirmed to pass an earlier isotropic version of this file
 in 2D, 20 tests green, while being 100% wrong.
 
-Tolerances come from measurement on the fields below, not from a guess:
-Taylor/Upwind reach 6.75e-14 on the Laplacian and 4.00e-15 on the gradient; RBF
-reaches 7.28e-12 and 8.10e-13. The bounds sit roughly 140x above those, still far
-below any real discretisation error -- a genuinely inexact operator fails by
+The bounds sit above the round-off these operators reach on the fields below, and
+far below any real discretisation error -- a genuinely inexact operator fails by
 O(1), as test (c) demonstrates.
 """
 
@@ -52,11 +48,9 @@ from scipy.sparse import lil_matrix
 from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import create_operator
 
 # Registry of `create_operator` methods, with the tolerance each reaches.
-# "deviation" operators need the row closed; "sum_rule" ones arrive closed.
 OPERATORS = {
-    "taylor": {"convention": "deviation", "tol_lap": 1e-11, "tol_grad": 1e-11},
-    "upwind": {"convention": "deviation", "tol_lap": 1e-11, "tol_grad": 1e-11},
-    "rbf": {"convention": "sum_rule", "tol_lap": 1e-9, "tol_grad": 1e-9},
+    "taylor": {"tol_lap": 1e-11, "tol_grad": 1e-11},
+    "upwind": {"tol_lap": 1e-11, "tol_grad": 1e-11},
 }
 
 
@@ -139,7 +133,7 @@ def test_operator_is_exact_on_quadratic_and_linear(method: str, cloud: str) -> N
 
 @pytest.mark.parametrize("method", sorted(OPERATORS))
 def test_weight_convention_is_the_documented_one(method: str) -> None:
-    """(b) Pin each operator's convention, so a silent flip fails either way.
+    """(b) Pin each operator's convention, so a silent flip fails.
 
     The contract is the *sum rule*, not the key set — two operators can return
     the same documented keys and mean different things by them.
@@ -151,19 +145,14 @@ def test_weight_convention_is_the_documented_one(method: str) -> None:
     assert weights is not None
     row_sum = float(np.asarray(weights["lap_weights"], dtype=float).sum())
 
-    if OPERATORS[method]["convention"] == "deviation":
-        # Weights multiply `u_j - u_center`; the row does NOT sum to zero, and
-        # the caller owes the closure. Measured magnitude is O(1e2)-O(1e3).
-        assert abs(row_sum) > 1.0, (
-            f"{method} used to return deviation weights (sum(lap_w) far from 0) "
-            f"and now sums to {row_sum:.3e}. If this operator was converted to "
-            f"the sum-rule convention, every consumer applying the closure now "
-            f"needs re-checking — see #2081."
-        )
-    else:
-        assert abs(row_sum) < 1e-8, (
-            f"{method} used to satisfy the ABC's raw-value contract (sum(lap_w) == 0) and now sums to {row_sum:.3e}."
-        )
+    # Weights multiply `u_j - u_center`; the row does NOT sum to zero, and
+    # the caller owes the closure.
+    assert abs(row_sum) > 1.0, (
+        f"{method} used to return deviation weights (sum(lap_w) far from 0) "
+        f"and now sums to {row_sum:.3e}. If this operator was converted to "
+        f"the sum-rule convention, every consumer applying the closure now "
+        f"needs re-checking — see #2081."
+    )
 
 
 # --- the three closure forms found at the four live consumer sites -----------
@@ -213,13 +202,8 @@ def _assemble(op, n: int, form: str) -> lil_matrix:
 
 
 @pytest.mark.parametrize("method", sorted(OPERATORS))
-def test_closure_is_mandatory_for_deviation_and_idempotent_for_sum_rule(method: str) -> None:
-    """(c) The invariant that lets every consumer close the row unconditionally.
-
-    Two-sided: for a deviation operator the *unclosed* matrix must be wrong by
-    O(1) or more, which is what makes the closed result meaningful. For a
-    sum-rule operator both must be right, and identically so.
-    """
+def test_closure_is_mandatory_for_deviation_weights(method: str) -> None:
+    """(c) The closed row is exact, and the *unclosed* matrix is wrong by O(1) or more, so the closure is what does it."""
     pts, delta, interior = _cloud_1d()
     op = _build(method, pts, delta)
     q, lap_exact, _, _ = _exact_fields(pts)
@@ -233,32 +217,11 @@ def test_closure_is_mandatory_for_deviation_and_idempotent_for_sum_rule(method: 
         f"{method}: closing the row must give the exact Laplacian, got {err_closed:.3e}"
     )
 
-    if OPERATORS[method]["convention"] == "deviation":
-        assert err_open > 1.0, (
-            f"{method}: the unclosed matrix must be wrong — the closure is "
-            f"mandatory, not cosmetic. Got {err_open:.3e}; if this is now small, "
-            f"the operator's convention changed (see #2081)."
-        )
-    else:
-        assert err_open < OPERATORS[method]["tol_lap"], (
-            f"{method}: a sum-rule operator needs no closure, got {err_open:.3e}"
-        )
-        # Idempotence, the property consumers rely on: closing an already-closed
-        # row leaves it where it was.
-        #
-        # NOT `shift <= residual`: the closure shifts the diagonal by exactly
-        # `-sum(weights)`, and the unclosed row sum IS `sum(weights)`, so those are
-        # the same number computed twice and the comparison cannot fail -- it holds
-        # equally for an operator whose rows sum to 9.0. The claim worth asserting
-        # is absolute: the shift is at machine zero.
-        residual = np.abs(np.asarray(open_mat.sum(axis=1)).ravel()).max()
-        shift = abs(closed - open_mat).max()
-        assert residual < 1e-10, (
-            f"{method}: a sum-rule operator's rows must already sum to zero, largest residual {residual:.3e}"
-        )
-        assert shift < 1e-10, (
-            f"{method}: the closure moved the matrix by {shift:.3e}; on a sum-rule operator it must be a no-op"
-        )
+    assert err_open > 1.0, (
+        f"{method}: the unclosed matrix must be wrong — the closure is "
+        f"mandatory, not cosmetic. Got {err_open:.3e}; if this is now small, "
+        f"the operator's convention changed (see #2081)."
+    )
 
 
 @pytest.mark.parametrize("method", sorted(OPERATORS))

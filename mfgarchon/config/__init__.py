@@ -52,7 +52,6 @@ from .io import load_solver_config, save_solver_config, validate_yaml_config
 # MFG method configurations (unified)
 from .mfg_methods import (
     BoundaryAccuracyConfig,
-    DerivativeConfig,
     FDMConfig,
     FEMConfig,
     FPConfig,
@@ -90,7 +89,6 @@ __all__ = [
     "LoggingConfig",
     # Method configs (unified)
     "BoundaryAccuracyConfig",
-    "DerivativeConfig",
     "FDMConfig",
     "FEMConfig",
     "GFDMConfig",

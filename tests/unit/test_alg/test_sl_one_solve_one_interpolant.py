@@ -126,7 +126,7 @@ def _solve(problem: MFGProblem, **solver_kwargs) -> None:
 
 def test_a_cubic_solve_commits_to_one_cubic_backend(backend_counter):
     """The headline. On main this fails with 7 CubicSpline and 81 PCHIP in one solve."""
-    _solve(_steep_1d_problem(), interpolation_method="cubic", characteristic_solver="explicit_euler")
+    _solve(_steep_1d_problem(), interpolation_method="cubic")
 
     cubic_backends = {
         name: n for name, n in backend_counter.items() if name in ("CubicSpline", "PchipInterpolator") and n
@@ -147,7 +147,7 @@ def test_the_cubic_backend_is_the_monotone_one(backend_counter):
     Three of the four sites already use PCHIP and say why. Consolidating onto the
     non-monotone `CubicSpline` would satisfy the test above and reintroduce the blow-up.
     """
-    _solve(_steep_1d_problem(), interpolation_method="cubic", characteristic_solver="explicit_euler")
+    _solve(_steep_1d_problem(), interpolation_method="cubic")
 
     assert backend_counter["CubicSpline"] == 0, (
         "the solve constructed CubicSpline(not-a-knot), which is non-monotone and is what "
@@ -165,7 +165,6 @@ def test_substepping_does_not_change_which_backend_runs(backend_counter):
     _solve(
         _steep_1d_problem(),
         interpolation_method="cubic",
-        characteristic_solver="explicit_euler",
         enable_adaptive_substepping=False,
     )
     without = {k: v for k, v in backend_counter.items() if v}
@@ -175,7 +174,6 @@ def test_substepping_does_not_change_which_backend_runs(backend_counter):
     _solve(
         _steep_1d_problem(),
         interpolation_method="cubic",
-        characteristic_solver="explicit_euler",
         enable_adaptive_substepping=True,
     )
     with_sub = {k: v for k, v in backend_counter.items() if v}
@@ -224,7 +222,7 @@ class TestTheFoldOvershootsAndTheInterpolantMustSurviveIt:
                 ),
             ),
         )
-        solver = HJBSemiLagrangianSolver(problem, interpolation_method=method, characteristic_solver="explicit_euler")
+        solver = HJBSemiLagrangianSolver(problem, interpolation_method=method)
         u = np.zeros((9, 41))
         u[-1] = problem.get_u_terminal()
         result = solver.solve_hjb_system(np.ones((9, 41)), u[-1], u)

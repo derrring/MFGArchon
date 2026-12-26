@@ -112,9 +112,7 @@ def test_analytical_convergence() -> dict[str, float]:
     problem = create_validation_problem(nx=101, nt=51)
 
     # Create semi-Lagrangian solver
-    solver = create_semi_lagrangian_solver(
-        problem, interpolation_method="linear", optimization_method="brent", use_jax=False
-    )
+    solver = create_semi_lagrangian_solver(problem, interpolation_method="linear", use_jax=False)
 
     try:
         # Solve numerically

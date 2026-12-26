@@ -147,25 +147,6 @@ class NeighborhoodConfig(BaseConfig):
     max_delta_multiplier: float = Field(default=5.0, gt=1.0)
 
 
-class DerivativeConfig(BaseConfig):
-    """
-    Derivative approximation method configuration for GFDM.
-
-    Attributes
-    ----------
-    method : Literal["taylor", "rbf"]
-        Method: "taylor" (standard GFDM) or "rbf" (RBF-FD, better conditioning).
-    rbf_kernel : str
-        RBF kernel: "phs3" (r^3), "phs5" (r^5), "gaussian".
-    rbf_poly_degree : int
-        Polynomial augmentation degree for RBF-FD.
-    """
-
-    method: Literal["taylor", "rbf"] = "taylor"
-    rbf_kernel: str = "phs3"
-    rbf_poly_degree: int = Field(default=2, ge=0)
-
-
 class BoundaryAccuracyConfig(BaseConfig):
     """
     Boundary accuracy techniques for GFDM (Issue #531).
@@ -200,8 +181,6 @@ class GFDMConfig(BaseConfig):
     GFDM is used for particle-based/meshfree discretizations, particularly
     useful for high-dimensional problems and complex geometries.
 
-    Groups 31 constructor parameters into logical sub-configs (Issue #634).
-
     Attributes
     ----------
     delta : float
@@ -214,12 +193,8 @@ class GFDMConfig(BaseConfig):
         Weight scale parameter (default: 1.0)
     neighborhood : NeighborhoodConfig
         Neighborhood construction settings
-    derivative : DerivativeConfig
-        Derivative approximation method settings
     boundary_accuracy : BoundaryAccuracyConfig
         Boundary accuracy technique settings
-    congestion_mode : Literal["additive", "multiplicative"]
-        Hamiltonian density-velocity coupling mode
     """
 
     delta: float = Field(default=0.1, gt=0)
@@ -227,9 +202,7 @@ class GFDMConfig(BaseConfig):
     weight_function: str = "wendland"
     weight_scale: float = Field(default=1.0, gt=0)
     neighborhood: NeighborhoodConfig = Field(default_factory=NeighborhoodConfig)
-    derivative: DerivativeConfig = Field(default_factory=DerivativeConfig)
     boundary_accuracy: BoundaryAccuracyConfig = Field(default_factory=BoundaryAccuracyConfig)
-    congestion_mode: Literal["additive", "multiplicative"] = "additive"
 
 
 # =============================================================================
@@ -253,8 +226,6 @@ class SLConfig(BaseConfig):
         "rbf" was accepted here and is not an interpolation method the solver has ever
         implemented; it reached the solver and returned linear.
         Interpolation method for foot-of-characteristic (default: cubic)
-    rk_order : Literal[1, 2, 3, 4]
-        Runge-Kutta order for characteristic tracing (default: 2)
     cfl_number : float | None
         The crossing a sub-step is planned for; above 1 the solvers accept it with a warning (#2458).
         Passed to the HJB half as ``cfl_target``; the pair factory hands it to the FP half. A step
@@ -271,7 +242,6 @@ class SLConfig(BaseConfig):
     """
 
     interpolation_method: Literal["linear", "slinear", "nearest", "cubic", "quintic"] = "cubic"
-    rk_order: Literal[1, 2, 3, 4] = 2
     cfl_number: float | None = Field(default=None, gt=0)
     diffusion_theta: float | None = Field(default=None, ge=0.5, le=1.0)
 

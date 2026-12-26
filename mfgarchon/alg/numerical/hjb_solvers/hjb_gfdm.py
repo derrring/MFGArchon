@@ -18,10 +18,7 @@ from mfgarchon.alg.numerical.gfdm_components import (
     NeighborhoodBuilder,
     PositiveQPFan,
 )
-from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import (
-    TaylorOperator,
-    create_operator,
-)
+from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import TaylorOperator
 
 # GFDM infrastructure (Strategy Pattern)
 from mfgarchon.alg.numerical.gfdm_components.positive_qp_fan import PositiveQPFanOperator
@@ -280,13 +277,9 @@ class HJBGFDMSolver(BaseHJBSolver):
             "adaptive_neighborhoods": config.neighborhood.adaptive,
             "k_min": config.neighborhood.k_min,
             "max_delta_multiplier": config.neighborhood.max_delta_multiplier,
-            "derivative_method": config.derivative.method,
-            "rbf_kernel": config.derivative.rbf_kernel,
-            "rbf_poly_degree": config.derivative.rbf_poly_degree,
             "use_local_coordinate_rotation": config.boundary_accuracy.local_coordinate_rotation,
             "use_ghost_nodes": config.boundary_accuracy.ghost_nodes,
             "use_wind_dependent_bc": config.boundary_accuracy.wind_dependent_bc,
-            "congestion_mode": config.congestion_mode,
         }
         kwargs.update(extra)
         return cls(problem, collocation_points, **kwargs)
@@ -322,18 +315,12 @@ class HJBGFDMSolver(BaseHJBSolver):
         # Hybrid neighborhood parameters
         k_neighbors: int | None = None,
         neighborhood_mode: str = "hybrid",
-        # New GFDM infrastructure parameters
-        derivative_method: str = "taylor",  # "taylor"; "rbf" unsupported since #1526 (raises, #1553)
-        rbf_kernel: str = "phs3",  # For RBF-FD: "phs3", "phs5", "gaussian"
-        rbf_poly_degree: int = 2,  # Polynomial augmentation degree for RBF-FD
         # Local Coordinate Rotation for boundary accuracy (Issue #531)
         use_local_coordinate_rotation: bool = False,
         # Ghost Nodes for Neumann BC enforcement (Issue #531 - Terminal BC compatibility)
         use_ghost_nodes: bool = False,
         # Wind-Dependent BC for viscosity solution compatibility
         use_wind_dependent_bc: bool = False,
-        # Congestion mode for Hamiltonian coupling
-        congestion_mode: str = "additive",
         # Collocation geometry for periodic domains (Issue #711)
         collocation_geometry: object | None = None,
         # Obstacle-aware visibility filtering for stencil neighbors
@@ -414,15 +401,6 @@ class HJBGFDMSolver(BaseHJBSolver):
                 - "radius": Use all points within delta (classic behavior)
                 - "knn": Use exactly k nearest neighbors
                 - "hybrid": Use delta, but ensure at least k neighbors (default, most robust)
-            derivative_method: Method for computing spatial derivatives:
-                - "taylor": Standard GFDM with Taylor polynomial basis (default)
-                - "rbf": UNSUPPORTED since #1526 (raises NotImplementedError, Issue #1553) --
-                  the RBF branch has no working differentiation-weight builder. Use "taylor".
-            rbf_kernel: Kernel for RBF-FD method (reserved for the future "rbf" build-out, #1553):
-                - "phs3": r³ polyharmonic spline (most common)
-                - "phs5": r⁵ polyharmonic spline (higher accuracy)
-                - "gaussian": Gaussian RBF (requires shape parameter tuning)
-            rbf_poly_degree: Polynomial augmentation degree for RBF-FD (default 2)
             use_local_coordinate_rotation: Enable Local Coordinate Rotation (LCR) for
                 boundary stencils (default False, Issue #531). When True, rotates
                 neighbor offsets at boundary points to align with the boundary normal,
@@ -445,12 +423,6 @@ class HJBGFDMSolver(BaseHJBSolver):
                 "wants" to violate them. Recommended for evacuation/exit problems where agents
                 need to cross boundaries. Based on Lions & Souganidis theory of discontinuous
                 viscosity solutions.
-            congestion_mode: Mode for density-velocity coupling (default "additive"):
-                - "additive": H = |p|²/(2λ) + γm (standard separable form)
-                - "multiplicative": H = (1 + γ|Ω|m)|p|²/(2λ) (velocity reduction by congestion)
-                The multiplicative form models agents slowing down in crowded areas, where
-                γ|Ω|m ≈ γ × (local_density / average_density). This makes γ dimensionless
-                and O(1) for observable effects, unlike additive form where γ ~ 1/|Ω|.
             collocation_geometry: Geometry object for collocation domain (Issue #711).
                 If provided and implements SupportsPeriodic (e.g., Hyperrectangle with
                 periodic_dims), enables periodic neighbor search for GFDM on torus domains.
@@ -619,16 +591,6 @@ class HJBGFDMSolver(BaseHJBSolver):
             self._llf_l_H = None  # type: ignore[assignment]
             self._llf_sigma_eff = None
 
-        # Congestion mode for Hamiltonian coupling
-        self.congestion_mode = congestion_mode
-        # Issue #1426: congestion_mode is stored but never read — 'multiplicative' was a silent
-        # no-op. Fail loud rather than silently behaving as 'additive'.
-        if congestion_mode != "additive":
-            raise NotImplementedError(
-                f"congestion_mode={congestion_mode!r} is not implemented (Issue #1426): it is stored but "
-                f"never applied, so it would silently behave as 'additive'. Only 'additive' is supported."
-            )
-
         self._current_point_idx = 0
 
         # Adaptive neighborhood parameters
@@ -660,26 +622,6 @@ class HJBGFDMSolver(BaseHJBSolver):
                 self.k_min = n_derivatives_required
             else:
                 self.k_min = k_min
-
-        # Store new infrastructure parameters
-        # Issue #1553: fail loud at construction rather than deep in Newton-Jacobian assembly.
-        # (An unrecognized derivative_method is already rejected at construction by the operator
-        # dispatch's else-branch below, so only 'rbf' needs an explicit guard here.)
-        # Since #1526 the non-LCR weight path routes through NeighborhoodBuilder's Taylor-SVD builder,
-        # which consumes SVD factors LocalRBFOperator.get_taylor_data does not provide (a dummy shim
-        # returning None), so every real 'rbf' solve raises an undiagnostic
-        # ``'NoneType' object has no attribute 'T'``. Repairing it also owes threading obstacle_sdf
-        # (the pre-#1124 wall-coupling seam). Until a genuine RBF weight-builder + convergence test
-        # lands, 'rbf' is unsupported: a half-working parallel path is worse than none.
-        if derivative_method == "rbf":
-            raise NotImplementedError(
-                "HJBGFDMSolver derivative_method='rbf' is not supported (Issue #1553): since #1526 the "
-                "RBF branch has no working differentiation-weight builder and would reopen the #1124 "
-                "obstacle seam. Use derivative_method='taylor' (the default)."
-            )
-        self._derivative_method = derivative_method
-        self._rbf_kernel = rbf_kernel
-        self._rbf_poly_degree = rbf_poly_degree
 
         # Local Coordinate Rotation for boundary accuracy (Issue #531)
         self._use_local_coordinate_rotation = use_local_coordinate_rotation
@@ -728,37 +670,20 @@ class HJBGFDMSolver(BaseHJBSolver):
             logger.info(f"Wind-dependent BC enabled with {len(self.boundary_indices)} boundary points")
 
         # Create differential operator using Strategy Pattern
-        # New infrastructure: TaylorOperator or LocalRBFOperator
-        if derivative_method == "taylor":
-            self._gfdm_operator = TaylorOperator(
-                points=collocation_points,
-                delta=delta,
-                taylor_order=taylor_order,
-                weight_function=weight_function,
-                k_neighbors=k_neighbors,
-                neighborhood_mode=neighborhood_mode,
-                # Issue #711 periodic support. The resolved geometry, so this and boundary
-                # detection cannot disagree about which axes are periodic (#1841).
-                geometry=self._collocation_geometry,
-                # Issue #1124: visibility filter at operator level so
-                # D_lap / D_grad respect obstacle connectivity (not just
-                # NeighborhoodBuilder's post-filter view).
-                obstacle_sdf=obstacle_sdf,
-                visibility_samples=visibility_samples,
-                visibility_margin=visibility_margin,
-            )
-        elif derivative_method == "rbf":
-            self._gfdm_operator = create_operator(
-                points=collocation_points,
-                delta=delta,
-                method="rbf",
-                kernel=rbf_kernel,
-                poly_degree=rbf_poly_degree,
-                k_neighbors=k_neighbors,
-                neighborhood_mode=neighborhood_mode,
-            )
-        else:
-            raise ValueError(f"Unknown derivative_method: {derivative_method}")
+        self._gfdm_operator = TaylorOperator(
+            points=collocation_points,
+            delta=delta,
+            taylor_order=taylor_order,
+            weight_function=weight_function,
+            k_neighbors=k_neighbors,
+            neighborhood_mode=neighborhood_mode,
+            # The resolved geometry, so this and boundary detection agree about which axes are periodic.
+            geometry=self._collocation_geometry,
+            # The visibility filter acts in the operator, so D_lap and D_grad respect obstacles too.
+            obstacle_sdf=obstacle_sdf,
+            visibility_samples=visibility_samples,
+            visibility_margin=visibility_margin,
+        )
 
         # Initialize BoundaryHandler component (Issue #545: composition over mixins)
         # This component handles boundary normals, LCR, ghost nodes, etc.

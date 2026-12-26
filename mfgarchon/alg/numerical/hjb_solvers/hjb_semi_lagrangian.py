@@ -187,22 +187,17 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         self,
         problem: MFGProblem,
         interpolation_method: str = "linear",
-        optimization_method: str = "brent",
-        characteristic_solver: str = "explicit_euler",
         diffusion_method: str = "adi",
         use_rbf_fallback: bool = True,
         rbf_kernel: str = "thin_plate_spline",
         use_jax: bool | None = None,
         tolerance: float = 1e-8,
-        max_char_iterations: int = 100,
         check_cfl: bool = True,
         enable_adaptive_substepping: bool = True,
         max_substeps: int = DEFAULT_MAX_SUBSTEPS,
         cfl_target: float = DEFAULT_CFL_TARGET,
         gradient_clip_threshold: float | None = None,
         enable_gradient_monitoring: bool = True,
-        ode_rtol: float = 1e-6,
-        ode_atol: float = 1e-8,
         diffusion_theta: float = DEFAULT_DIFFUSION_THETA,
     ):
         """
@@ -217,11 +212,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
               on smooth data is 2nd order here against the 4th order a not-a-knot spline gives.
                 - 'quintic': Quintic interpolation (slowest, highest accuracy, nD only)
                 - 'nearest': Nearest neighbor (for debugging)
-            optimization_method: Method for Hamiltonian optimization ('brent', 'golden')
-            characteristic_solver: Method for solving characteristics
-                - 'explicit_euler': First-order explicit Euler (fastest, least accurate)
-                - 'rk2': Second-order Runge-Kutta midpoint method
-                - 'rk4': Fourth-order Runge-Kutta via scipy.solve_ivp (most accurate)
             diffusion_method: Method for handling diffusion term (default: 'adi')
                 - 'adi': ADI (Alternating Direction Implicit) splitting (default)
                 - 'explicit': Explicit Laplacian (simple, requires small dt)
@@ -243,7 +233,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 - 'gaussian': Localized influence
             use_jax: Whether to use JAX acceleration (auto-detect if None)
             tolerance: Convergence tolerance for optimization
-            max_char_iterations: Maximum iterations for characteristic solving
             check_cfl: Whether to log a warning when a step's foot crosses more than one cell
                 (default: True), CFL = max|dH/dp| * dt / dx on the foot velocity (#2439). Which steps
                 are checked depends on the path; ``_warn_if_step_exceeds_one_cell`` lists them.
@@ -268,10 +257,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             enable_gradient_monitoring: Enable detailed gradient statistics tracking (default: True).
                 Records when and where gradient clipping occurs for debugging. Disable for
                 performance if clipping monitoring is not needed.
-            ode_rtol: Relative tolerance for scipy.solve_ivp when characteristic_solver='rk4'.
-                Default 1e-6.
-            ode_atol: Absolute tolerance for scipy.solve_ivp when characteristic_solver='rk4'.
-                Default 1e-8.
             diffusion_theta: The theta of the implicit diffusion step on the ``adi`` path, in [0.5, 1]:
                 0.5, Crank-Nicolson (default), is second order in time and keeps a non-negative field
                 non-negative up to diffusion number D dt / dx^2 = 3/2 (``positivity_edge``; further on small grids); 1,
@@ -301,21 +286,16 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
         # Solver configuration
         self.interpolation_method = interpolation_method
-        self.optimization_method = optimization_method
-        self.characteristic_solver = characteristic_solver
         self.diffusion_method = diffusion_method
         self.use_rbf_fallback = use_rbf_fallback
         self.rbf_kernel = rbf_kernel
         self.tolerance = tolerance
-        self.max_char_iterations = max_char_iterations
         self.check_cfl = check_cfl
         self.enable_adaptive_substepping = enable_adaptive_substepping
         check_substep_settings(cfl_target, max_substeps)
         self.max_substeps = max_substeps
         self.cfl_target = cfl_target
         self.diffusion_theta = check_diffusion_theta(diffusion_theta)
-        self.ode_rtol = ode_rtol
-        self.ode_atol = ode_atol
 
         # Gradient clipping configuration (Issue #583)
         self.gradient_clip_threshold = gradient_clip_threshold
@@ -1202,17 +1182,11 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         Issue #1413: lambda-scaled foot (x - dt*dH/dp = x - dt*p/lambda) followed by the
         Lax-Oleinik value update, matching the vectorized batch path.
 
-        Single owner for the two byte-identical copies of this loop (Issue #1635): the
-        rk4/other fallback of the fixed-dt path, and the CFL-substepping path.
+        The sub-stepping path's sweep; an unsplit step sweeps in one batch.
 
-        A per-node failure propagates. The previous handlers caught Exception and assigned
-        ``U_star[i] = U_next[i]`` -- the value at t^{n+1}, i.e. no update at all for that
-        node. That substitution is finite by construction, so the NaN/Inf guard in
-        solve_hjb_system could not see it and the solver returned a plausible, silently
-        wrong value function with no machine-readable trace. The nD siblings catch no
-        exceptions either: a non-finite update stays in U_star, and the step's result
-        checks in solve_hjb_system refuse it where it reaches the result; a sub-step's
-        no-flux write can overwrite one at a wall (#2975; naming the read is #2993).
+        A failure at a node propagates. A non-finite update stays in U_star, and the step's
+        result checks in solve_hjb_system refuse it where it reaches the result; a sub-step's
+        no-flux write can overwrite one at a wall (#2975).
         """
         Nx = len(U_next)
         # Issue #1547: dH/dp from the Hamiltonian, batched once per sweep rather than a hardcoded
@@ -1288,61 +1262,42 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 time=time_idx * self.dt,
             )
 
-            # Issue #930: Vectorized advection — batch characteristic tracing + interpolation
-            # For explicit_euler/rk2, characteristic is x_departure = x - p*dt (vectorizable)
-            if self.characteristic_solver in ("explicit_euler", "rk2"):
-                # Step 1a: Batch departure points.
-                # Issue #1071 fail-fast on a missing Hamiltonian, hoisted above the foot (Issue
-                # #1547) because the foot itself now needs H: never silently drop the H term.
-                H_class = self.problem.hamiltonian_class
-                if H_class is None:
-                    raise ValueError(
-                        "HJBSemiLagrangianSolver: problem.hamiltonian_class is None in the batch "
-                        "Hamiltonian path. Specify a Hamiltonian explicitly (Issue #1071, fail-fast)."
-                    )
-                x_batch = self.x_grid.reshape(-1, 1)  # (Nx, 1)
-                p_batch = grad_u.reshape(-1, 1)  # (Nx, 1)
-                # Issue #1547: dH/dp from the Hamiltonian, not a hardcoded p/lambda.
-                vel = self._characteristic_foot_velocity(x_batch, M_next, p_batch, time_idx * self.dt).reshape(-1)
-                x_departures = self.x_grid - vel * self.dt
+            # Every node's characteristic is traced and interpolated in one batch
+            # Step 1a: Batch departure points.
+            # The foot reads H, so a missing Hamiltonian is refused before it.
+            H_class = self.problem.hamiltonian_class
+            if H_class is None:
+                raise ValueError(
+                    "HJBSemiLagrangianSolver: problem.hamiltonian_class is None in the batch "
+                    "Hamiltonian path. Specify a Hamiltonian explicitly (Issue #1071, fail-fast)."
+                )
+            x_batch = self.x_grid.reshape(-1, 1)  # (Nx, 1)
+            p_batch = grad_u.reshape(-1, 1)  # (Nx, 1)
+            vel = self._characteristic_foot_velocity(x_batch, M_next, p_batch, time_idx * self.dt).reshape(-1)
+            x_departures = self.x_grid - vel * self.dt
 
-                # Apply boundary conditions (vectorized)
-                bc_op = _axis_operations(self.get_boundary_conditions(), 1, self.problem.geometry)[0]
-                bounds = self.problem.geometry.get_bounds()
-                xmin, xmax = bounds[0][0], bounds[1][0]
-                # Issue #1161: mirror-reflect out-of-bounds feet (no-flux/Neumann), not
-                # np.clip -- clamping collapses them onto the wall node.
-                x_departures = fold_into_domain(x_departures, xmin, xmax, bc_op)
+            # Apply boundary conditions (vectorized)
+            bc_op = _axis_operations(self.get_boundary_conditions(), 1, self.problem.geometry)[0]
+            bounds = self.problem.geometry.get_bounds()
+            xmin, xmax = bounds[0][0], bounds[1][0]
+            # A foot past a no-flux wall is reflected: a clamp would put every such foot on the wall node.
+            x_departures = fold_into_domain(x_departures, xmin, xmax, bc_op)
 
-                # Step 1b: Batch interpolation, through the single owner.
-                # This site used to build CubicSpline(bc_type="not-a-knot") for "cubic" while the
-                # pointwise sibling built PchipInterpolator -- and _compute_cfl_and_substeps picks
-                # between the two PER TIMESTEP by CFL, so one solve mixed both (measured 7 and 81
-                # at Nx=41, Nt=8). CubicSpline is also the non-monotone object Issue #583 replaced.
-                from scipy.interpolate import PchipInterpolator, interp1d
+            # Step 1b: Batch interpolation. `sl_backend` names the interpolant for this sweep and for the
+            # pointwise one, because one solve can mix the two, step by step.
+            from scipy.interpolate import PchipInterpolator, interp1d
 
-                # The fold above runs unconditionally and every branch of it lands inside
-                # [xmin, xmax] -- clamp included, since it is np.clip against the same bounds
-                # x_grid is built from. So no bc_op reaches this interpolant out of bounds, and
-                # extrapolate-vs-clamp is currently unobservable here. Kept as extrapolate
-                # because that is what this site has always done, not because a route to it is
-                # claimed: changing it needs its own measurement, on a configuration that can
-                # actually leave the domain.
-                backend = sl_backend(self.interpolation_method, self.dimension, monotone_required=False)
-                if backend == "pchip":
-                    u_departures = PchipInterpolator(self.x_grid, U_next, extrapolate=True)(x_departures)
-                else:
-                    u_departures = interp1d(
-                        self.x_grid, U_next, kind="linear", bounds_error=False, fill_value="extrapolate"
-                    )(x_departures)
-
-                # Step 1d: Lax-Oleinik value update (Issue #1413)
-                U_star = self._sl_value_update(u_departures, x_batch, M_next, p_batch, time_idx * self.dt, self.dt)
-
+            # The fold leaves every foot inside [xmin, xmax], so no point is extrapolated.
+            backend = sl_backend(self.interpolation_method, self.dimension, monotone_required=False)
+            if backend == "pchip":
+                u_departures = PchipInterpolator(self.x_grid, U_next, extrapolate=True)(x_departures)
             else:
-                # Fallback: per-point loop for rk4 or other methods. Issue #1413: λ-scaled foot
-                # (x - dt·∂H/∂p = x - dt·p/λ) + Lax-Oleinik value update, matching the batch path.
-                U_star = self._advect_pointwise(U_next, M_next, grad_u, time_idx * self.dt, self.dt)
+                u_departures = interp1d(
+                    self.x_grid, U_next, kind="linear", bounds_error=False, fill_value="extrapolate"
+                )(x_departures)
+
+            # Step 1d: Lax-Oleinik value update (Issue #1413)
+            U_star = self._sl_value_update(u_departures, x_batch, M_next, p_batch, time_idx * self.dt, self.dt)
 
             # Step 2: Diffusion (using configured method)
             U_current = self._apply_diffusion(U_star, self.dt)
@@ -2365,11 +2320,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 x_current,
                 p_optimal,
                 dt,
-                method=self.characteristic_solver,
                 use_jax=self.use_jax,
                 jax_solve_fn=jax_fn,
-                ode_rtol=self.ode_rtol,
-                ode_atol=self.ode_atol,
             )
 
             # Apply boundary conditions
@@ -2392,9 +2344,6 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 p_optimal,
                 dt,
                 dimension=self.dimension,
-                method=self.characteristic_solver,
-                ode_rtol=self.ode_rtol,
-                ode_atol=self.ode_atol,
             )
 
             # Issue #702 / #1560: one operation per axis, from the per-axis owner.
@@ -2839,11 +2788,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         return {
             "method": "Semi-Lagrangian",
             "interpolation": self.interpolation_method,
-            "optimization": self.optimization_method,
-            "characteristic_solver": self.characteristic_solver,
             "use_jax": self.use_jax,
             "tolerance": self.tolerance,
-            "max_iterations": self.max_char_iterations,
             "adaptive_substepping": self.enable_adaptive_substepping,
             "max_substeps": self.max_substeps,
             "cfl_target": self.cfl_target,

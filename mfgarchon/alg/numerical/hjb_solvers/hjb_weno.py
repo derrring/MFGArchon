@@ -7,10 +7,9 @@ This module implements the complete family of WENO (Weighted Essentially Non-Osc
 schemes for solving Hamilton-Jacobi-Bellman equations in Mean Field Games.
 
 Available WENO Variants:
-- WENO5: Standard fifth-order WENO scheme (Jiang & Shu, 1996)
+- WENO5: Standard fifth-order WENO scheme, with the classic weights of Jiang & Shu (1996)
 - WENO-Z: Enhanced WENO with τ-based weight modification (Borges et al., 2008)
 - WENO-M: Mapped WENO for better performance near critical points
-- WENO-JS: Original Jiang-Shu formulation with classic weights
 
 Mathematical Framework:
     ∂u/∂t + H(x, ∇u, m(t,x)) - (σ²/2)Δu = 0
@@ -58,7 +57,7 @@ if TYPE_CHECKING:
 
     from mfgarchon.core.mfg_problem import MFGProblem
 
-WenoVariant = Literal["weno5", "weno-z", "weno-m", "weno-js"]
+WenoVariant = Literal["weno5", "weno-z", "weno-m"]
 
 # The largest `cfl_number` and `diffusion_stability_factor` the step uses. They hold in every dimension, because the
 # step bound adds the rates of the axes (`_stable_step`, #3174).
@@ -79,10 +78,9 @@ class HJBWENOSolver(BaseHJBSolver):
     problem characteristics and performance requirements.
 
     WENO Variants:
-    - "weno5": Standard WENO5 (balanced performance, widely used)
+    - "weno5": The Jiang-Shu weights (balanced performance, widely used)
     - "weno-z": Enhanced resolution, reduced dissipation
     - "weno-m": Better critical point handling, mapped weights
-    - "weno-js": Original formulation, maximum stability
 
     Mathematical Approach:
     1. WENO spatial reconstruction with variant-specific weights
@@ -109,7 +107,6 @@ class HJBWENOSolver(BaseHJBSolver):
     - Use "weno5" for general problems and benchmarking
     - Use "weno-z" for problems requiring high resolution
     - Use "weno-m" for critical points and smooth solutions
-    - Use "weno-js" for maximum stability requirements
 
     Geometry:
         A `CartesianGrid` with uniform spacing (`TensorProductGrid`); any other is refused at construction.
@@ -138,7 +135,6 @@ class HJBWENOSolver(BaseHJBSolver):
         diffusion_stability_factor: float = 0.25,
         weno_epsilon: float = 1e-6,
         weno_z_parameter: float = 1.0,
-        weno_m_parameter: float = 1.0,
         time_integration: str = "tvd_rk3",
         max_substeps: int = 10000,
     ):
@@ -147,12 +143,11 @@ class HJBWENOSolver(BaseHJBSolver):
 
         Args:
             problem: MFG problem instance (1D, 2D, 3D, or high-dimensional)
-            weno_variant: WENO scheme variant ("weno5", "weno-z", "weno-m", "weno-js")
+            weno_variant: WENO scheme variant ("weno5", "weno-z", "weno-m")
             cfl_number: CFL number for advection terms (typically 0.1-0.5). The step uses at most 0.5
             diffusion_stability_factor: Stability factor for diffusion (typically 0.25). The step uses at most 0.25
             weno_epsilon: WENO smoothness parameter (typically 1e-6)
             weno_z_parameter: WENO-Z τ parameter for enhanced resolution (typically 1.0)
-            weno_m_parameter: WENO-M mapping parameter for critical points (typically 1.0)
             time_integration: Time integration scheme ("tvd_rk3", "explicit_euler")
             max_substeps: Safety cap on CFL/diffusion-stable sub-steps per backward time
                 interval (Issue #1180). Each interval is sub-stepped until the full ``dt``
@@ -164,7 +159,7 @@ class HJBWENOSolver(BaseHJBSolver):
         require_uniform_grid(problem.geometry, "HJBWENOSolver")
 
         # Validate WENO variant
-        if weno_variant not in ["weno5", "weno-z", "weno-m", "weno-js"]:
+        if weno_variant not in ["weno5", "weno-z", "weno-m"]:
             raise ValueError(f"Unknown WENO variant: {weno_variant}")
 
         self.weno_variant = weno_variant
@@ -180,7 +175,6 @@ class HJBWENOSolver(BaseHJBSolver):
         self.diffusion_stability_factor = diffusion_stability_factor
         self.weno_epsilon = weno_epsilon
         self.weno_z_parameter = weno_z_parameter
-        self.weno_m_parameter = weno_m_parameter
         self.time_integration = time_integration
         self.max_substeps = max_substeps
 
@@ -205,15 +199,6 @@ class HJBWENOSolver(BaseHJBSolver):
             raise ValueError(f"WENO epsilon must be positive, got {self.weno_epsilon}")
         if self.weno_z_parameter <= 0:
             raise ValueError(f"WENO-Z parameter must be positive, got {self.weno_z_parameter}")
-        if self.weno_m_parameter <= 0:
-            raise ValueError(f"WENO-M parameter must be positive, got {self.weno_m_parameter}")
-        # Issue #1426: weno_m_parameter is validated and stored but never applied in the WENO-M
-        # mapping. Fail loud on a non-default value rather than silently ignoring it.
-        if self.weno_m_parameter != 1.0:
-            raise NotImplementedError(
-                f"weno_m_parameter={self.weno_m_parameter} is not implemented (Issue #1426): it is stored "
-                f"but never applied in the WENO-M mapping. Only the default 1.0 is supported."
-            )
 
     def _detect_problem_dimension(self) -> int:
         """Detect spatial dimension from geometry (unified interface, NO hasattr)."""
@@ -497,7 +482,7 @@ class HJBWENOSolver(BaseHJBSolver):
         """Vectorised nonlinear weights for the HJ derivative reconstruction.
 
         Optimal linear weights for the one-sided derivative are ``(0.1, 0.6, 0.3)``.
-        ``weno5`` / ``weno-js`` use the classic Jiang-Shu weights; ``weno-z`` adds
+        ``weno5`` uses the classic Jiang-Shu weights; ``weno-z`` adds
         the global smoothness measure ``tau_5 = |beta_0 - beta_2|``; ``weno-m``
         applies the Henrick mapping toward the optimal weights.
         """
@@ -512,7 +497,7 @@ class HJBWENOSolver(BaseHJBSolver):
             w0 = alpha0 / np.sum(alpha0, axis=-1, keepdims=True)
             # Henrick et al. (2005) mapping toward the optimal linear weights.
             alpha = w0 * (d + d * d - 3.0 * d * w0 + w0 * w0) / (d * d + w0 * (1.0 - 2.0 * d))
-        else:  # weno5 / weno-js (classic Jiang-Shu)
+        else:  # weno5 (classic Jiang-Shu)
             alpha = d / (eps + beta) ** 2
 
         return alpha / np.sum(alpha, axis=-1, keepdims=True)
@@ -684,12 +669,6 @@ class HJBWENOSolver(BaseHJBSolver):
                 "description": "Mapped WENO for critical point handling",
                 "characteristics": "Better critical points, enhanced accuracy preservation",
                 "best_for": "Smooth solutions, critical points, long-time integration",
-            },
-            "weno-js": {
-                "name": "WENO-JS",
-                "description": "Original Jiang-Shu WENO formulation",
-                "characteristics": "Maximum stability, conservative approach",
-                "best_for": "Stability-critical applications, extreme conditions",
             },
         }
 

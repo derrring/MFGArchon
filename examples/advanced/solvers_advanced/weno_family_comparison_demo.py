@@ -3,7 +3,7 @@
 WENO Family Comparison Demo
 
 This example demonstrates the new unified WENO family solver, comparing different
-WENO variants (WENO5, WENO-Z, WENO-M, WENO-JS) on a challenging MFG problem with
+WENO variants (WENO5, WENO-Z, WENO-M) on a challenging MFG problem with
 discontinuities and steep gradients.
 
 The demo showcases:
@@ -82,7 +82,7 @@ def run_weno_variant_comparison() -> dict[str, dict]:
     problem = create_challenging_mfg_problem()
 
     # WENO variants to compare
-    weno_variants = ["weno5", "weno-z", "weno-m", "weno-js"]
+    weno_variants = ["weno5", "weno-z", "weno-m"]
 
     results = {}
     solutions = {}
@@ -195,9 +195,7 @@ def analyze_and_plot_results(results: dict[str, dict], solutions: dict[str, np.n
     variants = list(successful_variants.keys())
     execution_times = [successful_variants[v]["execution_time"] for v in variants]
 
-    bars = ax.bar(
-        range(len(variants)), execution_times, color=["blue", "red", "green", "orange"][: len(variants)], alpha=0.7
-    )
+    bars = ax.bar(range(len(variants)), execution_times, color=["blue", "red", "green"][: len(variants)], alpha=0.7)
     ax.set_xlabel("WENO Variant")
     ax.set_ylabel("Execution Time (seconds)")
     ax.set_title("Computational Performance")
@@ -216,9 +214,7 @@ def analyze_and_plot_results(results: dict[str, dict], solutions: dict[str, np.n
     ax = axes[1, 0]
     total_variations = [successful_variants[v]["total_variation"] for v in variants]
 
-    bars = ax.bar(
-        range(len(variants)), total_variations, color=["blue", "red", "green", "orange"][: len(variants)], alpha=0.7
-    )
+    bars = ax.bar(range(len(variants)), total_variations, color=["blue", "red", "green"][: len(variants)], alpha=0.7)
     ax.set_xlabel("WENO Variant")
     ax.set_ylabel("Total Variation")
     ax.set_title("Solution Quality: Total Variation\n(Lower = Less Oscillatory)")
