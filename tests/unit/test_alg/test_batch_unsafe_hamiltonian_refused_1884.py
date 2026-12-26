@@ -16,9 +16,8 @@ Hamiltonian that is NaN or infinite at its validation points. NaN must match NaN
 NaN outside its domain passes; and one infinite value must not make the tolerance infinite, so a point-only
 H that is infinite at one probe node is still refused.
 
-Oracle: the row-wise twin of each refused form solves, and to the same values on the per-point path
-(`analytic_jacobian=False`), which hands H one point at a time, so the refusal is about batch evaluation and not about
-the Hamiltonian. Deleting the check's call in `MFGProblem` makes the refusal not happen.
+Oracle: the row-wise twin of each refused form solves, so the refusal is about batch evaluation and not about the
+Hamiltonian. Deleting the check's call in `MFGProblem` makes the refusal not happen.
 """
 
 from __future__ import annotations
@@ -88,7 +87,7 @@ class _H(HamiltonianBase):
         return super().dp(t, x, p, m) if self._dp is None else self._dp(t, x, p, m)
 
 
-def _solve(hamiltonian, **solver_kwargs):
+def _solve(hamiltonian):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         logging.disable(logging.WARNING)
@@ -103,9 +102,7 @@ def _solve(hamiltonian, **solver_kwargs):
             )
             u_terminal = np.cos(np.pi * X)
             m = np.tile(1.0 + 0.5 * np.sin(np.pi * X), (NT + 1, 1))
-            return HJBFDMSolver(problem, **solver_kwargs).solve_hjb_system(
-                m, u_terminal, np.tile(u_terminal, (NT + 1, 1))
-            )
+            return HJBFDMSolver(problem).solve_hjb_system(m, u_terminal, np.tile(u_terminal, (NT + 1, 1)))
         finally:
             logging.disable(logging.NOTSET)
 
@@ -113,9 +110,7 @@ def _solve(hamiltonian, **solver_kwargs):
 @pytest.mark.parametrize("case", sorted(_CASES))
 def test_a_hamiltonian_written_for_one_point_is_refused_on_the_batch_path(case):
     point_only, row_wise = _CASES[case]
-    reference = _solve(_H(row_wise))
-    assert np.all(np.isfinite(reference))
-    np.testing.assert_allclose(_solve(_H(row_wise), analytic_jacobian=False), reference, rtol=0, atol=1e-10)
+    assert np.all(np.isfinite(_solve(_H(row_wise))))
 
     with pytest.raises(
         ReadsDisagreeError, match=r"evaluate_H at t=0, a batch of \d+ rows, .* reads differently evaluate_H on"

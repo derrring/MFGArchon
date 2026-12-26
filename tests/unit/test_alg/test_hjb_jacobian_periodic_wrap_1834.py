@@ -1,18 +1,15 @@
 """The 1-D HJB Jacobian is the derivative of the residual it linearises, including at a periodic wrap (#1834).
 
-`compute_hjb_jacobian`'s FD fallback -- the default `HJBFDMSolver` path until #1884 -- took
-row i's neighbours as ``(i - 1) % Nx`` and ``(i + 1) % Nx``. On the endpoint-inclusive periodic grid a
+A former finite-difference Jacobian took row i's neighbours as ``(i - 1) % Nx`` and ``(i + 1) % Nx``. On the endpoint-inclusive periodic grid a
 `TensorProductGrid` builds, node Nx-1 is node 0, so the residual's ghost for row 0 is ``U[Nx-2]`` and for row
 Nx-1 is ``U[1]``. The `% Nx` columns were never those, and the Hamiltonian half of both wrap entries was
 missing: ``J[0, 19] = -18`` against a residual derivative of ``-155.7`` on #1822's fixture at 6c0610d2, and
 Newton stalled.
 
-Both presets of #2313's numerical Hamiltonian are covered: the FD-fallback arm
-reads the preset through its own gradient of the perturbed state.
+Both presets of #2313's numerical Hamiltonian are covered.
 
 Oracle: the definition of a Jacobian. Each column of the central finite difference of `compute_hjb_residual`
-must match the assembled column, for both assembly paths (the FD fallback and the analytic chain rule), both
-schemes, and states whose wrap rows take both upwind branches. No-flux is the control that has no wrap.
+must match the assembled column, for both schemes, and states whose wrap rows take both upwind branches. No-flux is the control that has no wrap.
 """
 
 from __future__ import annotations
@@ -71,12 +68,9 @@ def _states(identify_endpoints: bool):
 
 
 @pytest.mark.parametrize("numerical_hamiltonian", ["engquist_osher", "rouy_tourin"])
-@pytest.mark.parametrize("assembly", ["fd_fallback", "analytic"])
 @pytest.mark.parametrize("upwind", [True, False], ids=["upwind", "central"])
 @pytest.mark.parametrize("boundary", ["periodic", "no_flux"])
-def test_the_jacobian_is_the_derivative_of_the_residual(
-    boundary: str, upwind: bool, assembly: str, numerical_hamiltonian: str
-):
+def test_the_jacobian_is_the_derivative_of_the_residual(boundary: str, upwind: bool, numerical_hamiltonian: str):
     problem = _problem(boundary)
     bc = problem.geometry.get_boundary_conditions()
     bounds = problem.geometry.get_bounds()
@@ -91,8 +85,6 @@ def test_the_jacobian_is_the_derivative_of_the_residual(
                     0.9 * state,
                     _M,
                     problem,
-                    5,
-                    False,
                     0.3,
                     upwind,
                     bc=bc,
@@ -109,8 +101,6 @@ def test_the_jacobian_is_the_derivative_of_the_residual(
             state,
             _M,
             problem,
-            5,
-            assembly == "fd_fallback",
             0.3,
             upwind,
             bc=bc,
@@ -122,6 +112,6 @@ def test_the_jacobian_is_the_derivative_of_the_residual(
         worst = max(worst, float(gap.max()) / float(np.abs(derivative).max()))
         i, j = np.unravel_index(gap.argmax(), gap.shape)
         assert worst < 1e-6, (
-            f"{boundary}/{'upwind' if upwind else 'central'}/{assembly}/{numerical_hamiltonian}: "
+            f"{boundary}/{'upwind' if upwind else 'central'}/{numerical_hamiltonian}: "
             f"J[{i},{j}] = {assembled[i, j]:.4g} against d(residual)/dU = {derivative[i, j]:.4g} (#1834, #2313)"
         )

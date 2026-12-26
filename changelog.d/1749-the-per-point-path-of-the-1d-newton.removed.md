@@ -1,0 +1,2 @@
+- **`MFGProblem.get_hjb_residual_m_coupling_term` is removed** (Issue #1749). The 1-D HJB residual added what a subclass's override returned; nothing reads it now, and a problem whose subclass defines it is refused by name. Put the term in the Hamiltonian.
+- **`HJBFDMSolver(analytic_jacobian=...)` is removed** (Issue #1749), which no release had: the 1-D Newton step always evaluates the Hamiltonian on every node in one call, with its analytic Jacobian. For a Jacobian of your own, pass `jacobian=`.

@@ -701,6 +701,8 @@ Where a value is judged:
   0 at $p = 0$, such as $p/\lvert p\rvert^{1/2}$ for $H = \lvert p\rvert^{3/2}/1.5$, is refused at the first such
   node. Return its value there, 0 for this $H$, or, where `dp` is a `HamiltonianBase` subclass's own, leave it out, and
   the library differences $H$;
+- **the matrix that `HJBFDMSolver(jacobian=...)` returns**, in every dimension: an entry that is NaN or infinite in
+  the row of a node that is not Dirichlet, with the residual finite everywhere;
 - **FP-FDM's and FP-FVM's time step**, on a step whose result is non-finite. The step's reads, in the order it reads
   them: the velocity (`drift_field`, or the optimal control the coupling hands), $U$ (`potential_field`) or a callable
   drift's output; the volatility or its tensor; the source. The step runs again with every non-finite entry set to 0,
@@ -960,9 +962,7 @@ Who builds one:
 - **HJB-GFDM** builds them only with `stencil=JointSOCP()`; its
   default batch path passes gradient arrays of shape `(N, d)`.
 - **HJB-FDM** never builds one. It computes on NumPy (#2844) and evaluates $H$ in one batch on gradient arrays, in
-  every dimension. Its 1-D residual and Jacobian call `problem.H()` per point, with the legacy dict
-  `{(0,): u, (1,): p}`, only with `analytic_jacobian=False` (#1884). A Hamiltonian evaluated in batch must give, at every node, what it
-  gives at that node alone; `0.5*p[0]**2` does not, since in batch `p[0]` is node 0's momentum. A problem
+  every dimension. A Hamiltonian evaluated in batch must give, at every node, what it gives at that node alone; `0.5*p[0]**2` does not, since in batch `p[0]` is node 0's momentum. A problem
   checks this when it takes the Hamiltonian (§ *Callable signatures*) and refuses such a Hamiltonian. Write it row-wise,
   as in `0.5*np.sum(p**2, axis=-1)`.
 - **HJB semi-Lagrangian** passes arrays and does not use them. No FP solver uses them.
@@ -1133,6 +1133,7 @@ control $\alpha$ occupies the $Du$ slot, being its conjugate variable.
 | a graph coupling's `coupling_hjb`, `coupling_fp` | `(t, i, j, v_j, m_j)` |
 | `ControlCostBase.optimal_control` / `.lagrangian` | `(p)` / `(alpha)` |
 | `HJBHowardSolver`'s `control_lagrangian` | `(alpha)` |
+| `HJBFDMSolver`'s `jacobian` | `(t, u, m)` |
 | a conditional Hamiltonian / a conditional terminal cost | `(t, x, p, m, theta)` / `(x, theta)` |
 | a level set's `velocity`, a sampler's `navigable`, Nitsche's `f` / `u_exact` | `(x)` |
 | `ImplicitHeatSolver`'s `forcing` | `(t, x)` |
@@ -2104,12 +2105,12 @@ holds.
   allowance below. A name resolves to the problem's own where it differs from what it resolves to on the nearest class
   of the problem's MRO that is an MFGProblem the library defines; a name no library class defines is the problem's own
   wherever the problem has it.
-- **A retired name**: a subclass's own `hamiltonian`, `terminal_cost`, `g`, `rho0`, `initial_density`, `f`, `sigma` or
-  `setup_components`, or one set on the problem before `MFGProblem.__init__` runs, that is not None
-  (`route_inputs.RETIRED_NAMES`), names the library defined on a subclass or taught a problem to define, and which no
+- **A retired name**: a subclass's own `hamiltonian`, `terminal_cost`, `g`, `rho0`, `initial_density`, `f`, `sigma`,
+  `setup_components`, `Dx` or `get_hjb_residual_m_coupling_term`, or one set on the problem before `MFGProblem.__init__` runs, that is not None
+  (`route_inputs.RETIRED_NAMES`), names the library defined on a problem or taught one to define, and which no
   route reads. The refusal names the input that gives it: the Hamiltonian, the terminal condition, the initial density,
   the volatility, the Hamiltonian's `potential=` or `coupling=` for a running cost (`conditional_hamiltonian=` with a
-  noise process), and the constructor for the components. A method of another name is the user's own.
+  noise process), the domain, and the constructor for the components. A method of another name is the user's own.
 - *Not yet met (#2684): the boundary conditions of a domain that holds none.* In the model/domain/conditions form
   such a domain (an implicit domain, a point cloud, a mesh without them) has no input for its boundary conditions,
   so `problem.components.boundary_conditions` may be assigned after construction: a route that reads it is not

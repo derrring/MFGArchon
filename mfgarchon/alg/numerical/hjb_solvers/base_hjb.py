@@ -13,7 +13,7 @@ import scipy.sparse as sparse
 from mfgarchon.alg.base_solver import BaseNumericalSolver, SchemeFamily
 from mfgarchon.config.mfg_methods import NewtonConfig
 from mfgarchon.core.hamiltonian import HEvalState, _population_rows, checked_control
-from mfgarchon.types.callable_protocols import coordinate_tuple, evaluate_solver_source
+from mfgarchon.types.callable_protocols import CallableRefusedError, coordinate_tuple, evaluate_solver_source
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read, run_a_naming_read
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
     from mfgarchon.core.mfg_problem import CouplingBinding
     from mfgarchon.geometry.boundary import BoundaryConditions, ConstraintProtocol
+    from mfgarchon.types.callable_protocols import BoundCallable
 
 # BC-aware gradient computation (Issue #542 fix)
 # Validated in: mfg-research/experiments/crowd_evacuation_2d/runners/exp14b_fdm_bc_fix_validation.py
@@ -730,8 +731,6 @@ def compute_hjb_residual(
     U_n_plus_1_from_hjb_step: np.ndarray,  # U_kp1_np1 in notebook
     M_density_at_n_plus_1: np.ndarray,  # M_k_np1 in notebook
     problem: MFGProblem,
-    t_idx_n: int,  # Time index for U_n
-    per_point: bool = False,  # read H one node at a time, not in one batch (`analytic_jacobian=False`)
     volatility_at_n: float | np.ndarray | None = None,  # SDE volatility at t_n (not D = sigma^2/2)
     use_upwind: bool = True,  # Use the upwind momentum (True) or central (False)
     bc: BoundaryConditions | None = None,  # Boundary conditions (Issue #542 fix)
@@ -790,7 +789,6 @@ def compute_hjb_residual(
         # Works for both constant σ (scalar) and σ(x,t) (array)
         Phi_U += -diffusion_from_volatility(sigma, kind="field") * U_xx
 
-    # The BC-aware gradient of the whole array (#542, #1384), which the batch path and the per-point path both read.
     precomputed_grad = _compute_gradient_array_1d(
         U_n_current_newton_iterate,
         dx,
@@ -801,102 +799,30 @@ def compute_hjb_residual(
         periods=periods,
     )
 
-    # For m-coupling term, original notebook passed gradUkn, gradUknim1 (from prev Picard iter)
-    # but mdmH_withM itself didn't use them. We'll pass an empty dict for now.
-    U_n_derivatives_for_m_coupling: dict[str, Any] = {}  # Not used by MFGProblem's term
-
-    # Issue #789: Batch Hamiltonian path — single H_class() call replaces per-point loop
-    # unless the caller asks for the per-point path or the problem has no Hamiltonian object.
-    # Issue #1071: the multi-population cross-density (cross_density_at_n) is honored only on this
-    # batch path; the per-point fallback below calls problem.H() (the uncoupled Hamiltonian),
-    # which would silently drop the cross-density coupling — so fail loud rather than decouple.
+    # H on every node, in one call
     H_class = problem.hamiltonian_class
-    if cross_density_at_n is not None and per_point:
-        raise NotImplementedError(
-            "Multi-population cross-coupling requires the batch Hamiltonian path "
-            "(per_point=False); the per-point problem.H() fallback "
-            "cannot honor the cross-density coupling and would silently decouple (Issue #1071)."
-        )
-    if not per_point and H_class is not None:
-        # Build batch arrays
-        x_grid = problem.geometry.get_spatial_grid()  # (Nx, 1)
-        # The population's own density is m, in a multi-population solve too (#2335). The stacked cross-density the
-        # backward loop indexed to this timestep (integer n_idx_hjb, #1071) goes beside it as cross_density, one row per
-        # population, which only a density term that declares that slot reads; with no stack, a term reads the own row.
-        # HEvalState stays physics-only: no dt on the state, and no reverse-engineered round(t/dt).
-        m_grid = np.asarray(M_density_at_n_plus_1, dtype=float)  # (Nx,)
-        cross_grid = (
-            None
-            if cross_density_at_n is None
-            else _population_rows(cross_density_at_n, m_grid.size, "compute_hjb_residual")
-        )
-        p_grid = precomputed_grad.reshape(-1, 1)  # (Nx, 1)
+    x_grid = problem.geometry.get_spatial_grid()  # (Nx, 1)
+    # The population's own density is m, in a multi-population solve too (#2335). The stacked cross-density the
+    # backward loop indexed to this timestep (integer n_idx_hjb, #1071) goes beside it as cross_density, one row per
+    # population, which only a density term that declares that slot reads; with no stack, a term reads the own row.
+    # HEvalState stays physics-only: no dt on the state, and no reverse-engineered round(t/dt).
+    m_grid = np.asarray(M_density_at_n_plus_1, dtype=float)  # (Nx,)
+    cross_grid = (
+        None
+        if cross_density_at_n is None
+        else _population_rows(cross_density_at_n, m_grid.size, "compute_hjb_residual")
+    )
+    p_grid = precomputed_grad.reshape(-1, 1)  # (Nx, 1)
 
-        # Single batch call — eliminates per-point problem.H() overhead.
-        # Issue #1071: consume the single-source residual primitive (H only); the
-        # Jacobian below independently calls evaluate_dp (∂H/∂p only), so the
-        # residual never computes the drift gradient.
-        H_values = H_class.evaluate_H(
-            HEvalState(x=x_grid, p=p_grid, m=m_grid, t=current_time, cross_density=cross_grid)
-        ).ravel()
+    # The residual reads H and not its gradient, which the Jacobian reads by itself (#1071)
+    H_values = H_class.evaluate_H(
+        HEvalState(x=x_grid, p=p_grid, m=m_grid, t=current_time, cross_density=cross_grid)
+    ).ravel()
 
-        # Mask: propagate NaN from existing Phi_U or from NaN gradients
-        nan_mask = np.isnan(Phi_U) | np.isnan(precomputed_grad) | ~np.isfinite(H_values)
-        Phi_U[~nan_mask] += H_values[~nan_mask]
-        Phi_U[nan_mask & ~np.isnan(Phi_U)] = np.nan  # New NaN from grad/H
-
-        # Subtract source term (MMS verification): F(u) = ... - S = 0
-        if source_term is not None:
-            Phi_U -= source_term
-
-        residual = _impose_dirichlet_rows(Phi_U, U_n_current_newton_iterate, bc, current_time, problem.geometry)
-        if name_a_non_finite_term:
-            _refuse_a_non_finite_hjb_term(
-                residual,
-                problem,
-                current_time,
-                x_grid,
-                p_grid,
-                m_grid,
-                H_values,
-                source_term,
-                source_callable,
-                cross_grid,
-                volatility=sigma,
-            )
-        return residual
-
-    # The per-point path
-    H_point = np.full(Nx, np.nan)  # each point's H and p, so a non-finite term can be named (#2975)
-    p_point = np.full(Nx, np.nan)
-    for i in range(Nx):
-        if np.isnan(Phi_U[i]):
-            continue
-
-        if not np.isfinite(precomputed_grad[i]):
-            Phi_U[i] = float("nan")
-            continue
-        p_point[i] = float(precomputed_grad[i])
-        derivs = {(0,): float(U_n_current_newton_iterate[i]), (1,): p_point[i]}
-
-        m_val = float(M_density_at_n_plus_1[i])
-        hamiltonian_val = problem.H(x_idx=i, m_at_x=m_val, derivs=derivs, t_idx=t_idx_n)
-        H_point[i] = hamiltonian_val
-        if np.isnan(hamiltonian_val) or np.isinf(hamiltonian_val):
-            Phi_U[i] = float("nan")
-            continue
-        else:
-            Phi_U[i] += hamiltonian_val
-
-        # m-coupling term (Issue #673: always None, kept for API compatibility)
-        m_coupling_term = problem.get_hjb_residual_m_coupling_term(
-            M_density_at_n_plus_1, U_n_derivatives_for_m_coupling, i, t_idx_n
-        )
-        if m_coupling_term is not None:
-            if np.isnan(m_coupling_term) or np.isinf(m_coupling_term):
-                Phi_U[i] = float("nan")
-                continue
-            Phi_U[i] += m_coupling_term
+    # Mask: propagate NaN from existing Phi_U or from NaN gradients
+    nan_mask = np.isnan(Phi_U) | np.isnan(precomputed_grad) | ~np.isfinite(H_values)
+    Phi_U[~nan_mask] += H_values[~nan_mask]
+    Phi_U[nan_mask & ~np.isnan(Phi_U)] = np.nan  # New NaN from grad/H
 
     # Subtract source term (MMS verification): F(u) = ... - S = 0
     if source_term is not None:
@@ -908,12 +834,13 @@ def compute_hjb_residual(
             residual,
             problem,
             current_time,
-            problem.geometry.get_spatial_grid(),
-            p_point,
-            np.asarray(M_density_at_n_plus_1, dtype=float),
-            H_point,
+            x_grid,
+            p_grid,
+            m_grid,
+            H_values,
             source_term,
             source_callable,
+            cross_grid,
             volatility=sigma,
         )
     return residual
@@ -1249,8 +1176,7 @@ def _extract_bands(Nx: int, apply, label: str):
 
     # Tier 2: one probe per column, O(Nx^2). Exact for any structure -- obstacle masks, nonlocal
     # terms and Robin or inhomogeneous-Neumann BCs (#574) all produce operators the comb cannot attribute.
-    # Reached only when tier 1's control fails, so the cost is paid only where it is needed; the FD
-    # fallback assembly is already O(Nx^2), and the analytic path keeps O(Nx) wherever tier 1 holds.
+    # Reached only when tier 1's control fails, so the cost is paid only where it is needed.
     packed = pack({j: column([j]) for j in range(Nx)}, isolated=set(range(Nx)))
     if not np.allclose(reconstruct(*packed, check), want, rtol=1e-9, atol=1e-9 * scale):
         raise ValueError(
@@ -1352,8 +1278,6 @@ def compute_hjb_jacobian(
     U_k_n_from_prev_picard: np.ndarray,  # U_k_n (or Uoldn) in notebook Jacobian
     M_density_at_n_plus_1: np.ndarray,
     problem: MFGProblem,
-    t_idx_n: int,
-    per_point: bool = False,  # read H one node at a time, not in one batch (`analytic_jacobian=False`)
     volatility_at_n: float | np.ndarray | None = None,  # SDE volatility at t_n (not D = sigma^2/2)
     use_upwind: bool = True,  # Use the upwind momentum (True) or central (False)
     bc: BoundaryConditions | None = None,  # Boundary conditions (Issue #542 fix)
@@ -1367,7 +1291,6 @@ def compute_hjb_jacobian(
     dt = problem.dt
     bc = bound_to(bc, problem.geometry)  # no copy inside a Newton step, which hands a bound BC
     periods = wrapped_axes(bc, problem.geometry)
-    eps = 1e-7
 
     # The volatility at t_n; None is the problem's own. NumPy broadcasts a scalar automatically.
     sigma = _volatility_at_n(problem, volatility_at_n)
@@ -1382,9 +1305,6 @@ def compute_hjb_jacobian(
     if not np.all(np.isfinite(U_n_np)):
         return sparse.diags([np.full(Nx, np.nan)], [0], shape=(Nx, Nx)).tocsr()
 
-    # Extracted once: the diffusion block applies it, and the FD fallback reads the periodic wrap columns from it.
-    _lap_bands = _bc_laplacian_bands(Nx, dx, bc, current_time, periods) if Nx > 1 else None
-
     # Time derivative part: d/dU_n_current[j] of (U_n_current[i] - U_{n+1}[i])/dt
     if abs(dt) > 1e-14:
         J_D += 1.0 / dt
@@ -1397,7 +1317,7 @@ def compute_hjb_jacobian(
         # 1/dx^2 -- exactly proportional to sigma^2, absent at sigma=0, which is why every
         # measurement taken on the sigma=0 fixture missed it (#1894).
         _diffusion = diffusion_from_volatility(sigma, kind="field")
-        _sub, _diag, _sup, _extras = _lap_bands
+        _sub, _diag, _sup, _extras = _bc_laplacian_bands(Nx, dx, bc, current_time, periods)
         J_D += -_diffusion * _diag
         J_L += -_diffusion * _sub
         J_U += -_diffusion * _sup
@@ -1415,117 +1335,49 @@ def compute_hjb_jacobian(
         # Note: For spatially varying σ(x), this assumes σ is smooth.
         # More accurate treatment would include ∂σ/∂x terms (Phase 3 extension)
 
-    # Hamiltonian part: analytical Jacobian via chain rule (Issue #789)
-    # dΦ/dU_j = (dH/dp)_i * (dp_i/dU_j), where dp/dU comes from the gradient stencil.
-    # Issue #1071: the multi-pop cross-density (cross_density_at_n) is honored only on the batch
-    # dp() path; the per-point problem.H() fallback below would silently drop the coupling.
+    # Hamiltonian part, by the chain rule: dH_i/dU_j = (dH/dp)_i (dp_i/dU_j), dp/dU from the gradient's stencil (#789)
     H_class = problem.hamiltonian_class
-    if cross_density_at_n is not None and (per_point or H_class is None or Nx <= 1):
-        raise NotImplementedError(
-            "Multi-population cross-coupling requires the batch Jacobian path "
-            "(per_point=False, Nx>1); the per-point problem.H() fallback cannot honor the "
-            "cross-density coupling and would silently decouple (Issue #1071)."
-        )
-    if not per_point and H_class is not None and Nx > 1:
-        # Compute BC-aware gradient for stencil direction
-        precomputed_grad = _compute_gradient_array_1d(
-            U_n_np,
-            dx,
-            bc=bc,
-            upwind=use_upwind,
-            time=current_time,
-            numerical_hamiltonian=numerical_hamiltonian,
-            periods=periods,
-        )
+    precomputed_grad = _compute_gradient_array_1d(
+        U_n_np,
+        dx,
+        bc=bc,
+        upwind=use_upwind,
+        time=current_time,
+        numerical_hamiltonian=numerical_hamiltonian,
+        periods=periods,
+    )
 
-        # Build batch arrays for H_class.dp()
-        x_grid = problem.geometry.get_spatial_grid()  # (Nx, 1)
-        # The own density is m, and the stacked cross-density goes beside it, as in compute_hjb_residual (#2335).
-        m_grid = np.asarray(M_density_at_n_plus_1, dtype=float)  # (Nx,)
-        cross_grid = (
-            None
-            if cross_density_at_n is None
-            else _population_rows(cross_density_at_n, m_grid.size, "compute_hjb_jacobian")
-        )
-        p_grid = precomputed_grad.reshape(-1, 1)  # (Nx, 1)
+    x_grid = problem.geometry.get_spatial_grid()  # (Nx, 1)
+    # The own density is m, and the stacked cross-density goes beside it, as in compute_hjb_residual (#2335).
+    m_grid = np.asarray(M_density_at_n_plus_1, dtype=float)  # (Nx,)
+    cross_grid = (
+        None
+        if cross_density_at_n is None
+        else _population_rows(cross_density_at_n, m_grid.size, "compute_hjb_jacobian")
+    )
+    p_grid = precomputed_grad.reshape(-1, 1)  # (Nx, 1)
 
-        # Single batch call: dH/dp at all grid points.
-        # Issue #1071: consume the single-source Jacobian primitive (∂H/∂p only);
-        # this never recomputes the Hamiltonian value H.
-        dH_dp = checked_control(
-            H_class.evaluate_dp(HEvalState(x=x_grid, p=p_grid, m=m_grid, t=current_time, cross_density=cross_grid)),
-            p_grid,
-            reader="compute_hjb_jacobian",
-            source=H_class,
-            m=m_grid,
-            method="evaluate_dp",
-        ).ravel()  # the checked (Nx, 1), as (Nx,)
+    dH_dp = checked_control(
+        H_class.evaluate_dp(HEvalState(x=x_grid, p=p_grid, m=m_grid, t=current_time, cross_density=cross_grid)),
+        p_grid,
+        reader="compute_hjb_jacobian",
+        source=H_class,
+        m=m_grid,
+        method="evaluate_dp",
+    )  # (Nx, 1)
+    wall, _ = dirichlet_wall_rows(bc, (Nx,), current_time, problem.geometry)
+    dH_dp = dH_dp.ravel()
 
-        # dp_i/dU_j: row i of the SAME gradient operator the residual applied, extracted rather than
-        # restated. Restating it wrote the interior stencil into the wall rows, which are one-sided
-        # under every BC: central row 0 is {0: -4, 1: +4} under no-flux and {0: +4, 1: +4} under
-        # Dirichlet against the hardcoded {1: +4} -- wrong in magnitude, and in sign between the two.
-        # The upwind branch was restated too, selecting on sign(grad_upwind) where the residual
-        # selects on sign(central); they part at a median 10 of 41 nodes on a noisy field (200
-        # seeds, range 6 to 16) and at none at all on a monotone one, which is what every test
-        # used (#1896 items 3 and 4).
-        _g_sub, _g_diag, _g_sup, _g_extras = _advection_bands(
-            U_n_np, dx, bc, current_time, use_upwind, numerical_hamiltonian, periods
-        )
-        J_D += dH_dp * _g_diag
-        J_L += dH_dp * _g_sub
-        J_U += dH_dp * _g_sup
-        # Row-index dH_dp for the same reason the diffusion block row-indexes sigma (#1894 B1).
-        J_extras += [(i, j, float(dH_dp[i]) * v) for i, j, v in _g_extras]
-    else:
-        # The per-point path: a numerical FD Jacobian of the Hamiltonian, on the BC-aware gradient the residual reads,
-        # so that the wall rows are its derivative too (#1384).
-        #
-        # Which columns row i depends on is read from the Laplacian the residual applies -- its bands,
-        # plus its `extras` for a periodic wrap -- not restated as `(i - 1) % Nx` and `(i + 1) % Nx`. On
-        # the endpoint-inclusive periodic grid a TensorProductGrid builds, node Nx-1 is node 0, so row 0's
-        # ghost is U[Nx-2] and row Nx-1's is U[1]. The `% Nx` neighbours name columns Nx-1 and 0 instead,
-        # whose entries the band assembly below drops, so the Hamiltonian half of both wrap entries was
-        # never computed: J[0, Nx-2] = -18 against a derivative of the residual of -155.7 on the #1822
-        # fixture at 6c0610d2, and Newton stalled at t_idx 9 (#1834). The gradient operator
-        # the residual applies has the same neighbour structure as this Laplacian, which is what makes
-        # reading one off the other valid.
-        wrap_columns: dict[int, list[int]] = {}
-        if _lap_bands is not None:
-            for _row, _col, _ in _lap_bands[3]:
-                wrap_columns.setdefault(_row, []).append(_col)
-
-        def _hamiltonian_derivative(i: int, j: int) -> float:
-            """Central FD of row i's Hamiltonian in U[j]; 0.0 where either side is not finite."""
-            values = []
-            for sign in (1.0, -1.0):
-                U_perturbed = U_n_np.copy()
-                U_perturbed[j] += sign * eps
-                p = _compute_gradient_array_1d(
-                    U_perturbed,
-                    dx,
-                    bc=bc,
-                    upwind=use_upwind,
-                    time=current_time,
-                    numerical_hamiltonian=numerical_hamiltonian,
-                    periods=periods,
-                )[i]
-                if not np.isfinite(p):
-                    return 0.0
-                derivs = {(0,): float(U_perturbed[i]), (1,): float(p)}
-                values.append(problem.H(i, M_density_at_n_plus_1[i], derivs=derivs, t_idx=t_idx_n))
-            if np.any(~np.isfinite(values)):
-                return 0.0
-            return float((values[0] - values[1]) / (2 * eps))
-
-        for i in range(Nx):
-            J_D[i] += _hamiltonian_derivative(i, i)
-            if Nx > 1:
-                if i > 0:
-                    J_L[i] += _hamiltonian_derivative(i, i - 1)
-                if i < Nx - 1:
-                    J_U[i] += _hamiltonian_derivative(i, i + 1)
-                J_extras += [(i, j, _hamiltonian_derivative(i, j)) for j in wrap_columns.get(i, ())]
+    # dp_i/dU_j is row i of the gradient operator the residual applied, the walls' rows included, so it is extracted
+    # from that operator and not restated (#1896).
+    _g_sub, _g_diag, _g_sup, _g_extras = _advection_bands(
+        U_n_np, dx, bc, current_time, use_upwind, numerical_hamiltonian, periods
+    )
+    J_D += dH_dp * _g_diag
+    J_L += dH_dp * _g_sub
+    J_U += dH_dp * _g_sup
+    # The weight of an entry is its row's, as in the diffusion block (#1894).
+    J_extras += [(i, j, float(dH_dp[i]) * v) for i, j, v in _g_extras]
 
     # Assemble sparse Jacobian
     # The original notebook used rolled J_L and J_U for its spdiags call:
@@ -1559,15 +1411,56 @@ def compute_hjb_jacobian(
             Jac[_i, _j] += _v
         Jac = Jac.tocsr()
 
-    dirichlet_walls = _dirichlet_wall_values(bc, current_time, problem.geometry, Nx)
-    if dirichlet_walls:
-        Jac = Jac.tolil()
-        for idx, _ in dirichlet_walls:
-            Jac[idx, :] = 0.0
-            Jac[idx, idx] = 1.0
+    return _with_the_walls_rows(Jac, wall)
 
-    Jac = Jac.tocsr()
-    return Jac
+
+def _with_the_walls_rows(matrix: Any, wall: np.ndarray) -> sparse.csr_matrix:
+    """``matrix`` with the identity's row at each node ``wall`` marks, whose equation is u - g = 0. What the matrix held
+    there is dropped, a NaN included."""
+    entries = sparse.coo_matrix(matrix, dtype=float)
+    walls = np.flatnonzero(wall)
+    kept = ~np.ravel(wall)[entries.row]
+    rows = np.concatenate([entries.row[kept], walls])
+    columns = np.concatenate([entries.col[kept], walls])
+    return sparse.csr_matrix(
+        (np.concatenate([entries.data[kept], np.ones(walls.size)]), (rows, columns)), shape=entries.shape
+    )
+
+
+def matrix_of_a_callable(
+    jacobian: BoundCallable,
+    u: np.ndarray,
+    m: np.ndarray,
+    wall: np.ndarray,
+    residual: Callable[[np.ndarray], np.ndarray],
+    time: float,
+) -> sparse.csr_matrix:
+    """The Newton matrix that the caller's ``jacobian`` returns at the iterate ``u``, with the walls' rows the step's own.
+
+    ``jacobian`` reads ``u`` and ``m`` as copies on the grid's shape. It returns a real (N, N) matrix, sparse or dense,
+    its nodes in C order, and anything else is refused. A NaN or infinite entry in a row the step keeps is refused by
+    name where ``residual``, the step's, is finite at ``u``; where it is not, the step's own failure stands.
+    """
+    n = np.size(u)
+    given = jacobian(t=time, u=np.array(u, dtype=float), m=np.array(m, dtype=float))
+    is_matrix = sparse.issparse(given) or isinstance(given, np.ndarray)
+    if not is_matrix or given.shape != (n, n) or given.dtype.kind not in "biuf":
+        returned = type(given).__name__ + (f" of shape {given.shape}, dtype {given.dtype}" if is_matrix else "")
+        raise CallableRefusedError(
+            f"HJBFDMSolver: jacobian {getattr(jacobian.fn, '__qualname__', jacobian.fn)!r} returned {returned}. It returns "
+            f"a real matrix of shape ({n}, {n}), scipy.sparse or ndarray: one row per equation and one column per node, "
+            f"in C order."
+        )
+    J = _with_the_walls_rows(given, wall)
+    if not np.all(np.isfinite(J.data)) and np.all(np.isfinite(residual(u))):
+        entries = J.tocoo()
+        first = np.flatnonzero(~np.isfinite(entries.data))[0]
+        refuse_a_non_finite_read(
+            "HJBFDMSolver's Newton step",
+            f"t={time:g}, row {entries.row[first]}, column {entries.col[first]}",
+            {"an entry of the matrix that jacobian returned": entries.data[first]},
+        )
+    return J
 
 
 def hjb_residual_norm(residual: np.ndarray, measure: SpatialMeasure) -> float:
@@ -1645,8 +1538,6 @@ def newton_hjb_step(
     U_k_n_from_prev_picard: np.ndarray,  # U_k_n in notebook
     M_density_at_n_plus_1: np.ndarray,
     problem: MFGProblem,
-    t_idx_n: int,
-    per_point: bool = False,  # read H one node at a time, not in one batch (`analytic_jacobian=False`)
     volatility_at_n: float | np.ndarray | None = None,  # SDE volatility at t_n (not D = sigma^2/2)
     use_upwind: bool = True,  # Use the upwind momentum (True) or central (False)
     bc: BoundaryConditions | None = None,  # Boundary conditions (Issue #542 fix)
@@ -1657,6 +1548,8 @@ def newton_hjb_step(
     source_callable: Callable | None = None,  # #2975: what source_term was evaluated from, to name a non-finite part
     cross_density_at_n: np.ndarray | None = None,  # Issue #1071: stacked (K*Nx,) cross-density at this timestep
     numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,  # Issue #2313
+    matrix_at: Callable[[np.ndarray], sparse.csr_matrix]
+    | None = None,  # the matrix, in place of compute_hjb_jacobian's
 ) -> tuple[np.ndarray, float, float]:
     measure = problem.spatial_measure()
 
@@ -1668,8 +1561,6 @@ def newton_hjb_step(
         U_n_plus_1_from_hjb_step,
         M_density_at_n_plus_1,
         problem,
-        t_idx_n,
-        per_point,
         volatility_at_n,
         use_upwind,
         bc=bc,
@@ -1689,22 +1580,22 @@ def newton_hjb_step(
     if not np.all(np.isfinite(residual_F_U)):
         return U_n_current_newton_iterate, np.inf, np.inf
 
-    # Jacobian uses U_k_n_from_prev_picard for its H-part if problem provides specific terms
-    jacobian_J_U = compute_hjb_jacobian(
-        U_n_current_newton_iterate,  # For time/diffusion deriv
-        U_k_n_from_prev_picard,  # For specific H-deriv
-        M_density_at_n_plus_1,
-        problem,
-        t_idx_n,
-        per_point,
-        volatility_at_n,
-        use_upwind,
-        bc=bc,
-        domain_bounds=domain_bounds,
-        current_time=current_time,
-        cross_density_at_n=cross_density_at_n,  # Issue #1071
-        numerical_hamiltonian=numerical_hamiltonian,
-    )
+    if matrix_at is not None:
+        jacobian_J_U = matrix_at(U_n_current_newton_iterate)
+    else:
+        jacobian_J_U = compute_hjb_jacobian(
+            U_n_current_newton_iterate,  # For time/diffusion deriv
+            U_k_n_from_prev_picard,  # For specific H-deriv
+            M_density_at_n_plus_1,
+            problem,
+            volatility_at_n,
+            use_upwind,
+            bc=bc,
+            domain_bounds=domain_bounds,
+            current_time=current_time,
+            cross_density_at_n=cross_density_at_n,  # Issue #1071
+            numerical_hamiltonian=numerical_hamiltonian,
+        )
     if np.any(np.isnan(jacobian_J_U.data)) or np.any(np.isinf(jacobian_J_U.data)):
         return U_n_current_newton_iterate, np.inf, np.inf
 
@@ -1761,7 +1652,6 @@ def solve_hjb_timestep_newton(
     max_newton_iterations: int | None = None,
     newton_tolerance: float | None = None,
     t_idx_n: int | None = None,  # time index for U_n being solved
-    per_point: bool = False,  # read H one node at a time, not in one batch (`analytic_jacobian=False`)
     volatility_at_n: float | np.ndarray | None = None,  # SDE volatility at t_n (not D = sigma^2/2)
     use_upwind: bool = True,  # Use the upwind momentum (True) or central (False)
     bc: BoundaryConditions | None = None,  # Boundary conditions (Issue #542 fix)
@@ -1774,6 +1664,7 @@ def solve_hjb_timestep_newton(
     failures: list[InnerSolveFailure] | None = None,  # Issue #1878: collects this step if it does not converge
     numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,  # Issue #2313
     on_failure: str = "raise",  # #2644: the owner's policy for a step that does not converge; "record" needs failures
+    jacobian: BoundCallable | None = None,  # the caller's Newton matrix, bound to JACOBIAN_SLOTS
 ) -> np.ndarray:
     """
     Solve HJB timestep using Newton's method.
@@ -1788,6 +1679,7 @@ def solve_hjb_timestep_newton(
             is ``DEFAULT_NEWTON_TOLERANCE``
         t_idx_n: Time index for current solution
         bc_values: Per-boundary BC values (Issue #574)
+        jacobian: The step's matrix, read at each iterate (`matrix_of_a_callable`); None assembles it
     """
     _checked_step_policy(on_failure, failures, "solve_hjb_timestep_newton")
     # Set defaults if still None
@@ -1819,8 +1711,6 @@ def solve_hjb_timestep_newton(
             U_next,
             M_density_at_n_plus_1,
             problem,
-            t_idx_n,
-            per_point,
             volatility_at_n,
             use_upwind,
             bc=bc,
@@ -1838,6 +1728,10 @@ def solve_hjb_timestep_newton(
     level = level_of_a_step(residual_at, U_next, a_row_reads_u_itself(bc, wall), float(problem.dt))
     U_n_plus_1_from_hjb_step = U_next - level
     U_n_current_newton_iterate = U_n_plus_1_from_hjb_step.copy()
+
+    def matrix_at(shifted: np.ndarray) -> sparse.csr_matrix:
+        return matrix_of_a_callable(jacobian, shifted + level, M_density_at_n_plus_1, wall, residual_at, current_time)
+
     threshold = hjb_step_threshold(
         newton_tolerance,
         problem.spatial_measure(),
@@ -1862,8 +1756,6 @@ def solve_hjb_timestep_newton(
             U_k_n_from_prev_picard,  # Pass U from prev Picard for Jacobian
             M_density_at_n_plus_1,
             problem,
-            t_idx_n,
-            per_point,
             volatility_at_n,  # the volatility at t_n
             use_upwind,  # Pass advection scheme flag
             bc=bc,
@@ -1874,6 +1766,7 @@ def solve_hjb_timestep_newton(
             source_callable=source_callable,
             cross_density_at_n=cross_density_at_n,  # Issue #1071
             numerical_hamiltonian=numerical_hamiltonian,
+            matrix_at=None if jacobian is None else matrix_at,
         )
 
         # `residual_norm` is measured at the iterate ENTERING this step, which is the standard Newton
@@ -1927,11 +1820,10 @@ def solve_hjb_timestep_newton(
     if not converged:
         # A value the step read at its start state, U at t_{n+1} with the data and the density, that is non-finite
         # makes the step fail; it is named here, at the decision it enters, by the residual re-assembled there. A
-        # non-finite value only at a state Newton's own iterates reach is not named, and neither is one that enters
-        # only the Jacobian, which the step does not build where its start residual is non-finite: the failure goes to
-        # the owner's policy below, as before (#2975; naming those is #2993).
+        # non-finite value of the residual only at a state Newton's own iterates reach is not named: the failure goes to
+        # the owner's policy below (#2975; naming those is #2993). One that enters only the matrix is named where the
+        # matrix is built.
         start_state: dict[str, Any] = {
-            "per_point": per_point,
             "volatility_at_n": volatility_at_n,
             "use_upwind": use_upwind,
             "bc": bc,
@@ -1946,7 +1838,6 @@ def solve_hjb_timestep_newton(
             U_n_plus_1_from_hjb_step,
             M_density_at_n_plus_1,
             problem,
-            t_idx_n,
             bc_values=bc_values,
             source_term=source_term,
             source_callable=source_callable,
@@ -2073,7 +1964,6 @@ def solve_hjb_system_backward(
     problem: MFGProblem,
     max_newton_iterations: int | None = None,
     newton_tolerance: float | None = None,
-    per_point: bool = False,  # read H one node at a time, not in one batch (`analytic_jacobian=False`)
     volatility: float | np.ndarray | None = None,  # the SDE volatility, not the diffusion
     use_upwind: bool = True,  # Use the upwind momentum (True) or central (False)
     bc: BoundaryConditions | None = None,  # Boundary conditions (Issue #542 fix)
@@ -2086,6 +1976,7 @@ def solve_hjb_system_backward(
     on_failure: str = "raise",  # #2644: the owner's policy for a step that does not converge; "record" needs failures
     volatility_kind: str | None = None,  # #2378 part 2a: 'field' for an array; a tensor is refused in 1-D
     constraint: ConstraintProtocol | None = None,  # Issue #2036: projected onto after each step's Newton solve
+    jacobian: BoundCallable | None = None,  # the caller's Newton matrix, bound to JACOBIAN_SLOTS
 ) -> np.ndarray:
     """
     Solve HJB system backward in time using Newton's method.
@@ -2106,6 +1997,7 @@ def solve_hjb_system_backward(
             through the sweep. The terminal slice is the caller's and is neither projected nor
             checked: the caller must pass one inside K. `HJBFDMSolver.solve_hjb_system` checks it
             and refuses one outside (Issue #2036).
+        jacobian: `HJBFDMSolver`'s ``jacobian``, handed to each step.
     """
     volatility, volatility_kind = resolve_volatility_override(
         volatility, volatility_kind, problem=problem, consumer="1-D HJB-FDM (solve_hjb_system_backward)"
@@ -2189,7 +2081,6 @@ def solve_hjb_system_backward(
             max_newton_iterations=max_newton_iterations,
             newton_tolerance=newton_tolerance,
             t_idx_n=n_idx_hjb,
-            per_point=per_point,
             volatility_at_n=volatility_at_n,  # the volatility at t_n
             use_upwind=use_upwind,  # Pass advection scheme flag
             bc=bc,  # Pass BC for Issue #542 fix
@@ -2202,6 +2093,7 @@ def solve_hjb_system_backward(
             failures=failures,
             on_failure=on_failure,
             numerical_hamiltonian=numerical_hamiltonian,
+            jacobian=jacobian,
         )
         if constraint is not None:
             U_new_n = constraint.project(U_new_n)

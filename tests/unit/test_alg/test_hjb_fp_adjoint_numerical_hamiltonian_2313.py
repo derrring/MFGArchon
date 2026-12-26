@@ -148,7 +148,7 @@ def _hamiltonian_columns(solver, problem, u, m, preset: str) -> np.ndarray:
     def hamiltonian(state: np.ndarray) -> np.ndarray:
         if u.ndim == 1:
             residual = compute_hjb_residual(
-                state, np.zeros(total), m.ravel(), problem, 5, False, 0.0, True,
+                state, np.zeros(total), m.ravel(), problem, 0.0, True,
                 bc=problem.geometry.get_boundary_conditions(), numerical_hamiltonian=preset,
             )  # fmt: skip
             return np.asarray(residual, dtype=float) - state / problem.dt
@@ -333,7 +333,7 @@ def test_the_backward_solve_returns_a_root_of_its_own_presets_residual(numerical
         return max(
             float(
                 np.abs(
-                    compute_hjb_residual(u[k], u[k + 1], m[k + 1], problem, k, bc=bc, numerical_hamiltonian=preset)
+                    compute_hjb_residual(u[k], u[k + 1], m[k + 1], problem, bc=bc, numerical_hamiltonian=preset)
                 ).max()
             )
             for k in range(problem.Nt)

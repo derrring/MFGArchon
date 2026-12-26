@@ -64,7 +64,6 @@ INPUTS: dict[str, str] = {
     "lagrangian_class": "the Hamiltonian",
     "dH_dp": "the Hamiltonian",
     "dH_dm": "the Hamiltonian",
-    "get_hjb_residual_m_coupling_term": "the Hamiltonian",
     "running_cost": "the Hamiltonian",
     "declared_coupling_cost": "the coupling costs",
     "coupling_energy": "the coupling costs",
@@ -115,8 +114,8 @@ ADVICE_BY_NAME: dict[str, str] = {
     "components' boundary_conditions after construction, which #2684 and the 'BC data in Conditions' plan retire",
 }
 
-# The names a library subclass of MFGProblem defined, or the library taught a problem to define, at 6d7ac116, and that
-# no route reads, each with the kind of what it gave (#3018 stage 2, amendment line 55, the approver's ruling of
+# The names MFGProblem or a library subclass of it defined, or the library taught a problem to define, and that no
+# route reads, each with the kind of what it gave (#3018 stage 2, amendment line 55, the approver's ruling of
 # 2026-11-30). A problem's own of one that is not None, a subclass's or an instance's, is retired: every route refuses
 # it by name, with its kind's advice. No class of the library defines one. `hamiltonian` joined it from `INPUTS` when
 # `mfgarchon.meta` was deleted (the approver's ruling, #1919 7346783248), so one that is None is not refused.
@@ -130,6 +129,7 @@ RETIRED_NAMES: dict[str, str] = {
     "sigma": "the volatility",  # the CLI's sample problem
     "setup_components": "the components",  # the two benchmarks and the HJB solver guide
     "Dx": "the domain",  # HJB-WENO's 1-D step bound, its only reader, until #3174
+    "get_hjb_residual_m_coupling_term": "the Hamiltonian",  # MFGProblem; HJB-FDM's 1-D residual added what it returned
 }
 
 # Each public name of an MFGProblem that is not an input: an accessor, whose override is the user's own and no route

@@ -83,8 +83,6 @@ def _hjb_residual_per_step(problem: MFGProblem, U: np.ndarray, M: np.ndarray) ->
             U[n + 1],
             M[n],
             problem,
-            n,
-            False,
             volatility_at_n,
             True,
             bc=bc,

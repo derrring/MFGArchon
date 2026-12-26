@@ -570,8 +570,8 @@ def test_a_1d_grid_finer_than_1e_12_is_measured_by_its_weights():
     x = np.linspace(0.0, length, n)
     U, M = 0.1 * np.cos(np.pi * x / length), 1.0 + 0.5 * x / length
     bc = problem.geometry.get_boundary_conditions()  # without one, no face is governed (#3125)
-    F = np.asarray(base_hjb.compute_hjb_residual(U.copy(), U, M, problem, 0, bc=bc), dtype=float)
-    _, _, read = base_hjb.newton_hjb_step(U.copy(), U, U, M, problem, 0, bc=bc)
+    F = np.asarray(base_hjb.compute_hjb_residual(U.copy(), U, M, problem, bc=bc), dtype=float)
+    _, _, read = base_hjb.newton_hjb_step(U.copy(), U, U, M, problem, bc=bc)
     h = length / (n - 1)
     weights = np.full(n, h)
     weights[[0, -1]] = h / 2

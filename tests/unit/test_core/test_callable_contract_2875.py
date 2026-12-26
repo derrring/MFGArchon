@@ -1283,8 +1283,8 @@ class _RawH(HamiltonianBase):
 
 @pytest.mark.parametrize(
     "solver",
-    [lambda problem: HJBFDMSolver(problem, analytic_jacobian=False), HJBSemiLagrangianSolver, HJBWENOSolver],
-    ids=["FDM per point", "semi-Lagrangian", "WENO"],
+    [HJBSemiLagrangianSolver, HJBWENOSolver],
+    ids=["semi-Lagrangian", "WENO"],
 )
 def test_a_per_point_path_reads_a_raw_hamiltonian_as_its_separable_twin(solver):
     """The per-point paths hand H one point; at d = 1 they handed x an array of one, and each raised (review 1)."""
