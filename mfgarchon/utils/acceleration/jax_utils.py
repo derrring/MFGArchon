@@ -513,26 +513,6 @@ def create_optimization_schedule(learning_rate: float = 1e-3, decay_steps: int =
 
 
 @jit
-def compute_convergence_error(u_new: JAXArray, u_old: JAXArray, m_new: JAXArray, m_old: JAXArray) -> float:
-    """
-    Compute convergence error for MFG system.
-
-    Args:
-        u_new: New value function
-        u_old: Old value function
-        m_new: New density function
-        m_old: Old density function
-
-    Returns:
-        Convergence error
-    """
-    u_error = jnp.linalg.norm(u_new - u_old) / (jnp.linalg.norm(u_old) + 1e-8)
-    m_error = jnp.linalg.norm(m_new - m_old) / (jnp.linalg.norm(m_old) + 1e-8)
-
-    return float(u_error + m_error)
-
-
-@jit
 def adaptive_time_step(
     error: float,
     dt: float,
@@ -689,7 +669,6 @@ def memory_usage_tracker():
 __all__ = [
     "adaptive_time_step",
     "apply_boundary_conditions",
-    "compute_convergence_error",
     "compute_hamiltonian",
     "compute_jacobian",
     "compute_jacobian_jit",

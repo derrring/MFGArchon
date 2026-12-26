@@ -78,9 +78,6 @@ class _MockProblem:
     def H(self, x_idx, m_at_x, p_values, t_idx):
         return 0.5 * sum(v**2 for v in p_values.values() if isinstance(v, (int, float)))
 
-    def get_hjb_hamiltonian_jacobian_contrib(self, *a, **kw):
-        return None
-
     def get_hjb_residual_m_coupling_term(self, *a, **kw):
         return None
 

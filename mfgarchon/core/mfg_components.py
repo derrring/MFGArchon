@@ -40,7 +40,6 @@ if TYPE_CHECKING:
 
     from mfgarchon.geometry.boundary.conditions import BoundaryConditions
     from mfgarchon.geometry.protocol import GeometryProtocol
-    from mfgarchon.types import HamiltonianJacobians
 
 # Define a limit for values before squaring to prevent overflow within H
 VALUE_BEFORE_SQUARE_LIMIT = 1e150
@@ -209,7 +208,7 @@ def mark_as_built_from_a_model(components: MFGComponents | None) -> None:
 
 
 # ============================================================================
-# Hamiltonian Mixin - H, dH_dm, Jacobian, Coupling
+# Hamiltonian Mixin - H, dH_dm, Coupling
 # ============================================================================
 
 
@@ -220,7 +219,6 @@ class HamiltonianMixin:
     Provides:
     - H(): Hamiltonian evaluation
     - dH_dm(): Hamiltonian derivative w.r.t. density
-    - get_hjb_hamiltonian_jacobian_contrib(): Jacobian for Newton methods
     - get_hjb_residual_m_coupling_term(): Coupling terms
 
     Required attributes from the inheriting class:
@@ -507,39 +505,6 @@ class HamiltonianMixin:
 
         # Call class-based Hamiltonian.dp() directly: dp(t, x, p, m)
         return H_class.dp(x=x, m=m_at_x, p=p, t=current_time)
-
-    def get_hjb_hamiltonian_jacobian_contrib(
-        self,
-        U_for_jacobian_terms: np.ndarray,
-        t_idx_n: int,
-    ) -> HamiltonianJacobians | None:
-        """
-        Compute Hamiltonian Jacobian components for advanced HJB solvers.
-
-        Returns structured Jacobian coefficients (diagonal, lower, upper) that form
-        a tridiagonal matrix for Newton/policy iteration schemes.
-
-        Issue #673: Class-based Hamiltonian API - uses H.jacobian_fd() method.
-
-        Args:
-            U_for_jacobian_terms: Current value function estimate, shape (Nx,)
-            t_idx_n: Time index for evaluation
-
-        Returns:
-            HamiltonianJacobians dataclass with diagonal, lower, upper components,
-            or None if not applicable.
-        """
-        # Issue #673: Get Jacobian from class-based Hamiltonian
-        H_class = self._hamiltonian
-        # Issue #1068: getattr with sentinel replaces hasattr() for optional-method check.
-        # Body remains pass: solver reads H.jacobian_fd() directly when it needs it.
-        if H_class is not None and getattr(H_class, "jacobian_fd", None) is not None:
-            # Solver will use H.jacobian_fd() directly when needed
-            # Return None here - let solver handle it with full context
-            pass
-
-        # No custom jacobian - return None (solver will use FD approximation)
-        return None
 
     def get_hjb_residual_m_coupling_term(
         self,
