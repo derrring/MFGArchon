@@ -50,6 +50,7 @@ from .base_hjb import (
     checked_inner_tolerance,
     hjb_residual_norm,
     hjb_step_threshold,
+    level_of_a_step,
 )
 
 logger = get_logger(__name__)
@@ -3814,15 +3815,21 @@ class HJBGFDMSolver(BaseHJBSolver):
         BACKTRACK_FACTOR = 0.5  # geometric step reduction
         MIN_ALPHA = 1e-6  # give up below this α
 
+        residual_at_start = _residual(u_current)[2]
+        # A wall's row that reads u itself is one entry: a Dirichlet point's, or that of a point with no weights. A Robin
+        # row would read it with more, and `_bc_row_for_point` refuses one unless its coefficient of u is 0
+        reads_u = [np.count_nonzero(row) == 1 for row, _ in self._value_form_bc_rows(time_idx).values()]
+        # The PDE residual at every point: a boundary row holds no running cost, so c would miss that part of it
+        level = level_of_a_step(lambda u: _residual(u)[1], u_n_plus_1, reads_u, float(self.problem.dt))
+        u_n_plus_1 = u_n_plus_1 - level
+        u_current = u_n_plus_1.copy()
         # The stop's bound, from the residual at U^{n+1}, which is the start, and the rows the BC writer does not replace
         # (#1885)
-        derivs, residual, residual_at_start, r0_norm = _residual(u_current)
         threshold = hjb_step_threshold(
             self.newton_tolerance, self._measure, u_n_plus_1, residual_at_start, self._pde_rows(), self.problem
         )
         for _newton_iter in range(self.max_newton_iterations):
-            if _newton_iter:
-                derivs, residual, _, r0_norm = _residual(u_current)
+            derivs, residual, _, r0_norm = _residual(u_current)
             if r0_norm <= threshold:
                 break
             if use_hamiltonian_batch:
@@ -3895,7 +3902,7 @@ class HJBGFDMSolver(BaseHJBSolver):
                     )
                 )
 
-        return u_current
+        return u_current + level
 
     def _compute_dH_dp_fd(
         self,
