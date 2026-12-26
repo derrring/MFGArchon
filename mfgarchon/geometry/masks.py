@@ -153,8 +153,7 @@ def _boundary_segment_mask_3d(
     range_max: float,
 ) -> NDArray[np.bool_]:
     """3D implementation of boundary segment mask (face segment)."""
-    # For 3D, edge now specifies a face
-    # This is a simplified implementation - full 3D would need more parameters
+    # For 3D, edge specifies a face
     # Note: grid_shape, domain_bounds, edge, range_min, range_max are intentionally
     # unused as this is not yet implemented
     _ = (grid_shape, domain_bounds, edge, range_min, range_max)

@@ -1,5 +1,5 @@
 """
-Who builds a discretisation's differential operators (#3128): one constructor per kind.
+Who builds a discretisation's differential operators: one constructor per kind.
 
 ``laplacian_operator``, ``gradient_operator``, ``divergence_operator`` and ``advection_operator`` take the geometry the
 field lives on and read its spacing, shape and periodic axes, so a caller cannot state them a second time. A

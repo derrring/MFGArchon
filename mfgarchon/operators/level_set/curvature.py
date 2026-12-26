@@ -26,8 +26,6 @@ Mathematical Background:
 References:
 - Osher & Fedkiw (2003): Level Set Methods, Chapter 3
 - Sethian (1999): Level Set Methods and Fast Marching Methods, Section 2.4
-
-Created: 2026-01-18 (Issue #592 Milestone 3.1.3)
 """
 
 from __future__ import annotations

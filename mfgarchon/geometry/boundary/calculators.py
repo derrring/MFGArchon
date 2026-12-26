@@ -3,8 +3,6 @@ Concrete topology and calculator implementations for boundary conditions.
 
 This module contains the concrete implementations of the Topology and
 BoundaryCalculator protocols, plus the LinearConstraint dataclass.
-
-Extracted from applicator_base.py (mechanical refactor, no logic changes).
 """
 
 from __future__ import annotations
@@ -127,8 +125,6 @@ class NeumannCalculator:
         => u_ghost = u_interior + dx*g
 
     The separation is `dx` on either centring and du/dn already carries the wall's direction.
-    This docstring said `2*dx` until #1936; that is the formula #1972 removed from the body it
-    describes, and it was the fourth surviving copy of it.
 
     Supports vectorized operations for efficient array processing.
     """
@@ -164,11 +160,8 @@ class NeumannCalculator:
         **kwargs,
     ) -> T:
         """Compute ghost value for Neumann BC (vectorized)."""
-        # No `side` and no centring: `_flux_value` is du/dn, which carries the direction, and the
-        # ghost-to-interior separation is `dx` for both centrings (#1972). This wrapper previously
-        # multiplied by an outward sign and reached the `2*dx` branch, so it disagreed with the live
-        # applicator path by a factor of 2 AND by a sign at the min wall -- 0.0 against 1.5 for
-        # u0=1, dx=0.25, value=2.
+        # No `side` and no centring: `_flux_value` is du/dn, which carries the direction, and the ghost-to-interior
+        # separation is `dx` for both centrings.
         return ghost_cell_neumann(interior_value, self._flux_value, dx)
 
     def __repr__(self) -> str:
@@ -215,15 +208,11 @@ class RobinCalculator:
     ) -> T:
         """Compute ghost value for Robin BC (vectorized).
 
-        `side` is accepted for the protocol and not used: `rhs_value` carries `du/dn`, which
-        already has the wall's direction. Deriving an outward sign from `side` and passing it on
-        is what #2063 removed -- this was the only caller in the package that did, and it was the
-        only one getting a wrong answer, inverting the vertex-centred min wall.
+        `side` is accepted for the protocol and not used: `rhs_value` carries `du/dn`, which already has the wall's
+        direction: a sign derived from `side` would invert the min wall.
         """
-        # grid_type by KEYWORD, not position. Passed positionally it lands on whatever slot
-        # follows `dx`, so reintroducing an `outward_normal_sign` parameter would silently rebind
-        # GridType onto it and fall back to cell-centred -- mutation-tested: that restoration
-        # leaves 51/51 green. The keyword makes the binding structural rather than lucky (#2063).
+        # grid_type by keyword and not by position: a parameter inserted after `dx` would otherwise take its slot, and
+        # the call fall back to cell-centred with no error.
         return ghost_cell_robin(
             interior_value,
             self._rhs_value,
@@ -303,12 +292,8 @@ class LinearExtrapolationCalculator:
             Ghost value = 2*u_0 - u_1
         """
         if second_interior_value is None:
-            # #2059: this returned `interior_value` -- the zero-GRADIENT ghost, a DIFFERENT
-            # boundary condition silently substituted for the one requested. It was not a rare
-            # fallback either: `GhostBuffer.update()` never supplied the argument, so on that path
-            # it was the ONLY branch that ever ran, and every EXTRAPOLATION_LINEAR request served
-            # through it got a Neumann-0 wall. The caller now supplies it, from the same cells
-            # `pad_array_with_ghosts` uses.
+            # The zero-gradient ghost would be a different boundary condition from the one requested, so a missing
+            # second value is refused. The caller supplies it from the cells `pad_array_with_ghosts` uses.
             raise ValueError(
                 "LinearExtrapolationCalculator requires second_interior_value: the ghost is "
                 "2*u_0 - u_1 and u_1 is not optional. Returning u_0 instead would impose the "
@@ -355,12 +340,8 @@ class QuadraticExtrapolationCalculator:
             Ghost value = 3*u_0 - 3*u_1 + u_2
         """
         if second_interior_value is None or third_interior_value is None:
-            # #2059: this degraded quadratic -> linear -> edge extension without telling anyone,
-            # so a caller asking for EXTRAPOLATION_QUADRATIC could receive any of three different
-            # boundary conditions depending on how many arguments happened to arrive. The
-            # `pad_array_with_ghosts` path already refuses when the grid cannot carry the stencil,
-            # with the reason "Refuse rather than silently dropping to a lower order"; this now
-            # agrees with it.
+            # A lower-order extrapolation would be a different boundary condition from the one requested, so a missing
+            # value is refused, as `pad_array_with_ghosts` refuses a grid that cannot carry the stencil.
             raise ValueError(
                 "QuadraticExtrapolationCalculator requires second_interior_value and "
                 "third_interior_value: the ghost is 3*u_0 - 3*u_1 + u_2. Silently dropping to "
@@ -380,8 +361,7 @@ class ZeroFluxCalculator:
     For advection-diffusion equations, this ensures the total flux
     J = v*rho - D*grad(rho) vanishes at the boundary, preserving mass conservation.
 
-    Formula, and it depends on `grid_type` -- this line named only the cell-centred one until
-    #2068:
+    Formula, which depends on `grid_type`:
         cell-centred:   u_ghost = (2D + v*dx) / (2D - v*dx) * u_interior     (2nd order)
         vertex-centred: u_ghost = (D + v*dx) / D * u_interior                (1st order)
 
@@ -392,12 +372,10 @@ class ZeroFluxCalculator:
 
     **For zero gradient (du/dn = 0), use ZeroGradientCalculator instead.**
 
-    Supports vectorized operations for efficient array processing -- for the interior values and for
-    `drift_velocity`, which may be a field. `diffusion_coeff` may NOT: `ghost_cell_fp_no_flux`
-    refuses more than one element at either centring (#2128), so a `ZeroFluxCalculator` constructed
-    with an array `diffusion_coeff` raises `NotImplementedError` at `compute` time even though the
-    constructor accepts it. Before #2128 the same call raised `ValueError` on the cell path and
-    answered on the vertex path; #2128 made the two agree by refusing both.
+    Supports vectorized operations for efficient array processing -- for the interior values and for `drift_velocity`,
+    which may be a field. `diffusion_coeff` may NOT: `ghost_cell_fp_no_flux` refuses more than one element at either
+    centring, so a `ZeroFluxCalculator` constructed with an array `diffusion_coeff` raises `NotImplementedError` at
+    `compute` time even though the constructor accepts it.
     """
 
     def __init__(
@@ -447,7 +425,7 @@ class ZeroFluxCalculator:
             self._diffusion,
             dx,
             outward_sign,
-            grid_type=self._grid_type,  # keyword, for the reason given in RobinCalculator (#2063)
+            grid_type=self._grid_type,  # keyword, for the reason given in RobinCalculator
         )
 
     def __repr__(self) -> str:
@@ -458,7 +436,6 @@ class ZeroFluxCalculator:
 # LinearConstraint: Bridge between Ghost Cells and Matrix Assembly
 # =============================================================================
 #
-# The "Tier-Based Coefficient Folding" pattern from bc_architecture_analysis.md
 #
 # For EXPLICIT schemes: Ghost cells are filled with computed values
 #   u_ghost = Calculator.compute(u_inner, dx)

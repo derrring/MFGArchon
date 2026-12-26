@@ -1,29 +1,10 @@
 """
 Spectral diagnostics for a discretized operator with boundary conditions applied.
 
-**This module reports numbers. It does not return a stability verdict.**
-
-That is deliberate, and it is what this module is for. Its predecessor claimed to implement
-"GKS (Gustafsson-Kreiss-Sundström) stability analysis" and returned ``stable: bool`` from three
-``pde_type`` branches. It was not GKS -- GKS is a normal-mode/Laplace-transform theory for
-hyperbolic initial-boundary value problems, producing a Kreiss determinant condition on the
-boundary scheme, whereas what was computed is the spectrum of a semi-discrete operator. All three
-branches were defective in different ways (Issue #1859), which is the signature of one function
-made to serve three incompatible theories:
-
-- parabolic sampled the wrong end of the spectrum on its sparse path, reporting stable for an
-  operator with max Re(lambda) = +0.1;
-- hyperbolic compared max|Im(lambda)| against 10*max|lambda|, both reduced from the same array --
-  a tautology, since |Im z| <= |z| for every complex z, so no input returned False;
-- elliptic answered a whole-spectrum question ("do all eigenvalues share a sign") from a
-  one-ended truncated sample.
-
-A survey of the field found no production PDE library ships a GKS/Kreiss-Lopatinskii checker. The
-one research package that does (``boundaryscheme``, Boutin-Le Barbenchon-Seguin) is restricted to
-1D scalar constant-coefficient one-step explicit schemes and does not enforce its own CFL
-hypothesis. What production codes ship instead is exactly what is here: the ingredients, as
-numbers, with no verdict attached -- see Trixi.jl's ``jacobian_ad_forward``, whose documented use
-records a measured growth rate and wraps it in no boolean at all.
+**This module reports numbers. It does not return a stability verdict.** In particular it is not a GKS
+(Gustafsson-Kreiss-Sundström) analysis: that is a normal-mode/Laplace-transform theory for hyperbolic initial-boundary
+value problems, which produces a Kreiss determinant condition on the boundary scheme, whereas what is computed here is
+the spectrum of a semi-discrete operator.
 
 **What the two abscissas mean.** For ``du/dt = L u``:
 
@@ -33,10 +14,8 @@ records a measured growth rate and wraps it in no boolean at all.
 - The **numerical abscissa** ``omega(L) = lambda_max((L + L^H)/2)`` is *sufficient*:
   ``||exp(tL)||_2 <= exp(t*omega)`` for all t >= 0. So ``omega <= 0`` proves non-expansiveness.
 
-``alpha <= omega`` always. Between them the answer is genuinely open, and transient growth lives
-there; that gap is why a single boolean was the wrong return type.
-
-Both are reported. Neither is thresholded here.
+``alpha <= omega`` always. Between them the answer is open, and transient growth lives there, so both are reported and
+neither is thresholded here.
 
 **References**:
 
@@ -44,8 +23,6 @@ Both are reported. Neither is thresholded here.
     Methods. Wiley. -- for the GKS theory this module does NOT implement.
 [2] Trefethen, L. N., & Embree, M. (2005). Spectra and Pseudospectra. Princeton. -- for why the
     spectral abscissa is insufficient for non-normal operators.
-
-Created: 2026-01-18 (Issue #593 Phase 4.2). Rescoped 2026-08-08 (Issue #1859).
 """
 
 from __future__ import annotations
@@ -125,10 +102,9 @@ def spectral_diagnostics(
         operator: Sparse or dense (N, N) matrix -- the spatial discretization including BCs.
         description: Label for reporting.
         num_eigenvalues: How many to compute on the sparse path. Default min(50, N-2).
-        full_spectrum: Force the dense solver so every eigenvalue is computed. Required for any
-            statement about the whole spectrum (definiteness, `min_real_part`); a truncated solve
-            samples one end, and the other end is where a sign change would sit. Costs O(N^3):
-            about 2s and 32MB at N=2000, measured.
+        full_spectrum: Force the dense solver so every eigenvalue is computed. Required for any statement about the
+            whole spectrum (definiteness, `min_real_part`); a truncated solve samples one end, and the other end is
+            where a sign change would sit. Costs O(N^3) time and O(N^2) memory.
         with_numerical_abscissa: Compute lambda_max((L + L^H)/2). This is the only quantity here
             that bounds ||exp(tL)||, so it is on by default.
         max_dense_size: Refuse `full_spectrum` above this N rather than silently truncating.
@@ -168,9 +144,8 @@ def spectral_diagnostics(
         if use_dense:
             eigenvalues = np.linalg.eigvals(operator.toarray())
         else:
-            # 'LR' -- largest REAL part, which is what the spectral abscissa is. Asking for
-            # 'LM' (largest magnitude) returns the most negative eigenvalues of a discretized
-            # Laplacian and misses the end that decides growth entirely (Issue #1859).
+            # 'LR' -- largest REAL part, which is what the spectral abscissa is. Asking for 'LM' (largest magnitude)
+            # returns the most negative eigenvalues of a discretized Laplacian and misses the end that decides growth.
             eigenvalues, _ = eigs(operator, k=num_eigenvalues, which="LR", tol=1e-6)
     except Exception:
         logger.warning("Sparse eigensolver failed for N=%d, falling back to dense solver", n)
@@ -189,11 +164,9 @@ def spectral_diagnostics(
                     eigsh(symmetric_part, k=1, which="LA", tol=1e-6, return_eigenvectors=False)[0]
                 )
             except ArpackError:
-                # Deliberately not silenced into `None`. This is the only quantity here that
-                # bounds ||exp(tL)||, so dropping it quietly would leave the caller holding the
-                # necessary condition alone -- which is the state that made the retired API
-                # misleading in the first place. Fall back to the exact solver when that is
-                # affordable, and otherwise let the failure through.
+                # Deliberately not silenced into `None`. This is the only quantity here that bounds ||exp(tL)||, so
+                # dropping it quietly would leave the caller holding the necessary condition alone. Fall back to the
+                # exact solver when that is affordable, and otherwise let the failure through.
                 if max_dense_size < n:
                     raise
                 logger.warning("ARPACK failed on the symmetric part at N=%d; using dense", n)

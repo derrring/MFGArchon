@@ -1,4 +1,4 @@
-"""Linear interpolation of a grid field at arbitrary points, as a matrix (#3128)."""
+"""Linear interpolation of a grid field at arbitrary points, as a matrix."""
 
 from __future__ import annotations
 

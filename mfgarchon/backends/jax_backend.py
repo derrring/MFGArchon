@@ -67,9 +67,7 @@ class JAXBackend(BaseBackend):
             )
 
         self.jit_compile = jit_compile
-        # Issue #1068: explicit None-init for JIT cache slots — replaces hasattr
-        # duck-typing per CLAUDE.md "Object Shape Stability". Also helps Numba/JAX
-        # static analyzers track the Optional[Callable] type.
+        # The JIT cache slots, None until compiled.
         self._jit_hamiltonian: Callable | None = None
         self._jit_optimal_control: Callable | None = None
         super().__init__(device=device, precision=precision, **kwargs)
@@ -79,10 +77,9 @@ class JAXBackend(BaseBackend):
         import jax
 
         # Set precision
-        # Through the single owner (#1923). This is the only write that may turn x64 OFF, because
-        # it is the only one representing something the USER asked for; the library's internal
-        # float64 requirements go through `require_x64` and fail loud against it rather than
-        # silently overwriting it.
+        # Through the single owner. This is the only write that may turn x64 OFF, because it is the only one
+        # representing something the USER asked for; the library's internal float64 requirements go through
+        # `require_x64` and fail loud against it rather than silently overwriting it.
         from mfgarchon.utils.acceleration.jax_precision import set_x64_policy
 
         if self.precision == "float32":
@@ -256,7 +253,7 @@ class JAXBackend(BaseBackend):
                     }
             return None
         except (RuntimeError, AttributeError, OSError) as e:
-            # Issue #547: GPU memory query can fail for various reasons
+            # GPU memory query can fail for various reasons
             logger.debug("Failed to get JAX GPU memory stats: %s", e)
             return None
 

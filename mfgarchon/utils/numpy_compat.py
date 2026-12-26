@@ -139,7 +139,6 @@ else:
         raise RuntimeError("No trapezoidal integration function available")
 
 
-# Export the main function for backward compatibility
 __all__ = [
     "ensure_numpy_compatibility",
     "get_numpy_info",

@@ -60,14 +60,14 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 #: How finely `BoundaryConditions.face_cell_centres` samples a face for a placement it cannot cut exactly (an
-#: ``sdf_region``, a ``normal_direction`` read from ``domain_sdf``): at most this many lattice cells per face, ``n`` equal
-#: parts along each of the face's axes -- 1024 on an edge of a 2-D box, 32 x 32 on a face of a 3-D one (#2490 B1e-2).
+#: ``sdf_region``, a ``normal_direction`` read from ``domain_sdf``): at most this many lattice cells per face, ``n``
+#: equal parts along each of the face's axes -- 1024 on an edge of a 2-D box, 32 x 32 on a face of a 3-D one.
 FACE_LATTICE_CELLS = 1024
 
 
 @dataclass(frozen=True, eq=False)
 class BoundaryFacets:
-    """A mesh's boundary facets, as `BoundaryConditions.segments_for_facets` reads them (#2512 row B1, stage B1b).
+    """A mesh's boundary facets, as `BoundaryConditions.segments_for_facets` reads them.
 
     ``midpoints`` and ``normals`` (outward, unit) hold one row per facet. ``tags`` maps each tag of the mesh to the
     rows of the boundary facets it holds; ``off_boundary`` names the tags that also hold facets inside the domain.
@@ -98,12 +98,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         dimension: Spatial dimension of the problem (1, 2, 3, ...) or None for lazy binding.
             When None, dimension will be inferred when BC is attached to a Geometry.
         segments: List of BC segments (ordered by priority)
-        default_bc: Fallback BC type for points/segments that match no explicit
-            segment. ``None`` (the default) means *unspecified*: resolving a
-            fall-through point then raises instead of silently applying a default
-            (Issue #1100).
-            Set explicitly (e.g. ``BCType.NO_FLUX``) when segments may not cover
-            every boundary point.
+        default_bc: Fallback BC type for points/segments that match no explicit segment. ``None`` (the default) means
+            *unspecified*: resolving a fall-through point then raises instead of silently applying a default. Set
+            explicitly (e.g. ``BCType.NO_FLUX``) when segments may not cover every boundary point.
         default_value: Default BC value when no segment matches
         domain_bounds: Domain bounds array of shape (dimension, 2) for rectangular domains
         domain_sdf: Signed distance function for general/Lipschitz domains
@@ -132,8 +129,8 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
     dimension: int | None = None
     segments: list[BCSegment] = field(default_factory=list)
-    # Issue #1100: None = "unspecified" (no silent fallback). Resolving a
-    # fall-through point with default_bc is None fails loud via _resolve_default_bc.
+    # None = "unspecified" (no silent fallback). Resolving a fall-through point with default_bc is None fails loud via
+    # _resolve_default_bc.
     default_bc: BCType | None = None
     default_value: float = 0.0
 
@@ -146,15 +143,13 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
     # Corner handling (important for Lipschitz domains with re-entrant corners)
     corner_strategy: Literal["priority", "average", "mollify"] = "priority"
     corner_mollification_radius: float = 0.1
-    # #2512 row B1: the geometry this BC is bound to, held weakly, so that nothing has to be threaded through the call
-    # sites that pad or construct: an owner query made deep in an operator -- a ghost pad inside a Laplacian -- has no
-    # geometry argument. Written only by `bind_geometry`, which a grid calls on the BC it stores. The owner reads it
-    # only when a query passes no geometry; a reader that holds the geometry passes it. A query that passes none, on a
-    # BC bound to no geometry, for a placement only a grid decides, is refused by name. Not compared and not shown.
-    # Where this lives (on the BC, or held by the applicators and threaded) is revisited after #2512's B1e (user
-    # direction, 2026-10-13).
+    # The geometry this BC is bound to, held weakly, so that nothing has to be threaded through the call sites that pad
+    # or construct: an owner query made deep in an operator -- a ghost pad inside a Laplacian -- has no geometry
+    # argument. Written only by `bind_geometry`, which a grid calls on the BC it stores. The owner reads it only when a
+    # query passes no geometry; a reader that holds the geometry passes it. A query that passes none, on a BC bound to
+    # no geometry, for a placement only a grid decides, is refused by name. Not compared and not shown.
     _geometry_ref: Any = field(default=None, repr=False, compare=False)
-    #: The B1 owner's memo, filled by its one writer, `_owner_memo`, after the build: a listed cache (#3092)
+    #: The face owner's memo, filled by its one writer, `_owner_memo`, after the build: a listed cache (#3092)
     _listed_caches: ClassVar[frozenset[str]] = frozenset({"_b1_owner_cache"})
 
     def __post_init__(self):
@@ -168,9 +163,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
     def _refuse_missing_axes(self, dimension: int) -> None:
         """Refuse a segment placed on a face of an axis a ``dimension``-D domain lacks: it can govern no location,
-        whichever reader asks, and would be dropped (#2512 row B1, ruling (c)). Needs only the dimension, so it runs
-        wherever the dimension becomes known -- construction, `bind_dimension` (a `replace`, so construction again),
-        and a geometry handing it to an unbound BC -- rather than in one reader's path."""
+        whichever reader asks, and would be dropped. Needs only the dimension, so it runs wherever the dimension
+        becomes known -- construction, `bind_dimension` (a `replace`, so construction again), and a geometry handing
+        it to an unbound BC -- rather than in one reader's path."""
         for segment in self.segments:
             if segment.boundary is None or segment.boundary == "all":
                 continue
@@ -225,9 +220,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
     def bind_geometry(self, geometry: Any) -> BoundaryConditions:
         """This BC bound to ``geometry``: its dimension, and the geometry the owner decides a placement on when a reader
-        asks without one (#2512 row B1). Returns ``self`` when it is already bound to this geometry, and otherwise a
-        copy, so binding a BC that two solves share never redirects the other one's queries. What `wrapped_axes`
-        refuses is refused here (#3125)."""
+        asks without one. Returns ``self`` when it is already bound to this geometry, and otherwise a copy, so binding
+        a BC that two solves share never redirects the other one's queries. What `wrapped_axes` refuses is refused
+        here."""
         bound = self.bind_dimension(geometry.dimension)
         wrapped_axes(bound, geometry)
         if bound._geometry_ref is not None and bound._geometry_ref() is geometry:
@@ -241,13 +236,13 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         return self._geometry_ref()
 
     def __getstate__(self) -> dict[str, Any]:
-        """Pickle and copy this BC without the owner's two weak references: the binding (`_geometry_ref`) and the
-        memo (`_owner_memo`). A weak reference cannot be pickled, so a problem holding a bound or queried BC could
-        not cross a process pool (#2634, review 2); and a copy that kept the binding would decide its placements on
-        the original's grid. The copy is unbound, and a grid that holds it binds it again (`TensorProductGrid`'s
-        ``__setstate__``). A copy of the same BC held elsewhere -- deep-copied beside its grid, say -- stays unbound,
-        and a query on it without a geometry is decided on ``domain_bounds``; the library holds a grid's BC only on
-        the grid. Built on `_RefusesWritesOnceBuilt`'s, so the state carries no mark (#3092)."""
+        """Pickle and copy this BC without the owner's two weak references: the binding (`_geometry_ref`) and the memo
+        (`_owner_memo`). A weak reference cannot be pickled, so a problem holding a bound or queried BC could not
+        cross a process pool; and a copy that kept the binding would decide its placements on the original's grid. The
+        copy is unbound, and a grid that holds it binds it again (`TensorProductGrid`'s ``__setstate__``). A copy of
+        the same BC held elsewhere -- deep-copied beside its grid, say -- stays unbound, and a query on it without a
+        geometry is decided on ``domain_bounds``; the library holds a grid's BC only on the grid. Built on
+        `_RefusesWritesOnceBuilt`'s, so the state carries no mark (#3092)."""
         state = super().__getstate__()
         state["_geometry_ref"] = None
         state.pop("_b1_owner_cache", None)
@@ -283,9 +278,8 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         """
         Check if this is a uniform BC (single segment covering all boundaries).
 
-        Uniform BCs have exactly one segment with no boundary restriction. A marked region
-        (``region_name``) is a restriction: read as uniform, one region-named segment governed every
-        face and ``default_bc`` was never consulted (#2472).
+        Uniform BCs have exactly one segment with no boundary restriction. A marked region (``region_name``) is a
+        restriction.
         """
         if len(self.segments) != 1:
             return False
@@ -309,7 +303,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
     @property
     def uniform_segment(self) -> BCSegment | None:
-        """A segment whose condition every location of the boundary carries, or ``None`` (#2512 row B1).
+        """A segment whose condition every location of the boundary carries, or ``None``.
 
         Decided by the owner's one sameness rule, `_same_condition` (type, value, flux capacity, Robin coefficients),
         and not by asking :meth:`segment_for_face` on each face: when every condition the BC can impose is the same,
@@ -341,9 +335,6 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
         For uniform BCs, returns the type string (e.g., "no_flux", "dirichlet").
         For mixed BCs, raises ValueError - use segments directly.
-
-        This property provides compatibility with code expecting the old
-        BoundaryConditions.type attribute.
         """
         segment = self.uniform_segment
         if segment is None:
@@ -372,10 +363,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
     def _resolve_default_bc(self, context: str) -> BCType:
         """Return ``default_bc`` for a fall-through point, or fail loud if unset.
 
-        Issue #1100: ``default_bc`` is ``None`` when the user never specified a
-        fallback. A point/segment that matches no explicit BC segment falls
-        through to ``default_bc``; silently substituting a default is wrong
-        physics, so resolution raises here instead of guessing.
+        ``default_bc`` is ``None`` when the user never specified a fallback. A point/segment that matches no explicit
+        BC segment falls through to ``default_bc``; silently substituting a default is wrong physics, so resolution
+        raises here instead of guessing.
 
         Args:
             context: Caller name, surfaced in the error for debuggability.
@@ -395,9 +385,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         return self.default_bc
 
     # ------------------------------------------------------------------------------------------
-    # Row B1 (#2512): which segment governs a boundary location. One placement rule, two questions:
-    # a face (readers that impose one condition per face) and a point (readers that resolve per point).
-    # Every reader asks here; none places a segment by its own reading of the placement fields.
+    # Which segment governs a boundary location. One placement rule, two questions: a face (readers that impose one
+    # condition per face) and a point (readers that resolve per point). Every reader asks here; none places a segment by
+    # its own reading of the placement fields.
     # ------------------------------------------------------------------------------------------
 
     def segment_for_face(
@@ -406,7 +396,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         geometry: Any = None,
         equivalent: Callable[[BCSegment, BCSegment], bool] | None = None,
     ) -> BCSegment:
-        """The segment that governs ``face`` where one condition is imposed per face (#2512 row B1).
+        """The segment that governs ``face`` where one condition is imposed per face.
 
         **The order on a face**, written here and nowhere else: (1) ``priority``, descending; (2) then
         specificity, with two levels -- a segment with no placement field or with ``boundary="all"`` is
@@ -427,12 +417,11 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         - ``normal_direction``: the face whose outward normal is within ``normal_tolerance`` of it.
         - no placement field: every face.
 
-        A segment that covers PART of the face at a higher priority than the one governing the rest is
-        refused by name unless the two impose the same condition -- ``equivalent(part, governing)``,
-        by default the same type, value and Robin coefficients -- because one condition per face
-        cannot represent both, and either reading would silently drop the other (#2472, #2490). A
-        consumer that needs less than the whole condition (an operation, say) passes its own
-        ``equivalent``. A placement this reader cannot decide (a ``boundary`` naming no box face, an
+        A segment that covers PART of the face at a higher priority than the one governing the rest is refused by name
+        unless the two impose the same condition -- ``equivalent(part, governing)``, by default the same type, value
+        and Robin coefficients -- because one condition per face cannot represent both, and either reading would
+        silently drop the other. A consumer that needs less than the whole condition (an operation, say) passes its
+        own ``equivalent``. A placement this reader cannot decide (a ``boundary`` naming no box face, an
         ``sdf_region`` with no grid) is refused. Nothing governing the face gives ``default_bc``
         (:meth:`_default_segment`), which is refused when unset or ROBIN.
 
@@ -482,8 +471,8 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         context: str,
         whole_bc_check: bool = True,
     ) -> tuple[BCSegment | None, BCSegment | None]:
-        """The face owner's steps, in one place (#2512 row B1): :meth:`segment_for_face` refuses on their outcome,
-        and a point at a corner (:meth:`segment_for_point`) reads it.
+        """The face owner's steps, in one place: :meth:`segment_for_face` refuses on their outcome, and a point at a
+        corner (:meth:`segment_for_point`) reads it.
 
         The whole-BC check (:meth:`_refuse_shadowed_segments`) runs first, and its refusals raise; a point at a corner
         asks without it (``whole_bc_check=False``, :meth:`_corner_face_at_point`). Then, in the face
@@ -520,9 +509,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
     def placed_segments(self) -> list[BCSegment]:
         """The segments placed by anything but a face label: by ``region``, ``sdf_region``, ``region_name`` or
-        ``normal_direction`` (#2490). A reader that resolves whole faces by label alone sends a BC carrying one down its
-        per-point path. An unmarked ``region_name`` such as ``"x_max"`` and an axis-aligned ``normal_direction`` count,
-        conservatively, although each decides a whole face (:meth:`segments_placed_off_face_labels`)."""
+        ``normal_direction``. A reader that resolves whole faces by label alone sends a BC carrying one down its
+        per-point path. An unmarked ``region_name`` such as ``"x_max"`` and an axis-aligned ``normal_direction``
+        count, conservatively, although each decides a whole face (:meth:`segments_placed_off_face_labels`)."""
         return [
             seg
             for seg in self.segments
@@ -534,17 +523,17 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
     def segments_answered_off_box_faces(self) -> list[BCSegment]:
         """The segments this owner can answer at a point on no face of its box: all but those placed on one face by name,
-        ``boundary`` set and not ``"all"``. `BCSegment.matches_point` returns False for those when no face is passed, and
-        a point on no face of the box lies on none, so they are answered on the box alone. A ``region``, an
-        ``sdf_region``, a ``normal_direction`` or a ``region_name`` with no such ``boundary``, ``boundary="all"`` and no
-        placement at all can each be answered off it (#2733)."""
+        ``boundary`` set and not ``"all"``. `BCSegment.matches_point` returns False for those when no face is passed,
+        and a point on no face of the box lies on none, so they are answered on the box alone. A ``region``, an
+        ``sdf_region``, a ``normal_direction`` or a ``region_name`` with no such ``boundary``, ``boundary="all"`` and
+        no placement at all can each be answered off it."""
         return [seg for seg in self.segments if seg.boundary is None or seg.boundary == "all"]
 
     def segments_placed_off_face_labels(self) -> list[BCSegment]:
         """The segments a reader that integrates over whole box faces cannot place where it can matter to a DIRICHLET
-        condition (#2490, #2717): those placed by ``region``, by ``sdf_region``, or by a ``region_name`` that the bound
-        grid marks or that is no face label, and that are DIRICHLET, come before a DIRICHLET segment in the face order,
-        or sit beside a DIRICHLET ``default_bc``.
+        condition: those placed by ``region``, by ``sdf_region``, or by a ``region_name`` that the bound grid marks or
+        that is no face label, and that are DIRICHLET, come before a DIRICHLET segment in the face order, or sit
+        beside a DIRICHLET ``default_bc``.
 
         A face label -- ``boundary``, an unmarked ``region_name`` such as ``"x_max"``, or ``"all"`` -- and
         ``normal_direction`` on an axis-aligned face decide a whole face exactly. A ``region``, an ``sdf_region`` and a
@@ -576,7 +565,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         geometry: Any = None,
         equivalent: Callable[[BCSegment, BCSegment], bool] | None = None,
     ) -> BCSegment:
-        """The segment that governs a node shared by several faces -- a corner, or an edge in 3-D (#2512 B1).
+        """The segment that governs a node shared by several faces -- a corner, or an edge in 3-D.
 
         Each face's own segment comes from :meth:`segment_for_face`; ``corner_strategy`` then chooses among
         them (:meth:`_corner_choice`). A point at the corner is resolved at the point (:meth:`segment_for_point`).
@@ -592,10 +581,10 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         """For a reader that writes conditions face by face: every node of a ``shape`` grid that several faces share,
         with the segment that governs it and the face whose segment it is (:meth:`segment_for_corner`, asked with the
         reader's own ``equivalent``). The reader writes its faces, then writes each node's segment, along that face,
-        at the node, so the node takes the owner's choice whatever order the faces were written in (#2512 row B1).
-        Under ``corner_strategy="average"`` or ``"mollify"`` a node whose faces' segments impose different conditions
-        is refused here. An axis the query's geometry declares periodic has no face, so its end nodes are on the faces
-        of the other axes only (#3125)."""
+        at the node, so the node takes the owner's choice whatever order the faces were written in. Under
+        ``corner_strategy="average"`` or ``"mollify"`` a node whose faces' segments impose different conditions is
+        refused here. An axis the query's geometry declares periodic has no face, so its end nodes are on the faces of
+        the other axes only."""
         geometry = self._query_geometry(geometry)
         periodic = frozenset(wrapped_axes(self, geometry))
         key = ("corner nodes", tuple(shape), equivalent)
@@ -610,8 +599,8 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
     def box_faces(self, ndim: int, geometry: Any = None) -> list[BoundaryFace]:
         """The faces of an ``ndim`` box, for a reader that writes conditions face by face: both faces of each axis but
-        those of an axis the query's geometry declares periodic, which has none (#3125). The query's geometry is
-        ``geometry``, else the one this BC is bound to."""
+        those of an axis the query's geometry declares periodic, which has none. The query's geometry is ``geometry``,
+        else the one this BC is bound to."""
         periodic = wrapped_axes(self, self._query_geometry(geometry))
         return [BoundaryFace(axis, side) for axis in range(ndim) if axis not in periodic for side in ("min", "max")]
 
@@ -650,36 +639,32 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         axis_names: dict[int, str] | None = None,
         equivalent: Callable[[BCSegment, BCSegment], bool] | None = None,
     ) -> BCSegment:
-        """The segment that governs the boundary point ``point`` (#2512 row B1).
+        """The segment that governs the boundary point ``point``.
 
         The point-level reading of the same placement rule as :meth:`segment_for_face`, each segment
         tested by :meth:`BCSegment.matches_point`: on a face that one governs whole, both answer the
         same. The faces a point lies on are read from ``domain_bounds``, or, when the BC carries none, from
         the bounds of the geometry the query is decided on (``geometry``, else the grid this BC is bound to).
 
-        **A point at a corner is resolved at the point** (user ruling, 2026-10-14). Without ``face``, a point
-        on several faces takes each face's own segment, read at the point only where a partial cover keeps the face
-        from answering (:meth:`_face_resolution`): a ``region``, ``sdf_region`` or marked ``region_name`` covering
-        part of it ahead of the segment governing the rest with another condition, or covering part of a face no
-        segment covers whole and whose ``default_bc`` does not answer. Then the segment holding the point on that
-        face (this method with ``face``) stands in. Every other refusal stands, except the face owner's whole-BC
-        check, which a point does not
-        run (#2490 B1e-2): it reads which segments govern a face on a grid's nodes, the face family's points, so a
-        reader's admission of a BC depended on whether its points included a corner. A point reader checks its own
-        points instead (:meth:`refuse_segments_governing_no_point`). ``corner_strategy`` then chooses among them in the
-        corner order (:meth:`_corner_choice`). Both steps are asked with ``equivalent``, so wherever the node asked with
-        the same ``equivalent`` answers, the point gives the node's segment; and where the node refuses only because a
-        face is partly covered or for the whole BC, the point answers.
-        With ``face``, the point is read on that face alone and the corner rule does not apply.
+        **A point at a corner is resolved at the point**. Without ``face``, a point on several faces takes each face's
+        own segment, read at the point only where a partial cover keeps the face from answering
+        (:meth:`_face_resolution`): a ``region``, ``sdf_region`` or marked ``region_name`` covering part of it ahead
+        of the segment governing the rest with another condition, or covering part of a face no segment covers whole
+        and whose ``default_bc`` does not answer. Then the segment holding the point on that face (this method with
+        ``face``) stands in. Every other refusal stands, except the face owner's whole-BC check, which a point does
+        not run: it reads which segments govern a face on a grid's nodes, the face family's points, so a reader's
+        admission of a BC would depend on whether its points include a corner. A point reader checks its own points
+        instead (:meth:`refuse_segments_governing_no_point`). ``corner_strategy`` then chooses among them in the
+        corner order (:meth:`_corner_choice`). Both steps are asked with ``equivalent``, so wherever the node asked
+        with the same ``equivalent`` answers, the point gives the node's segment; and where the node refuses only
+        because a face is partly covered or for the whole BC, the point answers. With ``face``, the point is read on
+        that face alone and the corner rule does not apply.
 
-        **A point read on a face is read at its nearest point of the box** (#2780), by every placement region
-        (``region``, ``sdf_region``, ``region_name``). A particle past a wall, read on the face it crossed, takes the
-        segment holding that nearest point, which stands in for the point where it crossed until #2733 passes that
-        point. Before, only a marked ``region_name`` read it there: a ``region`` exit holding only the face's own
-        coordinate never held a stepped point, and an ``sdf_region`` exit held only the stepped points inside it, so
-        the others crossed it under ``default_bc``. A point on no face is read where it is. The outward normal a
-        ``normal_direction`` reads under ``domain_sdf`` is read at the point as asked: moved onto a corner of a box
-        SDF, it would read the kink's diagonal.
+        **A point read on a face is read at its nearest point of the box**, by every placement region (``region``,
+        ``sdf_region``, ``region_name``). A particle past a wall, read on the face it crossed, takes the segment
+        holding that nearest point, which stands in for the point where it crossed. A point on no face is read where
+        it is. The outward normal a ``normal_direction`` reads under ``domain_sdf`` is read at the point as asked:
+        moved onto a corner of a box SDF, it would read the kink's diagonal.
 
         Args:
             point: Spatial coordinates, shape (dimension,).
@@ -710,9 +695,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         self, point: np.ndarray, face: BoundaryFace | str | None, geometry: Any, tolerance: float, reader: str
     ) -> tuple[list[str | None], np.ndarray | None, list[BoundaryFace]]:
         """The faces :meth:`segment_for_point` reads ``point`` on, the box they come from, and the corner's faces when
-        the point lies on several and no ``face`` was passed (else empty): ``face`` itself; else every face the point lies
-        on (:meth:`_point_faces`), or ``[None]`` where it lies on none. A ``face`` of an axis ``geometry`` declares
-        periodic is refused, as :meth:`segment_for_face` refuses it (#3125)."""
+        the point lies on several and no ``face`` was passed (else empty): ``face`` itself; else every face the point
+        lies on (:meth:`_point_faces`), or ``[None]`` where it lies on none. A ``face`` of an axis ``geometry``
+        declares periodic is refused, as :meth:`segment_for_face` refuses it."""
         if face is None:
             on, bounds = self._point_faces(point, geometry, tolerance, reader)
             return [f.to_string() for f in on] or [None], bounds, on if len(on) > 1 else []
@@ -734,9 +719,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         tolerance: float,
         axis_names: dict[int, str] | None,
     ) -> Iterator[BCSegment]:
-        """The segments holding ``point`` on the face ``boundary_id``, in the face order (`BCSegment.matches_point`):
-        the first governs it (:meth:`segment_for_point`). On a face the point is read at its nearest point of the box
-        (#2780), and a ``normal_direction`` under ``domain_sdf`` reads the SDF's normal at the point as asked."""
+        """The segments holding ``point`` on the face ``boundary_id``, in the face order (`BCSegment.matches_point`): the
+        first governs it (:meth:`segment_for_point`). On a face the point is read at its nearest point of the box, and
+        a ``normal_direction`` under ``domain_sdf`` reads the SDF's normal at the point as asked."""
         on_box = point
         if boundary_id is not None and bounds is not None and point.shape == (bounds.shape[0],):
             on_box = np.clip(point, bounds[:, 0], bounds[:, 1])
@@ -765,8 +750,8 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         note: str = "",
         explain: Callable[[BCSegment], str | None] | None = None,
     ) -> None:
-        """The point family's whole-BC check (#2490 B1e-2): refuse, by name, a segment that governs none of the points a
-        reader reads, where its condition would be dropped.
+        """The point family's whole-BC check: refuse, by name, a segment that governs none of the points a reader reads,
+        where its condition would be dropped.
 
         ``readings`` are the reader's own: each point it reads, the face it reads it on (None where it passes none, so
         the point is read on every face it lies on, a corner's included), and the segment it read there. A segment
@@ -897,26 +882,26 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         self, box: np.ndarray, geometry: Any = None, tolerance: float = SDF_BOUNDARY_TOL
     ) -> tuple[list[tuple[int, int, np.ndarray, np.ndarray]], int | None]:
         """For a reader that reads the faces of ``box`` as a continuum (a particle crosses anywhere on them), one point
-        in each cell of each face where every placement reads one answer: the cell's centre (#2490 B1e-2).
+        in each cell of each face where every placement reads one answer: the cell's centre.
 
         Each face is cut, along each of its own axes, wherever a placement's answer can change there: at both ends of
-        every ``region`` range on that axis and of ``domain_bounds``, which a point on the box is read within (#2780);
-        and, for a ``region_name`` the geometry marks, midway between consecutive nodes, where the node a point is read
-        at changes (`region_name_holds_point`). A face is cut only by the segments that can hold it
-        (:meth:`_width_on_face`), unless the BC's ``domain_bounds`` are not ``box`` exactly, when every segment cuts it.
-        ``boundary``, a ``region_name`` that is a face label and a ``normal_direction`` read on a box hold a face whole.
-        So a cell's centre reads as all of the cell does, and a set a segment holds that contains no centre has no
-        width on the face, which a particle crossing it meets with probability zero. Cuts within four times
+        every ``region`` range on that axis and of ``domain_bounds``, which a point on the box is read within; and,
+        for a ``region_name`` the geometry marks, midway between consecutive nodes, where the node a point is read at
+        changes (`region_name_holds_point`). A face is cut only by the segments that can hold it
+        (:meth:`_width_on_face`), unless the BC's ``domain_bounds`` are not ``box`` exactly, when every segment cuts
+        it. ``boundary``, a ``region_name`` that is a face label and a ``normal_direction`` read on a box hold a face
+        whole. So a cell's centre reads as all of the cell does, and a set a segment holds that contains no centre has
+        no width on the face, which a particle crossing it meets with probability zero. Cuts within four times
         ``tolerance`` of each other are merged, since a point is read to within ``tolerance`` of a range's end: a set
         narrower than that is read as having none.
 
-        An ``sdf_region``, and a ``normal_direction`` read from ``domain_sdf``, have no such cuts. Where one is present,
-        each face is also cut into a lattice of at most `FACE_LATTICE_CELLS` cells, ``n`` equal parts along each of its
-        axes (``n`` is 1, no lattice, from a 12-dimensional box on), and the reading can then miss a set such a segment
-        holds only where that set contains no box of side ``1/n`` of the face's extent. The faces are :meth:`box_faces`',
-        so a face of an axis ``geometry`` declares periodic has no cell (#3125). Returns each cell as (axis, side, its
-        bounds along the face's own axes, shape (d - 1, 2), its centre), and ``n``, or None where no lattice was
-        needed."""
+        An ``sdf_region``, and a ``normal_direction`` read from ``domain_sdf``, have no such cuts. Where one is
+        present, each face is also cut into a lattice of at most `FACE_LATTICE_CELLS` cells, ``n`` equal parts along
+        each of its axes (``n`` is 1, no lattice, from a 12-dimensional box on), and the reading can then miss a set
+        such a segment holds only where that set contains no box of side ``1/n`` of the face's extent. The faces are
+        :meth:`box_faces`', so a face of an axis ``geometry`` declares periodic has no cell. Returns each cell as
+        (axis, side, its bounds along the face's own axes, shape (d - 1, 2), its centre), and ``n``, or None where no
+        lattice was needed."""
         box = np.asarray(box, dtype=float)
         geometry = self._query_geometry(geometry)
         dimension = box.shape[0]
@@ -933,7 +918,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         from mfgarchon.geometry.base import CartesianGrid  # local: geometry.base imports this package
 
         # Node axes only from the type that declares them and their order: the cuts are midpoints between consecutive
-        # nodes. Any other geometry's region is refused where it is read at a point (`_region_node`) (#2490).
+        # nodes. Any other geometry's region is refused where it is read at a point (`_region_node`).
         nodes = geometry.coordinates if isinstance(geometry, CartesianGrid) else None
         centres = []
         for face in self.box_faces(dimension, geometry):
@@ -1005,14 +990,14 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
     def why_no_face_cell(
         self, segment: BCSegment, box: np.ndarray, geometry: Any = None, tolerance: float = SDF_BOUNDARY_TOL
     ) -> str | None:
-        """Why ``segment`` holds none of :meth:`face_cell_centres`' points on ``box``, where the reading can say (#2490
-        B1e-2): a ``normal_direction`` no face's outward normal lies within; a ``region`` that meets every face it
-        reaches in a set of no width; ``domain_bounds`` reaching past ``box`` where the ``region`` lies -- across the face
-        its ``boundary`` names, where it names one; a ``boundary`` naming no face is not this reason. None where none of
+        """Why ``segment`` holds none of :meth:`face_cell_centres`' points on ``box``, where the reading can say: a
+        ``normal_direction`` no face's outward normal lies within; a ``region`` that meets every face it reaches in a
+        set of no width; ``domain_bounds`` reaching past ``box`` where the ``region`` lies -- across the face its
+        ``boundary`` names, where it names one; a ``boundary`` naming no face is not this reason. None where none of
         these is the reason. Each is a set a reader of where particles cross the faces never meets; where `apply`
         catches particles in one today, it is only because a particle is read where its step ends, not where it
-        crossed (#2733). The faces are :meth:`box_faces`' on ``geometry``, else the one this BC is bound to, so a face of
-        an axis it declares periodic is none the segment reaches (#3125)."""
+        crossed. The faces are :meth:`box_faces`' on ``geometry``, else the one this BC is bound to, so a face of an
+        axis it declares periodic is none the segment reaches."""
         box = np.asarray(box, dtype=float)
         faces = self.box_faces(box.shape[0], geometry)
         reasons = []
@@ -1082,12 +1067,11 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         axis_names: dict[int, str] | None = None,
         equivalent: Callable[[BCSegment, BCSegment], bool] | None = None,
     ) -> list[tuple[BoundaryFace, BCSegment, np.ndarray]]:
-        """Every face ``point`` lies on (:meth:`_point_faces`), in face order, with the segment that face takes there
-        and the outward normal a row along it writes: the readings :meth:`segment_for_point`, asked with the same
-        arguments, chooses among (#2512 row B1). On one face, the point's segment on it; at a corner, each face's own
-        answer, read at the point only where a partial cover keeps the face from answering
-        (:meth:`_corner_face_at_point`). A reader that writes a row along a face's normal picks that face among these.
-        Empty when the point lies on no face.
+        """Every face ``point`` lies on (:meth:`_point_faces`), in face order, with the segment that face takes there and
+        the outward normal a row along it writes: the readings :meth:`segment_for_point`, asked with the same
+        arguments, chooses among. On one face, the point's segment on it; at a corner, each face's own answer, read at
+        the point only where a partial cover keeps the face from answering (:meth:`_corner_face_at_point`). A reader
+        that writes a row along a face's normal picks that face among these. Empty when the point lies on no face.
 
         The normal is the face's (:meth:`outward_normal_for_face`) where the faces are read from a box. Where they are
         read from ``domain_sdf``, the one face is the gradient's dominant axis, which on a curved boundary is not its
@@ -1117,9 +1101,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
     def _point_faces(
         self, point: np.ndarray, geometry: Any, tolerance: float, reader: str
     ) -> tuple[list[BoundaryFace], np.ndarray | None]:
-        """The faces ``point`` lies on, for both point readers (#2512 row B1), and the box they were read from: every
-        face of the box (:meth:`_query_bounds`) within ``tolerance`` but those of an axis the query's geometry declares
-        periodic, which has no face (#3125); else, for a BC with ``domain_sdf``, the one face its SDF gives the point
+        """The faces ``point`` lies on, for both point readers, and the box they were read from: every face of the box
+        (:meth:`_query_bounds`) within ``tolerance`` but those of an axis the query's geometry declares periodic,
+        which has no face; else, for a BC with ``domain_sdf``, the one face its SDF gives the point
         (:meth:`identify_boundary_face`, the gradient's dominant axis), or none where the SDF puts the point off its
         boundary; else refused. Under an SDF a point has one face, so no corner rule applies there (#2675)."""
         bounds = self._query_bounds(geometry)
@@ -1150,7 +1134,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         return [(f, self._corner_face_at_point(point, f, geometry, tolerance, axis_names, equivalent)) for f in faces]
 
     def segments_for_facets(self, facets: BoundaryFacets) -> list[BCSegment]:
-        """The segment that governs each boundary facet of a mesh, one per row of ``facets`` (#2512 row B1, stage B1b).
+        """The segment that governs each boundary facet of a mesh, one per row of ``facets``.
 
         **The face owner's order and sameness rule**, :meth:`_face_order` and `_same_condition`, applied per facet: the
         first segment in that order that holds a facet governs it, and a facet no segment holds takes ``default_bc``
@@ -1222,7 +1206,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         return [segments[k] for k in winner]
 
     def segment_for_shared_node(self, governing: list[BCSegment], where: str) -> BCSegment:
-        """The segment a node takes when facets governed by different segments share it (#2512 row B1, stage B1b).
+        """The segment a node takes when facets governed by different segments share it.
 
         A grid node on several faces takes the corner rule (:meth:`segment_for_corner`); a mesh node on facets
         governed by different segments takes the same rule among those segments (:meth:`_corner_choice`), so a
@@ -1231,11 +1215,11 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         return self._corner_choice(governing, where)
 
     def refuse_a_segment_left_no_node(self, segment: BCSegment, takers: list[BCSegment], where: str) -> None:
-        """(c) at a reader's own unit, the node (#2512 row B1, stage B1b). ``takers`` are the segments that
-        :meth:`segment_for_shared_node` gave the nodes of a DIRICHLET segment that governs facets but holds none of their
-        nodes -- a single facet between two higher-priority segments is one. If any of them imposes the same condition
-        (`_same_condition`), that condition still holds at a node of its facets; if none does, its condition is
-        imposed nowhere, and it is refused."""
+        """The refusal of a segment that governs nothing, at the unit of a reader that writes nodes. ``takers`` are the
+        segments that :meth:`segment_for_shared_node` gave the nodes of a DIRICHLET segment that governs facets but
+        holds none of their nodes -- a single facet between two higher-priority segments is one. If any of them
+        imposes the same condition (`_same_condition`), that condition still holds at a node of its facets; if none
+        does, its condition is imposed nowhere, and it is refused."""
         if any(_same_condition(segment, taker) for taker in takers):
             return
         names = ", ".join(sorted({repr(t.name) for t in takers}))
@@ -1330,13 +1314,13 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
     def _owner_memo(self, key: tuple, geometry: Any, compute: Callable[[], Any]) -> Any:
         """The owner's per-object memo -- covers and the shadow check -- one entry per ``key`` and ``geometry``.
 
-        The geometry is keyed by ``id()``, which CPython gives a new object once the old one is freed: a cover read
-        on a 3 x 3 grid would then answer for an 11 x 11 grid built at the same address, where the same segment
-        covers only part of the face. So an entry keeps a weak reference to its geometry and is used only while
-        that same object is alive at the key's id -- the precedent of `types.callable_protocols` (#2406). A
-        geometry that cannot be weakly referenced is not memoised. Not a dataclass field, so it takes no part in
-        equality, and ``dataclasses.replace`` starts a fresh one. A listed cache, and this its one writer: what an entry
-        is computed from, the BC's segments and the geometry, a built problem holds fixed (#3092).
+        The geometry is keyed by ``id()``, which CPython gives a new object once the old one is freed: a cover read on
+        a 3 x 3 grid would then answer for an 11 x 11 grid built at the same address, where the same segment covers
+        only part of the face. So an entry keeps a weak reference to its geometry and is used only while that same
+        object is alive at the key's id, as in `types.callable_protocols`. A geometry that cannot be weakly referenced
+        is not memoised. Not a dataclass field, so it takes no part in equality, and ``dataclasses.replace`` starts a
+        fresh one. A listed cache, and this its one writer: what an entry is computed from, the BC's segments and the
+        geometry, a built problem holds fixed (#3092).
         """
         cache = self.__dict__.get("_b1_owner_cache")
         if cache is None:
@@ -1359,7 +1343,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         )
 
     def _refuse_shadowed_segments(self, face: BoundaryFace, geometry: Any, equivalent: Any) -> None:
-        """Refuse, once per (dimension, equivalence), a segment that governs no face of the domain (#2512 B1).
+        """Refuse, once per (dimension, equivalence), a segment that governs no face of the domain.
 
         A segment no face resolves to is dropped silently -- by a priority typo, a misplaced catch-all, a
         misnamed face -- unless it imposes the same condition as the segment that outranks it on every face
@@ -1388,13 +1372,12 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         A segment governs a face, or it is shadowed where it reaches, or it covers part of a face ahead of that face's
         winner (the partial-cover rule's case). A segment that does none of these reaches no face: it is read as
         shadowed on every face, so the reader's own ``equivalent`` decides, as for any shadowed segment -- one
-        equivalent to every face's segment changes nothing there and passes, and any other is refused (#2634,
-        review 2: a REFLECTING strip between two grid nodes changes no axis's periodicity, so the particle topology
-        query accepts it). A node several faces share takes the corner choice among those faces' segments
-        (:meth:`segment_for_corner`), so a placement holding only such nodes reaches no face either. The faces are
-        :meth:`box_faces`', so a face of an axis ``geometry`` declares periodic is none, and so is one of an axis in
-        ``wrapped``, the ``periods`` a caller with no geometry wraps (`wrapped_axes`); a segment placed only there is
-        refused as on a walled domain (#3125).
+        equivalent to every face's segment changes nothing there and passes, and any other is refused (a REFLECTING
+        strip between two grid nodes changes no axis's periodicity, so the particle topology query accepts it). A node
+        several faces share takes the corner choice among those faces' segments (:meth:`segment_for_corner`), so a
+        placement holding only such nodes reaches no face either. The faces are :meth:`box_faces`', so a face of an
+        axis ``geometry`` declares periodic is none, and so is one of an axis in ``wrapped``, the ``periods`` a caller
+        with no geometry wraps (`wrapped_axes`); a segment placed only there is refused as on a walled domain.
         """
         same = _same_condition if equivalent is None else equivalent
         faces = [face for face in self.box_faces(dimension, geometry) if not wrapped or face.axis not in wrapped]
@@ -1467,12 +1450,11 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         """One face's segment for a point at a corner (:meth:`segment_for_point`): the face's own answer
         (:meth:`_face_resolution`) wherever it has one, so the point and the node asked with the same ``equivalent``
         agree; where a partial cover keeps the face from answering (:meth:`_face_resolution`'s second and third
-        outcomes), the segment holding the point on that face.
-        Every other refusal stands, except the face owner's whole-BC check, which is not run here (#2490 B1e-2): it
-        reads the faces on a grid's nodes, not the reader's points, and the reader runs the point family's check on its
-        own (:meth:`refuse_segments_governing_no_point`). Reading every face at the point instead would let a segment
-        holding the point at a higher priority override the face's answer -- review 2's B-c, a strip accepted on x_max
-        as the wall's condition, would take the y_max Dirichlet's corner."""
+        outcomes), the segment holding the point on that face. Every other refusal stands, except the face owner's
+        whole-BC check, which is not run here: it reads the faces on a grid's nodes, not the reader's points, and the
+        reader runs the point family's check on its own (:meth:`refuse_segments_governing_no_point`). Reading every
+        face at the point instead would let a segment holding the point at a higher priority override the face's
+        answer: a strip accepted on x_max as the wall's condition, would take the y_max Dirichlet's corner."""
         governing, part = self._face_resolution(
             face, geometry, equivalent, "BoundaryConditions.segment_for_point", whole_bc_check=False
         )
@@ -1482,9 +1464,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
     def _query_bounds(self, geometry: Any) -> np.ndarray | None:
         """The box a query reads faces from, shape (dimension, 2): ``domain_bounds``; else, for a BC with no
-        ``domain_sdf`` either, the bounds of ``geometry`` when it has them; else None. The point owner reads a point's faces from it, and the face owner a ``region``'s
-        cover when there is no grid. A solver's BC seldom carries bounds of its own; GFDM's never does, and before the
-        point readers had one owner it passed its geometry's bounds to them itself (#2512 row B1)."""
+        ``domain_sdf`` either, the bounds of ``geometry`` when it has them; else None. The point owner reads a point's
+        faces from it, and the face owner a ``region``'s cover when there is no grid. A solver's BC seldom carries
+        bounds of its own; GFDM's never does."""
         if self.domain_bounds is not None:
             return np.asarray(self.domain_bounds, dtype=float)
         if self.domain_sdf is not None:
@@ -1603,10 +1585,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         """Why ``default_bc`` cannot govern ``where``, or None when it can: the one predicate :meth:`_default_segment`
         raises on and :meth:`_face_resolution` reads.
 
-        Refused when ``default_bc`` is unset (#1100) -- the remedy is to set it or to cover every face
-        -- and when it is ROBIN: ``default_bc`` is a bare ``BCType``, and this class carries no default
-        alpha/beta, so the segment would take ``BCSegment``'s ``alpha=1.0, beta=0.0``, which is the
-        Dirichlet corner of the Robin family (#2042).
+        Refused when ``default_bc`` is unset -- the remedy is to set it or to cover every face -- and when it is
+        ROBIN: ``default_bc`` is a bare ``BCType``, and this class carries no default alpha/beta, so the segment would
+        take ``BCSegment``'s ``alpha=1.0, beta=0.0``, which is the Dirichlet corner of the Robin family.
         """
         if self.default_bc is None:
             return (
@@ -1631,13 +1612,13 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         boundary_id: str | None = None,
         tolerance: float = SDF_BOUNDARY_TOL,
         axis_names: dict[int, str] | None = None,
-        geometry=None,  # Type: SupportsRegionMarking | None (Issue #596 Phase 2.5)
+        geometry=None,  # Type: SupportsRegionMarking | None
     ) -> BCSegment:
-        """The segment that applies at a boundary point: :meth:`segment_for_point` (#2512 row B1)."""
+        """The segment that applies at a boundary point: :meth:`segment_for_point`."""
         return self.segment_for_point(point, boundary_id, geometry, tolerance, axis_names)
 
     def get_bc_type_at_boundary(self, boundary: BoundaryFace | str) -> BCType:
-        """The BC type that governs a face: :meth:`segment_for_face`'s segment (#2512 row B1).
+        """The BC type that governs a face: :meth:`segment_for_face`'s segment.
 
         Examples:
             >>> bc = neumann_bc(dimension=2)
@@ -1657,8 +1638,8 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
         Args:
             boundary: Boundary identifier (e.g., "x_min", "x_max")
-            time: The time to read a time-dependent value at. With none, a value that declares ``t`` is refused,
-                not read at a default time (#2512 row B2, #2535); a constant, or ``g(x)``, needs none.
+            time: The time to read a time-dependent value at. With none, a value that declares ``t`` is refused, not
+                read at a default time; a constant, or ``g(x)``, needs none.
             point: Optional spatial point for spatially-varying BCs
             geometry: The solver's grid, which decides a region or sdf_region placement (:meth:`segment_for_face`).
         """
@@ -1779,7 +1760,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
     def identify_boundary_id(self, point: np.ndarray, tolerance: float = BOUNDARY_TOL) -> str | None:
         """
-        Identify which boundary a point lies on (legacy string interface).
+        Identify which boundary a point lies on as a string.
 
         For rectangular domains, returns axis-aligned boundary IDs (e.g., "x_min", "y_max").
         Delegates to identify_boundary_face() and converts to string.
@@ -1798,7 +1779,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         return face.to_string()
 
     def _normal_to_boundary_id(self, normal: np.ndarray) -> str:
-        """Map outward normal vector to a boundary identifier string (legacy)."""
+        """Map outward normal vector to a boundary identifier string."""
         dominant_axis = int(np.argmax(np.abs(normal)))
         side = "max" if normal[dominant_axis] > 0 else "min"
         return BoundaryFace(dominant_axis, side).to_string()
@@ -1837,13 +1818,9 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         """
         Get the outward normal at a boundary point.
 
-        Single classifier (Issue #1114): the exact axis-aligned face normal is preferred for
-        points on an outer-box wall, and the SDF gradient is used only for genuinely curved
-        boundaries (or pure-SDF domains with no box). The prior ordering checked ``domain_sdf``
-        first, which mis-fired on Difference-style domains where ``domain_sdf`` is the *obstacle's*
-        SDF: a point on the outer wall received the obstacle-pointing gradient (off by tens of
-        degrees) instead of the wall normal. Routing the face case through
-        :meth:`outward_normal_for_face` unifies the two normal sources.
+        The exact axis-aligned face normal is preferred for points on an outer-box wall, and the SDF gradient is used
+        only for genuinely curved boundaries (or pure-SDF domains with no box). On a Difference-style domain
+        ``domain_sdf`` is the *obstacle's* SDF, whose gradient at a point on the outer wall is not the wall's normal.
 
         Args:
             point: Spatial coordinates on the boundary
@@ -2026,8 +2003,8 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         if self.dimension is not None and self.domain_bounds is not None and not self.is_uniform:
             # Map axis index to standard names
             for axis_idx in range(self.dimension):
-                # Check if min and max boundaries on this axis have at least one segment.
-                # Uses BoundaryFace for dimension-agnostic matching (Issue #946).
+                # Check if min and max boundaries on this axis have at least one segment. Uses BoundaryFace for
+                # dimension-agnostic matching.
                 target_min = BoundaryFace(axis_idx, "min")
                 target_max = BoundaryFace(axis_idx, "max")
 
@@ -2041,9 +2018,8 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
                 has_min_coverage = any(_seg_covers_face(seg, target_min) for seg in self.segments)
                 has_max_coverage = any(_seg_covers_face(seg, target_max) for seg in self.segments)
 
-                # If no explicit segment coverage, default BC will be used.
-                # Issue #1100: default_bc may be None (unspecified) -> flag that
-                # resolution will fail loud at those points rather than crashing here.
+                # If no explicit segment coverage, default BC will be used. default_bc may be None (unspecified) -> flag
+                # that resolution will fail loud at those points rather than crashing here.
                 face_label_min = target_min.to_string()
                 face_label_max = target_max.to_string()
                 default_desc = self.default_bc.value if self.default_bc is not None else "unspecified (will raise)"
@@ -2072,7 +2048,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         lines = [f"BoundaryConditions({dim_str}, mixed, {domain_type}):"]
         for segment in self.segments:
             lines.append(f"  - {segment}")
-        # Issue #1100: default_bc may be None (unspecified) -> guard .value access.
+        # Default_bc may be None (unspecified) -> guard .value access.
         default_desc = self.default_bc.value if self.default_bc is not None else "unspecified"
         lines.append(f"  - Default: {default_desc} = {self.default_value}")
         if self.corner_strategy != "priority":
@@ -2080,7 +2056,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
         return "\n".join(lines)
 
     def declares_the_same_as(self, other: BoundaryConditions) -> bool:
-        """Do two BCs declare one condition, whatever binding to a grid has added (#2530, row B9)?
+        """Do two BCs declare one condition, whatever binding to a grid has added?
 
         A problem's components BC and its geometry's are two declarations of one shared BC, and they agree when
         every declared field is equal as stored: the segments field by field, ``default_bc``, ``default_value``,
@@ -2109,7 +2085,7 @@ class BoundaryConditions(_RefusesWritesOnceBuilt):
 
 def bound_to(bc: Any, geometry: Any) -> Any:
     """``bc`` bound to ``geometry``, for a function that holds both and hands `periods` on, so that the two come from one
-    grid (`wrapped_axes`, #3125).
+    grid (`wrapped_axes`).
 
     A BC bound to that grid already comes back uncopied. ``bc`` comes back as given where there is nothing to bind: no
     geometry, or a ``bc`` that is not a `BoundaryConditions` (None, or an object its reader refuses by name).
@@ -2126,8 +2102,8 @@ def wrapped_axes(
     *,
     dimension: int | None = None,
 ) -> dict[int, float]:
-    """Which axes a computation that holds ``bc`` wraps, each with its period L: the one answer for a reader that holds
-    a boundary condition (#3125). A reader that holds none asks `periodic_axes`.
+    """Which axes a computation that holds ``bc`` wraps, each with its period L: the one answer for a reader that holds a
+    boundary condition. A reader that holds none asks `periodic_axes`.
 
     Three things can say which axes wrap. ``geometry`` decides (`periodic_axes`) when it is given, else the geometry
     ``bc`` is bound to, as every other query of the owner reads it (`BoundaryConditions._query_geometry`), else
@@ -2278,13 +2254,12 @@ def neumann_bc(
     """
     Create Neumann boundary conditions (du/dn = value at boundary).
 
-    Two readings, by who reads the BC (#2512, row B3):
+    Two readings, by who reads the BC:
 
-    - As the problem's shared BC, ``value`` is the HJB's: du/dn = g, the boundary cost per unit of
-      boundary local time. With g = 0 the FP reads the face as zero total flux, J.n = 0 (ruled
-      2026-10-08). A nonzero g is refused at the FP (user ruling 2026-10-09): it says nothing about the
-      agents' mass at the wall, so keep ``neumann_bc(value=g)`` on the problem for the HJB and give the
-      FP solver ``boundary_conditions=no_flux_bc(...)``.
+    - As the problem's shared BC, ``value`` is the HJB's: du/dn = g, the boundary cost per unit of boundary local
+      time. With g = 0 the FP reads the face as zero total flux, J.n = 0. A nonzero g is refused at the FP: it says
+      nothing about the agents' mass at the wall, so keep ``neumann_bc(value=g)`` on the problem for the HJB and give
+      the FP solver ``boundary_conditions=no_flux_bc(...)``.
     - Handed to an FP solver explicitly it would mean dm/dn = g, which no FP solver implements, so the
       solver refuses it. Pass ``no_flux_bc()`` for a reflecting FP wall.
 
@@ -2306,10 +2281,10 @@ def no_flux_bc(dimension: int | None = None, domain_bounds: np.ndarray | None = 
 
     The condition differs by equation, and both are what "no flux" should mean on that side:
 
-    - **FP side**: zero total flux, ``J.n = 0`` with ``J = v*m - grad(D*m)`` (``v*m - D*grad(m)`` for a
-      constant D; CONVENTIONS § 5, #2841). This is the mass-conserving wall, and it is what the
-      divergence-form discretisation enforces. With drift at the boundary it implies
-      ``d(D m)/dn = (v.n) m``, so the normal derivative of the density is generally **not** zero.
+    - **FP side**: zero total flux, ``J.n = 0`` with ``J = v*m - grad(D*m)`` (``v*m - D*grad(m)`` for a constant D;
+      CONVENTIONS § 5). This is the mass-conserving wall, and it is what the divergence-form discretisation enforces.
+      With drift at the boundary it implies ``d(D m)/dn = (v.n) m``, so the normal derivative of the density is
+      generally **not** zero.
     - **HJB side**: zero normal derivative, ``du/dn = 0`` -- the adjoint of a reflecting wall.
 
     Common for Fokker-Planck equations, where it is the correct choice for conserving mass.
@@ -2337,17 +2312,16 @@ def flux_bc(
     """
     Create prescribed-flux boundary conditions for a Fokker-Planck solver: ``J.n = value`` (#2581).
 
-    ``J_i = alpha_i*m - d_j(A_ij*m)`` (``alpha*m - D*grad(m)`` for a constant D, #2841) is the total flux and ``n`` the
-    outward normal, so ``value`` (q) is mass per unit
-    time per unit boundary measure, **outward positive**: ``q > 0`` takes mass out, ``q < 0`` puts it in, and
-    ``q = 0`` is ``no_flux_bc``. It is not ``neumann_bc``: ``J.n = q`` and ``-D*dm/dn = q`` differ by
-    ``(v.n - dD/dn)*m``, so they part wherever ``v.n != dD/dn``.
+    ``J_i = alpha_i*m - d_j(A_ij*m)`` (``alpha*m - D*grad(m)`` for a constant D) is the total flux and ``n`` the
+    outward normal, so ``value`` (q) is mass per unit time per unit boundary measure, **outward positive**: ``q > 0``
+    takes mass out, ``q < 0`` puts it in, and ``q = 0`` is ``no_flux_bc``. It is not ``neumann_bc``: ``J.n = q`` and
+    ``-D*dm/dn = q`` differ by ``(v.n - dD/dn)*m``, so they part wherever ``v.n != dD/dn``.
 
-    Pass it to the FP solver as its own ``boundary_conditions``. It is FP-side only, so a problem or geometry
-    carrying it is refused, since that BC is shared with the HJB (user ruling 2026-10-09, B-2). ``FPFDMSolver``
-    (its implicit step) and ``FPFEMSolver`` honour it; every other solver refuses it. A step is refused by name where the
-    flux takes the density negative past the gate (B-3, `refuse_what_a_flux_takes_negative`); any other step whose own
-    negatives are past the gate is the scheme's, the flux included (FP-FEM keeps them and reports them).
+    Pass it to the FP solver as its own ``boundary_conditions``. It is FP-side only, so a problem or geometry carrying
+    it is refused, since that BC is shared with the HJB. ``FPFDMSolver`` (its implicit step) and ``FPFEMSolver``
+    honour it; every other solver refuses it. A step is refused by name where the flux takes the density negative past
+    the gate (`refuse_what_a_flux_takes_negative`); any other step whose own negatives are past the gate is the
+    scheme's, the flux included (FP-FEM keeps them and reports them).
 
     Args:
         value: The outward flux q (constant, or a callable q(t, x) named by its parameters: (t, x), (x) or (t)),
@@ -2372,92 +2346,51 @@ def robin_bc(
     """
     Create Robin boundary conditions (alpha*u + beta*du/dn = value).
 
-    That is the HJB's reading. Handed to an FP solver as its own BC, the coefficients mean a condition on
-    the total flux, ``J.n = (D/beta)*(alpha*m - value)``; on a BC the two equations share, a ROBIN is the
-    HJB's and is refused at the FP (#2512, user ruling 2026-10-10; ``docs/user/CONVENTIONS.md``).
+    That is the HJB's reading. Handed to an FP solver as its own BC, the coefficients mean a condition on the total
+    flux, ``J.n = (D/beta)*(alpha*m - value)``; on a BC the two equations share, a ROBIN is the HJB's and is refused
+    at the FP (``docs/user/CONVENTIONS.md``).
 
     **You probably do not want this for a reflecting FP wall.** ``J.n = 0`` is Robin in ``m``, but
     the conservative schemes already impose it structurally -- by zeroing the total face flux,
     with no BC-type branch naming it -- and ``FPParticleSolver`` gets the same wall from Skorokhod
     reflection. Adding a Robin segment on top of such a wall destroys it rather than restating it.
 
-    Which solvers read the coefficients (#1975):
+    Which solvers read the coefficients:
 
-    - ``FPFEMSolver`` (from its own ``boundary_conditions`` only) / ``HJBFEMSolver`` -- weak form,
-      coefficients read:
-      ``A_robin = D*(alpha/beta)*int_dOmega phi_i phi_j``, its row-sum lumped diagonal on P1 (#2845), load
-      ``D*(1/beta)*int_dOmega g phi_i``.
-      Constant ``g`` only; ``beta == 0`` fails loud.
+    - ``FPFEMSolver`` (from its own ``boundary_conditions`` only) / ``HJBFEMSolver`` -- weak form, coefficients read:
+      ``A_robin = D*(alpha/beta)*int_dOmega phi_i phi_j``, its row-sum lumped diagonal on P1, load
+      ``D*(1/beta)*int_dOmega g phi_i``. Constant ``g`` only; ``beta == 0`` fails loud.
     - ``HJBGFDMSolver`` -- the ``Robin(0, 1)`` case only, i.e. ``n . grad u = g``.
     - **Every grid FP solver refuses ROBIN at construction**, uniform and mixed alike: a shared one in
-      ``fp_view_of_shared_bc`` (#2512), its own in ``_validate_bc_support`` (#1456, raising from
-      ``BaseMFGSolver``). The refusal is load-bearing:
-      the FDM boundary handlers are not passed ``boundary_conditions``, so they read none of
-      ``alpha``/``beta``/``value``. Below the gate -- calling ``solve_timestep_full_nd`` directly,
-      or mutating ``solver.boundary_conditions`` after construction (#2475) -- a ROBIN segment is
-      byte-identical to no-flux.
+      ``fp_view_of_shared_bc``, its own in ``_validate_bc_support``. The refusal is load-bearing: the FDM boundary
+      handlers are not passed ``boundary_conditions``, so they read none of ``alpha``/``beta``/``value``. Below the
+      gate -- calling ``solve_timestep_full_nd`` directly, or mutating ``solver.boundary_conditions`` after
+      construction (#2475) -- a ROBIN segment acts as no-flux.
 
     The perturbation a Robin segment adds to an already-reflecting wall:
 
         J.n = D*(alpha/beta)*m          i.e.   D d_n m = (v_n - D*alpha/beta) * m
 
-    ``A_robin``'s boundary column sums are exactly ``D*alpha/beta``: measured 0.1440 / 0.4000 /
-    1.6000 / 3.2000 at beta=1 for D = 0.045 / 0.125 / 0.5 / 1.0, and 0.0360 at
-    (D, alpha, beta) = (0.045, 3.2, 4) where ``D*alpha`` would be 0.1440. **It scales with ``D``
-    and inversely with ``beta``, never with ``v_n``** -- so the invariant is the ratio, and any
-    test written on ``alpha`` alone passes a whole equivalence class of identical walls.
-    Measured: ``(-2*v_n, 2*D)`` is bit-identical to ``(-v_n, D)`` (``max|m - m_ref| = 0``), while
-    ``(-v_n, 2*D)`` differs by ``6.2e+46``.
+    It scales with ``D`` and inversely with ``beta``, never with ``v_n``: coefficients with the same ``D*alpha/beta``
+    give the same wall.
 
-    **The trap.** The reflecting condition's own coefficients are
-    ``(alpha, beta) = (D_pH(x, grad u).n, D)``, so ``alpha = -v_n``, NOT ``+v_n``, wherever the FP
-    transport velocity is ``v = -D_pH``. That also follows from the library's own
-    ``J = v*m - D grad m``, for a constant D, without mentioning ``D_pH``, which is the sense-free route to
-    it. Those are the
-    coefficients of the reflecting wall read as a condition on ``m``. An FP solver reads a ROBIN as a
-    condition on the flux, ``J.n = (D/beta)(alpha*m - g)`` (#2512, user ruling 2026-10-10), so there the
-    reflecting wall is ``ROBIN(0, beta, 0)``, which is ``NO_FLUX``.
+    **The trap.** The reflecting condition's own coefficients are ``(alpha, beta) = (D_pH(x, grad u).n, D)``, so
+    ``alpha = -v_n``, NOT ``+v_n``, wherever the FP transport velocity is ``v = -D_pH``. That also follows from the
+    library's own ``J = v*m - D grad m``, for a constant D, without mentioning ``D_pH``, which is the sense-free route
+    to it. Those are the coefficients of the reflecting wall read as a condition on ``m``. An FP solver reads a ROBIN
+    as a condition on the flux, ``J.n = (D/beta)(alpha*m - g)``, so there the reflecting wall is ``ROBIN(0, beta,
+    0)``, which is ``NO_FLUX``.
 
-    ``D*alpha/beta = -v_n`` is by the law above the row that DOUBLES -- an influx. So encoding the
-    reflecting condition as a Robin segment on a conservative assembly is unbounded, not merely
-    leaky. (Magnitudes are not quotable: over mesh 50-400, T 0.05-0.4, Nt 50-800 and IC width
-    0.05-0.3 the growth spans well over ninety orders of magnitude and flips sign at coarse
-    ``Nt``.)
+    ``D*alpha/beta = -v_n`` is by the law above the row that DOUBLES -- an influx. So encoding the reflecting
+    condition as a Robin segment on a conservative assembly is unbounded, not merely leaky.
 
-    Measured wall, ``sigma=0.3``, ``v_n=+3.2``, ``D=0.045`` (so ``v_n/D = 71.111``), ``FPFDMSolver``
-    / ``divergence_upwind`` on [0,1], Gaussian initial density of width 0.1 at 0.5, T=0.2, Nt=200,
-    ``drift_field=+3.2``. Columns 3 and 4 are ``alpha*m + beta*d_n m`` normalised by ``|alpha|*m``,
-    i.e. column 2 rearranged rather than a second measurement:
+    ``v = -D_pH`` always holds here, since the library is minimisation-only. ``HamiltonianBase.optimal_control``
+    returns ``-dH_dp``, and ``SeparableHamiltonian`` overrides it to delegate to ``control_cost.optimal_control(p)``,
+    since in the separable case the control enters only through the control cost. Paths that form the drift themselves
+    take a quadratic control cost only (``assert_quadratic_drift``).
 
-        Nx      d_n m / m     (+v_n, D)     (-v_n, D)
-        161        56.41        1.7933       -0.2067
-        321        63.27        1.8898       -0.1102
-        641        67.10        1.9437       -0.0563
-       1281        69.09        1.9716       -0.0284
-
-    Column 2 converges to 71.111 at first order; ``(-v_n, D)`` goes to zero and ``(+v_n, D)`` to 2.
-
-    The ``v = -D_pH`` antecedent now holds unconditionally: the library is minimisation-only
-    (#2373). ``HamiltonianBase.optimal_control`` returns ``-dH_dp``, and ``SeparableHamiltonian``
-    overrides it to delegate to ``control_cost.optimal_control(p)``, since in the separable case
-    the control enters only through the control cost. Before #2373 each route carried its own
-    ``sense`` field and they could be set to disagree with nothing checking; removing the concept
-    removed that gap rather than guarding it. Paths that form the drift themselves are still gated
-    to a QUADRATIC control cost by ``assert_quadratic_drift`` -- the remaining refusal is
-    about the wrong FORM (a regularised cost), not a wrong direction.
-
-    For contrast, the ``gradient_*`` family, removed in #2007, imposed ``d_n m = 0`` by hard-coding the
-    mirrored ghost ``m_{N+1} = m_{N-1}`` and was non-conservative by design (#1075). How much it
-    leaked was a property of the configuration, not of the family -- at sigma=0.3, 81 points on
-    [0,1], dt=1e-3, Gaussian initial density of width s0 at 0.5, potential channel:
-
-        scheme               s0     T=0.20    T=0.30    T=0.50
-        gradient_centered    0.1     -78.1%    -99.0%    -100.0%
-        gradient_upwind      0.1     -75.5%    -97.9%    -100.0%
-        gradient_centered    0.3     -42.0%    -57.6%     -60.0%
-
-    **Reach for ``robin_bc`` when you want a wall that is not the reflecting one:
-    ``D*alpha/beta != -v_n``, or an inhomogeneous ``g``.** See #1975.
+    **Reach for ``robin_bc`` when you want a wall that is not the reflecting one: ``D*alpha/beta != -v_n``, or an
+    inhomogeneous ``g``.**
 
     Args:
         value: RHS value g in alpha*u + beta*du/dn = g
@@ -2507,7 +2440,7 @@ def mixed_bc(
 
 
 def _region_faces(mask: np.ndarray) -> tuple[set[BoundaryFace], set[BoundaryFace]]:
-    """The faces a grid-shaped region mask covers, and the faces it covers only part of. #2472
+    """The faces a grid-shaped region mask covers, and the faces it covers only part of.
 
     A face counts as covered when the region holds all of its interior: the face without the
     points it shares with other faces, so a region on ``x_max`` does not claim ``y_min`` through
@@ -2549,7 +2482,7 @@ def _segments_governing_nothing(
     winners: list[BCSegment],
     same: Callable[[BCSegment, BCSegment], bool],
 ) -> tuple[list[BCSegment], list[tuple[BCSegment, list[tuple[str, BCSegment]]]]]:
-    """The segments that govern no location and are not effect-neutral, for the shadow refusal (#2512 row B1).
+    """The segments that govern no location and are not effect-neutral, for the shadow refusal.
 
     ``touched`` gives, for each segment that governs nowhere, where it is outranked and by what. One that is outranked
     somewhere is dropped there unless ``same`` as each segment that outranks it; one that reaches nowhere (and covers
@@ -2599,7 +2532,7 @@ def _same_condition(first: BCSegment, second: BCSegment) -> bool:
         return False
     if first.bc_type != BCType.ROBIN:
         return True
-    from .types import segment_robin_coefficients  # the one reader of a Robin segment's coefficients (#2512 B2)
+    from .types import segment_robin_coefficients  # the one reader of a Robin segment's coefficients
 
     where = "BoundaryConditions.segment_for_face (are two segments the same condition?)"
     return all(
@@ -2625,8 +2558,8 @@ def _group_nodes(
 
 def _multi_face_nodes(shape: tuple[int, ...], periodic: frozenset[int] = frozenset()):
     """Every node of a ``shape`` grid that lies on two or more faces, with those faces: the corners, and in 3-D the
-    edges. Each node once, from the set of axes it sits at an end of. An axis in ``periodic`` has no face (#3125): its
-    end nodes are interior along it."""
+    edges. Each node once, from the set of axes it sits at an end of. An axis in ``periodic`` has no face: its end
+    nodes are interior along it."""
     ndim = len(shape)
     walled = [d for d in range(ndim) if d not in periodic]
     for count in range(2, len(walled) + 1):
@@ -2699,12 +2632,12 @@ def _region_mask_on_grid(geometry: Any, region_name: str) -> np.ndarray | None:
 
 def _marks_region(geometry: Any, name: str) -> bool:
     """Whether ``geometry`` marks a region called ``name``. Then the region's mask places a ``region_name`` segment,
-    whatever the name spells -- "x_max" included -- and a face label decides nothing (#2472, #2717)."""
+    whatever the name spells -- "x_max" included -- and a face label decides nothing."""
     return isinstance(geometry, SupportsRegionMarking) and name in geometry.get_region_names()
 
 
 def _region_name_cover(segment: BCSegment, face: BoundaryFace, geometry: Any = None) -> str:
-    """``"whole"``, ``"partial"`` or ``"none"``: how much of ``face`` a ``region_name`` segment holds (#2472, #2795).
+    """``"whole"``, ``"partial"`` or ``"none"``: how much of ``face`` a ``region_name`` segment holds.
 
     A region the geometry marks is read on its grid mask (:func:`_region_faces`), as a ``region`` or an ``sdf_region``
     is (:meth:`BoundaryConditions._sub_face_cover`). So a reader built to tolerate a partial cover -- a point at a
@@ -2738,22 +2671,18 @@ def region_name_holds_point(
     geometry: Any = None,
 ) -> bool:
     """Does a ``region_name`` segment hold the boundary point ``point``? The point-level reading of
-    :func:`_region_name_cover`, in its order (#2490 B1e-1):
+    :func:`_region_name_cover`, in its order:
 
     - a grid that marks the region decides by its mask, at the grid node nearest the point (the first of two
       equidistant ones in the grid's order). A particle past a wall reaches it at its nearest point of the BC's box,
-      where `BoundaryConditions.segment_for_point` reads every point it reads on a face (#2780); a point outside
-      ``domain_bounds`` read on no face is refused, since no face was passed to read it on. A point
-      outside the marking grid's own box, where the BC's box reaches past the grid's, or of another dimension than the
-      grid, is refused, not read as outside the region; so is a geometry that marks the region and is no
-      `CartesianGrid`, the type that declares node coordinates and their ascending order (#2490);
+      where `BoundaryConditions.segment_for_point` reads every point it reads on a face; a point outside
+      ``domain_bounds`` read on no face is refused, since no face was passed to read it on. A point outside the
+      marking grid's own box, where the BC's box reaches past the grid's, or of another dimension than the grid, is
+      refused, not read as outside the region; so is a geometry that marks the region and is no `CartesianGrid`, the
+      type that declares node coordinates and their ascending order;
     - otherwise a region name that is a face label ("x_max", "left") holds the points on that face: the face the
       point is read on (``boundary_id``), or, with none, the face of ``domain_bounds`` it lies on within ``tolerance``;
     - otherwise refused, as the face rule refuses.
-
-    Before, the point rule required a geometry outright, so a label-named segment that governs its face was refused
-    at a point on it; and a point it could not map was read as outside the region, by two ``except`` clauses, with no
-    word.
 
     Raises:
         ValueError: where the region cannot be read at the point.
@@ -2841,8 +2770,8 @@ def _region_name_refusal(segment: BCSegment, geometry: Any, what: str) -> str:
     from mfgarchon.geometry.grids.tensor_grid import TensorProductGrid  # local: the grids package imports this one
 
     # The one class whose regions the owner reads (a CartesianGrid that is SupportsRegionMarking: `_marks_region`,
-    # `_region_mask_on_grid`) and that has set_boundary_conditions. Its refusal names the order the user ruled
-    # supported (#2920); every other geometry keeps the text below.
+    # `_region_mask_on_grid`) and that has set_boundary_conditions. Its refusal names the supported order; every other
+    # geometry keeps the text below.
     if isinstance(geometry, TensorProductGrid):
         return (
             f"{head}, and which locations a region covers is known only to the geometry that marked it. "
@@ -2873,22 +2802,20 @@ def mixed_bc_from_regions(
     dimension: int | None = None,
 ) -> BoundaryConditions:
     """
-    Create mixed boundary conditions from marked regions (Issue #596 Phase 2.5).
+    Create mixed boundary conditions from marked regions.
 
     Convenient factory for region-based BCs without manual region_name assignment.
 
-    On a structured grid, a region that covers whole faces and no part of any other face becomes one
-    segment per face, named by ``boundary``: every reader then resolves it with no geometry, which is
-    how the solvers and the FDM operators read a BC (#2472). The only region, on every face, becomes
-    one unrestricted (uniform) segment. A region spanning several faces gives segments named
-    ``"<template name>[<face>]"``. Any other region keeps ``region_name``: a face-level reader refuses
-    it where it imposes another condition than the rest of its face, since one condition per face cannot
-    represent both, and a point reader given the geometry reads it at every point, box corners
-    included, by the point's nearest grid node, so it reaches half a grid spacing past the marked nodes,
-    onto the adjacent face where a marked node is a corner (#2795). The boundary-conditions guide's
-    § Priority Resolution lists which solvers read such a region, and for which conditions. Such a region
-    may not be named like a face ("x_max", "top"), since a reader without the geometry would read the
-    name as that face.
+    On a structured grid, a region that covers whole faces and no part of any other face becomes one segment per face,
+    named by ``boundary``: every reader then resolves it with no geometry, which is how the solvers and the FDM
+    operators read a BC. The only region, on every face, becomes one unrestricted (uniform) segment. A region spanning
+    several faces gives segments named ``"<template name>[<face>]"``. Any other region keeps ``region_name``: a
+    face-level reader refuses it where it imposes another condition than the rest of its face, since one condition per
+    face cannot represent both, and a point reader given the geometry reads it at every point, box corners included,
+    by the point's nearest grid node, so it reaches half a grid spacing past the marked nodes, onto the adjacent face
+    where a marked node is a corner. The boundary-conditions guide's § Priority Resolution lists which solvers read
+    such a region, and for which conditions. Such a region may not be named like a face ("x_max", "top"), since a
+    reader without the geometry would read the name as that face.
 
     Args:
         geometry: Geometry with marked regions (must implement SupportsRegionMarking)
@@ -2937,8 +2864,8 @@ def mixed_bc_from_regions(
     if dimension is None:
         dimension = geometry.dimension
 
-    # Separate default BC from region-specific BCs, on a copy: popping from the caller's dict removed
-    # their "default" entry.
+    # Separate default BC from region-specific BCs, on a copy: popping from the caller's dict would remove their
+    # "default" entry.
     bc_config_copy = dict(bc_config)
     default_segment = bc_config_copy.pop("default", None)
 
@@ -2950,11 +2877,11 @@ def mixed_bc_from_regions(
         if region_name not in available_regions:
             raise ValueError(f"Region '{region_name}' not found in geometry. Available regions: {available_regions}")
 
-        # Built first as a region-named segment, so BCSegment's own validation refuses a template that
-        # already carries boundary / region / sdf_region / normal_direction, as it did before #2472.
+        # Built first as a region-named segment, so BCSegment's own validation refuses a template that already carries
+        # boundary / region / sdf_region / normal_direction.
         region_segment = replace(segment_template, region_name=region_name)
 
-        # A whole-face region becomes its faces (#2472); anything else keeps region_name.
+        # A whole-face region becomes its faces; anything else keeps region_name.
         mask = _region_mask_on_grid(geometry, region_name)
         covered, partial = _region_faces(mask) if mask is not None else (set(), set())
         if not (covered and not partial):
@@ -2970,9 +2897,8 @@ def mixed_bc_from_regions(
             continue
         faces = sorted(covered, key=lambda f: (f.axis, f.side))
         if len(bc_config_copy) == 1 and len(faces) == 2 * mask.ndim:
-            # The only region, on every face: that is a uniform BC, as before #2472. Splitting it
-            # made it mixed, which FP-FVM refuses and which runs a periodic BC through the per-face
-            # path (review 3).
+            # The only region, on every face: that is a uniform BC. Splitting it would make it mixed, which FP-FVM
+            # refuses and which runs a periodic BC through the per-face path.
             segments.append(replace(region_segment, region_name=None))
             continue
         if len(faces) > 1 and segment_template.flux_capacity is not None:
@@ -2987,13 +2913,11 @@ def mixed_bc_from_regions(
             segments.append(replace(region_segment, region_name=None, boundary=face.to_string(), name=name))
 
     # Extract domain bounds from geometry if available
-    # Use getattr pattern per CLAUDE.md (no hasattr for optional attributes)
     bounds = getattr(geometry, "bounds", None)
     domain_bounds = np.array(bounds) if bounds is not None else None
 
-    # Create BoundaryConditions object.
-    # Issue #1100: when no explicit "default" segment is supplied, fall back to
-    # NO_FLUX (safe, mass-conserving, non-surprising).
+    # Create BoundaryConditions object. When no explicit "default" segment is supplied, fall back to NO_FLUX (safe,
+    # mass-conserving, non-surprising).
     return BoundaryConditions(
         dimension=dimension,
         segments=segments,
@@ -3004,8 +2928,8 @@ def mixed_bc_from_regions(
 
 
 # =============================================================================
-# Backward Compatibility
+# Aliases
 # =============================================================================
 
-# Alias for backward compatibility with code using MixedBoundaryConditions
+# Alias of BoundaryConditions
 MixedBoundaryConditions = BoundaryConditions

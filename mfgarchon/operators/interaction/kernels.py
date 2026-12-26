@@ -11,8 +11,8 @@ and by the quadratic interaction energy
 ``F[m] = (1/2) integral integral K(x - y) m(x) m(y) dx dy`` whose Lions
 derivative is ``delta F / delta m = K * m``.
 
-Sign convention (cost-signed, gotcha G-002)
--------------------------------------------
+Sign convention (cost-signed)
+-----------------------------
 The interaction enters the HJB through ``source_term_hjb = +delta F / delta m``,
 which is *cost-signed* (a positive source is a cost that repels). Therefore:
 
@@ -37,8 +37,6 @@ Kernel                  Radial profile ``K(r)``
                         (difference of Gaussians, "Mexican hat"); mixed sign
 ``PowerLawKernel``      ``A * (r^2 + eps^2)^(-p/2)`` (softened Riesz / Coulomb)
 ======================  =======================================================
-
-Issue #1023: ``operators/interaction/`` subpackage.
 
 References:
     Carrillo, Craig, Yao (2018), "Aggregation-Diffusion Equations".
@@ -73,10 +71,10 @@ class RadialKernel(_RefusesWritesOnceBuilt, ABC):
 
     @staticmethod
     def _refuse_non_finite(kernel: str, scales: tuple[str, ...], **parameters: float) -> None:
-        """Refuse, by name where the kernel is built, a parameter no kernel is built from (#2974): NaN, and an infinite
-        amplitude or exponent, which make the values the cost reads non-finite, so the solve returned a finite wrong U
-        with `converged` False. An infinite scale named in ``scales`` is kept: the kernel is then the limit it tends to,
-        a constant for a length scale and zero for a softening, and it solves as that limit does."""
+        """Refuse, by name where the kernel is built, a parameter no kernel is built from: NaN, and an infinite amplitude
+        or exponent, which make the values the cost reads non-finite, so that a solve can return a finite wrong U. An
+        infinite scale named in ``scales`` is kept: the kernel is then the limit it tends to, a constant for a length
+        scale and zero for a softening, and it solves as that limit does."""
         for name, value in parameters.items():
             # As numpy reads it as a float, so a one-element array or a Fraction is judged as its number.
             number = np.asarray(value, dtype=float)

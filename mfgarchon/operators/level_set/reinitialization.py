@@ -21,7 +21,7 @@ This module provides multiple methods for reinitialization:
 
 3. **PDE-based** (Legacy)
    - Pseudo-time evolution: ∂φ/∂τ + sign(φ₀)(|∇φ| - 1) = 0
-   - Slower than FMM/FSM, may drift interface by ~10 grid points
+   - Slower than FMM/FSM, may move the interface
    - Kept for backward compatibility
 
 **Usage Recommendation**:
@@ -34,9 +34,6 @@ References:
 - Sussman, Smereka, Osher (1994): A level set approach for computing solutions
   to incompressible two-phase flow
 - Osher & Fedkiw (2003): Level Set Methods, Chapter 7.4
-
-Created: 2026-01-18 (Issue #592 Milestone 3.1.2)
-Updated: 2026-02-06 (Issue #664 - Added FMM/FSM methods)
 """
 
 from __future__ import annotations
@@ -165,7 +162,7 @@ def _reinitialize_fsm(
 def _godunov_gradient_magnitude(
     phi: NDArray[np.float64], sign_phi0: NDArray[np.float64], geometry: TensorProductGrid
 ) -> NDArray[np.float64]:
-    """``|grad phi|`` for ``phi_tau + S (|grad phi| - 1) = 0``, upwinded per axis by the sign of ``S`` (#2310).
+    """``|grad phi|`` for ``phi_tau + S (|grad phi| - 1) = 0``, upwinded per axis by the sign of ``S``.
 
     Where ``S > 0`` the Godunov magnitude is the HJB upwind momentum of ``phi`` per axis,
     ``gradient_upwind``, for ``H = |p|``, which is even and nondecreasing in each component. Where
@@ -174,9 +171,7 @@ def _godunov_gradient_magnitude(
     ghost cells put it. The padding is the grid's own boundary condition at ``time=0``, as
     ``gradient_operator(scheme="upwind")`` applies it.
 
-    Measured at 6c0610d2, before this: the ``S > 0`` form was used everywhere, which is downwind where
-    ``phi0 < 0``, so the exact signed distance ``x - 0.5`` drifted by 2.99e+01 after 100 iterations
-    and a ``phi0 < 0`` minimum moved by 3.73e-02 on the default call.
+    The ``S > 0`` form taken everywhere is downwind where ``phi0 < 0``, and even an exact signed distance then drifts.
     """
     from mfgarchon.geometry.boundary import pad_array_with_ghosts
     from mfgarchon.operators.stencils.finite_difference import gradient_upwind

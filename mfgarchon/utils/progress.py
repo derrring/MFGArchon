@@ -49,14 +49,13 @@ if TYPE_CHECKING:
 
 T = TypeVar("T")
 
-# Context variable for hierarchical progress routing (Issue #934).
-# When a HierarchicalProgress is active, create_progress_bar() auto-routes
-# to it as a transient subtask instead of creating a standalone bar.
+# Context variable for hierarchical progress routing. When a HierarchicalProgress is active, create_progress_bar()
+# auto-routes to it as a transient subtask instead of creating a standalone bar.
 _progress_context: contextvars.ContextVar[Any] = contextvars.ContextVar("_progress_context", default=None)
 
 
 # =============================================================================
-# Terminal Detection Utilities (Issue #709)
+# Terminal Detection Utilities
 # =============================================================================
 
 # Whitelisted terminals that support Rich progress bars but may be misdetected
@@ -217,7 +216,7 @@ def get_console(force_terminal: bool | None = None) -> Console:
 console = get_console()
 
 __all__ = [
-    # Terminal detection (Issue #709, #934)
+    # Terminal detection
     "is_interactive_terminal",
     "is_captured_output_env",
     "should_show_progress",
@@ -231,11 +230,11 @@ __all__ = [
     "tqdm",
     "trange",
     "RichProgressBar",
-    # Protocol pattern (Issue #587)
+    # Protocol pattern
     "ProgressTracker",
     "NoOpProgressBar",
     "create_progress_bar",
-    # Hierarchical progress (Issue #614)
+    # Hierarchical progress
     "HierarchicalProgress",
     # Solver utilities
     "SolverTimer",
@@ -250,7 +249,7 @@ __all__ = [
 @runtime_checkable
 class ProgressTracker(Protocol[T]):
     """
-    Structural type for progress reporting (Issue #587).
+    Structural type for progress reporting.
 
     Defines the contract that all progress tracking implementations must satisfy.
     Enables compile-time type checking and eliminates runtime hasattr checks.
@@ -387,7 +386,7 @@ class RichProgressBar:
 
     def update_metrics(self, **kwargs: Any) -> None:
         """
-        Update displayed metrics (Issue #587 Protocol API).
+        Update displayed metrics (Protocol API).
 
         Replaces set_postfix() with clearer semantics. Formats floats
         using scientific notation for solver metrics.
@@ -405,7 +404,7 @@ class RichProgressBar:
 
     def log(self, message: str) -> None:
         """
-        Print an informational message (Issue #587 Protocol API).
+        Print an informational message (Protocol API).
 
         Displays message above the progress bar using Rich console.
         Safe to call whether progress bar is active or disabled.
@@ -441,7 +440,7 @@ class RichProgressBar:
 
 class NoOpProgressBar:
     """
-    Null Object Pattern for silent progress tracking (Issue #587).
+    Null Object Pattern for silent progress tracking.
 
     Provides the same interface as RichProgressBar but with zero behavior.
     Used when verbose=False to eliminate conditional logic in solver code.
@@ -496,10 +495,10 @@ class NoOpProgressBar:
         """No-op update (Protocol compatibility)."""
 
     def update_metrics(self, **kwargs: Any) -> None:
-        """No-op metrics update (Protocol API - Issue #587)."""
+        """No-op metrics update (Protocol API)."""
 
     def log(self, message: str) -> None:
-        """No-op logging (Protocol API - Issue #587)."""
+        """No-op logging (Protocol API)."""
 
     def set_postfix(self, **kwargs: Any) -> None:
         """No-op set_postfix (backward compatibility)."""
@@ -512,13 +511,13 @@ class NoOpProgressBar:
 
 
 # =============================================================================
-# Hierarchical Progress (Issue #614)
+# Hierarchical Progress
 # =============================================================================
 
 
 class HierarchicalProgress:
     """
-    Universal hierarchical progress manager with dynamic metrics (Issue #614).
+    Universal hierarchical progress manager with dynamic metrics.
 
     Supports nested task structures where main tasks persist and subtasks
     are transient (disappear after completion). Designed for multi-level
@@ -875,9 +874,8 @@ def get_progress(
 class _ChildProgressBar:
     """ProgressTracker that routes to a parent HierarchicalProgress subtask.
 
-    Created by ``create_progress_bar`` when a ``HierarchicalProgress`` context
-    is active (Issue #934). Implements the same interface as ``RichProgressBar``
-    so solver code works unchanged.
+    Created by ``create_progress_bar`` when a ``HierarchicalProgress`` context is active. Implements the same
+    interface as ``RichProgressBar`` so solver code works unchanged.
 
     The subtask is transient: it appears indented under the parent task and
     auto-removes when iteration completes.
@@ -925,11 +923,10 @@ def create_progress_bar(
     total: int | None = None,
 ) -> ProgressTracker[Any]:
     """
-    Factory function ensuring consistent ProgressTracker return type (Issue #587).
+    Factory function ensuring consistent ProgressTracker return type.
 
-    Automatically routes to a parent ``HierarchicalProgress`` when one is active
-    in the current context (Issue #934). This enables zero-parameter progress
-    coordination between coupling iterators and inner solvers.
+    Automatically routes to a parent ``HierarchicalProgress`` when one is active in the current context. This enables
+    zero-parameter progress coordination between coupling iterators and inner solvers.
 
     Routing logic:
         1. Parent context active + verbose → _ChildProgressBar (transient subtask)
@@ -957,7 +954,7 @@ def create_progress_bar(
     if not verbose:
         return NoOpProgressBar(iterable, desc=desc, total=total, disable=True)
 
-    # Check for parent HierarchicalProgress context (Issue #934)
+    # Check for parent HierarchicalProgress context
     parent = _progress_context.get(None)
     if parent is not None and parent.verbose:
         effective_total = total

@@ -32,35 +32,29 @@ class SolverResult:
         iterations: Number of sweeps run, a diverged one included
         error_history_U: Per sweep, the absolute L2 change of U, the map's output against its input; with a
             component axis, the worst component's. A sweep that diverged before its change was measured is NaN, so a
-            diverged solve's final error is NaN rather than the last finite sweep's (#1672, #2997). The relative changes
+            diverged solve's final error is NaN rather than the last finite sweep's. The relative changes
             are ``metadata["l2distu_rel"]`` and ``metadata["l2distm_rel"]``.
         error_history_M: The same for M
         solver_name: Name/type of solver used
         converged: Whether convergence was achieved
         execution_time: Total solve time in seconds, measured around the coupled solve
         metadata: Additional solver-specific information
-        policy: Optimal control policy alpha*(t, x) as callable (Issue #875)
-        mass_conservation_error: max|mass(t)/mass(0) - 1| over time steps -- the drift from the
-            initial mass, not the deviation from 1.0 (Issue #875, #1672), or None
-            when no solver on this path measured it (Issue #1672), or when the problem has no measure
-            its solver conserves, a point average or scattered 1-D points (#3065). ``None`` and ``0.0`` are
-            different statements: the second says the solve conserved mass exactly, and for
-            three years every solve reported it because the field defaulted to ``0.0`` and
-            the coupling path had no writer. For boundary conditions that remove mass --
-            Dirichlet or absorbing walls -- the deviation is physical outflow rather than an
-            error, so read it against the boundary condition in use.
+        policy: Optimal control policy alpha*(t, x) as callable
+        mass_conservation_error: max|mass(t)/mass(0) - 1| over time steps -- the drift from the initial mass, not the
+            deviation from 1.0, or None when no solver on this path measured it, or when the problem has no measure
+            its solver conserves, a point average or scattered 1-D points. ``None`` and ``0.0`` are different
+            statements: the second says the solve conserved mass exactly. For boundary conditions that remove mass --
+            Dirichlet or absorbing walls -- the deviation is physical outflow rather than an error, so read it against
+            the boundary condition in use.
 
-            The FUNCTIONAL this measures is solver-family-dependent, not one fixed formula
-            (Issue #2188). For a grid-based FP solver ``mass(t)`` is the density's integral over
-            the domain, via the geometry's own measure. For ``FPParticleSolver`` it is instead
-            the FRACTION OF PARTICLES ABSORBED: the grid density it hands back is a
-            kernel-density reconstruction that integrates to ~1 whatever particle count it is
-            built from, so it cannot see absorption at all -- measured, a solve that lost 99.6%
-            of its particles reported LESS error through the grid integral than one that lost
-            none. ``FPParticleSolver.mass_conservation_error_override`` supplies the number
-            actually conserved; see ``BaseFPSolver.mass_conservation_error_override`` for the
-            general seam a solver uses to report this.
-            [CORRECTED 2026-10-07 -- #2519: `M` is now scaled by N_t/N_0, so the grid integral does see absorption, short by the KDE's wall bias; the override stays the exact figure because it reads the count itself.]
+            The FUNCTIONAL this measures is solver-family-dependent, not one fixed formula. For a grid-based FP solver
+            ``mass(t)`` is the density's integral over the domain, via the geometry's own measure. For
+            ``FPParticleSolver`` it is instead the FRACTION OF PARTICLES ABSORBED: the grid density it hands back is a
+            kernel-density reconstruction that integrates to ~1 whatever particle count it is built from, and is then
+            scaled by the fraction of particles left, so its integral sees the absorption only up to the kernel
+            estimate's bias at the wall. ``FPParticleSolver.mass_conservation_error_override`` reads the count itself,
+            and is exact; see ``BaseFPSolver.mass_conservation_error_override`` for the general seam a solver uses to
+            report this.
 
             With a component axis it is the drift of the mass the route's model conserves (#2997): the
             total over components where they exchange mass (RegimeSwitching's regimes; Graph's nodes), and
@@ -118,9 +112,9 @@ class SolverResult:
             execution_time: Total solve time in seconds
             metadata: Additional solver-specific information
             policy: Optimal control policy alpha*(t, x) as callable
-            mass_conservation_error: max|mass(t)/mass(0) - 1| over time steps -- the drift from the
-            initial mass, not the deviation from 1.0 (Issue #875, #1672), or None. The functional
-            is solver-family-dependent (Issue #2188) -- see the class docstring above.
+            mass_conservation_error: max|mass(t)/mass(0) - 1| over time steps -- the drift from the initial mass, not
+            the deviation from 1.0, or None. The functional is solver-family-dependent -- see the class docstring
+            above.
         """
         # Initialize dataclass fields
         self.U = U
@@ -1111,8 +1105,8 @@ class ComparisonReport:
             if abs(time_diff) > 0.001:  # 1ms threshold
                 faster = result1.solver_name if time_diff < 0 else result2.solver_name
 
-        # Accuracy comparison (lower error is better). A NaN final error is a diverged sweep's (#2997), worse than any
-        # measured one; every comparison with it is False, which called a diverged solve and a converged one a tie.
+        # Accuracy comparison (lower error is better). A NaN final error is a diverged sweep's, worse than any measured
+        # one, and every comparison with it is False, so it is read as inf.
         error1, error2 = (np.inf if np.isnan(r.max_error) else r.max_error for r in (result1, result2))
         more_accurate = "tie"
         if error1 < error2:

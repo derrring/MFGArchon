@@ -16,9 +16,6 @@ BC Types Supported:
 Architecture:
     Domain provides geometry via GeometryProtocol (boundary detection, projection)
     MeshfreeApplicator applies BC based on domain's boundary info
-
-Created: 2025-11-27
-Part of: Unified Boundary Condition Architecture
 """
 
 from __future__ import annotations
@@ -47,12 +44,11 @@ from .types import BCType, boundary_value, segment_robin_coefficients, segment_v
 
 
 def the_one_condition(boundary_conditions: BoundaryConditions, where: str) -> BCSegment:
-    """The one condition `MeshfreeApplicator` and `ImplicitApplicator` impose at every boundary point: the BC's
-    uniform segment (#2512 row B1, stage B1c-2), whose type, value and Robin coefficients they read.
+    """The one condition `MeshfreeApplicator` and `ImplicitApplicator` impose at every boundary point: the BC's uniform
+    segment, whose type, value and Robin coefficients they read.
 
-    Neither places a condition by location, so a BC with no one condition for every location is refused rather
-    than flattened onto every point (#1947). Before, both read the type from ``default_bc`` and the value from
-    ``default_value``, whatever the segments imposed.
+    Neither places a condition by location, so a BC with no one condition for every location is refused rather than
+    flattened onto every point.
     """
     segment = boundary_conditions.uniform_segment
     if segment is None:
@@ -96,18 +92,13 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
         >>> u_with_bc = applicator.apply_field_bc(u, points, bc_type="dirichlet", bc_value=0.0)
     """
 
-    #: Measured over the (applicator x BCType) product, not read off the branches: DIRICHLET and
-    #: ROBIN apply; NO_FLUX has a branch that is a literal `pass`, so it is SILENT -- declared here
-    #: because the branch exists, and closing that silence is the next step; NEUMANN
-    #: already raises `NotImplementedError` with a reason, and REFLECTING and the two extrapolations
-    #: raise `ValueError`. Those raises are the CORRECT behaviour and are what this gate generalises
-    #: -- they are why "four different behaviours for an unhandled type" understates the problem:
-    #: one of the four was already right. #1948
+    #: The types `apply` enforces on a field. NEUMANN and NO_FLUX need a normal derivative, which a meshfree field has no
+    #: ghost layer for, and REFLECTING and the two extrapolations have no branch: the gate refuses them.
     _SUPPORTED_BC_TYPES: frozenset[BCType] = frozenset({BCType.DIRICHLET, BCType.ROBIN})
 
     def _validate_bc_support(self, bc: BoundaryConditions) -> None:
-        """The #1948 type gate on the one condition this applicator imposes (`the_one_condition`), not on every type
-        the BC names: a ``default_bc`` that governs no location is not imposed, so it is not refused (#2717)."""
+        """The type gate on the one condition this applicator imposes (`the_one_condition`), not on every type the BC
+        names: a ``default_bc`` that governs no location is not imposed, so it is not refused."""
         if self._SUPPORTED_BC_TYPES is None or bc is None:
             return
         segment = the_one_condition(bc, type(self).__name__)
@@ -149,7 +140,7 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             bc_type: Boundary condition type
                 - "reflecting": Project particles back into domain
                 - "absorbing": Remove particles on or past the domain's wall (`_apply_absorbing_bc`)
-                Either is a wall action, so a geometry with a periodic axis is refused (#3125): one periodic on
+                Either is a wall action, so a geometry with a periodic axis is refused: one periodic on
                 every axis has no wall (``ValueError``; `apply_particles` with ``BoundaryConditions(dimension=d)``
                 wraps every particle there), and walls beside a periodic axis are not handled here
                 (``NotImplementedError``). A type cannot declare an axis periodic: the geometry does.
@@ -178,7 +169,7 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             raise ValueError(f"Unknown particle BC type: {bc_type}")
 
     def _refuse_a_wall_action_on_a_torus(self, reader: str, bc_type: str, remedy: str = "") -> None:
-        """Refuse a wall action named by ``bc_type`` on a geometry with a periodic axis (#3125): on some axes only by
+        """Refuse a wall action named by ``bc_type`` on a geometry with a periodic axis: on some axes only by
         `_wraps_every_axis`, and on every axis here, since a torus has no wall for it to act on. ``remedy`` ends the
         message."""
         if self._wraps_every_axis(reader):
@@ -188,9 +179,9 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             )
 
     def _wraps_every_axis(self, reader: str, boundary_conditions: BoundaryConditions | None = None) -> bool:
-        """Whether the geometry declares every axis periodic (`wrapped_axes`, #3125). Some axes only is refused: walls
-        beside a periodic axis are not handled by this applicator. A ``boundary_conditions`` that names a face of a
-        periodic axis, or carries any condition when every axis is periodic, is refused (`wrapped_axes`)."""
+        """Whether the geometry declares every axis periodic (`wrapped_axes`). Some axes only is refused: walls beside a
+        periodic axis are not handled by this applicator. A ``boundary_conditions`` that names a face of a periodic
+        axis, or carries any condition when every axis is periodic, is refused (`wrapped_axes`)."""
         periodic = wrapped_axes(boundary_conditions, self.geometry)
         if periodic and len(periodic) < self.geometry.dimension:
             raise NotImplementedError(
@@ -206,9 +197,8 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
         """
         Reflect particles outside domain back to interior.
 
-        For bounded domains (hyperrectangles), uses modular fold reflection
-        which correctly handles particles that travel multiple domain widths.
-        Uses canonical implementation from geometry.boundary.corner (Issue #521).
+        For bounded domains (hyperrectangles), uses modular fold reflection which correctly handles particles that
+        travel multiple domain widths. Uses canonical implementation from geometry.boundary.corner.
 
         At corners, all dimensions are processed simultaneously, producing
         diagonal reflection (equivalent to 'average' corner strategy).
@@ -235,7 +225,7 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
         """Remove the particles an absorbing wall takes: those on or past the geometry's box, read by the absorbing
         wall's owner with no band (`corner.absorb_at_walls`), and those its geometry puts on its boundary
         (`is_on_boundary`, at the geometry's own band). An unbounded geometry keeps all. On a geometry that is not a
-        box, a particle outside it but inside its box is kept: #2693's shape, in this mode (#2573)."""
+        box, a particle outside it but inside its box is kept (#2693)."""
         from .corner import absorb_at_walls
 
         bounds = self.geometry.get_bounds()
@@ -253,7 +243,7 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
         particles: NDArray[np.floating],
     ) -> NDArray[np.floating]:
         """
-        Wrap particles around domain (periodic BC), through the periodic owner, geometry.boundary.periodic (Issue #711).
+        Wrap particles around domain (periodic BC), through the periodic owner, geometry.boundary.periodic.
         """
         from .periodic import wrap_positions
 
@@ -288,14 +278,14 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
                 - "neumann": Set normal derivative to bc_value (requires additional ops)
                 - "penalty": Add penalty term pushing field toward bc_value
             bc_value: Boundary value: a number, or a function ``g(x)`` of one point ``x``, a tuple of scalars, a def
-                or a lambda. Its parameter must be named ``x``: it is bound by name (#2512 row B2), and this method
-                has no time to pass, so one that declares ``t`` is refused. Another callable, such as a SciPy
-                interpolant over space, is refused too; wrap it, ``lambda x: s(x[0])``.
+                or a lambda. Its parameter must be named ``x``: it is bound by name, and this method has no time to
+                pass, so one that declares ``t`` is refused. Another callable, such as a SciPy interpolant over space,
+                is refused too; wrap it, ``lambda x: s(x[0])``.
             penalty_weight: Weight for penalty method
 
-        Each type acts on the geometry's boundary points, so a geometry with a periodic axis is refused (#3125): one
-        periodic on every axis has no wall (``ValueError``), and the points of a periodic face are not a boundary, which
-        this method cannot tell apart from a wall's (``NotImplementedError``).
+        Each type acts on the geometry's boundary points, so a geometry with a periodic axis is refused: one periodic
+        on every axis has no wall (``ValueError``), and the points of a periodic face are not a boundary, which this
+        method cannot tell apart from a wall's (``NotImplementedError``).
 
         Returns:
             Updated field values with BC applied
@@ -316,7 +306,7 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             return field
 
         # Get boundary value
-        # Read through the one owner (#2512 row B2): a callable is g(x) here -- this reader has no time.
+        # Read through the one owner: a callable is g(x) here -- this reader has no time.
         where = "MeshfreeApplicator.apply_field_bc"
         if callable(bc_value):
             boundary_points = points[on_boundary]
@@ -397,7 +387,7 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
         return self.geometry.get_boundary_regions()
 
     # =========================================================================
-    # Unified API (Issue #636 Phase 2)
+    # Unified API
     # =========================================================================
 
     def apply(
@@ -430,7 +420,7 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
 
         A geometry periodic on some axes only is refused, since the nodes of a periodic face are not a boundary; a BC
         that names a face of a periodic axis, or carries any condition when every axis is periodic, is refused
-        (`wrapped_axes`, #3125).
+        (`wrapped_axes`).
 
         Examples:
             >>> from mfgarchon.geometry.boundary import dirichlet_bc
@@ -477,18 +467,9 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
                 field[on_boundary] = (field[on_boundary] + penalty_weight * bc_value) / (1 + penalty_weight)
 
         elif bc_type == BCType.NO_FLUX:
-            # NO_FLUX is homogeneous Neumann, and this class already decided that case one branch
-            # above: a meshfree method has no ghost layer, so enforcing a normal derivative needs
-            # the solver's own derivative operators.
-            #
-            # ~~"We approximate by keeping current values (no modification)"~~ [FIXED 2026-08-15,
-            # #1948] -- the comment stated the right answer ("boundary values should match nearby
-            # interior") and then did something else. Keeping the current values does not make
-            # du/dn = 0; it makes no claim at all, and the caller cannot distinguish that from a
-            # condition that was applied and happened to change nothing. Measured over
-            # tests/unit/test_geometry and tests/unit/test_alg (2857 tests): `apply` is reached 8
-            # times, all from the conformance table, and never with NO_FLUX -- so refusing costs
-            # nothing that was working.
+            # NO_FLUX is homogeneous Neumann: a meshfree method has no ghost layer, so enforcing a normal derivative
+            # needs the solver's own derivative operators, as for NEUMANN above. Leaving the current values would not
+            # make du/dn = 0.
             raise NotImplementedError(
                 "NO_FLUX (homogeneous Neumann) for meshfree methods requires solver-specific "
                 "derivative operators, for the same reason NEUMANN does. Use the solver's "
@@ -524,7 +505,7 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             - BCType.NO_FLUX → Reflecting BC
             - BCType.DIRICHLET → Absorbing BC (particles removed at boundary)
             - a geometry periodic on every axis (`wrapped_axes`) → every particle wraps; a BC there that carries any
-              condition is refused, as is one that names a face of a periodic axis (#3125)
+              condition is refused, as is one that names a face of a periodic axis
             - BCType.ROBIN with β >> α → Reflecting BC
             - BCType.ROBIN with α >> β → Absorbing BC
 
@@ -534,18 +515,14 @@ class MeshfreeApplicator(BaseMeshfreeApplicator):
             >>> particles_updated = applicator.apply_particles(particles, bc)
         """
         if self._wraps_every_axis("apply_particles", boundary_conditions):
-            return self._apply_periodic_bc(np.atleast_2d(particles))  # no wall for the BC to govern (#3125)
+            return self._apply_periodic_bc(np.atleast_2d(particles))  # no wall for the BC to govern
         segment = the_one_condition(boundary_conditions, "MeshfreeBoundaryApplicator.apply_particles")
         bc_type = segment.bc_type
 
-        # One owner for BCType -> particle action, shared with ParticleApplicator. The two
-        # copies had drifted on four of BCType's eight members; REFLECTING raised here and
-        # reflected there, and a Robin BC left at its default coefficients absorbed here and
-        # reflected there -- the same object building an absorbing wall on one path and an
-        # impermeable one on the other.
+        # One owner for BCType -> particle action, shared with ParticleApplicator.
         beta = None
         if bc_type == BCType.ROBIN:
-            # The particle mapping dispatches on beta alone (#1960).
+            # The particle mapping dispatches on beta alone.
             _alpha, beta = segment_robin_coefficients(segment, where="the meshfree applicator")
 
         return self.apply_particle_bc(particles, particle_action_for_bc_type(bc_type, beta))
@@ -730,10 +707,8 @@ class SDFParticleBCHandler:
         # Normalize
         norm = np.linalg.norm(grad)
         if norm <= 1e-12:
-            # Fail loud (Issue #1558): a vanishing SDF gradient has no well-defined outward
-            # normal. Fabricating [1, 0, ...] reflects the particle along a geometry-independent
-            # direction -- a silent-wrong that corrupts particle stepping. Raise, as #1047 ruled,
-            # rather than manufacturing a normal.
+            # A vanishing SDF gradient has no well-defined outward normal, and a fabricated one would reflect the
+            # particle along a direction that has nothing to do with the geometry.
             raise RuntimeError(
                 f"SDFParticleBCHandler: vanishing SDF gradient (|grad| = {norm:.3e}) at point "
                 f"{point.ravel()}; the outward normal is undefined there. This indicates a "

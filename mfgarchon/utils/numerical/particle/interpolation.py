@@ -88,7 +88,7 @@ def interpolate_grid_to_particles(
         - "nearest": Fastest, discontinuous
     grid_axes : sequence of ndarray, optional
         The grid's node coordinates per dimension. Without them the axes are uniform over ``grid_bounds``,
-        ``np.linspace(lo, hi, n)``, which misplaces the values of a graded grid; pass a graded grid's own (#2756).
+        ``np.linspace(lo, hi, n)``, which misplaces the values of a graded grid; pass a graded grid's own.
 
     Returns
     -------
@@ -317,11 +317,11 @@ def interpolate_particles_to_grid(
         if bandwidth is None:
             bandwidth = estimate_kde_bandwidth(particle_positions)
 
-        # A sample whose kernel the grid's lattice cannot read is deposited on its nodes instead (#2556): the sample's
+        # A sample whose kernel the grid's lattice cannot read is deposited on its nodes instead: the sample's
         # restriction to the box, as the kernel estimate is, with the axes' own quadrature weights. The gate needs a
-        # lattice, so axes that are not one (a caller's non-uniform axes, an axis of one node, bounds with no span)
-        # keep the kernel estimate (#2827). A callable bandwidth is read through scipy's own estimate, which raises
-        # for a sample with no kernel.
+        # lattice, so axes that are not one (a caller's non-uniform axes, an axis of one node, bounds with no span) keep
+        # the kernel estimate (#2827). A callable bandwidth is read through scipy's own estimate, which raises for a
+        # sample with no kernel.
         axes = [x] if ndim == 1 else [x, y] if ndim == 2 else [x, y, z]
         spacings = _lattice_spacings(axes)
         if spacings is not None:
@@ -423,7 +423,7 @@ def estimate_kde_bandwidth(
 
 def kde_factor(bandwidth: float | str, particle_positions: NDArray[np.floating]) -> float:
     """
-    The factor a KDE ``bandwidth`` names, for a sample (CONVENTIONS.md § 9, #2556).
+    The factor a KDE ``bandwidth`` names, for a sample (CONVENTIONS.md § 9).
 
     A bandwidth is a factor of the sample's spread, as in `scipy.stats.gaussian_kde`: ``"scott"`` or ``"silverman"``
     name scipy's rules, which `estimate_kde_bandwidth` computes, and a positive finite number is the factor itself.
@@ -470,19 +470,19 @@ def kde_factor(bandwidth: float | str, particle_positions: NDArray[np.floating])
 
 def kde_sample_has_spread(particle_positions: NDArray[np.floating]) -> bool:
     """
-    Whether a sample has spread in every direction, so that a KDE of it has a kernel (#2556).
+    Whether a sample has spread in every direction, so that a KDE of it has a kernel.
 
     A conditioning bound read in the sample's own units, so that scaling an axis leaves it unchanged, as it leaves
     scipy's KDE: in every direction, the sample's variance in the axes' own units must exceed the floor the positions'
-    rounding sets there by 1e-14 of its largest variance. The floor on an axis is the square of 1e-13 of the positions'
-    magnitude there (450 to 900 units in the last place); in the correlation's units it is that floor over the axis's
-    variance, and a direction takes each axis's share of it. So the correlation matrix less those floors on its diagonal
-    must have its smallest eigenvalue above 1e-14 of the correlation matrix's largest. The diagonal of that condition,
-    each axis's variance above its floor, is checked first only because the correlation exists for positive variances
-    alone. The covariance (ddof 1) is taken about the first particle, which leaves it unchanged and puts an axis on
-    which every particle has one position at 0: `np.cov` gives such an axis, in more than one dimension, the square of
-    its mean's accumulated rounding, which passes the floor from about 1e4 particles. False also for fewer than two
-    particles.
+    rounding sets there by 1e-14 of its largest variance. The floor on an axis is the square of 1e-13 of the
+    positions' magnitude there (450 to 900 units in the last place); in the correlation's units it is that floor over
+    the axis's variance, and a direction takes each axis's share of it. So the correlation matrix less those floors on
+    its diagonal must have its smallest eigenvalue above 1e-14 of the correlation matrix's largest. The diagonal of
+    that condition, each axis's variance above its floor, is checked first only because the correlation exists for
+    positive variances alone. The covariance (ddof 1) is taken about the first particle, which leaves it unchanged and
+    puts an axis on which every particle has one position at 0: `np.cov` gives such an axis, in more than one
+    dimension, the square of its mean's accumulated rounding, which passes the floor once the sample is large. False
+    also for fewer than two particles.
 
     So a sample on a line or a plane is refused: `eigvalsh` returns its correlation's smallest eigenvalue as rounding,
     and when the line is short and far from the origin, as the positions' own rounding. A uniform sample on
@@ -577,10 +577,10 @@ def _kernel_covariance(points: NDArray[np.floating], factor: float) -> NDArray[n
     return factor**2 * np.atleast_2d(np.cov(points, rowvar=False))
 
 
-#: The aliasing bound a grid reader's estimate must stay at or under to be read on the grid's nodes (#2556, user ruling
-#: 2026-10-27). On the infinite lattice of the grid's nodes, or a periodic box's lattice of whole cells, a resolved
-#: estimate's node sum then misses its mass by at most 10%; on a box with walls, the mass the kernel puts past a wall is
-#: a separate matter, the boundary estimator's.
+#: The aliasing bound a grid reader's estimate must stay at or under to be read on the grid's nodes (#2556). On the
+#: infinite lattice of the grid's nodes, or a periodic box's lattice of whole cells, a resolved estimate's node sum then
+#: misses its mass by at most 10%; on a box with walls, the mass the kernel puts past a wall is a separate matter, the
+#: boundary estimator's.
 KDE_LATTICE_ALIASING_TOL = 0.1
 
 # B's terms outside the ellipsoid it is summed over sum to at most this (`_ellipsoid_radius`), which is what the two
@@ -595,12 +595,11 @@ _ALIASING_BATCH = 256
 _FIRST_RADIUS = 16.0
 # How far, in spacings, an axis's nodes may sit from a lattice's for a reader to gate it as one (`_lattice_spacings`).
 # Moving a lattice's nodes by up to c h moves a KDE's node sum on them, at the gate's boundary, by K c in the worst
-# direction. K was measured up to 6.3 on clusters of 300 in d = 1 to 3. On a sample spread uniformly over a box whose
-# edges sit on nodes it has no bound: it grows as n grows and the kernel narrows, in 1-D to 19, 39 and 144 at n 3e3, 3e4
-# and 3e5 (a kernel of 0.005 cells), in 2-D to 20 at 3e4, in 3-D to 11 at 3e3; with the box's edges between nodes it
-# stayed under 2.5. So an axis gated here is read to within the gate's tolerance of 0.1 plus K c: 6.3e-3 on those
-# clusters, 0.14 on that 1-D sample. An axis refused keeps main's ungated kernel estimate (#2827), so for this test's
-# readers (the utility, and the projector on a grid declared custom) a larger c only gates more axes.
+# direction. K has no bound: on a sample spread uniformly over a box whose edges sit on nodes it grows as the sample
+# grows and the kernel narrows. So an axis gated here is read to within the gate's tolerance plus K c, which is far
+# below that tolerance for a clustered sample and can pass it for a large uniform one. An axis refused keeps the ungated
+# kernel estimate (#2827), so for this test's readers (the utility, and the projector on a grid declared custom) a
+# larger c only gates more axes.
 _LATTICE_NODE_TOL = 1e-3
 
 
@@ -732,9 +731,8 @@ def kde_resolves_on_grid(
     bandwidth: float | str,
     spacings: NDArray[np.floating] | list[float],
 ) -> bool:
-    """Whether a KDE of the sample is read on a lattice of ``spacings``: it has a kernel, and `kde_lattice_aliasing`
-    is at or under `KDE_LATTICE_ALIASING_TOL` (#2556). A grid reader deposits a sample that is not
-    (`deposit_on_nodes`)."""
+    """Whether a KDE of the sample is read on a lattice of ``spacings``: it has a kernel, and `kde_lattice_aliasing` is
+    at or under `KDE_LATTICE_ALIASING_TOL`. A grid reader deposits a sample that is not (`deposit_on_nodes`)."""
     bound = kde_lattice_aliasing(particle_positions, bandwidth, spacings)
     return bound is not None and bound <= KDE_LATTICE_ALIASING_TOL
 
@@ -819,7 +817,7 @@ def deposit_on_nodes(
     outside: Literal["refuse", "drop"] = "refuse",
 ) -> NDArray[np.floating]:
     """
-    The sample deposited on a grid's own nodes (#2556).
+    The sample deposited on a grid's own nodes.
 
     Each particle's mass 1/N is shared among the nodes of the cell it lies in by the tent (piecewise-linear hat)
     functions of the grid's axes, a product over the axes, and each node's share is divided by its quadrature weight.
@@ -906,9 +904,9 @@ def kde_kernel_widths(particle_positions: NDArray[np.floating], bandwidth: float
     The per-axis widths of the kernel a KDE of ``particle_positions`` uses, for ``bandwidth`` (CONVENTIONS.md § 9).
 
     They are the square roots of `kde_kernel_covariance`'s diagonal, the factor times the sample's standard deviation
-    (ddof 1) on each axis. Unlike the covariance they exist for a sample with no spread in some direction (on a line or
-    a plane), whose width on that axis is zero to rounding, which is what a reader of one isotropic absolute width needs
-    (#2556); they exist wherever the covariance does. A sample with no spread on any axis (one point, or fewer than two
+    (ddof 1) on each axis. Unlike the covariance they exist for a sample with no spread in some direction (on a line
+    or a plane), whose width on that axis is zero to rounding, which is what a reader of one isotropic absolute width
+    needs; they exist wherever the covariance does. A sample with no spread on any axis (one point, or fewer than two
     particles) has no width, and is refused by name.
 
     Parameters

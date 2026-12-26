@@ -6,14 +6,13 @@ BoundaryConditions segment matching. Unlike MeshfreeApplicator which uses
 geometry-based boundary detection, this applicator queries BCSegments to
 determine the appropriate action at each boundary point.
 
-BC Type Interpretation for Particles -- owned by `particle_action_for_bc_type` in this
-module, and shared with `MeshfreeApplicator.apply_particles`, which used to write it out
-again and had drifted from it on four of BCType's eight members (#1956):
+BC Type Interpretation for Particles -- owned by `particle_action_for_bc_type` in this module, and shared with
+`MeshfreeApplicator.apply_particles`:
 
 - DIRICHLET: Absorb particle (remove from simulation) - exits/sinks
 - NEUMANN: Reflect particle (elastic bounce)
 - REFLECTING / NO_FLUX: Reflect particle (elastic bounce)
-- a face of an axis the geometry declares periodic: wrap the particle to the opposite face (#3125)
+- a face of an axis the geometry declares periodic: wrap the particle to the opposite face
 - ROBIN: by coefficient -- `beta = 0` is Dirichlet, so absorb; otherwise reflect
 - EXTRAPOLATION_LINEAR / _QUADRATIC: refused, they are field-truncation rules
 
@@ -22,9 +21,6 @@ Architecture:
     particle_action_for_bc_type interprets BCType for particle dynamics
     ParticleApplicator executes the action by where a step ended, through each rule's owner
     (CONVENTIONS.md § *Particles at a wall*: the end-position rule)
-
-Created: 2025-01-03
-Part of: Unified Boundary Condition Architecture (Issue #536)
 """
 
 from __future__ import annotations
@@ -64,12 +60,10 @@ def particle_action_for_bc_type(
       reads `alpha*u = g`, which is Dirichlet, so the particle is absorbed. Every other
       `beta` reflects.
 
-      **This is two cases, not three, and the vocabulary is why.** A genuinely mixed
-      Robin -- `alpha` and `beta` both nonzero -- is a *partially absorbing* wall: the
-      particle counterpart of `alpha*m + beta*d_n m = g` is a diffusion that reflects with
-      a probability set by `alpha/beta` (Feller's elastic boundary). `ParticleAction` has
-      no member for that, so this function returns `"reflecting"`, which conserves mass and
-      is the conservative reading of a wall it cannot express.
+      A genuinely mixed Robin -- `alpha` and `beta` both nonzero -- is a *partially absorbing* wall: the particle
+      counterpart of `alpha*m + beta*d_n m = g` is a diffusion that reflects with a probability set by `alpha/beta`
+      (Feller's elastic boundary). `ParticleAction` has no member for that, so this function returns `"reflecting"`,
+      which conserves mass and is the conservative reading of a wall it cannot express.
 
       `alpha` is therefore **not a parameter of this function**. It comes back the day
       `ParticleAction` grows a partially-absorbing member, because that member's
@@ -85,8 +79,7 @@ def particle_action_for_bc_type(
             the only coefficient this mapping reads -- see the ROBIN note above.
 
     Returns:
-        The particle action, in the vocabulary ``MeshfreeApplicator.apply_particle_bc``
-        already accepted.
+        The particle action, in the vocabulary of ``MeshfreeApplicator.apply_particle_bc``.
 
     Raises:
         ValueError: for a type with no particle interpretation, naming it.
@@ -136,9 +129,9 @@ def segment_particle_action(segment: BCSegment, where: str) -> ParticleAction:
 
 
 def same_particle_action(first: BCSegment, second: BCSegment) -> bool:
-    """The particle reader's sameness of two segments, for the boundary owner's whole-BC check (#2490 B1e-2): a particle
-    cannot tell them apart. It reads the action (`segment_particle_action`) and never a segment's value. A segment
-    carrying a ``flux_capacity`` is the same as no other."""
+    """The particle reader's sameness of two segments, for the boundary owner's whole-BC check: a particle cannot tell
+    them apart. It reads the action (`segment_particle_action`) and never a segment's value. A segment carrying a
+    ``flux_capacity`` is the same as no other."""
     if first.flux_capacity is not None or second.flux_capacity is not None:
         return False
     where = "the particle reader's whole-BC check"
@@ -148,9 +141,9 @@ def same_particle_action(first: BCSegment, second: BCSegment) -> bool:
 def _with_box(bc: BoundaryConditions, bounds: NDArray[np.floating]) -> BoundaryConditions:
     """``bc`` as declared, the box `ParticleApplicator.refuse_segments_it_would_drop` explains a refusal on: itself when
     it carries ``domain_bounds``, where a region it places past the solver's box lies, else a copy that carries
-    ``bounds``. Every particle query reads on the step's box instead (`on_the_box`, #2733). The copy keeps the BC's
-    geometry binding, so a placement only the grid can decide, a marked ``region_name``, still reads the grid. Never a
-    write to ``bc`` (#2738): it can be the problem's own BC."""
+    ``bounds``. Every particle query reads on the step's box instead (`on_the_box`). The copy keeps the BC's geometry
+    binding, so a placement only the grid can decide, a marked ``region_name``, still reads the grid. Never a write to
+    ``bc``: it can be the problem's own BC."""
     if bc.domain_bounds is not None:
         return bc
     return replace(bc, segments=list(bc.segments), domain_bounds=bounds)
@@ -159,9 +152,9 @@ def _with_box(bc: BoundaryConditions, bounds: NDArray[np.floating]) -> BoundaryC
 def on_the_box(bc: BoundaryConditions, box: NDArray[np.floating]) -> BoundaryConditions:
     """``bc`` read on ``box``, the box a particle step was taken in, whatever ``domain_bounds`` it carries: the copy the
     contact loop and its face check ask the owner through (`segment_at_box_contact`). A crossing is read in the box it
-    was crossed in, so a BC whose own ``domain_bounds`` differ from the step's box is no longer read on two boxes, the
-    face from one and the point from the other (#2733, the folded #2767 review 4 P1). Never a write to ``bc`` (#2738); the
-    copy keeps its geometry binding, so a marked ``region_name`` still reads the grid."""
+    was crossed in, so a BC whose own ``domain_bounds`` differ from the step's box is not read on two boxes, the face
+    from one and the point from the other. Never a write to ``bc``; the copy keeps its geometry binding, so a marked
+    ``region_name`` still reads the grid."""
     return replace(bc, segments=list(bc.segments), domain_bounds=np.asarray(box, dtype=float))
 
 
@@ -169,14 +162,13 @@ def segment_at_box_contact(
     bc_on_box: BoundaryConditions, point: NDArray[np.floating], tolerance: float, geometry: Any = None
 ) -> tuple[str | None, BCSegment | None]:
     """The face a contact at ``point`` is read on and the segment the owner governs it by, or (None, None) where the
-    point lies on no face of the box ``bc_on_box`` is read on (`on_the_box`): there every contact reflects, #2733 D2's
-    box rule. On one face it is that face, named by the owner (`BoundaryFace.to_string`), and its segment
-    (`BoundaryConditions.face_segments_at_point`); at a corner or
-    an edge no one face, and the owner resolves the faces by its corner rule (`BoundaryConditions.segment_for_point`,
-    D4), so the loop never restates that rule. The contact loop and `ParticleApplicator.refuse_segments_it_would_drop`
-    reach the owner only through this, so the check reads every face cell as the loop reads a contact there. The owner
-    decides on ``geometry``, else the one ``bc_on_box`` is bound to, and a face of an axis it declares periodic is no
-    face (#3125)."""
+    point lies on no face of the box ``bc_on_box`` is read on (`on_the_box`): there every contact reflects. On one
+    face it is that face, named by the owner (`BoundaryFace.to_string`), and its segment
+    (`BoundaryConditions.face_segments_at_point`); at a corner or an edge no one face, and the owner resolves the
+    faces by its corner rule (`BoundaryConditions.segment_for_point`), so the loop never restates that rule. The
+    contact loop and `ParticleApplicator.refuse_segments_it_would_drop` reach the owner only through this, so the
+    check reads every face cell as the loop reads a contact there. The owner decides on ``geometry``, else the one
+    ``bc_on_box`` is bound to, and a face of an axis it declares periodic is no face."""
     readings = bc_on_box.face_segments_at_point(point, geometry=geometry, tolerance=tolerance)
     if not readings:
         return None, None
@@ -193,14 +185,14 @@ def periodic_corner_actions(
     periodic: dict[int, float],
     geometry: Any = None,
 ) -> tuple[bool, list[tuple[int, int, bool]]] | None:
-    """The tie rule at a point of the box on a face of a periodic axis (CONVENTIONS.md § *Particles at a wall*):
-    ``None`` where ``point`` is on no such face, and `segment_at_box_contact` decides. Otherwise
-    ``(absorbed, [(axis, side, wraps), ...])``, every box face at the point with whether it wraps, ``side`` 0 for the
-    min face: a face of an axis in ``periodic`` wraps, the axes the caller had from `wrapped_axes` (#3125), and the
-    owner's corner order over the other faces (`BoundaryConditions.segment_for_point`) decides only whether the
-    particle is absorbed, the one bit a corner cannot split per axis. The faces are listed where it absorbs too. If it
-    is not absorbed, the caller acts on the faces the step crosses there, or the end has reached: a periodic face wraps
-    its axis, and any other returns the particle along it."""
+    """The tie rule at a point of the box on a face of a periodic axis (CONVENTIONS.md § *Particles at a wall*): ``None``
+    where ``point`` is on no such face, and `segment_at_box_contact` decides. Otherwise ``(absorbed, [(axis, side,
+    wraps), ...])``, every box face at the point with whether it wraps, ``side`` 0 for the min face: a face of an axis
+    in ``periodic`` wraps, the axes the caller had from `wrapped_axes`, and the owner's corner order over the other
+    faces (`BoundaryConditions.segment_for_point`) decides only whether the particle is absorbed, the one bit a corner
+    cannot split per axis. The faces are listed where it absorbs too. If it is not absorbed, the caller acts on the
+    faces the step crosses there, or the end has reached: a periodic face wraps its axis, and any other returns the
+    particle along it."""
     if not periodic:
         return None
     faces = bc_on_box._faces_at_point(np.asarray(point, dtype=float), tolerance)
@@ -214,13 +206,13 @@ def periodic_corner_actions(
     return absorbed, [(face.axis, 0 if face.side == "min" else 1, face.axis in periodic) for face in faces]
 
 
-#: #2733 D4's ε, relative to the box's diagonal: two contacts this close along a path are one tie, a leg's start this
-#: close to its first interval is inside it, and a face's trace is read this far inside the box. One value for the
-#: contact loop (`reflect_at_first_contacts`) and the B1e-2 check that reads where it can cross.
+#: ε, relative to the box's diagonal: two contacts this close along a path are one tie, a leg's start this close to its
+#: first interval is inside it, and a face's trace is read this far inside the box. One value for the contact loop
+#: (`reflect_at_first_contacts`) and the check that reads where it can cross.
 CONTACT_EPS = 1e-12
 
-#: B1e-2 with a particles' domain (#2733 PR 2): half the shortest piece of the domain's trace on a box face, relative to
-#: the box's diagonal, that counts as one particles can cross (`ParticleApplicator.refuse_segments_it_would_drop`).
+#: With a particles' domain: half the shortest piece of the domain's trace on a box face, relative to the box's diagonal,
+#: that counts as one particles can cross (`ParticleApplicator.refuse_segments_it_would_drop`).
 CROSSABLE_HALF_WIDTH = 1e-4
 
 
@@ -243,12 +235,12 @@ def _refuse_exits_no_particle_crosses(
     diagonal: float,
     reader: str,
 ) -> None:
-    """Refuse, by name, an absorbing segment that governs face cells of ``box`` and none a particle can cross (#2733 PR
-    2): one where the particles' ``domain`` has no trace on the face within the cell (`ImplicitDomain.face_trace`, read
+    """Refuse, by name, an absorbing segment that governs face cells of ``box`` and none a particle can cross: one where
+    the particles' ``domain`` has no trace on the face within the cell (`ImplicitDomain.face_trace`, read
     ``CONTACT_EPS`` of the diagonal inside) at least ``2 * CROSSABLE_HALF_WIDTH`` of the diagonal long. Every contact
-    near such a cell reflects, so the exit would be read nowhere: a ``boundary="x_max"`` exit on a disc in its bounding
-    box, or an exit on the corridor an obstacle flush with a wall leaves. A segment that governs no cell at all is the
-    owner's check's (`refuse_segments_governing_no_point`)."""
+    near such a cell reflects, so the exit would be read nowhere: a ``boundary="x_max"`` exit on a disc in its
+    bounding box, or an exit on the corridor an obstacle flush with a wall leaves. A segment that governs no cell at
+    all is the owner's check's (`refuse_segments_governing_no_point`)."""
     shift, piece = CONTACT_EPS * diagonal, 2.0 * CROSSABLE_HALF_WIDTH * diagonal
     governed: dict[int, tuple[BCSegment, list[str], list[bool]]] = {}
     for (axis, side, cell, _), (_, face, segment) in zip(cells, readings, strict=True):
@@ -280,7 +272,7 @@ class ParticleApplicator:
     - DIRICHLET: Absorb particle (remove from simulation)
     - NEUMANN: Reflect particle (elastic bounce)
     - REFLECTING / NO_FLUX: Reflect particle (elastic bounce)
-    - a face of an axis the geometry declares periodic: wrap the particle to the opposite face (#3125)
+    - a face of an axis the geometry declares periodic: wrap the particle to the opposite face
 
     Unlike MeshfreeApplicator which uses geometry-based BC, this class uses
     the BoundaryConditions segment matching to support mixed BC (e.g., exits
@@ -288,7 +280,7 @@ class ParticleApplicator:
 
     It reads a particle by where its step ended, not by its path: at a corner one of whose faces is periodic, the
     corner's segment decides only whether the particle is absorbed, and each face it reached acts on its own axis
-    (`apply`; #2550, #2803's shape). The particle solver reads the path instead (`reflect_at_first_contacts`).
+    (`apply`). The particle solver reads the path instead (`reflect_at_first_contacts`).
 
     Examples:
         >>> from mfgarchon.geometry.boundary import mixed_bc, BCSegment, BCType
@@ -325,11 +317,11 @@ class ParticleApplicator:
 
         Args:
             particles: Particle positions, shape (N, d). Read, never written.
-            bc: BoundaryConditions with segment definitions. Read, never written (#2738).
+            bc: BoundaryConditions with segment definitions. Read, never written.
             bounds: Domain bounds per dimension [(xmin, xmax), ...] - the box every query is read on (`on_the_box`)
             geometry: The grid the particles move on, else the one ``bc`` is bound to: a face of an axis it declares
                 periodic wraps, and a ``bc`` that names such a face, or carries any condition when every axis is
-                periodic, is refused (`wrapped_axes`, #3125)
+                periodic, is refused (`wrapped_axes`)
 
         Returns:
             Tuple of:
@@ -344,7 +336,7 @@ class ParticleApplicator:
 
         box = np.array(bounds, dtype=float)
         bc = on_the_box(bc, box)
-        periodic = wrapped_axes(bc, bc._query_geometry(geometry))  # once per call, not per particle (#3125)
+        periodic = wrapped_axes(bc, bc._query_geometry(geometry))  # once per call, not per particle
         reached = walls_reached(particles, box, self._boundary_tolerance)
         leaves = np.zeros(n_particles, dtype=bool)
         result_particles = particles.copy()
@@ -371,21 +363,21 @@ class ParticleApplicator:
         domain: ImplicitDomain | None = None,
         geometry: Any = None,
     ) -> None:
-        """Refuse, by name, a segment of ``bc`` that governs no part of the faces of ``bounds`` a particle crosses
-        (#2490 B1e-2), so its condition would be dropped: the boundary owner's point-family check
+        """Refuse, by name, a segment of ``bc`` that governs no part of the faces of ``bounds`` a particle crosses, so
+        its condition would be dropped: the boundary owner's point-family check
         (`BoundaryConditions.refuse_segments_governing_no_point`) over this reader's own points, with its sameness,
         `same_particle_action`.
 
         The contact loop reads a particle where its step crosses the box, on the face it crosses, through
-        `segment_at_box_contact` on `on_the_box`'s copy (#2733). The check reads, through the same function, one point
-        in each cell of an arrangement of each face (`BoundaryConditions.face_cells`), so a segment that governs a set
-        of positive width on a face governs one of them, except where a placement read from a signed distance is
-        sampled on a lattice. A set of no width -- a corner, an edge, a range that is one coordinate on the face -- is
-        not read: a crossing meets it with probability zero, so such a segment is refused here. Each cell is read
-        within ``CONTACT_EPS`` of the box's diagonal, the tolerance the loop reads a contact at. The faces are those
-        ``geometry`` has, else the BC's bound one (`BoundaryConditions.box_faces`): a face of an axis it declares periodic
-        has no cell, so a segment placed only there, by ``region``, ``sdf_region`` or ``region_name``, is refused here
-        as on a walled box (#3125).
+        `segment_at_box_contact` on `on_the_box`'s copy. The check reads, through the same function, one point in each
+        cell of an arrangement of each face (`BoundaryConditions.face_cells`), so a segment that governs a set of
+        positive width on a face governs one of them, except where a placement read from a signed distance is sampled
+        on a lattice. A set of no width -- a corner, an edge, a range that is one coordinate on the face -- is not
+        read: a crossing meets it with probability zero, so such a segment is refused here. Each cell is read within
+        ``CONTACT_EPS`` of the box's diagonal, the tolerance the loop reads a contact at. The faces are those
+        ``geometry`` has, else the BC's bound one (`BoundaryConditions.box_faces`): a face of an axis it declares
+        periodic has no cell, so a segment placed only there, by ``region``, ``sdf_region`` or ``region_name``, is
+        refused here as on a walled box.
 
         With the particles' ``domain``, an obstacle domain or a curved one, an absorbing segment that governs face
         cells and none a particle can cross is refused first, naming its faces and the domain
@@ -398,7 +390,7 @@ class ParticleApplicator:
         is not counted."""
         box = np.array(bounds, dtype=float)
         # Read on the step's box, as the loop reads; explained on the BC's own box, where a region it places past the
-        # solver's box lies (#2782 review 4's reason (b)).
+        # solver's box lies.
         declared = _with_box(bc, box)
         own = None if bc.domain_bounds is None else np.asarray(bc.domain_bounds, dtype=float).reshape(box.shape)
         bc = on_the_box(bc, box)
@@ -440,12 +432,11 @@ class ParticleApplicator:
         box: NDArray[np.floating],
         geometry: Any = None,
     ) -> BCSegment | None:
-        """The segment that governs a boundary particle: read at its nearest point of ``box`` through the contact
-        loop's reader (`segment_at_box_contact`), at the owner's default tolerance (``SDF_BOUNDARY_TOL``), the one the
-        first-face read asked the owner at. On one face that is the face's segment there, and a placement holds the
-        point within that tolerance; within it of a second face too, or past both, the owner's corner rule decides
-        (#2512 row B1, stage B1d), where the first face found, x before y, used to. The applicator's own band,
-        ``ONWALL_TOL``, only decides which particles are at the boundary (`walls_reached`)."""
+        """The segment that governs a boundary particle: read at its nearest point of ``box`` through the contact loop's
+        reader (`segment_at_box_contact`), at the owner's default tolerance (``SDF_BOUNDARY_TOL``). On one face that
+        is the face's segment there, and a placement holds the point within that tolerance; within it of a second face
+        too, or past both, the owner's corner rule decides. The applicator's own band, ``ONWALL_TOL``, only decides
+        which particles are at the boundary (`walls_reached`)."""
         point = np.clip(particle, box[:, 0], box[:, 1])
         return segment_at_box_contact(bc_on_box, point, SDF_BOUNDARY_TOL, geometry)[1]
 
@@ -459,10 +450,10 @@ class ParticleApplicator:
         geometry: Any = None,
     ) -> NDArray[np.floating]:
         """``end`` returned to the box by each face it is at or past (``reached``, its row of `walls_reached`), each on
-        its own axis by its own segment: a periodic face wraps the axis (`periodic.wrap_positions`), any other folds it
-        (`reflect_positions`). At a point on a face of an axis in ``periodic``, which faces wrap is the owner's reading there
-        (`periodic_corner_actions`). Elsewhere every face folds: a condition's action is never a wrap, since a periodic
-        axis is the geometry's (#3125)."""
+        its own axis by its own segment: a periodic face wraps the axis (`periodic.wrap_positions`), any other folds
+        it (`reflect_positions`). At a point on a face of an axis in ``periodic``, which faces wrap is the owner's
+        reading there (`periodic_corner_actions`). Elsewhere every face folds: a condition's action is never a wrap,
+        since a periodic axis is the geometry's."""
         point = np.clip(end, box[:, 0], box[:, 1])
         corner = periodic_corner_actions(
             bc_on_box, point, SDF_BOUNDARY_TOL, "ParticleApplicator.apply", periodic, geometry

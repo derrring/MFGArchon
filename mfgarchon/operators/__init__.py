@@ -16,7 +16,6 @@ Organization:
 Non-local taxonomy (two distinct subpackages):
     integro_diff/  - non-local *PDE structure* (jump-diffusion, graphon networks)
     interaction/   - non-local *game coupling* F[m](x) = integral K(x-y) m(y) dy
-                     (Issue #1023; towel-on-the-beach ring/bimodal equilibria)
 
 Conceptual Hierarchy:
     Stencils (fixed coefficients) -> Reconstruction (adaptive) -> Differential Operators
@@ -36,8 +35,6 @@ Usage:
     >>> # Partial derivative
     >>> d_dx = PartialDerivOperator(direction=0, spacings=[0.1, 0.1], field_shape=(50, 50))
     >>> du_dx = d_dx(u)
-
-Created: 2026-01-24 (Operator module separation from geometry)
 """
 
 # Differential operators

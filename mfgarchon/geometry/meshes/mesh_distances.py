@@ -58,7 +58,7 @@ def compute_mesh_distances(
         n_test_points: Number of random test points for fill distance estimation
         seed: Random seed for test point generation
         periodic_dims: The axes that wrap, as in ``Hyperrectangle(periodic_dims=)``. On them a distance goes the short
-            way round; without them the ends of the axis count as far apart (#2911).
+            way round; without them the ends of the axis count as far apart.
 
     Returns:
         MeshDistances namedtuple with all metrics

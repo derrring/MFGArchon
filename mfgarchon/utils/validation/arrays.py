@@ -3,8 +3,6 @@ Validation for array inputs (dtype, shape, dimension).
 
 This module validates numpy arrays for correct dtype, shape, and
 dimension compatibility with geometry.
-
-Issue #687: Array/Tensor validation (dtype, shape, dimension)
 """
 
 from __future__ import annotations
@@ -37,8 +35,6 @@ def validate_array_dtype(
 
     Returns:
         ValidationResult
-
-    Issue #687: Array dtype validation
     """
     result = ValidationResult()
 
@@ -90,8 +86,6 @@ def validate_array_shape(
 
     Returns:
         ValidationResult
-
-    Issue #687: Array shape validation
     """
     result = ValidationResult()
 
@@ -129,8 +123,6 @@ def validate_field_shape(
 
     Returns:
         ValidationResult
-
-    Issue #687: Field shape validation
     """
     result = ValidationResult()
 
@@ -181,8 +173,6 @@ def validate_field_dimension(
 
     Returns:
         ValidationResult
-
-    Issue #687: Dimension validation
     """
     result = ValidationResult()
 
@@ -225,8 +215,6 @@ def validate_finite(
 
     Returns:
         ValidationResult with location of first non-finite value
-
-    Issue #687: NaN/Inf detection
     """
     result = ValidationResult()
 

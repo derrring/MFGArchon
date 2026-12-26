@@ -28,10 +28,6 @@ References:
     - LeVeque (2002): Finite Volume Methods for Hyperbolic Problems
     - Godunov & Ryabenkii (1987): Difference Schemes
     - Achdou & Capuzzo-Dolcetta (2010): Mean Field Games
-
-Created: 2026-01-17 (Issue #595 Phase 2 - Operator Refactoring)
-Part of: Geometry Operator LinearOperator Migration
-Migrated: 2026-01-25 (Issue #625 - tensor_calculus → stencils migration)
 """
 
 from __future__ import annotations
@@ -51,13 +47,12 @@ if TYPE_CHECKING:
 
 
 def velocity_boundary_conditions(bc: BoundaryConditions) -> BoundaryConditions:
-    """The conditions to pad a velocity with: hold the edge value at every wall. A periodic axis has no wall; the
-    padding wraps it through ``periods=`` (#3125).
+    """The conditions to pad a velocity with: hold the edge value at every wall. A periodic axis has no wall; the padding
+    wraps it through ``periods=``.
 
-    ``bc`` constrains the transported density, not the velocity. Padding the velocity with it turns a
-    Dirichlet value ``g`` into a ghost velocity ``2g - v_0``, and upwinding by the sign of the velocity
-    (#2309) then reads the density's boundary value as a flow direction: an outflow wall under
-    ``dirichlet(1.0)`` drew mass in from the ghost node.
+    ``bc`` constrains the transported density, not the velocity. Padding the velocity with it turns a Dirichlet value
+    ``g`` into a ghost velocity ``2g - v_0``, and upwinding by the sign of the velocity would read the density's
+    boundary value as a flow direction.
     """
     from dataclasses import replace
 
@@ -105,7 +100,7 @@ class AdvectionOperator(AffineOperator):
         form: "gradient" (v·∇m) or "divergence" (∇·(vm))
         bc: Boundary conditions of the faces of the axes that do not wrap (None governs no face)
         time: Time for time-dependent BCs
-        periods: The periodic axes, each with its period L (#3125)
+        periods: The periodic axes, each with its period L
         shape: Operator shape (N, N)
         dtype: Data type (float64)
 
@@ -186,23 +181,19 @@ class AdvectionOperator(AffineOperator):
                 - "divergence": ∇·(vm) (conservative, for FP)
             bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
                 must then be in ``periods``.
-            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
-            mass_conservative: If True (only for ``form="divergence"``, ``scheme="upwind"``),
-                use a finite-volume flux-difference discretisation that is discretely
-                mass-conservative at no-flux walls — the advective flux through a no-flux
-                boundary face is set to zero, so ``wᵀA = 0`` and a density piled against a wall
-                by strong drift does not leak (Issue #1184, measure corrected by #2145).
-                ``w`` is the control-volume vector, i.e. the trapezoid weights: the wall lies ON
-                the end node on an endpoint-inclusive grid, so that node owns ``h/2`` and the
-                wall rows divide by it. ~~``1ᵀA = 0``~~ is the uniform-weight statement, which
-                says ``sum(m)`` is conserved -- a different functional. Measured at a no-flux
-                wall: ``max|1ᵀA| = 4.39`` (1-D) and ``17.06`` (2-D) against ``max|wᵀA| = 0``.
-                Default ``False`` takes the node-based divergence upwinded by the sign of the
-                velocity (#2309), which is conservative in the interior but leaks ``±(v·m)``
-                at no-flux walls.
+            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that
+            declares t)
+            mass_conservative: If True (only for ``form="divergence"``, ``scheme="upwind"``), use a finite-volume
+                flux-difference discretisation that is discretely mass-conservative at no-flux walls — the advective
+                flux through a no-flux boundary face is set to zero, so ``wᵀA = 0`` and a density piled against a wall
+                by strong drift does not leak. ``w`` is the control-volume vector, i.e. the trapezoid weights: the
+                wall lies ON the end node on an endpoint-inclusive grid, so that node owns ``h/2`` and the wall rows
+                divide by it. ``1ᵀA`` is not zero there: ``sum(m)`` is a different functional, and is not conserved.
+                Default ``False`` takes the node-based divergence upwinded by the sign of the velocity, which is
+                conservative in the interior but leaks ``±(v·m)`` at no-flux walls.
             periods: The periodic axes of the grid the field lives on, each with its period L, as
-                ``periodic_axes(geometry)`` gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. A
-                ``bc`` that names a face of such an axis, or carries any condition when every axis wraps, is refused.
+                ``periodic_axes(geometry)`` gives them; `wrapped_axes` states what None and ``{}`` mean. A ``bc`` that
+                names a face of such an axis, or carries any condition when every axis wraps, is refused.
 
         Raises:
             ValueError: If scheme or form invalid
@@ -267,9 +258,6 @@ class AdvectionOperator(AffineOperator):
             Advection term, flattened, shape (N,)
                 - Gradient form: v·∇m
                 - Divergence form: ∇·(vm)
-
-        Note:
-            Issue #625: Migrated from tensor_calculus to stencils module.
         """
         from mfgarchon.operators.stencils.finite_difference import (
             divergence_upwind_by_velocity,
@@ -280,18 +268,18 @@ class AdvectionOperator(AffineOperator):
         # Reshape to field
         m = m_flat.reshape(self.field_shape)
 
-        # Issue #1184: opt-in discretely-conservative finite-volume divergence.
+        # Opt-in discretely conservative finite-volume divergence.
         if self.mass_conservative:
             return self._divergence_upwind_conservative(m).ravel()
 
-        # The ghosts wrap a periodic axis and carry the BC on the others (#3125).
+        # The ghosts wrap a periodic axis and carry the BC on the others.
         from mfgarchon.geometry.boundary import pad_array_with_ghosts
 
         m_work = pad_array_with_ghosts(
             m, bc, ghost_depth=1, time=self.time, spacing=self.spacings, periods=self.periods
         )
-        # The velocity is padded alike for every `bc`: its ghosts are part of the matrix (#2924).
-        # Only the upwind selection reads the ghost velocity's sign; centered keeps the padding it had.
+        # The velocity is padded alike for every `bc`: its ghosts are part of the matrix. Only the upwind selection
+        # reads the ghost velocity's sign; centered keeps the padding it had.
         v_bc = velocity_boundary_conditions(self.bc) if self.scheme == "upwind" else self.bc
         v_work = np.stack(
             [
@@ -308,9 +296,8 @@ class AdvectionOperator(AffineOperator):
             axis=0,
         )
 
-        # Upwind by the sign of the VELOCITY (#2309). This path used `gradient_upwind`, which selects on
-        # the sign of the differentiated field -- the HJB momentum rule -- and was non-monotone for
-        # transport: at constant velocity, a minimum update coefficient of -CFL, and blow-up.
+        # Upwind by the sign of the velocity. `gradient_upwind` selects on the sign of the differentiated field, the HJB
+        # momentum's rule, and is not monotone for transport.
         if self.form == "gradient":
             # Gradient form: v·∇m = ∑ vᵢ * ∂m/∂xᵢ
             adv_m = np.zeros_like(m_work)
@@ -338,21 +325,19 @@ class AdvectionOperator(AffineOperator):
         return adv_m[(slice(1, -1),) * len(self.field_shape)].ravel()
 
     def _divergence_upwind_conservative(self, m: NDArray) -> NDArray:
-        """Discretely-conservative finite-volume upwind divergence ``∇·(vm)`` (Issue #1184).
+        """Discretely-conservative finite-volume upwind divergence ``∇·(vm)``.
 
         Per axis, builds the upwind flux at each interior cell face
         ``F_{i+1/2} = v_{i+1/2} m_i`` if ``v_{i+1/2} >= 0`` else ``v_{i+1/2} m_{i+1}``
         (``v_{i+1/2}`` = node-average), then ``div_i = (F_{i+1/2} - F_{i-1/2}) / h``. The
         flux telescopes, so the column sum equals the net boundary-face flux:
 
-        - **No-flux BC**: the two wall faces are set to zero flux, and the two wall CELLS are
-          divided by their control volume ``h/2`` rather than ``h`` -> ``wᵀA = 0`` exactly, with
-          ``w`` the trapezoid weights (mass conserved even when strong drift piles density
-          against the wall). #2145; ``1ᵀA`` is 4.39 in 1-D and 17.06 in 2-D and is not the
-          statement that holds.
-        - **A periodic axis** (``periods``, #3125): every cell on it is full width once #1822 drops the
-          repeated node, so the wrap face closes the telescope and ``1ᵀA = 0`` along it -- the two
-          agree because the weights are uniform along a wrapped axis.
+        - **No-flux BC**: the two wall faces are set to zero flux, and the two wall CELLS are divided by their control
+          volume ``h/2`` rather than ``h`` -> ``wᵀA = 0`` exactly, with ``w`` the trapezoid weights (mass conserved
+          even when strong drift piles density against the wall). ``1ᵀA`` is not zero there.
+        - **A periodic axis** (``periods``): every cell on it is full width, the repeated node being dropped, so the
+          wrap face closes the telescope and ``1ᵀA = 0`` along it -- the two agree because the weights are uniform
+          along a wrapped axis.
 
         Only no-flux / Neumann / reflecting walls are supported on the axes that do not wrap (the
         FP use case); other BCs would need an inflow flux and should not opt in.
@@ -375,10 +360,9 @@ class AdvectionOperator(AffineOperator):
             h = self.spacings[d]
             md = np.moveaxis(m, d, -1)
             vd = np.moveaxis(self.velocity_field[d], d, -1)
-            # On an endpoint-inclusive periodic axis the last cell IS the first one, so it is not
-            # its own control volume and the wrap face sits one cell earlier (#1822). Wrapping all
-            # N cells there telescopes over a torus of length L + h: measured on the callable-drift
-            # FP path, a seam of 3.9e-02 from exactly periodic data and 0.54% of the mass lost.
+            # On an endpoint-inclusive periodic axis the last cell IS the first one, so it is not its own control volume
+            # and the wrap face sits one cell earlier. Wrapping all N cells there would telescope over a torus of length
+            # L + h, which loses mass and leaves a seam in exactly periodic data.
             n_full = md.shape[-1]
             span = spans[d]
             periodic = span is not None
@@ -400,18 +384,13 @@ class AdvectionOperator(AffineOperator):
                     # The repeated cell carries cell 0's divergence, because it IS cell 0.
                     dvar = np.concatenate([dvar, dvar[..., : n_full - span]], axis=-1)
             else:
-                # No-flux walls: zero flux through both boundary faces, over a control volume of
-                # h/2 -- the grid is endpoint-inclusive, so the wall lies ON the end node and that
-                # node owns half a cell (#2145). The periodic branch above keeps `/h` because
-                # #1822 already removed the repeated cell, leaving a torus of N-1 full cells.
+                # No-flux walls: zero flux through both boundary faces, over a control volume of h/2 -- the grid is
+                # endpoint-inclusive, so the wall lies ON the end node and that node owns half a cell. The periodic
+                # branch above divides by `h`: without the repeated cell it is a torus of N-1 full cells.
                 #
-                # This MUST match every other operator acting on the same field. Measured while it
-                # did not: fixing the Laplacian's wall rows alone, on the explicit-drift FP step
-                # with strong drift into a wall, left diffusion on h/2 and advection on h, and the
-                # step then conserved NEITHER measure -- rectangle 1.00000000 -> 0.40908779 and
-                # trapezoid 0.99988 -> 0.28460 over 800 steps, where before it had at least held
-                # the rectangle exactly. The control volume is one convention; a scheme is only
-                # conservative when all of its operators use the same one.
+                # This must match every other operator acting on the same field: a step whose diffusion divides by h/2
+                # at the wall and whose advection divides by h conserves neither the rectangle nor the trapezoid
+                # measure.
                 dvar[..., 0] = flux[..., 0] / (h / 2.0)
                 dvar[..., 1:-1] = (flux[..., 1:] - flux[..., :-1]) / h
                 dvar[..., -1] = -flux[..., -1] / (h / 2.0)

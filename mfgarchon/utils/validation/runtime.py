@@ -3,8 +3,6 @@ Runtime validation utilities (NaN/Inf detection, divergence monitoring).
 
 This module provides utilities for validating solver outputs during
 and after execution.
-
-Issue #688: Runtime safety (NaN/Inf detection, divergence, bounds checking)
 """
 
 from __future__ import annotations
@@ -40,8 +38,6 @@ def check_finite(
 
     Raises:
         ValueError: If raise_on_error=True and non-finite values found
-
-    Issue #688: NaN/Inf detection
     """
     result = ValidationResult()
 
@@ -99,8 +95,6 @@ def check_bounds(
 
     Returns:
         ValidationResult
-
-    Issue #688: Bounds checking
     """
     result = ValidationResult()
 
@@ -153,8 +147,6 @@ def validate_solver_output(
 
     Returns:
         ValidationResult
-
-    Issue #688: Solver output validation
     """
     from mfgarchon.utils.validation.arrays import validate_finite, validate_non_negative
 

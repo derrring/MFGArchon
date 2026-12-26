@@ -1,9 +1,8 @@
 """
-Boundary-corrected KDE for particle density estimation (Issue #709).
+Boundary-corrected KDE for particle density estimation.
 
-This module provides KDE methods that correctly handle domain boundaries,
-avoiding the ~50% density underestimation at boundaries that occurs with
-standard KDE.
+This module provides KDE methods that correctly handle domain boundaries, where a standard KDE loses the part of the
+kernel that lies outside, half of it at a wall.
 
 Three methods are provided:
 
@@ -13,9 +12,8 @@ Three methods are provided:
 2. **Renormalization KDE**: Normalizes truncated kernel at each evaluation
    point. More uniform near boundaries but computationally more expensive.
 
-3. **Beta KDE** (Chen 1999): Uses Beta distribution kernels that adapt shape
-   based on distance from boundaries. Theoretically optimal, no ghost particles
-   needed, but 1D only.
+3. **Beta KDE** (Chen 1999): Uses Beta distribution kernels that adapt shape based on distance from boundaries. No
+   ghost particles needed. In nD it is a product of 1D kernels.
 
 Example:
     >>> from mfgarchon.utils.numerical.particle import reflection_kde, beta_kde
@@ -24,7 +22,7 @@ Example:
     >>> # Reflection method (works in nD)
     >>> density_ref = reflection_kde(particles, x_eval, bandwidth="scott",
     ...                              bounds=[(-0.5, 0.5)])
-    >>> # Beta kernel method (1D only, most accurate)
+    >>> # Beta kernel method
     >>> density_beta = beta_kde(particles, x_eval, bandwidth=0.05,
     ...                         bounds=(-0.5, 0.5))
 
@@ -32,8 +30,6 @@ Reference:
     - Chen (1999). "Beta kernel estimators for density functions"
     - Karunamuni & Alberts (2005). "On boundary correction in kernel density estimation"
     - Schuster (1985). "Incorporating support constraints into nonparametric estimators"
-
-Issue #709: FPParticleSolver boundary bias fix
 """
 
 from __future__ import annotations
@@ -165,14 +161,13 @@ def reflection_kde(
 
     The method of images: the estimate at x is the sample's Gaussian KDE at x, plus the same KDE at each image of x
     across the walls x is near (within ``n_bandwidths`` kernel widths, on every reflected axis; at a corner, every
-    combination). A particle's image across a wall carries the reflected kernel R Sigma R, which is what evaluating the
-    sample's own kernel Sigma at the reflected point gives, so the estimate's derivative normal to a wall is zero on the
-    wall for any sample covariance (#2556), for a kernel narrower than the domain: there is one image per wall, and a
+    combination). A particle's image across a wall carries the reflected kernel R Sigma R, which is what evaluating
+    the sample's own kernel Sigma at the reflected point gives, so the estimate's derivative normal to a wall is zero
+    on the wall for any sample covariance, for a kernel narrower than the domain: there is one image per wall, and a
     kernel that reaches the far wall would need the images' images. The kernel is the real sample's, as
     `scipy.stats.gaussian_kde` builds it for ``bandwidth`` (`kde_kernel_covariance`, CONVENTIONS.md § 9).
 
-    This eliminates the ~50% density underestimation at boundaries
-    that occurs with standard KDE.
+    A standard KDE at a wall loses the half of the kernel that lies outside; the image puts it back.
 
     Args:
         particles: Particle positions, shape (N,) for 1D or (N, d) for nD
@@ -281,8 +276,8 @@ def beta_kde(
     - At boundaries: asymmetric kernel, all mass inside domain
     - At interior: symmetric kernel, similar to Gaussian
 
-    This method achieves optimal MSE = O(h^4) even at boundaries, without
-    ghost particles or normalization factors.
+    The bias is O(h) up to the wall, h being the bandwidth of the formulas below, without ghost particles or
+    normalization factors.
 
     For nD, uses product kernel: K(t; x) = prod_d K_Beta(t_d; a_d, b_d)
 
@@ -470,7 +465,7 @@ def renormalization_kde(
 
     m = len(eval_points)
 
-    # The real sample's kernel, as scipy builds it for `bandwidth` (CONVENTIONS.md § 9; #2556).
+    # The real sample's kernel, as scipy builds it for `bandwidth` (CONVENTIONS.md § 9).
     from mfgarchon.utils.numerical.particle.interpolation import kde_factor, kde_kernel_covariance
 
     widths = np.sqrt(np.diag(kde_kernel_covariance(particles, bandwidth)))
@@ -503,9 +498,8 @@ def renormalization_kde(
         outside_mask = (eval_points[:, d] < xmin) | (eval_points[:, d] > xmax)
         density[outside_mask] = 0
 
-    # Domain normalization: ensure density integrates to 1 over the domain.
-    # Kernel renormalization corrects boundary bias but may not perfectly
-    # preserve total mass. Explicit normalization fixes residual error. (Issue #718)
+    # Domain normalization: ensure density integrates to 1 over the domain. Kernel renormalization corrects boundary
+    # bias but may not perfectly preserve total mass. Explicit normalization fixes the residual error.
     if eval_points.shape[0] > 1:
         dV = 1.0
         for d in range(ndim):
@@ -519,9 +513,7 @@ def renormalization_kde(
     return density
 
 
-# =============================================================================
-# Legacy aliases for backward compatibility
-# =============================================================================
+# One dimension, or d: the functions above under other names
 
 
 def create_ghost_particles_1d(
@@ -531,7 +523,7 @@ def create_ghost_particles_1d(
     bandwidth: float,
     n_bandwidths: float = 3.0,
 ) -> NDArray[np.floating]:
-    """Legacy 1D alias. Use create_ghost_particles() instead."""
+    """`create_ghost_particles` for a 1D sample and one pair of bounds."""
     return create_ghost_particles(particles, [(xmin, xmax)], bandwidth, n_bandwidths)
 
 
@@ -543,7 +535,7 @@ def reflection_kde_1d(
     xmax: float,
     n_bandwidths: float = 3.0,
 ) -> NDArray[np.floating]:
-    """Legacy 1D alias. Use reflection_kde() instead."""
+    """`reflection_kde` for a 1D sample and one pair of bounds."""
     return reflection_kde(particles, x_eval, bandwidth, [(xmin, xmax)], n_bandwidths)
 
 
@@ -553,7 +545,7 @@ def create_ghost_particles_nd(
     bandwidth: float | NDArray[np.floating],
     n_bandwidths: float = 3.0,
 ) -> NDArray[np.floating]:
-    """Legacy nD alias. Use create_ghost_particles() instead."""
+    """`create_ghost_particles` under another name."""
     return create_ghost_particles(particles, bounds, bandwidth, n_bandwidths)
 
 
@@ -564,5 +556,5 @@ def reflection_kde_nd(
     bounds: list[tuple[float, float]],
     n_bandwidths: float = 3.0,
 ) -> NDArray[np.floating]:
-    """Legacy nD alias. Use reflection_kde() instead."""
+    """`reflection_kde` under another name."""
     return reflection_kde(particles, grid_points, bandwidth, bounds, n_bandwidths)

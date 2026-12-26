@@ -10,8 +10,6 @@ providing common interfaces for acceleration operations.
 Components:
 - JAX utilities: jax_utils.py - JAX-specific acceleration functions
 - PyTorch utilities: torch_utils.py - PyTorch KDE, tridiagonal solver, device management
-
-This replaces the old mfgarchon/accelerated/ directory with better organization.
 """
 
 from __future__ import annotations
@@ -34,7 +32,7 @@ except ImportError:
     HAS_GPU = False
     DEFAULT_DEVICE = None
 
-# Re-export JAX utilities (explicit imports, Issue #756)
+# Re-export JAX utilities (explicit imports)
 from .jax_utils import (  # noqa: E402
     HAS_JAX,
     adaptive_time_step,
@@ -62,32 +60,13 @@ from .jax_utils import (  # noqa: E402
 # Only mark as available if JAX is actually installed
 JAX_UTILS_AVAILABLE = HAS_JAX
 
-# PyTorch utilities, re-exported LAZILY (PEP 562).
+# PyTorch utilities, re-exported lazily (PEP 562): `torch_utils` imports torch, and `import mfgarchon` reaches this
+# file, so an eager re-export would import torch for every user of the package. The registrations in
+# `backends/__init__.py` are lazy for the same reason; either one alone would import it.
 #
-# This block used to `from .torch_utils import (...)` eagerly, and `torch_utils.py:16` is a bare
-# `import torch`. Three independent routes reached this file during `import mfgarchon` -- through
-# `adjoint_validation`, through `utils.geometry`, and through `backends` -- so torch was imported
-# unconditionally by anyone who touched the package, whichever route they arrived by. #2938's stage 2a
-# deleted the first two; the file still loads during `import mfgarchon`, through `utils.numerical`'s
-# `nonlinear_solvers`. Measured on
-# 1aa71b98: deferring this and the eager registrations in `backends/__init__.py` together takes
-# ~0.8s off `import mfgarchon` and removes torch from `sys.modules` entirely (the changelog holds
-# the one measurement with its conditions; absolutes drift ~0.4s between rounds). Deferring
-# either one alone changes nothing, because the other route still arrives. #1930.
-#
-# `TORCH_UTILS_AVAILABLE` is deferred too, for the same reason the names are.
-#
-# It must answer "did `import torch` succeed", which is what the old eager
-# `try: from .torch_utils import ...` measured. ~~`find_spec("torch") is not None`~~ [CORRECTED
-# 2026-08-14] answers "is torch on disk" instead: for an installed-but-broken torch the old form
-# gave False and that gives True, and `get_acceleration_info()` then reports the
-# self-contradictory `{"torch_utils_available": True, "torch_available": False}`. Found by review.
-#
-# Computing it eagerly and correctly is not available: the only authority is `torch_utils.HAS_TORCH`,
-# and importing that module imports torch whenever torch works -- which is the whole thing this
-# change removes. (An earlier attempt at this correction did exactly that and put torch back in
-# `sys.modules`; caught by the test below rather than by inspection.) So the flag joins the lazy
-# map: correct on first read, free until then.
+# `TORCH_UTILS_AVAILABLE` is lazy too. It answers whether `import torch` succeeded, which `find_spec("torch")` does not:
+# that finds a torch that is installed and broken. Its only authority is `torch_utils.HAS_TORCH`, and reading that
+# imports torch.
 
 _LAZY_TORCH = {
     "TORCH_UTILS_AVAILABLE": "torch_utils",
@@ -102,27 +81,11 @@ _LAZY_TORCH = {
     "torch_tridiagonal_solve": "torch_utils",
 }
 
-# A KNOWN COST OF THIS DEFERRAL, stated here because it is not recoverable and should not be
-# re-attempted. Defining a module-level `__getattr__` tells a type checker that ANY attribute of
-# this module may exist, so mypy stops reporting `attr-defined` for the whole module -- not only for
-# the ten deferred names. Measured with a probe asserting three nonexistent names, two through this
-# module and one through `mfgarchon.backends` as a control that must stay flagged in every state:
+# The module-level `__getattr__` has a cost: a type checker takes any attribute of this module to exist, so mypy reports
+# no `attr-defined` here, and a caller's misspelt name type-checks. Declaring the names under TYPE_CHECKING does not
+# restore the check.
 #
-#     base 7ac9df18                        3 errors
-#     head, before the block below         1 error   (the control only)
-#     head, with the block below           1 error   <- the block does NOT restore it
-#     head, `__getattr__ -> object`        1 error
-#     head, `__getattr__ -> bool`          1 error
-#
-# ~~Re-declaring the names under TYPE_CHECKING restores the check~~ [CORRECTED 2026-08-15] -- that
-# was the fifth review's prescription and it is wrong on the mechanism, measured above: the
-# catch-all is the *presence* of `__getattr__`, and declaring ten names adds types for those ten
-# without removing it. Narrowing the return type does not help either. So a downstream user's
-# `acc.typo` type-checks clean, and that is the price of not importing torch.
-#
-# The block below is kept for what it does deliver: real types for the ten names under IDE hover
-# and `reveal_type`, at zero import cost, since it never runs. `ci.yml` scopes mypy to
-# `mfgarchon/config`, so no gate here would have surfaced any of this.
+# The block below gives the ten names their types, for an IDE and for `reveal_type`. It never runs.
 if TYPE_CHECKING:
     from .torch_utils import (
         HAS_CUDA,
@@ -146,8 +109,8 @@ def __getattr__(name: str):
     if name in _LAZY_TORCH:
         from importlib import import_module
 
-        # torch_utils imports without torch, and reports torch in HAS_TORCH (#2088): a failure here is a defect in
-        # the library, not an absent dependency, so it propagates.
+        # torch_utils imports without torch, and reports torch in HAS_TORCH: a failure here is a defect in the library,
+        # not an absent dependency, so it propagates.
         module = import_module(f".{_LAZY_TORCH[name]}", __name__)
         if name == "TORCH_UTILS_AVAILABLE":
             value = bool(module.HAS_TORCH)
@@ -181,13 +144,9 @@ def get_acceleration_info():
             }
         )
 
-    # `sys.modules[__name__].NAME`, not the bare name and not `__getattr__(...)` directly.
-    # A bare global lookup inside a function does not consult the module `__getattr__` -- it goes to
-    # `module.__dict__` and raises NameError (ruff F821 caught that; the tests did not). Calling the
-    # dunder by hand fixes the NameError but skips `__dict__`, so it reads THROUGH an override:
-    # `m.TORCH_UTILS_AVAILABLE = False` then reported True here, and `monkeypatch.setattr` on this
-    # flag would have been silently ignored. A real attribute lookup checks `__dict__` first and
-    # falls through to `__getattr__` only when unbound. Found by review.
+    # `sys.modules[__name__].NAME`, not the bare name and not `__getattr__(...)`: a bare name inside a function looks in
+    # the module's `__dict__` only and raises NameError, and a direct call of the dunder skips `__dict__`, so it reads
+    # through a value a caller set. An attribute lookup reads `__dict__` first.
     if sys.modules[__name__].TORCH_UTILS_AVAILABLE:
         from .torch_utils import HAS_CUDA, HAS_MPS, HAS_TORCH
 

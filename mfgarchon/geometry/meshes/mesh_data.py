@@ -173,17 +173,18 @@ class MeshData(_RefusesWritesOnceBuilt):
 
     def nodal_measure(self) -> NDArray[np.floating]:
         """The mesh's measure at its vertices: the integral of each vertex's order-1 basis function, which sums to the
-        measure of the cells (#3065). A vertex in no cell has none, and reads 0.
+        measure of the cells. A vertex in no cell has none, and reads 0.
 
         On a simplex each vertex owns an equal share of the cell; on a quad or a hexahedron, the integral of its
         multilinear function through the cell's own map. The orientation a cell lists its vertices in does not matter.
         The measure is read from the vertices, not from ``element_volumes``, which a caller can set.
 
-        A cell that gives one of its corners no positive, finite weight is refused, one whose computed volume is 0 among
-        them. This is not a check of the mesh. A sliver is measured by the volume its vertices give, and
-        `fem.assembly.create_basis` refuses it (#1489). A quad with a reflex corner is measured by its true area while
-        its weights stay positive. **A quad or hexahedron whose nodes are listed in a wrong order can pass, and is then
-        measured too small**: every wrong order of a square is refused, but not every one of another quad or of a cube.
+        A cell that gives one of its corners no positive, finite weight is refused, one whose computed volume is 0
+        among them. This is not a check of the mesh. A sliver is measured by the volume its vertices give, and
+        `fem.assembly.create_basis` refuses it. A quad with a reflex corner is measured by its true area while its
+        weights stay positive. **A quad or hexahedron whose nodes are listed in a wrong order can pass, and is then
+        measured too small**: every wrong order of a square is refused, but not every one of another quad or of a
+        cube.
         """
         volumes = self._volumes_of_the_cells()
         if self.element_type in _TENSOR_CORNERS:
@@ -205,8 +206,8 @@ class MeshData(_RefusesWritesOnceBuilt):
         the two-point Gauss rule per axis, which is exact for it.
 
         The Jacobian keeps its sign, taken with the cell's orientation. FEM's mass matrix takes its absolute value at
-        FEM's own points, so the two differ on a cell whose fold reaches one of those: a quad with corners (0, 0),
-        (1, 0), (c, c), (0, 1) has area c, and FEM's matrix sums to 0.480 at c = 0.48, 0.410 at 0.40, 0.337 at 0.30."""
+        FEM's own points, so the two differ on a cell whose fold reaches one of those: a quad with corners (0, 0), (1,
+        0), (c, c), (0, 1) has area c, and FEM's matrix sums to more than c once c is far enough below 1/2."""
         corners = _TENSOR_CORNERS[self.element_type]
         at = (0.5 + (corners - 0.5) / np.sqrt(3.0))[:, None, :]  # one Gauss point near each corner
         factors = np.where(corners == 1.0, at, 1.0 - at)  # (points, corners, axes)
@@ -231,9 +232,8 @@ class MeshData(_RefusesWritesOnceBuilt):
 
     def _compute_triangle_areas(self) -> NDArray[np.floating]:
         """Compute areas of triangular elements."""
-        # 2D triangle area = 0.5 * |x_a*y_b - y_a*x_b|. Only 2D triangles reach here
-        # (see `_VOLUME_FORMULAS`), so compute the scalar cross explicitly:
-        # numpy 2.x removed np.cross for 2D inputs.
+        # 2D triangle area = 0.5 * |x_a*y_b - y_a*x_b|. Only 2D triangles reach here (see `_VOLUME_FORMULAS`), so
+        # compute the scalar cross explicitly: numpy 2.x has no np.cross for 2D inputs.
         a, b = self._edges_from_the_first_vertex()
         return 0.5 * np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])
 
@@ -312,6 +312,4 @@ class MeshData(_RefusesWritesOnceBuilt):
         return mesh
 
 
-# Note: This file now contains only mesh data structures.
 # The unified geometry hierarchy is in base.py (Geometry ABC and subclasses).
-# BaseGeometry was removed as part of Issue #245 consolidation (completed in Issue #320).

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 
 class AffineOperator(LinearOperator):
-    """An operator ``op(u) = op @ u + op.boundary_term`` on flattened fields (#2924).
+    """An operator ``op(u) = op @ u + op.boundary_term`` on flattened fields.
 
     A nonzero boundary value adds a term that does not depend on ``u``, so ``op(0) != 0``. SciPy takes ``@`` to be linear,
     and so does a caller who puts the matrix in a system: ``@`` and ``as_scipy_sparse()`` are the linear part, and an

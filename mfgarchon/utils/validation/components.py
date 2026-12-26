@@ -3,13 +3,6 @@ Validation for MFG problem components (IC/BC).
 
 This module validates initial conditions (m_initial) and terminal conditions (u_terminal)
 provided via MFGComponents, and boundary condition compatibility with geometry.
-
-Issues:
-- #679: IC/BC Validation, BC-geometry compatibility
-- #681: Core IC/BC array and callable validation
-- #682: Geometry-agnostic IC/BC validation
-- #683: Mass normalization validation
-- #684: Callable signature detection
 """
 
 from __future__ import annotations
@@ -52,8 +45,8 @@ def validate_components(
         require_m_initial: Whether m_initial is required
         require_u_terminal: Whether u_terminal is required
         check_mass_normalization: Whether to verify integral of m_initial = 1
-        terminal_time: The horizon T, at which a time-first ``u_terminal(t, x)`` is read (#2431).
-            It defaults to 0, so a caller validating a time-first ``u_terminal`` passes T.
+        terminal_time: The horizon T, at which a time-first ``u_terminal(t, x)`` is read. It defaults to 0, so a
+            caller validating a time-first ``u_terminal`` passes T.
 
     Returns:
         ValidationResult with any issues found
@@ -95,7 +88,7 @@ def validate_components(
         # Mass normalization is a warning, not an error
         # (doesn't invalidate the result)
 
-    # Validate BC-geometry compatibility (Issue #679)
+    # Validate BC-geometry compatibility
     bc = getattr(components, "boundary_conditions", None)
     bc_result = validate_boundary_conditions(bc, geometry)
     result.issues.extend(bc_result.issues)
@@ -117,7 +110,7 @@ def validate_m_initial(
     - If callable: correct signature and return type
     - If array: correct shape matching geometry
 
-    Whether its values are finite is decided where a problem is built, by `_refuse_a_non_finite_source` (#2974).
+    Whether its values are finite is decided where a problem is built, by `_refuse_a_non_finite_source`.
 
     Args:
         m_initial: Initial density (callable or array)
@@ -125,8 +118,6 @@ def validate_m_initial(
 
     Returns:
         ValidationResult
-
-    Issue #681: Core IC/BC validation
     """
     result = ValidationResult()
 
@@ -166,18 +157,16 @@ def validate_u_terminal(
     - If callable: correct signature and return type
     - If array: correct shape matching geometry
 
-    Whether its values are finite is decided where a problem is built, by `_refuse_a_non_finite_source` (#2974).
+    Whether its values are finite is decided where a problem is built, by `_refuse_a_non_finite_source`.
 
     Args:
         u_terminal: Terminal value function (callable or array)
         geometry: Geometry for shape validation
-        terminal_time: The horizon T, at which a time-first ``u_terminal(t, x)`` is read (#2431).
-            It defaults to 0, so a caller validating a time-first ``u_terminal`` passes T.
+        terminal_time: The horizon T, at which a time-first ``u_terminal(t, x)`` is read. It defaults to 0, so a
+            caller validating a time-first ``u_terminal`` passes T.
 
     Returns:
         ValidationResult
-
-    Issue #681: Core IC/BC validation
     """
     result = ValidationResult()
 
@@ -226,8 +215,6 @@ def validate_mass_normalization(
 
     Returns:
         ValidationResult with warning if mass is not approximately 1.
-
-    Issue #683: Mass normalization validation.
     """
     result = ValidationResult()
 
@@ -290,8 +277,6 @@ def validate_boundary_conditions(
 
     Returns:
         ValidationResult with any issues found.
-
-    Issue #679: BC-geometry compatibility validation.
     """
     result = ValidationResult()
 
@@ -313,7 +298,7 @@ def validate_boundary_conditions(
     return result
 
 
-# --- Internal helpers (geometry-agnostic, Issue #682) ---
+# --- Internal helpers (geometry-agnostic) ---
 
 
 def _get_validation_points(
@@ -339,8 +324,6 @@ def _get_validation_points(
 
     Raises:
         ValueError: If the geometry has no collocation points and no bounds.
-
-    Issue #682: Geometry-agnostic IC/BC validation.
     """
     try:
         points = geometry.get_collocation_points()  # (N, d) per protocol
@@ -392,8 +375,6 @@ def _get_expected_ic_shape(
 
     Returns:
         Expected shape tuple for IC/BC arrays.
-
-    Issue #682: Geometry-agnostic IC/BC validation.
     """
     shape = geometry.get_grid_shape()
     if shape is not None:
@@ -404,13 +385,13 @@ def _get_expected_ic_shape(
 
 def is_a_condition_value(value: Any) -> bool:
     """Whether a condition's read returned what the contract names, a number or an array of numbers: the one owner of
-    that check, on every geometry (#682, #1472)."""
+    that check, on every geometry."""
     return isinstance(value, (int, float, np.integer, np.floating, np.ndarray))
 
 
 def network_nodes(geometry: GeometryProtocol) -> GraphGeometry | None:
-    """The geometry as a network, whose conditions are read at each node with the node as ``x`` (#1472, the user's
-    ruling of 2026-11-28), or None off a network, where a condition is read at the geometry's points."""
+    """The geometry as a network, whose conditions are read at each node with the node as ``x``, or None off a network,
+    where a condition is read at the geometry's points."""
     from mfgarchon.geometry.protocol import GeometryType
 
     return cast("GraphGeometry", geometry) if geometry.geometry_type == GeometryType.NETWORK else None
@@ -418,7 +399,7 @@ def network_nodes(geometry: GeometryProtocol) -> GraphGeometry | None:
 
 class noting_on_any_error:  # noqa: N801 -- read as a clause: `with noting_on_any_error(...)`
     """Adds ``note`` to any error raised inside it, and lets the error propagate unchanged: it suppresses nothing, so it
-    is no handler (#1472)."""
+    is no handler."""
 
     def __init__(self, note: str) -> None:
         self.note = note
@@ -433,7 +414,7 @@ class noting_on_any_error:  # noqa: N801 -- read as a clause: `with noting_on_an
 
 def read_a_condition_at_a_node(bound: BoundCallable, network: GraphGeometry, index: int, time_value: float) -> Any:
     """What a bound condition returns at one node of ``network``, with the node as ``x`` through ``node_x``. An error it
-    raises keeps its type, with a note naming the node and saying ``x`` is an int there (#1472)."""
+    raises keeps its type, with a note naming the node and saying ``x`` is an int there."""
     node = network.node_x(index)
     with noting_on_any_error(f"{bound.role} was read at node {node}; on a network, x is the node, an int (#1472)."):
         return bound.at_a_node(t=time_value, x=node)
@@ -443,7 +424,7 @@ def read_a_condition_at_network_nodes(
     bound: BoundCallable, geometry: GeometryProtocol, time_value: float
 ) -> np.ndarray | None:
     """A bound condition read at each node of a network geometry, or None off a network. Each read is checked by the
-    contract's one owner, `is_a_condition_value`, and is one number: a number, or an array holding one (#1472)."""
+    contract's one owner, `is_a_condition_value`, and is one number: a number, or an array holding one."""
     network = network_nodes(geometry)
     if network is None:
         return None
@@ -474,14 +455,12 @@ def _validate_callable_ic(
     """Validate a callable initial/terminal condition.
 
     Binds it by the names it declares and reads it at one point of the geometry, ``_get_validation_points()``.
-
-    Issues #682, #2875: Geometry-agnostic callable validation.
     """
     from mfgarchon.types.callable_protocols import CONDITION_SLOTS, _remembered, point_tuple
 
     result = ValidationResult()
 
-    # Get a sample point from any geometry type (Issue #682)
+    # Get a sample point from any geometry type
     try:
         points = _get_validation_points(geometry, n_samples=1)
         sample_point = points[0]  # (d,) ndarray
@@ -528,8 +507,8 @@ def _validate_callable_ic(
         )
         return result
 
-    # A non-finite value is not this check's: `_refuse_a_non_finite_source` reads the built array whole where a problem is
-    # built, and names it (#2974).
+    # A non-finite value is not this check's: `_refuse_a_non_finite_source` reads the built array whole where a problem
+    # is built, and names it.
     return result
 
 
@@ -541,12 +520,10 @@ def _validate_array_ic(
     """Validate an array initial/terminal condition.
 
     Uses ``_get_expected_ic_shape()`` for geometry-agnostic shape inference.
-
-    Issue #682: Geometry-agnostic array validation.
     """
     result = ValidationResult()
 
-    # Get expected shape from any geometry type (Issue #682)
+    # Get expected shape from any geometry type
     try:
         expected_shape = _get_expected_ic_shape(geometry)
     except Exception as e:
@@ -565,12 +542,12 @@ def _validate_array_ic(
         )
         return result
 
-    # A non-finite entry is not this check's: `_refuse_a_non_finite_source` reads the array whole where a problem is built
-    # (#2974).
+    # A non-finite entry is not this check's: `_refuse_a_non_finite_source` reads the array whole where a problem is
+    # built.
     return result
 
 
-# --- Mass computation helpers (Issue #683) ---
+# --- Mass computation helpers ---
 
 
 def _evaluate_callable_on_grid(
@@ -582,8 +559,6 @@ def _evaluate_callable_on_grid(
     Returns None if evaluation fails (callable has incompatible signature
     or crashes). This is a best-effort helper for mass normalization --
     signature issues should already be caught by ``_validate_callable_ic()``.
-
-    Issue #683: Mass normalization validation.
     """
     from mfgarchon.types.callable_protocols import CONDITION_SLOTS, _remembered, coordinate_tuple
 
@@ -612,8 +587,6 @@ def _compute_mass(
 
     Returns:
         Computed mass, or None if integration is unsupported.
-
-    Issue #683: Mass normalization validation.
     """
     from mfgarchon.geometry.protocol import GeometryType
 
@@ -635,8 +608,6 @@ def _compute_mass_cartesian(
 
     Uses ``np.trapezoid`` along each axis for accurate integration
     (handles boundary points correctly, unlike simple rectangle rule).
-
-    Issue #683: Mass normalization validation.
     """
     bounds = geometry.get_bounds()
     shape = geometry.get_grid_shape()
@@ -674,8 +645,6 @@ def _compute_mass_implicit(
 
     Uses ``geometry.compute_volume()`` if available (ImplicitDomain, Hyperrectangle,
     Hypersphere all provide this method).
-
-    Issue #683: Mass normalization validation.
     """
     compute_volume = getattr(geometry, "compute_volume", None)
     if not callable(compute_volume):

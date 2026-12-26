@@ -1,10 +1,10 @@
-"""The volatility <-> diffusion conversion, D = 1/2 Sigma Sigma^T: one convention, one owner (#811, RFC #1596).
+"""The volatility <-> diffusion conversion, D = 1/2 Sigma Sigma^T: one convention, one owner.
 
 ``docs/user/CONVENTIONS.md`` § Volatility and diffusion states it. Every solver derives its diffusion through
 `diffusion_from_volatility`; `volatility_from_diffusion` is its reverse, under the same ``kind`` contract;
-`validate_symmetric_psd` is the admissibility gate for a ``(d, d)`` volatility; `diffusion_from_volatility_torch` is the
-same scalar conversion on torch tensors. They read numpy only and know no MFG, so they sit with the generic numerics,
-below every layer that reads them (#2938 stage 2d).
+`validate_symmetric_psd` is the admissibility gate for a ``(d, d)`` volatility; `diffusion_from_volatility_torch` is
+the same scalar conversion on torch tensors. They read numpy only and know no MFG, so they sit with the generic
+numerics, below every layer that reads them.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ def diffusion_from_volatility(
     *,
     kind: str | None = None,
 ) -> float | np.ndarray:
-    r"""Canonical PDE diffusion coefficient ``D`` from SDE volatility ``sigma`` (Issue #811).
+    r"""Canonical PDE diffusion coefficient ``D`` from SDE volatility ``sigma``.
 
     Single source of truth for the volatility -> diffusion conversion documented in
     ``docs/user/CONVENTIONS.md`` § Volatility and diffusion. Volatility is a tensor in general
@@ -32,10 +32,9 @@ def diffusion_from_volatility(
     **not** :math:`\Sigma^\top\Sigma`; only :math:`\Sigma\Sigma^\top` has the correct ``(d, d)``
     shape for a ``(d, k)`` volatility. For a square symmetric :math:`\Sigma` they coincide.
 
-    A **scalar** ``sigma`` is unambiguous: ``D = sigma**2 / 2``. For an **array** ``sigma``
-    the shape alone cannot distinguish a ``(d, d)`` noise tensor from an ``(Nx, Ny)`` spatial
-    field, so ``kind`` is **required** -- the converter refuses to guess (fail-loud, the same
-    silent-convention class this single-source converter exists to eliminate):
+    A **scalar** ``sigma`` is unambiguous: ``D = sigma**2 / 2``. For an **array** ``sigma`` the shape alone cannot
+    distinguish a ``(d, d)`` noise tensor from an ``(Nx, Ny)`` spatial field, so ``kind`` is **required** -- the
+    converter refuses to guess:
 
     - ``kind="field"``  -> isotropic per-point volatility; ``D = sigma**2 / 2`` elementwise
       (any spatial shape). Byte-identical to the literal ``0.5 * sigma**2`` (IEEE: ``0.5*x == x/2``).
@@ -74,19 +73,18 @@ def validate_symmetric_psd(
     name: str = "sigma tensor",
     tolerance: float = 1e-10,
 ) -> None:
-    r"""Consumer-side admissibility gate for a ``(d, d)`` tensor VOLATILITY input (RFC #1596).
+    r"""Consumer-side admissibility gate for a ``(d, d)`` tensor VOLATILITY input.
 
     A ``(d, d)`` volatility is the **symmetric** standard-deviation matrix ``S`` -- the symmetric
     square root of the covariance ``C`` (``C = S S^T = S^2``), so the diffusion is
     ``D = 1/2 S S^T = 1/2 C``. An asymmetric or non-PSD ``(d, d)`` input is caller confusion
     (passing a Cholesky factor, a raw covariance, or a malformed matrix), so this fails loud.
 
-    Grid consumers that assemble a per-axis + cross-derivative diffusion on a tensor grid
-    (``adi_diffusion_step``, ``DiffusionOperator`` tensor path) call this immediately before
-    :func:`diffusion_from_volatility` ``(kind="tensor")``. The converter itself stays
-    symmetry-agnostic: ``D = 1/2 S S^T`` is the covariance of *any* noise matrix, and the
-    particle solver legitimately drives particles with an asymmetric ``(d, k)`` noise matrix
-    (RFC #1596: symmetry is a consumer admissibility constraint, not a kernel identity).
+    Grid consumers that assemble a per-axis + cross-derivative diffusion on a tensor grid (``adi_diffusion_step``,
+    ``DiffusionOperator`` tensor path) call this immediately before :func:`diffusion_from_volatility`
+    ``(kind="tensor")``. The converter itself stays symmetry-agnostic: ``D = 1/2 S S^T`` is the covariance of *any*
+    noise matrix, and the particle solver legitimately drives particles with an asymmetric ``(d, k)`` noise matrix:
+    symmetry is a condition of the consumer and not of the conversion.
 
     Raises ``ValueError`` if ``S`` is not square ``(d, d)``, not symmetric within ``tolerance``,
     or has an eigenvalue below ``-tolerance``.
@@ -114,16 +112,15 @@ def volatility_from_diffusion(
     *,
     kind: str | None = None,
 ) -> float | np.ndarray:
-    r"""SDE volatility :math:`\Sigma` from a PDE diffusion ``A`` -- the reverse of
-    :func:`diffusion_from_volatility`, under the same ``kind`` contract (#2375 ruling 6).
+    r"""SDE volatility :math:`\Sigma` from a PDE diffusion ``A`` -- the reverse of :func:`diffusion_from_volatility`,
+    under the same ``kind`` contract.
 
     - scalar ``D``: :math:`\sigma = \sqrt{2D}`; ``kind`` is not needed.
     - ``kind="field"``: :math:`\sigma = \sqrt{2D}` elementwise.
-    - ``kind="tensor"``: the trailing two axes are ``A``, shape ``(d, d)``, possibly preceded by grid
-      axes. :math:`\Sigma` is the **symmetric** square root of :math:`2A` (via ``eigh``), not a
-      Cholesky factor: consumers validate a ``(d, d)`` volatility as symmetric PSD
-      (:func:`validate_symmetric_psd`, RFC #1596), so the round trip volatility -> diffusion ->
-      volatility must land on a symmetric matrix.
+    - ``kind="tensor"``: the trailing two axes are ``A``, shape ``(d, d)``, possibly preceded by grid axes.
+      :math:`\Sigma` is the **symmetric** square root of :math:`2A` (via ``eigh``), not a Cholesky factor: consumers
+      validate a ``(d, d)`` volatility as symmetric PSD (:func:`validate_symmetric_psd`), so the round trip volatility
+      -> diffusion -> volatility must land on a symmetric matrix.
 
     An array without ``kind`` is refused for the reason :func:`diffusion_from_volatility` gives: a
     ``(d, d)`` tensor and a ``d x d`` spatial field have the same shape.
@@ -171,10 +168,9 @@ def diffusion_from_volatility_torch(volatility: Any) -> Any:
     but accepts any numeric type — plain Python floats, NumPy scalars, and PyTorch tensors —
     preserving the autograd computation graph when ``sigma`` is a ``torch.Tensor``.
 
-    Issue #1189/#1193: single source of the sigma->D conversion for torch-based solvers
-    (PINNs, torch_backend).  A pure Python implementation (no explicit torch import) so this
-    module stays importable when PyTorch is absent; torch tensors are handled transparently
-    because ``*`` and ``**`` dispatch to tensor ops automatically.
+    The one sigma->D conversion for torch tensors. A pure Python implementation (no explicit torch import) so this
+    module stays importable when PyTorch is absent; torch tensors are handled transparently because ``*`` and ``**``
+    dispatch to tensor ops automatically.
 
     :math:`D = \frac{1}{2}\sigma^2` — byte-identical to ``0.5 * sigma**2`` for all
     IEEE-754 double-precision normal floats; the constant 0.5 is exactly representable,

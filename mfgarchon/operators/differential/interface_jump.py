@@ -25,8 +25,6 @@ where [∂T/∂n] is the normal derivative jump across the interface.
 References:
 - Gibou et al. (2018): A review of level set methods and some recent applications
 - Osher & Fedkiw (2003): Level Set Methods, Chapter 8
-
-Created: 2026-01-18 (Issue #605 Phase 2.2)
 """
 
 from __future__ import annotations

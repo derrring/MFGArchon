@@ -22,7 +22,6 @@ where each region employs a different maze generation algorithm A_i.
 Global connectivity is ensured by adding connecting passages at region boundaries.
 
 Author: MFGarchon Team
-Date: October 2025
 """
 
 from __future__ import annotations
@@ -383,9 +382,7 @@ class HybridMazeGenerator:
             grid_cols = region_cols // 2
 
             generator = MazeGeometry(grid_rows, grid_cols)
-            # generate() returns self to satisfy GeometryProtocol; the cell lattice is
-            # the Grid it wraps. Reading get_cell off the return value was an
-            # AttributeError -- the fourth broken branch of four (#1712).
+            # generate() returns self to satisfy GeometryProtocol; the cell lattice is the Grid it wraps.
             grid = generator.generate(seed=int(self.rng.integers(0, 2**31))).grid
 
             # Convert to wall-based array

@@ -2,8 +2,8 @@
 Gradient and outward unit normal of a signed distance function, by the central differences of
 ``mfgarchon.utils.numerical.function_gradient`` or by the geometry's own analytical gradient.
 
-The convention is phi > 0 outside the domain, so grad(phi) points outward and the normal is
-n = grad(phi) / |grad(phi)| (#661, #662).
+The convention is phi > 0 outside the domain, so grad(phi) points outward and the normal is n = grad(phi) /
+|grad(phi)|.
 """
 
 from __future__ import annotations
@@ -128,14 +128,13 @@ def sdf_gradient_with_analytical_fallback(
     if sdf_func is not None:
         return function_gradient(_region_at_rows(sdf_func, points, "sdf_func"), points, eps=eps)
     else:
-        # Get SDF function from geometry via explicit interface (Issue #794)
-        # ImplicitGeometry ABC guarantees signed_distance(); getattr for legacy alias
+        # ImplicitGeometry guarantees signed_distance(); getattr serves a geometry that is not one
         from mfgarchon.geometry.base import ImplicitGeometry
 
         if isinstance(geometry, ImplicitGeometry):
             sdf_func = geometry.signed_distance
         else:
-            # Legacy fallback: optional attribute access (CLAUDE.md getattr pattern)
+            # A geometry that carries its SDF as an attribute
             sdf_candidate = getattr(geometry, "signed_distance", None)
             if not callable(sdf_candidate):
                 sdf_candidate = getattr(geometry, "sdf", None)

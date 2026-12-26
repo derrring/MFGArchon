@@ -25,8 +25,6 @@ Mathematical Background:
 References:
     - LeVeque (2007): Finite Difference Methods for ODEs and PDEs
     - Strang (2007): Computational Science and Engineering
-
-Created: 2026-01-25 (Issue #625 - tensor_calculus migration)
 """
 
 from __future__ import annotations
@@ -49,21 +47,16 @@ class DiffusionOperator(AffineOperator):
     """
     Unified diffusion operator ∇·(D∇u) for tensor product grids.
 
-    Path A (RFC #1596): the ``coefficient`` is the already-converted PDE **diffusion tensor D**
-    (D = σ²/2 for a scalar volatility σ; D = ½ S Sᵀ for a std-dev matrix S). The operator applies
-    D directly with NO internal squaring on any branch — squaring/conversion σ→D lives in the one
-    owner ``diffusion_from_volatility`` (Issue #811). If you have a VOLATILITY σ, construct via
-    :meth:`from_volatility`, which routes the conversion through that single source.
+    The ``coefficient`` is the already-converted PDE **diffusion tensor D** (D = σ²/2 for a scalar volatility σ; D = ½
+    S Sᵀ for a std-dev matrix S). The operator applies D directly with NO internal squaring on any branch —
+    squaring/conversion σ→D lives in the one owner ``diffusion_from_volatility``. If you have a VOLATILITY σ,
+    construct via :meth:`from_volatility`, which routes the conversion through that single source.
 
     Dispatch on ``coefficient`` shape (all values are D, used directly):
         - scalar D      → isotropic:  D·Δu
         - (d,) vector   → diagonal anisotropic: diag(D)·∂²  (D_i per axis)
         - (d,d) matrix  → constant anisotropic: ∇·(D∇u)  (D symmetric PSD, gated)
         - (*shape,d,d)  → spatially varying anisotropic
-
-    (Before RFC #1596 the scalar branch squared its input (σ→σ²) while the vector/tensor branches
-    used the input directly, so identical isotropic physics gave a 10× different result depending
-    on whether it was written as a scalar, vector, or diagonal matrix — the #1549 shape-flip.)
 
     Implements scipy.sparse.linalg.LinearOperator interface for compatibility
     with iterative solvers and operator composition.
@@ -108,8 +101,8 @@ class DiffusionOperator(AffineOperator):
         Initialize diffusion operator.
 
         Args:
-            coefficient: PDE diffusion tensor D, applied directly (RFC #1596; no internal
-                squaring — pass D = σ²/2, or use :meth:`from_volatility` for a volatility σ):
+            coefficient: PDE diffusion tensor D, applied directly (no internal squaring: pass D = σ²/2, or use
+                :meth:`from_volatility` for a volatility σ):
                 - scalar D: isotropic diffusion D·Δu
                 - (d,) array: diagonal anisotropic, D_i per axis
                 - (d, d) array: constant diffusion tensor D (symmetric PSD, validated)
@@ -118,14 +111,14 @@ class DiffusionOperator(AffineOperator):
             field_shape: Shape of field arrays (N₀, N₁, ...) or N for 1D
             bc: Boundary conditions of the faces of the axes that do not wrap. None governs no face, so every axis
                 must then be periodic.
-            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that declares t (#2512))
+            time: Time for time-dependent BCs (None, the default, reads a constant or g(x) value and refuses one that
+            declares t)
             geometry: The grid ``u`` lives on, on which the face owner decides a ``region`` or ``sdf_region``
-                placement for the tensor kernels (#2512 row B1); a BC read without one is decided on the grid it is
-                bound to, if any. Its periodic axes wrap.
+                placement for the tensor kernels; a BC read without one is decided on the grid it is bound to, if any.
+                Its periodic axes wrap.
             periods: Without ``geometry``, the periodic axes of the grid ``u`` lives on, each with its period L, as
-                ``periodic_axes(geometry)`` gives them (#3125); `wrapped_axes` states what None and ``{}`` mean. A
-                ``bc`` that names a face of an axis that wraps, or carries any condition when every axis wraps, is
-                refused.
+                ``periodic_axes(geometry)`` gives them; `wrapped_axes` states what None and ``{}`` mean. A ``bc`` that
+                names a face of an axis that wraps, or carries any condition when every axis wraps, is refused.
 
         Raises:
             ValueError: If coefficient shape is invalid for the field shape
@@ -168,12 +161,12 @@ class DiffusionOperator(AffineOperator):
         time: float | None = None,
         periods: dict[int, float] | None = None,
     ) -> DiffusionOperator:
-        """Construct from SDE **volatility** σ (a standard deviation), converting σ→D through the
-        single-source :func:`diffusion_from_volatility` (Issue #811, RFC #1596).
+        """Construct from SDE **volatility** σ (a standard deviation), converting σ→D through the single-source
+        :func:`diffusion_from_volatility`.
 
-        Use this when you hold a volatility; the plain constructor takes the already-converted
-        diffusion tensor D directly (Path A). Shapes: scalar σ → D = σ²/2; ``(d,)`` per-axis σ →
-        D_i = σ_i²/2; ``(d, d)`` symmetric std-dev matrix S → D = ½ S Sᵀ (S gated symmetric PSD).
+        Use this when you hold a volatility; the plain constructor takes the already-converted diffusion tensor D
+        directly. Shapes: scalar σ → D = σ²/2; ``(d,)`` per-axis σ → D_i = σ_i²/2; ``(d, d)`` symmetric std-dev matrix
+        S → D = ½ S Sᵀ (S gated symmetric PSD).
         """
         from mfgarchon.utils.numerical.volatility import diffusion_from_volatility, validate_symmetric_psd
 
@@ -216,19 +209,18 @@ class DiffusionOperator(AffineOperator):
             return np.diag(coeff), "constant_tensor"
 
         if coeff.ndim == 2 and coeff.shape == (d, d):
-            # Constant diffusion tensor D. Gate symmetry + PSD (RFC #1596): a diffusion tensor
-            # is symmetric PSD; an asymmetric input is caller confusion (e.g. a Cholesky factor).
+            # Constant diffusion tensor D. Gate symmetry + PSD: a diffusion tensor is symmetric PSD; an asymmetric input
+            # is caller confusion (e.g. a Cholesky factor).
             from mfgarchon.utils.numerical.volatility import validate_symmetric_psd
 
             validate_symmetric_psd(coeff, name="DiffusionOperator diffusion tensor D")
             return coeff, "constant_tensor"
 
         if coeff.shape == (*self.field_shape, d, d):
-            # Spatially varying tensor D(x). Gate symmetry (RFC #1596), vectorized over the field:
-            # the downstream kernel reads D[...,i,j] and D[...,j,i] independently, so an asymmetric
-            # D_field would inject a spurious antisymmetric-advection term. Per-point PSD is left to
-            # the caller (an O(N) eigendecomposition per grid point is too costly here); symmetry is
-            # the load-bearing check and is one cheap array op.
+            # Spatially varying tensor D(x). Gate symmetry, vectorized over the field: the downstream kernel reads
+            # D[...,i,j] and D[...,j,i] independently, so an asymmetric D_field would inject a spurious
+            # antisymmetric-advection term. Per-point PSD is left to the caller (an O(N) eigendecomposition per grid
+            # point is too costly here); symmetry is the load-bearing check and is one cheap array op.
             max_asym = float(np.max(np.abs(coeff - np.swapaxes(coeff, -1, -2)))) if coeff.size else 0.0
             if max_asym > 1e-10:
                 raise ValueError(
@@ -287,8 +279,8 @@ class DiffusionOperator(AffineOperator):
 
     def _apply_scalar_diffusion(self, u: NDArray, bc: BoundaryConditions | None) -> NDArray:
         """
-        Apply isotropic diffusion: D·Δu (RFC #1596: coefficient is the diffusion D, not σ;
-        no internal squaring — conversion σ→D lives in ``diffusion_from_volatility``).
+        Apply isotropic diffusion: D·Δu (the coefficient is the diffusion D, not σ; no internal squaring — conversion
+        σ→D lives in ``diffusion_from_volatility``).
 
         Uses stencil-based Laplacian with BC handling.
         """
@@ -302,11 +294,7 @@ class DiffusionOperator(AffineOperator):
         """
         Apply anisotropic diffusion: ∇·(Σ∇u).
 
-        Issue #1228: single-sourced through ``utils.numerical.tensor_calculus.diffusion`` (the
-        unified lower-level operator) instead of a private per-dimension copy. Verified
-        bit-identical (max|Δ| = 0) across 1D/2D/3D, scalar / diagonal / full / spatially-varying
-        tensors, and periodic / no-flux / Dirichlet BCs before the private
-        ``_tensor_diffusion_{1d,2d,nd}`` were removed. ``tensor_calculus.diffusion`` handles the
+        Through ``utils.numerical.tensor_calculus.diffusion``, the one lower-level operator, which handles the
         constant-(d,d) tensor directly (no broadcast needed).
         """
         from mfgarchon.utils.numerical.tensor_calculus import diffusion as tensor_calculus_diffusion
@@ -362,7 +350,7 @@ def apply_diffusion(
         bc: Boundary conditions of the faces of the axes that do not wrap (None governs no face)
         time: Time for time-dependent BCs
         geometry: The grid ``u`` lives on; its periodic axes wrap
-        periods: Without ``geometry``, the periodic axes, each with its period L (#3125)
+        periods: Without ``geometry``, the periodic axes, each with its period L
 
     Returns:
         Diffusion of u, same shape as input

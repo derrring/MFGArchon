@@ -25,11 +25,8 @@ MFG Suitability (EXCELLENT):
 - Controllable density matches crowd scenarios
 - Natural bottlenecks create interesting equilibrium patterns
 
-Performance: ~100x faster than nested loops via NumPy vectorization
-
 Reference: Stephen Wolfram, "A New Kind of Science"
 Author: MFGarchon Team
-Date: October 2025
 """
 
 from __future__ import annotations
@@ -173,9 +170,7 @@ class CellularAutomataGenerator:
         """
         Apply one step of cellular automata rules using vectorized NumPy operations.
 
-        This optimized version uses convolution to count neighbors efficiently,
-        providing ~100x speedup over naive nested loops for large mazes.
-        Falls back to manual counting if scipy unavailable.
+        Counts neighbors by convolution. Falls back to manual counting if scipy unavailable.
         """
         if SCIPY_AVAILABLE:
             return self._apply_ca_step_vectorized()

@@ -62,7 +62,7 @@ class MFGLogger:
     """
     Central logging manager for MFGarchon with configuration management.
 
-    Thread Safety (Issue #620):
+    Thread Safety:
         This class uses double-check locking pattern to ensure thread-safe
         logger creation. Multiple threads can safely call get_logger()
         concurrently without risking duplicate handlers or race conditions.
@@ -72,7 +72,7 @@ class MFGLogger:
     """
 
     _instance = None
-    _lock: ClassVar[threading.Lock] = threading.Lock()  # Thread safety (Issue #620)
+    _lock: ClassVar[threading.Lock] = threading.Lock()  # Thread safety
     _loggers: ClassVar[dict[str, logging.Logger]] = {}
     _log_level = logging.INFO
     _log_to_file = False
@@ -149,7 +149,7 @@ class MFGLogger:
         """
         Get or create a logger for the specified module/component.
 
-        Thread Safety (Issue #620):
+        Thread Safety:
             Uses double-check locking pattern for performance:
             1. Fast path: Return cached logger without lock (most common case)
             2. Slow path: Acquire lock, double-check, create if needed

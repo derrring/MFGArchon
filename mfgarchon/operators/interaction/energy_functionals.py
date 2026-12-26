@@ -9,13 +9,11 @@ selects the exact-derivative path and skips the FD approximation.
 
 Discretization convention
 --------------------------
-A discrete measure is the pair ``(m, weights)``: densities ``m`` sampled on a
-point set, and ``weights`` the **quadrature weights of the measure
-representation** -- cell volumes on a grid, particle masses for an empirical
-measure. On a grid ``weights`` is the grid's measure, the trapezoid weights
-(``problem.spatial_measure().weights``, #1642); on a scattered GFDM cloud it is
-the per-point cell volume array. Integrals are
-discretized as ``integral g(x) m(x) dx = sum_k w_k g_k m_k``.
+A discrete measure is the pair ``(m, weights)``: densities ``m`` sampled on a point set, and ``weights`` the
+**quadrature weights of the measure representation** -- cell volumes on a grid, particle masses for an empirical
+measure. On a grid ``weights`` is the grid's measure, the trapezoid weights (``problem.spatial_measure().weights``);
+on a scattered GFDM cloud it is the per-point cell volume array. Integrals are discretized as ``integral g(x) m(x) dx
+= sum_k w_k g_k m_k``.
 
 Grid cell volumes sum to ``|Omega|``; particle masses are normalized to sum to
 1 (compare ``utils/functional_calculus.py`` and ``core/measure.py``, which
@@ -48,13 +46,9 @@ Concretely, for the two shipped forms:
 - Potential ``F[m] = integral V(x) m(x) dx`` has ``delta F / delta m = V(x)``
   and ``delta^2 F / delta m^2 = 0``.
 
-``flat_derivative(m)`` evaluates at the nodes ``m`` is given at. A solver that
-evaluates its source at its own points, such as HJB-GFDM's collocation points,
-needs ``delta F / delta m`` there: :class:`PointwiseFlatDerivative`, which the
-shipped energies implement when bound to a problem (#1642 stage 1b-1).
-
-Issue #1023: ``operators/interaction/`` subpackage (Phase 2 Lions bridge).
-Issue #1642: contract freeze (D-1..D-5) and the ``energy()`` quadrature repair.
+``flat_derivative(m)`` evaluates at the nodes ``m`` is given at. A solver that evaluates its source at its own points,
+such as HJB-GFDM's collocation points, needs ``delta F / delta m`` there: :class:`PointwiseFlatDerivative`, which the
+shipped energies implement when bound to a problem.
 """
 
 from __future__ import annotations
@@ -78,11 +72,9 @@ if TYPE_CHECKING:
 class EnergyFunctional(Protocol):
     """Protocol for coupling energies with analytic flat derivatives.
 
-    Frozen contract (Issue #1642 §6). Because this Protocol is
-    ``runtime_checkable``, ``isinstance`` checks member **presence only** --
-    an arity mismatch would surface as a ``TypeError`` inside a Picard
-    iteration rather than at construction. The signatures below are therefore
-    the contract; implementers must match them.
+    Because this Protocol is ``runtime_checkable``, ``isinstance`` checks member **presence only** -- an arity
+    mismatch would surface as a ``TypeError`` inside a Picard iteration rather than at construction. The signatures
+    below are therefore the contract; implementers must match them.
 
     All time arguments are **keyword-only**. The source pipeline already
     carries the true per-slice ``t`` (``source_composition.compose_hjb_source``
@@ -137,28 +129,28 @@ class EnergyFunctional(Protocol):
         return None
 
 
-#: The attribute under which a source built from a bound energy holds that energy (#3028 plan v3.1)
+#: The attribute under which a source built from a bound energy holds that energy
 _ENERGY_A_SOURCE_READS = "_energy_this_source_reads"
 
 
 def a_source_reading(energy: EnergyFunctional, read: Callable[..., NDArray]) -> Callable[..., NDArray]:
-    """``read``, an HJB or FP source that reads ``energy``'s flat derivative ``delta F / delta m``, marked with that energy:
-    what ``create_lions_source(energy)`` returns for an `EnergyFunctional` (#3028 plan v3.1). A source is a plain
-    function (#2875), so the mark is an attribute of it. A problem given it reads the mark (`energy_a_source_reads`) and
+    """``read``, an HJB or FP source that reads ``energy``'s flat derivative ``delta F / delta m``, marked with that
+    energy: what ``create_lions_source(energy)`` returns for an `EnergyFunctional`. A source is a plain function
+    (#2875), so the mark is an attribute of it. A problem given it reads the mark (`energy_a_source_reads`) and
     compares the energy's weights with its measure, as it does for a binding."""
     vars(read)[_ENERGY_A_SOURCE_READS] = energy
     return read
 
 
-#: The attribute under which an energy holds the grid nodes a library cost built it on (#3028 plan v5)
+#: The attribute under which an energy holds the grid nodes a library cost built it on
 _NODES_AN_ENERGY_WAS_BOUND_ON = "_nodes_it_was_bound_on"
 
 
 def stamp_the_nodes_an_energy_is_bound_on(energy: object, nodes: NDArray) -> None:
-    """Record on ``energy`` the grid nodes a library cost built it on (#3028 plan v5): `PotentialCost` and
-    `InteractionCost` write it where they build the energy from a problem's grid measure, so an energy kept and handed
-    to another problem carries the nodes it was built on, which that problem compares with its own. An energy a user's
-    cost builds is not stamped, and neither is one that holds no ``__dict__``: only its weights are compared."""
+    """Record on ``energy`` the grid nodes a library cost built it on: `PotentialCost` and `InteractionCost` write it
+    where they build the energy from a problem's grid measure, so an energy kept and handed to another problem carries
+    the nodes it was built on, which that problem compares with its own. An energy a user's cost builds is not
+    stamped, and neither is one that holds no ``__dict__``: only its weights are compared."""
     held = getattr(energy, "__dict__", None)
     if held is not None:
         held[_NODES_AN_ENERGY_WAS_BOUND_ON] = np.array(nodes, dtype=float, copy=True)
@@ -166,13 +158,13 @@ def stamp_the_nodes_an_energy_is_bound_on(energy: object, nodes: NDArray) -> Non
 
 def nodes_an_energy_was_bound_on(energy: object) -> NDArray | None:
     """The grid nodes a library cost built ``energy`` on (`stamp_the_nodes_an_energy_is_bound_on`), or None: an energy
-    built outside a library cost's grid binding, such as one a user builds, carries none (#3035)."""
+    built outside a library cost's grid binding, such as one a user builds, carries none."""
     return getattr(energy, "__dict__", {}).get(_NODES_AN_ENERGY_WAS_BOUND_ON)
 
 
 def every_energy_summed_in(energy: Any) -> list[Any]:
     """``energy`` and, transitively, every energy a `CombinedEnergy` sums, each compared with the problem's nodes and
-    measure by the one check (#3028 plan v5): a part a cost kept is read through the sum."""
+    measure by the one check: a part a cost kept is read through the sum."""
     found: list[Any] = []
     pending: list[Any] = [energy]
     while pending:
@@ -190,7 +182,7 @@ def energy_a_source_reads(source: object) -> EnergyFunctional | None:
 
 @runtime_checkable
 class PointwiseFlatDerivative(Protocol):
-    """An energy whose flat derivative evaluates at points other than the nodes it was bound on (#1642 stage 1b-1).
+    """An energy whose flat derivative evaluates at points other than the nodes it was bound on.
 
     A protocol of its own rather than a member of :class:`EnergyFunctional`, so a user's energy without it still is
     one; the HJB source refuses to evaluate such an energy anywhere but at its nodes, by name
@@ -250,12 +242,8 @@ def validate_weights(weights: NDArray, owner: str) -> NDArray:
     or negative cell volume is a broken discretization, not a degenerate case
     to absorb.
 
-    The returned array is a **copy with ``writeable=False``**. ``weights`` is a
-    public Protocol member, so returning ``np.asarray(...).ravel()`` -- a *view*
-    for an already-float64 contiguous input -- published a mutable alias into
-    operator internals: ``E.weights[0] = 99.0`` reached
-    ``conv.as_dense()[0, 0]`` and silently defeated the strict-positivity
-    guarantee validated here. Freezing turns that into a loud
+    The returned array is a **copy with ``writeable=False``**. ``weights`` is a public Protocol member: a view would
+    let a caller write into the operator's own weights, past the positivity checked here. A write to the copy raises
     ``ValueError: assignment destination is read-only``.
     """
     w = np.array(weights, dtype=float).ravel()
@@ -285,11 +273,9 @@ def energy_functional_members() -> tuple[str, ...]:
 def missing_energy_functional_members(obj: object) -> tuple[str, ...]:
     """Return the required :class:`EnergyFunctional` members ``obj`` lacks, sorted.
 
-    Empty means ``obj`` satisfies the Protocol structurally. A *non-empty but
-    proper* subset is the dangerous case -- a near-miss that ``isinstance``
-    rejects wholesale, so a dispatcher can silently fall through to a different
-    code path. Callers use this to name the missing members instead of guessing
-    (Issue #1642 D-6).
+    Empty means ``obj`` satisfies the Protocol structurally. A *non-empty but proper* subset is the dangerous case --
+    a near-miss that ``isinstance`` rejects wholesale, so a dispatcher can silently fall through to a different code
+    path. Callers use this to name the missing members instead of guessing.
     """
     return tuple(n for n in energy_functional_members() if getattr(obj, n, _ABSENT) is _ABSENT)
 
@@ -297,10 +283,9 @@ def missing_energy_functional_members(obj: object) -> tuple[str, ...]:
 def as_single_population(m: NDArray, weights: NDArray, owner: str) -> NDArray:
     """Return ``m`` as a flat single-population density, or refuse loudly.
 
-    Issue #1642 D-5. ``EnergyFunctional`` is single-population by decision. A
-    stacked ``(K*N,)`` multi-population density is a caller error, and the
-    refusal has to be explicit: without it, some functionals contract a stacked
-    array against a broadcastable operand and return a plausible number.
+    ``EnergyFunctional`` is single-population by decision. A stacked ``(K*N,)`` multi-population density is a caller
+    error, and the refusal has to be explicit: without it, some functionals contract a stacked array against a
+    broadcastable operand and return a plausible number.
     """
     arr = np.asarray(m, dtype=float).ravel()
     if arr.shape != weights.shape:
@@ -317,11 +302,10 @@ def as_single_population(m: NDArray, weights: NDArray, owner: str) -> NDArray:
 def flat_derivative_from_energy_gradient(gradient: NDArray, weights: NDArray) -> NDArray:
     """Convert an unweighted entry gradient ``d F / d m_k`` to ``delta F / delta m``.
 
-    The single owner of the quadrature factor between the two derivative
-    conventions (Issue #1642 A2). :class:`FiniteDifferenceFunctionalDerivative`
-    perturbs ``m_k += epsilon`` -- an *unweighted* Dirac -- so its output is
-    ``d F / d m_k = w_k * (delta F / delta m)_k``. Dividing by ``w_k`` here, and
-    only here, keeps the two conventions from forking.
+    The single owner of the quadrature factor between the two derivative conventions.
+    :class:`FiniteDifferenceFunctionalDerivative` perturbs ``m_k += epsilon`` -- an *unweighted* Dirac -- so its
+    output is ``d F / d m_k = w_k * (delta F / delta m)_k``. Dividing by ``w_k`` here, and only here, keeps the two
+    conventions from forking.
 
     Parameters
     ----------
@@ -400,9 +384,9 @@ class QuadraticInteractionEnergy(_RefusesWritesOnceBuilt):
         return np.asarray(self._conv @ arr, dtype=float)
 
     def flat_derivative_at(self, m: NDArray, x: NDArray, *, t: float = 0.0) -> NDArray:
-        """``(K * m)(x)`` at points ``x`` that need not be nodes: the bound quadrature applied at x,
-        ``sum_j K(|x - y_j|) w_j m_j`` over the nodes y_j, formed densely, O(n N) (#1642 stage 1b-1). Autonomous:
-        ``t`` is ignored. Refused by name when the energy was not given its ``nodes``."""
+        """``(K * m)(x)`` at points ``x`` that need not be nodes: the bound quadrature applied at x, ``sum_j K(|x - y_j|)
+        w_j m_j`` over the nodes y_j, formed densely, O(n N). Autonomous: ``t`` is ignored. Refused by name when the
+        energy was not given its ``nodes``."""
         arr = as_single_population(m, self._w, "QuadraticInteractionEnergy")
         if self._nodes is None:
             raise NotImplementedError(
@@ -498,8 +482,8 @@ class PotentialEnergy(_RefusesWritesOnceBuilt):
         return self._V.copy()
 
     def flat_derivative_at(self, m: NDArray, x: NDArray, *, t: float = 0.0) -> NDArray:
-        """``delta F / delta m = V(x)`` at points ``x`` that need not be nodes (#1642 stage 1b-1). Autonomous: ``t``
-        is ignored. Refused by name when the energy was given V's values and not V."""
+        """``delta F / delta m = V(x)`` at points ``x`` that need not be nodes. Autonomous: ``t`` is ignored. Refused by
+        name when the energy was given V's values and not V."""
         as_single_population(m, self._w, "PotentialEnergy")
         if self._V_at is None:
             raise NotImplementedError(
@@ -583,8 +567,8 @@ class CombinedEnergy(_RefusesWritesOnceBuilt):
         return total
 
     def flat_derivative_at(self, m: NDArray, x: NDArray, *, t: float = 0.0) -> NDArray:
-        """Sum of the components' ``flat_derivative_at`` (#1642 stage 1b-1). Refused by name, naming the component,
-        when one is not a :class:`PointwiseFlatDerivative`: the others' sum alone would be a different F."""
+        """Sum of the components' ``flat_derivative_at``. Refused by name, naming the component, when one is not a
+        :class:`PointwiseFlatDerivative`: the others' sum alone would be a different F."""
         arr = as_single_population(m, self._w, "CombinedEnergy")
         pts = _as_points(x, "CombinedEnergy")
         for c in self._components:

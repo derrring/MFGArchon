@@ -51,15 +51,15 @@ if TYPE_CHECKING:
 
 class TensorProductGrid(
     CartesianGrid,
-    # Boundary traits (Issue #590 Phase 1.2)
+    # Boundary traits
     SupportsBoundaryNormal,
     SupportsBoundaryProjection,
     SupportsBoundaryDistance,
-    # Topology traits (Issue #590 Phase 1.2)
+    # Topology traits
     SupportsManifold,
     SupportsLipschitz,
     SupportsPeriodic,
-    # Region traits (Issue #590 Phase 1.3)
+    # Region traits
     SupportsRegionMarking,
 ):
     """
@@ -82,7 +82,7 @@ class TensorProductGrid(
         boundary_conditions: Spatial BC specification (SSOT for MFG solvers)
 
     Example:
-        >>> # 1D grid: scalar Nx auto-converted to list (Issue #675)
+        >>> # 1D grid: scalar Nx auto-converted to list
         >>> grid_1d = TensorProductGrid(
         ...     bounds=[(0.0, 1.0)],
         ...     Nx=100,  # scalar OK for 1D, same as Nx=[100]
@@ -90,7 +90,7 @@ class TensorProductGrid(
         ... )
         >>> grid_1d.dimension  # 1 (inferred from bounds)
 
-        >>> # 2D grid: dimension inferred from bounds (Issue #676)
+        >>> # 2D grid: dimension inferred from bounds
         >>> grid = TensorProductGrid(
         ...     bounds=[(0.0, 10.0), (0.0, 5.0)],  # 2D domain
         ...     Nx=[100, 50],  # 100×50 intervals → 101×51 points
@@ -152,19 +152,18 @@ class TensorProductGrid(
                 If provided, must match len(bounds) (validated for consistency).
                 Note: For d>3, grid requires O(N^d) memory/computation.
             spacing_type: "uniform" or "custom"
-            custom_coordinates: Optional list of 1-D coordinate arrays, each strictly ascending. The grid holds
-                each as its own read-only float64 copy, in a tuple, so a later change to the caller's array does not
-                reach it (#2490).
+            custom_coordinates: Optional list of 1-D coordinate arrays, each strictly ascending. The grid holds each
+                as its own read-only float64 copy, in a tuple, so a later change to the caller's array does not reach
+                it.
             boundary_conditions: The conditions on the faces of the axes that are not periodic, required while one
-                exists (Issue #674 - Fail Fast principle): no_flux_bc(), neumann_bc(), dirichlet_bc() and the others
-                from mfgarchon.geometry.boundary. A uniform BC or a ``default_bc`` fills only the faces that exist; a
-                segment naming a face of a periodic axis is refused, since that face does not exist (#3125). Omitted
-                when every axis is periodic: the grid's BC is then ``BoundaryConditions(dimension=d)``, with no face
-                to condition. This is the SSOT for spatial BC - both HJB and FP solvers query this geometry for
-                consistent boundary conditions.
-            periodic_dims: The axes identified with their opposites, each named once: (0, 1) for a 2-D torus,
-                (0,) for a cylinder periodic in x. None, the default, declares none. Each axis's period is the
-                span of its bounds (#3125).
+                exists: no_flux_bc(), neumann_bc(), dirichlet_bc() and the others from mfgarchon.geometry.boundary. A
+                uniform BC or a ``default_bc`` fills only the faces that exist; a segment naming a face of a periodic
+                axis is refused, since that face does not exist. Omitted when every axis is periodic: the grid's BC is
+                then ``BoundaryConditions(dimension=d)``, with no face to condition. This is the SSOT for spatial BC -
+                both HJB and FP solvers query this geometry for consistent boundary conditions.
+            periodic_dims: The axes identified with their opposites, each named once: (0, 1) for a 2-D torus, (0,) for
+                a cylinder periodic in x. None, the default, declares none. Each axis's period is the span of its
+                bounds.
 
         Note:
             Must specify exactly one of: Nx, Nx_points, or num_points.
@@ -184,7 +183,7 @@ class TensorProductGrid(
             raise ValueError("bounds cannot be empty")
         inferred_dimension = len(bounds)
 
-        # Validate or set dimension (Issue #676: dimension inferred from bounds)
+        # Validate or set dimension (inferred from bounds)
         if dimension is not None:
             if dimension != inferred_dimension:
                 raise ValueError(
@@ -203,7 +202,7 @@ class TensorProductGrid(
         if specified > 1:
             raise ValueError("Cannot specify multiple of: Nx, Nx_points, num_points")
 
-        # Normalize scalar to list (Issue #675: convenience for 1D)
+        # Normalize scalar to list (convenience for 1D)
         if isinstance(Nx, int):
             Nx = [Nx]
         if isinstance(Nx_points, int):
@@ -239,17 +238,14 @@ class TensorProductGrid(
         if len(self._Nx_points) != dimension:
             raise ValueError(f"Nx/Nx_points must have length {dimension} (matching bounds), got {len(self._Nx_points)}")
 
-        # Issue #1077: validate Nx_points[i] >= 1 — N=0 makes np.linspace(...,0) empty
-        # array; downstream silently breaks. N=1 is supported (single-point grid with
-        # zero spacing — see test_single_point_grid).
+        # Nx_points[i] >= 1: N=0 makes np.linspace(...,0) empty. N=1 is a single-point grid with zero spacing.
         for i, n in enumerate(self._Nx_points):
             if n < 1:
                 raise ValueError(
                     f"Nx_points[{i}] = {n} requires N >= 1 grid points per axis. Got Nx_points = {self._Nx_points}."
                 )
 
-        # Issue #1077: validate bounds (lo < hi, finite). Inverted or infinite bounds
-        # produce descending linspace / NaN propagation downstream.
+        # Bounds must be finite with lo < hi: inverted or infinite ones give a descending linspace or NaN downstream.
         for i, (lo, hi) in enumerate(bounds):
             if not (lo < hi):
                 raise ValueError(
@@ -260,14 +256,14 @@ class TensorProductGrid(
                 raise ValueError(f"bounds[{i}] = ({lo}, {hi}) must be finite.")
 
         self._dimension = dimension
-        # In float64 whatever type they came in: float32 rounds every gap, and an int8 span wraps (#2836)
+        # In float64 whatever type they came in: float32 rounds every gap, and an int8 span wraps
         self.bounds = bounds = [(float(lo), float(hi)) for lo, hi in bounds]
         self.spacing_type = spacing_type
 
         # Create coordinate arrays.
         #
-        # Issue #1822: `np.linspace(lo, hi, N)` INCLUDES both endpoints, so a periodic axis's L/h is N - 1, which
-        # `periodic_layout` reads as ENDPOINT_INCLUSIVE (#3125).
+        # `np.linspace(lo, hi, N)` INCLUDES both endpoints, so a periodic axis's L/h is N - 1, which `periodic_layout`
+        # reads as ENDPOINT_INCLUSIVE.
         if spacing_type == "uniform":
             self.coordinates = self._own_axes(
                 [np.linspace(bounds[i][0], bounds[i][1], self._Nx_points[i]) for i in range(self._dimension)],
@@ -297,13 +293,13 @@ class TensorProductGrid(
         if boundary_conditions is None:
             walls = [axis for axis in range(dimension) if axis not in self._periodic_dims]
             if walls:
-                # Issue #674: Require explicit BC specification (Fail Fast principle)
+                # Boundary conditions must be given: the grid has no default for them
                 raise ValueError(
                     f"boundary_conditions must be explicitly specified for the faces of axes {walls}, which are not "
                     "periodic. Use no_flux_bc(), neumann_bc(), dirichlet_bc() and the others from "
                     "mfgarchon.geometry.boundary. Example: boundary_conditions=no_flux_bc(dimension=1)"
                 )
-            # Every axis is periodic: there is no face to condition (#3125).
+            # Every axis is periodic: there is no face to condition.
             from mfgarchon.geometry.boundary.conditions import BoundaryConditions
 
             boundary_conditions = BoundaryConditions(dimension=dimension)
@@ -312,11 +308,11 @@ class TensorProductGrid(
         self._flattened_cache: NDArray | None = None
         self._periodic_spans_cache: tuple[int | None, ...] | None = None
 
-        # Region registry for named boundary/subdomain marking (Issue #590 Phase 1.3)
+        # Region registry for named boundary/subdomain marking
         self._regions: dict[str, NDArray[np.bool_]] = {}
 
-        # The bind reads a placed segment's faces through this grid, which needs the two above (#2910).
-        self._boundary_conditions = boundary_conditions.bind_geometry(self)  # owner queries decide on it (#2512 B1)
+        # The bind reads a placed segment's faces through this grid, which needs the two above.
+        self._boundary_conditions = boundary_conditions.bind_geometry(self)  # owner queries decide on it
 
     # Geometry ABC implementation - properties
     @property
@@ -366,9 +362,7 @@ class TensorProductGrid(
                 - num_spatial_points: Total number of points
                 - spatial_shape: Shape tuple (Nx_points[0], Nx_points[1], ...)
                 - spatial_bounds: Bounds [(xmin, xmax), (ymin, ymax), ...]
-                - legacy_1d_attrs: Legacy 1D attributes (xmin, xmax, etc.) if 1D
-
-        Added in v0.10.1 for polymorphic geometry handling.
+                - legacy_1d_attrs: 1D attributes (xmin, xmax, etc.) if 1D
         """
         config = {
             "num_spatial_points": self.total_points(),
@@ -376,7 +370,7 @@ class TensorProductGrid(
             "spatial_bounds": tuple(self.bounds),
         }
 
-        # Legacy 1D attributes (for backward compatibility with 1D solvers)
+        # The attributes the 1D solvers read
         if self._dimension == 1:
             config["legacy_1d_attrs"] = {
                 "xmin": self.bounds[0][0],
@@ -536,7 +530,7 @@ class TensorProductGrid(
         new_Nx_points = [(n - 1) * f + 1 for n, f in zip(self._Nx_points, factors, strict=False)]
 
         return TensorProductGrid(
-            bounds=self.bounds,  # dimension inferred from len(bounds) (#676)
+            bounds=self.bounds,  # dimension inferred from len(bounds)
             Nx_points=new_Nx_points,
             spacing_type=self.spacing_type,
             boundary_conditions=self._boundary_conditions,
@@ -562,7 +556,7 @@ class TensorProductGrid(
         new_Nx_points = [(n - 1) // f + 1 for n, f in zip(self._Nx_points, factors, strict=False)]
 
         return TensorProductGrid(
-            bounds=self.bounds,  # dimension inferred from len(bounds) (#676)
+            bounds=self.bounds,  # dimension inferred from len(bounds)
             Nx_points=new_Nx_points,
             spacing_type=self.spacing_type,
             boundary_conditions=self._boundary_conditions,
@@ -579,18 +573,14 @@ class TensorProductGrid(
             w[i]  = (x[i+1] - x[i-1]) / 2
             w[-1] = (x[-1] - x[-2]) / 2
 
-        Those are the trapezoid weights, exactly. Where custom nodes stop short of the bounds, an end node also owns the
-        strip up to its wall, and on a periodic axis the two end nodes share the gap across the seam, so the weights
-        sum to the length of the axis on every grid (#2769, `quadrature_weights_1d`).
-        ``sum(m) * dx`` is a DIFFERENT functional: it gives each end node a full cell reaching
-        outside the declared bounds and over-counts the total by ``dx*(m[0]+m[-1])/2`` -- 3.5% on a
-        standard fixture, before anything evolves. Decided in #2145; the evidence, both costs and
-        the census of sites that answered it the other way are there.
+        Those are the trapezoid weights, exactly. Where custom nodes stop short of the bounds, an end node also owns
+        the strip up to its wall, and on a periodic axis the two end nodes share the gap across the seam, so the
+        weights sum to the length of the axis on every grid (`quadrature_weights_1d`). ``sum(m) * dx`` is a DIFFERENT
+        functional: it gives each end node a full cell reaching outside the declared bounds and over-counts the total
+        by ``dx*(m[0]+m[-1])/2``.
 
-        Written on coordinates rather than on a single ``dx``, so it is correct on a non-uniform
-        grid as well. Callers that need a total should use :meth:`integrate` rather than reducing
-        these by hand -- the point of this method is that no caller holds a position on the
-        quadrature.
+        Written on coordinates rather than on a single ``dx``, so it is correct on a non-uniform grid as well. Callers
+        that need a total should use :meth:`integrate` rather than reducing these by hand.
         """
         if dimension_idx >= self._dimension:
             raise ValueError(f"dimension_idx {dimension_idx} out of range for a {self._dimension}-D grid")
@@ -621,9 +611,8 @@ class TensorProductGrid(
         """Integrate over the boundary face whose normal is ``axis``.
 
         A face is a grid one dimension lower, and its nodes own their parts of it as the volume's do
-        (:meth:`quadrature_weights`) -- so ``sum(face) * dx`` over-counts a face exactly as
-        ``sum(m) * dx`` over-counts the volume (#2145). The face of a 1-D grid is a point, whose
-        measure is 1.
+        (:meth:`quadrature_weights`) -- so ``sum(face) * dx`` over-counts a face exactly as ``sum(m) * dx``
+        over-counts the volume. The face of a 1-D grid is a point, whose measure is 1.
 
         ``field`` is the face, shaped like the grid with ``axis`` removed; trailing axes are
         reduced, so a ``(time, *face)`` history gives one value per row.
@@ -670,7 +659,7 @@ class TensorProductGrid(
         """
         Get spatial boundary conditions for this grid.
 
-        Returns the BC stored at construction. Since #674 the constructor requires
+        Returns the BC stored at construction. The constructor requires
         `boundary_conditions`, so the parent-class no-flux fallback below is reachable
         only after an explicit `set_boundary_conditions(None)`.
 
@@ -711,14 +700,13 @@ class TensorProductGrid(
 
     def set_boundary_conditions(self, bc) -> None:
         """
-        Set boundary conditions for this grid (Issue #625). Once a built problem holds the grid it is refused, since
-        what the problem's routes read is what its build made (#3092): build a new grid with the conditions you want,
-        and a new problem from it.
+        Set boundary conditions for this grid. Once a built problem holds the grid it is refused, since what the
+        problem's routes read is what its build made (#3092): build a new grid with the conditions you want, and a new
+        problem from it.
 
         Args:
             bc: BoundaryConditions object (or None to clear). On a grid periodic on every axis, None leaves
-                ``BoundaryConditions(dimension=d)``, as construction does: there is no face for a default to govern
-                (#3125).
+                ``BoundaryConditions(dimension=d)``, as construction does: there is no face for a default to govern.
         """
         if bc is None and len(self._periodic_dims) == self.dimension:
             from mfgarchon.geometry.boundary.conditions import BoundaryConditions
@@ -732,13 +720,9 @@ class TensorProductGrid(
     def boundary_conditions(self):
         """The grid's boundary conditions (SSOT for spatial BC).
 
-        The read path (``get_boundary_handler`` / ``get_boundary_conditions``) uses
-        ``_boundary_conditions``. This property exposes it and, on assignment, routes through
-        ``set_boundary_conditions`` (which binds the dimension), so an assignment on a grid a built
-        problem holds is refused as that method is (#3092). Issue #674 silent-BC trap: a bare
-        ``grid.boundary_conditions = bc`` -- as the ``get_boundary_handler`` docstring shows --
-        previously created a DEAD instance attribute the handlers ignored, so the assignment
-        silently did nothing and the grid kept its old BC.
+        The read path (``get_boundary_handler`` / ``get_boundary_conditions``) uses ``_boundary_conditions``. This
+        property exposes it and, on assignment, routes through ``set_boundary_conditions`` (which binds the
+        dimension), so an assignment on a grid a built problem holds is refused as that method is.
         """
         return self._boundary_conditions
 
@@ -830,12 +814,11 @@ class TensorProductGrid(
         Args:
             bc_type: Standard boundary condition type (only used if no BC stored, and then required). Supported:
                 - "dirichlet_zero": Zero Dirichlet on all boundaries
-                - "neumann_zero": zero Neumann on all boundaries; "no_flux": NO_FLUX, a zero total flux (#2512 B3)
+                - "neumann_zero": zero Neumann on all boundaries; "no_flux": NO_FLUX, a zero total flux
                 - "neumann": Zero Neumann
-                An unrecognized or missing bc_type raises ValueError (Issue #1558) rather than silently
-                defaulting. Per-axis / mixed BC are NOT created here -- build a BoundaryConditions and
-                store it on the grid (Priority 1) instead. A periodic axis is the grid's (``periodic_dims=``,
-                #3125), not a bc_type.
+                An unrecognized or missing bc_type raises ValueError rather than silently defaulting. Per-axis / mixed
+                BC are NOT created here -- build a BoundaryConditions and store it on the grid (Priority 1) instead. A
+                periodic axis is the grid's (``periodic_dims=``), not a bc_type.
 
         Returns:
             Boundary condition handler appropriate for grid dimension
@@ -844,7 +827,7 @@ class TensorProductGrid(
             >>> # Stored BC takes priority
             >>> grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[11, 11], boundary_conditions=no_flux_bc(dimension=2))
             >>> grid.boundary_conditions = dirichlet_bc(0.0, dimension=2)
-            >>> grid.get_boundary_handler()  # honors the newly-assigned BC (#1622)
+            >>> grid.get_boundary_handler()  # honors the newly-assigned BC
 
             >>> # Falls back to bc_type if no BC stored
             >>> grid2 = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[11, 11], boundary_conditions=no_flux_bc(dimension=2))
@@ -859,7 +842,7 @@ class TensorProductGrid(
         if self._boundary_conditions is not None:
             return self._boundary_conditions
 
-        # Priority 2: Create BC from parameters, by one factory for every dimension; "no_flux" is NO_FLUX (#2512 B3).
+        # Priority 2: Create BC from parameters, by one factory for every dimension; "no_flux" is NO_FLUX.
         return self._create_bc_nd(bc_type)
 
     def _create_bc_nd(self, bc_type: str | None):
@@ -876,8 +859,7 @@ class TensorProductGrid(
             "dirichlet_zero": lambda dimension=None: dirichlet_bc(value=0.0, dimension=dimension),
             "no_flux": no_flux_bc,
         }
-        # Fail loud (Issue #1558): an unrecognized bc_type previously fell through to neumann_bc,
-        # silently substituting the wrong BC.
+        # An unrecognized bc_type is refused, so that no other condition is put in its place.
         if bc_type not in bc_factory:
             raise ValueError(
                 f"Unsupported {self._dimension}D bc_type {bc_type!r}. Supported: {sorted(bc_factory)}. "
@@ -886,7 +868,7 @@ class TensorProductGrid(
         return bc_factory[bc_type](dimension=self._dimension)
 
     # ============================================================================
-    # Boundary Trait Implementations (Issue #590 - Phase 1.2)
+    # Boundary Trait Implementations
     # ============================================================================
 
     def get_outward_normal(
@@ -904,10 +886,10 @@ class TensorProductGrid(
         - y_min boundary: [0, -1, 0, ...]
         - etc.
 
-        Corner Handling (Issue #521):
+        Corner Handling:
             At corners, the corner_strategy parameter controls behavior:
             - "average": Diagonal normal (e.g., [-1,-1]/sqrt(2) at origin)
-            - "priority": First boundary found (legacy behavior)
+            - "priority": First boundary found
             - "mollify": Same as average for axis-aligned grids
 
         Args:
@@ -1055,10 +1037,8 @@ class TensorProductGrid(
             elif side == "max":
                 projected[:, dim_idx] = max_coords[dim_idx]
         else:
-            # Project to the closest boundary. Single source (Issue #1574) shared with the base
-            # Geometry default: the nearest point on the axis-aligned box boundary. The prior loop
-            # snapped by the ORIGINAL point's unbounded-plane distance, so exterior points landed
-            # non-nearest ([1.2, 0.1] -> [1.0, 0.0] instead of [1.0, 0.1]).
+            # Project to the closest boundary, by the Geometry default: the nearest point on the axis-aligned box
+            # boundary.
             _refuse_without_a_wall(self, min_coords)
             projected = nearest_point_on_box_boundary(points, min_coords, max_coords)
 
@@ -1146,7 +1126,7 @@ class TensorProductGrid(
         return sdf
 
     # ============================================================================
-    # Manifold Trait Implementation (Issue #590 - Phase 1.2)
+    # Manifold Trait Implementation
     # ============================================================================
 
     @property
@@ -1248,7 +1228,7 @@ class TensorProductGrid(
         return np.zeros((num_points, self._dimension, self._dimension, self._dimension))
 
     # ============================================================================
-    # Lipschitz Trait Implementation (Issue #590 - Phase 1.2)
+    # Lipschitz Trait Implementation
     # ============================================================================
 
     def get_lipschitz_constant(
@@ -1297,12 +1277,12 @@ class TensorProductGrid(
         return True, ""
 
     # ============================================================================
-    # Periodic Trait Implementation (Issue #590 - Phase 1.2)
+    # Periodic Trait Implementation
     # ============================================================================
 
     @property
     def periodic_dimensions(self) -> tuple[int, ...]:
-        """The axes this grid declares periodic, ``periodic_dims=`` at construction (#3125).
+        """The axes this grid declares periodic, ``periodic_dims=`` at construction.
 
         Example:
             >>> grid = TensorProductGrid(bounds=[(0, 1), (0, 2)], Nx_points=[11, 21],
@@ -1312,7 +1292,7 @@ class TensorProductGrid(
         return self._periodic_dims
 
     def get_periods(self) -> dict[int, float]:
-        """Each periodic axis's period, from the one answer `periodic_axes` (#3125): L = xmax - xmin.
+        """Each periodic axis's period, from the one answer `periodic_axes`: L = xmax - xmin.
 
         Example:
             >>> grid = TensorProductGrid(bounds=[(0, 2*np.pi)], Nx=[100],
@@ -1369,13 +1349,11 @@ class TensorProductGrid(
             >>> # Wrapped distance: 0.2 on the periodic axis, 0.8 on a bounded one.
             >>> float(grid.compute_periodic_distance(np.array([0.1]), np.array([0.9])))  # 0.2
         """
-        # Minimum image delegated to its single owner (Issue #1853).  The former inline
-        # min(|d|, L - |d|) is correct only for |d| <= L -- on a unit torus it answered
-        # 0.9 for a separation of 1.9 (true answer 0.1), and 6.7 for 7.7.
+        # min(|d|, L - |d|) would be correct only for |d| <= L
         return periodic_distance(points1, points2, self.get_periods())
 
     # ========================================================================
-    # Region Marking Protocol (Issue #590 Phase 1.3)
+    # Region Marking Protocol
     # ========================================================================
 
     def mark_region(
@@ -1418,8 +1396,7 @@ class TensorProductGrid(
             >>> # Mark boundary region
             >>> grid.mark_region("left_wall", boundary="x_min")
 
-        Note:
-            Issue #590 Phase 1.3: Enables mixed BC and localized constraints.
+        Note: Used by mixed BC and localized constraints.
         """
         if name in self._regions:
             raise ValueError(
@@ -1636,20 +1613,20 @@ class TensorProductGrid(
         """Restore a pickled or deep-copied grid, and bind its BC to this grid, not to the one it was copied from.
 
         A BC leaves its binding behind when it is pickled or copied (`BoundaryConditions.__getstate__`), so the BC
-        this grid stores would otherwise come back unbound (#2634, review 2)."""
+        this grid stores would otherwise come back unbound."""
         self.__dict__.update(state)
-        # A grid saved before the domain declared its periodic axes declares none (#3125).
+        # A grid saved before the domain declared its periodic axes declares none.
         self.__dict__.setdefault("_periodic_dims", ())
         self.__dict__.setdefault("_periodic_spans_cache", None)
         # An array unpickled at protocols 0-4 comes back writeable whatever its flag was (protocol 5 keeps it), and a
-        # state can hold any axes: own them again (#2490).
+        # state can hold any axes: own them again.
         self.coordinates = self._own_axes(self.coordinates, "restored")
         if self._boundary_conditions is not None:
             self._boundary_conditions = self._boundary_conditions.bind_geometry(self)
 
     def _own_axes(self, axes: Sequence[Any], given: str) -> tuple[NDArray[np.float64], ...]:
-        """Each axis as the grid's own read-only float64 copy, in a tuple: the one place an axis's values enter the grid
-        (#2490). Called by the constructor's two branches and by `__setstate__`; ``given`` is "uniform", "custom" or
+        """Each axis as the grid's own read-only float64 copy, in a tuple: the one place an axis's values enter the grid.
+        Called by the constructor's two branches and by `__setstate__`; ``given`` is "uniform", "custom" or
         "restored", which names the axis in a refusal.
 
         Every reader of an axis takes its index order as its coordinate order: the face rule and region marking read
@@ -1698,7 +1675,7 @@ def points_are_grid_nodes(points: NDArray, nodes: NDArray) -> bool:
     ``nodes`` are the rows of the grid's ``get_spatial_grid()``, in its C order. A row matches to 1e-9 of the finest
     axis spacing, so a node recomputed through other arithmetic still matches and its neighbour does not. This decides
     whether a field on the nodes can be read as the field at ``points`` with no interpolation, which the coupling
-    cost's evaluation (#1642) and HJB-GFDM's grid-to-collocation transfer (#2756) both need.
+    cost's evaluation (#1642) and HJB-GFDM's grid-to-collocation transfer both need.
     """
     nodes = np.asarray(nodes, dtype=float)
     nodes = nodes.reshape(nodes.shape[0], -1)
@@ -1715,9 +1692,9 @@ def tensor_grid_axes(nodes: NDArray, grid_shape: tuple[int, ...]) -> list[NDArra
     """The axes of the tensor grid whose nodes, in C order, are ``nodes``; None when ``nodes`` are not such a grid.
 
     A grid's ``get_spatial_grid()`` rows are its nodes, and ``get_grid_shape()`` their count per axis. The axes are
-    read off the nodes rather than rebuilt from the bounds, so a graded grid keeps its own spacing (#2756); a uniform
-    grid's are its ``np.linspace``, bit for bit. A point set that is not the tensor product of increasing axes, such as
-    an implicit domain's sampled points, has none.
+    read off the nodes rather than rebuilt from the bounds, so a graded grid keeps its own spacing; a uniform grid's
+    are its ``np.linspace``, bit for bit. A point set that is not the tensor product of increasing axes, such as an
+    implicit domain's sampled points, has none.
     """
     nodes = np.asarray(nodes, dtype=float)
     shape = tuple(int(n) for n in grid_shape)
@@ -1733,8 +1710,7 @@ def tensor_grid_axes(nodes: NDArray, grid_shape: tuple[int, ...]) -> list[NDArra
 
 
 def periodic_axis_spans(geometry: Any) -> tuple[int | None, ...]:
-    """How many distinct nodes each axis of a Cartesian ``geometry`` wraps over, or None where it does not wrap (#2910,
-    #3125).
+    """How many distinct nodes each axis of a Cartesian ``geometry`` wraps over, or None where it does not wrap.
 
     Which axes wrap, and their periods, are the geometry's (`periodic_axes`). Where each one's last node sits is
     `periodic_layout`'s, from that period and the nodes the geometry built: their count and their mean spacing. A
@@ -1763,7 +1739,7 @@ def _measured_periodic_axis_spans(geometry: Any) -> tuple[int | None, ...]:
 
 
 def geometry_grid_axes(geometry: Any) -> list[NDArray] | None:
-    """The node axes of a geometry that declares a Cartesian grid, read off its nodes (#2756); None otherwise.
+    """The node axes of a geometry that declares a Cartesian grid, read off its nodes; None otherwise.
 
     This is the one reading of a grid's axes for a consumer that holds the geometry: one that rebuilds them as
     ``np.linspace(lo, hi, n)`` from the bounds treats a graded grid as uniform. A geometry that declares no grid is not

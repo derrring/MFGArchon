@@ -29,12 +29,7 @@ _NUMBA_AVAILABLE: bool | None = None
 def _numba() -> bool:
     """Import numba on first use; report whether it is usable. Caches either way.
 
-    Deferred for the same reason as cvxpy in `joint_socp.py` (#1922): this was the route by
-    which `import mfgarchon.backends.numpy_backend` loaded numba, via
-    `utils/__init__.py` -> `utils/performance/__init__.py`. Measured: deferring this one site
-    removes numba from `sys.modules` on that import.
-
-    Semantics unchanged from the `try: import numba` this replaced -- True means the import
+    Deferred so that `import mfgarchon` does not load numba, which this module is on the route of. True means the import
     succeeded, not that the package is discoverable.
     """
     global numba, _NUMBA_AVAILABLE

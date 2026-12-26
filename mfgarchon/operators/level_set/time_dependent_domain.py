@@ -27,8 +27,6 @@ Example Workflow (Stefan Problem):
         # Evolve level set
         ls_domain.evolve_step(V, dt)
     ```
-
-Created: 2026-01-18 (Issue #592 Milestone 3.1.4)
 """
 
 from __future__ import annotations

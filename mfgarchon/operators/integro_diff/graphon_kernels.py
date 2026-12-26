@@ -5,8 +5,6 @@ A graphon W: [0,1]^2 -> [0,1] is a symmetric measurable function that
 encodes the connection probability between agents at positions x, y
 in the continuum limit of dense graph sequences.
 
-Issue #963: GraphonCouplingOperator.
-
 References:
     Lovasz (2012), "Large Networks and Graph Limits"
     Caines & Huang (2021), "Graphon Mean Field Games"
