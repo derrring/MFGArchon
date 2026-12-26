@@ -260,7 +260,8 @@ def _has_a_grid_probe(geometry: GeometryProtocol) -> bool:
 
     Every other geometry type keeps it. The solvers that read a problem on a grid, an implicit domain, a mesh or a
     maze (``GeometryType.MAZE``) hand x a point's coordinates or a batch of them; on a maze that is the particle FP,
-    which reads the control at its particles' coordinates. On a point cloud none reads H.
+    which reads the control at its particles' coordinates. On a point cloud the meshless Galerkin pair reads H, at the
+    points' coordinates.
 
     Nothing compares a network Hamiltonian's sources. With the built-in control, ``__call__``, the rates
     ``optimal_control`` returns and ``source_term`` come from one formula. With a custom ``hamiltonian_func``, both

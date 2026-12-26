@@ -130,7 +130,7 @@ def reflect_positions(
         >>> # (1.2, 0.8) -> (0.8, 0.8) reflection at x boundary
 
     Note:
-        Every particle BC handler that reflects positions uses this function.
+        A handler that reflects positions on a box should use this function.
     """
     # A (d,) point comes back as (d,), and a (1, d) array as (1, d): the shape the input had, not the row count.
     was_1d = np.ndim(positions) == 1

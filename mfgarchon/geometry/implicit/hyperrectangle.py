@@ -15,8 +15,6 @@ Advantages:
 - Efficient sampling (no rejection needed!)
 - Natural for grid-based problems
 - Easy periodic boundary conditions
-
-References:
 """
 
 from __future__ import annotations

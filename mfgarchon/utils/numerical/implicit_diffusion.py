@@ -14,7 +14,8 @@ So ``mirror`` is the wall of this grid, and every caller names it. ``half_wall``
 other.
 
 This holds for this module's callers and not for the library. A tensor diffusion pads its ghosts by the edge value in
-1-D and at a Neumann wall in 3-D and above, which is the half wall (#2801).
+1-D and at a Neumann wall in 3-D and above, which is the half wall (#2801). So does `geometry.boundary`'s
+`ZeroGradientCalculator` on a node-centred grid.
 
 A caller that measures mass as ``sum(M) * cell_volume`` sees a drift under ``mirror`` that is the rectangle rule's and
 not the solver's. `utils.numerical.flux_diagnostics.compute_mass_conservation_error` measures it on the grid's weights.

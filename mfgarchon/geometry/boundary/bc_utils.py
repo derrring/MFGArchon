@@ -1,6 +1,6 @@
 """
 Centralized boundary condition utilities for all solver types: BC type detection and operation mapping for FDM, SL,
-GFDM, etc. Every solver imports from this module, so that they read a BC alike.
+GFDM, etc. A solver should import from this module, so that all read a BC alike.
 """
 
 from __future__ import annotations

@@ -121,8 +121,8 @@ class TorchBackend(BaseBackend):
         self.torch_device = self._select_device(self.device)
         self.device_type = self.torch_device.type
 
-        # torch.set_default_dtype() is a process-global side effect, so it is not called: every tensor is built with
-        # self.torch_dtype.
+        # torch.set_default_dtype() is a process-global side effect, so it is not called: a tensor is built with
+        # self.torch_dtype unless its caller names a dtype.
         if self.precision == "float32":
             self.torch_dtype = torch.float32
         elif self.precision == "float64":

@@ -17,9 +17,6 @@ Functions:
     create_reflection_ghost_points: Create ghost points by reflection
     compute_normal_from_sdf: Compute outward normal using SDF gradient
     compute_normal_from_bounds: Compute outward normal for hyperrectangle
-
-Reference:
-
 """
 
 from __future__ import annotations

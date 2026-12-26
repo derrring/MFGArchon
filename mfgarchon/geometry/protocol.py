@@ -142,7 +142,7 @@ class GeometryProtocol(Protocol):
             - Unstructured/meshfree: (N,) where N is total number of points
 
         Notes:
-            Every solver reads the shape here.
+            A solver should read the shape here.
 
         Examples:
             >>> # 1D grid

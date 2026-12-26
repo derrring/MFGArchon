@@ -60,8 +60,8 @@ condition.
 ## Limits
 
 - **Sampling a ball, a union, an intersection or a difference is by rejection from the bounding box.** The share of
-  points kept falls with the dimension: for a ball it is the ball's volume over the box's. A `Hyperrectangle` is sampled
-  directly.
+  points kept is the domain's volume over the box's. For a ball it falls with the dimension, and when too few points are
+  kept, `sample_uniform` raises `RuntimeError`. A `Hyperrectangle` is sampled directly.
 - **A `ComplementDomain` has no bounding box of its own.** Give it one with `set_bounding_box(bounds)` before sampling.
 - **There is no mesh,** so nothing here exports to Gmsh.
 
