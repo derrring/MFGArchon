@@ -1,4 +1,4 @@
-"""The positive-QP Laplacian and the guarded fan: the operator of ``monotonicity_scheme="positive_qp_fan"`` (#1689).
+"""The positive-QP Laplacian and the guarded fan: ``HJBGFDMSolver(stencil=PositiveQPFan())`` (#1689).
 
 Both are built once per cloud, for its interior nodes, and each row is admitted by a certificate, never by a
 solver's status:
@@ -92,8 +92,9 @@ MIRROR_GAMMA0 = 0.5
 
 
 @dataclass(frozen=True)
-class GuardedFanParameters:
-    """Parameters of ``monotonicity_scheme="positive_qp_fan"``. The defaults are the paper's values.
+class PositiveQPFan:
+    """``HJBGFDMSolver(stencil=PositiveQPFan(...))``: the positive Laplacian rows and the guarded fans. The defaults are
+    the paper's values.
 
     Attributes
     ----------
@@ -140,7 +141,7 @@ class GuardedFanParameters:
     laplacian_pools: tuple[int, ...] = (21, 31, 41, 61)
 
     def __post_init__(self) -> None:
-        where = "GuardedFanParameters"
+        where = "PositiveQPFan"
         if not 0.0 < self.thin_deg < self.theta0_deg < 180.0 or not self.thin_deg < 120.0:
             raise ValueError(
                 f"{where}: need 0 < thin_deg < theta0_deg < 180 and thin_deg < 120, got thin_deg={self.thin_deg}, "
@@ -180,7 +181,7 @@ def mean_six_spacing(points: np.ndarray) -> np.ndarray:
 
 
 def select_guarded_rays(
-    rays: np.ndarray, spacing: float, cap_deg: float, parameters: GuardedFanParameters
+    rays: np.ndarray, spacing: float, cap_deg: float, parameters: PositiveQPFan
 ) -> np.ndarray | None:
     """Indices into ``rays`` of a fan whose adjacent angular gaps all lie in ``[thin, cap]``, or None.
 
@@ -340,7 +341,7 @@ def value_copy_rows(points: np.ndarray, interior_indices: np.ndarray, nodes: np.
     return {int(b): int(interior[j]) for b, j in zip(nodes, np.atleast_1d(nearest), strict=True)}
 
 
-class PositiveQPFan:
+class PositiveQPFanOperator:
     """The positive Laplacian rows and the guarded fans of a 2-D cloud's interior nodes, with their certificates.
 
     Parameters
@@ -349,7 +350,7 @@ class PositiveQPFan:
         The collocation points, shape ``(n, 2)``.
     interior_indices : np.ndarray
         The nodes that get a row; the others are boundary nodes, whose rows are their boundary conditions'.
-    parameters : GuardedFanParameters
+    parameters : PositiveQPFan
     obstacle_sdf, visibility_samples, visibility_margin
         With ``obstacle_sdf``, a node's Laplacian pool and its ray candidates keep only the nodes it sees, by the
         same filter as the GFDM neighbourhoods.
@@ -386,7 +387,7 @@ class PositiveQPFan:
         self,
         points: np.ndarray,
         interior_indices: np.ndarray,
-        parameters: GuardedFanParameters,
+        parameters: PositiveQPFan,
         obstacle_sdf: Callable[..., np.ndarray] | None = None,
         visibility_samples: int = 10,
         visibility_margin: float = 0.0,
@@ -395,7 +396,7 @@ class PositiveQPFan:
     ):
         if not joint_socp._cvxpy():
             raise ImportError(
-                "monotonicity_scheme='positive_qp_fan' needs cvxpy (with CLARABEL) for its Laplacian rows."
+                "HJBGFDMSolver(stencil=PositiveQPFan()) needs cvxpy (with CLARABEL) for its Laplacian rows."
             )
         points = np.asarray(points, dtype=float)
         if points.ndim != 2 or points.shape[1] != 2:
@@ -404,10 +405,10 @@ class PositiveQPFan:
             )
         if reflecting_faces and obstacle_sdf is not None:
             raise ValueError(
-                "PositiveQPFan (monotonicity_scheme='positive_qp_fan'): a reflecting face with an obstacle in the "
+                "PositiveQPFan: a reflecting face with an obstacle in the "
                 "domain needs exp09's reflected candidate pool, its pairwise images at junctions and the "
                 "visibility-enlarged pool, which are not ported (#1689 R-D3); the mirror row reads no visibility. "
-                "Use monotonicity_scheme='joint_socp'."
+                "Use stencil=JointSOCP()."
             )
         self.parameters = parameters
         n = len(points)
@@ -584,9 +585,9 @@ def _refusal(unplaced: dict[int, str], points: np.ndarray) -> str:
     rows = sorted(unplaced)
     shown = "; ".join(f"{i} at {np.round(points[i], 6).tolist()}: {unplaced[i]}" for i in rows[:10])
     return (
-        f"HJBGFDMSolver(monotonicity_scheme='positive_qp_fan'): {len(rows)} interior row(s) cannot be built, so the "
+        f"HJBGFDMSolver(stencil=PositiveQPFan(...)): {len(rows)} interior row(s) cannot be built, so the "
         f"scheme cannot give them monotone rows (#1689). First 10: {shown}. A node close to a boundary or an obstacle "
-        "with no nodes on its far side has none: add nodes there, or use monotonicity_scheme='joint_socp'."
+        "with no nodes on its far side has none: add nodes there, or use stencil=JointSOCP()."
     )
 
 

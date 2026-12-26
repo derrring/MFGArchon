@@ -176,7 +176,7 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
 
     grid, box = _problem(_grid()), _box()
     points = np.linspace(0.0, 1.0, box.geometry.num_spatial_points)[:, None]
-    gfdm_on_box = HJBGFDMSolver(box, collocation_points=points, delta=0.3, monotonicity_scheme="none")
+    gfdm_on_box = HJBGFDMSolver(box, collocation_points=points, delta=0.3)
     for side, hjb, fp in (
         ("HJB", MeshlessGalerkinHJBSolver(box, points, delta=0.05), MeshlessGalerkinFPSolver(box, points, delta=0.05)),
         ("HJB", MeshlessGalerkinHJBSolver(box, points, delta=0.05), FPParticleSolver(box, seed=7)),
@@ -240,7 +240,7 @@ def test_a_pair_whose_halves_hold_their_values_at_other_points_is_refused():
         ValueError, match=r"^FixedPointIterator: the HJB solver .* whose points are not .*other coordinates"
     ):
         FixedPointIterator(grid, HJBFDMSolver(_problem(_grid(coordinates=np.arange(21) / 20))), FPFDMSolver(grid))
-    gfdm = HJBGFDMSolver(_box(), collocation_points=_CLOUD, delta=0.3, monotonicity_scheme="none")
+    gfdm = HJBGFDMSolver(_box(), collocation_points=_CLOUD, delta=0.3)
     for at, hjb, fp in (
         (box, gfdm, FPParticleSolver(box, seed=7)),
         (grid, gfdm, FPFDMSolver(grid)),
@@ -354,7 +354,7 @@ def test_a_pair_on_the_solved_points_or_undeclared_on_an_implicit_domain_is_admi
     for built in (box, rebuild):
         BlockGaussSeidelIterator(
             box,
-            HJBGFDMSolver(built, collocation_points=points, delta=0.3, monotonicity_scheme="none"),
+            HJBGFDMSolver(built, collocation_points=points, delta=0.3),
             FPParticleSolver(box, seed=7),
         )
     cloud = _problem(PointCloudGeometry(points.copy()))

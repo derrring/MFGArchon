@@ -16,4 +16,3 @@
   - `BoundaryConditions.face_segments_at_point` gives each face a point lies on with its segment there and the
     normal a row along it writes: the readings `segment_for_point` chooses among.
   - `_infer_boundary_id`, which had no caller, is deleted.
-  - The "no `monotonicity_scheme`" warning no longer calls `qp_m_matrix` paper-canonical or M-matrix (#1689).

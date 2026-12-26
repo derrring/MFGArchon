@@ -52,6 +52,7 @@ import numpy as np
 
 from mfgarchon import MFGProblem
 from mfgarchon.alg.numerical.fp_solvers.fp_fdm import FPFDMSolver
+from mfgarchon.alg.numerical.gfdm_components import JointSOCP
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_sl_adi import adi_diffusion_step
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
@@ -234,9 +235,7 @@ def _gfdm_diffusion_field_relerr(
         hamiltonian=H,
     )
     prob = MFGProblem(geometry=grid, T=T, Nt=nt, volatility=sigma, components=comps)
-    solver = HJBGFDMSolver(
-        prob, x.reshape(-1, 1), delta=delta, monotonicity_scheme="joint_socp", monotonicity_application="precompute"
-    )
+    solver = HJBGFDMSolver(prob, x.reshape(-1, 1), delta=delta, stencil=JointSOCP())
 
     # Issue #1999: this was `running_cost=`, which was the only caller of that channel in the
     # package and used it as an MMS source -- cancelling H so the solve reduces to the backward

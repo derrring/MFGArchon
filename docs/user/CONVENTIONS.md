@@ -248,7 +248,7 @@ of a Lagrangian built on the cost). HJB-SL's `canonical_cs` and `BaseHJBSolver._
 read the cost's `lambda_` there only; the derivation builds a Lagrangian on the Hamiltonian's cost, potential
 and coupling there only, so a separable problem's `MFGProblem.lagrangian_class` is `None` elsewhere, whether it
 was described by a Hamiltonian or by a `SeparableLagrangian`; and HJB-SL's DPP path (a non-smooth separable
-Hamiltonian), HJB-GFDM's `inner_solver='howard'` and `monotonicity_scheme='positive_qp_fan'`, and
+Hamiltonian), HJB-GFDM's `inner_solver='howard'` and `stencil=PositiveQPFan()`, and
 `HJBHowardSolver(discretisation='guarded_fan')` read the cost, or the Lagrangian built on it, there only,
 and refuse a subclass or a user's cost elsewhere, stating what was run.
 
@@ -276,7 +276,7 @@ construction; once a problem holds them, they refuse writes as below.
   four, since Python reads `__call__` on the type;
 - an `effective_domain` or `lagrangian` assigned on a control cost's instance before the problem is built. The
   cost is then not as shipped, so no Lagrangian is built beside its Hamiltonian: HJB-SL refuses that Hamiltonian
-  where it is non-smooth, HJB-GFDM's `inner_solver='howard'` and `monotonicity_scheme='positive_qp_fan'` refuse it,
+  where it is non-smooth, HJB-GFDM's `inner_solver='howard'` and `stencil=PositiveQPFan()` refuse it,
   and the other routes read the Hamiltonian's closed forms. `effective_domain()` then reports a set no route reads.
 
 **After the build, every object a problem holds refuses writes** (#3092 stage 1b). As `MFGProblem.__init__` returns, and
@@ -952,7 +952,7 @@ multi-index dict `{(1, 0): u_x, ...}`, which is still live. The adapter reduces 
 Who builds one:
 
 - **HJB-WENO** never builds one. It evaluates $H$ and $\partial H/\partial p$ in one batch per stage, on gradient arrays.
-- **HJB-GFDM** builds them only with `monotonicity_scheme="joint_socp"`; its
+- **HJB-GFDM** builds them only with `stencil=JointSOCP()`; its
   default batch path passes gradient arrays of shape `(N, d)`.
 - **HJB-FDM** never builds one. It computes on NumPy (#2844) and evaluates $H$ in one batch on gradient arrays, in
   every dimension. Its 1-D residual and Jacobian call `problem.H()` per point, with the legacy dict

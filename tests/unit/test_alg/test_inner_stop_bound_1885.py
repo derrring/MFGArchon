@@ -111,7 +111,6 @@ def _solver(path: str, problem: MFGProblem, points=None):
     return HJBGFDMSolver(
         problem,
         collocation_points=problem.geometry.get_collocation_points() if points is None else points,
-        monotonicity_scheme="none",
         **extra,
     )
 
@@ -415,7 +414,6 @@ def _readers(problem):
             HJBGFDMSolver(
                 problem,
                 collocation_points=problem.geometry.get_collocation_points(),
-                monotonicity_scheme="none",
                 newton_tolerance=tol,
             ).newton_tolerance
         ),
@@ -461,11 +459,9 @@ def test_rows_is_a_boolean_mask_of_the_weights_shape_and_an_empty_one_has_no_mea
 def test_gfdm_weighs_the_grids_nodes_by_the_problem_and_a_point_set_by_one_over_n():
     problem = _problem(1, 11, no_flux_bc(dimension=1))
     points = problem.geometry.get_collocation_points()
-    in_order = HJBGFDMSolver(problem, collocation_points=points, monotonicity_scheme="none")._measure
+    in_order = HJBGFDMSolver(problem, collocation_points=points)._measure
     np.testing.assert_array_equal(in_order.weights, np.asarray(problem.spatial_measure().weights).ravel())
-    shuffled = HJBGFDMSolver(
-        problem, collocation_points=points[np.random.default_rng(3).permutation(11)], monotonicity_scheme="none"
-    )._measure
+    shuffled = HJBGFDMSolver(problem, collocation_points=points[np.random.default_rng(3).permutation(11)])._measure
     np.testing.assert_array_equal(shuffled.weights, np.full(11, 1.0 / 11))
     # A grid whose axes differ in node count and length: each node's weight is its two axes' hand weights. On a square
     # grid the weights are symmetric, so reading them in F order is not seen.
@@ -485,7 +481,7 @@ def test_gfdm_weighs_the_grids_nodes_by_the_problem_and_a_point_set_by_one_over_
         return np.where(np.isclose(v, 0.0) | np.isclose(v, length), length / (n - 1) / 2, length / (n - 1))
 
     hand = axis_weight(points[:, 0], 1.0, 7) * axis_weight(points[:, 1], 2.0, 11)
-    weighed = HJBGFDMSolver(wide, collocation_points=points, delta=1.0, monotonicity_scheme="none")._measure
+    weighed = HJBGFDMSolver(wide, collocation_points=points, delta=1.0)._measure
     np.testing.assert_allclose(weighed.weights, hand, rtol=1e-14, atol=0)
 
 

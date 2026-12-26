@@ -32,7 +32,6 @@ def test_the_wind_dependent_bc_constructs_with_detected_boundary_indices():
         solver = HJBGFDMSolver(
             problem,
             collocation_points=np.linspace(0.0, 1.0, 11).reshape(-1, 1),
-            monotonicity_scheme="none",
             use_wind_dependent_bc=True,
             use_ghost_nodes=True,
         )

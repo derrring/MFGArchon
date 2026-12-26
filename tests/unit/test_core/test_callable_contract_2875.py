@@ -909,7 +909,7 @@ def _howard_solve(control_lagrangian):
     problem = _problem(n=21, u_terminal=lambda x: (x[0] - 0.5) ** 2)
     howard = HJBHowardSolver(
         problem,
-        stencil_provider=HJBGFDMSolver(problem, collocation_points=points, monotonicity_scheme="none"),
+        stencil_provider=HJBGFDMSolver(problem, collocation_points=points),
         alpha_star=lambda t_idx, x, p, m: -p,
         control_lagrangian=control_lagrangian,
     )

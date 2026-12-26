@@ -52,6 +52,38 @@ cp = None
 _CVXPY_AVAILABLE: bool | None = None
 
 
+@dataclass(frozen=True)
+class JointSOCP:
+    """``HJBGFDMSolver(stencil=JointSOCP(...))``: each interior row's Laplacian and gradient weights from the joint cone
+    program above. It runs in 1-D and 2-D and needs cvxpy. A cloud with an interior row it cannot place is refused when
+    the solver is built, naming the rows.
+
+    Attributes
+    ----------
+    max_stencil_enlargements : int
+        How many times an infeasible row's stencil is rebuilt with ``enlargement_step`` more of its nearest nodes and
+        the program solved again (#1106). A larger stencil can make a row feasible whose neighbours lie on one side,
+        beside a wall, a corner or an obstacle. The added nodes stay in that row's weights: the solver's neighbourhoods
+        do not change. With ``obstacle_sdf`` they are filtered for visibility; without it they can lie across a wall.
+        Default 0: no enlargement.
+    enlargement_step : int
+        Nodes added at each enlargement. Default 2. Read only where ``max_stencil_enlargements`` is above 0.
+    allow_relaxed_rows : bool
+        Give an infeasible row the relaxed program's weights instead of refusing the cloud (#1689). They carry slack on
+        the M-matrix or the cone constraint, so the row is not monotone: such rows are reported in one warning, with
+        their count and the largest M-matrix slack, and are not counted as feasible. A row whose neighbourhood does not
+        contain its node is refused either way. Default False.
+    check_dmp : bool
+        Warn, once per solver, when a solve's drift exceeds the threshold up to which the assembled matrix is an
+        M-matrix (#1074). The solution does not change. Default False.
+    """
+
+    max_stencil_enlargements: int = 0
+    enlargement_step: int = 2
+    allow_relaxed_rows: bool = False
+    check_dmp: bool = False
+
+
 def _cvxpy() -> bool:
     """Import cvxpy on first use; report whether it is usable. Caches either way.
 

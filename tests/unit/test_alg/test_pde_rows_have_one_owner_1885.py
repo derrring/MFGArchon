@@ -125,9 +125,7 @@ def _solver(path: str, problem: MFGProblem):
     if path.startswith("fdm"):
         return HJBFDMSolver(problem, solver_type="fixed_point" if "fixed_point" in path else "newton")
     extra = {"use_ghost_nodes": True} if path == "gfdm_ghost_nodes" else {}
-    return HJBGFDMSolver(
-        problem, collocation_points=problem.geometry.get_collocation_points(), monotonicity_scheme="none", **extra
-    )
+    return HJBGFDMSolver(problem, collocation_points=problem.geometry.get_collocation_points(), **extra)
 
 
 def _edge(problem: MFGProblem) -> np.ndarray:

@@ -30,6 +30,7 @@ import numpy as np
 
 pytest.importorskip("cvxpy")
 
+from mfgarchon.alg.numerical.gfdm_components import JointSOCP
 from mfgarchon.alg.numerical.hjb_solvers import ConvergenceError
 from mfgarchon.alg.numerical.hjb_solvers.hjb_gfdm import HJBGFDMSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
@@ -121,7 +122,7 @@ def _make_1d_cloud(LX=2.0, n_int=11):
     return pts, bdry_idx, geom
 
 
-def _make_gfdm_solver(pts, bdry, geom, problem, scheme="joint_socp", k_neighbors=12, inner_solver="newton"):
+def _make_gfdm_solver(pts, bdry, geom, problem, stencil=JointSOCP(), k_neighbors=12, inner_solver="newton"):
     bc = BoundaryConditions(
         segments=[
             BCSegment(name=f"side_{d}_{end}", bc_type=BCType.NO_FLUX, boundary=f"{ax}_{end}")
@@ -145,8 +146,7 @@ def _make_gfdm_solver(pts, bdry, geom, problem, scheme="joint_socp", k_neighbors
             collocation_geometry=geom,
             adaptive_neighborhoods=False,
             boundary_conditions=bc,
-            monotonicity_scheme=scheme,
-            monotonicity_application="precompute",
+            stencil=stencil,
             inner_solver=inner_solver,
         )
 
@@ -628,7 +628,7 @@ def test_integrated_howard_runs_on_a_non_socp_scheme_and_warns():
     pts, bdry, geom = _make_1d_cloud()
     problem = _MockProblem(geom, sigma=0.0, T=1.0, Nt=5, dimension=1)
     problem.hamiltonian_class = _LQHam()
-    gfdm = _make_gfdm_solver(pts, bdry, geom, problem, scheme="none", k_neighbors=5, inner_solver="howard")
+    gfdm = _make_gfdm_solver(pts, bdry, geom, problem, stencil=None, k_neighbors=5, inner_solver="howard")
     U_T = 0.5 * (pts[:, 0] - 2.0) ** 2
 
     with pytest.warns(UserWarning, match="non-SOCP"):
@@ -758,8 +758,7 @@ def _make_nonlq_solver(hamiltonian, inner_solver, *, LX=1.0, n_int=15, sigma=0.4
             collocation_geometry=geom,
             adaptive_neighborhoods=False,
             boundary_conditions=bc,
-            monotonicity_scheme="joint_socp",
-            monotonicity_application="precompute",
+            stencil=JointSOCP(),
             inner_solver=inner_solver,
         )
     return gfdm, pts
@@ -844,8 +843,7 @@ def _make_howard_gfdm_with_bc(bc, sigma=0.3, Nt=5):
             collocation_geometry=geom,
             adaptive_neighborhoods=False,
             boundary_conditions=bc,
-            monotonicity_scheme="joint_socp",
-            monotonicity_application="precompute",
+            stencil=JointSOCP(),
             inner_solver="howard",
         )
     return gfdm, pts, bdry
@@ -949,8 +947,7 @@ def _make_geom_sourced_gfdm_1d(bc, inner_solver="howard"):
             weight_function="wendland",
             collocation_geometry=geom,
             adaptive_neighborhoods=False,
-            monotonicity_scheme="joint_socp",
-            monotonicity_application="precompute",
+            stencil=JointSOCP(),
             inner_solver=inner_solver,
         )
     return gfdm, geom, pts, bdry
@@ -995,8 +992,7 @@ def test_gfdm_explicit_param_bc_not_refreshed():
             weight_function="wendland",
             collocation_geometry=geom,
             adaptive_neighborhoods=False,
-            monotonicity_scheme="joint_socp",
-            monotonicity_application="precompute",
+            stencil=JointSOCP(),
             inner_solver="howard",
             boundary_conditions=_neumann_per_face_1d(0.5),
         )
@@ -1195,7 +1191,7 @@ def test_stencil_less_interior_with_provider_bc_rows_raises():
 
 def test_dmp_guard_warns_on_howard_path_when_advection_dominated(mfg_caplog):
     """#1381 + #1074 (end-to-end): with sigma=0 (pure advection -> alpha_crit=0) and the
-    opt-in check_dmp=True, the guard emits its #1074 warning during the Howard backward
+    opt-in JointSOCP(check_dmp=True), the guard emits its #1074 warning during the Howard backward
     sweep. Pre-fix the guard never ran on this path, so the warning never appeared.
 
     The Hamiltonian is the shipped H = |p|^2/2, the same H as ``_LQHam``: the guard reads |grad u| / lambda only where
@@ -1206,8 +1202,9 @@ def test_dmp_guard_warns_on_howard_path_when_advection_dominated(mfg_caplog):
         pts, bdry, geom = _make_1d_cloud(LX=LX, n_int=11)
         problem = _MockProblem(geom, sigma=0.0, T=1.0, Nt=20, dimension=1)
         problem.hamiltonian_class = SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0))
-        gfdm = _make_gfdm_solver(pts, bdry, geom, problem, k_neighbors=5, inner_solver="howard")
-        gfdm.check_dmp = True  # opt-in diagnostic (Issue #1074); default off
+        gfdm = _make_gfdm_solver(
+            pts, bdry, geom, problem, stencil=JointSOCP(check_dmp=True), k_neighbors=5, inner_solver="howard"
+        )
 
         x_pts = pts[:, 0]
         U_T = 0.5 * (x_pts - LX / 2) ** 2

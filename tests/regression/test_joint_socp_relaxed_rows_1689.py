@@ -1,4 +1,4 @@
-"""#1689 PR 2a: ``joint_socp`` refuses an interior row its SOCP cannot place, and ``socp_allow_relaxed_rows=True``
+"""#1689 PR 2a: ``JointSOCP()`` refuses an interior row its SOCP cannot place, and ``allow_relaxed_rows=True``
 gives main's relaxed rows.
 
 The cloud is the smallest of a search that makes main relax rows: 120 Sobol points in [0, 2] x [0, 1] with the band
@@ -33,6 +33,7 @@ import pytest
 import numpy as np
 
 from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.alg.numerical.gfdm_components import JointSOCP
 from mfgarchon.alg.numerical.hjb_solvers import HJBGFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
@@ -60,9 +61,7 @@ def _solver(ref, *, allow_relaxed: bool) -> HJBGFDMSolver:
         taylor_order=2,
         weight_function="wendland",
         adaptive_neighborhoods=True,
-        monotonicity_scheme="joint_socp",
-        monotonicity_application="precompute",
-        socp_allow_relaxed_rows=allow_relaxed,
+        stencil=JointSOCP(allow_relaxed_rows=allow_relaxed),
     )
 
 
@@ -80,7 +79,7 @@ def test_opted_in_relaxed_rows_are_mains(mfg_caplog):
         np.testing.assert_allclose(row.D, ref[f"row{r}_D"], rtol=0, atol=5e-4, err_msg=f"row {r}: D")
         assert abs(stencils.relaxed_rows[r] - float(ref[f"row{r}_eps_M"])) <= 1e-6, f"row {r}: eps_M"
     assert stencils.stats["n_feasible"] == int(ref["n_interior"]) - len(rows), "a relaxed row counted as feasible"
-    report = [m for m in mfg_caplog.messages if "socp_allow_relaxed_rows=True" in m]
+    report = [m for m in mfg_caplog.messages if "allow_relaxed_rows=True" in m]
     assert len(report) == 1, mfg_caplog.messages
     assert f"{len(rows)} interior row(s)" in report[0]
     assert f"max eps_M = {float(ref['max_eps_M']):.4g}" in report[0]
@@ -95,8 +94,8 @@ def test_without_the_opt_in_the_rows_are_refused_by_name():
     assert f"{len(ref['relaxed_rows'])} interior row(s)" in message
     for r in ref["relaxed_rows"]:
         assert f"{int(r)} at " in message, f"row {int(r)} is not named"
-    assert "socp_max_stencil_enlargements" in message
-    assert "socp_allow_relaxed_rows=True" in message
+    assert "max_stencil_enlargements" in message
+    assert "allow_relaxed_rows=True" in message
 
 
 @pytest.mark.parametrize("allow_relaxed", [False, True])
@@ -138,11 +137,9 @@ def test_a_row_its_neighbourhood_does_not_contain_is_refused(allow_relaxed):
             taylor_order=2,
             weight_function="wendland",
             adaptive_neighborhoods=True,
-            monotonicity_scheme="joint_socp",
-            monotonicity_application="precompute",
+            stencil=JointSOCP(allow_relaxed_rows=allow_relaxed),
             obstacle_sdf=disc,
             visibility_margin=0.03,
-            socp_allow_relaxed_rows=allow_relaxed,
         )
     message = str(refusal.value)
     assert f"{node} at " in message, f"node {node} is not named: {message}"
@@ -171,6 +168,6 @@ def test_ghost_nodes_with_joint_socp_are_refused_by_name():
             collocation_points=points,
             boundary_indices=np.flatnonzero(np.min(np.abs(np.column_stack([points, 1.0 - points])), axis=1) < 1e-12),
             delta=0.3,
-            monotonicity_scheme="joint_socp",
+            stencil=JointSOCP(),
             use_ghost_nodes=True,
         )

@@ -50,7 +50,6 @@ def _solver(bc: BoundaryConditions) -> HJBGFDMSolver:
             derivative_method="taylor",
             taylor_order=2,
             weight_function="wendland",
-            monotonicity_scheme="none",
         )
 
 
@@ -181,7 +180,6 @@ def _on_a_circle(segments: list[BCSegment]) -> HJBGFDMSolver:
             derivative_method="taylor",
             taylor_order=2,
             weight_function="wendland",
-            monotonicity_scheme="none",
         )
 
 
@@ -254,7 +252,7 @@ def test_every_refusal_the_owner_makes_is_reported_per_point():
         with pytest.raises(
             ValueError, match=r"refused by the boundary owner: .*Hyperrectangle defines no region of that name"
         ):
-            HJBGFDMSolver(problem, collocation_points=points, boundary_indices=on_box, monotonicity_scheme="none")
+            HJBGFDMSolver(problem, collocation_points=points, boundary_indices=on_box)
 
 
 def test_gfdms_equivalence_is_the_row_it_writes():

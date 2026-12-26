@@ -518,14 +518,14 @@ EXCLUDED = {
         "NeighborhoodBuilder._count_deep_neighbors_fallback": (OPERATOR, ("norm",)),
     },
     "mfgarchon/alg/numerical/gfdm_components/positive_qp_fan.py": {
-        "PositiveQPFan.__init__": (
+        "PositiveQPFanOperator.__init__": (
             OPERATOR,
             (
                 "norm",
                 "norm",
             ),
         ),
-        "PositiveQPFan._mirror": (OPERATOR, ("norm",)),
+        "PositiveQPFanOperator._mirror": (OPERATOR, ("norm",)),
         "_mirror_row": (
             OPERATOR,
             (
