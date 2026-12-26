@@ -9,16 +9,13 @@ The key difference is array layout:
     MeshData:  vertices (N, dim), elements (M, nodes_per_elem)
     skfem:     nodes (dim, N),    elements (nodes_per_elem, M)
 
-Supported element families (Issue #470): line, triangle, quad (2D), tetrahedron,
-hexahedron (3D). The family is fixed by ``MeshData.element_type`` (forward) or the
-skfem mesh class (reverse). P1 and P2 Lagrange variants of each family map to the
-same ``element_type`` string; the polynomial order is chosen later in
-``assembly.create_basis``.
+Supported element families: line, triangle, quad (2D), tetrahedron, hexahedron (3D). The family is fixed by
+``MeshData.element_type`` (forward) or the skfem mesh class (reverse). P1 and P2 Lagrange variants of each family map
+to the same ``element_type`` string; the polynomial order is chosen later in ``assembly.create_basis``.
 
 Bring-your-own-mesh (no in-process gmsh dependency)
 ---------------------------------------------------
-Complex unstructured meshes do not need an in-process mesh generator. mfgarchon
-relies on skfem's element families plus its mesh I/O, so the supported paths are:
+A mesh from anywhere scikit-fem can build or read it goes through `skfem_to_meshdata`:
 
 1. Structured / tensor-product meshes, gmsh-free::
 
@@ -34,12 +31,7 @@ relies on skfem's element families plus its mesh I/O, so the supported paths are
        mesh = skfem.Mesh.load("domain.msh")           # skfem reads via meshio
        mesh_data = skfem_to_meshdata(mesh)            # -> MeshData -> FEM solve
 
-   ``skfem.Mesh.load`` uses meshio (already a dependency), so any meshio-supported
-   format works. This keeps gmsh an *out-of-process* tool: mfgarchon never imports
-   it. meshio's tetra/hexahedron cell names map onto the families above. Prism /
-   pyramid / mixed-element meshes are out of scope (see notes below and Issue #470).
-
-Issue #773 Phase 1: Core integration
+   ``skfem.Mesh.load`` reads through meshio. Prism, pyramid and mixed-element meshes are not supported.
 """
 
 from __future__ import annotations
@@ -87,7 +79,7 @@ def meshdata_to_skfem(mesh_data: MeshData) -> skfem.Mesh:
         "triangle": skfem.MeshTri,
         "tetrahedron": skfem.MeshTet,
         "quad": skfem.MeshQuad,
-        "hexahedron": skfem.MeshHex,  # Issue #470: 3D tensor-product family
+        "hexahedron": skfem.MeshHex,  # 3D tensor-product family
         "line": skfem.MeshLine,
     }
 
@@ -98,9 +90,8 @@ def meshdata_to_skfem(mesh_data: MeshData) -> skfem.Mesh:
             f"Supported: {list(mesh_classes.keys())}"
         )
 
-    # Issue #1489 (F6): scikit-fem silently TRUNCATES a connectivity with the wrong node count (e.g. a
-    # 4-node quad mislabeled 'triangle' is sliced to 3 rows -> a wrong half-domain mesh, no error).
-    # Validate the connectivity width against the element family before constructing.
+    # scikit-fem silently truncates a connectivity with the wrong node count: a 4-node quad labelled 'triangle' is cut
+    # to 3 rows, a mesh of half the domain. So the connectivity's width is checked against the element family.
     expected_nodes = {"triangle": 3, "tetrahedron": 4, "quad": 4, "hexahedron": 8, "line": 2}
     n_expected = expected_nodes[mesh_data.element_type]
     if elements.shape[0] != n_expected:
@@ -110,9 +101,9 @@ def meshdata_to_skfem(mesh_data: MeshData) -> skfem.Mesh:
             f"scikit-fem would silently truncate this to a wrong mesh (#1489)."
         )
 
-    # scikit-fem gives a DOF to every index up to the highest an element uses. One that no element uses has no equation:
-    # the FP solve returned NaN, and the HJB solve stopped (#3147). Nodes after the highest, such as an order-2
-    # mesh's edge midpoints as scikit-fem numbers them, get no DOF and do no harm.
+    # scikit-fem gives a DOF to every index up to the highest an element uses. One that no element uses has no equation,
+    # so the matrix is singular. Nodes after the highest, such as an order-2 mesh's edge midpoints as scikit-fem numbers
+    # them, get no DOF and do no harm.
     unused = np.setdiff1d(np.arange(elements.max() + 1), elements)
     if unused.size:
         raise ValueError(
@@ -126,10 +117,9 @@ def meshdata_to_skfem(mesh_data: MeshData) -> skfem.Mesh:
     # Transfer boundary tags if available (gmsh physical-group path)
     _apply_boundary_tags(mesh, mesh_data)
 
-    # Issue #607: tag axis-aligned wall facets as named boundaries (x_min/x_max/...) matching the
-    # BoundaryFace naming, so a BCSegment(boundary="x_min") resolves to the right facet set. This
-    # is the unified segment->facet specification for axis-aligned (box) mesh domains; without it
-    # mesh.boundaries is None and the FEM bc_adapter refuses every named segment (#2595).
+    # Tag axis-aligned wall facets as named boundaries (x_min/x_max/...) matching the BoundaryFace naming, so a
+    # BCSegment(boundary="x_min") resolves to the right facet set. Without the tags bc_adapter refuses a segment named
+    # after a box face.
     mesh = _tag_axis_aligned_boundaries(mesh)
 
     return mesh
@@ -175,17 +165,12 @@ def skfem_to_meshdata(mesh: skfem.Mesh) -> MeshData:
 
     # Map skfem mesh type to element string
     skfem = _import_skfem()
-    # Issue #470: hexahedron is the 3D tensor-product family. In skfem 12.0.1
-    # ``MeshHex is MeshHex1`` (linear), and ``MeshHex2`` (P2-geometry) subclasses it,
-    # so the ``MeshHex`` isinstance test below already catches both; ``MeshHex2`` is
-    # listed for parity with the explicit P1/P2 entries of the other families.
+    # In skfem 12.0.1 ``MeshHex is MeshHex1`` (linear), and ``MeshHex2`` (P2-geometry) subclasses it, so the ``MeshHex``
+    # isinstance test below catches both; ``MeshHex2`` is listed for parity with the other families.
     #
-    # Prism / wedge (skfem.MeshWedge1) is intentionally NOT mapped here. Its
-    # points+cells round-trip, but two issues block a clean mapping (deferred to a
-    # follow-up, see Issue #470): (1) skfem stores the wedge's triangular faces as
-    # degenerate 4-node quad facets (e.g. ``[0, 0, 2, 3]``), so ``boundary_faces``
-    # are lossy; (2) meshio's cell name is ``"wedge"``, not ``"prism"``, so the
-    # round-trip name through ``MeshData.to_meshio`` needs a maintainer decision.
+    # Prism / wedge (skfem.MeshWedge1) is not mapped: skfem stores the wedge's triangular faces as degenerate 4-node
+    # quad facets (e.g. ``[0, 0, 2, 3]``), so ``boundary_faces`` would be lossy, and meshio calls the cell ``"wedge"``,
+    # not ``"prism"``.
     type_map = {
         skfem.MeshTri: "triangle",
         skfem.MeshTri1: "triangle",
@@ -206,8 +191,7 @@ def skfem_to_meshdata(mesh: skfem.Mesh) -> MeshData:
             break
 
     if element_type is None:
-        # Issue #1489 (F8): fail loud rather than stamping 'unknown', which produces a mislabeled
-        # MeshData that only fails (confusingly) on a later re-conversion.
+        # Refused here: a MeshData stamped 'unknown' would fail only at a later conversion.
         raise ValueError(
             f"Unsupported scikit-fem mesh class {type(mesh).__name__!r} for MeshData conversion "
             f"(#1489). Supported: MeshTri, MeshTet, MeshQuad, MeshHex, MeshLine."
@@ -242,10 +226,8 @@ def _apply_boundary_tags(mesh: skfem.Mesh, mesh_data: MeshData) -> None:
     if mesh_data.boundary_tags is None or len(mesh_data.boundary_tags) == 0:
         return
 
-    # Issue #1260: mesh.boundaries is a read-only property backed by mesh._boundaries, which is
-    # None on a freshly constructed MeshTri/MeshLine/MeshTet (skfem 12.0.1).  Item-assignment on
-    # None raises TypeError; initialize the backing field to an empty dict before use.
-    # 2026-06-10 audit.
+    # mesh.boundaries is a read-only property of mesh._boundaries, which is None on a freshly constructed MeshTri,
+    # MeshLine or MeshTet (skfem 12.0.1), and None takes no item assignment.
     if mesh._boundaries is None:
         mesh._boundaries = {}
 
@@ -264,8 +246,8 @@ def _apply_boundary_tags(mesh: skfem.Mesh, mesh_data: MeshData) -> None:
             f"as belonging to the face at the same position, so the two must have one entry each."
         )
 
-    # Issue #2540: a boundary face's position in MeshData.boundary_faces is not its scikit-fem facet
-    # id. Match each tagged face to the facet with the same vertex set.
+    # A boundary face's position in MeshData.boundary_faces is not its scikit-fem facet id. Match each tagged face to
+    # the facet with the same vertex set.
     facet_of = {tuple(f): i for i, f in enumerate(np.sort(mesh.facets, axis=0).T)}
     facet_ids = np.full(len(faces), -1, dtype=np.int64)
     for k in np.flatnonzero(tagged):

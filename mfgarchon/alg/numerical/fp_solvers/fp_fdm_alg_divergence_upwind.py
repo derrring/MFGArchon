@@ -5,12 +5,9 @@ for the Fokker-Planck equation using upwind flux selection at cell interfaces.
 This approach ensures exact mass conservation via flux telescoping AND
 unconditional stability via upwind selection.
 
-Module structure per issue #388:
-    fp_fdm_alg_divergence_upwind.py - Conservative flux discretization algorithms
-
 Functions:
     add_interior_entries_divergence_upwind: Interior stencil for flux FDM
-    add_interior_entries_conservative: Backward-compatible alias
+    add_interior_entries_conservative: its alias
 
 Mathematical Background:
     Divergence form discretizes: div(v * m) as flux differences at cell interfaces
@@ -69,10 +66,9 @@ def add_interior_entries_divergence_upwind(
     - Flux at interface: F_{i+1/2} = alpha_{i+1/2} * m_upwind
     - Divergence: (F_{i+1/2} - F_{i-1/2}) / dx
 
-    This ensures the CONTROL-VOLUME-WEIGHTED column sums are 1/dt (#2145): the wall rows divide by
-    dx/2, so the flux telescopes against the trapezoid weights. The unweighted version of that
-    sentence held for the old wall and does not hold now.
-    The flux entering cell i from cell i-1 is exactly the flux leaving cell i-1.
+    The column sums weighted by the control volumes are 1/dt times the volume: the wall rows divide by dx/2, so the
+    flux telescopes against the trapezoid weights. The flux entering cell i from cell i-1 is exactly the flux leaving
+    cell i-1.
 
     Mathematical formulation (1D example):
         Flux FDM for advection: (F_{i+1/2} - F_{i-1/2}) / dx
@@ -101,8 +97,8 @@ def add_interior_entries_divergence_upwind(
         multi_idx_plus[d] = multi_idx[d] + 1
         multi_idx_minus[d] = multi_idx[d] - 1
 
-        # Wrap a periodic axis of the grid over its distinct nodes: `span` is shape[d] only on an
-        # endpoint-exclusive axis (Issue #1822, #3125).
+        # Wrap a periodic axis of the grid over its distinct nodes: `span` is shape[d] only on an endpoint-exclusive
+        # axis.
         span = periodic_axis_spans(grid)[d]
         is_periodic = span is not None
         if is_periodic:
@@ -132,8 +128,7 @@ def add_interior_entries_divergence_upwind(
 
         # Diffusion contribution (centered differences) - same as gradient FDM
         # -D * (m_{i+1} - 2m_i + m_{i-1}) / dx^2
-        # Inherently conservative: the Laplacian's column sums vanish against the control volumes
-        # (wᵀL = 0 since #2145; interior rows are unaffected -- only the wall rows moved)
+        # Conservative: the Laplacian's column sums vanish against the control volumes, wᵀL = 0
         diagonal_value += 2 * D / dx_sq
 
         if has_plus or is_periodic:
@@ -149,11 +144,11 @@ def add_interior_entries_divergence_upwind(
         # ===== CONSERVATIVE FLUX ADVECTION =====
         # Interface velocities (at cell faces, not centers)
         # Default: alpha_{i+1/2} = -coupling * (U_{i+1} - U_i) / dx
-        # Issue #919: when interface_velocity provided, use directly
+        # When interface_velocity is given, it is read as is
 
         if has_plus or is_periodic:
             if interface_velocity is not None:
-                # Issue #919: interface_velocity[d][i] = velocity at face (i+1/2)
+                # interface_velocity[d][i] = velocity at face (i+1/2)
                 alpha_right = float(interface_velocity[d][multi_idx])
             else:
                 alpha_right = -coupling_coefficient * (u_plus - u_center) / dx
@@ -198,6 +193,6 @@ def add_interior_entries_divergence_upwind(
     data_values.append(diagonal_value)
 
 
-# Backward-compatible aliases
+# Alias
 add_interior_entries_conservative = add_interior_entries_divergence_upwind
 add_interior_entries_flux = add_interior_entries_divergence_upwind

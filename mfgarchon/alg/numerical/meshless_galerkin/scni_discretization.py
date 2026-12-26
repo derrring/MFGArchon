@@ -20,9 +20,9 @@ Mass conservation / `K@1=0` follow from the per-cell CLOSURE invariant ``sum_e n
 (asserted in ``voronoi_cells``) plus MLS reproduction of constants; the edge-integral PoU then
 makes ``sum_j B~_d[a,j] = 0`` exactly, independent of the edge-Gauss order.
 
-Plain SCNI is LINEARLY consistent (reproduces constant gradients exactly); quadratic-exactness
-needs NSNI (an extra moment) -- a follow-up. 2D only. Reuses ``SchemeFamily.MESHLESS_GALERKIN``
-(Type-A discrete-dual; ``K`` symmetric + FP advection = ``-C^T``). Issue #1139.
+Plain SCNI is LINEARLY consistent (reproduces constant gradients exactly); quadratic-exactness needs NSNI (an extra
+moment), which is not implemented. 2D only. Reuses ``SchemeFamily.MESHLESS_GALERKIN`` (``K`` symmetric, FP advection =
+``-C^T``).
 """
 
 from __future__ import annotations

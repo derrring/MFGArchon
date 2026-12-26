@@ -8,8 +8,6 @@ detail; the backend is named for the method, not the library.
 the protocol rather than against ``skfem.Basis`` directly. It is a thin adapter:
 each method delegates to the corresponding ``assemble_*`` function, so behavior
 is identical to calling them directly.
-
-Issue #1131 Phase 1.
 """
 
 from __future__ import annotations
@@ -36,8 +34,8 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class LumpedMassPointMeasure:
-    """A finite-element space's dofs as a point measure (`PointMeasure`, #1642 stage 1b-2): each dof with
-    ``integral phi_i`` as its weight, on the mesh's measure, the sum of its element volumes.
+    """A finite-element space's dofs as a point measure (`PointMeasure`): each dof with ``integral phi_i`` as its
+    weight, on the mesh's measure, the sum of its element volumes.
 
     For P1 every weight is positive and the weights sum to the mesh's measure, by the partition of unity. They equal the
     consistent mass matrix's row sums, and the quadrature they make is the lumped mass, where no cell's fold reaches one
@@ -75,7 +73,7 @@ class FEMDiscretization:
     @property
     def dof_coordinates(self) -> NDArray:
         """Each DOF's point, ``(N, dim)``. At order 1 DOF i is vertex i, and its point is that vertex, bit for bit:
-        ``doflocs`` computes it through the element map, which can move it by a rounding error (#3145)."""
+        ``doflocs`` computes it through the element map, which can move it by a rounding error."""
         points = self._basis.mesh.p
         if self._basis.N == self._basis.nodal_dofs.size == points.shape[1]:
             return points.T.copy()
@@ -90,7 +88,7 @@ class FEMDiscretization:
     @property
     def lumps_mass(self) -> bool:
         """A P1 simplex element lumps the mass in the time derivative and a Robin wall's boundary mass, each
-        ``diag(M 1)``; every other element keeps the consistent mass (#2845).
+        ``diag(M 1)``; every other element keeps the consistent mass.
 
         The lumped implicit pure-diffusion step is an M-matrix step, so it takes no density negative, wherever every
         off-diagonal of the stiffness is <= 0: on P1 in 1-D always; in 2-D when each interior edge's two opposite angles
@@ -98,10 +96,9 @@ class FEMDiscretization:
         it. That is with no-flux and Dirichlet walls. A Robin wall with alpha/beta >= 0 keeps it an M-matrix step: the
         lumped Robin boundary mass, D (alpha/beta) diag(int phi_i), is diagonal and only adds to the diagonal. The
         density then stays non-negative where the Robin load does too, g/beta >= 0; a negative load can take it below
-        0. A Robin wall with alpha/beta < 0 lowers the diagonal and is outside this claim.
-        P2 keeps the consistent mass, as ruled (P1 only): its vertex functions integrate to about 0 on triangles
-        and below 0 on tetrahedra, so its row sums are no positive lumping there, though they are on a line. So do
-        the tensor-product elements, Q1 included.
+        0. A Robin wall with alpha/beta < 0 lowers the diagonal and is outside this claim. P2 keeps the consistent
+        mass: its vertex functions integrate to about 0 on triangles and below 0 on tetrahedra, so its row sums are
+        no positive lumping there, though they are on a line. So do the tensor-product elements, Q1 included.
         """
         skfem = _import_skfem()
         return isinstance(self._basis.elem, (skfem.ElementLineP1, skfem.ElementTriP1, skfem.ElementTetP1))

@@ -1,14 +1,15 @@
 """
 Common Noise Mean Field Games Solver.
 
-This module implements Monte Carlo methods for solving Mean Field Games with common noise,
-where all agents observe a shared stochastic process θ_t affecting their decision-making.
+This module averages, by Monte Carlo, Mean Field Games in which all agents share a stochastic process θ_t. Each is solved
+with its whole path of θ known in advance, so the mean is over perfect-foresight equilibria, and in general is not
+the value of the game with common noise (#3202).
 
 Mathematical Framework:
     Given common noise process θ_t, solve:
 
     Conditional HJB:
-        ∂u^θ/∂t + H(x, ∇u^θ, m^θ, θ_t) + σ²/2 Δu^θ = 0
+        -∂u^θ/∂t + H(x, ∇u^θ, m^θ, θ_t) - σ²/2 Δu^θ = 0
         u^θ(T,x) = g(x, θ_T)
 
     Conditional FP:
@@ -24,16 +25,7 @@ Algorithm:
        - E[u(t,x,θ)] ≈ (1/K) Σ_k u^k(t,x)
        - E[m(t,x,θ)] ≈ (1/K) Σ_k m^k(t,x)
 
-Variance Reduction:
-    - Quasi-Monte Carlo sequences (Sobol, Halton)
-    - Control variates with known solutions
-    - Antithetic variables for symmetric noise
-    - Stratified sampling across noise ranges
-
-Performance:
-    - Embarrassingly parallel across K noise realizations
-    - GPU acceleration for each conditional MFG solve
-    - Adaptive sampling based on MC error estimates
+The K conditional problems are independent and can be solved in parallel processes.
 
 References:
     - Carmona & Delarue (2018): Probabilistic Theory of Mean Field Games
@@ -88,7 +80,7 @@ class CommonNoiseMFGResult:
         num_noise_samples: Number of noise realizations K
         mc_error_u: Monte Carlo error estimate for u
         mc_error_m: Monte Carlo error estimate for m
-        variance_reduction_factor: Effective variance reduction achieved
+        variance_reduction_factor: A constant, not measured from the samples (#2206)
         computation_time: Total solve time
         converged: Whether all conditional MFG problems converged
     """
@@ -166,33 +158,29 @@ class CommonNoiseMFGSolver:
     Solver for Mean Field Games with common noise via path-conditional Monte Carlo.
 
     .. note::
-        **This is NOT a Master Equation solver** (Issue #1080). This solver
-        computes the path-conditional mean of value functions:
+        **The mean is not the value of the game with common noise, and this is NOT a Master Equation solver.** This
+        solver computes the path-conditional mean of value functions:
 
         .. math::
             \\bar{u}(t, x) = \\frac{1}{K} \\sum_{k=1}^{K} u^{\\theta_k}(t, x)
 
-        where each :math:`u^{\\theta_k}` solves a different conditional MFG
-        for noise path :math:`\\theta_k`. By Jensen's inequality, this is
-        **only equal** to the Master Equation value function
-        :math:`U(t, x, m_t)` when :math:`U` is affine in :math:`m`. For
-        non-linear measure dependence (e.g., congestion :math:`f(m) \\cdot m`),
-        the true Master Equation requires a measure-dependent solver, which
-        is not yet implemented.
+        where each :math:`u^{\\theta_k}` solves the conditional MFG of one noise path :math:`\\theta_k`. That problem is
+        given its whole path, so its agents know the noise's future, where a control in a game with common noise knows
+        it up to its own time only. The mean is over perfect-foresight equilibria, and in general is not the value of
+        that game, even where nothing depends on :math:`m` (#3202). A solver of the Master Equation is not implemented.
 
         Reference: Cardaliaguet, Delarue, Lasry, Lions (2019), "The Master
         Equation and the Convergence Problem in Mean Field Games", AMS.
 
     Solves stochastic MFG problems via Monte Carlo over noise realizations.
     Each noise path induces a conditional MFG problem solved using standard
-    deterministic methods. The aggregate mean is the right quantity for
-    risk-neutral applications but not the Master Equation value.
+    deterministic methods.
 
     Each conditional problem is the problem's own MFGProblem, built from its inputs, with the problem's
     ``conditional_hamiltonian`` in place of the components' Hamiltonian or Lagrangian, and its
     ``conditional_terminal_cost`` in place of their ``u_terminal``, or, where that is not given, with the components'
-    ``u_terminal`` as the problem was built (#3018). It reads the problem's ``source_term_hjb``, ``source_term_fp``
-    and ``nonlocal_operator`` where the problem holds them when the conditional problem is built.
+    ``u_terminal`` as the problem was built. It reads the problem's ``source_term_hjb``, ``source_term_fp`` and
+    ``nonlocal_operator`` where the problem holds them when the conditional problem is built.
 
     Example:
         >>> from mfgarchon.core.stochastic import (
@@ -248,7 +236,7 @@ class CommonNoiseMFGSolver:
             conditional_solver_factory: Factory function to create conditional MFG solver
                                        Signature: factory(problem) -> solver
                                        Default: the conditional problem's own solve()
-            variance_reduction: Use quasi-Monte Carlo and variance reduction
+            variance_reduction: Draw the paths' seeds from a Sobol sequence (see `_sample_noise_paths`)
             parallel: Solve noise realizations in parallel
             num_workers: Number of parallel workers (default: CPU count)
             mc_config: Monte Carlo configuration (optional)
@@ -257,9 +245,9 @@ class CommonNoiseMFGSolver:
         Raises:
             ValueError: If problem doesn't have common noise
         """
-        # The route the declaration names for the noise inputs; an input no route reads is refused here too (#3018)
+        # The route the declaration names for the noise inputs; an input no route reads is refused here too
         refuse_what_this_route_does_not_read(problem, type(self))
-        # Problem API validation (Issue #543: use getattr instead of hasattr)
+        # The problem's own declaration of common noise
         has_common_noise = getattr(problem, "has_common_noise", None)
         if has_common_noise is None or not callable(has_common_noise) or not has_common_noise():
             raise ValueError("Problem must have common noise process defined")
@@ -283,16 +271,9 @@ class CommonNoiseMFGSolver:
 
         # Conditional solver factory
         if conditional_solver_factory is None:
-            # The declared contract is `Callable[[MFGProblem], MFGSolverProtocol]` -- a factory
-            # returning a SOLVER, which `_solve_conditional_mfg` then calls `.solve()` on. This
-            # default returned `prob.solve(verbose=False)`, i.e. a RESULT, so that site raised
-            # `AttributeError: 'SolverResult' object has no attribute 'solve'` (#2191). It was
-            # never observed because `create_conditional_problem` failed first, and no test calls
-            # `solve()` on this class at all.
-            #
-            # `MFGProblem` has no 'build me the solver' entry point -- `solve()` constructs and runs
-            # one internally -- so the default defers the call rather than changing the protocol,
-            # which user-supplied factories already satisfy.
+            # The contract is a factory that returns a solver, on which `_solve_conditional_mfg` calls `.solve()`.
+            # `MFGProblem` has no 'build me the solver' entry point, since its `solve()` constructs and runs one, so the
+            # default defers that call.
             self.conditional_solver_factory = _DeferredProblemSolve
         else:
             self.conditional_solver_factory = conditional_solver_factory
@@ -302,7 +283,7 @@ class CommonNoiseMFGSolver:
         Solve stochastic MFG with common noise.
 
         Algorithm:
-            1. Sample K noise paths (with variance reduction if enabled)
+            1. Sample K noise paths
             2. Solve K conditional MFG problems (in parallel if enabled)
             3. Aggregate solutions via Monte Carlo averaging
             4. Compute error estimates and confidence intervals
@@ -318,12 +299,8 @@ class CommonNoiseMFGSolver:
                 misalign ``u_samples`` with ``noise_paths``.
 
         Note:
-            Non-convergence does NOT raise. ~~RuntimeError: If conditional solvers fail to
-            converge~~ [CORRECTED 2026-09-01, #2197 review] -- nothing in this method ever raised
-            on non-convergence; ``all(sol[2] for sol in conditional_solutions)`` is only stored on
-            the result as ``converged``. Callers must READ ``result.converged``; treating a
-            returned result as evidence of convergence is exactly the mistake this docstring
-            invited.
+            A conditional solve that does not converge does not raise: read ``result.converged``, which is True only
+            if every one of them converged.
         """
         start_time = time.time()
 
@@ -366,23 +343,22 @@ class CommonNoiseMFGSolver:
         """
         Sample K noise paths from common noise process.
 
-        Uses quasi-Monte Carlo (Sobol sequences) if variance reduction enabled,
-        otherwise standard Monte Carlo sampling.
+        With ``variance_reduction`` the paths' integer seeds come from a Sobol sequence, otherwise from numpy's
+        generator. Each path is then drawn pseudo-randomly from its seed, so the paths are not a quasi-Monte Carlo
+        sample and no reduction of the variance follows (#2206).
 
         Returns:
             List of K noise paths, each of shape (Nt+1,)
         """
         if self.variance_reduction:
-            # Use quasi-Monte Carlo for better coverage
-            # Note: Quasi-MC works best in [0,1]^d, so we sample uniform
-            # then transform to noise paths
-            domain = [(0.0, 1.0)]  # 1D unit interval for seed sampling
+            # The seeds, from a Sobol sequence in [0, 1]
+            domain = [(0.0, 1.0)]
             qmc_config = MCConfig(num_samples=self.K, seed=self.seed)
             sampler = QuasiMCSampler(domain, qmc_config, sequence_type="sobol")
 
             # Generate K quasi-random seeds for noise paths
             quasi_seeds = sampler.sample(self.K)
-            quasi_seeds = (quasi_seeds[:, 0] * 1e6).astype(int)  # Convert to integer seeds
+            quasi_seeds = (quasi_seeds[:, 0] * 1e6).astype(int)
 
             # Sample paths with quasi-random seeds
             paths = [self.problem.sample_noise_path(seed=int(s)) for s in quasi_seeds]
@@ -435,15 +411,8 @@ class CommonNoiseMFGSolver:
 
         num_workers = self.num_workers or mp.cpu_count()
 
-        # PLACED BY INDEX, not appended (#2197 review). `as_completed` yields in COMPLETION order
-        # while `noise_paths` is handed to CommonNoiseMFGResult in SAMPLING order, so appending
-        # made `u_samples[k]` correspond to some other realisation than `noise_paths[k]`. The index
-        # was already captured as the dict's value and simply never read. Measured before the fix:
-        # the recovered permutation was non-identity in 4 of 4 trials ([1,0,3,2,4,5], [2,3,4,0,5,1],
-        # ...) against a sequential control that was identity in 2 of 2 with residual exactly 0.
-        # The aggregates hid it -- u_mean, u_std and the MC errors are means and stds OVER samples,
-        # hence permutation-invariant -- so only per-sample analysis was corrupted, and it
-        # re-permuted differently on every run, so it was not reproducible even under a fixed seed.
+        # Placed by index, not appended: `as_completed` yields in completion order, while `noise_paths` is handed to
+        # CommonNoiseMFGResult in sampling order, and `u_samples[k]` must be the solution on `noise_paths[k]`.
         solutions: list[tuple[NDArray, NDArray, bool] | None] = [None] * len(noise_paths)
         completed = 0
 
@@ -489,16 +458,8 @@ class CommonNoiseMFGSolver:
         result = solver.solve()
 
         # Extract solution and convergence status from SolverResult
-        # Note: SolverResult supports tuple unpacking for backward compatibility
-        # MyPy note: Factory functions return solvers with solve() -> SolverResult
         u = result.U  # type: ignore[union-attr]
         m = result.M  # type: ignore[union-attr]
-        # `SolverResult` names this field `converged`. This line is a call site a rename left
-        # behind: it was written 2025-10-07 (`c8edc15e`) against the then-live
-        # `SolverResult.convergence_achieved`, and `da7b8dfc` renamed that field the next day.
-        # The deprecated property carried it until `53a79ddd` (2025-12-06) removed it, after which
-        # this line would raise AttributeError. It never has, because `create_conditional_problem`
-        # fails earlier (#2191) -- which is also why the rename's own test run did not catch it.
         converged = result.converged  # type: ignore[union-attr]
 
         return u, m, converged
@@ -538,13 +499,10 @@ class CommonNoiseMFGSolver:
         mc_error_u = np.mean(u_std / np.sqrt(self.K))
         mc_error_m = np.mean(m_std / np.sqrt(self.K))
 
-        # Variance reduction factor (if baseline available)
-        # For now, set to 1.0; could compute from control variates
+        # A constant, not a measurement (#2206)
         variance_reduction_factor = 1.0
         if self.variance_reduction and self.mc_config.use_control_variates:
-            # Estimate variance reduction from sample variance
-            # Compare with standard MC variance estimate
-            variance_reduction_factor = 1.5  # Typical QMC improvement
+            variance_reduction_factor = 1.5
 
         return CommonNoiseMFGResult(
             u_mean=u_mean,

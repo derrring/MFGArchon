@@ -3,9 +3,6 @@
 This module provides advection term computation using upwind schemes
 for the Fokker-Planck finite difference solver.
 
-Module structure per issue #388:
-    fp_fdm_advection.py - How transport is discretized (upwinding, centered schemes)
-
 Functions:
     compute_advection_term_nd: Compute div(alpha * m) using upwind scheme
     compute_advection_from_drift_nd: Compute div(alpha * m) with drift provided directly
@@ -21,15 +18,8 @@ Mathematical Background:
     - Positive velocity: backward difference (upwind from left)
     - Negative velocity: forward difference (upwind from right)
 
-Issue #597 Milestone 3 Integration:
-    As of v0.18.0, this module uses AdvectionOperator internally for explicit
-    advection term evaluation. The legacy hand-rolled upwind helper it replaced
-    was removed in v0.22.0 (#2343).
-
-    Note: For implicit solvers, sparse matrix construction still uses the manual
-    velocity-based upwind logic (fp_fdm_alg_*.py files). This hybrid approach
-    is correct: linear velocity-based Jacobian (implicit LHS) with Godunov
-    residuals (explicit RHS) is a standard Defect Correction strategy.
+The explicit advection term is AdvectionOperator's. The implicit step's matrix is assembled in the fp_fdm_alg_*.py
+files.
 """
 
 from __future__ import annotations
@@ -76,10 +66,9 @@ def compute_advection_term_nd(
     scheme : str, optional
         Advection scheme: "upwind" (default) or "centered"
     mass_conservative : bool, optional
-        If True (upwind only), use the discretely-conservative finite-volume divergence that
-        zeroes the advective flux through no-flux walls (Issue #1184/#1428), so density driven
-        against a wall by strong drift does not leak mass. Default False takes the node-based
-        divergence upwinded by the sign of the velocity (#2309).
+        If True (upwind only), use the discretely-conservative finite-volume divergence that zeroes the advective flux
+        through no-flux walls, so density driven against a wall by strong drift does not leak mass. Default False
+        takes the node-based divergence upwinded by the sign of the velocity.
 
     Returns
     -------
@@ -88,17 +77,12 @@ def compute_advection_term_nd(
 
     Notes
     -----
-    **Issue #597 Milestone 3**: As of v0.18.0, this function uses AdvectionOperator
-    internally. The upwind scheme provides unconditional stability for
-    advection-dominated problems.
-
-    The operator computes the divergence form: ∇·(vm) using velocity-based
-    upwinding (not Godunov). This is correct for explicit time-stepping and
-    residual evaluation.
+    The operator is AdvectionOperator's divergence form ∇·(vm), upwinded by the velocity (not Godunov). In an explicit
+    time step it has a CFL limit.
     """
     from mfgarchon.operators import advection_operator
 
-    # Compute drift from U: alpha_d = -coupling_coefficient * grad_U_d
+    # Drift from U: alpha_d = -coupling_coefficient * grad_U_d
     spans = periodic_axis_spans(geometry)
     drift_per_dim = []
     for d, dx in enumerate(geometry.get_grid_spacing()):
@@ -106,7 +90,7 @@ def compute_advection_term_nd(
         alpha_d = -coupling_coefficient * grad_U_d
         drift_per_dim.append(alpha_d)
 
-    # Stack drift into velocity field format: (ndim, Nx, Ny, ...)
+    # Stack into (ndim, Nx, Ny, ...)
     velocity_field = np.stack(drift_per_dim, axis=0)
 
     # Create advection operator
@@ -116,7 +100,7 @@ def compute_advection_term_nd(
         bc=boundary_conditions,
         scheme=scheme,
         form="divergence",  # Conservative form: ∇·(vm)
-        mass_conservative=mass_conservative,  # Issue #1428: zero advective flux through no-flux walls
+        mass_conservative=mass_conservative,  # zero advective flux through no-flux walls
     )
 
     # Apply operator
@@ -148,14 +132,13 @@ def compute_advection_from_drift_nd(
         The grid ``M`` and ``drift`` live on
     bc : BoundaryConditions or None
         The conditions on the faces of the axes ``geometry`` does not declare periodic. None is refused unless every
-        axis is periodic (#3125).
+        axis is periodic.
     scheme : str, optional
         Advection scheme: "upwind" (default) or "centered"
     mass_conservative : bool, optional
-        If True (upwind only), use the discretely-conservative finite-volume divergence
-        that zeroes the advective flux through no-flux walls, so a density driven against
-        a wall by strong drift does not leak mass (Issue #1184). Default False takes the
-        node-based divergence upwinded by the sign of the velocity (#2309).
+        If True (upwind only), use the discretely-conservative finite-volume divergence that zeroes the advective flux
+        through no-flux walls, so a density driven against a wall by strong drift does not leak mass. Default False
+        takes the node-based divergence upwinded by the sign of the velocity.
 
     Returns
     -------
@@ -164,11 +147,7 @@ def compute_advection_from_drift_nd(
 
     Notes
     -----
-    **Issue #597 Milestone 3**: As of v0.18.0, this function uses AdvectionOperator
-    internally.
-
-    This function directly uses the provided drift without any conversion.
-    For MFG systems where drift comes from HJB via v = -λ∇U, use
+    The provided drift is used without any conversion. For MFG systems where drift comes from HJB via v = -λ∇U, use
     compute_advection_term_nd instead.
     """
     from mfgarchon.operators import advection_operator

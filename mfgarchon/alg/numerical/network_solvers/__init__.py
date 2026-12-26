@@ -1,11 +1,7 @@
 """
 Network MFG Solvers.
 
-This module contains solvers for Mean Field Games on graph/network domains,
-which are fundamentally different from grid-based numerical solvers.
-
-Network MFG problems operate on discrete graph structures rather than
-continuous spatial domains, requiring specialized algorithms.
+Solvers for Mean Field Games on graph/network domains.
 
 Solvers:
 - HJBNetworkSolver: HJB solver for network/graph domains

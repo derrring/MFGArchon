@@ -33,8 +33,6 @@ from mfgarchon.types.callable_protocols import (
     coordinate_tuple,
     moving_points,
 )
-
-# Issue #625: Migrated from tensor_calculus to operators/stencils
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical.particle import (
@@ -59,60 +57,27 @@ logger = get_logger(__name__)
 
 
 class KDENormalization(StrEnum):
-    """Whether the reconstruction's own mass drift is corrected. Two members, not three.
+    """Whether the reconstruction's own mass drift is corrected.
 
-    A particle method carries no mass -- positions have no scale -- so the caller's mass is
-    reintroduced at every reconstruction (#2181), always. This chooses only whether the
-    reconstruction's per-step drift is ALSO corrected:
+    A particle method carries no mass -- positions have no scale -- so the caller's mass is put back at every
+    reconstruction, always. This chooses only whether the reconstruction's per-step drift is corrected as well:
 
-    - ``NONE`` -- multiply every kernel slice by one factor, calibrated on the solve's first kernel
-      slice. The reconstruction's own drift stays visible. A deposited slice (#2556) has no drift and
-      is pinned, as under ``ALL``. **The default.**
-    - ``ALL`` -- pin every slice to the caller's mass times the surviving fraction N_t/N_0 (#2519).
-      Conservation then holds BY FIAT on a closed domain.
-
-    **`INITIAL_ONLY` was removed (#2181) because it could not mean anything.** It promised "correct
-    at t=0, then carry" -- but at t=0 there is no accumulated drift to correct, and pinning the
-    calibration slice IS calibrating on it. The two operations are the same arithmetic, so
-    `INITIAL_ONLY` was bitwise identical to `NONE`: measured `np.array_equal` True on reflection,
-    cic and standard, against a control `|ALL - NONE|` of 8.0e-03, 7.7e-03 and 4.3e-02. It appeared
-    to differ only while a defect calibrated the factor one slice late, which deleted the t=0 -> t=1
-    KDE transient from every report.
-
-    **Why NONE is the default and ALL is not, stated carefully because a looser version of this
-    argument was wrong.** Since #2181 every slice is measured on the problem's measure -- the
-    same functional `SolverResult.mass_conservation_error` reports -- so pinning every slice makes
-    that diagnostic identically round-off, 2.2e-16 to 6.7e-16 across grids and particle counts. That
-    is conservation by fiat, which #1683 removed from `fp_fdm`, `fp_gfdm` and
-    `network_solvers/fp_network`; this solver was that campaign's surviving instance.
-
-    **What NONE does NOT buy is an informative diagnostic**, and an earlier version of this docstring
-    claimed it did. The reported error under NONE is blind to particle absorption and on one pair is
-    anti-correlated with it. Measured, 21 points, Nt=20, N=2000, seed 7, only the BC differing:
-
-        no_flux    sigma 1.5    0.0% of particles lost    reports 4.9722e-02
-        dirichlet  sigma 1.5   99.6% of particles lost    reports 4.7079e-02
-
-    The KDE reconstruction integrates to about 1 whatever particle count built it, so absorption is
-    invisible to it and a carried factor preserves that invisibility. Identical numbers on `main`,
-    so this is the solver's property and neither default's: tracked as #2188. [CORRECTED 2026-10-07
-    -- #2519: `_to_caller_mass` now multiplies every slice by N_t/N_0, so the returned `M` carries
-    the survivors' mass under either default; the table above was measured before that.]
-
-    So the case for NONE is only that it does not fabricate conservation -- not that it measures it.
-    ALL remains available and is the right choice when the reconstruction's own drift is what you do
-    not want.
+    - ``NONE`` -- multiply every kernel slice by one factor, calibrated on the solve's first kernel slice. The
+      reconstruction's own drift stays visible. A deposited slice has no drift and is pinned, as under ``ALL``.
+      **The default.**
+    - ``ALL`` -- pin every slice to the caller's mass times the surviving fraction N_t/N_0. On a closed domain the
+      mass is then constant by construction, and says nothing about the reconstruction.
     """
 
     NONE = "none"  # One calibrated factor; the reconstruction's drift stays visible. DEFAULT.
-    ALL = "all"  # Pin every slice to the caller's mass x N_t/N_0 -- by fiat, see the class docstring.
+    ALL = "all"  # Pin every slice to the caller's mass x N_t/N_0, see the class docstring.
 
 
 class KDEMethod(StrEnum):
-    """Density estimation method from particles (Issue #709).
+    """Density estimation method from particles.
 
     Different methods handle boundary bias differently:
-    - STANDARD: No boundary correction (~50% underestimation at boundaries)
+    - STANDARD: No boundary correction (at a wall it reads about half the density)
     - REFLECTION: Ghost particles via reflection (has boundary/adjacent redistribution)
     - RENORMALIZATION: Truncated kernel normalization (has boundary spikes)
     - BETA: Beta kernel (Chen 1999) - smooth, optimal MSE, recommended
@@ -128,7 +93,7 @@ class KDEMethod(StrEnum):
     REFLECTION = "reflection"  # Reflection/ghost particle method (Schuster 1985)
     RENORMALIZATION = "renormalization"  # Kernel renormalization method
     BETA = "beta"  # Beta kernel (Chen 1999) - recommended for bounded domains
-    CIC = "cic"  # Cloud-in-Cell: exact mass conservation (Issue #718)
+    CIC = "cic"  # Cloud-in-Cell: exact mass conservation
 
 
 def _box_slack(box: np.ndarray) -> float:
@@ -138,18 +103,18 @@ def _box_slack(box: np.ndarray) -> float:
 
 def _same_box(domain: ImplicitDomain, dimension: int, bounds: list[tuple[float, float]]) -> bool:
     """Whether ``domain``'s bounding box is the grid's box, to a slack relative to the grid's scale: the one comparison
-    the contact loop's box refusal and its owner of the domain read (#2706, #2708)."""
+    the contact loop's box refusal and its owner of the domain read."""
     box = np.asarray(domain.get_bounding_box(), dtype=float).reshape(dimension, 2)
     grid = np.asarray(bounds, dtype=float).reshape(dimension, 2)
     return not bool(np.any(np.abs(grid - box) > _box_slack(grid)))
 
 
 class _IndexPreservingTrajectory:
-    """The trajectory ``preserve_indices=True`` asks for (#1119): particle j keeps row j in every slice, NaN once absorbed.
+    """The trajectory ``preserve_indices=True`` asks for: particle j keeps row j in every slice, NaN once absorbed.
 
     The step loop keeps compact arrays of the live particles. This keeps the original index of each live row and a
-    full-size slice per step, which the solve returns as its trajectory. Every CPU particle path uses it (#2490), so the
-    representation has one owner; the GPU path refuses a segment-aware BC (#1910).
+    full-size slice per step, which the solve returns as its trajectory. Every CPU particle path uses it; the GPU
+    path refuses a segment-aware BC.
     """
 
     def __init__(self, initial: np.ndarray, n_slices: int) -> None:
@@ -174,56 +139,42 @@ class FPParticleSolver(BaseFPSolver):
     This solver samples particles from the initial distribution, evolves them
     using SDE dynamics, and reconstructs the density on a grid using KDE.
 
-    Density Modes (Issue #489 - Direct Particle Query):
-        - "grid_only" (default): Store only grid density M (backward compatible)
+    Density Modes:
+        - "grid_only" (default): Store only grid density M
         - "hybrid": Store both grid density M and particle positions for direct queries
         - "query_only": Store only particles (grid density computed on-demand)
 
-        Use hybrid/query_only modes to enable efficient density queries at arbitrary
-        points, providing 10-100× speedup for Semi-Lagrangian HJB coupling.
+        hybrid and query_only answer density queries at arbitrary points.
 
     Boundary Conditions:
-        A BC passed as ``boundary_conditions`` is this solver's own. Otherwise the problem's shared BC, from its
-        one owner (`MFGProblem.get_boundary_conditions`, #2530): the geometry's, a components BC on a geometry that
-        declares none, an empty one on a torus, or a default the geometry answers of its own (a grid after
-        ``set_boundary_conditions(None)``, #2639). A problem with none on any channel is otherwise refused by name.
+        A BC passed as ``boundary_conditions`` is this solver's own. Otherwise the problem's shared BC, from its one
+        owner (`MFGProblem.get_boundary_conditions`): the geometry's, a components BC on a geometry that declares
+        none, an empty one on a torus, or a default the geometry answers of its own (a grid after
+        ``set_boundary_conditions(None)``). A problem with none on any channel is otherwise refused by name.
 
     Geometry:
         A `CartesianGrid` with uniform spacing, or a geometry that is not a grid, such as a `Hyperrectangle`. A
         `CartesianGrid` with an uneven axis is refused at construction.
-
-    Composition Pattern (Issue #545):
-        This solver uses composition instead of mixins:
-        - self._applicator = ParticleApplicator() for BC application
-        - self.geometry = problem.geometry for domain information
-        - Explicit dependencies, no implicit state sharing
-
-        Template for other solvers: See docs/development/PARTICLE_SOLVER_TEMPLATE.md
     """
 
-    # Scheme family trait for duality validation (Issue #580)
+    # Scheme family trait for duality validation
     from mfgarchon.alg.base_solver import SchemeFamily
 
     _scheme_family = SchemeFamily.GENERIC  # Particle methods don't fit standard families
 
-    # Issue #1043: the default body is VALUE_FUNCTION — it takes the value function U via
-    # `drift_field` and forms the drift from grad(U) in `_advective_drift`.
-    # The nD path honours `drift_is_precomputed=True` (VELOCITY mode: interpolate precomputed α).
-    # The 1D CPU/GPU paths do NOT honour it and raise NotImplementedError if it is set (Issue
-    # #1256 2026-06-10 audit).  The class trait records the default; the per-call exception lives
-    # in the drift_is_precomputed parameter.  Previously this inherited the base VELOCITY default,
-    # which mislabeled the solver.
+    # The default is VALUE_FUNCTION: the solver takes U via `drift_field` and forms the drift from grad(U) in
+    # `_advective_drift`. With `drift_is_precomputed=True` the nD path interpolates a velocity instead; the 1D CPU and
+    # GPU paths refuse it.
     _drift_convention = DriftConvention.VALUE_FUNCTION
 
-    # BoundaryCapable protocol (Issue #1456): particle walls are reflect (no-flux / Neumann /
-    # reflecting, see reflective_types) or ABSORB (Dirichlet — particles crossing
-    # the boundary are removed / marked NaN, the preserve_indices path). Robin is not represented
-    # and fails loud rather than being silently ignored. A periodic axis is the geometry's, not a BC type (#3125).
+    # A particle wall reflects (no-flux, Neumann, reflecting: see reflective_types) or absorbs (Dirichlet: a particle
+    # that crosses it is removed, or marked NaN under preserve_indices). Robin is refused. A periodic axis is the
+    # geometry's, not a BC type.
     _SUPPORTED_BC_TYPES: frozenset = frozenset({BCType.NO_FLUX, BCType.NEUMANN, BCType.REFLECTING, BCType.DIRICHLET})
 
-    #: Issue #1686: no FP solver applies a Neumann value, so this stays False. It is no longer reached
-    #: with one: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared NEUMANN(g != 0) and an
-    #: explicit one (#2512, row B3).
+    #: No FP solver applies a Neumann value, so this stays False. It is not reached with one:
+    #: BaseFPSolver reads a shared NEUMANN(0) as zero flux and refuses a shared NEUMANN(g != 0)
+    #: and an explicit one.
     honors_inhomogeneous_neumann: bool = False
 
     def __init__(
@@ -248,26 +199,16 @@ class FPParticleSolver(BaseFPSolver):
         self.num_particles = num_particles
         self.fp_method_name = "Particle"
 
-        # Issue #1838. `self._rng` is either a private Generator or the global numpy state.
+        # `self._rng` is a private Generator or the global numpy state.
         #
-        #   seed=<int> -> a private Generator, independent of anything else touching np.random. Every
-        #                 draw derives from it: the numpy draws directly, and the initial-sample
-        #                 samplers through a seed taken from it (sample_from_density's RandomState,
-        #                 sample_from_density_gpu's local `torch.Generator`).
-        #   seed=None  -> `np.random`, the global stream, for the Brownian increments on every path.
-        #                 The initial sample is another matter, and differs by path (#2620):
-        #                 - 1-D through `_solve_fp_system_cpu` (an ndarray drift, or none with a scalar
-        #                   volatility): `self._rng`, so np.random.seed reaches it. Nine files here
-        #                   seed the global stream and then build this solver; this default is
-        #                   backward compatibility for them and nothing more.
-        #                 - nD CPU, and callable drift (which includes drift_field=None with an array or
-        #                   callable volatility): sample_from_density(seed=None) builds RandomState(None)
-        #                   from OS entropy, which np.random.seed does not reach.
-        #                 - GPU: torch's global stream, which torch.manual_seed reaches.
+        #   seed=<int> -> a private Generator, independent of anything else touching np.random. Every draw derives from
+        #                 it, the initial sample through a seed taken from it.
+        #   seed=None  -> `np.random`, the global stream, for the Brownian increments on every path. The initial sample
+        #                 differs by path (#2620): np.random.seed reaches it only in 1-D, with an ndarray drift, or with
+        #                 none and a scalar volatility. On the nD and callable-drift paths it is drawn from OS entropy,
+        #                 and on the GPU from torch's global stream.
         #
-        # One code path serves both: `choice`, `uniform`, `normal` and `standard_normal` exist on
-        # the module and on Generator with the same keywords. `randn` does NOT exist on Generator,
-        # which is why the GPU path below calls `standard_normal`.
+        # `choice`, `uniform`, `normal` and `standard_normal` exist on both; `randn` does not exist on Generator.
         self.seed = seed
         self._rng = np.random.default_rng(seed) if seed is not None else np.random
 
@@ -283,52 +224,48 @@ class FPParticleSolver(BaseFPSolver):
         if isinstance(kde_normalization, str):
             kde_normalization = KDENormalization(kde_normalization)
         self.kde_normalization = kde_normalization
-        # Set per solve by `solve_fp_system`, read by `_to_caller_mass` (#2181). On the
-        # instance rather than threaded through six call sites, because every reconstruction site
-        # needs it and none of them has the caller's `M_initial` in scope.
+        # Set per solve by `solve_fp_system`, read by `_to_caller_mass`: a reconstruction site has no `M_initial` in
+        # scope.
         self._mass_target: float | None = None
         self._mass_weights: np.ndarray | None = None
         self._mass_factor: float | None = None
         self._n_particles_initial: int | None = None
         self.M_particles_trajectory: np.ndarray | list | None = None
         # The time levels of the last solve whose sample's kernel the grid could not read, which were deposited on the
-        # grid's nodes instead (`_kernel_unresolved`, #2556). Reset and logged by `solve_fp_system`.
+        # grid's nodes instead (`_kernel_unresolved`). Reset and logged by `solve_fp_system`.
         self.deposited_levels: list[int] = []
-        # Issue #1412: per-solve volatility override (the resolved scalar sigma the grid-drift
-        # paths use), set by solve_fp_system instead of mutating the shared problem.
-        # None => the problem's own volatility. Explicit init for object-shape stability (CLAUDE.md).
+        # The resolved scalar sigma of this solve, set by solve_fp_system, which leaves the shared problem as it is.
+        # None => the problem's own volatility.
         self._effective_sigma_override: float | None = None
-        # True while a solve handed no drift (pure diffusion), set by solve_fp_system (#2977).
+        # True while a solve handed no drift (pure diffusion), set by solve_fp_system.
         self._drift_free = False
 
-        # Density mode for direct queries (Issue #489 Phase 2)
+        # Density mode for direct queries
         self.density_mode = density_mode
         self._particle_history: list[np.ndarray] | None = None  # Stored if density_mode != "grid_only"
 
-        # Segment-aware BC applicator (Pattern A: solver owns applicator)
+        # Segment-aware BC applicator
         self._applicator = ParticleApplicator()
 
         # Exit flux tracking for absorbing BC analysis
         self.exit_flux_history: list[int] = []  # Number absorbed per timestep
         self.exit_positions_history: list[np.ndarray] = []  # Where particles exited
         self.total_absorbed: int = 0  # Cumulative absorbed count
-        # Per step, the contact loop's counts (#2733): particles searched, contacts, reflections, corridors, offsets,
-        # fallbacks and absorptions (`reflect_at_first_contacts`)
+        # Per step, the contact loop's counts: particles searched, contacts, reflections, corridors, offsets, fallbacks
+        # and absorptions (`reflect_at_first_contacts`)
         self.obstacle_placement_history: list[dict[str, int]] = []
 
-        # The domain every step's particles must end in (#533, #2708): the problem's geometry when it is an
-        # ImplicitDomain, else the implicit_domain= keyword (`_obstacle_domain`). Each step ends in `_finish_step` at its
-        # first contacts with the particles' boundary, the domain's and the box's together (#2733). The initial
-        # particles are drawn navigable, and what the loop cannot do -- a periodic outer boundary, the GPU path, initial
-        # mass inside an obstacle, an absorbing condition placed off the box -- is refused.
+        # The domain every step's particles must end in: the problem's geometry when it is an ImplicitDomain, else the
+        # implicit_domain= keyword (`_obstacle_domain`). Each step ends in `_finish_step` at its first contacts with the
+        # particles' boundary, the domain's and the box's together. The initial particles are drawn navigable, and what
+        # the loop cannot do -- a periodic outer boundary, the GPU path, initial mass inside an obstacle, an absorbing
+        # condition placed off the box -- is refused.
         self._implicit_domain = self._obstacle_domain(implicit_domain)
         self._box_domain: tuple[bytes, ImplicitDomain] | None = None  # `_particle_domain`'s box, built once per box
 
-        # Issue #1119: preserve_indices flag for particle ID tracking
-        # When True, absorbed particles are NaN-marked instead of compact-removed, so every slice of
-        # M_particles_trajectory keeps its full size and particle j keeps row j, on every CPU path (#2490). Under a BC
-        # that is not segment-aware nothing is absorbed, and the trajectory already keeps them. The GPU path refuses a
-        # segment-aware BC (#1910).
+        # preserve_indices marks absorbed particles NaN instead of removing them, so every slice of
+        # M_particles_trajectory keeps its full size and particle j keeps row j. Under a BC that is not segment-aware
+        # nothing is absorbed, and the trajectory already keeps them. The GPU path refuses a segment-aware BC.
         self._preserve_indices: bool = preserve_indices
 
         # Initialize backend (defaults to NumPy)
@@ -345,26 +282,25 @@ class FPParticleSolver(BaseFPSolver):
         self.strategy_selector = StrategySelector(profiling_mode="silent")
         self.current_strategy = None  # Will be set in solve_fp_system
 
-        # A BC passed here is this solver's own, so DIRICHLET(g) is a prescribed density and an absorbing
-        # wall refuses g != 0. Otherwise the problem's shared BC, from its one owner (#2530, row B9) -- on a
-        # torus that is BoundaryConditions(dimension=d), which conditions no face -- translated: there DIRICHLET(g) is an exit, u = g for the HJB and m = 0 for
-        # this solver (#2512, convention row 5).
+        # A BC passed here is this solver's own, so DIRICHLET(g) is a prescribed density and an absorbing wall refuses g
+        # != 0. Otherwise the problem's shared BC, translated: there DIRICHLET(g) is an exit, u = g for the HJB and m =
+        # 0 for this solver.
         if boundary_conditions is not None:
             self.boundary_conditions = self._fp_own_bc(boundary_conditions)
         else:
             self.boundary_conditions = self._fp_view_of_shared(problem.get_boundary_conditions())
 
-        # Issue #1456: fail loud if the resolved BC requests a type this solver cannot honor.
+        # Refuse a type this solver cannot honor.
         self._validate_bc_support(self.boundary_conditions)
         self._refuse_inhomogeneous_dirichlet(self.boundary_conditions)
-        # The per-point path reads each particle at the box's faces by segment, and a segment it reads at no part of
-        # them was dropped with no word (#2490 B1e-2). Both routes above end here, and this is the only assignment of
-        # the solver's BC. The fast path applies one action per axis, taken where every condition in play takes it, so
-        # no segment's condition is dropped there.
+        # The per-point path reads each particle at the box's faces by segment, so a segment it reads at no part of them
+        # is refused. Both routes above end here, and this is the only assignment of the solver's BC. The fast path
+        # applies one action per axis, taken where every condition in play takes it, so no segment's condition is
+        # dropped there.
         from mfgarchon.geometry.boundary.conditions import BoundaryConditions
 
-        # The off-box refusal first: it names the remedy and #2789, where B1e-2's check would refuse the same exit for
-        # crossing no cell of the box.
+        # The off-box refusal first: it names the remedy, where the next check would refuse the same exit for crossing
+        # no cell of the box.
         self._refuse_absorbing_off_the_box()
         if isinstance(self.boundary_conditions, BoundaryConditions) and self._needs_segment_aware_bc():
             self._applicator.refuse_segments_it_would_drop(
@@ -376,11 +312,11 @@ class FPParticleSolver(BaseFPSolver):
             )
 
     def _refuse_absorbing_off_the_box(self) -> None:
-        """Refuse, at construction, an absorbing condition whose placement reaches the particles' boundary off the box
-        (#2733 PR 2, ruled 2026-10-22). The contact loop reads the boundary owner at a contact on the box's boundary
-        and reflects at every other contact (D2's box rule), so an exit the owner would place on a disc's arc or an
-        obstacle's surface would be admitted and reflected there: read only where the arc touches the box, so whether
-        the BC absorbs would depend on where the drift aims.
+        """Refuse, at construction, an absorbing condition whose placement reaches the particles' boundary off the box.
+        The contact loop reads the boundary owner at a contact on the box's boundary and reflects at every other
+        contact, so an exit the owner would place on a disc's arc or an obstacle's surface would be admitted and
+        reflected there: read only where the arc touches the box, so whether the BC absorbs would depend on where the
+        drift aims.
 
         The owner never answers off the box a segment placed on one box face by name, ``boundary`` set and not
         ``"all"``: `BCSegment.matches_point` returns False with no face, and a point off the box lies on none. Every other
@@ -422,10 +358,9 @@ class FPParticleSolver(BaseFPSolver):
 
     @staticmethod
     def _refuse_inhomogeneous_dirichlet(bc: Any) -> None:
-        """A particle wall absorbs, which is the density condition m = 0. On a BC passed to this solver
-        explicitly a nonzero Dirichlet value is a prescribed density, which particles cannot impose, and it
-        was ignored: `dirichlet_bc(value=0.7)` solved bit-identically to `value=0.0` (#2519). A shared BC
-        never reaches here with one: `fp_view_of_shared_bc` reads its Dirichlet as absorbing."""
+        """A particle wall absorbs, which is the density condition m = 0. On a BC passed to this solver explicitly a
+        nonzero Dirichlet value is a prescribed density, which particles cannot impose. A shared BC never reaches
+        here with one: `fp_view_of_shared_bc` reads its Dirichlet as absorbing."""
         from mfgarchon.geometry.boundary.bc_utils import describe_inhomogeneous_bc_data
 
         ignored = describe_inhomogeneous_bc_data(bc, bc_types={BCType.DIRICHLET})
@@ -457,7 +392,7 @@ class FPParticleSolver(BaseFPSolver):
         and density_mode="query_only", grid_shape may be estimated and coordinates
         generated from bounds. This is acceptable for meshfree workflows.
         """
-        # Try geometry-first API (Issue #543: use try/except instead of hasattr)
+        # Geometry first
         try:
             geom = self.problem.geometry
             if geom is None:
@@ -482,9 +417,7 @@ class FPParticleSolver(BaseFPSolver):
             # Get bounds per dimension (with fallback chain for legacy interfaces)
             # NOTE: bounds needed before spacing for implicit geometry fallback
             try:
-                # Issue #1056: uniform get_bounds() -> (min_coords, max_coords); build per-axis
-                # (min, max). Replaces ad-hoc .bounds shape-sniffing, which transposed the
-                # PointCloud (min_coords, max_coords) form into [(min0, min1), (max0, max1)].
+                # get_bounds() -> (min_coords, max_coords); build per-axis (min, max).
                 min_coords, max_coords = geom.get_bounds()
                 bounds = [(float(min_coords[d]), float(max_coords[d])) for d in range(len(min_coords))]
             except AttributeError:
@@ -492,8 +425,7 @@ class FPParticleSolver(BaseFPSolver):
                     # Legacy 1D geometry
                     bounds = [(geom.xmin, geom.xmax)]
                 except AttributeError as _e:
-                    # Issue #1053: fail fast, not a silent unit cube. A geometry's node coordinates are not read for
-                    # its bounds: only CartesianGrid declares them, and it declares get_bounds too (#2490).
+                    # Refused rather than read as a unit cube.
                     raise TypeError(
                         f"FPParticleSolver._get_grid_params: cannot derive simulation bounds "
                         f"from {type(geom).__name__} (tried geom.get_bounds() and geom.xmin/.xmax, "
@@ -511,12 +443,10 @@ class FPParticleSolver(BaseFPSolver):
                 # Compute spacing from bounds and grid_shape: dx = (xmax - xmin) / (N - 1)
                 spacings = [(bounds[d][1] - bounds[d][0]) / max(grid_shape[d] - 1, 1) for d in range(dimension)]
 
-            # Coordinate arrays per dimension: a grid's own node axes, from their one owner (#2756). A geometry with no
-            # tensor grid has none, and its density is estimated on axes made up from its bounds (#2757).
+            # Coordinate arrays per dimension: a grid's own node axes, from their one owner. A geometry with no tensor
+            # grid has none, and its density is estimated on axes made up from its bounds (#2757).
             coordinates = geometry_grid_axes(geom)
             if coordinates is None:
-                # `geometry_grid_axes` is the one reading of a grid's node axes; no second one is read off the geometry
-                # (#2490).
                 coordinates = [np.linspace(bounds[d][0], bounds[d][1], grid_shape[d]) for d in range(dimension)]
 
         except AttributeError as e:
@@ -538,10 +468,9 @@ class FPParticleSolver(BaseFPSolver):
             if self.problem.dt is not None
             else (self.problem.T / self.problem.Nt if self.problem.Nt > 0 else 0.0)
         )
-        # Issue #1412: the per-solve volatility solve_fp_system installs is the authoritative source.
-        # Without one, a scalar problem volatility is used as is, and a field or callable one gives
-        # None rather than a collapsed scalar (#2376): the only readers of params["volatility"] are the
-        # grid-drift solves, which run after solve_fp_system has installed a scalar.
+        # The volatility solve_fp_system installed for this solve. Without one, a scalar problem volatility is used as
+        # is, and a field or a callable gives None: params["volatility"] is read by the grid-drift solves alone, which
+        # run after a scalar is installed.
         from mfgarchon.core.hamiltonian import SeparableHamiltonian
         from mfgarchon.utils.pde_coefficients import (
             assert_quadratic_drift,
@@ -554,9 +483,9 @@ class FPParticleSolver(BaseFPSolver):
             sigma = float(self.problem.volatility)
         else:
             sigma = None
-        # #1542's quadratic guard runs here for a SeparableHamiltonian, whose particle drift is its own optimal_control
-        # (`_advective_drift`, #2900). Any other Hamiltonian is refused where a drift is formed from U, and only there
-        # (#2977): a callable or precomputed velocity, and pure diffusion, read no drift coefficient.
+        # A SeparableHamiltonian's particle drift is its own optimal_control (`_advective_drift`), so its quadratic
+        # guard runs here. Any other Hamiltonian is refused where a drift is formed from U, and only there: a callable
+        # or precomputed velocity, and pure diffusion, read no drift coefficient.
         if isinstance(getattr(self.problem, "hamiltonian_class", None), SeparableHamiltonian):
             assert_quadratic_drift(self.problem, context="FPParticleSolver")
 
@@ -571,12 +500,12 @@ class FPParticleSolver(BaseFPSolver):
             "domain_lengths": domain_lengths,
             # Time/physics parameters
             "n_time_points": n_time_points,  # Nt + 1 (number of knots)
-            "Nt": n_time_points,  # Backward compatible alias (deprecated)
+            "Nt": n_time_points,  # Alias
             "Dt": Dt,
             "volatility": sigma,
         }
 
-        # 1D backward compatibility aliases
+        # 1D aliases
         if dimension == 1:
             result["Nx"] = grid_shape[0]
             result["Dx"] = spacings[0]
@@ -603,9 +532,7 @@ class FPParticleSolver(BaseFPSolver):
         grads = list(value_gradient(self.problem.geometry, u_host, time=0.0))
         return [self.backend.from_numpy(g) for g in grads] if on_backend else grads
 
-    # =========================================================================
-    # DRY Helper Methods (Issue #635 cleanup)
-    # =========================================================================
+    # Helper Methods
 
     def _should_normalize_density(self) -> bool:
         """
@@ -613,11 +540,6 @@ class FPParticleSolver(BaseFPSolver):
 
         Returns True if normalization should be applied for the current time step.
         """
-        # Two members since #2181, so this is a single question and the time-step counter no longer
-        # feeds it. The counter is now write-only -- an AST sweep finds its only load is its own
-        # increment -- so it is an orphan this change created and is removed with it, on the same
-        # ground `_compute_total_mass` was. An earlier version of this comment kept it "for the
-        # progress/diagnostic paths"; there are none.
         return self.kde_normalization == KDENormalization.ALL
 
     def _kernel_widths(self, particles: np.ndarray) -> np.ndarray:
@@ -628,17 +550,17 @@ class FPParticleSolver(BaseFPSolver):
         return np.sqrt(np.diag(kde_kernel_covariance(particles, self.kde_bandwidth)))
 
     def _reads_by_deposit(self, particles: np.ndarray, level: int) -> bool:
-        """Whether a CPU reader's density for this level is the sample deposited on the grid's nodes (`_deposit`)
-        rather than the ``kde_method`` estimate there: always for ``kde_method='cic'``, and for a kernel method whose
-        kernel the grid cannot read (`_kernel_unresolved`, #2556)."""
+        """Whether a CPU reader's density for this level is the sample deposited on the grid's nodes (`_deposit`) rather
+        than the ``kde_method`` estimate there: always for ``kde_method='cic'``, and for a kernel method whose kernel
+        the grid cannot read (`_kernel_unresolved`)."""
         return self.kde_method == KDEMethod.CIC or self._kernel_unresolved(particles, level)
 
     def _kernel_unresolved(self, particles: np.ndarray, level: int) -> bool:
-        """Whether the kernel of ``kde_bandwidth`` on this level's sample cannot be read on the grid's nodes: the
-        sample has none, or its aliasing bound on the grid's lattice is over `KDE_LATTICE_ALIASING_TOL`
-        (`kde_resolves_on_grid`, #2556). Such a level is deposited instead, and recorded in `deposited_levels`, which
-        `solve_fp_system` logs once. The lattice is the spacing the grid parameters carry, whatever its nodes' rounding:
-        the one a `TensorProductGrid` declares, or the one made up from a geometry's bounds (#2757)."""
+        """Whether the kernel of ``kde_bandwidth`` on this level's sample cannot be read on the grid's nodes: the sample
+        has none, or its aliasing bound on the grid's lattice is over `KDE_LATTICE_ALIASING_TOL`
+        (`kde_resolves_on_grid`). Such a level is deposited instead, and recorded in `deposited_levels`, which
+        `solve_fp_system` logs once. The lattice is the spacing the grid parameters carry, whatever its nodes'
+        rounding: the one a `TensorProductGrid` declares, or the one made up from a geometry's bounds (#2757)."""
         from mfgarchon.utils.numerical.particle.interpolation import kde_resolves_on_grid
 
         if kde_resolves_on_grid(particles, self.kde_bandwidth, self._get_grid_params()["spacings"]):
@@ -647,10 +569,10 @@ class FPParticleSolver(BaseFPSolver):
         return True
 
     def _deposit(self, particles: np.ndarray, axes: list[np.ndarray], dtype: Any = np.float64) -> np.ndarray:
-        """The sample deposited on the grid's nodes by their tents (`deposit_on_nodes`, #2556), on the problem's
-        measure when the geometry has a grid (`MFGProblem.spatial_measure`). A geometry with no grid has its density on axes
-        made up from its bounds (#2757), which no measure owns, so there the weights are those axes' own tensor
-        quadrature (`quadrature_weights_nd`, which `TensorProductGrid.measure_weights` reads). ``dtype`` is the one the
+        """The sample deposited on the grid's nodes by their tents (`deposit_on_nodes`), on the problem's measure when
+        the geometry has a grid (`MFGProblem.spatial_measure`). A geometry with no grid has its density on axes made
+        up from its bounds (#2757), which no measure owns, so there the weights are those axes' own tensor quadrature
+        (`quadrature_weights_nd`, which `TensorProductGrid.measure_weights` reads). ``dtype`` is the one the
         positions were computed in: a position past a wall by its spacing there lies on the wall, and one past it by
         more is refused by name."""
         from mfgarchon.utils.numerical.particle.interpolation import deposit_on_nodes
@@ -668,7 +590,7 @@ class FPParticleSolver(BaseFPSolver):
         xmax: float,
     ) -> np.ndarray:
         """
-        Apply selected KDE method for 1D density estimation (Issue #709).
+        Apply selected KDE method for 1D density estimation.
 
         Args:
             particles: Particle positions, shape (N,)
@@ -689,8 +611,8 @@ class FPParticleSolver(BaseFPSolver):
         bounds_tuple = (xmin, xmax)
 
         if self.kde_method == KDEMethod.BETA:
-            # beta_kde reads its smoothing parameter as an absolute width: hand it the Gaussian kernel's (#2556); the
-            # beta kernel's spread is not that width (Chen's b), which C3-2 settles with beta_kde's own keyword
+            # beta_kde reads its smoothing parameter as an absolute width: hand it the Gaussian kernel's. The beta
+            # kernel's spread is not that width (Chen's b).
             return beta_kde(
                 particles,
                 eval_points,
@@ -704,8 +626,7 @@ class FPParticleSolver(BaseFPSolver):
                 bandwidth=self.kde_bandwidth,
                 bounds=bounds_1d,
             )
-            # Boundary smoothing: average boundary and adjacent points
-            # to fix the reflection KDE redistribution issue (Issue #709)
+            # Boundary smoothing: average boundary and adjacent points, which reflection KDE redistributes
             if self.kde_boundary_smoothing and len(density) >= 2:
                 # Left boundary: average density[0] and density[1]
                 avg_left = 0.5 * (density[0] + density[1])
@@ -737,7 +658,7 @@ class FPParticleSolver(BaseFPSolver):
         bounds: list[tuple[float, float]],
     ) -> np.ndarray:
         """
-        Apply selected KDE method for nD density estimation (Issue #709).
+        Apply selected KDE method for nD density estimation.
 
         Args:
             particles: Particle positions, shape (N, d)
@@ -754,8 +675,8 @@ class FPParticleSolver(BaseFPSolver):
         )
 
         if self.kde_method == KDEMethod.BETA:
-            # beta_kde reads absolute per-axis smoothing parameters: hand it the Gaussian kernel's widths (#2556);
-            # the beta kernel's spread is not that width (Chen's b), which C3-2 settles with beta_kde's own keyword
+            # beta_kde reads absolute per-axis smoothing parameters: hand it the Gaussian kernel's widths. The beta
+            # kernel's spread is not that width (Chen's b).
             return beta_kde(
                 particles,
                 grid_points,
@@ -769,9 +690,7 @@ class FPParticleSolver(BaseFPSolver):
                 bandwidth=self.kde_bandwidth,
                 bounds=bounds,
             )
-            # Note: nD boundary smoothing is complex (edges, corners)
-            # For now, smoothing is only applied in 1D via _apply_kde_method_1d
-            # Future work: implement face/edge/corner smoothing for nD
+            # No boundary smoothing in nD: only _apply_kde_method_1d has it.
             return density
         elif self.kde_method == KDEMethod.RENORMALIZATION:
             return renormalization_kde(
@@ -824,7 +743,7 @@ class FPParticleSolver(BaseFPSolver):
         # Store trajectory
         self.M_particles_trajectory = particles_trajectory
 
-        # Build particle history for direct query mode (Issue #489)
+        # Build particle history for direct query mode
         if self._particle_history is not None:
             if use_segment_aware_bc:
                 # List of arrays with variable particle counts
@@ -842,67 +761,43 @@ class FPParticleSolver(BaseFPSolver):
                 for t in range(Nt):
                     self._particle_history.append(particles_trajectory[t, :, :])
 
-        # Return FPParticleResult if particle history was stored (Issue #489)
+        # Return FPParticleResult if particle history was stored
         if self._particle_history is not None:
             time_grid = np.linspace(0, self.problem.T, Nt)
             return FPParticleResult(
                 M_grid=M_density_on_grid,
                 time_grid=time_grid,
                 particle_history=self._particle_history,
-                bandwidth=self.kde_bandwidth,  # a factor or a rule, read through the owner at each query (#2556)
+                bandwidth=self.kde_bandwidth,  # a factor or a rule, read through the owner at each query
                 deposited_levels=tuple(self.deposited_levels),
             )
 
-        # Backward compatible: return grid density only
+        # Return grid density only
         return M_density_on_grid
 
     def mass_conservation_error_override(self) -> float | None:
-        """Fraction of particles absorbed, computed from `M_particles_trajectory` rather than
-        the KDE-reconstructed grid density (#2188): see `BaseFPSolver.mass_conservation_error_override`
-        for why the grid density ~~cannot see this at all~~ did not see this before #2519. [CORRECTED 2026-10-07 -- #2519: `M` is now scaled by N_t/N_0, so the grid integral does see absorption, short by the KDE's wall bias; the override stays the exact figure because it reads the count itself.]
+        """Fraction of particles absorbed, counted on `M_particles_trajectory`: `max_t |count_t / count_0 - 1|`. The
+        grid density gives it only up to the reconstruction's bias at the walls.
 
-        Same functional form as the grid-based measurement it replaces --
-        `max_t |count_t / count_0 - 1|` in place of `max_t |mass_t / mass_0 - 1|` -- applied to
-        the one quantity the grid projection throws away: how many particles are still alive.
+        The survivors are counted by representation:
 
-        THREE representations of "how many survived", not two -- the second was found only by
-        running `preserve_indices=True` and checking, not by reading the docstring of
-        `_finalize_particle_solve`, which does not mention it:
-
-        1. Non-absorbing BC: a fixed-shape array (Nt, num_particles[, dim]). Every slice has the
-           same length and no NaN. Correctly gives 0.0 -- no-flux absorbs nothing.
-        2. Absorbing BC, `preserve_indices=False` (compact removal, the default): a list of
-           variable-length arrays, one per timestep. The array's own length IS the surviving
-           count.
-        3. Absorbing BC, `preserve_indices=True`: ALSO a list, but every entry has the SAME
-           length -- absorbed particles are marked NaN in place rather than dropped, so
-           `len(t)` is constant and reads as zero absorption. Counting by length alone silently
-           reproduces #2188 one representation down. The count that matters is non-NaN rows.
+        1. Non-absorbing BC: a fixed-shape array (Nt, num_particles[, dim]), with no NaN. The answer is 0.0.
+        2. Absorbing BC, `preserve_indices=False` (the default): a list of variable-length arrays, one per
+           timestep. The array's length is the surviving count.
+        3. Absorbing BC, `preserve_indices=True`: a list whose entries keep one length, with absorbed particles
+           marked NaN. The count is the rows without NaN.
         """
         trajectory = self.M_particles_trajectory
         if trajectory is None:
-            # No solve has run on this instance yet, so there is nothing of this solver's own to
-            # report. This is the ONE honest use of None here: the caller falls through to the
-            # generic measurement, which is equally undefined at this point.
+            # No solve has run on this instance yet: None sends the caller to the generic measurement.
             return None
         slices = trajectory if isinstance(trajectory, list) else [trajectory[t] for t in range(trajectory.shape[0])]
         counts = np.array([self._surviving_particle_count(s) for s in slices], dtype=float)
-        # `counts.size == 0` before indexing counts[0]: an empty trajectory would otherwise raise
-        # IndexError here rather than the ValueError this branch is written to raise. Unreachable
-        # from a real solve, which always records at least the initial slice -- but the guard and
-        # the index have to be in this order for the designed error to be the one that fires.
+        # `counts.size == 0` before indexing counts[0], so that an empty trajectory raises the ValueError below.
         initial_count = counts[0] if counts.size else 0.0
         if initial_count <= 0:
-            # RAISE rather than return None, and the asymmetry with the `trajectory is None` case
-            # above is the point. `None` does not mean "not measurable" to the caller -- it means
-            # "no override, use the generic grid measurement", which for this solver is exactly
-            # the KDE-on-the-grid path #2188 discredited. Returning None here handed a solve that
-            # started with zero particles back to that path, which duly produced a plausible
-            # float (measured: 0.875) for a configuration carrying no density at all.
-            #
-            # Symmetric with the grid branch in `FixedPointIterator`, which raises ValueError on a
-            # non-positive initial mass rather than reporting one: a solve with no mass to conserve
-            # is already wrong, and saying so is the only honest answer.
+            # Raised, and not None: None sends the caller to the measurement on the grid's density, which returns a
+            # plausible number for a solve that started with no particles.
             raise ValueError(
                 f"the particle trajectory starts with {int(initial_count)} live particles, so mass "
                 "conservation is undefined and the solve that produced it is already wrong "
@@ -947,20 +842,16 @@ class FPParticleSolver(BaseFPSolver):
 
     def _normalize_density(self, M_array, Dx: float, use_backend: bool = False, deposited: bool = False):
         """
-        Put the caller's mass on one reconstructed slice; see `_to_caller_mass` (#2181).
+        Put the caller's mass on one reconstructed slice; see `_to_caller_mass`. It does not normalise to 1.
 
-        Named "normalize" for its callers' sake. It does not normalise to 1 and has not since #2181;
-        `Dx` is retained for signature compatibility and unused -- the measure is the geometry's.
-
-        Backend-agnostic helper to reduce code duplication between CPU and GPU pipelines.
-        Respects the kde_normalization strategy: NONE or ALL.
+        Serves the CPU and GPU pipelines. Respects the kde_normalization strategy: NONE or ALL.
 
         Parameters
         ----------
         M_array : np.ndarray or backend tensor
             Density array
         Dx : float
-            Grid spacing
+            Unused; the measure is the geometry's.
         use_backend : bool
             If True, use backend array module; if False, use NumPy
 
@@ -1006,26 +897,22 @@ class FPParticleSolver(BaseFPSolver):
             coordinates=coordinates,
             num_samples=num_particles,
             jitter=True,
-            # Derived from this solver's stream so the sampler follows `seed` too (Issue #1838).
-            # The old comment here claimed the global state gave "reproducibility with solver";
-            # it gives the opposite -- any unrelated np.random call shifts what this returns.
-            # 2**32 - 1, not 2**63: sample_from_density builds a legacy np.random.RandomState,
-            # which refuses anything larger. A 2**63 draw raised for all but 2**-31 of seeds.
+            # Taken from this solver's stream, so the sampler follows `seed` too. 2**32 - 1 is the largest seed
+            # np.random.RandomState takes, which sample_from_density builds.
             seed=None if self.seed is None else int(self._rng.integers(0, 2**32 - 1)),
-            # t = 0 of #2688: a jitter that lands outside the particles' domain, the box included, is redrawn within
-            # its cell (#2733: the contact loop starts every step inside it).
-            # The domain's own method, which takes points as an array by the geometry's contract, on a subclass the user
-            # wrote too: a closure the library wrote, and not a callable the user handed (#2875).
+            # A jitter that lands outside the particles' domain, the box included, is redrawn within its cell: the
+            # contact loop starts every step inside it. The domain's own method, which takes points as an array by the
+            # geometry's contract, on a subclass the user wrote too.
             navigable=lambda points, domain=self._particle_domain(): domain.contains(points),
         )
 
     def _leave_out_nodes_inside_an_obstacle(self, x_grid: np.ndarray, probs: np.ndarray) -> np.ndarray:
-        """The 1-D grid path's node probabilities with the nodes outside the domain left out, or a refusal (#2688).
+        """The 1-D grid path's node probabilities with the nodes outside the domain left out, or a refusal.
 
         This path places particles on the nodes it samples, so a node outside the domain that carries mass is mass
         outside it. Its share, over every node carrying any, goes to `mass_fabrication_gate.leave_out_or_raise`, as
-        `sample_from_density`'s blocked cells do (#2706): above the threshold the solve is refused, at or below it
-        those nodes are left out and the rest renormalised.
+        `sample_from_density`'s blocked cells do: above the threshold the solve is refused, at or below it those
+        nodes are left out and the rest renormalised.
         """
         from mfgarchon.utils.numerical.mass_fabrication_gate import leave_out_or_raise
 
@@ -1050,10 +937,10 @@ class FPParticleSolver(BaseFPSolver):
         )
 
     def _refuse_initial_particles_inside_an_obstacle(self, particles: np.ndarray, origin: str, advice: str) -> None:
-        """t = 0 of #2688. Each later step starts where the one before it placed its particles, so every step
-        starts inside the domain only if the first does. `sample_from_density(navigable=)` redraws a jitter that
-        lands in an obstacle. What reaches here has no jitter to redraw: a grid node, a uniform fallback, or the
-        caller's own particles."""
+        """Refuse initial particles outside the domain. Each later step starts where the one before it placed its
+        particles, so every step starts inside the domain only if the first does. `sample_from_density(navigable=)`
+        redraws a jitter that lands in an obstacle. What reaches here has no jitter to redraw: a grid node, a uniform
+        fallback, or the caller's own particles."""
         points = np.asarray(particles, dtype=float).reshape(len(particles), -1)
         inside = ~np.atleast_1d(np.asarray(self._particle_domain().contains(points), dtype=bool))
         if np.any(inside):
@@ -1092,25 +979,23 @@ class FPParticleSolver(BaseFPSolver):
         dW : np.ndarray
             Brownian increments, shape (num_particles, dimension)
         """
-        # rng=, or this branch keeps drawing from the global stream while the varying-sigma
-        # branch below uses self._rng -- two parallel physics paths, one owner between them.
+        # rng=, so that this branch draws from the solver's stream as the varying-sigma branch below does.
         result = _gen_brownian(num_particles, dimension, Dt, volatility, rng=self._rng)
-        # Ensure 2D output for backward compatibility (this method always returns 2D)
+        # This method always returns 2D
         if result.ndim == 1:
             return result[:, np.newaxis]
         return result
 
     def _needs_segment_aware_bc(self) -> bool:
-        """Whether this solver's BC takes the per-point path: `needs_segment_aware_bc` -- True unless one reflecting
-        or periodic condition covers the boundary (`uniform_segment`), or no segment is placed by more than a face
-        label and every condition in play, default_bc whenever it is set, reflects a particle (#2490)."""
+        """Whether this solver's BC takes the per-point path: `needs_segment_aware_bc` -- True unless one reflecting or
+        periodic condition covers the boundary (`uniform_segment`), or no segment is placed by more than a face label
+        and every condition in play, default_bc whenever it is set, reflects a particle."""
         return _needs_segment_bc(self.boundary_conditions, self.problem.geometry)
 
     def _owner_query_geometry(self) -> Any:
         """The geometry the per-point owner decides on: none where this solver's BC is bound, so its binding reads its
-        region names, box and periodic axes, as for every reader of a bound BC (#2490); the problem's where it is bound
-        to none -- a shared BC translated for the FP, or one handed unbound -- so the problem's periodic axes wrap
-        (#3125)."""
+        region names, box and periodic axes, as for every reader of a bound BC; the problem's where it is bound to
+        none -- a shared BC translated for the FP, or one handed unbound -- so the problem's periodic axes wrap."""
         return self.problem.geometry if self.boundary_conditions._query_geometry(None) is None else None
 
     def _get_topology_per_dimension(
@@ -1118,7 +1003,7 @@ class FPParticleSolver(BaseFPSolver):
         dimension: int,
     ) -> list[str]:
         """
-        Get grid topology for each dimension from the problem's geometry (#3125).
+        Get grid topology for each dimension from the problem's geometry.
 
         Delegates to unified get_topology_per_dimension() from fp_particle_bc module.
 
@@ -1145,13 +1030,13 @@ class FPParticleSolver(BaseFPSolver):
         bounds: list[tuple[float, float]],
         use_segment_aware_bc: bool,
     ) -> tuple[np.ndarray, np.ndarray | None, int]:
-        """The one end of a particle step, for every forward path on the CPU (#2688, #2733, #2704).
+        """The one end of a particle step, for every forward path on the CPU.
 
         Each step ends at its first contacts with the particles' boundary (`reflect_at_first_contacts`): one search
         over the particles' domain -- the problem's ImplicitDomain or implicit_domain= (`_obstacle_domain`), else the
-        box -- reads the boundary owner at a contact on the box and reflects at every other. A periodic face wraps the
-        rest of the step to its image on the opposite face, so a step is read by its path and not by where it ended
-        (#2704, #2803). The step's counts go to ``obstacle_placement_history``.
+        box -- reads the boundary owner at a contact on the box and reflects at every other. A periodic face wraps
+        the rest of the step to its image on the opposite face, so a step is read by its path and not by where it
+        ended. The step's counts go to ``obstacle_placement_history``.
 
         Parameters
         ----------
@@ -1196,7 +1081,7 @@ class FPParticleSolver(BaseFPSolver):
                 "absorbs nowhere (`needs_segment_aware_bc`), so preserve_indices and the exit counts would miss them."
             )
         recorded = stepped.positions if n_absorbed == 0 else stepped.positions[~absorbed]
-        # The domain's bounding box is this box to `_box_slack`, and a contact is placed to CONTACT_EPS (#2911).
+        # The domain's bounding box is this box to `_box_slack`, and a contact is placed to CONTACT_EPS.
         past = np.maximum(box[:, 0] - recorded, recorded - box[:, 1]).max(axis=1, initial=-np.inf)
         past_the_box = past > CONTACT_EPS * float(np.linalg.norm(box[:, 1] - box[:, 0])) + _box_slack(box)
         if past_the_box.any():
@@ -1210,8 +1095,8 @@ class FPParticleSolver(BaseFPSolver):
 
     def _particle_domain(self, box: np.ndarray | None = None) -> ImplicitDomain:
         """The domain every particle must be in, at every step and at t = 0: the problem's ImplicitDomain or
-        implicit_domain= (`_obstacle_domain`), else the box, ``box`` or the grid's (#2733). The contact loop searches
-        it, and the initial sampling and the caller's initial particles are held to it."""
+        implicit_domain= (`_obstacle_domain`), else the box, ``box`` or the grid's. The contact loop searches it, and
+        the initial sampling and the caller's initial particles are held to it."""
         if self._implicit_domain is not None:
             return self._implicit_domain
         from mfgarchon.geometry.implicit import Hyperrectangle
@@ -1220,21 +1105,20 @@ class FPParticleSolver(BaseFPSolver):
             box = np.asarray(self._get_grid_params()["bounds"], dtype=float).reshape(-1, 2)
         key = np.asarray(box, dtype=float).tobytes()
         if self._box_domain is None or self._box_domain[0] != key:
-            # Built once per box, not once per step: the build is a quarter of a box-only query_only step.
+            # Built once per box, not once per step.
             self._box_domain = (key, Hyperrectangle(np.asarray(box, dtype=float)))
         return self._box_domain[1]
 
     def _obstacle_domain(self, implicit_domain: ImplicitDomain | None) -> ImplicitDomain | None:
-        """The one owner of the domain the particles must end in (#2708, #2679 stage 2c). Two channels declare it: the
-        problem's geometry, when it is an `ImplicitDomain` (an obstacle, a curved outer boundary, or a box), and the
-        ``implicit_domain=`` keyword, the only channel for a grid geometry with a separate obstacle domain. The
-        geometry was not read, so a solve on an implicit geometry recorded particles outside it.
+        """The one owner of the domain the particles must end in. Two channels declare it: the problem's geometry, when
+        it is an `ImplicitDomain` (an obstacle, a curved outer boundary, or a box), and the ``implicit_domain=``
+        keyword, the only channel for a grid geometry with a separate obstacle domain.
 
         A domain that is exactly a `Hyperrectangle` on the grid's box, in either channel, carries nothing the outer
         boundary condition does not already place, so no domain reaches the placement: a periodic box is a torus, and
         a box geometry beside an obstacle keyword leaves the keyword to declare the domain. A box that declares a
         periodic axis the problem's geometry does not is refused, since nothing would read it. A `Hyperrectangle`
-        subclass, or a box that is not the grid's, does reach it, and B1 refuses the second
+        subclass, or a box that is not the grid's, does reach it, and the second is refused
         (`_refuse_what_the_obstacle_placement_cannot_do`).
 
         Both channels may name the same object. Two different objects that both reach the placement are refused: the
@@ -1280,9 +1164,9 @@ class FPParticleSolver(BaseFPSolver):
 
     def _refuse_what_the_obstacle_placement_cannot_do(self, dimension: int, bounds: list[tuple[float, float]]) -> None:
         """What the contact loop cannot do, refused at the start of a solve: an implicit_domain whose bounding box is
-        not the grid's box (#2706); and one whose boundary meets a periodic face, since there the rest of a wrapped
-        step would start inside the domain's complement (#2704), in d >= 3 any one under a periodic face (#2807); and one
-        built on a box with a periodic axis."""
+        not the grid's box; and one whose boundary meets a periodic face, since there the rest of a wrapped step
+        would start inside the domain's complement, in d >= 3 any one under a periodic face (#2807); and one built on
+        a box with a periodic axis."""
         # `Hyperrectangle.signed_distance` has no wall on such an axis: a step across it meets no contact.
         wrapped = self._implicit_domain._axes_a_leaf_wraps()
         if wrapped:
@@ -1291,10 +1175,9 @@ class FPParticleSolver(BaseFPSolver):
                 f"in axes {wrapped}. The solver wraps a particle on the axes the grid declares, not on those. Build the "
                 "domain on boxes without periodic axes, and declare them on the grid (periodic_dims=) (#2911)."
             )
-        # A step ends at its contacts with the implicit_domain, and a contact reads the BC only on the grid's box (D2's
-        # box rule, #2733). A domain reaching past the grid's box lets a particle leave the box with no contact; one
-        # inside it has no surface on the box, so its BC is read nowhere and every contact reflects. Equal boxes give
-        # neither.
+        # A step ends at its contacts with the implicit_domain, and a contact reads the BC only on the grid's box. A
+        # domain reaching past the grid's box lets a particle leave the box with no contact; one inside it has no
+        # surface on the box, so its BC is read nowhere and every contact reflects. Equal boxes give neither.
         if not _same_box(self._implicit_domain, dimension, bounds):
             box = np.asarray(self._implicit_domain.get_bounding_box(), dtype=float).reshape(dimension, 2)
             grid = np.asarray(bounds, dtype=float).reshape(dimension, 2)
@@ -1306,9 +1189,9 @@ class FPParticleSolver(BaseFPSolver):
                 "surface the condition is read on (#2706, #2733). Build the implicit_domain on the grid's box, e.g. "
                 "DifferenceDomain(Hyperrectangle(grid bounds), obstacle)."
             )
-        # A wrapped step goes on from its image on the opposite face (#2704). Where the domain's trace on a face of an
-        # axis that wraps, read just inside it, is not the whole face, an obstacle meets the face and the image of a
-        # wrap through the face, or through its partner, can lie inside it.
+        # A wrapped step goes on from its image on the opposite face. Where the domain's trace on a face of an axis that
+        # wraps, read just inside it, is not the whole face, an obstacle meets the face and the image of a wrap through
+        # the face, or through its partner, can lie inside it.
         periodic_axes_declared = periodic_axes(self.problem.geometry)
         if periodic_axes_declared:
             # In d >= 3 `face_trace` returns the longest piece over midpoint lines, and a line clear of the obstacle
@@ -1342,35 +1225,22 @@ class FPParticleSolver(BaseFPSolver):
 
     def _infer_reflect_bounds(self, bounds: list[tuple[float, float]]) -> list[tuple[float, float]] | None:
         """
-        Issue #1083: decide whether KDE reflection applies, from the solver BC.
+        Whether KDE reflection applies, from the solver's BC.
 
-        Returns ALL of `bounds` if there is no explicit BC (no `boundary_conditions` or no
-        segments -- the legacy reflect-everywhere default) OR if ANY segment is reflective
-        (NO_FLUX / REFLECTING / NEUMANN); returns None only when segments exist and NONE is
-        reflective (caller falls back to standard KDE without ghost reflection). This is an
-        all-or-nothing gate keyed on "is any wall reflective", NOT a per-axis subset.
+        Returns ALL of `bounds` if there is no explicit BC (no `boundary_conditions` or no segments) OR if ANY segment
+        is reflective (NO_FLUX / REFLECTING / NEUMANN); returns None only when segments exist and NONE is reflective
+        (the caller then uses standard KDE without ghosts).
 
-        LIMITATION (Issue #1557): when a domain mixes reflective and non-reflective faces
-        (e.g. reflecting walls + a Dirichlet absorbing exit, or a periodic axis), this still
-        returns every axis, so `reflection_kde` creates ghosts on the non-reflective faces
-        too -- where they are mathematically wrong: ghost mass is mirrored back within ~1
-        bandwidth and flattens the density dip an absorbing exit should produce. True per-face
-        masking needs the segment -> axis/side mapping threaded into the density estimator;
-        because that changes the density near absorbing exits (the evacuation regime), it is
-        gated together with the mass-channel fix #1552 (mfg-research exp09 validation), not
-        made here. The earlier "Returns the subset ... excluded" wording described that intended
-        end state, not this code -- corrected to match the actual behavior (kernel doc honesty).
+        LIMITATION (#1557): where reflective and non-reflective faces are mixed (reflecting walls with a Dirichlet
+        exit or a periodic axis, say), the ghosts are made on the non-reflective faces too. Their mass is mirrored back
+        within about one bandwidth, and flattens the density dip that an absorbing exit should produce.
         """
         bc = self.boundary_conditions
         if bc is None or not getattr(bc, "segments", None):
-            # No explicit BC: assume reflecting on all axes (legacy default)
+            # No explicit BC: reflecting on all axes
             return list(bounds)
 
-        # Check if any segment is reflective. The simplest correct heuristic
-        # for the typical case (uniform reflecting walls + optional Dirichlet
-        # exit): if at least one segment is reflective, pass bounds for all
-        # axes. Per-axis disambiguation needs the BC framework's face-resolution
-        # which is non-trivial; defer until segment-axis mapping is exposed.
+        # All axes if any segment is reflective (the limitation above).
         from mfgarchon.geometry.boundary import BCType
 
         reflective_types = {BCType.NO_FLUX, BCType.REFLECTING, BCType.NEUMANN}
@@ -1396,7 +1266,7 @@ class FPParticleSolver(BaseFPSolver):
         grid_values : np.ndarray
             Values on grid, shape (N1, N2, ..., Nd)
         coordinates : list[np.ndarray]
-            The grid's node axes, so a graded grid is read on its own nodes (#2756)
+            The grid's node axes, so a graded grid is read on its own nodes
         bounds : list[tuple[float, float]]
             Domain bounds per dimension
         particles : np.ndarray
@@ -1427,7 +1297,7 @@ class FPParticleSolver(BaseFPSolver):
     ) -> np.ndarray:
         """
         The density of one time level's particles on the nD grid: the ``kde_method`` estimate at the grid's nodes, or
-        the sample deposited on them (`_reads_by_deposit`, #2556).
+        the sample deposited on them (`_reads_by_deposit`).
 
         Parameters
         ----------
@@ -1456,8 +1326,7 @@ class FPParticleSolver(BaseFPSolver):
             return self._deposit(particles, coordinates)
 
         try:
-            # Issue #709: Select KDE method for boundary correction
-            # Create grid points for evaluation
+            # Select KDE method for boundary correction
             meshes = np.meshgrid(*coordinates, indexing="ij")
             grid_points = np.column_stack([m.ravel() for m in meshes])
 
@@ -1465,7 +1334,7 @@ class FPParticleSolver(BaseFPSolver):
 
             density_reshaped = density_flat.reshape(grid_shape)
 
-            # Mass conservation diagnostic (Issue #718)
+            # Mass conservation diagnostic
             spacings = [(bounds[d][1] - bounds[d][0]) / max(len(coordinates[d]) - 1, 1) for d in range(dimension)]
             dV = float(np.prod(spacings))
             raw_mass = float(np.sum(density_reshaped) * dV)
@@ -1481,12 +1350,7 @@ class FPParticleSolver(BaseFPSolver):
             return density_reshaped
 
         except Exception as e:
-            # Issue #1513: fail loud, matching the 1D twin (_estimate_density_from_particles raises
-            # RuntimeError for the same failure). The former histogram fallback silently swapped the
-            # density estimator mid-solve in nD ONLY -- a dimension-dependent raise-vs-swallow
-            # divergence -- so a coupled solve ran on a lower-quality estimate without the user knowing.
-            # Same failure -> same policy. For an explicit histogram estimate, request it via kde_method
-            # rather than relying on a silent fallback.
+            # Raised, as the 1D path raises for the same failure: no other estimator is taken in its place.
             raise RuntimeError(
                 f"KDE density estimation failed in FPParticleSolver (nD): {e}\n"
                 f"Number of particles: {len(particles)}\n"
@@ -1501,8 +1365,8 @@ class FPParticleSolver(BaseFPSolver):
             ) from e
 
     def _estimate_density_from_particles(self, particles_at_time_t: np.ndarray, *, level: int) -> np.ndarray:
-        """The density of one time level's particles on the 1D grid: the ``kde_method`` estimate at the grid's nodes,
-        or the sample deposited on them (`_reads_by_deposit`, #2556); ``level`` is what `deposited_levels` records."""
+        """The density of one time level's particles on the 1D grid: the ``kde_method`` estimate at the grid's nodes, or
+        the sample deposited on them (`_reads_by_deposit`); ``level`` is what `deposited_levels` records."""
         # Use geometry-aware parameter extraction
         params = self._get_grid_params()
         Nx = params["Nx"]
@@ -1517,8 +1381,7 @@ class FPParticleSolver(BaseFPSolver):
             m_density_estimated = self._deposit(particles_at_time_t, [xSpace])
         else:
             try:
-                # Issue #709: Use CPU path with boundary-corrected KDE
-                # GPU KDE doesn't support boundary correction, so always use CPU for 1D
+                # The GPU KDE has no boundary correction, so 1D takes the CPU path
                 if SCIPY_AVAILABLE and gaussian_kde is not None:
                     m_density_estimated = self._apply_kde_method_1d(particles_at_time_t, xSpace, xmin, xmax)
                 else:
@@ -1549,15 +1412,10 @@ class FPParticleSolver(BaseFPSolver):
         )
 
     def _measure(self, density, use_backend: bool = False) -> float | None:
-        """This slice's mass, on the problem's measure (`MFGProblem.spatial_measure`). The only place that answers that.
+        """This slice's mass, on the problem's measure (`MFGProblem.spatial_measure`). Measured on the host, a backend
+        tensor's too: the weights are a numpy array, and torch multiplies no CPU tensor by a device tensor.
 
-        Measured on the host even for a backend tensor: `torch.asarray(w)` on a numpy array builds a
-        CPU tensor, and multiplying it by a device tensor raises "Expected all tensors to be on the
-        same device" -- measured on MPS float32, which is the device this path exists for. One
-        transfer per calibration, and calibration happens once per solve.
-
-        `None` means "cannot measure", never a number. Every caller treats that as "leave the slice
-        alone" rather than scaling by a value that is not one.
+        `None` means "cannot measure", and the caller then leaves the slice alone.
         """
         w = self._mass_weights
         if w is None:
@@ -1572,45 +1430,32 @@ class FPParticleSolver(BaseFPSolver):
     def _to_caller_mass(
         self, density: Any, use_backend: bool = False, particles: Any = None, deposited: bool = False
     ) -> Any:
-        """Put the caller's mass on one reconstructed slice. One owner for both jobs (#2181), and the
-        survivor scaling N_t/N_0 on top of either (#2519, `_scale_by_survivors`).
+        """Put the caller's mass on one reconstructed slice. The survivor scaling N_t/N_0 goes on top
+        (`_scale_by_survivors`).
 
-        A particle method carries no mass: sampling keeps the density's SHAPE, positions have no
-        scale, and the reconstruction returns whatever constant its kernel happens to conserve. Two
-        modes of putting it back: `kde_normalization` chooses for a kernel slice, and a deposited slice
-        (``deposited``, #2556) is always pinned, since a deposit has no drift to keep:
+        A particle method carries no mass: sampling keeps the density's SHAPE, positions have no scale, and the
+        reconstruction returns whatever constant its kernel happens to conserve. Two modes of putting it back:
+        `kde_normalization` chooses for a kernel slice, and a deposited slice (``deposited``) is always pinned, since
+        a deposit has no drift to keep:
 
         - **pinned** -- divide by this slice's own mass and multiply by the target, so the slice
           carries the target exactly and the reconstruction's drift is corrected;
         - **carried** -- multiply by ONE factor, calibrated on the first kernel slice of this solve
           and reused, so the reconstruction's drift stays visible at the caller's scale.
 
-        WHY BOTH, AND WHY NOT ONE OF THEM EVERYWHERE. Pinning every slice erases the drift, which is
-        information about the reconstruction and the point of `kde_normalization=NONE`. Carrying
-        everywhere leaves ALL unable to do the correction its name promises. Applying the factor to
-        some slices and pinning others is coherent only because BOTH now use the same measure and the
-        same target -- an earlier version pinned to 1 in the rectangle measure while carrying a factor
-        calibrated in the grid measure, and `INITIAL_ONLY` came out 5% heavy on every slice after the
-        first because the two conventions met in one history (#2185 review, round 3).
-
-        WHY THE MEASURE IS THE PROBLEM'S. `sum(m) * dx` is the rectangle rule and is not the mass on
-        an endpoint-inclusive grid (#2145). Using it here would make this solver conserve a different
-        functional from the one `problem.initial_mass` reports, which is the defect #2181 is about,
-        one layer down. A deposit (`kde_method='cic'`, or a level `_kernel_unresolved`) is divided by
-        this measure's weights, so its raw reconstruction integrates to 1 on it exactly (#2556); the
-        cell-centred CIC it replaced, read at the nodes, integrated to `n/(n-1)` per axis away from the
-        walls (1.21 on 11 x 11) and to less near them (0.3025 for a sample at a corner).
+        One history can hold pinned and carried slices, so both use the same measure and the same target. The measure
+        is the problem's, on which `problem.initial_mass` is read: `sum(m) * dx`, the rectangle rule, is not the mass
+        on an endpoint-inclusive grid. A deposit (`kde_method='cic'`, or a level `_kernel_unresolved`) is divided by
+        this measure's weights, so its raw reconstruction integrates to 1 on it exactly.
         """
         return self._scale_by_survivors(self._restore_mass(density, use_backend, deposited), particles)
 
     def _scale_by_survivors(self, density: Any, particles: Any) -> Any:
-        """Multiply by N_t / N_0, the fraction of this solve's particles still alive (#2519).
+        """Multiply by N_t / N_0, the fraction of this solve's particles still alive.
 
-        The reconstruction integrates to about 1 whatever particle count built it, so an absorbing
-        wall that removed 92% of the particles returned a density of mass 1.07. Each particle carries
-        mass/N_0; the slice's mass is the survivors' share. N_0 is the count behind the first slice of
-        the solve, deposited or not. A row with any NaN coordinate is absorbed (the
-        `preserve_indices` representation)."""
+        The reconstruction integrates to about 1 whatever particle count built it. Each particle carries mass/N_0;
+        the slice's mass is the survivors' share. N_0 is the count behind the first slice of the solve, deposited or
+        not. A row with any NaN coordinate is absorbed (the `preserve_indices` representation)."""
         if particles is None:
             return density
         alive = self._count_alive(particles)
@@ -1629,23 +1474,16 @@ class FPParticleSolver(BaseFPSolver):
 
     def _restore_mass(self, density: Any, use_backend: bool = False, deposited: bool = False) -> Any:
         """The target's mass on one slice: pinned under ALL, carried by one factor under NONE. A deposited level
-        (`_kernel_unresolved`, #2556) is put on the target through its own mass, which is 1 on the measure, and
-        calibrates nothing: the carried factor corrects a kernel reconstruction's drift, which a deposit does not have,
-        so the first kernel level of the solve calibrates it whichever order the two come in."""
+        (`_kernel_unresolved`) is put on the target through its own mass, which is 1 on the measure, and calibrates
+        nothing: the carried factor corrects a kernel reconstruction's drift, which a deposit does not have, so the
+        first kernel level of the solve calibrates it whichever order the two come in."""
         if self._mass_target is None:
             return density
         if deposited or self._should_normalize_density():
             mass = self._measure(density, use_backend)
             if mass is None:
                 return density
-            # Record the factor even though this slice is pinned. Without this line INITIAL_ONLY
-            # pins t=0, returns, and then calibrates the carried factor on t=1 -- so slices 0 AND 1
-            # both come out at the target and the t=0 -> t=1 step is deleted from the report. That
-            # is where the KDE transient lives (1.000000 -> 1.047732 on the periodic fixture, 4.8%),
-            # and erasing it re-bases every later drift on t=1. Measured cost of the omission: the
-            # periodic convergence oracle went from ratio 0.626 (passing, as on main) to 1.058
-            # (failing), which I then filed as a solver defect -- #2186, closed as invalid. Found by
-            # round 5 of the PR #2185 review.
+            # The first kernel slice of the solve sets the factor.
             if self._mass_factor is None and not deposited:
                 self._mass_factor = self._mass_target / mass
             return density * (self._mass_target / mass)
@@ -1710,65 +1548,24 @@ class FPParticleSolver(BaseFPSolver):
         source_term: Callable | None = None,
         volatility_kind: str | None = None,
     ) -> np.ndarray:
-        """Solve the FP system, and return it at the mass the caller handed in (#2181).
+        """Solve the FP system, and return it at the mass the caller handed in.
 
-        WHY THIS WRAPPER EXISTS. A particle method does not carry mass. `sample_from_density` draws
-        N particles from the density's SHAPE -- a set of positions has no scale -- and the KDE
-        reconstruction returns a density integrating to about 1 whatever went in. Measured: an
-        initial density of mass 0.300000 comes back as 1.000000, and it does so under
-        `kde_normalization=NONE` as well, where `_normalize_density` is never called at all. So the
-        mass is not rescaled by this solver; it is ABSENT from the intermediate representation and
-        has to be put back deliberately.
+        A particle method does not carry mass. `sample_from_density` draws N particles from the density's shape,
+        and the reconstruction returns a density integrating to about 1 whatever went in. So the caller's mass,
+        measured on `problem.spatial_measure()`, is put back at each reconstruction by `_to_caller_mass`, before
+        the density reaches the drift: a drift callable may depend on the density, and scaling the returned history
+        instead would solve another problem.
 
-        That mattered little while `MFGProblem` normalised every initial density to 1. Since #1887 it
-        does not: the caller's mass is a modelling decision the library reports as
-        `problem.initial_mass`, and a solver that silently returns a different one contradicts it --
-        by a factor of 3.33 on the fixture above, and fatally for a multi-population share, which is
-        carried by the density itself.
-
-        WHERE THE SCALE IS APPLIED, and why it is not the returned history. The first version of this
-        fix scaled `M` at the exit, on the argument that the FP step is linear in `m` so one constant
-        is exact. **That argument is false where the drift depends on the density**, and
-        `drift_needs_density` defaults to True: the drift callable is handed the reconstructed
-        density, so restoring the scale afterwards means the solver evolves mass-1 dynamics and the
-        answer is a scaled solution to a DIFFERENT problem -- measured at 85-102% relative error.
-        Independent adversarial review of PR #2185 blocked it for this.
-
-        The scale is therefore restored at each reconstruction, before the density reaches the drift,
-        by `_to_caller_mass`. It is ONE factor, calibrated on the first KDE output of the solve
-        and reused: recomputing it per slice would be normalisation, and would erase the KDE's own
-        drift so that NONE, INITIAL_ONLY and ALL became identical again -- at the caller's mass
-        instead of at 1, which is the same defect wearing a better number.
-
-        WHAT `kde_normalization` MEANS, measured. Before #2181 all three of the then-members meant
-        "the mass is 1", which is not what any of their names said. Two members remain. On
-        `test_ALL_pins_and_NONE_carries`' fixture they are distinguishable on each kernel method, and
-        not on `cic`, whose deposit has mass 1 on the measure exactly, as does any level a kernel method
-        deposits (#2556):
-
-            kde_method        max |ALL - NONE|      (absolute in the density, so it
-            reflection        8.008e-03              scales with the caller's mass;
-            standard          4.300e-02              0.3 on the fixture measured)
-            renormalization   7.828e-03
-            beta              7.139e-03
-            cic               2.220e-16
-
-        The GPU path calls `gaussian_kde_gpu_internal` on every level it does not deposit
-        (`_gpu_density`) and never reads `kde_method`.
-
-        Three earlier versions of this table were wrong, each measured on less than it claimed: the
-        first said the modes were separated, the second retracted that from one of three mode-pairs,
-        and the third kept two columns for `INITIAL_ONLY` after that member was deleted. The column
-        that survives is the one with a member on both sides of it.
-
-        The target is measured on `problem.spatial_measure()`, so the quantity this solver preserves is
-        the same functional the library reports (#2145).
+        `kde_normalization` chooses how a kernel slice is put back (`KDENormalization`). It makes no difference to
+        `kde_method='cic'`, or to a level that a kernel method deposits. The GPU path calls
+        `gaussian_kde_gpu_internal` on every level it does not deposit (`_gpu_density`) and never reads
+        `kde_method`.
 
         On a geometry with no grid of nodes, such as a `Hyperrectangle`, only ``initial_particles`` with a callable
-        drift is solved: every array on nodes is refused (`_refuse_arrays_on_nodes_without_a_grid`, #3127).
+        drift is solved: every array on nodes is refused (`_refuse_arrays_on_nodes_without_a_grid`).
         """
         # The solution's row handed at the door, its terminal value or its initial density, is read before any work and
-        # refused here if it is not finite; every other array is judged by the step that reads it (#2975).
+        # refused here if it is not finite; every other array is judged by the step that reads it.
         refuse_a_non_finite_read(
             f"{type(self).__name__}.solve_fp_system",
             "its door",
@@ -1797,19 +1594,11 @@ class FPParticleSolver(BaseFPSolver):
         )
         self._mass_target = self._caller_mass(M_initial)
         # The weights the target was measured on, as an array, so the backend path weights a tensor with the numbers the
-        # CPU path uses (#2145).
+        # CPU path uses.
         self._mass_weights = None if self._mass_target is None else self.problem.spatial_measure().weights
         self._mass_factor = None  # calibrated on the first KDE reconstruction of THIS solve
-        self._n_particles_initial = None  # likewise: the count behind the first slice (#2519)
-        # Reset here rather than in the implementation: the callable-drift path returns before the
-        # reset that lives there, so a reused solver carried its counter across solves and
-        # INITIAL_ONLY degenerated to NONE from the second Picard iteration on. That was latent
-        # while ALL was the default (ALL ignores the counter); making INITIAL_ONLY the default made
-        # it decide the branch. Measured: identical inputs and seed, only the pre-existing counter
-        # differing, gave histories differing by 1.576e-03 -- so `solve_fp_system` was not a
-        # function of its arguments. A Picard loop reuses one instance, and 131 of 368 call sites
-        # pass a callable drift. Round 5 of the PR #2185 review; round 3 saw it and called it
-        # latent.
+        self._n_particles_initial = None  # likewise: the count behind the first slice
+        # Per solve, and reset here: every path goes through this method.
         self.obstacle_placement_history = []
         self.deposited_levels = []
         if self._implicit_domain is not None:
@@ -1861,8 +1650,8 @@ class FPParticleSolver(BaseFPSolver):
         drift_is_precomputed: bool = False,
         initial_particles: np.ndarray | None = None,
         drift_needs_density: bool = True,
-        # This solver is DriftConvention.VALUE_FUNCTION: U is the input it consumes, so
-        # potential_field is the correct name and drift_field is the alias (#919).
+        # This solver consumes U (DriftConvention.VALUE_FUNCTION), so potential_field is the name and drift_field the
+        # alias.
         potential_field: np.ndarray | None = None,  # value function U (VALUE_FUNCTION channel)
     ) -> np.ndarray:
         """
@@ -1877,15 +1666,14 @@ class FPParticleSolver(BaseFPSolver):
                 - None: Zero drift (pure diffusion)
                 - np.ndarray: If drift_is_precomputed=False (default), this is U(t,x) and gradient will be computed.
                              If drift_is_precomputed=True, this is α(t,x,d) vector field (Nt, *grid_shape, d).
-                - Callable: Function alpha(t, x, m) -> drift (Phase 2)
+                - Callable: Function alpha(t, x, m) -> drift
             drift_is_precomputed: If True, drift_field is treated as precomputed drift vector α(t,x).
                                   If False (default), drift_field is treated as value function U(t,x) and
                                   drift is the Hamiltonian's optimal control at ∇U.
                                   Use True to preserve high-precision gradients from GFDM or other meshfree methods.
-            volatility: Volatility specification for SDE noise (optional). The SDE is
-                dX = v dt + Σ dW with dW ~ N(0, dt·I_d), giving diffusion tensor
-                D = (1/2) Σ Σ^T (matches the FDM tensor-diffusion convention, Issue #1249/#1276);
-                a scalar σ is Σ = σ·I (isotropic D = σ²/2). Read by its declared kind (#2378):
+            volatility: Volatility specification for SDE noise (optional). The SDE is dX = v dt + Σ dW with dW ~ N(0,
+                dt·I_d), giving diffusion tensor D = (1/2) Σ Σ^T, the FDM tensor-diffusion convention; a scalar σ is Σ
+                = σ·I (isotropic D = σ²/2). Read by its declared kind:
                 - None: Use problem.volatility, with the problem's kind
                 - float: Constant isotropic volatility σ
                 - array, volatility_kind="field", shape == grid_shape: isotropic σ(x)
@@ -1900,16 +1688,15 @@ class FPParticleSolver(BaseFPSolver):
             initial_particles: Pre-sampled initial particles, shape (num_particles, dimension).
                               If provided, M_initial is not required (meshfree initialization).
                               Useful with density_mode="query_only" for fully meshfree workflow.
-            drift_needs_density: If False, skip density estimation at particle positions during
-                                 time evolution. Use when drift_callable doesn't depend on m.
-                                 Default True for backward compatibility.
+            drift_needs_density: If False, skip density estimation at particle positions during time evolution. Use
+                                 when drift_callable doesn't depend on m. Default True.
             show_progress: Display progress bar
 
         Returns:
-            M_solution: Density evolution on grid, shape (Nt+1, *grid_shape)
+            M_solution: Density evolution on grid, shape (Nt+1, *grid_shape), and (Nt+2, *grid_shape) with a callable
+                drift or a volatility that is not a scalar (#2412)
         """
-        # This solver is DriftConvention.VALUE_FUNCTION: it consumes U, so potential_field is
-        # the canonical name here and drift_field is the alias (#919, #1771).
+        # potential_field is the name here and drift_field the alias, as in solve_fp_system.
         if potential_field is not None:
             if drift_field is not None:
                 raise ValueError(
@@ -1923,7 +1710,7 @@ class FPParticleSolver(BaseFPSolver):
         if M_initial is None and initial_particles is None:
             raise ValueError("Either M_initial or initial_particles is required")
 
-        # Handle drift_field parameter. No drift handed forms none: its zero U reads no drift coefficient (#2977).
+        # Handle drift_field parameter. No drift handed forms none: its zero U reads no drift coefficient.
         self._drift_free = drift_field is None
         if drift_field is None:
             # Zero drift (pure diffusion): create zero U field for internal use
@@ -1935,8 +1722,7 @@ class FPParticleSolver(BaseFPSolver):
             # Precomputed drift field (including MFG drift = -∇U/λ)
             effective_U = drift_field
         elif callable(drift_field):
-            # Custom drift function - Phase 2
-            # Route to callable drift solver
+            # Custom drift function
             return self._solve_fp_system_callable_drift(
                 M_initial=M_initial,
                 drift_callable=drift_field,
@@ -1949,8 +1735,8 @@ class FPParticleSolver(BaseFPSolver):
         else:
             raise TypeError(f"drift_field must be None, np.ndarray, or Callable, got {type(drift_field)}")
 
-        # The volatility (SDE noise coefficient σ or Σ) and its kind. None is the problem's own,
-        # taken through the same dispatch as an override (#2376, #2378 part 2a).
+        # The volatility (SDE noise coefficient σ or Σ) and its kind. None is the problem's own, taken through the same
+        # dispatch as an override.
         volatility, volatility_kind = resolve_volatility_override(
             volatility, volatility_kind, problem=self.problem, consumer="FPParticleSolver.solve_fp_system"
         )
@@ -1975,9 +1761,8 @@ class FPParticleSolver(BaseFPSolver):
                     show_progress=show_progress,
                 )
             else:
-                # Issue #1248: ndarray drift + array/callable volatility. The ndarray-drift
-                # CPU/GPU paths consume one scalar sigma (installed as the solver-local override
-                # below), so a field or a tensor is refused by name rather than averaged (#2376).
+                # The ndarray-drift CPU and GPU paths consume one scalar sigma, installed below, so a field or a tensor
+                # is refused by name rather than averaged.
                 effective_sigma = scalar_volatility(
                     volatility,
                     consumer=(
@@ -1988,8 +1773,7 @@ class FPParticleSolver(BaseFPSolver):
         else:
             raise TypeError(f"volatility must be None, float, np.ndarray, or Callable, got {type(volatility)}")
 
-        # Issue #1412: install the resolved per-solve volatility as a solver-local override
-        # (consumed by _get_grid_params), instead of mutating the shared problem.
+        # Install this solve's volatility on the solver (`_get_grid_params` reads it), not on the shared problem.
         self._effective_sigma_override = effective_sigma
 
         # Reset time step counter for normalization logic
@@ -1998,9 +1782,9 @@ class FPParticleSolver(BaseFPSolver):
         self._show_progress = show_progress
         self._drift_is_precomputed = drift_is_precomputed
 
-        # Initialize particle history for direct query modes (Issue #489). preserve_indices does not force it here: a
-        # history makes the solve return an FPParticleResult, and the coupling iterators read the grid paths' return as
-        # the density array. The preserved trajectory is M_particles_trajectory (#2490).
+        # Initialize particle history for direct query modes. preserve_indices does not force it here: a history makes
+        # the solve return an FPParticleResult, and the coupling iterators read the grid paths' return as the density
+        # array. The preserved trajectory is M_particles_trajectory.
         if self.density_mode in ("hybrid", "query_only"):
             self._particle_history = []
 
@@ -2016,9 +1800,7 @@ class FPParticleSolver(BaseFPSolver):
 
             # Route based on dimension
             if dimension == 1:
-                # Issue #1256 2026-06-10 audit: the 1D CPU/GPU paths never read
-                # self._drift_is_precomputed — they always differentiate drift_field
-                # as the value function U.  Fail loud instead of silently wrong drift.
+                # The 1D paths differentiate drift_field as the value function U, so a precomputed velocity is refused.
                 if self._drift_is_precomputed:
                     raise NotImplementedError(
                         "drift_is_precomputed=True is not supported for dimension=1. "
@@ -2029,7 +1811,7 @@ class FPParticleSolver(BaseFPSolver):
                         "drift_field=lambda t, x, m: alpha_array[t_index] (callable-drift "
                         "path). Refs #1256."
                     )
-                # 1D: Use existing optimized solvers with strategy selection
+                # 1D: solvers with strategy selection
                 self.current_strategy = self.strategy_selector.select_strategy(
                     backend=self.backend if (self.backend is not None and self.backend.name != "numpy") else None,
                     problem_size=problem_size,
@@ -2041,11 +1823,10 @@ class FPParticleSolver(BaseFPSolver):
                 else:
                     return self._solve_fp_system_gpu(M_initial, effective_U)
             else:
-                # nD (d >= 2): Use new nD CPU solver
-                # GPU nD solver not yet implemented
+                # nD (d >= 2): CPU only
                 return self._solve_fp_system_cpu_nd(M_initial, effective_U)
         finally:
-            # Issue #1412: clear the per-solve volatility override (transient state).
+            # Clear this solve's volatility.
             self._effective_sigma_override = None
 
     def _advective_drift(
@@ -2055,23 +1836,15 @@ class FPParticleSolver(BaseFPSolver):
         t: float,
         m_at_particles: np.ndarray,
     ) -> np.ndarray:
-        """FP advective drift alpha* at the particles, from the single owner (Issue #1528).
+        """FP advective drift alpha* at the particles: ``H.optimal_control(t, x, p, m)`` on the problem's
+        ``hamiltonian_class``.
 
-        The control law alpha* = H.optimal_control(t, x, p, m) on the problem's
-        ``hamiltonian_class`` is the single source of the FP advective drift, replacing the
-        three hand-coded ``-fp_drift_coefficient(problem) * grad(U)`` copies (CPU 1D / CPU nD /
-        GPU). #1542's guard, ``assert_quadratic_drift`` at param-build time, guarantees any
-        ``SeparableHamiltonian`` that reaches a solver has a quadratic cost. For one whose
-        ``optimal_control`` is the base class's, ``optimal_control == -p / lambda`` -- byte-identical
-        for dyadic lambda (incl. the paper's control_cost=1.0), <= 1 ULP for non-dyadic. The
-        identical locally-computed ``grad_at_particles`` is fed to the owner, so byte-identity is
-        independent of the coefficient.
+        ``assert_quadratic_drift``, at param-build time, leaves only a quadratic cost to a ``SeparableHamiltonian``
+        that reaches a solver. ``t`` is the step's time and ``m_at_particles`` the density the step holds, read at
+        the particles by ``_estimate_density_at_particles``: a subclass's own ``optimal_control`` may read either
+        (docs/user/CONVENTIONS.md, "What the Fokker–Planck solver receives").
 
-        ``t`` is the step's time and ``m_at_particles`` the density the step holds, read at the particles by
-        ``_estimate_density_at_particles``: a subclass's own ``optimal_control`` may read either (#2903;
-        docs/user/CONVENTIONS.md, "What the Fokker–Planck solver receives").
-
-        For any other Hamiltonian, or none, ``fp_drift_coefficient`` refuses by name (#2977): it reads c only from a
+        For any other Hamiltonian, or none, ``fp_drift_coefficient`` refuses by name: it reads c only from a
         quadratic ``SeparableHamiltonian``, which took the branch above, so the last line is a refusal and never
         multiplies. This is the one place a particle drift is formed from U, so the refusal reaches no other route.
         """
@@ -2113,7 +1886,7 @@ class FPParticleSolver(BaseFPSolver):
         if Nt == 0:
             return np.zeros((0, Nx))
 
-        # Check if segment-aware BC is needed (Issue #535 Phase 1)
+        # Check if segment-aware BC is needed
         use_segment_aware_bc = self._needs_segment_aware_bc()
 
         # Reset exit flux tracking for this solve
@@ -2133,12 +1906,8 @@ class FPParticleSolver(BaseFPSolver):
             current_M_particles_t = np.zeros((Nt, self.num_particles))
             particles_list = None
 
-        # Sample initial particles.
-        # Issue #1071 / fail-fast: an INVALID initial density must not be silently replaced by a
-        # uniform sample (that solves a different problem with no error). A NaN/Inf density would
-        # otherwise route to the uniform `else` below (because `NaN > 1e-9` is False); a negative
-        # density makes np.random.choice raise, which was previously swallowed to uniform.
-        # A non-finite initial density is refused at the door, solve_fp_system, before sampling (#2975).
+        # Sample initial particles. A density with negative entries is refused here, not replaced by a uniform sample.
+        # solve_fp_system refuses a non-finite one, and one with no positive mass, before this.
         if Dx > 1e-14 and np.sum(m_initial_condition * Dx) > 1e-9:
             m0_probs_unnormalized = m_initial_condition * Dx
             m0_probs = m0_probs_unnormalized / np.sum(m0_probs_unnormalized)
@@ -2174,8 +1943,8 @@ class FPParticleSolver(BaseFPSolver):
             init_particles = current_M_particles_t[0, :]
 
         M_density_on_grid[0, :] = self._estimate_density_from_particles(init_particles, level=0)
-        # preserve_indices under a segment-aware BC (#1119, #2490); otherwise nothing is absorbed, and the trajectory
-        # already keeps every row
+        # preserve_indices under a segment-aware BC; otherwise nothing is absorbed, and the trajectory already keeps
+        # every row
         preserved = (
             _IndexPreservingTrajectory(init_particles, Nt) if use_segment_aware_bc and self._preserve_indices else None
         )
@@ -2232,8 +2001,8 @@ class FPParticleSolver(BaseFPSolver):
             else:
                 dUdx_at_particles = np.zeros(n_particles_t)
 
-            # Issue #1528: single-owner FP advective drift via H.optimal_control (see _advective_drift), at the step's
-            # time and the density this step holds, read at the particles (#2903).
+            # FP advective drift (see _advective_drift), at the step's time and the density this step holds, read at the
+            # particles.
             m_at_particles = self._estimate_density_at_particles(
                 particles_t.reshape(-1, 1), M_density_on_grid[n_time_idx], [x_grid], [(xmin, xmin + Lx)]
             )
@@ -2247,7 +2016,7 @@ class FPParticleSolver(BaseFPSolver):
             # Euler-Maruyama update
             new_particles = particles_t + alpha_optimal_at_particles * Dt + sigma_sde * dW
 
-            # Each step ends at its first contacts with the particles' boundary (#2733): see `_finish_step`.
+            # Each step ends at its first contacts with the particles' boundary: see `_finish_step`.
             recorded_2d, _absorbed_mask, _n_absorbed = self._finish_step(
                 new_particles.reshape(-1, 1), particles_t.reshape(-1, 1), [(xmin, xmin + Lx)], use_segment_aware_bc
             )
@@ -2346,12 +2115,12 @@ class FPParticleSolver(BaseFPSolver):
         # Estimate initial density using KDE
         M_density_on_grid[0] = self._estimate_density_from_particles_nd(init_particles, coordinates, bounds, level=0)
 
-        # Restore the caller's mass ALWAYS; the KDE-drift correction stays conditional (#2181).
+        # Restore the caller's mass ALWAYS; the KDE-drift correction stays conditional.
         M_density_on_grid[0] = self._normalize_density_nd(
             M_density_on_grid[0], spacings, particles=init_particles, deposited=0 in self.deposited_levels
         )
-        # preserve_indices under a segment-aware BC (#1119, #2490); otherwise nothing is absorbed, and the trajectory
-        # already keeps every row
+        # preserve_indices under a segment-aware BC; otherwise nothing is absorbed, and the trajectory already keeps
+        # every row
         preserved = (
             _IndexPreservingTrajectory(init_particles, Nt) if use_segment_aware_bc and self._preserve_indices else None
         )
@@ -2408,7 +2177,7 @@ class FPParticleSolver(BaseFPSolver):
                 drift = drift_at_particles
 
             else:
-                # Traditional path: drift_or_U_t is value function U, compute gradient
+                # drift_or_U_t is the value function U: compute its gradient
                 U_t = drift_or_U_t  # For clarity
 
                 # Compute gradient of U on the grid (list of d arrays, one per dimension)
@@ -2422,8 +2191,8 @@ class FPParticleSolver(BaseFPSolver):
                         gradients[d], coordinates, bounds, particles_t
                     )
 
-                # Compute drift alpha* via the single owner H.optimal_control (Issue #1528), at the step's time and the
-                # density this step holds, read at the particles (#2903).
+                # Compute drift alpha* via H.optimal_control, at the step's time and the density this step holds, read
+                # at the particles.
                 m_at_particles = self._estimate_density_at_particles(
                     particles_t, M_density_on_grid[t_idx], coordinates, bounds
                 )
@@ -2435,7 +2204,7 @@ class FPParticleSolver(BaseFPSolver):
             # Euler-Maruyama step: X_{t+1} = X_t + drift * dt + sigma * dW
             new_particles = particles_t + drift * Dt + dW
 
-            # Each step ends at its first contacts with the particles' boundary (#2733): see `_finish_step`.
+            # Each step ends at its first contacts with the particles' boundary: see `_finish_step`.
             new_particles, _absorbed_mask, _n_absorbed = self._finish_step(
                 new_particles, particles_t, bounds, use_segment_aware_bc
             )
@@ -2451,7 +2220,7 @@ class FPParticleSolver(BaseFPSolver):
                 new_particles, coordinates, bounds, level=t_idx + 1
             )
 
-            # Restore the caller's mass ALWAYS; correct the KDE's own drift only if asked (#2181).
+            # Restore the caller's mass ALWAYS; correct the KDE's own drift only if asked.
             M_density_on_grid[t_idx + 1] = self._normalize_density_nd(
                 M_density_on_grid[t_idx + 1],
                 spacings,
@@ -2473,15 +2242,11 @@ class FPParticleSolver(BaseFPSolver):
         self, density: np.ndarray, spacings: list[float], particles: Any = None, deposited: bool = False
     ) -> np.ndarray:
         """
-        Put the caller's mass on one reconstructed nD slice; see `_to_caller_mass` (#2181).
-
-        It does not normalise to 1, and it no longer delegates to `fp_particle_density`: that helper
-        measured `sum(m) * prod(spacings)`, the rectangle rule, which is not the mass on an
-        endpoint-inclusive grid (#2145). `spacings` is retained for signature compatibility.
+        Put the caller's mass on one reconstructed nD slice; see `_to_caller_mass`. It does not normalise to 1.
 
         Args:
             density: Density array, shape (N1, N2, ..., Nd)
-            spacings: Grid spacings [dx1, dx2, ..., dxd]
+            spacings: Unused; the measure is the problem's.
 
         Returns:
             Normalized density array
@@ -2489,12 +2254,11 @@ class FPParticleSolver(BaseFPSolver):
         return self._to_caller_mass(density, particles=particles, deposited=deposited)
 
     def _gpu_density(self, positions_gpu: Any, x_grid: np.ndarray, x_grid_gpu: Any, *, level: int) -> Any:
-        """One level's density on the GPU path: the internal GPU KDE at the grid's nodes with the 1-D kernel width
-        scipy builds for ``kde_bandwidth`` (`kde_kernel_covariance`, CONVENTIONS.md § 9), or, for a sample whose kernel
-        the grid cannot read (`_kernel_unresolved`), its deposit on the nodes, moved to the device (#2556). Both are
-        decided on the step's positions on the host, one transfer per step. The width is recomputed every step, since
-        the sample's spread changes; the width the path once computed from X0 and reused read a factor of std(X0) at
-        every step (#2556)."""
+        """One level's density on the GPU path: the internal GPU KDE at the grid's nodes with the 1-D kernel width scipy
+        builds for ``kde_bandwidth`` (`kde_kernel_covariance`, CONVENTIONS.md § 9), or, for a sample whose kernel the
+        grid cannot read (`_kernel_unresolved`), its deposit on the nodes, moved to the device. Both are decided on
+        the step's positions on the host, one transfer per step. The width is recomputed every step, since the
+        sample's spread changes."""
         from mfgarchon.utils.numerical.particle.density_estimation import gaussian_kde_gpu_internal
         from mfgarchon.utils.numerical.particle.interpolation import kde_kernel_covariance
 
@@ -2511,27 +2275,12 @@ class FPParticleSolver(BaseFPSolver):
         """
         GPU pipeline - full particle evolution on GPU.
 
-        Track B Phase 2.1: Full GPU acceleration including internal KDE.
-        Keeps the evolution on the device; one transfer per step takes the positions to the host for the KDE
-        kernel's width (#2556).
+        Keeps the evolution on the device; one transfer per step takes the positions to the host for the KDE kernel's
+        width.
 
-        Expected speedup:
-            - Apple Silicon MPS: 1.5-2x for N≥50k particles
-            - NVIDIA CUDA: 3-5x (estimated, not tested)
-            - See docs/development/TRACK_B_GPU_ACCELERATION_COMPLETE.md
-
-        Note (Issue #535 Phase 1): Segment-aware absorbing BC not yet implemented
-        for GPU solver. Use CPU solver for mixed BC with DIRICHLET segments.
-        The GPU solver runs a BC that takes the fast path -- one reflecting or periodic
-        condition everywhere, or reflecting conditions on face labels alone -- and
-        refuses one that routes per point (#2490, #2764).
-
-        That limitation is now refused rather than delivered (#1910). It was true, documented, and
-        silent: `_needs_segment_aware_bc()` is consulted at :1605, :1794 and :2257 and nowhere in
-        this method, so the absorbing branch was unreachable here. Measured on a 2000-particle
-        run with `dirichlet_bc(0.0)` -- numpy absorbed 4 particles, torch absorbed 0, and both
-        returned a finite non-negative density of mass ~1. A caller asking for an absorbing wall
-        got a reflecting one and no indication.
+        The GPU solver runs a BC that takes the fast path -- one reflecting or periodic condition everywhere, or
+        reflecting conditions on face labels alone -- and refuses one that routes per point, an absorbing wall
+        included.
         """
         if self._needs_segment_aware_bc():
             raise NotImplementedError(
@@ -2595,13 +2344,10 @@ class FPParticleSolver(BaseFPSolver):
             seed=None if self.seed is None else int(self._rng.integers(0, 2**32 - 1)),
         )
 
-        # Estimate initial density using internal GPU KDE (Phase 2.1), or the deposit (`_gpu_density`)
+        # Initial density: the internal GPU KDE, or the deposit (`_gpu_density`)
         M_density_gpu[0, :] = self._gpu_density(X_particles_gpu[0, :], x_grid, x_grid_gpu, level=0)
 
-        # Unconditional: the guard lives inside `_normalize_density` now, because the caller's scale
-        # must be restored even under NONE (#2181). These two GPU sites spell the guard differently
-        # from the CPU ones and were missed by the first sweep -- found by review of PR #2185, and
-        # the cost was a 3.63x CPU/GPU disagreement on exactly the quantity this change is about.
+        # Unconditional: the caller's mass is put back under NONE too.
         M_density_gpu[0, :] = self._normalize_density(
             M_density_gpu[0, :], Dx, use_backend=True, deposited=0 in self.deposited_levels
         )
@@ -2627,13 +2373,10 @@ class FPParticleSolver(BaseFPSolver):
             else:
                 dUdx_particles_gpu = self.backend.zeros((self.num_particles,))
 
-            # Compute drift via the single owner H.optimal_control (Issue #1528). optimal_control runs
-            # on host NumPy (np.atleast_1d), so alpha* is computed on host once and uploaded. The
-            # host multiply/divide is IEEE-identical to the former on-device -c*grad,
-            # and to_numpy/from_numpy are lossless, so this is byte-identical to the pre-#1528 GPU path.
+            # Drift via H.optimal_control, which runs on host NumPy: computed there once and uploaded.
             dUdx_host = self.backend.to_numpy(dUdx_particles_gpu)
             x_host = self.backend.to_numpy(X_particles_gpu[t, :])
-            # The step's density, on the host as the positions are, read at the particles (#2903).
+            # The step's density, on the host as the positions are, read at the particles.
             m_host = self._estimate_density_at_particles(
                 x_host.reshape(-1, 1), self.backend.to_numpy(M_density_gpu[t, :]), [x_grid], [(xmin, xmin + Lx)]
             )
@@ -2642,9 +2385,9 @@ class FPParticleSolver(BaseFPSolver):
 
             # Random noise (GPU native RNG)
             if Dt > 1e-14:
-                # Generate on CPU and transfer (safest approach for now)
+                # Generated on the CPU and transferred
                 noise_scale = sigma_sde * np.sqrt(Dt)
-                # standard_normal, not randn: Generator has no `randn` (Issue #1838).
+                # standard_normal, not randn: Generator has no `randn`.
                 noise_np = self._rng.standard_normal(self.num_particles) * noise_scale
                 noise_gpu = self.backend.from_numpy(noise_np)
             else:
@@ -2662,11 +2405,11 @@ class FPParticleSolver(BaseFPSolver):
                     X_particles_gpu[t + 1, :], xmin, xmax, gpu_bc_type, self.backend
                 )
 
-            # Estimate density using internal GPU KDE (Phase 2.1), or the deposit. One transfer per step: the step's
-            # positions go to the host for the kernel's width and the gate (`_gpu_density`, #2556).
+            # Estimate density using internal GPU KDE, or the deposit. One transfer per step: the step's positions go to
+            # the host for the kernel's width and the gate (`_gpu_density`).
             M_density_gpu[t + 1, :] = self._gpu_density(X_particles_gpu[t + 1, :], x_grid, x_grid_gpu, level=t + 1)
 
-            # Unconditional -- see the note at the t=0 site above.
+            # Unconditional, as at t=0 above.
             M_density_gpu[t + 1, :] = self._normalize_density(
                 M_density_gpu[t + 1, :], Dx, use_backend=True, deposited=t + 1 in self.deposited_levels
             )
@@ -2706,9 +2449,8 @@ class FPParticleSolver(BaseFPSolver):
             - m: density at particle positions, shape (N_particles,)
             Returns: drift velocity, shape (N_particles, d) for nD or (N_particles,) for 1D
         volatility : float, np.ndarray, Callable, or None
-            Volatility (SDE noise coefficient). SDE: dX = v dt + Σ dW, dW ~ N(0, dt·I_d),
-            so D = (1/2) Σ Σ^T (Issue #1249/#1276); a scalar σ is Σ = σ·I. Uses
-            problem.volatility, with its kind, if None. Read by the declared kind (#2378):
+            Volatility (SDE noise coefficient). SDE: dX = v dt + Σ dW, dW ~ N(0, dt·I_d), so D = (1/2) Σ Σ^T; a scalar
+            σ is Σ = σ·I. Uses problem.volatility, with its kind, if None. Read by the declared kind:
             - float: constant isotropic volatility σ
             - "field", (*grid_shape,) array: spatially varying isotropic σ(x)
             - "tensor", (d, d) array: constant anisotropic noise matrix Σ
@@ -2725,7 +2467,7 @@ class FPParticleSolver(BaseFPSolver):
         Returns
         -------
         np.ndarray
-            Density evolution on grid, shape (Nt+1, *grid_shape)
+            Density evolution on grid, shape (Nt+2, *grid_shape), one level more than the grid-drift path's (#2412)
         """
         from mfgarchon.types.pde_coefficients import DriftCallable
 
@@ -2746,16 +2488,15 @@ class FPParticleSolver(BaseFPSolver):
         spacings = params["spacings"]
         coordinates = params["coordinates"]
 
-        # Initialize particle history for direct query modes (Issue #489 / callable drift path)
-        # This must be done here since callable drift returns early from solve_fp_system().
-        # Issue #1119: preserve_indices implies user wants per-step trajectories, so force-enable.
+        # Initialize the particle history here: this path returns before solve_fp_system's own. preserve_indices keeps
+        # it too.
         if self.density_mode in ("hybrid", "query_only") or self._preserve_indices:
             self._particle_history = []
 
         # Get volatility - supports constant, array, or callable
-        # For SDE: dX = drift*dt + σ*dW (volatility = σ). One dispatch on the declared kind, for an
-        # override and for the problem's own volatility alike (#2378 part 2a): a (d, d) field on a
-        # d x d grid and a (d, d) tensor have the same shape, so the shape cannot decide.
+        # For SDE: dX = drift*dt + σ*dW (volatility = σ). One dispatch on the declared kind, for an override and for the
+        # problem's own volatility alike: a (d, d) field on a d x d grid and a (d, d) tensor have the same shape, so the
+        # shape cannot decide.
         volatility, volatility_kind = resolve_volatility_override(
             volatility, volatility_kind, problem=self.problem, consumer="FPParticleSolver.solve_fp_system"
         )
@@ -2770,9 +2511,8 @@ class FPParticleSolver(BaseFPSolver):
                 "apply (#2378). Pass the tensor as a constant (d, d) or per-point (*grid, d, d) array."
             )
 
-        # Issue #1256: the array forms, by kind. SDE convention (matches the FDM tensor-diffusion
-        # path, Issue #1249/#1276): dX = v dt + Σ dW, dW ~ N(0, dt·I_d)  =>  D = (1/2) Σ Σ^T. A scalar
-        # σ (Σ = σ·I) reduces to the isotropic D = σ²/2 path exactly.
+        # The array forms, by kind: dX = v dt + Σ dW, dW ~ N(0, dt·I_d)  =>  D = (1/2) Σ Σ^T, as on the FDM tensor path.
+        # A scalar σ is Σ = σ·I, D = σ²/2.
         volatility_is_matrix = False
         matrix_is_spatial = False
         if volatility_is_array:
@@ -2809,21 +2549,17 @@ class FPParticleSolver(BaseFPSolver):
         else:
             raise TypeError(f"volatility must be None, float, np.ndarray, or Callable, got {type(volatility)}")
 
-        # Pre-compute constant sigma_sde if volatility is constant
-        # Issue #717 fix: volatility IS the SDE volatility σ, use directly
-        # The PDE diffusion D = σ²/2 is computed internally when needed
+        # Pre-compute sigma_sde if the volatility is constant. It is the SDE volatility σ, used directly.
         if base_sigma is not None:
             sigma_sde_constant = base_sigma  # Direct use: σ_sde = σ
         else:
             sigma_sde_constant = None
 
-        # Issue #1042: detect segment-aware BC (e.g. Dirichlet absorbing exits) so we
-        # can route through the absorbing-particle path instead of the uniform-topology
-        # path. The grid-drift solver (`_solve_fp_system_grid_drift`) does this; the
-        # callable-drift path was bypassing it.
+        # A segment-aware BC (Dirichlet absorbing exits, say) takes the absorbing-particle path instead of the
+        # uniform-topology one.
         use_segment_aware_bc = self._needs_segment_aware_bc()
         if use_segment_aware_bc:
-            # Reset exit-flux tracking for this solve (mirrors grid-drift path)
+            # Reset exit-flux tracking for this solve
             self.exit_flux_history = []
             self.exit_positions_history = []
             self.total_absorbed = 0
@@ -2862,9 +2598,9 @@ class FPParticleSolver(BaseFPSolver):
         # from the particles directly; otherwise the first KDE slice, one absorbing step later, would.
         self._n_particles_initial = self._count_alive(init_p)
 
-        # preserve_indices under a segment-aware BC (#1119, #2490); otherwise nothing is absorbed, and the trajectory
-        # already keeps every row.
-        # The step loop keeps compact arrays of the live particles; the full-size NaN-marked slices are for storage.
+        # preserve_indices under a segment-aware BC; otherwise nothing is absorbed, and the trajectory already keeps
+        # every row. The step loop keeps compact arrays of the live particles; the full-size NaN-marked slices are for
+        # storage.
         preserved = (
             _IndexPreservingTrajectory(init_p, Nt + 1) if use_segment_aware_bc and self._preserve_indices else None
         )
@@ -2872,15 +2608,9 @@ class FPParticleSolver(BaseFPSolver):
         # Allocate density array (only used if density_mode != "query_only")
         M_density_on_grid = np.zeros((Nt + 1, *grid_shape))
         if M_initial is not None:
-            # The caller's own array, used as it stands. It is NOT passed through the scale
-            # restoration (which is calibrated on a KDE output, and this is not one), and NOT
-            # normalised either: there is no KDE error here to correct, so dividing by its own mass
-            # would be the rescale #1887 removed, reappearing one layer down. Feeding this slice to
-            # a single exit-scale is what made it read `produced == target` and leave `M[1:]` at
-            # mass 1 (#2185 review); normalising it is what made `M[0]` read 0.999999 under ALL.
-            #
-            # It matters beyond t=0: `m_at_particles` interpolates from `M_density_on_grid[t_idx]`,
-            # so this slice is the density the drift callable sees on the first step.
+            # The caller's own array, used as it stands: it is no reconstruction, so there is no drift to correct and no
+            # factor to apply. `m_at_particles` interpolates from `M_density_on_grid[t_idx]`, so this slice is the
+            # density the drift callable sees on the first step.
             M_density_on_grid[0] = M_initial.copy()
 
         # Progress bar
@@ -2898,7 +2628,7 @@ class FPParticleSolver(BaseFPSolver):
             # Fetch particles at this step (variable count under segment-aware BC)
             particles_t = particles_list[t_idx] if use_segment_aware_bc else current_particles[t_idx]
             n_particles_t = len(particles_t)
-            # Skip if all particles absorbed (mirrors grid-drift path, lines ~1606-1613)
+            # Skip if all particles absorbed
             if n_particles_t == 0:
                 if use_segment_aware_bc:
                     particles_list[t_idx + 1] = np.empty((0, dimension), dtype=particles_t.dtype)
@@ -2921,8 +2651,7 @@ class FPParticleSolver(BaseFPSolver):
             else:
                 # Meshfree: use KDE on current particles (for initial_particles mode)
                 # This provides self-consistent density estimate without grid
-                # Issue #1083: pass reflect_bounds for axes with reflecting BC
-                # so boundary cells aren't underestimated by ~50% (Issue #709 ghosts)
+                # reflect_bounds makes ghosts at the walls, without which the density there reads about half.
                 from mfgarchon.alg.numerical.fp_solvers.particle_density_query import ParticleDensityQuery
 
                 reflect_bounds = self._infer_reflect_bounds(bounds)
@@ -2951,17 +2680,14 @@ class FPParticleSolver(BaseFPSolver):
                     drift = np.tile(drift[:, np.newaxis], (1, dimension))
 
             # Generate Brownian increments with per-particle diffusion support
-            # Issue #1042: use n_particles_t (current step count) instead of
-            # self.num_particles, since count varies under segment-aware BC.
+            # n_particles_t and not self.num_particles: the count varies under a segment-aware BC.
             if sigma_sde_constant is not None:
                 # Constant diffusion - use pre-computed value
                 dW = self._generate_brownian_increment_nd(n_particles_t, dimension, Dt, sigma_sde_constant)
             elif volatility_is_matrix:
-                # Issue #1256: anisotropic noise matrix Σ. Draw a UNIT Brownian
-                # increment dW_p ~ N(0, dt·I_d) (σ=1, no double-application of σ),
-                # then apply the per-particle increment ΔX_diff = Σ(x_p) @ dW_p.
-                # Per-step covariance = dt·Σ Σ^T ⇒ diffusion tensor D = (1/2) Σ Σ^T,
-                # matching the FDM tensor-diffusion convention (Issue #1249/#1276).
+                # Anisotropic noise matrix Σ. Draw a UNIT Brownian increment dW_p ~ N(0, dt·I_d) (σ=1, no
+                # double-application of σ), then apply the per-particle increment ΔX_diff = Σ(x_p) @ dW_p. Per-step
+                # covariance = dt·Σ Σ^T ⇒ diffusion tensor D = (1/2) Σ Σ^T, the FDM tensor-diffusion convention.
                 dW_unit = self._generate_brownian_increment_nd(n_particles_t, dimension, Dt, 1.0)
                 if matrix_is_spatial:
                     # Σ(x): interpolate each matrix entry to particles (same linear
@@ -2991,16 +2717,15 @@ class FPParticleSolver(BaseFPSolver):
                     sigma_at_particles = np.full(n_particles_t, sigma_at_particles[0])
 
                 # Generate per-particle Brownian increments
-                # Issue #717 fix: sigma_at_particles IS the SDE volatility σ
-                # SDE: dX = v dt + σ dW, so dW_i = σ_i * N(0, sqrt(dt))
+                # sigma_at_particles is the SDE volatility σ. SDE: dX = v dt + σ dW, so dW_i = σ_i * N(0, sqrt(dt))
                 sigma_sde_particles = sigma_at_particles  # Direct use
                 dW = sigma_sde_particles[:, np.newaxis] * self._rng.normal(0, np.sqrt(Dt), (n_particles_t, dimension))
 
             # Euler-Maruyama step
             new_particles = particles_t + drift * Dt + dW
 
-            # Each step ends at its first contacts with the particles' boundary (#2733), a periodic face's included
-            # (#2704): see `_finish_step`.
+            # Each step ends at its first contacts with the particles' boundary, a periodic face's included: see
+            # `_finish_step`.
             new_particles, absorbed_mask, _n_absorbed = self._finish_step(
                 new_particles, particles_t, bounds, use_segment_aware_bc
             )
@@ -3011,9 +2736,8 @@ class FPParticleSolver(BaseFPSolver):
             else:
                 current_particles[t_idx + 1] = new_particles
 
-            # Estimate density from particles (skip if query_only mode - Issue #711 optimization)
-            # When density_mode="query_only", grid density is not used - density is queried
-            # at arbitrary points via particle history. Skipping KDE saves ~60s per iteration.
+            # Estimate density from particles, except under density_mode="query_only": there it is queried at arbitrary
+            # points via the particle history.
             if self.density_mode != "query_only":
                 M_density_on_grid[t_idx + 1] = self._estimate_density_from_particles_nd(
                     new_particles, coordinates, bounds, level=t_idx + 1
@@ -3029,10 +2753,8 @@ class FPParticleSolver(BaseFPSolver):
 
         # Finalize: store trajectory, build history, return result
         # Note: callable drift uses Nt+1 time points (0 to Nt inclusive)
-        # Issue #1042: trajectory storage and use_segment_aware_bc flag now match
-        # the BC routing path taken in the loop.
-        # Issue #1119: when preserve_indices=True under a segment-aware BC, swap trajectory to the
-        # NaN-marked full-size history (fixed (Nt+1, N, d) shape).
+        # With preserve_indices=True under a segment-aware BC the trajectory is the NaN-marked full-size history, of
+        # fixed shape (Nt+1, N, d).
         trajectory: list[np.ndarray] | np.ndarray
         if preserved is not None:
             trajectory = preserved.slices
@@ -3067,7 +2789,7 @@ class FPParticleSolver(BaseFPSolver):
         field : np.ndarray
             Field values on grid, shape (*grid_shape)
         coordinates : list of np.ndarray
-            The grid's node axes, on which the field is read (#2756)
+            The grid's node axes, on which the field is read
         bounds : list of tuple
             Domain bounds per dimension
         fill_value : float
@@ -3091,10 +2813,8 @@ class FPParticleSolver(BaseFPSolver):
         """
         Interpolate a spatial anisotropic volatility matrix field Σ(x) to particles.
 
-        Each component ``matrix_field[..., i, j]`` is a scalar grid field of shape
-        ``grid_shape``; it is interpolated to particle positions with the same linear
-        grid-to-particle path used for scalar volatility fields (Issue #1256), so that
-        a spatial Σ(x) reuses the existing interpolation rather than a parallel one.
+        Each component ``matrix_field[..., i, j]`` is a scalar grid field of shape ``grid_shape``; it is interpolated
+        to particle positions with the same linear grid-to-particle path used for scalar volatility fields.
 
         Parameters
         ----------
@@ -3103,7 +2823,7 @@ class FPParticleSolver(BaseFPSolver):
         matrix_field : np.ndarray
             Volatility matrix field Σ(x), shape (*grid_shape, dimension, dimension).
         coordinates : list[np.ndarray]
-            The grid's node axes (#2756).
+            The grid's node axes.
         bounds : list[tuple[float, float]]
             Domain bounds per dimension.
         dimension : int

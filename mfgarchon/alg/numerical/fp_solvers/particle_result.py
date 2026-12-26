@@ -8,8 +8,6 @@ This enables:
 - Grid-based density: M[t, i, j] for visualization
 - Direct queries: query_density(x, t) for HJB coupling
 - Particle access: get_particles(t) for analysis
-
-Created: 2026-01-18 (Issue #489 Phase 2 - FP Solver Integration)
 """
 
 from __future__ import annotations
@@ -31,24 +29,15 @@ class FPParticleResult:
     """
     Result container for particle-based FP solver with query support.
 
-    Stores both grid-based density (for compatibility) and particle positions
-    (for direct queries), enabling efficient density estimation at arbitrary points.
+    Stores both grid-based density and particle positions (for direct queries), enabling efficient density estimation
+    at arbitrary points.
 
-    **The two representations do not share a mass convention, and are not interchangeable.**
-    `M_grid` carries the mass the caller handed to the solver: since #2181 `solve_fp_system` scales
-    it so that `geometry.integrate(M_grid[0])` equals the caller's initial mass, because a particle
-    method carries no mass of its own -- positions have no scale, and a KDE reconstruction returns
-    about 1 whatever went in.
+    **The two representations do not share a mass convention, and are not interchangeable.** `M_grid` carries the mass
+    the caller handed to the solver, which `solve_fp_system` puts back: a particle method carries no mass of its own.
 
-    `query_density` carries NO mass convention. It rebuilds a density from `particle_history` and
-    never consults `M_grid`, so its output is unaffected by that scaling, and its three methods do
-    not even agree with each other. Measured on one fixture whose `M_grid` mass is 0.300000:
-
-        kernel  2.506588      knn  0.989115      hybrid  0.290921
-
-    -- a spread of 8.6x between methods. This predates #2181, which changed only which number they
-    disagree with (`M_grid` was 1.0 before). Do not integrate a `query_density` result and read it as
-    a mass, and do not compare one against `M_grid`. Tracked separately.
+    `query_density` carries NO mass convention. It rebuilds a density from `particle_history` and never consults
+    `M_grid`, and its three methods do not agree with each other on the mass. Do not integrate a `query_density`
+    result and read it as a mass, and do not compare one against `M_grid`.
 
     Attributes
     ----------
@@ -63,15 +52,15 @@ class FPParticleResult:
         KDE bandwidth: a factor of each timestep's sample spread, or a rule (CONVENTIONS.md § 9).
     deposited_levels : tuple[int, ...]
         The time levels whose `M_grid` slice is the sample deposited on the grid's nodes, because the grid could not
-        read its kernel (`FPParticleSolver.deposited_levels`, #2556).
+        read its kernel (`FPParticleSolver.deposited_levels`).
 
     Examples
     --------
-    >>> # Traditional grid access (unchanged)
+    >>> # Grid access
     >>> result = solver.solve(...)
     >>> m_at_t5 = result.M_grid[5]  # Density at t=5 on full grid
     >>>
-    >>> # Direct density query (new)
+    >>> # Direct density query
     >>> x_query = np.array([0.5, 0.5])
     >>> density = result.query_density(x_query, timestep=5, method="hybrid")
     >>>

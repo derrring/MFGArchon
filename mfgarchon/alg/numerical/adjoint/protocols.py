@@ -3,20 +3,15 @@ Protocols for adjoint-capable solvers.
 
 Two approaches for adjoint consistency in MFG coupling:
 
-1. **Scheme pairing** (Issue #706): Use matched HJB/FP schemes
-   (gradient_upwind + divergence_upwind). Default and simplest approach.
+1. **Scheme pairing**: Use matched HJB/FP schemes (gradient_upwind + divergence_upwind). Default and simplest
+   approach.
 
-2. **True adjoint via Jacobian transpose** (Issue #707): Build the linearized
-   HJB operator (Jacobian) and transpose it to get the FP operator.
-   Correct for arbitrary Hamiltonians, not just quadratic H = (c/2)|p|^2.
-   Requires class-based Hamiltonian with dp() method.
+2. **True adjoint via Jacobian transpose**: Build the linearized HJB operator (Jacobian) and transpose it to get the
+   FP operator. Correct for arbitrary Hamiltonians, not just quadratic H = (c/2)|p|^2. Requires class-based
+   Hamiltonian with dp() method.
 
-Note: The old "transpose" and "auto" modes (Issue #622, deprecated in #706, since removed) naively
-transposed the velocity-based advection matrix. This is incorrect for
-non-symmetric upwind stencils. The "jacobian_transpose" mode (#707) is
-the correct implementation.
-
-See Issue #706 (adjoint discretization) for mathematical foundations.
+The transpose of the velocity-based advection matrix is a third candidate, and it is not the FP operator for a
+non-symmetric upwind stencil.
 """
 
 from __future__ import annotations
@@ -32,13 +27,10 @@ if TYPE_CHECKING:
 @runtime_checkable
 class AdjointCapableHJBSolver(Protocol):
     """
-    DEPRECATED: Protocol for HJB solvers that support strict adjoint mode.
+    Protocol for HJB solvers that build the velocity-based advection matrix.
 
-    This protocol is deprecated because the underlying approach (transposing
-    the gradient matrix) is mathematically incorrect. Use scheme pairing instead:
-    - HJB: gradient_upwind + FP: divergence_upwind
-
-    See Issue #706 (adjoint discretization).
+    Its transpose is not the FP operator, so no coupling mode reads this protocol. Use scheme pairing (gradient_upwind
+    with divergence_upwind) or `LinearizedOperatorCapable`.
     """
 
     def build_advection_matrix(
@@ -47,10 +39,7 @@ class AdjointCapableHJBSolver(Protocol):
         time_index: int | None = None,
     ) -> sparse.csr_matrix:
         """
-        DEPRECATED: Build advection matrix for given value function U.
-
-        This method is deprecated because simple matrix transpose does NOT
-        give the correct FP operator. Use divergence_upwind FP scheme instead.
+        Build the advection matrix for a given value function U. Its transpose is not the FP operator.
         """
         ...
 
@@ -60,10 +49,9 @@ class AdjointCapableFPSolver(Protocol):
     """
     Protocol for FP solvers that take one step with an externally supplied advection operator.
 
-    It is the FP half of what ``BlockIterator(adjoint_mode="jacobian_transpose")`` requires at
-    construction: each step hands ``solve_fp_step_adjoint_mode`` the transpose of the HJB's
-    linearised operator (Issue #707). What Issue #706 found incorrect was supplying ``A_hjb.T`` from
-    ``build_advection_matrix``, the removed ``"transpose"`` mode (#2594).
+    It is the FP half of what ``BlockIterator(adjoint_mode="jacobian_transpose")`` requires at construction: each step
+    hands ``solve_fp_step_adjoint_mode`` the transpose of the HJB's linearised operator, not that of
+    ``build_advection_matrix``.
     """
 
     def solve_fp_step_adjoint_mode(
@@ -77,7 +65,7 @@ class AdjointCapableFPSolver(Protocol):
         """
         Solve one FP timestep with an externally supplied, transposed advection operator.
 
-        ``BlockIterator`` passes the transposed linearised HJB operator (Issue #707).
+        ``BlockIterator`` passes the transposed linearised HJB operator.
         """
         ...
 
@@ -85,7 +73,7 @@ class AdjointCapableFPSolver(Protocol):
 @runtime_checkable
 class LinearizedOperatorCapable(Protocol):
     """
-    Protocol for HJB solvers that support true adjoint mode (Issue #707).
+    Protocol for HJB solvers that support true adjoint mode.
 
     Solvers implementing this protocol can build the linearized HJB operator
     (Jacobian) whose transpose gives the correct FP advection operator for
@@ -111,7 +99,6 @@ def validate_scheme_pairing(hjb_solver: object, fp_solver: object) -> tuple[bool
     """
     Validate that HJB and FP solvers use mathematically compatible schemes.
 
-    This is the CORRECT way to ensure discrete adjoint consistency in MFG systems.
     The FP divergence scheme must match the HJB gradient scheme.
 
     Args:
@@ -131,8 +118,6 @@ def validate_scheme_pairing(hjb_solver: object, fp_solver: object) -> tuple[bool
     Valid Pairings:
         - gradient_upwind + divergence_upwind (stability-first)
         - gradient_centered + divergence_centered (accuracy-first)
-
-    See Issue #706 (adjoint discretization) for mathematical foundations.
     """
     valid_pairs = {
         "gradient_upwind": "divergence_upwind",

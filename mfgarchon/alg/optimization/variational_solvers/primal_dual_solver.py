@@ -2,10 +2,10 @@
 """
 Primal-Dual Variational MFG Solver
 
-This module implements primal-dual methods for solving constrained Lagrangian MFG problems.
-Primal-dual methods are particularly effective for problems with equality and inequality constraints.
+An augmented-Lagrangian method for constrained Lagrangian MFG problems. The solver cannot be constructed in this
+release.
 
-The solver addresses the constrained optimization problem:
+The constrained optimization problem:
 min J[m,v] = ∫₀ᵀ ∫ L(t,x,v,m) m dxdt + ∫ g(x)m(T,x) dx
 
 subject to:
@@ -13,12 +13,6 @@ subject to:
 - State constraints: c(t,x) ≤ 0
 - Velocity constraints: h(t,x,v) ≤ 0
 - Integral constraints: ∫ ψ(x,m) dx = constant
-
-Key advantages of primal-dual methods:
-- Better constraint handling than penalty methods
-- Automatic dual variable updates
-- Convergence guarantees for convex problems
-- Separation of primal and dual subproblems
 """
 
 from __future__ import annotations
@@ -52,7 +46,7 @@ except ImportError:
 
 
 def _experimental_unavailable(detail: str) -> NotImplementedError:
-    """Build the Issue #1342 'experimental, not in this release' error."""
+    """Build the 'experimental, not in this release' error."""
     return NotImplementedError(
         f"PrimalDualMFGSolver is EXPERIMENTAL and not available in this release "
         f"(Issue #1342): {detail}. Its solve logic exists but is unvalidated; "
@@ -64,7 +58,7 @@ class PrimalDualMFGSolver(BaseVariationalSolver):
     """
     Primal-dual solver for constrained Lagrangian MFG problems.
 
-    **Experimental — not production-ready (Issue #1342).**
+    **Experimental, and not available: the constructor raises NotImplementedError.**
 
     Uses augmented Lagrangian method with automatic dual variable updates:
     L(m,v,λ,μ) = J[m,v] + ⟨λ, constraints⟩ + ρ/2 ||constraints||²
@@ -96,10 +90,8 @@ class PrimalDualMFGSolver(BaseVariationalSolver):
             use_adaptive_penalty: Automatically adjust penalty parameter
             constraint_tolerance: Tolerance for constraint satisfaction
         """
-        # Issue #1342: EXPERIMENTAL solver demoted for v1.0 — block construction with a
-        # clear, actionable error BEFORE super().__init__ (which also reaches an
-        # unimplemented problem.geometry path). The original implementation is preserved
-        # below (currently unreachable) for future completion under #1342.
+        # Construction is refused before super().__init__, which reads a geometry the problem does not have: the
+        # abstract hooks are not implemented, so what follows is not reached.
         raise _experimental_unavailable(
             "construction is intentionally blocked because the required solver hooks "
             "(compute_objective, compute_gradient, validate_solution) are not implemented"
@@ -133,10 +125,8 @@ class PrimalDualMFGSolver(BaseVariationalSolver):
         logger.info(f"  Initial penalty: {augmented_penalty}")
         logger.info(f"  Adaptive penalty: {use_adaptive_penalty}")
 
-    # Issue #1342: abstract-method stubs. Overriding the abstract hooks makes the
-    # class concrete so construction reaches the clear __init__ guard above instead
-    # of the cryptic "Can't instantiate abstract class" TypeError. They remain
-    # unimplemented (experimental) and raise the same actionable error.
+    # Overriding the abstract hooks makes the class concrete, so that construction reaches the refusal in __init__ and
+    # not a TypeError about an abstract class.
     def compute_objective(self, variables: Any) -> float:
         raise _experimental_unavailable("the compute_objective hook is not implemented")
 
@@ -295,7 +285,6 @@ class PrimalDualMFGSolver(BaseVariationalSolver):
         self.dual_vars["mass_conservation"] = np.zeros(self.Nt)
 
         # Dual variables for state constraints (if any)
-        # Problem API: use getattr instead of hasattr (Issue #543 fix)
         state_constraints = getattr(self.problem.components, "state_constraints", None)
         if state_constraints:
             self.dual_vars["state_constraints"] = np.zeros((self.Nt, self.Nx + 1))
@@ -435,7 +424,6 @@ class PrimalDualMFGSolver(BaseVariationalSolver):
         constraints["continuity_equation"] = 0.0  # Would check continuity equation
 
         # State constraints (if any)
-        # Problem API: use getattr instead of hasattr (Issue #543 fix)
         state_constraints = getattr(self.problem.components, "state_constraints", None)
         if state_constraints:
             max_state_violation = 0.0

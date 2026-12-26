@@ -7,12 +7,7 @@ solvers, enabling efficient queries at specific points rather than full-grid KDE
 Performance Benefits:
     - Full-grid KDE: O(N_particles × N_grid) per timestep
     - Direct query: O(N_particles × log N_particles + N_query × log N_particles)
-    - Speedup: 10-100× when N_query << N_grid
-
-Applications:
-    - Semi-Lagrangian HJB: Query density along characteristics
-    - Policy iteration: Query at policy evaluation points
-    - Adaptive mesh: Query only refined regions
+    - The direct query is cheaper when N_query << N_grid
 
 Mathematical Background:
     Kernel Density Estimation at point x:
@@ -24,25 +19,21 @@ Mathematical Background:
     Hybrid (kernel on k-NN subset):
         m(x) = ∑ᵢ∈kNN K((x - Xᵢ)/h) / (N · h^d)
 
-Periodic Topology Support (Issue #714):
+Periodic Topology Support:
     For periodic (torus) domains, KDTree uses Euclidean distance which fails
     to find correct neighbors near domain boundaries. Solution: ghost particle
     augmentation - replicate particles near boundaries into shifted copies,
     then map neighbor indices back to original particles.
 
-Boundary Correction Support (Issue #709):
-    For reflecting/no-flux boundaries, standard KDE underestimates density at
-    boundaries by ~50% because the kernel extends into "empty" space. Solution:
-    reflection ghost particles - mirror particles about boundaries so the kernel
+Boundary Correction Support:
+    For reflecting/no-flux boundaries, standard KDE reads about half the density at a boundary, because the kernel
+    extends into "empty" space. Solution: reflection ghost particles - mirror particles about boundaries so the kernel
     "sees" reflected density, correcting the bias.
 
 References:
     - Silverman (1986): Density Estimation for Statistics and Data Analysis
     - Scott (1992): Multivariate Density Estimation
     - scipy.spatial.KDTree documentation
-
-Created: 2026-01-18 (Issue #489 Phase 1 - Core Query Infrastructure)
-Updated: 2026-02-05 (Issue #714 - Periodic topology support)
 """
 
 from __future__ import annotations
@@ -128,21 +119,19 @@ class ParticleDensityQuery:
             Kernel bandwidth. If None, computed from bandwidth_rule.
         bandwidth_rule : str, default="fixed"
             Bandwidth selection rule:
-            - "fixed": Use provided bandwidth (required if bandwidth is None)
+            - "fixed": Use ``bandwidth``, which is then required
             - "scott": Scott's rule of thumb
             - "silverman": Silverman's rule of thumb
         periodic_bounds : list of (float, float), optional
-            Domain bounds for periodic topology, e.g. [(0, 1), (0, 1)].
-            If provided with periodic_dims, enables ghost particle augmentation
-            for correct neighbor search across periodic boundaries (Issue #714).
+            Domain bounds for periodic topology, e.g. [(0, 1), (0, 1)]. If provided with periodic_dims, enables ghost
+            particle augmentation for correct neighbor search across periodic boundaries.
         periodic_dims : tuple of int, optional
             Dimensions with periodic topology. If None and periodic_bounds is
             provided, all dimensions are treated as periodic.
             Example: (0,) for cylinder (periodic in x only).
         reflect_bounds : list of (float, float), optional
-            Domain bounds for reflecting boundaries (no-flux/Neumann BC).
-            Enables reflection ghost particles to correct boundary bias in KDE
-            (Issue #709). Cannot be used together with periodic_bounds.
+            Domain bounds for reflecting boundaries (no-flux/Neumann BC). Enables reflection ghost particles to
+            correct boundary bias in KDE. Cannot be used together with periodic_bounds.
         reflect_dims : tuple of int, optional
             Dimensions with reflecting boundaries. If None and reflect_bounds
             is provided, all dimensions have reflecting boundaries.
@@ -181,7 +170,7 @@ class ParticleDensityQuery:
             self.bandwidth = bandwidth
             logger.debug(f"Using fixed bandwidth: h={bandwidth:.4f}")
 
-        # Issue #714: Handle periodic topology via ghost particle augmentation
+        # Periodic topology via ghost particle augmentation
         if periodic_bounds is not None:
             from mfgarchon.geometry.boundary.periodic import create_periodic_ghost_points
 
@@ -202,7 +191,7 @@ class ParticleDensityQuery:
                 f"{n_ghosts} ghosts = {len(self._particles_augmented)} total"
             )
 
-        # Issue #709: Handle reflecting boundaries via reflection ghost particles
+        # Reflecting boundaries via reflection ghost particles
         elif reflect_bounds is not None:
             from mfgarchon.geometry.boundary.periodic import create_reflection_ghost_points
 
@@ -319,8 +308,8 @@ class ParticleDensityQuery:
         Evaluates Gaussian kernel at all particles for each query point.
         Cost: O(N_query × N_particles)
 
-        Issue #714: For periodic domains, we compute distances to AUGMENTED
-        particles (including ghosts) to capture periodic wraparound contributions.
+        For periodic domains, we compute distances to AUGMENTED particles (including ghosts) to capture periodic
+        wraparound contributions.
         """
         N_query = query_points.shape[0]
         densities = np.zeros(N_query)
@@ -347,8 +336,8 @@ class ParticleDensityQuery:
         Density proportional to inverse volume containing k neighbors.
         Cost: O(N_query × log N_particles)
 
-        Issue #714: For periodic domains, KDTree on augmented particles gives
-        correct geodesic distances (torus metric) via ghost point copies.
+        For periodic domains, KDTree on augmented particles gives correct geodesic distances (torus metric) via ghost
+        point copies.
         """
         N_query = query_points.shape[0]
         densities = np.zeros(N_query)
@@ -386,9 +375,8 @@ class ParticleDensityQuery:
         Balances smoothness (kernel) with efficiency (k-NN subset).
         Cost: O(N_query × (log N_particles + k))
 
-        Issue #714: For periodic domains, KDTree is built on augmented points
-        (original + ghosts). Distances are correct because ghosts are physical
-        copies. We use distances directly - no index mapping needed for kernel.
+        For periodic domains, KDTree is built on augmented points (original + ghosts). Distances are correct because
+        ghosts are physical copies. We use distances directly - no index mapping needed for kernel.
         """
         N_query = query_points.shape[0]
         densities = np.zeros(N_query)

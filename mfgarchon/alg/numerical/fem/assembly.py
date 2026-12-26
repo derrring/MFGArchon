@@ -4,10 +4,7 @@ FEM assembly using scikit-fem backend.
 Provides thin wrappers around skfem.assembly.asm() for the bilinear forms
 needed in MFG systems: Laplacian (diffusion), mass, and advection.
 
-All functions return scipy sparse matrices compatible with MFGarchon's
-coupling layer (FixedPointIterator, BlockIterator, adjoint operators).
-
-Issue #773 Phase 1: Core assembly integration
+Each returns scipy sparse matrices.
 """
 
 from __future__ import annotations
@@ -58,7 +55,7 @@ def create_basis(mesh: skfem.Mesh, order: int = 1) -> skfem.Basis:
         (skfem.MeshQuad, 2): skfem.ElementQuad2,
         (skfem.MeshQuad1, 1): skfem.ElementQuad1,
         (skfem.MeshQuad1, 2): skfem.ElementQuad2,
-        (skfem.MeshHex, 1): skfem.ElementHex1,  # Issue #470: 3D tensor-product family
+        (skfem.MeshHex, 1): skfem.ElementHex1,  # 3D tensor-product family
         (skfem.MeshHex, 2): skfem.ElementHex2,
         (skfem.MeshLine, 1): skfem.ElementLineP1,
         (skfem.MeshLine, 2): skfem.ElementLineP2,
@@ -80,11 +77,10 @@ def create_basis(mesh: skfem.Mesh, order: int = 1) -> skfem.Basis:
 
     basis = skfem.Basis(mesh, element_cls())
 
-    # Issue #1489 (F7): a degenerate element (zero-area / collinear / coincident nodes) has a ~zero
-    # measure, so assembly (skfem.asm) fills its rows with NaN/Inf entries and only emits a numpy
-    # RuntimeWarning -- never an exception -- corrupting the solve silently. Fail loud at basis
-    # creation. skfem integrates with |detDF|, so an inverted-but-nonzero element still contributes its
-    # true area; guard only the near-zero (genuinely degenerate) case, relative to the largest element.
+    # A degenerate element (zero area, collinear or coincident nodes) has a measure near 0, so assembly fills its rows
+    # with NaN or Inf and only a numpy RuntimeWarning says so: refuse it here. skfem integrates with |detDF|, so an
+    # inverted element with a nonzero measure still contributes its true area, and only the near-zero case is refused,
+    # relative to the largest element.
     measures = np.asarray(basis.dx).sum(axis=1)  # per-element measure = integral of 1 over each element
     scale = float(measures.max()) if measures.size else 0.0
     bad = np.nonzero(measures < 1e-12 * max(scale, 1e-300))[0]
@@ -122,7 +118,7 @@ def assemble_mass(basis: skfem.Basis) -> sparse.csr_matrix:
     Assemble the mass matrix M where M[i,j] = integral(phi_i * phi_j).
 
     Used for:
-    - Time discretization: (M/dt + K) u^{n+1} = M/dt * u^n, where a P1 solver lumps M (``time_mass``, #2845)
+    - Time discretization: (M/dt + K) u^{n+1} = M/dt * u^n, where a P1 solver lumps M (``time_mass``)
     - L2 projection
     - Mass conservation verification
 

@@ -1,9 +1,8 @@
 """
 Adjoint consistency utilities for numerical PDE solvers.
 
-IMPORTANT (Issue #706): The matrix transpose approach (A_FP = A_HJB^T) is
-mathematically incorrect for the gradient matrix. The correct approach is
-**scheme pairing**:
+The transpose of the HJB's velocity-based gradient matrix is not the FP operator. Discrete adjoint consistency comes
+from **scheme pairing**:
 - HJB: gradient_upwind → FP: divergence_upwind
 - HJB: gradient_centered → FP: divergence_centered
 
@@ -13,12 +12,12 @@ from Achdou's structure-preserving discretization.
 This module provides:
 1. **Scheme validation**: Verify correct HJB-FP scheme pairing
 2. **Operators**: Matrix building utilities for custom solvers
-3. **Verification**: Tools to check discrete relationships (updated criteria)
+3. **Verification**: Tools to check discrete relationships
 
 Usage:
 ------
     from mfgarchon.alg.numerical.adjoint import (
-        # Scheme pairing validation (RECOMMENDED)
+        # Scheme pairing validation
         validate_scheme_pairing,
 
         # Verification
@@ -30,16 +29,10 @@ Usage:
         AdjointDiagnosticReport,
     )
 
-    # Correct approach: validate scheme pairing
+    # Validate the scheme pairing
     is_valid, error = validate_scheme_pairing(hjb_solver, fp_solver)
     if not is_valid:
         raise ValueError(error)
-
-References:
------------
-- Issue #704: Adjoint module redesign
-- Issue #706: Deprecation of incorrect transpose approach
-- Issue #706: Adjoint discretization mathematical foundations
 """
 
 # Diagnostics (error localization and recommendations)
@@ -70,10 +63,10 @@ from .operators import (
 
 # Protocols (for solver integration)
 from .protocols import (
-    # DEPRECATED - kept for backward compatibility
+    # One step with a supplied advection operator, and the velocity-based matrix
     AdjointCapableFPSolver,
     AdjointCapableHJBSolver,
-    # True adjoint via Jacobian (Issue #707)
+    # True adjoint via Jacobian
     LinearizedOperatorCapable,
     # Scheme pairing validation
     validate_scheme_pairing,
@@ -113,11 +106,11 @@ __all__ = [
     "BoundaryErrorInfo",
     "ErrorSource",
     "ErrorSeverity",
-    # Protocols (deprecated, kept for backward compatibility)
+    # Protocols: one step with a supplied advection operator, and the velocity-based matrix
     "AdjointCapableHJBSolver",
     "AdjointCapableFPSolver",
-    # Protocols (new - correct approach)
+    # Protocols: scheme pairing
     "validate_scheme_pairing",
-    # True adjoint via Jacobian (Issue #707)
+    # True adjoint via Jacobian
     "LinearizedOperatorCapable",
 ]

@@ -11,14 +11,11 @@ _BC = TypeVar("_BC")
 
 
 class DriftConvention(Enum):
-    """What an FP solver's drift input MEANS (Issue #1043).
+    """What an FP solver's drift input means.
 
-    The FP equation only ever sees the advective velocity ``α`` in ``div(α m)``. Most solvers
-    take that velocity directly; a few take the value function ``U`` and recover
-    ``α = -coupling·∇U`` internally (e.g. weak-form/FEM/meshless, which differentiate ``U`` on
-    their own quadrature/MLS basis rather than on a possibly-coarse FP grid). This trait makes
-    that distinction explicit and machine-readable so a coupler can dispatch the right object to
-    each solver instead of guessing from the parameter name.
+    The FP equation reads the velocity ``α`` in ``div(α m)``. Some solvers take that velocity; the others take the
+    value function ``U`` and form ``α`` from it on their own nodes or basis. The coupling routes read this to hand
+    each solver the one it takes.
     """
 
     VELOCITY = "velocity"  # input is α* = -∂_p H (consumed as flux = m·α)
@@ -40,7 +37,7 @@ class BaseFPSolver(BaseNumericalSolver):
 
     The FP equation describes density evolution:
         ∂m/∂t + ∇·(α m) = ∂ᵢ∂ⱼ(Dᵢⱼ m)
-    in Itô form, Δ(D m) for a field and D Δm only for a constant D (CONVENTIONS § 5, #2841).
+    in Itô form, Δ(D m) for a field and D Δm only for a constant D (CONVENTIONS § 5).
 
     where:
         m(t,x): probability density
@@ -58,40 +55,15 @@ class BaseFPSolver(BaseNumericalSolver):
         - Anisotropic: D = diag(σ₁², σ₂², ...)/2 (different per direction)
         - Spatially varying: D(t,x) (depends on location)
         - State-dependent: D(t,x,m) (nonlinear, depends on density)
-        - Zero: D = 0 (pure advection, requires WENO/SL)
-
-    This base class provides a general, powerful interface supporting all drift and
-    diffusion types while maintaining backward compatibility with MFG-centric usage.
-
-    Design Philosophy:
-        Make simple cases simple (MFG with constant diffusion), make complex cases
-        possible (anisotropic, state-dependent, spatially varying). The solver
-        handles drift and diffusion computation based on provided parameters.
-
-    Note for Implementers:
-        When implementing concrete solvers:
-        - Handle D=0 (pure advection) carefully - FDM may be unstable, use WENO/SL
-        - Support anisotropic diffusion tensors for realistic applications
-        - Enable state-dependent coefficients for nonlinear PDEs
+        - Zero: D = 0 (pure advection)
     """
 
-    # --- Signature gate (#2020) ------------------------------------------------------------
-    # An abstract method's signature is a DECLARATION, and Python does not enforce it: a subclass
-    # may override with `(*args, **kwargs)` and nothing checks. That is the structural reason six
-    # solvers silently discarded `source_term` for months -- `**kwargs` converts the loud TypeError
-    # a narrower signature would have raised into silence, and a signature-keyed census then reads
-    # the swallower as accepting the parameter.
+    # --- Signature gate --------------------------------------------------------------------
     #
-    # Scoped to the two parameters with an incident history rather than to every declared name:
-    # `source_term` (#1424, #2020) and `volatility` (#1316, #1783). A blanket "must name every
-    # declared parameter" rule is not the right gate here -- implementations legitimately take different
-    # optional parameters. The first parameter's name, `M_initial`, is pinned on every implementation by
-    # test_solve_fp_system_first_parameter_2377.py instead (#2377).
-    #
-    # Fires at class-definition time, so an offending solver cannot be imported rather than failing
-    # at some caller far away. A solver that cannot support a parameter still NAMES it and raises
-    # inside -- that is what HJBWENOSolver does for an array `volatility`, and it is the honest
-    # shape: refusal is a behaviour, not an absent signature.
+    # Python does not hold an override to the abstract method's signature: one with `(*args, **kwargs)` drops a
+    # parameter it does not name, where a narrower signature raises TypeError. So `solve_fp_system` with `**kwargs` must
+    # name the parameters below, checked where the class is defined. A solver that cannot support one still names it,
+    # and raises inside. Implementations may differ in their other optional parameters, so only these are held.
     _GUARDED_PARAMETERS = ("source_term", "volatility")
 
     def __init_subclass__(cls, **kwargs):
@@ -103,7 +75,7 @@ class BaseFPSolver(BaseNumericalSolver):
             return
         params = _inspect.signature(own).parameters
         if not any(p.kind is _inspect.Parameter.VAR_KEYWORD for p in params.values()):
-            # No **kwargs: an unnamed parameter raises TypeError at the call site, which is loud.
+            # No **kwargs: an unnamed parameter raises TypeError at the call site.
             return
         missing = [p for p in cls._GUARDED_PARAMETERS if p not in params]
         if missing:
@@ -115,39 +87,27 @@ class BaseFPSolver(BaseNumericalSolver):
                 f"inside; refusing is a behaviour, an absent signature is not."
             )
 
-    # Scheme family trait for duality validation (Issue #580)
+    # Scheme family trait for duality validation
     _scheme_family = SchemeFamily.GENERIC
 
-    # Drift-input convention trait (Issue #1043). Default VELOCITY: the canonical contract is
-    # drift_field = advective velocity α*. Solvers that take the value function U instead set
-    # this to VALUE_FUNCTION. Metadata only today; a future coupler dispatch reads it (the
-    # signature-sniffing it would replace carries paper-number risk, deferred).
+    # VELOCITY: drift_field is the velocity α*. A solver that takes the value function U sets VALUE_FUNCTION. The
+    # coupling routes read it.
     _drift_convention: DriftConvention = DriftConvention.VELOCITY
 
     # Whether this solver, handed the value function, forms the FP drift from it itself, as -c*grad(U) from
-    # `fp_drift_coefficient`, rather than from the Hamiltonian's `optimal_control` (#2900). The router reads it, and
-    # only it, to decide whether a Hamiltonian that serves an optimal control of its own is sent to this solver as a
-    # velocity or refused, rather than handed U.
+    # `fp_drift_coefficient`, rather than from the Hamiltonian's `optimal_control`. The router reads it, and only it, to
+    # decide whether a Hamiltonian that serves an optimal control of its own is sent to this solver as a velocity or
+    # refused, rather than handed U.
     _forms_its_drift_from_u: bool = False
 
     def mass_conservation_error_override(self) -> float | None:
-        """This solver's own account of mass conservation, when the generic grid-density
-        measurement cannot see what actually happened (Issue #2188).
+        """This solver's own account of mass conservation, where the grid density cannot give it.
 
-        `FixedPointIterator` measures mass conservation by integrating `self.M` -- the grid
-        density -- over the domain. That is correct for every solver whose `M` genuinely is
-        the density. It is not correct for `FPParticleSolver`: `M` there is a kernel-density
-        reconstruction that integrates to ~1 *whatever particle count it is built from*, so an
-        absorbing boundary that kills 99.6% of the particles and a no-flux boundary that kills
-        none are indistinguishable through `M` -- measured, the 99.6%-loss run reported LESS
-        error than the 0%-loss run, because what the grid integral actually tracked was
-        `sigma`, through the KDE bandwidth, not absorption at all.
-        [CORRECTED 2026-10-07 -- #2519: `M` is now scaled by N_t/N_0, so the grid integral does see absorption, short by the KDE's wall bias; the override stays the exact figure because it reads the count itself.]
+        `FixedPointIterator` measures mass conservation by integrating `self.M`, the grid density.
+        `FPParticleSolver`'s `M` is a kernel-density reconstruction scaled by N_t/N_0, whose integral carries the
+        KDE's wall bias, so that solver overrides this and reads its particle count.
 
-        Returning `None` (the default) means: no solver-specific measurement exists, use the
-        generic grid-density one. A solver overrides this only when its own state holds
-        information the grid projection discards -- see `FPParticleSolver`, whose
-        `M_particles_trajectory` still has the particle count `M` does not.
+        `None`, the default, means the generic grid-density measurement.
         """
         return None
 
@@ -159,13 +119,11 @@ class BaseFPSolver(BaseNumericalSolver):
             problem: An instance of an MFGProblem (or its subclass)
                     containing all problem-specific parameters and functions.
             config: Optional solver configuration. If None, a minimal config is created.
-                    Most FP solvers don't require config (backward compatible).
 
         Note:
-            Inherits from BaseNumericalSolver to access unified BC infrastructure.
             See BaseMFGSolver.get_boundary_conditions() for BC resolution hierarchy.
         """
-        # Maintain backward compatibility - if no config provided, create a minimal one
+        # No config given: a minimal one
         if config is None:
             config = type("MinimalFPConfig", (), {})()
 
@@ -173,17 +131,15 @@ class BaseFPSolver(BaseNumericalSolver):
         self.fp_method_name: str = "BaseFP"  # Concrete solvers should override this
         self.backend = None  # Backend for array operations (NumPy, PyTorch, JAX)
 
-        # Validate solver compatibility if problem supports it (Phase 3.1.5)
         self._validate_problem_compatibility()
 
     def _validate_bc_support(self, bc: Any) -> None:
-        """The base support check, and any segment carrying a ``flux_capacity`` refused (#2575).
+        """The base support check, and any segment carrying a ``flux_capacity`` refused.
 
-        Every FP solver that takes a segment BC reaches this on the BC it will solve with, through its own call
-        or through ``get_boundary_conditions()``; a network problem carries no segment BC. A capped Dirichlet
-        exit was accepted and the cap ignored by FDM, particle, FEM and meshless, so it solved as uncapped; SL,
-        GFDM and FVM refuse the exit itself. The HJB side is not refused: on a shared exit it reads u = g.
-        FP-FDM honours a cap on its own BC's exit and calls this only for the cases it still refuses (#2581, PR 2a).
+        Every FP solver that takes a segment BC reaches this on the BC it will solve with, through its own call or
+        through ``get_boundary_conditions()``; a network problem carries no segment BC. The HJB side is not refused:
+        on a shared exit it reads u = g. FP-FDM honours a cap on its own BC's exit and calls this for the cases it
+        refuses.
         """
         super()._validate_bc_support(bc)
         capped = [
@@ -199,7 +155,7 @@ class BaseFPSolver(BaseNumericalSolver):
             )
 
     def _fp_view_of_shared(self, bc: _BC) -> _BC:
-        """The FP reading of a BC this solver read from the shared problem or geometry (#2512, row B3).
+        """The FP reading of a BC this solver read from the shared problem or geometry.
 
         The one route for every FP solver: ``get_boundary_conditions()`` ends in it, and a solver that
         resolves the shared BC through its own chain passes the result here. A Dirichlet comes back
@@ -211,10 +167,10 @@ class BaseFPSolver(BaseNumericalSolver):
         return fp_view_of_shared_bc(bc, consumer=type(self).__name__)
 
     def _fp_own_bc(self, bc: _BC) -> _BC:
-        """A BC handed to this solver, which is the FP's own: a NEUMANN in it is refused (#2512, row B3), and it is bound
-        to the problem's geometry, as the shared BC is by its grid, so a reader that asks the owner without a geometry
-        decides on the grid (#2490): a ``region_name`` is read on the grid that marks it. ``bind_geometry`` returns a
-        copy, so the caller's BC is not written into, and refuses a BC of another dimension than the geometry."""
+        """A BC handed to this solver, which is the FP's own: a NEUMANN in it is refused, and it is bound to the
+        problem's geometry, as the shared BC is by its grid, so a reader that asks the owner without a geometry
+        decides on the grid: a ``region_name`` is read on the grid that marks it. ``bind_geometry`` returns a copy,
+        so the caller's BC is not written into, and refuses a BC of another dimension than the geometry."""
         from mfgarchon.geometry.boundary import BoundaryConditions
         from mfgarchon.geometry.boundary.bc_utils import refuse_explicit_fp_neumann
 
@@ -235,18 +191,15 @@ class BaseFPSolver(BaseNumericalSolver):
         """
         Validate that this solver is compatible with the problem.
 
-        This method checks if the problem has solver compatibility detection
-        (Phase 3.1 unified interface) and validates compatibility if available.
-        For older problems without this feature, validation is skipped.
+        It asks the problem's `validate_solver_type`, and does nothing for a problem that has none.
         """
-        # Issue #543 Phase 2: Replace hasattr with try/except
         try:
             # Get solver type identifier from subclass
             solver_type = self._get_solver_type_id()
             if solver_type is not None:
                 self.problem.validate_solver_type(solver_type)
         except AttributeError:
-            # Backward compatibility: problem doesn't have validate_solver_type
+            # The problem has no validate_solver_type
             return
         except ValueError as e:
             # Re-raise validation errors with solver class information
@@ -295,10 +248,10 @@ class BaseFPSolver(BaseNumericalSolver):
     def prescribed_density(self, level: int) -> tuple[np.ndarray, np.ndarray] | None:
         """The density this solver's step holds at time level ``level`` (1, ..., Nt) whatever it is handed: the flat
         indices into one level's array, and the values there. None when the step prescribes no value, which is this
-        default: a solver that imposes a boundary weakly (meshless Galerkin's Nitsche terms, #2992) or not at all
-        prescribes none. A coupled route's cold start asks this, so its later levels hold what the step will hold
-        rather than the caller's initial density (#2991). A solver that prescribes a value returns the read its own step
-        makes, never a second derivation of it."""
+        default: a solver that imposes a boundary weakly (meshless Galerkin's Nitsche terms) or not at all prescribes
+        none. A coupled route's cold start asks this, so its later levels hold what the step will hold rather than
+        the caller's initial density. A solver that prescribes a value returns the read its own step makes, never a
+        second derivation of it."""
         return None
 
     def validate_solution(self) -> dict[str, float]:
@@ -317,7 +270,7 @@ class BaseFPSolver(BaseNumericalSolver):
         drift_field: np.ndarray | Callable | None = None,
         volatility: float | np.ndarray | Callable | None = None,
         show_progress: bool | None = None,
-        progress_callback: Callable[[int], None] | None = None,  # Issue #640
+        progress_callback: Callable[[int], None] | None = None,
         # MMS verification support
         source_term: Callable[..., np.ndarray] | None = None,
         volatility_kind: str | None = None,
@@ -329,7 +282,7 @@ class BaseFPSolver(BaseNumericalSolver):
         the specified drift and diffusion.
 
         General FP Equation:
-            ∂m/∂t + ∇·(α m) = ∂ᵢ∂ⱼ(Dᵢⱼ m)   (Itô; Δ(D m) for a field, #2841)
+            ∂m/∂t + ∇·(α m) = ∂ᵢ∂ⱼ(Dᵢⱼ m) (Itô; Δ(D m) for a field)
 
             where:
             - α(t,x,m): drift field (controlled by drift_field)
@@ -338,7 +291,7 @@ class BaseFPSolver(BaseNumericalSolver):
         Equation Types Supported:
             1. Advection-diffusion (D>0, α≠0): Standard MFG, transport with diffusion
             2. Pure diffusion (D>0, α=0): Heat equation
-            3. Pure advection (D=0, α≠0): Transport equation (WENO/SL recommended)
+            3. Pure advection (D=0, α≠0): Transport equation
             4. Anisotropic diffusion (D is tensor): Different diffusion in each direction
             5. State-dependent (D or α depend on m): Nonlinear PDEs
 
@@ -346,10 +299,10 @@ class BaseFPSolver(BaseNumericalSolver):
             drift_field can be:
             - None: Zero drift α = 0 (pure diffusion)
             - np.ndarray: Precomputed drift field α(t,x)
-              Shape: (Nt, Nx) for 1D scalar, (Nt, Nx, d) for d-dim vector
+              Shape: (Nt+1, Nx) in 1-D; in n-D the solver's own (CONVENTIONS § 8)
             - Callable: Function α(t, x, m) -> drift
 
-        Volatility Specification (#2378 part 2a -- the problem-level rule, #2375 ruling 6):
+        Volatility Specification (the problem's own rule):
             volatility can be:
             - None: Use problem.volatility, with the kind declared on the problem
             - float: Constant isotropic volatility σ → D = σ²/2 (no kind)
@@ -390,7 +343,7 @@ class BaseFPSolver(BaseNumericalSolver):
 
         Returns:
             Density evolution M(t,x) over time
-            Shape: (Nt, Nx) or (Nt, Nx, Ny) etc.
+            Shape: (Nt+1, Nx) or (Nt+1, Nx, Ny) etc.
 
         Examples:
             # Pure diffusion (heat equation, D>0, α=0)
@@ -421,8 +374,7 @@ class BaseFPSolver(BaseNumericalSolver):
             - volatility = problem.volatility (default) or the override
             This gives full control over both drift and diffusion.
 
-        Helper Functions (Phase 2):
-            For convenience and clarity, drift helper functions are available:
+        Drift helpers:
 
             >>> from mfgarchon.utils.drift_helpers import (
             ...     zero_drift,
@@ -431,8 +383,5 @@ class BaseFPSolver(BaseNumericalSolver):
             ...     composite_drift,
             ... )
 
-            These helpers return callables with clear intent. Callable drift support
-            is planned for Phase 2. Current solvers (v0.13) support None and np.ndarray.
-
-            See mfgarchon.utils.drift_helpers for details.
+            They return callables, which FPFDMSolver and FPParticleSolver take.
         """

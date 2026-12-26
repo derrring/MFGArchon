@@ -5,8 +5,6 @@ Thin scikit-fem backend over the backend-agnostic ``WeakFormHJBSolver``: this
 class supplies the mesh + Lagrange discretization (``FEMDiscretization``) and the
 scikit-fem boundary-condition strategy; the implicit-Euler time stepping, Picard
 linearization, and (semismooth) Newton iteration live in the base class.
-
-Issue #773 (FEM); Issue #1131 Phase 2 (factored onto WeakFormHJBSolver).
 """
 
 from __future__ import annotations
@@ -37,9 +35,8 @@ logger = get_logger(__name__)
 class HJBFEMSolver(WeakFormHJBSolver):
     """FEM (mesh + Lagrange) HJB solver.
 
-    Uses P1/P2 Lagrange elements on triangular/tetrahedral meshes. Nonlinearity
-    handling (Picard default, ``use_newton=True`` for semismooth Newton) and time
-    stepping are inherited from ``WeakFormHJBSolver``.
+    Uses Lagrange elements of degree ``order``, 1 or 2. Nonlinearity handling (Picard default, ``use_newton=True``
+    for semismooth Newton) and time stepping are inherited from ``WeakFormHJBSolver``.
 
     Example:
         >>> from mfgarchon.alg.numerical.fem import HJBFEMSolver
@@ -51,18 +48,14 @@ class HJBFEMSolver(WeakFormHJBSolver):
     _scheme_family = SchemeFamily.FEM
 
     #: What `fem/bc_adapter.py:apply_bc_to_fem_system` actually branches on: DIRICHLET condenses,
-    #: NEUMANN/NO_FLUX/REFLECTING are the natural BC, ROBIN augments the operator. The
-    #: EXTRAPOLATION_* pair falls to explicit `NotImplementedError`s there. Declaring the set moves
-    #: that refusal from assembly time to construction, which is what the #1456 gate is for (#1977).
+    #: NEUMANN/NO_FLUX/REFLECTING are the natural BC, ROBIN augments the operator. The EXTRAPOLATION_* pair is refused
+    #: there, and declaring the set refuses it at construction.
     _SUPPORTED_BC_TYPES: frozenset = frozenset(
         {BCType.DIRICHLET, BCType.NEUMANN, BCType.NO_FLUX, BCType.REFLECTING, BCType.ROBIN}
     )
 
     def __init__(self, problem: MFGProblem, order: int = 1) -> None:
-        # Issue #1489: a non-mesh geometry (e.g. TensorProductGrid) has no `mesh_data` attribute at all,
-        # so a direct `.mesh_data` access raised AttributeError BEFORE this guard — the message naming
-        # TensorProductGrid was unreachable for its own case. getattr catches both the missing-attribute
-        # and the None (ungenerated Mesh2D) cases.
+        # A geometry with no `mesh_data` attribute (a TensorProductGrid) and one whose mesh is not generated yet (None)
         mesh_data = getattr(problem.geometry, "mesh_data", None)
         if mesh_data is None:
             raise ValueError(
@@ -76,12 +69,12 @@ class HJBFEMSolver(WeakFormHJBSolver):
         from .assembly import create_basis
 
         self._basis = create_basis(self._skfem_mesh, order=order)
-        # P2+ gradient-recovery attributes: set before super().__init__ so that
-        # _build_gradient_operators (called lazily on first solve) sees them defined.
+        # Consistent-mass gradient recovery: set before super().__init__ so that _build_gradient_operators (called
+        # lazily on first solve) sees them defined.
         self._use_consistent_mass: bool = False
-        self._M_lu: Any | None = None  # scipy factorized(M) callable, P2+ only (#1252)
+        self._M_lu: Any | None = None  # scipy factorized(M) callable, where the lumped mass is not positive
         super().__init__(problem, FEMDiscretization(self._basis))
-        # Issue #1456 / #1977: `_SUPPORTED_BC_TYPES` refuses nothing unless this gate is called.
+        # `_SUPPORTED_BC_TYPES` refuses nothing unless this gate is called.
         self._validate_bc_support(self.get_boundary_conditions())
         self.hjb_method_name = "FEM"
         logger.info(
@@ -102,14 +95,14 @@ class HJBFEMSolver(WeakFormHJBSolver):
 
     def _coupling_point_measure(self) -> LumpedMassPointMeasure:
         """P1's dofs, the mesh's vertices in its order, with the mesh's own measure at them as their weights
-        (``MeshData.nodal_measure``, #3065): the integral of each vertex's basis function, on the domain whose measure
-        is the sum of the element volumes (#1642 stage 1b-2). It equals the row sums of P1's consistent mass matrix
-        where no cell's fold reaches one of FEM's quadrature points (#3172). ``Model.coupling_cost`` and ``Model.terminal_coupling`` bind
+        (``MeshData.nodal_measure``): the integral of each vertex's basis function, on the domain whose measure is
+        the sum of the element volumes. It equals the row sums of P1's consistent mass matrix where no cell's fold
+        reaches one of FEM's quadrature points (#3172). ``Model.coupling_cost`` and ``Model.terminal_coupling`` bind
         on it.
 
-        A mesh declares no periodic axis (``periodic_axes``, #3125), so
-        the domain this measure integrates over has none, which the direct quadrature of an interaction cost, Euclidean
-        differences of the points, would not see. Higher orders are out of this stage.
+        A mesh declares no periodic axis (``periodic_axes``), so the domain this measure integrates over has none,
+        which the direct quadrature of an interaction cost, Euclidean differences of the points, would not see. Order
+        2 is refused (#1642).
         """
         if self.order != 1:
             reason = {
@@ -134,30 +127,22 @@ class HJBFEMSolver(WeakFormHJBSolver):
         measure = self.problem.spatial_measure()
         return measure if measure.weights.shape == (self._n_dof,) else super()._stop_measure
 
-    # --- P2+ consistent-mass gradient recovery (#1252) -----------------------
+    # --- Consistent-mass gradient recovery ---------------------------------------
     def _build_gradient_operators(self) -> None:
-        """Override: use consistent-mass L2 projection for P2+ Lagrange elements.
+        """Override: a consistent-mass L2 projection where the lumped mass is not positive.
 
-        Row-sum mass lumping (``WeakFormHJBSolver._build_gradient_operators``) is exact-
-        order for P1 (all lumped masses strictly positive), but is invalid for P2+: the
-        vertex shape function ``lambda(2 lambda - 1)`` integrates to 0 over a triangle
-        and to a negative value over a tetrahedron, so the consistent-mass row sum at
-        every vertex DOF is ~0 or < 0. The old clamp ``<1e-15 -> 1e-15`` turned invalid
-        masses into 1e-15, yielding 1/1e-15 = 1e15 scale factors that corrupted the
-        recovered vertex gradient (Tri: ~1e-3; Tet: ~-6e12 instead of 1.0).
-
-        Fix (P2+): build a sparse LU factorisation of the consistent mass matrix M and
-        solve ``M g_d = R_d u`` at each gradient evaluation via the precomputed factor.
-        For P1 (all lumped masses positive): fall through to the cheap diagonal path in
-        the base class. The meshless-Galerkin path (P1/MLS bases) is unaffected because
-        it does not call this override.
+        The base class divides by the row sums of the mass matrix. At a P2 vertex the shape function
+        ``lambda(2 lambda - 1)`` integrates to 0 over a triangle and to a negative value over a tetrahedron, so its
+        row sum is no divisor. There ``M g_d = R_d u`` is solved at each gradient evaluation, with one sparse LU
+        factorisation of the consistent mass matrix M. Where every row sum is positive, as for P1, the base class's
+        diagonal path is used.
         """
         if self._G_grad is not None:
             return
         M_lumped = np.asarray(self._M.sum(axis=1)).ravel()
         m_min, m_max = float(M_lumped.min()), float(M_lumped.max())
         if m_min < 1e-12 * m_max:
-            # P2+: build LU once; gradient evaluations will call factorized(M)(R_d @ u).
+            # Factorise once; a gradient evaluation then solves M g_d = R_d u.
             self._M_lu = factorized(self._M.tocsc())
             # _G_grad must be non-None to signal "operators built" (base-class guard).
             # Entries are None (sentinels); _apply_gradient_operator uses _M_lu + _R_grad.
@@ -172,28 +157,24 @@ class HJBFEMSolver(WeakFormHJBSolver):
             super()._build_gradient_operators()
 
     def _apply_gradient_operator(self, d: int, u: NDArray) -> NDArray:
-        """P2+ override: solve M g_d = R_d u via precomputed LU (#1252).
-
-        For P1 the base-class lumped-diagonal path is used (self._use_consistent_mass
-        is False). The meshless-Galerkin path never calls this override.
+        """Solve M g_d = R_d u with the precomputed LU where `_build_gradient_operators` chose the consistent mass;
+        elsewhere the base class's lumped-diagonal path.
         """
         if self._use_consistent_mass:
             return self._M_lu(self._R_grad[d] @ u)
         return super()._apply_gradient_operator(d, u)
 
     def _hamiltonian_jacobian_term(self, dH_dp_d: NDArray, d: int) -> sparse.csr_matrix:
-        """P2+ override: inexact Newton Jacobian for the consistent-mass path (#1252).
+        """Inexact Newton Jacobian for the consistent-mass path.
 
-        The exact Jacobian term is ``M @ diag(dH/dp_d) @ M^{-1} @ R_d``. Forming
-        ``M^{-1} @ R_d`` as a dense matrix is O(N^2) — prohibitive for production meshes.
+        The exact Jacobian term is ``M @ diag(dH/dp_d) @ M^{-1} @ R_d``. Forming ``M^{-1} @ R_d`` as a dense matrix
+        is O(N^2).
 
-        Approximation used here: ``diag(dH/dp_d) @ R_d`` (drops the ``M @ ... @ M^{-1}``
-        wrapping). This is an inexact Jacobian; Newton converges to the correct residual-
-        zero solution because the residual ``F(U) = ... + M H(M^{-1} R_d U)`` uses the
-        full consistent-mass gradient. The Jacobian approximation only reduces the
-        convergence rate from quadratic to superlinear (#1252 design note).
+        Approximation used here: ``diag(dH/dp_d) @ R_d`` (drops the ``M @ ... @ M^{-1}`` wrapping). The residual
+        ``F(U) = ... + M H(M^{-1} R_d U)`` uses the full consistent-mass gradient, so a converged step solves the
+        same equation; the convergence is not quadratic, and the iteration can diverge for a cheap control.
 
-        For P1: the base-class exact term ``M @ diag(dH/dp_d) @ G_d`` is used.
+        On the lumped path: the base-class exact term ``M @ diag(dH/dp_d) @ G_d`` is used.
         """
         if self._use_consistent_mass:
             return sparse.diags(dH_dp_d) @ self._R_grad[d]
@@ -218,17 +199,15 @@ class HJBFEMSolver(WeakFormHJBSolver):
         return apply_bc_to_fem_system(matrix, rhs, self._basis, self._bc, homogeneous=homogeneous, t=t)
 
     def _robin_operator_terms(self, D: float):
-        """Robin boundary operator augmentation (Issue #1237): the D-scaled boundary mass
-        ``D*(alpha/beta)*int_dOmega phi_i phi_j``, lumped on P1 as the time mass is (folded into ``M_t/dt + D*K``, M_t
-        the time mass, #2845), and load
-        ``D*(1/beta)*int_dOmega g phi_i`` (added to each RHS), assembled over the Robin facets
-        via ``skfem.FacetBasis``. ``(None, None)`` when no Robin segment is present.
+        """Robin boundary operator augmentation: the D-scaled boundary mass ``D*(alpha/beta)*int_dOmega phi_i phi_j``,
+        lumped on P1 as the time mass is (folded into ``M_t/dt + D*K``, M_t the time mass), and load
+        ``D*(1/beta)*int_dOmega g phi_i`` (added to each RHS), assembled over the Robin facets via
+        ``skfem.FacetBasis``. ``(None, None)`` when no Robin segment is present.
 
-        ``natural_bc="gradient"``: the HJB weak form integrates only ``-D*Delta u`` by parts (H is
-        a mass term, not a divergence), so the boundary term it leaves is ``-D*du/dn`` and its
-        natural condition constrains the GRADIENT. That is what makes ``NEUMANN(g)`` assemblable
-        here as ``ROBIN(alpha=0, beta=1, g)`` -- and it is why ``FPFEMSolver`` cannot do the same
-        (Issue #2294)."""
+        ``natural_bc="gradient"``: the HJB weak form integrates only ``-D*Delta u`` by parts (H is a mass term, not a
+        divergence), so the boundary term it leaves is ``-D*du/dn`` and its natural condition constrains the
+        GRADIENT. That is what makes ``NEUMANN(g)`` assemblable here as ``ROBIN(alpha=0, beta=1, g)`` -- and it is
+        why ``FPFEMSolver`` cannot do the same."""
         from .bc_adapter import assemble_robin_terms
 
         return assemble_robin_terms(self._basis, self._bc, D, natural_bc="gradient", lump=self._disc.lumps_mass)

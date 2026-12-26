@@ -5,16 +5,12 @@ This module contains classical numerical analysis approaches:
 - hjb_solvers: Individual HJB equation solvers (grid-based)
 - fp_solvers: Individual Fokker-Planck solvers (grid-based)
 - network_solvers: HJB and FP solvers for graph/network domains
-- coupling: MFG coupling methods (Picard, Policy iteration, etc.)
-
-All methods are based on discretization and convergence analysis.
-Note: FP solvers maintain backward compatibility with original interfaces.
+- coupling: MFG coupling methods (Picard, fictitious play, Newton, etc.)
 """
 
 from mfgarchon.alg.base_solver import BaseNumericalSolver
 
 # Import MFG coupling methods
-# Note: ParticleCollocationSolver has been removed from core package
 from .coupling import (
     BaseMFGSolver,
     FixedPointIterator,
@@ -25,7 +21,7 @@ from .fp_solvers import (
     BaseFPSolver,
     FPFDMSolver,
     FPFVMSolver,
-    FPNetworkSolver,  # Re-exported for backward compat (now in network_solvers)
+    FPNetworkSolver,  # from network_solvers
     FPParticleSolver,
 )
 
@@ -60,7 +56,7 @@ __all__ = [
     "HJBSemiLagrangianSolver",
     "HJBWENOSolver",
     # Network Solvers (graph-based)
-    "FPNetworkSolver",  # Also in fp_solvers for backward compat
+    "FPNetworkSolver",  # also in fp_solvers
     "HJBNetworkSolver",  # Alias for NetworkHJBSolver
     "NetworkHJBSolver",
     # Coupling Methods

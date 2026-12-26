@@ -160,16 +160,16 @@ class BaseVariationalSolver(BaseOptimizationSolver):
 
     def _compute_velocity_from_density(self, density_evolution: NDArray) -> NDArray:
         """
-        Compute velocity field from density evolution using continuity equation.
+        A velocity-like field from the density: (σ²/2 Δm - ∂m/∂t) / m at interior nodes, 0 at the walls and at t = 0.
 
-        The continuity equation: ∂m/∂t + ∇·(mv) = σ²/2 Δm
-        can be solved for v: mv = -∫(∂m/∂t - σ²/2 Δm) dx
+        By the continuity equation ∂m/∂t + ∇·(mv) = σ²/2 Δm that is ∇·(mv) / m and not v, which would take the
+        integral in x of the numerator.
 
         Args:
             density_evolution: m(t,x) shape (Nt+1, Nx_points) - Nt+1 time points
 
         Returns:
-            velocity_field: v(t,x) shape (Nt+1, Nx_points) - Nt+1 time points
+            velocity_field: the field, shape (Nt+1, Nx_points) - Nt+1 time points
         """
         velocity_field = np.zeros_like(density_evolution)
         n_time_points = self.Nt + 1
@@ -188,8 +188,7 @@ class BaseVariationalSolver(BaseOptimizationSolver):
                     ) / self.dx**2
                     diffusion = diffusion_from_volatility(self.volatility) * d2m_dx2
 
-                    # Solve for velocity (simplified 1D case)
-                    # This is an approximation - full implementation would solve the system properly
+                    # ∇·(mv) / m, not v: the integral in x is not taken
                     velocity_field[i, j] = -(dm_dt - diffusion) / m
                 else:
                     velocity_field[i, j] = 0.0

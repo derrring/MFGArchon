@@ -1,14 +1,10 @@
 """
 Dimension-agnostic interior quadrature for meshless Galerkin assembly.
 
-Tensor-product Gauss-Legendre on a background grid over the domain bounding box.
-This is the dimension-agnostic "interior" rule. Boundary-clipped supports
-(B(x_i, rho) intersect Omega) are the only per-dimension concern and are handled
-separately (not yet implemented). For interior-dominated clouds this rule
-suffices to assemble the operators and exhibits the exact Galerkin symmetry
-K = K^T, which holds for any quadrature.
-
-Issue #1131 Phase 2.
+Tensor-product Gauss-Legendre on a background grid over the domain bounding box. This is the dimension-agnostic
+"interior" rule. Boundary-clipped supports (B(x_i, rho) intersect Omega) are the only per-dimension concern and are
+not implemented (#1139). For interior-dominated clouds this rule suffices to assemble the operators and exhibits the
+exact Galerkin symmetry K = K^T, which holds for any quadrature.
 """
 
 from __future__ import annotations
@@ -67,11 +63,9 @@ def boundary_tensor_gauss(
 ) -> tuple[NDArray, NDArray, NDArray]:
     r"""Surface quadrature on selected faces of an axis-aligned bounding box.
 
-    Each face ``(axis, side)`` fixes one coordinate at the box bound and tensors a
-    Gauss-Legendre rule over the remaining ``d - 1`` axes (a single unit-weight
-    point in 1D, where a face is a point). This is the interim Dirichlet-boundary
-    rule for the meshless Nitsche terms: full ``B(x_i, rho) intersect Omega``
-    clipping is tracked under #1139.
+    Each face ``(axis, side)`` fixes one coordinate at the box bound and tensors a Gauss-Legendre rule over the
+    remaining ``d - 1`` axes (a single unit-weight point in 1D, where a face is a point). This is the rule of the
+    meshless Nitsche terms; it does not clip a support to Omega (#1139).
 
     Args:
         bounds: ``(a, b)`` per dimension; ``len(bounds)`` is the dimension ``d``.

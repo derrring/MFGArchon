@@ -1,9 +1,8 @@
 """
 Wasserstein Distance-Based MFG Solver.
 
-This module implements Mean Field Game solvers using optimal transport theory
-and Wasserstein distance formulations. The approach reformulates MFG problems
-in the space of probability measures with Wasserstein geometry.
+An MFG problem in the space of probability measures with Wasserstein geometry. The solver cannot be constructed in
+this release.
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ class WassersteinSolverConfig:
     # Optimization parameters
     max_iterations: int = 1000
     tolerance: float = 1e-6
-    _: KW_ONLY  # the fields below are keyword-only (#2648)
+    _: KW_ONLY  # the fields below are keyword-only
 
     # Wasserstein parameters
     regularization: float = 0.1  # Entropic regularization parameter
@@ -68,7 +67,7 @@ class WassersteinSolverResult:
 
 
 def _experimental_unavailable(detail: str) -> NotImplementedError:
-    """Build the Issue #1342 'experimental, not in this release' error."""
+    """Build the 'experimental, not in this release' error."""
     return NotImplementedError(
         f"WassersteinMFGSolver is EXPERIMENTAL and not available in this release "
         f"(Issue #1342): {detail}. Its solve logic exists but is unvalidated; "
@@ -80,22 +79,13 @@ class WassersteinMFGSolver(BaseOptimizationSolver):
     """
     Wasserstein distance-based solver for Mean Field Games.
 
-    **Experimental — not production-ready (Issue #1342).**
-
-    This solver reformulates MFG problems using optimal transport theory,
-    working directly in the Wasserstein space of probability measures.
+    **Experimental, and not available: the constructor raises NotImplementedError.**
 
     Mathematical Framework:
     - State space: W2(Ω) (Wasserstein space of probability measures)
     - Dynamics: Gradient flow in Wasserstein space
     - Cost: Integrated transport cost + running cost functional
     - Equilibrium: Minimizes total cost in Wasserstein metric
-
-    Key Features:
-    - Geometric approach via optimal transport
-    - Natural handling of probability constraints
-    - Displacement interpolation for dynamics
-    - Wasserstein distance-based convergence criteria
     """
 
     def __init__(
@@ -112,9 +102,7 @@ class WassersteinMFGSolver(BaseOptimizationSolver):
             config: Solver configuration
             **kwargs: Additional solver arguments
         """
-        # Issue #1342: EXPERIMENTAL solver demoted for v1.0 — block construction with a
-        # clear, actionable error. The original setup/solve implementation is preserved
-        # below (currently unreachable) for future completion under #1342.
+        # Construction is refused: the abstract hooks are not implemented, so what follows is not reached.
         raise _experimental_unavailable(
             "construction is intentionally blocked because the required solver hooks "
             "(compute_objective, compute_gradient, validate_solution) are not implemented"
@@ -132,10 +120,8 @@ class WassersteinMFGSolver(BaseOptimizationSolver):
         # Initialize transport infrastructure
         self._setup_optimal_transport()
 
-    # Issue #1342: abstract-method stubs. Overriding the abstract hooks makes the
-    # class concrete so construction reaches the clear __init__ guard above instead
-    # of the cryptic "Can't instantiate abstract class" TypeError. They remain
-    # unimplemented (experimental) and raise the same actionable error.
+    # Overriding the abstract hooks makes the class concrete, so that construction reaches the refusal in __init__ and
+    # not a TypeError about an abstract class.
     def compute_objective(self, variables: Any) -> float:
         raise _experimental_unavailable("the compute_objective hook is not implemented")
 
@@ -257,7 +243,7 @@ class WassersteinMFGSolver(BaseOptimizationSolver):
 
     def _initialize_densities(self) -> NDArray:
         """The initial density this solve would start from: not read from the problem's m_initial in this release, so
-        refused by name (#3018 stage 2 retired the problem's `initial_density` this read; Issue #1342)."""
+        refused by name."""
         raise _experimental_unavailable("its initial density is not read from the problem's m_initial")
 
     def _compute_transport_sequence(self, densities: NDArray) -> list[NDArray]:
@@ -310,7 +296,6 @@ class WassersteinMFGSolver(BaseOptimizationSolver):
             total_cost += np.sum(plan * self.ground_cost) * self.dt
 
         # Running cost (simplified)
-        # Problem API: use getattr instead of hasattr (Issue #543 fix)
         running_cost = getattr(self.problem, "running_cost", None)
         if running_cost is not None:
             running_cost = _remembered(running_cost, COEFFICIENT_SLOTS, "running_cost")
