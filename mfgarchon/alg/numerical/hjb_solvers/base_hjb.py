@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 # Issue #638: Import Robin BC ghost cell computation
 # Issue #625: Migrated from tensor_calculus to operators/stencils (tensor_calculus deprecated v0.18.0)
 from mfgarchon.geometry.boundary import pad_array_with_ghosts
-from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
+from mfgarchon.geometry.boundary.applicator_fdm import a_row_reads_u_itself, dirichlet_wall_rows
 from mfgarchon.geometry.boundary.conditions import bound_to, wrapped_axes
 from mfgarchon.operators.stencils.finite_difference import (
     DEFAULT_NUMERICAL_HAMILTONIAN,
@@ -1608,7 +1608,9 @@ def hjb_step_threshold(
     return float(relative + floor)
 
 
-def level_of_a_step(u_next: np.ndarray, residual_at_u_next: np.ndarray, reads_u: ArrayLike, dt: float) -> float:
+def level_of_a_step(
+    residual: Callable[[np.ndarray], np.ndarray], u_next: np.ndarray, reads_u: ArrayLike, dt: float
+) -> float:
     """The constant c that a Newton step takes out of u: it solves for U^n - c from U^{n+1} - c, and adds c to the answer.
 
     F_n reads u through its differences, apart from the time difference, so this is the same step. In doubles it is a
@@ -1616,13 +1618,24 @@ def level_of_a_step(u_next: np.ndarray, residual_at_u_next: np.ndarray, reads_u:
     The fixed point needs none: at its default relaxation it converges only where 4 D / h^2 is at most about 1 / dt, and
     there the stop's floor, 100 eps ||u|| / dt, is above that rounding.
 
-    c is the mean of U^{n+1} - dt F_n(U^{n+1}), an estimate of U^n. The mean of U^{n+1} alone leaves in the unknown what
-    the step adds to every node, dt times the running cost, and its rounding.
-    c is 0 where a row of F_n reads u itself, as a Dirichlet wall's does: ``reads_u`` holds the caller's flags for that.
+    c = c0 - dt mean(F_n(c0)) at the constant field c0, the mean of U^{n+1}: c0 less dt times the mean of H(x, 0, m) - S.
+    c0 alone would leave in the unknown what the step adds to every node, dt times the running cost. F_n is read at a
+    constant field because at U^{n+1} it holds H at that field's own gradient, which a steep one makes large.
+    With no-flux or periodic walls and a monotone step, the comparison principle gives
+    |U^n - c| <= osc(U^{n+1}) + dt osc(H(x, 0, m) - S), which no constant in U^{n+1} or in the running cost enters. A
+    Neumann wall's flux adds a term that stays bounded as h goes to 0. The answer does not rest on that bound, since c is
+    added back and the step's own stop decides.
+
+    c is 0 where a row of F_n reads u itself, as a Dirichlet or a Robin wall's does: ``reads_u`` says so, for the step or
+    row by row.
     """
-    if np.any(reads_u) or not np.all(np.isfinite(residual_at_u_next)):
+    if np.any(reads_u):
         return 0.0
-    return float(np.mean(u_next - dt * residual_at_u_next))
+    c0 = float(np.mean(u_next))
+    at_c0 = residual(np.full_like(u_next, c0, dtype=float))
+    with np.errstate(over="ignore", invalid="ignore"):  # finite entries can overflow in their sum
+        c = c0 - dt * float(np.mean(at_c0))
+    return c if np.isfinite(c) else 0.0
 
 
 def newton_hjb_step(
@@ -1797,31 +1810,31 @@ def solve_hjb_timestep_newton(
         return U_n_current_newton_iterate
 
     # The stop's bound, from the residual at U^{n+1}, the start, and the rows its Dirichlet walls do not replace (#1885).
-    residual_at_start = compute_hjb_residual(
-        U_n_plus_1_from_hjb_step,
-        U_n_plus_1_from_hjb_step,
-        M_density_at_n_plus_1,
-        problem,
-        t_idx_n,
-        per_point,
-        volatility_at_n,
-        use_upwind,
-        bc=bc,
-        domain_bounds=domain_bounds,
-        current_time=current_time,
-        bc_values=bc_values,
-        source_term=source_term,
-        source_callable=source_callable,
-        cross_density_at_n=cross_density_at_n,
-        numerical_hamiltonian=numerical_hamiltonian,
-    )
     U_next = np.asarray(U_n_plus_1_from_hjb_step, dtype=float)
-    wall, _ = dirichlet_wall_rows(bc, U_next.shape, current_time, problem.geometry)
-    from mfgarchon.geometry.boundary.types import BCType
 
-    # `HJBFDMSolver` refuses a Robin wall; a direct caller of this step can hand one, and its ghost reads u
-    robin = bc is not None and BCType.ROBIN in (bc.default_bc, *(segment.bc_type for segment in bc.segments))
-    level = level_of_a_step(U_next, residual_at_start, wall | robin, float(problem.dt))
+    def residual_at(u: np.ndarray) -> np.ndarray:
+        return compute_hjb_residual(
+            u,
+            U_next,
+            M_density_at_n_plus_1,
+            problem,
+            t_idx_n,
+            per_point,
+            volatility_at_n,
+            use_upwind,
+            bc=bc,
+            domain_bounds=domain_bounds,
+            current_time=current_time,
+            bc_values=bc_values,
+            source_term=source_term,
+            source_callable=source_callable,
+            cross_density_at_n=cross_density_at_n,
+            numerical_hamiltonian=numerical_hamiltonian,
+        )
+
+    residual_at_start = residual_at(U_next)
+    wall, _ = dirichlet_wall_rows(bc, U_next.shape, current_time, problem.geometry)
+    level = level_of_a_step(residual_at, U_next, a_row_reads_u_itself(bc, wall), float(problem.dt))
     U_n_plus_1_from_hjb_step = U_next - level
     U_n_current_newton_iterate = U_n_plus_1_from_hjb_step.copy()
     threshold = hjb_step_threshold(
@@ -1960,6 +1973,8 @@ def solve_hjb_timestep_newton(
     # BC-aware Laplacian uses ghost cells for derivatives, but boundary values must be explicitly set.
     # A periodic axis has no face to set (#3125).
     if bc is not None and 0 not in wrapped_axes(bc, problem.geometry):
+        from mfgarchon.geometry.boundary.types import BCType
+
         # Grid spacing from the geometry that owns it, not re-derived here. The re-derivation
         # divided the domain span by the POINT count where the interval count is meant, giving
         # 1/21 against a true 1/20 at Nx=21 -- off by Nx/(Nx-1), and worse on coarse grids. It was

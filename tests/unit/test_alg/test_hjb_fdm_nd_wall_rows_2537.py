@@ -127,8 +127,8 @@ def _solve(
     steps = []
     inner = solver.nonlinear_solver.solve
 
-    def spy(F, U0, *, tolerance):
-        root, info = inner(F, U0, tolerance=tolerance)
+    def spy(F, U0, **call):
+        root, info = inner(F, U0, **call)
         steps.append((np.array(root, copy=True), info))
         return root, info
 
@@ -157,9 +157,10 @@ def test_a_converged_step_returns_the_root_it_certified(arm: str):
     for k, (root, info) in enumerate(steps):
         assert info.converged, f"{arm}: step {k} did not converge; the law has nothing to bind"
         returned = U[NT - 1 - k]
-        # The step solves for U less one constant (`base_hjb.level_of_a_step`), so the two differ by it at every node
-        moved = np.ptp(returned - root)
-        assert moved <= 4 * np.finfo(float).eps * np.abs(returned).max(), (
+        # The step solves for U less one constant (`base_hjb.level_of_a_step`), which is 0 where a wall is Dirichlet
+        reads_u = "dirichlet" in arm or "exit" in arm
+        moved = np.abs(returned - root).max() if reads_u else np.ptp(returned - root)
+        assert moved <= (0.0 if reads_u else 4 * np.finfo(float).eps * np.abs(returned).max()), (
             f"{arm}: step {k} returned Newton's root moved by amounts that differ by {moved:.3e} from node to node; "
             f"something wrote to it after the solve"
         )
@@ -211,7 +212,7 @@ def test_the_value_iteration_fallback_also_returns_g_at_a_dirichlet_node(monkeyp
     solver, X, Y = _solver(dirichlet_bc(dimension=2, value=0.4))
     solver.on_inner_failure = "fallback"
     failed = SolverInfo(converged=False, iterations=1, residual=1.0, residual_history=[1.0])
-    solver.nonlinear_solver.solve = lambda F, U0, tolerance: (U0, failed)
+    solver.nonlinear_solver.solve = lambda F, U0, **call: (U0, failed)
     u_T = _terminal(X, Y)
     shape = (NT + 1, N, N)
     with pytest.warns(UserWarning, match="Falling back to Value Iteration"):

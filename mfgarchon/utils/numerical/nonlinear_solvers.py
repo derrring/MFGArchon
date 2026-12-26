@@ -266,21 +266,6 @@ class FixedPointSolver(NonlinearSolver):
         )
 
 
-def _groups_that_share_no_row(pattern: sparse.spmatrix) -> NDArray:
-    """A group for each column of ``pattern``, such that no row reads two columns of one group: the lowest free number,
-    column by column (Curtis, Powell and Reid's grouping)."""
-    reads = sparse.csr_matrix(pattern, dtype=np.int64)
-    meets = (reads.T @ reads).tocsr()
-    groups = np.full(reads.shape[1], -1)
-    for column in range(groups.size):
-        taken = set(groups[meets.indices[meets.indptr[column] : meets.indptr[column + 1]]].tolist())
-        group = 0
-        while group in taken:
-            group += 1
-        groups[column] = group
-    return groups
-
-
 class NewtonSolver(NonlinearSolver):
     """
     Newton's method for nonlinear systems.
@@ -325,7 +310,6 @@ class NewtonSolver(NonlinearSolver):
         use_jax_autodiff: bool | Literal["auto"] = "auto",
         *,
         norm: Callable[[NDArray], float],
-        jacobian_pattern: sparse.spmatrix | None = None,
     ):
         """
         Initialize Newton solver.
@@ -354,10 +338,6 @@ class NewtonSolver(NonlinearSolver):
                 - True: Use JAX autodiff (raises error if JAX not available)
                 - False: Use finite differences
                 - "auto" (default): Use JAX if available, else finite differences
-            jacobian_pattern: Optional sparse matrix, nonzero at (i, j) wherever F_i may read x_j. The finite differences
-                then fill the columns that share no row together. On a 2-D or 3-D grid's stencil that is about ten
-                pairs of evaluations of F whatever the number of nodes, for the matrix that one pair a column
-                gives. An entry the pattern misses is not detected, and the matrix is then wrong.
         """
         if max_iterations < 1:
             raise ValueError(f"max_iterations must be >= 1, got {max_iterations}")
@@ -375,9 +355,6 @@ class NewtonSolver(NonlinearSolver):
         # PETSc's SNESSetDivergenceTolerance default, and always on there for the same reason.
         self.divergence_tolerance = divergence_tolerance
         self.epsilon = finite_diff_epsilon
-        # `!= 0` leaves each entry once: a COO matrix may list one twice, and the fill would then add it twice
-        self.jacobian_pattern = None if jacobian_pattern is None else jacobian_pattern != 0
-        self._column_groups = None if jacobian_pattern is None else _groups_that_share_no_row(self.jacobian_pattern)
 
         # Configure JAX autodiff
         if use_jax_autodiff is True and not _JAX_AVAILABLE:
@@ -464,22 +441,11 @@ class NewtonSolver(NonlinearSolver):
         forward reaches 1.17e-05 in 30 iterations and needs 67 to reach tolerance,
         central reaches 3.14e-09 in 5.
 
-        The cost is two evaluations of F per column rather than one, or per group of columns with a
-        ``jacobian_pattern``. On the case that motivated this the one-sided quotient bought 13.4x the iterations.
+        The cost is two evaluations of F per column rather than one. On the case that motivated this the one-sided
+        quotient bought 13.4x the iterations.
         """
         x_flat = x.flatten()
         n = len(x_flat)
-
-        if self.jacobian_pattern is not None:
-            rows, columns = self.jacobian_pattern.nonzero()
-            quotients = []
-            for group in range(self._column_groups.max() + 1):
-                step = np.where(self._column_groups == group, self.epsilon, 0.0).reshape(x.shape)
-                quotients.append((F(x + step) - F(x - step)).flatten() / (2.0 * self.epsilon))
-            entries = np.stack(quotients)[self._column_groups[columns], rows]
-            J = sparse.csr_matrix((entries, (rows, columns)), shape=(n, n))
-            J.eliminate_zeros()
-            return J if self.use_sparse else J.toarray()
 
         if self.use_sparse:
             # Build sparse Jacobian (assumes sparsity pattern)

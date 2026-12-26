@@ -1017,7 +1017,7 @@ def _sl_wall_nan(method, bc, amplitude, node=(0.0, 0.6), t_hit=0.4, bad=NAN):
 def _x14(overflow):
     """The per-point Newton path (`analytic_jacobian=False`), whose start-state residual overflows from finite reads: U at
     T a zigzag, so -D U_xx is 1e308 at every other row, and a constant potential 1e308 against its twin's 0. Under
-    "record" both return the same U, to 1e-10 of 1e303."""
+    "record" both return the same U."""
     from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 
     sigma = 10.0
@@ -1031,9 +1031,7 @@ def _x14(overflow):
     solver = HJBFDMSolver(
         problem, analytic_jacobian=False, advection_scheme="gradient_centered", on_inner_failure="record"
     )
-    U = solver.solve_hjb_system(M_density=np.ones((6, 11)), U_terminal=terminal, U_coupling_prev=np.zeros((6, 11)))
-    # The twin's step takes a level of 9e305 out of U and adds it back, which rounds a U of 5e303 in its last digits
-    return np.round(U / 1e303, 10)
+    return solver.solve_hjb_system(M_density=np.ones((6, 11)), U_terminal=terminal, U_coupling_prev=np.zeros((6, 11)))
 
 
 def _x20(boundary):

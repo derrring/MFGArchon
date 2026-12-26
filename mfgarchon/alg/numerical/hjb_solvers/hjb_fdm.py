@@ -12,15 +12,13 @@ References:
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, Any, Literal, get_args
 
 import numpy as np
 
 from mfgarchon.alg.numerical.hjb_solvers.h_eval import eval_dH_dp_batch, eval_H_batch
-from mfgarchon.geometry.boundary.applicator_fdm import dirichlet_wall_rows
+from mfgarchon.geometry.boundary.applicator_fdm import a_row_reads_u_itself, dirichlet_wall_rows
 from mfgarchon.geometry.boundary.conditions import wrapped_axes
-from mfgarchon.geometry.boundary.periodic import periodic_spans
 from mfgarchon.geometry.boundary.types import BCType
 from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.operators.differential.constructors import gradient_operator, laplacian_operator, require_uniform_grid
@@ -100,6 +98,7 @@ if TYPE_CHECKING:
 
     from mfgarchon.core.mfg_problem import MFGProblem, SpatialMeasure
     from mfgarchon.geometry.boundary import ConstraintProtocol
+    from mfgarchon.operators.differential.gradient import PartialDerivOperator
 
 
 #: Momentum magnitudes the upwind-hypothesis probe evaluates H at, per axis, with both signs.
@@ -376,10 +375,11 @@ class HJBFDMSolver(BaseHJBSolver):
                     max_iterations=self.max_newton_iterations,
                     tolerance=None,
                     sparse=True,
-                    use_jax_autodiff=False,  # JAX cannot trace the residual, which is NumPy's
-                    jacobian_pattern=self._nodes_a_residual_row_reads(),
                     norm=lambda F: base_hjb.hjb_residual_norm(F, self.measure),
                 )
+
+        # The BC and the matrices `_one_sided_matrices` built under it
+        self._one_sided_matrices_of: tuple[Any, list] | None = None
 
         # Initialize warning flags (Issue #545 - NO hasattr pattern)
         self._bc_warning_emitted: bool = False
@@ -393,21 +393,6 @@ class HJBFDMSolver(BaseHJBSolver):
         self._validate_bc_support(self.get_boundary_conditions())
 
     # _detect_dimension() inherited from BaseNumericalSolver (Issue #633)
-
-    def _nodes_a_residual_row_reads(self) -> sparse.csr_matrix:
-        """Nonzero at (i, j) where the n-D step's residual at node i may read u at node j: i itself and the next node
-        either side of it on each axis, across the seam of a periodic one. A wall's ghost reads nothing further."""
-        import scipy.sparse as sparse
-
-        spans = periodic_spans(periodic_axes(self.problem.geometry), self.shape, self.spacing)
-        reads = sparse.csr_matrix((self.N_total, self.N_total))
-        for axis, (n, span) in enumerate(zip(self.shape, spans, strict=True)):
-            line = sparse.diags([1.0, 1.0, 1.0], [-1, 0, 1], shape=(n, n)).tolil()
-            if span is not None:
-                line[0, span - 1] = line[n - 1, n % span] = 1.0
-            before, after = (sparse.eye(math.prod(nodes)) for nodes in (self.shape[:axis], self.shape[axis + 1 :]))
-            reads += sparse.kron(sparse.kron(before, line), after)
-        return reads
 
     def _get_laplacian_op(self):
         """Get (or create) cached Laplacian operator for diffusion term."""
@@ -834,16 +819,19 @@ class HJBFDMSolver(BaseHJBSolver):
                     residual = residual - source_term
                 return np.where(wall, U - g_wall, residual)
 
+            def jacobian(U: NDArray) -> sparse.csr_matrix:
+                return self._step_jacobian(U, M_next, volatility_at_n, volatility_tensor_at_n, wall, time=time)
+
             # Issue #669: Newton-to-Value-Iteration adaptive fallback
             newton_failed = False
             newton_error: Exception | None = None
             # Evaluated inside the handlers below, so an error F raises at U^{n+1} is taken as Newton's (#1885)
             try:
                 residual_at_U_next = F(U_next)
-                level = base_hjb.level_of_a_step(U_next, residual_at_U_next, wall, self.dt)
+                level = base_hjb.level_of_a_step(F, U_next, a_row_reads_u_itself(bc, wall), self.dt)
                 U_next, U_guess = U_next - level, U_guess - level
                 threshold = self._step_threshold(U_next, residual_at_U_next, wall)
-                U_solution, info = self.nonlinear_solver.solve(F, U_guess, tolerance=threshold)
+                U_solution, info = self.nonlinear_solver.solve(F, U_guess, jacobian=jacobian, tolerance=threshold)
                 newton_failed = not info.converged
             except NotImplementedError:
                 # Unsupported residual operations are a capability refusal, not a
@@ -938,6 +926,71 @@ class HJBFDMSolver(BaseHJBSolver):
 
         return U_solution
 
+    def _step_jacobian(
+        self,
+        U: NDArray,
+        M: NDArray,
+        volatility_at_n: float | NDArray | None,
+        volatility_tensor_at_n: NDArray | None,
+        wall: NDArray,
+        *,
+        time: float,
+    ) -> sparse.csr_matrix:
+        """The derivative at ``U`` of the Newton residual of `_solve_single_timestep`, by the chain rule.
+
+        On each axis that residual reads U through the backward and forward differences b = B U and f = F U, whose ghosts
+        carry the BC: the momentum is p(b, f), with (b + f) / 2 for the central one, and the second difference is
+        (f - b) / h. So the derivative is ``I / dt + sum_axes diag(H_p dp/db + D / h) B + diag(H_p dp/df - D / h) F``,
+        with D the diffusion coefficient, and a Dirichlet row is the identity's.
+        """
+        import scipy.sparse as sparse
+
+        from mfgarchon.core.hamiltonian import checked_control
+
+        gradients = self._compute_gradients_nd(U, time=time)
+        p = np.column_stack([gradients[d].ravel() for d in range(self.dimension)])
+        H_class = self.problem.hamiltonian_class
+        m = np.asarray(M, dtype=float).ravel()
+        H_p = checked_control(
+            eval_dH_dp_batch(H_class, np.asarray(self.problem.geometry.get_spatial_grid()), m, p, time),
+            p,
+            reader="HJBFDMSolver._step_jacobian",
+            source=H_class,
+            m=m,
+            method="evaluate_dp",
+        )
+        weights: list[tuple[Any, Any]] = [(0.5, 0.5)] * self.dimension
+        if self.use_upwind:
+            one_sided = self._one_sided_differences_nd(U, time=time)
+            weights = [upwind_momentum_derivatives(*one_sided[d], self.numerical_hamiltonian) for d in one_sided]
+        if volatility_tensor_at_n is not None:
+            D = np.asarray(diffusion_from_volatility(np.diag(volatility_tensor_at_n), kind="field"))
+        else:
+            sigma = _volatility_at_n(self.problem, volatility_at_n)
+            D = np.tile(np.ravel(diffusion_from_volatility(sigma, kind="field")), (self.dimension, 1))
+
+        J = sparse.identity(U.size, format="csr") / self.dt
+        for d, (backward, forward) in enumerate(self._one_sided_matrices(time)):
+            of_backward, of_forward = (H_p[:, d] * np.ravel(weight) for weight in weights[d])
+            J += sparse.diags(of_backward + D[d] / self.spacing[d]) @ backward
+            J += sparse.diags(of_forward - D[d] / self.spacing[d]) @ forward
+        prescribed = np.ravel(wall).astype(float)
+        return (sparse.diags(1.0 - prescribed) @ J + sparse.diags(prescribed)).tocsr()
+
+    def _one_sided_matrices(self, time: float) -> list[tuple[sparse.csr_matrix, sparse.csr_matrix]]:
+        """The matrices of `_one_sided_operators`, kept while the BC is the same object."""
+        bc = self.get_boundary_conditions()
+        if self._one_sided_matrices_of is None or self._one_sided_matrices_of[0] is not bc:
+            matrices = [
+                (
+                    backward.as_scipy_sparse(max_grid_size=self.N_total),
+                    forward.as_scipy_sparse(max_grid_size=self.N_total),
+                )
+                for backward, forward in self._one_sided_operators(time)
+            ]
+            self._one_sided_matrices_of = (bc, matrices)
+        return self._one_sided_matrices_of[1]
+
     def _step_threshold(self, U_next: NDArray, residual_at_U_next: NDArray, wall: NDArray) -> float:
         """The step's bound, from F_n at U^{n+1} and the rows its Dirichlet walls do not replace (#1885)."""
         return base_hjb.hjb_step_threshold(
@@ -1004,10 +1057,14 @@ class HJBFDMSolver(BaseHJBSolver):
 
     def _one_sided_differences_nd(self, U: NDArray, *, time: float) -> dict[int, tuple[NDArray, NDArray]]:
         """``{d: (backward, forward)}`` differences along each axis, with the solver's BC ghost padding (#2313, #2530)."""
+        return {d: (backward(U), forward(U)) for d, (backward, forward) in enumerate(self._one_sided_operators(time))}
+
+    def _one_sided_operators(self, time: float) -> list[tuple[PartialDerivOperator, PartialDerivOperator]]:
+        """The backward and forward difference along each axis, under the solver's BC."""
         bc = self.get_boundary_conditions()
-        backward_ops = gradient_operator(self.problem.geometry, bc=bc, time=time, scheme="backward")
-        forward_ops = gradient_operator(self.problem.geometry, bc=bc, time=time, scheme="forward")
-        return {d: (backward_ops[d](U), forward_ops[d](U)) for d in range(self.dimension)}
+        backward = gradient_operator(self.problem.geometry, bc=bc, time=time, scheme="backward")
+        forward = gradient_operator(self.problem.geometry, bc=bc, time=time, scheme="forward")
+        return list(zip(backward, forward, strict=True))
 
     def _evaluate_hamiltonian_nd(
         self,

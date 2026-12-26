@@ -1750,15 +1750,16 @@ $\tau_n$, and a constant added to $u$, from a source, a running cost or a termin
 since it reaches $F_n$ only on $P$ and uniformly there.
 $\rho_n = 100\,\varepsilon\,(\lVert U^{n+1} - c\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$, with
 $\varepsilon$ double precision's, holds the bound above rounding where both oscillations vanish. FDM's and GFDM's
-Newton steps solve for $u - c$, with $c$ the mean of $U^{n+1} - \Delta t\,F_n(U^{n+1})$ (`base_hjb.level_of_a_step`),
-so that a constant in $u$ enters neither the bound nor the rounding that the diffusion multiplies by $4D/h^2$.
-Where a wall is Dirichlet a row reads $u$ itself, and there, as on the fixed-point path and in the weak form, $c = 0$:
+Newton steps solve for $u - c$, with $c$ the mean of $U^{n+1} - \Delta t\,(H(x, 0, m) - S)$
+(`base_hjb.level_of_a_step`), so that a constant in $u$ enters neither the bound nor the rounding that the diffusion
+multiplies by $4D/h^2$. A constant in the running cost enters the bound by what one step adds, in
+$\Delta t\,\lVert F_n\rVert$. Where a wall is Dirichlet a row reads $u$ itself, and there, as with
+`solver_type="fixed_point"` and in the weak form, $c = 0$:
 $\rho_n$ then grows with a constant, and binds once $u$'s size exceeds $\mathrm{rtol}\,\Delta t/(100\,\varepsilon\,T)$
 times its oscillation, $2.3 \times 10^6$ at rtol $10^{-6}$ and $N_t = 20$. **The solve as a whole is not
-gauge-invariant, in three places:** 1-D FDM's Newton step cap is absolute (#3076); n-D FDM's finite-difference Jacobian
-perturbs $u$ by an absolute $10^{-7}$, which matters for a constant where a wall is Dirichlet (#3077); and the outer
-Picard stop is relative to $\lVert U\rVert$, so $U$'s constant mode lags (#2573). The norm is the measure's `l2`,
-through `base_hjb.hjb_residual_norm` on every path, and the line searches' merits and the 1-D step cap read it too; the
+gauge-invariant, in two places:** 1-D FDM's Newton step cap is absolute (#3076), and the outer Picard stop is relative
+to $\lVert U\rVert$, so $U$'s constant mode lags (#2573). The norm is the measure's `l2`, through
+`base_hjb.hjb_residual_norm` on every path, and the line searches' merits and the 1-D step cap read it too; the
 2026-10-08 ruling settled the norm and its owner (#2429 comment 6056719248, C2), and the 2026-12-10 ruling settled
 the form (#1885). `base_hjb.hjb_step_threshold` forms $\tau_n$, and `base_hjb.checked_inner_tolerance` refuses a
 `newton_tolerance` that is not a finite number greater than 0, on 1-D and n-D FDM, on GFDM and on the weak-form

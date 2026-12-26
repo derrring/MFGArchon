@@ -967,6 +967,14 @@ def face_segment(bc: BoundaryConditions, target_face: BoundaryFace, geometry: An
     return bc.segment_for_face(target_face, geometry)
 
 
+def a_row_reads_u_itself(bc: BoundaryConditions | None, dirichlet_rows: NDArray[np.bool_]) -> bool:
+    """Whether a wall gives a row that reads u itself and not only its differences: a Dirichlet row is u - g, and a Robin
+    ghost is formed from u. ``dirichlet_rows`` is `dirichlet_wall_rows`' mask."""
+    if bc is None:
+        return False
+    return bool(np.any(dirichlet_rows)) or BCType.ROBIN in (bc.default_bc, *(seg.bc_type for seg in bc.segments))
+
+
 def dirichlet_wall_rows(
     bc: BoundaryConditions | None, shape: tuple[int, ...], time: float | None = None, geometry: Any = None
 ) -> tuple[NDArray[np.bool_], NDArray[np.float64]]:

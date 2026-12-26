@@ -3819,7 +3819,8 @@ class HJBGFDMSolver(BaseHJBSolver):
         # A wall's row that reads u itself is one entry: a Dirichlet point's, or that of a point with no weights. A Robin
         # row would read it with more, and `_bc_row_for_point` refuses one unless its coefficient of u is 0
         reads_u = [np.count_nonzero(row) == 1 for row, _ in self._value_form_bc_rows(time_idx).values()]
-        level = level_of_a_step(u_n_plus_1, residual_at_start, reads_u, float(self.problem.dt))
+        # The PDE residual at every point: a boundary row holds no running cost, so c would miss that part of it
+        level = level_of_a_step(lambda u: _residual(u)[1], u_n_plus_1, reads_u, float(self.problem.dt))
         u_n_plus_1 = u_n_plus_1 - level
         u_current = u_n_plus_1.copy()
         # The stop's bound, from the residual at U^{n+1}, which is the start, and the rows the BC writer does not replace
