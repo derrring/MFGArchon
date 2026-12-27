@@ -142,7 +142,7 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
     - ``dp(p)`` added -- gradient/subdifferential of H w.r.t. p
     - ``lambda_`` replaces ``.control_cost`` attribute (naming collision fix)
     - ``regularize(epsilon)`` -- Moreau-Yosida smoothing
-    - ``proximal(tau, z)`` -- proximal of Lagrangian for ADMM/variational solvers
+    - ``proximal(tau, z)`` -- proximal of Lagrangian, read by ``regularize`` and by ADMM/variational solvers
 
     Parameters
     ----------
@@ -370,13 +370,13 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
     def proximal(self, tau: float, z: np.ndarray) -> np.ndarray:
         """Proximal of the Lagrangian: prox_{tau * L}(z).
 
-        prox_{tau*L}(z) = argmin_alpha { L(alpha) + |alpha - z|^2 / (2*tau) }
+        prox_{tau*L}(z) = argmin_alpha { L(alpha) + |alpha - z|^2 / (2*tau) }, over alpha in ``effective_domain()``
 
-        Required for ADMM and Chambolle-Pock variational solvers.
+        This is the prox of L (Lagrangian), not of H (Hamiltonian). ADMM and Chambolle-Pock variational solvers read
+        it, and so does a regularized cost, for its H, its dp and its control. That needs L convex, and a result inside
+        the domain: ``lagrangian`` does not enforce the domain, so a formula derived from it alone returns controls
+        outside it, and the regularized problem is then the one with no bound on the control. Neither is checked.
         Closed-form for standard costs. NotImplementedError for custom.
-
-        NOTE: This is prox of L (Lagrangian), not prox of H (Hamiltonian).
-        regularize() uses prox_H internally; ADMM uses prox_L.
 
         Parameters
         ----------
@@ -633,9 +633,9 @@ class _MoreauYosidaControlCost(ControlCostBase):
     dH_eps/dp = (p - prox_{eps*H}(p)) / epsilon = -prox_{L/epsilon}(-p/epsilon)
 
     The second equality is Moreau's identity, for L convex and closed and H(p) = sup_a { -p.a - L(a) }. The derivative
-    is read from it, through the base cost's own ``proximal``: the first form loses about ulp(p) / epsilon. A cost that
-    does not implement ``proximal`` is minimised numerically, one component at a time, which is its envelope only where
-    H is a sum over components (#3208).
+    is read from it, through the base cost's own ``proximal``: past the layer that the smoothing curves, the first form
+    loses about ulp(p) / epsilon. A cost that does not implement ``proximal`` is minimised numerically, one component
+    at a time, which is its envelope only where H is a sum over components (#3208).
     """
 
     def __init__(self, base: ControlCostBase, epsilon: float):
@@ -1882,8 +1882,8 @@ class HamiltonianBase(MFGOperatorBase):
         Returns
         -------
         HamiltonianBase
-            Smoothed Hamiltonian. Returns self if smooth from the start; one that holds a regularized cost gives the
-            regularization of the original cost at the new epsilon.
+            Smoothed Hamiltonian. This method returns self wherever ``is_smooth()``, whatever the epsilon, so a class
+            that can hold a regularized cost overrides it.
         """
         if self.is_smooth():
             return self
@@ -2709,7 +2709,7 @@ def _with_its_cost_regularized(hamiltonian: Any, epsilon: float, method: str) ->
 
     The cost decides what is regularized, so a second call is at the new ``epsilon`` on the original cost. Everything
     else is copied: the class, its own terms, ``population_index``. A subclass that keeps something it computed from
-    its cost at construction keeps the old value, and overrides ``regularize`` to compute it again.
+    its cost keeps the old value, and overrides ``regularize`` to compute it again.
     """
     cost = hamiltonian.control_cost.regularize(epsilon, method)
     if cost is hamiltonian.control_cost:
