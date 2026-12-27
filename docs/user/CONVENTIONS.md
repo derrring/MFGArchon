@@ -1380,7 +1380,9 @@ Each door states it, in `callable_protocols.py`'s `Slots`, and the check below r
 that is read by name (§ *A callable is read by the names it declares*), in `x`, `p` and `m` of a method of a Hamiltonian
 you write, and in the density a coupling cost's energy reads. A body that writes into it, `m *= 0.5` or
 `np.maximum(m, 0.0, out=m)`, is refused with numpy's `ValueError: output array is read-only`. Write into a copy,
-`m = m.copy()`, or into a new array, `0.5 * m`. Compiled code that asks for a writeable buffer needs the copy too. A
+`m = m.copy()`, or into a new array, `0.5 * m`. A function that numba compiled for a stated signature, such as
+`"float64[:](float64[:])"`, takes writeable arrays only and refuses this one, whether it writes or not, with
+`TypeError: No matching definition`: leave the signature out, so that numba reads it at the call, or hand it a copy. A
 geometry's `signed_distance`, an iterator's `iteration_callback` and a `nonlocal_operator` are handed the solve's own
 arrays with no such guard, so do not write into those.
 
