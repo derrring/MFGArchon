@@ -15,7 +15,7 @@ residual/Jacobian *assembly* harness is Layer B.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -43,7 +43,9 @@ if TYPE_CHECKING:
     from mfgarchon.core.hamiltonian import HamiltonianBase
 
 
-def eval_H_batch(H_class: HamiltonianBase, x: NDArray, m: NDArray, p: NDArray, t: float) -> NDArray:
+def eval_H_batch(
+    H_class: HamiltonianBase, x: NDArray | tuple[Any, ...], m: float | NDArray, p: NDArray, t: float
+) -> NDArray:
     """Evaluate the Hamiltonian value ``H(t, x, p, m)`` over a batch of points.
 
     Thin shim over the single-source primitive ``H_class.evaluate_H`` (Issue #1071):
