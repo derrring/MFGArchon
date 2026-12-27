@@ -5,7 +5,8 @@
 
 A page's blocks run in order, in one namespace, in a process and an empty directory of its own, as a reader who follows
 the page from the top would run them. A fence that is not `python` is not run: a fragment that cannot run is `text`.
-What a page defines and never calls, and an error a block catches or raises in a thread, are not seen.
+What a page defines and never calls, and an error a block catches or raises in a thread or a process of its own, are not
+seen. The repository's root is on the import path, which it is not for a reader who installed the package.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import sys
 import tempfile
 import time
 import traceback
+import types
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -29,9 +31,10 @@ PAGES = (
     "examples/**/README.md",
     "benchmarks/**/README.md",
 )
-FENCE = re.compile(r"^(?P<indent>[ >\t]*)```(?:python|py)[ \t]*\n(?P<body>.*?)^(?P=indent)```", re.M | re.S)
-OPENED = re.compile(r"^[ >\t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:`{3,}|~{3,})[ \t]*(?:python|py)\b", re.M)
+FENCE = re.compile(r"^(?P<indent>[ >\t]*)```(?:python|py)[ \t]*\n(?P<body>.*?)^(?P=indent)```[ \t]*$", re.M | re.S)
+OPENED = re.compile(r"^[^\n`~]*(?:`{3,}|~{3,})[^\n`]*\bi?py", re.M | re.I)  # any spelling, at any depth of a list
 PAGE_SECONDS = 300
+ALL_RAN = 42  # not 0: a page that ends its own process with 0 has not run to its end
 
 
 def blocks(text: str) -> list[tuple[int, str]]:
@@ -48,13 +51,16 @@ def blocks(text: str) -> list[tuple[int, str]]:
 
 
 def run_here(page: Path) -> int:
-    """Run the page's blocks in this process, each compiled at its own line. Returns the exit status, 0 if all ran."""
+    """Run the page's blocks in this process, each compiled at its own line. Returns ALL_RAN if all ran."""
     text = page.read_text(encoding="utf-8")
     found = blocks(text)
-    if len(found) != len(OPENED.findall(text)):
-        print(f"{len(OPENED.findall(text))} python fences are opened and {len(found)} can be read", file=sys.stderr)
+    opened = [text.count("\n", 0, match.start()) + 1 for match in OPENED.finditer(text)]
+    if len(found) != len(opened):
+        read = [line - 1 for line, _ in found]
+        print(f"python fences are opened at lines {opened} and can be read at {read}", file=sys.stderr)
         return 1
-    namespace: dict[str, object] = {"__name__": "__main__"}
+    sys.modules["__main__"] = types.ModuleType("__main__")  # so that a page's class pickles, as in a script
+    namespace = vars(sys.modules["__main__"])
     for line, source in found:
         try:
             exec(compile("\n" * (line - 1) + source, str(page), "exec", dont_inherit=True), namespace)
@@ -63,7 +69,7 @@ def run_here(page: Path) -> int:
             at = [frame.lineno for frame in traceback.extract_tb(error.__traceback__) if frame.filename == str(page)]
             print(f"stopped at line {at[-1] if at else getattr(error, 'lineno', line)} of the page", file=sys.stderr)
             return 1
-    return 0
+    return ALL_RAN
 
 
 def run_page(page: Path) -> tuple[Path, float, str]:
@@ -79,8 +85,10 @@ def run_page(page: Path) -> tuple[Path, float, str]:
     with tempfile.TemporaryDirectory() as cwd:
         command = [sys.executable, "-P", str(Path(__file__).resolve()), "--here", str(page)]
         try:
-            child = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, timeout=PAGE_SECONDS)
-            error = f"exit status {child.returncode}\n{child.stderr[-1500:]}" if child.returncode else ""
+            child = subprocess.run(
+                command, cwd=cwd, env=env, capture_output=True, text=True, errors="replace", timeout=PAGE_SECONDS
+            )
+            error = "" if child.returncode == ALL_RAN else f"exit status {child.returncode}\n{child.stderr[-1500:]}"
         except subprocess.TimeoutExpired:
             error = f"not finished after {PAGE_SECONDS} s"
     return page, time.monotonic() - start, error

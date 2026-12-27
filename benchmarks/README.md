@@ -18,5 +18,5 @@ A figure a script prints belongs to the machine and the version it ran on. No te
 | `particle_gpu_speedup_analysis.py` | the particle Fokker–Planck solve on an Apple GPU against the CPU (needs PyTorch) |
 | `particle_query_performance.py` | the density read at given points against the density on the whole grid |
 
-Three more scripts here do not work at present and time nothing (#1919): `highdim_benchmark_suite.py`,
+Three more scripts here do not work at present (#1919): `highdim_benchmark_suite.py`,
 `hjb_solver_comparison.py` and `particle_kde_gpu_benchmark.py`.
