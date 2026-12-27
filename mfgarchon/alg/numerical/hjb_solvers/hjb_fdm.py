@@ -234,7 +234,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 Applied after each timestep solve via projection P_K(u), in 1-D and in nD alike, so
                 the constraint propagates backward through the sweep (Issue #2036). The terminal
                 condition is the caller's data and must already lie in K: one that does not is
-                refused, not projected.
+                refused, not projected. A NaN or infinite projection of a finite value is refused by name.
             on_inner_failure: What a time step whose nonlinear solve stops without a root does (#2644).
                 - 'raise': Raise ConvergenceError (default, fail-fast).
                 - 'record': Keep the iterate, record the step in `inner_solve_failures()`, and warn. A coupled
@@ -471,7 +471,8 @@ class HJBFDMSolver(BaseHJBSolver):
         if self.constraint is not None:
             # A non-finite U_terminal is refused at the door above (#2975), so whether it lies in the set can be checked.
             u_terminal = np.asarray(U_terminal, dtype=float)
-            violation = float(np.max(np.abs(np.asarray(self.constraint.project(u_terminal), dtype=float) - u_terminal)))
+            projected = base_hjb.projected_onto(self.constraint, u_terminal, "its door, for U_terminal")
+            violation = float(np.max(np.abs(projected - u_terminal)))
             if violation > 1e-12 * max(1.0, float(np.max(np.abs(u_terminal)))):
                 raise ValueError(
                     f"U_terminal lies outside the constraint set of {type(self.constraint).__name__}: projecting it "
@@ -901,7 +902,7 @@ class HJBFDMSolver(BaseHJBSolver):
 
         # Apply variational inequality constraint via projection (Issue #591)
         if constraint is not None:
-            U_solution = constraint.project(U_solution)
+            U_solution = base_hjb.projected_onto(constraint, U_solution, f"t={time:g}")
 
         return U_solution
 
@@ -942,14 +943,8 @@ class HJBFDMSolver(BaseHJBSolver):
             m=m,
             method="evaluate_dp",
         )
-        bad = np.flatnonzero(~np.isfinite(H_p).all(axis=1) & np.isfinite(p).all(axis=1) & ~np.ravel(wall))
-        if bad.size and np.all(np.isfinite(residual(U))):
-            refuse_a_non_finite_read(
-                "HJBFDMSolver's Newton step",
-                f"t={time:g}, p={p[bad[0]].tolist()}, the first of {bad.size} node(s). Return its value at that p, "
-                f"or, where dp is a HamiltonianBase subclass's own, leave it out and the library differences H",
-                {"the Hamiltonian's dp": H_p[bad[0]]},
-            )
+        if not np.all(np.isfinite(H_p)) and np.all(np.isfinite(residual(U))):
+            base_hjb.refuse_a_non_finite_dp(H_p, p, m, wall, time)
         weights: list[tuple[Any, Any]] = [(0.5, 0.5)] * self.dimension
         if self.use_upwind:
             one_sided = self._one_sided_differences_nd(U, time=time)
@@ -1554,7 +1549,10 @@ class HJBFDMSolver(BaseHJBSolver):
             source=H_class,
             m=M_flat,
             method="evaluate_dp",
-        ).ravel()  # the checked (Nx, 1), as (Nx,)
+        )  # (Nx, 1)
+        boundary = np.isin(np.arange(Nx), (0, Nx - 1))
+        base_hjb.refuse_a_non_finite_dp(dH_dp, p_grid, M_flat, boundary, time, matrix="linearised operator")
+        dH_dp = dH_dp.ravel()
 
         # Stencil coefficients from the numerical-Hamiltonian owner (#2313): p_i depends on the backward difference
         # (U_i - U_{i-1})/dx with weight dp/da and on the forward difference (U_{i+1} - U_i)/dx with weight dp/db.
@@ -1624,6 +1622,9 @@ class HJBFDMSolver(BaseHJBSolver):
             m=M_flat,
             method="evaluate_dp",
         )
+        boundary = np.ones(self.shape, dtype=bool)
+        boundary[(slice(1, -1),) * self.dimension] = False
+        base_hjb.refuse_a_non_finite_dp(dH_dp_all, p_grid, M_flat, boundary, time, matrix="linearised operator")
 
         # Build sparse matrix using COO format
         row_indices = []

@@ -829,13 +829,19 @@ Where a value is judged:
   - the source by its part: `source_term_hjb`, `coupling_cost`, `nonlocal_operator`.
 
   A row non-finite with every read finite is a failed step, and #2644's policy reports it;
-- **the Hamiltonian's `dp`, on two or more dimensions**, where that step's Jacobian reads it: at a node that is not
+- **the Hamiltonian's `dp`**, where that step's matrix reads it, in every dimension: at a node that is not
   Dirichlet, with $p$ finite there and the residual finite everywhere. A $\partial_p H$ written so that it divides 0 by
   0 at $p = 0$, such as $p/\lvert p\rvert^{1/2}$ for $H = \lvert p\rvert^{3/2}/1.5$, is refused at the first such
   node. Return its value there, 0 for this $H$, or, where `dp` is a `HamiltonianBase` subclass's own, leave it out, and
-  the library differences $H$;
+  the library differences $H$. The step tests its stop before it builds the matrix, so an iterate it accepts reads no
+  `dp`. The linearised operator that `BlockIterator(adjoint_mode="jacobian_transpose")` transposes reads `dp` at the
+  accepted $U$, and refuses it the same at a node off the boundary;
 - **the matrix that `HJBFDMSolver(jacobian=...)` returns**, in every dimension: an entry that is NaN or infinite in
   the row of a node that is not Dirichlet, with the residual finite everywhere;
+- **the obstacle of `HJBFDMSolver(constraint=...)`**, where a projection onto the constraint reads it: that of
+  `U_terminal` at the door, then each time step's. A node where the value is finite and its projection is not is named.
+  An obstacle that binds nowhere there, $-\infty$ below or $+\infty$ above, moves nothing and is not refused, nor is one
+  at a node outside the constraint's `region`;
 - **FP-FDM's and FP-FVM's time step**, on a step whose result is non-finite. The step's reads, in the order it reads
   them: the velocity (`drift_field`, or the optimal control the coupling hands), $U$ (`potential_field`) or a callable
   drift's output; the volatility or its tensor; the source. The step runs again with every non-finite entry set to 0,
@@ -894,16 +900,14 @@ Stated limits:
   such as a callable it re-evaluates, is not named, and the order goes on to the next read; with none named, the step's
   own failure stands, #2644's `ConvergenceError` for a failed Newton step. A `NonFiniteReadError`, a refusal of a
   callable (`CallableRefusedError`, § *A body must read a batch and a point the same*) and a programming error are let
-  out (`run_a_naming_read`);
-- in 1-D, a non-finite value that enters only the Newton step's Jacobian, the Hamiltonian's `dp`, is not named: the
-  step's own failure stands under #2644's policy, as before. The naming does not build a Jacobian the step did not
-  build; how the HJB namings ask the step is #2993's.
+  out (`run_a_naming_read`).
 
-Not read here yet (#2975, stage 2): FP-SL, HJB-FEM, the weak-form FP, GFDM, Howard and the meshless solvers
-(experimental, § *The meshless Galerkin pair is experimental*) beyond their doors; HJB-WENO's source, which it refuses only at the next stage and under the Hamiltonian's name; HJB-SL's source in either dimension (`_source_increment`, added after the value update), its
-one-dimensional path and its stochastic, Carlini–Silva and DPP steps; and a constraint's obstacle, which HJB-FDM's
-projection reads after the step. There a non-finite value reaches the solution and comes back non-finite, or the solve
-raises naming something else.
+Not read here yet (#2573): FP-SL, the particle FP, HJB-FEM, the weak-form FP, GFDM, Howard, the two network HJB
+solvers and the meshless solvers (experimental, § *The meshless Galerkin pair is experimental*) beyond their doors;
+HJB-WENO's source, which it refuses only at the next stage and under the Hamiltonian's name; and HJB-SL's source in
+either dimension, added after the value update, its one-dimensional path and its stochastic, Carlini–Silva and DPP
+steps, whose naming is #2993's to plan. There a non-finite value reaches the solution and comes back non-finite, or the
+solve raises naming something else.
 
 HJB-SL's step on a grid of two or more dimensions, under each `diffusion_method` but `stochastic`, judges its result
 and not the read: after the diffusion solve and the source, and on a sub-step after its boundary write, a non-finite
