@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import numpy as np
 
+from mfgarchon.alg.numerical.hjb_solvers.base_hjb import density_the_hjb_step_reads
 from mfgarchon.types.callable_protocols import GRAPH_COUPLING_SLOTS, bind_user_callable
 
 if TYPE_CHECKING:
@@ -41,8 +42,9 @@ class GraphCouplingOperator(Protocol):
 
     The source terms are (t, x) -> NDArray, for BaseHJBSolver.solve_hjb_system(source_term=...) and
     BaseFPSolver.solve_fp_system(source_term=...). A closure the library's couplings return takes x
-    as the solver's array of points; one a subclass returns is a function you wrote, and reads x as
-    a coordinate tuple (`evaluate_solver_source`).
+    as the solver's array of points, and the HJB one also the step that reads it, ``hjb_step``, from which it takes
+    the densities (`density_the_hjb_step_reads`); one a subclass returns is a function you wrote, which reads x as
+    a coordinate tuple and is not handed the step (`evaluate_solver_source`).
 
     Implementations:
         AdjacencyCoupling: sum_j A_{ij} g(v_j, m_j)
@@ -55,7 +57,7 @@ class GraphCouplingOperator(Protocol):
         values: list[NDArray],
         densities: list[NDArray],
         dt: float,
-    ) -> Callable[[float, NDArray], NDArray]:
+    ) -> Callable[..., NDArray]:
         """Build HJB source term for node_idx given all nodes' state.
 
         Args:
@@ -68,7 +70,8 @@ class GraphCouplingOperator(Protocol):
 
         Returns:
             source_term(t, x) -> the source's N values at the solver's N points x, a 1-D array in the geometry's
-            order of its points (`IterationState.level_at_points`).
+            order of its points (`IterationState.level_at_points`). One of the library's couplings takes the step as
+            well, ``hjb_step=n``.
         """
         ...
 
@@ -169,13 +172,13 @@ class AdjacencyCoupling:
         values: list[NDArray],
         densities: list[NDArray],
         dt: float,
-    ) -> Callable[[float, NDArray], NDArray]:
+    ) -> Callable[..., NDArray]:
         i = node_idx
         A_row = self._A[i]
         alpha = self._alpha
         custom = self._coupling_hjb
 
-        def source(t_eval: float, x: NDArray) -> NDArray:
+        def source(t_eval: float, x: NDArray, *, hjb_step: int) -> NDArray:
             Nx = x.shape[0]
             s = np.zeros(Nx)
             for j in range(len(values)):
@@ -183,7 +186,7 @@ class AdjacencyCoupling:
                     continue
                 v_i = _get_time_slice(values[i], t_eval, dt)
                 v_j = _get_time_slice(values[j], t_eval, dt)
-                m_j = _get_time_slice(densities[j], t_eval, dt)
+                m_j = density_the_hjb_step_reads(densities[j], hjb_step)
                 if custom is not None:
                     s += A_row[j] * custom(t=t_eval, i=i, j=j, v_j=v_j, m_j=m_j)
                 else:
@@ -266,12 +269,12 @@ class LaplacianCoupling:
         values: list[NDArray],
         densities: list[NDArray],
         dt: float,
-    ) -> Callable[[float, NDArray], NDArray]:
+    ) -> Callable[..., NDArray]:
         i = node_idx
         L_row = self._L[i]
         kappa = self._kappa
 
-        def source(t_eval: float, x: NDArray) -> NDArray:
+        def source(t_eval: float, x: NDArray, *, hjb_step: int) -> NDArray:  # it reads no density
             Nx = x.shape[0]
             s = np.zeros(Nx)
             for j in range(len(values)):

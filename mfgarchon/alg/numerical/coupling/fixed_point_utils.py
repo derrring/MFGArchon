@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, TypeVar
 
 import numpy as np
 
+from mfgarchon.alg.numerical.hjb_solvers.base_hjb import density_the_hjb_step_reads
 from mfgarchon.core.hamiltonian import HEvalState, _population_rows, checked_control
 from mfgarchon.geometry.grids.tensor_grid import geometry_grid_axes
 from mfgarchon.operators.differential.constructors import require_uniform_grid
@@ -592,6 +593,13 @@ def _density_at_faces(m: np.ndarray, across: np.ndarray) -> np.ndarray:
     return 0.5 * (m[..., : across.size] + m[..., across])
 
 
+def _density_the_velocity_row_reads(M: np.ndarray, n: int) -> np.ndarray:
+    """The density row ``n`` of the velocity reads. Row ``n`` is the velocity of the FP step from ``t_n``, built from
+    ``u^n``, so it reads what HJB step ``n`` reads (`density_the_hjb_step_reads`). The last row is built from the
+    terminal ``u``: no step starts there, and it reads the last level."""
+    return M[n] if n == len(M) - 1 else density_the_hjb_step_reads(M, n)
+
+
 def compute_fp_velocity_field(
     problem: MFGProblem,
     U: np.ndarray,
@@ -604,7 +612,10 @@ def compute_fp_velocity_field(
     stencil reads it at (#919, #2904).
 
     Single-source for the velocity convention shared by the Picard
-    ``FixedPointIterator`` and the Newton ``MFGResidual`` (Issue #1233). Evaluates
+    ``FixedPointIterator`` and the Newton ``MFGResidual`` (Issue #1233). Row ``n`` is the velocity of the FP step from
+    ``t_n`` to ``t_{n+1}``: its p comes from ``U[n]``, and its density is the one HJB step ``n`` reads,
+    ``M[n + 1]`` (`density_the_hjb_step_reads`), own density and cross density alike, so both halves of step ``n``
+    read one level (#2557). The last row starts no step and reads the last level. Evaluates
     ``H.optimal_control`` at cell interfaces $x_{i+1/2}$, with the normal component of the gradient the stencil's own
     forward difference $p_{i+1/2} = (U_{j} - U_i)/\\Delta x$, where $j$ is the node across the face as the stencil
     takes it (`_face_neighbours`): $i + 1$, wrapped through `periodic_axis_spans` on an axis that wraps. On the quadratic
@@ -618,7 +629,7 @@ def compute_fp_velocity_field(
         cross_density: Optional stacked multi-population density trajectory
             ``(Nt+1, K*Nx)`` (Issue #1071, lock-faithful). The Hamiltonian is read through
             ``evaluate_optimal_control`` at the own density as ``m``. In 1-D this is handed too, as the state's
-            ``cross_density``: at integer timestep ``n``, one row per population, at the faces as ``m`` is, each row
+            ``cross_density``: at the level row ``n`` reads, one row per population, at the faces as ``m`` is, each row
             averaged by ``_density_at_faces``, for the density terms that declare it (#2335). ``None`` =>
             single-population. In nD only a stack with one value per node (K = 1) is accepted, and it is read as
             ``m`` (#2330).
@@ -652,7 +663,7 @@ def compute_fp_velocity_field(
         NotImplementedError: handed no BC, when the problem's shared BC has a Neumann value that is not zero or a
             Robin condition; when the grid is periodic on some axes only; on a 1-D grid that wraps with its last node
             distinct from node 0, whose n face velocities FP-FVM would read at the nodes (#2910); and in nD, when
-            ``cross_density[n]`` does not hold exactly one value per node.
+            the cross density of a row does not hold exactly one value per node.
     """
     from mfgarchon.alg.numerical.fp_solvers.fp_fdm_time_stepping import _refuse_partial_periodic
     from mfgarchon.geometry.boundary.bc_utils import fp_view_of_shared_bc
@@ -716,8 +727,8 @@ def compute_fp_velocity_field(
         alpha_faces = np.zeros((Nt, Nx - 1))
         x_arr = x_faces.reshape(-1, 1)
         for n in range(Nt):
-            m_n = m_faces[n] if n < m_faces.shape[0] else m_faces[-1]
-            cross_n = None if cross_density is None else cross_faces[min(n, cross_faces.shape[0] - 1)]
+            m_n = _density_the_velocity_row_reads(m_faces, n)
+            cross_n = None if cross_density is None else _density_the_velocity_row_reads(cross_faces, n)
             p_n = p_faces[n].reshape(-1, 1)
             state = HEvalState(t=n * dt, x=x_arr, p=p_n, m=m_n, cross_density=cross_n)
             alpha_faces[n] = np.ravel(
@@ -741,9 +752,9 @@ def compute_fp_velocity_field(
         alpha_field = np.zeros((Nt, ndim, *spatial_shape))
         for n in range(Nt):
             u = U[n]
-            # Issue #1071: stacked cross-density at this integer timestep for multi-pop (see 1D path).
+            # Issue #1071: the stacked cross density of a multi-population solve, at the row's level (see 1D path).
             if cross_density is not None:
-                stacked = np.asarray(cross_density[n])
+                stacked = np.asarray(_density_the_velocity_row_reads(cross_density, n))
                 if stacked.size != n_points:
                     # A stack of another size is more than one population, which this door does not pair with an nD
                     # batch, nor hand on as cross_density (#2335). This also refuses a Hamiltonian that would ignore m,
@@ -755,7 +766,7 @@ def compute_fp_velocity_field(
                     )
                 m_nodes = stacked.reshape(spatial_shape)
             else:
-                m_nodes = M[n] if n < M.shape[0] else M[-1]
+                m_nodes = _density_the_velocity_row_reads(M, n)
             centred = [
                 gradient_central_on_axis(u, e, grid_spacing[e], spans[e], 2 if spatial_shape[e] >= 3 else 1)
                 for e in range(ndim)

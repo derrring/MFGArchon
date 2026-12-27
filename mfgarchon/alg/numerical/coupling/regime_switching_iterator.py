@@ -345,7 +345,7 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
         dt_k = self._problems[k].dt
         Nt_k = self._problems[k].Nt
 
-        def source(t: float, x: NDArray) -> NDArray:
+        def source(t: float, x: NDArray, *, hjb_step: int) -> NDArray:
             s = np.zeros(x.shape[0])
             n = min(round(t / dt_k), Nt_k) if dt_k > 0 else 0
             for j in range(K):
@@ -365,7 +365,7 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
                     # the FP source below already carries the correct +inflow/-outflow sign.
                     s -= Q[k, j] * (u_k_n - u_j_n)
             if problem_source is not None:
-                s = s + problem_source(t, x)
+                s = s + problem_source(t, x, hjb_step=hjb_step)
             return s
 
         return source

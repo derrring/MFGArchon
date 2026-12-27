@@ -1133,11 +1133,11 @@ def test_the_composed_source_sums_its_three_parts_in_one_order():
     )
     source = compose_hjb_source(problem, np.tile(1.0 + 0.5 * _X, (6, 1)), np.tile(np.sin(np.pi * _X), (6, 1)))
     nodes = problem.geometry.get_spatial_grid()
-    for t in (0.0, 0.2, 0.4):
-        parts = source.parts(t, nodes)
+    for step, t in enumerate((0.0, 0.2, 0.4)):
+        parts = source.parts(t, nodes, hjb_step=step)
         assert list(parts) == ["source_term_hjb", "coupling_cost", "nonlocal_operator"]
         s, c, n = (np.asarray(parts[name], dtype=float) for name in parts)
-        value = np.asarray(source(t, nodes), dtype=float)
+        value = np.asarray(source(t, nodes, hjb_step=step), dtype=float)
         assert np.array_equal(value, (s + c) + n), f"t={t}"
         assert not np.array_equal(value, (n + c) + s), f"t={t}: the reversed order is the same here"
 

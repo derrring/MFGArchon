@@ -699,7 +699,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 - Callable: state-dependent Sigma(t, x, m)
                 Mutually exclusive with diffusion=. ``sigma=`` is retired and raises.
             volatility_kind: How an array volatility (or an array diffusion=) is read:
-                ``"field"`` -- isotropic per-point sigma, shape ``spatial_shape``;
+                ``"field"`` -- isotropic per-point sigma, shape ``spatial_shape``, or
+                ``(Nt + 1, *spatial_shape)`` with one row per time level;
                 ``"tensor"`` -- trailing ``(d, k)`` axes are the noise matrix, constant
                 ``(d, k)`` or ``(*spatial_shape, d, k)``. Required for an array, refused for
                 a scalar. A ``(d, d)`` tensor and a d x d field have the same shape, which is
@@ -1019,8 +1020,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # carries as -V - f (#2375 ruling 3).
         # For a repulsive congestion coupling F[m] (penalize crowding), write
         #     source_term_hjb = +gamma * dF/dm   (positive where crowded).
-        # The callback receives the density SLICE m(t, .) at time t (Issue
-        # #1285; see coupling/source_composition.compose_hjb_source), not the full
+        # The callback receives one level of the density, the one its HJB step reads
+        # (coupling/source_composition.compose_hjb_source), not the full
         # (Nt+1, Nx) trajectory. See the MFGProblem class docstring
         # "Sign conventions" note for the unified picture.
         self._hold("source_term_hjb", source_term_hjb)
@@ -1811,6 +1812,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             default_value=0.0,  # read only when `field` is None, which it never is here
             field_name=field_name,
             dimension=self.dimension if dimension is None else dimension,
+            n_time_levels=self.Nt + 1,
         )
 
     def has_state_dependent_coefficients(self) -> bool:
@@ -2276,7 +2278,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                         )
                     shape_check = []
                 else:
-                    shape_check = [validate_field_shape(vol, self.spatial_shape, "volatility")]
+                    shape_check = [
+                        validate_field_shape(vol, self.spatial_shape, "volatility", n_time_levels=self.Nt + 1)
+                    ]
                 arr_result = ValidationResult()
                 for check in [
                     validate_array_dtype(vol, "volatility"),
