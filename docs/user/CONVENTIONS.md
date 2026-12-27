@@ -467,9 +467,6 @@ class SpeedLimit(ControlCostBase):
     def effective_domain(self):
         return (-self.radius, self.radius)
 
-    def is_smooth(self):
-        return False
-
 
 grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[15, 15], boundary_conditions=no_flux_bc(dimension=2))
 cost = SpeedLimit(lambda_=1.0, radius=0.5)
@@ -497,7 +494,8 @@ assert speed.max() <= 0.5 + 1e-12
   maps to itself gives that, such as a box centred at 0 or a ball. A tilted ellipse, or a box $[-a, b]$ with
   $a \neq b$, does not. `HJBFDMSolver` tries $H$ at a few momenta when it is built and refuses one that fails there; it
   can miss a small asymmetry.
-- **The semi-Lagrangian solver refuses a non-smooth cost of your own** (§ *The separable case*).
+- **The other schemes take fewer costs.** The semi-Lagrangian pair refuses one of your own, and finite volumes take the
+  quadratic cost only in two dimensions (§ *What the Fokker–Planck solver receives*).
 - **A set that depends on $t$, $x$ or $m$** is a Hamiltonian of your own: a control cost is handed $p$ alone.
 
 ### A Lagrangian's numerical Legendre step
