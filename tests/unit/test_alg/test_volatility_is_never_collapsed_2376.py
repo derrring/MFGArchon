@@ -324,13 +324,13 @@ def _fp_fdm_callable_drift_reads_the_problems_tensor(route):
     )
 
 
-def test_a_constant_diagonal_tensor_follows_the_heat_equation_at_a_step_no_explicit_scheme_allows():
+def test_a_constant_diagonal_tensor_follows_the_heat_equation_past_the_forward_euler_limit():
     """The density under ``diag(1, 0.5)`` and no drift is the closed form of ``m_t = D1 m_xx + D2 m_yy``.
 
     The time step is 1.3 times ``1 / (2 (D1 + D2) / h^2)``, and ``m_0`` holds the grid's checkerboard, which the equation
     damps and a forward Euler step amplifies there. The bound is the scheme's error: backward Euler's leading term is
     ``0.3 exp(-r T) r T r dt / 2 = 1.4e-3``, with ``r = pi^2 (D1 + 4 D2)`` the smooth mode's rate. Exchanging the two
-    axes' diffusions moves the closed form by 6.8e-2.
+    axes' diffusions moves the closed form by 6.6e-2.
     """
     n, steps, sigma = 17, 8, np.array([1.0, 0.5])
     D = sigma**2 / 2

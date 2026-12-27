@@ -83,13 +83,12 @@ conditions = Conditions(
     T=0.1,  # Short time horizon
 )
 
-# Nt=20 for CFL stability: the anisotropic Laplacian term requires
-# dt * (sigma_x^2/dx^2 + sigma_y^2/dy^2) < O(1) for the explicit scheme.
+# A constant diagonal tensor is stepped implicitly, so Nt is set by the accuracy wanted, not by a stability limit.
 problem = MFGProblem(
     model=model,
     domain=domain,
     conditions=conditions,
-    Nt=20,  # 20 timesteps (dt=0.005 for CFL stability)
+    Nt=20,  # dt = 0.005
 )
 
 print("Domain: [0.0, 1.0] x [0.0, 0.6]")

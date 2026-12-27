@@ -27,7 +27,7 @@
 {"path": "alg/numerical/fp_solvers/fp_fdm_time_stepping.py", "qualname": "_refuse_flux_off_the_implicit_step", "type": "NotImplementedError", "members": 1, "raises": 1},
 {"path": "alg/numerical/fp_solvers/fp_fdm_time_stepping.py", "qualname": "_refuse_partial_periodic", "type": "NotImplementedError", "members": 1, "raises": 1},
 {"path": "alg/numerical/fp_solvers/fp_fdm_time_stepping.py", "qualname": "solve_fp_nd_full_system", "type": "TypeError", "members": 1, "raises": 1},
-{"path": "alg/numerical/fp_solvers/fp_fdm_time_stepping.py", "qualname": "solve_fp_nd_full_system", "type": "ValueError", "members": 1, "raises": 4},
+{"path": "alg/numerical/fp_solvers/fp_fdm_time_stepping.py", "qualname": "solve_fp_nd_full_system", "type": "ValueError", "members": 1, "raises": 5},
 {"path": "alg/numerical/fp_solvers/fp_fdm_time_stepping.py", "qualname": "solve_timestep_full_nd", "type": "TypeError", "members": 1, "raises": 1},
 {"path": "alg/numerical/fp_solvers/fp_fdm_time_stepping.py", "qualname": "solve_timestep_tensor_explicit", "type": "TypeError", "members": 1, "raises": 1},
 {"path": "alg/numerical/fp_solvers/fp_fdm_time_stepping.py", "qualname": "solve_timestep_tensor_explicit", "type": "ValueError", "members": 1, "raises": 1},

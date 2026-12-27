@@ -6,7 +6,7 @@ using finite differences on multi-dimensional grids.
 Functions:
     solve_fp_nd_full_system: Main time evolution loop for nD FP equation
     solve_timestep_tensor_explicit: Explicit timestep with tensor diffusion
-    solve_timestep_full_nd: Implicit timestep solver for scalar diffusion
+    solve_timestep_full_nd: Implicit timestep solver for a scalar, a field or a constant diagonal tensor
 
 Mathematical Background:
     FP Equation: dm/dt + div(alpha * m) = Laplacian(D * m), D = sigma^2/2 per point (Ito; d_i d_j(A_ij m) for a
@@ -212,7 +212,8 @@ def _refuse_flux_off_the_implicit_step(boundary_conditions: Any, path: str) -> N
     if _declares_flux(boundary_conditions):
         raise NotImplementedError(
             f"FP-FDM's {path} builds no prescribed-flux source, so a FLUX face would be solved as a no-flux wall "
-            "(#2581). The implicit step (a U-derived or velocity drift with a scalar or field volatility) honours FLUX."
+            "(#2581). The implicit step (a U-derived or velocity drift, with a scalar, a field or a constant diagonal "
+            "tensor) honours FLUX."
         )
 
 
@@ -222,8 +223,8 @@ def _refuse_cap_off_the_implicit_step(boundary_conditions: Any, path: str) -> No
     if capped:
         raise NotImplementedError(
             f"FP-FDM's {path} runs no capped-exit switch, so segment(s) {capped} would be solved as uncapped exits "
-            "(#2581). The implicit step (a U-derived or velocity drift with a scalar or field volatility) honours "
-            "flux_capacity."
+            "(#2581). The implicit step (a U-derived or velocity drift, with a scalar, a field or a constant diagonal "
+            "tensor) honours flux_capacity."
         )
 
 
@@ -929,13 +930,19 @@ def solve_fp_nd_full_system(
     )
     # Is the drift a callable?
     use_callable_drift = drift_field is not None and callable(drift_field)
+    tensor_shapes = ((ndim, ndim), (*shape, ndim, ndim))
+    if volatility_kind == "tensor" and not callable(volatility) and np.shape(volatility) not in tensor_shapes:
+        raise ValueError(
+            f"FPFDMSolver: a volatility_kind='tensor' volatility has shape {np.shape(volatility)}; on this grid it is "
+            f"{tensor_shapes[0]}, one matrix, or {tensor_shapes[1]}, one per node."
+        )
     # A constant diagonal tensor is one diffusion per axis, which the implicit step's stencils take; any other tensor, and
     # every tensor beside a callable drift, is the explicit step's.
     is_per_axis = (
         volatility_kind == "tensor"
         and not use_callable_drift
         and not callable(volatility)
-        and np.ndim(volatility) == 2
+        and np.shape(volatility) == (ndim, ndim)
         and is_diagonal_tensor(np.asarray(volatility))
     )
     if is_per_axis:
@@ -1025,7 +1032,7 @@ def solve_fp_nd_full_system(
             f"holds, as for a Hamiltonian as the library ships it, supply the value function instead -- "
             f"'potential_field' on FPFDMSolver.solve_fp_system, 'U_solution_for_drift' here -- and the drift "
             f"is derived as -c*grad(U). Otherwise use one of {sorted(_INTERFACE_VELOCITY_SCHEMES)} with a "
-            f"scalar or per-point volatility, whose step reads the velocity."
+            f"scalar, a per-point or a constant diagonal tensor volatility, whose step reads the velocity."
         )
     if velocity_field is not None:
         Nt = velocity_field.shape[0]
@@ -1187,8 +1194,8 @@ def solve_fp_nd_full_system(
             judge: bool = True,
         ) -> np.ndarray:
             """Step k on ``read``: the tensor's explicit step, the explicit step of a callable drift with scalar
-            diffusion, or the implicit step of the MFG-coupled mode (a velocity or U, scalar diffusion). ``judge`` is
-            False on a failure-path re-run, which skips the step's admissibility checks."""
+            diffusion, or the implicit step of the MFG-coupled mode (a velocity or U; any other volatility). ``judge``
+            is False on a failure-path re-run, which skips the step's admissibility checks."""
             vel_at_k = None
             vel_slice = read.get("drift_field")
             if vel_slice is not None:
@@ -1234,7 +1241,7 @@ def solve_fp_nd_full_system(
                     source_term=read.get("source_term"),
                     cached_laplacian=_cached_laplacian,
                 )
-            # MFG-coupled mode: scalar diffusion + U/velocity-based drift - implicit solver
+            # MFG-coupled mode: a drift from U or a velocity, and one D per node or per axis - implicit solver
             return solve_timestep_full_nd(
                 M_current,
                 read.get("potential_field", U_current),
@@ -1365,23 +1372,31 @@ def _where_in_a_read(read: Any, i: int, shape: tuple) -> str:
 def _refuse_a_step_past_the_explicit_limit(
     A: np.ndarray, drift: np.ndarray, dt: float, grid: Any, shape: tuple[int, ...], n_steps: int
 ) -> None:
-    """Refuse a forward Euler step longer than ``1 / max(2 sum_i A_ii / h_i^2 + outflow)``, with `outflow_rate_nd`.
+    """Refuse a forward Euler step longer than ``1 / max(c sum_i A_ii / h_i^2 + outflow)``, with `outflow_rate_nd` and
+    ``c = 2``, or ``c = d^2 / (2 (d - 1))`` where ``A`` has off-diagonal entries: 2 in 2-D, 9/4 in 3-D.
 
-    For constant coefficients that is the step's stability limit: the grid's checkerboard, on which the mixed derivative
-    vanishes, grows past it. For coefficients that vary it is the same limit frozen at the worst node. It does not make
-    the density non-negative, at a wall or where ``A`` has off-diagonal entries (#2413).
+    With constant coefficients no Fourier mode grows inside it, and past it one does for a diagonal ``A``, for any ``A``
+    in 2-D, and for equal ``A_ii / h_i^2`` with fully correlated noise in d dimensions. The mode is the grid's
+    checkerboard for ``c = 2``. A mode at angle ``t`` on every axis has ``(1 - cos t)^2 + d sin(t)^2`` per axis, whose
+    maximum is ``d^2 / (d - 1)`` for ``d > 2``.
+
+    With coefficients that vary it is that limit frozen at the worst node, which does not suffice: beside a wall, where
+    the direction of the noise turns over a few nodes, a step just inside it can still grow. It does not make the density
+    non-negative, at a wall or where ``A`` has off-diagonal entries (#2413).
 
     A rate that is not finite is not judged: the read behind it is named where the density comes out non-finite.
     """
-    h = np.asarray(grid.get_grid_spacing(), dtype=float)
-    rate = np.sum(2.0 * np.diagonal(A, axis1=-2, axis2=-1) / h**2, axis=-1) + outflow_rate_nd(drift, grid, shape)
+    h, d = np.asarray(grid.get_grid_spacing(), dtype=float), A.shape[-1]
+    mixed = d > 2 and np.any(A[..., ~np.eye(d, dtype=bool)])
+    c = d**2 / (2 * (d - 1)) if mixed else 2.0
+    rate = c * np.sum(np.diagonal(A, axis1=-2, axis2=-1) / h**2, axis=-1) + outflow_rate_nd(drift, grid, shape)
     worst = float(np.max(rate))
     if not math.isfinite(worst) or dt * worst <= 1.0 + 1e-12:
         return
     node = tuple(int(i) for i in np.unravel_index(int(np.argmax(rate)), shape))
     raise ValueError(
-        f"FPFDMSolver steps this volatility tensor by forward Euler, and dt={dt:.3g} is past the step's limit "
-        f"{1.0 / worst:.3g} at node {node}: 1 / (2 sum_i A_ii / h_i^2 + the upwind outflow, sum_i |b_i| / h_i), with "
+        f"FPFDMSolver steps this volatility tensor by forward Euler, and dt={dt:.15g} is past the step's limit "
+        f"{1.0 / worst:.15g} at node {node}: 1 / ({c:g} sum_i A_ii / h_i^2 + the upwind outflow, sum_i |b_i| / h_i), with "
         f"A = 1/2 Sigma Sigma^T and b the drift. Past it the density can oscillate from node to node with a growing "
         f"amplitude. At this drift Nt >= {math.ceil(n_steps * dt * worst)} meets it. A constant diagonal tensor whose "
         f"drift is no callable is stepped implicitly and has no such limit."
