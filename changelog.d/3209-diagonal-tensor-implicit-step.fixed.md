@@ -9,5 +9,5 @@
     diagonal tensor. Each was refused.
   - Any other tensor, and a tensor beside a callable drift, is still stepped by forward Euler. A time step past that
     limit is now a `ValueError` that names the limit and an `Nt` that meets it. In 3-D the 2 is 9/4 for a tensor with
-    off-diagonal entries. For a tensor that varies in space the limit is each node's own, and a step just inside it
-    can still be unstable beside a wall on a coarse grid: halve `dt` and compare.
+    off-diagonal entries. Where the tensor or the drift changes from node to node, above all beside a wall, a step
+    inside the limit can still be unstable: halve `dt` and compare.

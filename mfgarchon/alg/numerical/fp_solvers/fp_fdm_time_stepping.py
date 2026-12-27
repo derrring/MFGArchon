@@ -1376,18 +1376,18 @@ def _refuse_a_step_past_the_explicit_limit(
     ``c = 2``, or ``c = d^2 / (2 (d - 1))`` where ``A`` has off-diagonal entries: 2 in 2-D, 9/4 in 3-D.
 
     With constant coefficients no Fourier mode grows inside it, and past it one does for a diagonal ``A``, for any ``A``
-    in 2-D, and for equal ``A_ii / h_i^2`` with fully correlated noise in d dimensions. The mode is the grid's
-    checkerboard for ``c = 2``. A mode at angle ``t`` on every axis has ``(1 - cos t)^2 + d sin(t)^2`` per axis, whose
-    maximum is ``d^2 / (d - 1)`` for ``d > 2``.
+    in 2-D, and, where there is no drift, for equal ``A_ii / h_i^2`` with fully correlated noise in d dimensions. The
+    mode is the grid's checkerboard for ``c = 2``. A mode at angle ``t`` on every axis has ``(1 - cos t)^2 +
+    d sin(t)^2`` per axis, whose maximum is ``d^2 / (d - 1)`` for ``d > 2``.
 
-    With coefficients that vary it is that limit frozen at the worst node, which does not suffice: beside a wall, where
-    the direction of the noise turns over a few nodes, a step just inside it can still grow. It does not make the density
-    non-negative, at a wall or where ``A`` has off-diagonal entries (#2413).
+    With coefficients that vary it is that limit frozen at the worst node, which does not suffice: where the tensor or
+    the drift changes from node to node, above all beside a wall, a step inside it can still grow. It does not make the
+    density non-negative, at a wall or where ``A`` has off-diagonal entries (#2413).
 
     A rate that is not finite is not judged: the read behind it is named where the density comes out non-finite.
     """
     h, d = np.asarray(grid.get_grid_spacing(), dtype=float), A.shape[-1]
-    mixed = d > 2 and np.any(A[..., ~np.eye(d, dtype=bool)])
+    mixed = d > 2 and not is_diagonal_tensor(A)
     c = d**2 / (2 * (d - 1)) if mixed else 2.0
     rate = c * np.sum(np.diagonal(A, axis1=-2, axis2=-1) / h**2, axis=-1) + outflow_rate_nd(drift, grid, shape)
     worst = float(np.max(rate))
