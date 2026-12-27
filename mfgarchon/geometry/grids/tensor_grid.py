@@ -152,7 +152,8 @@ class TensorProductGrid(
                 If provided, must match len(bounds) (validated for consistency).
                 Note: For d>3, grid requires O(N^d) memory/computation.
             spacing_type: "uniform" or "custom"
-            custom_coordinates: Optional list of 1-D coordinate arrays, each strictly ascending. The grid holds each
+            custom_coordinates: The nodes of each axis, read with ``spacing_type="custom"`` and refused with any other.
+                A list of 1-D coordinate arrays, each strictly ascending. The grid holds each
                 as its own read-only float64 copy, in a tuple, so a later change to the caller's array does not reach
                 it.
             boundary_conditions: The conditions on the faces of the axes that are not periodic, required while one
@@ -176,6 +177,7 @@ class TensorProductGrid(
             ValueError: If dimension is provided and doesn't match len(bounds)
             ValueError: If none or multiple of Nx/Nx_points/num_points specified
             ValueError: If periodic_dims names an axis the grid does not have, or names one twice
+            ValueError: If custom_coordinates is given with a spacing_type other than "custom"
             UserWarning: If dimension > 3 (performance warning)
         """
         # Infer dimension from bounds (SSOT: bounds defines the domain)
@@ -259,6 +261,12 @@ class TensorProductGrid(
         # In float64 whatever type they came in: float32 rounds every gap, and an int8 span wraps
         self.bounds = bounds = [(float(lo), float(hi)) for lo, hi in bounds]
         self.spacing_type = spacing_type
+
+        if custom_coordinates is not None and spacing_type != "custom":
+            raise ValueError(
+                f"custom_coordinates is read only with spacing_type='custom'; got spacing_type={spacing_type!r}. Pass "
+                "spacing_type='custom' to use them, or leave custom_coordinates out."
+            )
 
         # Create coordinate arrays.
         #
@@ -1736,6 +1744,53 @@ def _measured_periodic_axis_spans(geometry: Any) -> tuple[int | None, ...]:
     shape = tuple(len(x) for x in axes)
     spacing = tuple((x[-1] - x[0]) / (len(x) - 1) if len(x) > 1 else float("nan") for x in axes)
     return periodic_spans(periods, shape, spacing)
+
+
+REPEATED_NODE_RTOL = 1e-6  # float32 values of one number differ by about 1e-7 of it
+VALUE_ROUNDING = 1e-12  # ``rounding`` for a value function
+
+
+def refuse_two_values_at_a_repeated_node(
+    values: Any, geometry: Any, *, name: str, remedy: str, times: Any = None, rounding: float = 0.0
+) -> None:
+    """Refuse ``values`` where the two copies of a node of a periodic axis hold two values.
+
+    An axis whose last node is one period from its first holds that node twice (`periodic_axis_spans`), and a field on
+    the grid has one value there. ``values`` has the grid's shape, or, with ``times``, one such row per time.
+
+    A difference passes as rounding up to `REPEATED_NODE_RTOL` of the field's largest value, or up to ``rounding`` where
+    that is larger. The second is for a field that can be zero in exact arithmetic: it then holds only rounding, and its
+    two copies round apart. Its caller gives the size of what the field is added to or compared with: `VALUE_ROUNDING`
+    for a value function, whose values are then not judged where all of them are below it, and a part of m/dt for a
+    source. A density or a volatility takes none, since its size in small units would be taken for rounding.
+
+    A value that is not finite is not judged here, and a geometry that declares no Cartesian grid holds no node twice.
+
+    Raises:
+        ValueError: Names ``name``, the axis, the two points and their values, and the time of the row; ``remedy``
+            ends the message.
+    """
+    if geometry.geometry_type != GeometryType.CARTESIAN_GRID:
+        return
+    field = np.asarray(values, dtype=float)
+    lead = 0 if times is None else 1
+    largest = float(np.max(np.abs(field), initial=0.0, where=np.isfinite(field)))
+    for axis, (span, count) in enumerate(zip(periodic_axis_spans(geometry), field.shape[lead:], strict=True)):
+        if span is None or span >= count:
+            continue
+        first, last = np.take(field, 0, axis=axis + lead), np.take(field, -1, axis=axis + lead)
+        with np.errstate(invalid="ignore", over="ignore"):
+            gap = np.nan_to_num(np.abs(first - last), nan=0.0, posinf=0.0)
+        if gap.max() <= max(REPEATED_NODE_RTOL * largest, rounding):
+            continue
+        where = np.unravel_index(int(np.argmax(gap)), gap.shape)
+        node, axes = where[lead:], geometry_grid_axes(geometry)
+        ends = [tuple(float(axes[k][i]) for k, i in enumerate((*node[:axis], end, *node[axis:]))) for end in (0, -1)]
+        at = "" if times is None else f" at t = {float(times[where[0]]):.6g}"
+        raise ValueError(
+            f"{name} holds two values{at} at one point: {float(first[where]):.6g} at x = {ends[0]} and "
+            f"{float(last[where]):.6g} at x = {ends[1]}, the two ends of periodic axis {axis}. {remedy}"
+        )
 
 
 def geometry_grid_axes(geometry: Any) -> list[NDArray] | None:

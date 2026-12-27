@@ -76,8 +76,10 @@ def _bc(kind: str, dim: int, g: float = 0.5):
 
 
 def _problem(dim: int, n: int, bc, *, T: float = 1.0, Nt: int = 4, potential=None, length: float = 1.0) -> MFGProblem:
+    k = 2 * np.pi if bc is None else np.pi  # a whole wave on an axis that wraps, so the two ends agree
+
     def cosines(t, x):
-        return sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim))
+        return sum(np.cos(k * np.asarray(x[i], dtype=float)) for i in range(dim))
 
     return MFGProblem(
         model=Model(
@@ -96,7 +98,7 @@ def _problem(dim: int, n: int, bc, *, T: float = 1.0, Nt: int = 4, potential=Non
             periodic_dims=tuple(range(dim)) if bc is None else None,
         ),
         conditions=Conditions(
-            u_terminal=lambda x: 0.1 * sum(np.cos(np.pi * np.asarray(x[i], dtype=float)) for i in range(dim)),
+            u_terminal=lambda x: 0.1 * sum(np.cos(k * np.asarray(x[i], dtype=float)) for i in range(dim)),
             m_initial=lambda x: 1.0 + 0.0 * np.asarray(x[0], dtype=float),
             T=T,
         ),

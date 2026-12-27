@@ -364,6 +364,14 @@ def _particle_axes():
         np.testing.assert_array_equal(axis, np.linspace(0.0, 1.0, n))
 
 
+def test_custom_coordinates_are_refused_where_the_spacing_type_does_not_read_them():
+    """#2723: only ``spacing_type="custom"`` reads them. Under the default the grid was uniform, without a word."""
+    axis = {"bounds": [(0.0, 1.0)], "Nx_points": [5], "periodic_dims": (0,), "custom_coordinates": [_ASCENDING**2]}
+    with pytest.raises(ValueError, match="custom_coordinates"):
+        TensorProductGrid(**axis)
+    assert np.array_equal(TensorProductGrid(**axis, spacing_type="custom").coordinates[0], _ASCENDING**2)
+
+
 _READERS = [
     _region_node,
     _face_cell_centres,

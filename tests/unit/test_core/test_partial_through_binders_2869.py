@@ -561,3 +561,15 @@ def test_a_callable_that_cannot_be_bound_by_name_is_told_in_words_not_with_a_lam
     """Each callable these doors cannot call by name is refused, by its class and the callable it names (#2861)."""
     with pytest.raises(refused_as, match=token):
         read(refused)
+
+
+@pytest.mark.parametrize("wrap", [functools.partial, functools.partialmethod])
+def test_a_family_method_that_freezes_an_argument_by_keyword_is_refused(wrap):
+    """#2871: a solve passes every argument by keyword, so a frozen ``m`` was overridden and H itself was solved."""
+
+    def congested(self, t, x, p, m, scale):
+        return 0.5 * scale * np.sum(np.asarray(p) ** 2, axis=-1) / (1.0 + m)
+
+    with pytest.raises(TypeError, match=r"__call__.*freezes m\b"):
+        type("H", (SeparableHamiltonian,), {"__call__": wrap(congested, m=0.0, scale=1.0)})
+    type("H", (SeparableHamiltonian,), {"__call__": functools.partialmethod(congested, scale=1.0)})

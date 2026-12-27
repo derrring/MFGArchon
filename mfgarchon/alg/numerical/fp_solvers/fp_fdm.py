@@ -350,6 +350,12 @@ class FPFDMSolver(BaseFPSolver):
         np.ndarray
             Density evolution. Shape: (Nt+1, Nx) for 1D or (Nt+1, N1, N2, ...) for nD.
 
+        Raises
+        ------
+        ValueError
+            On a periodic axis whose last node repeats node 0, the source, or a volatility with one value per node, has
+            two values there at a step.
+
         Examples
         --------
         Pure diffusion (heat equation):

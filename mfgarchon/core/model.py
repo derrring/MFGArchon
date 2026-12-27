@@ -393,7 +393,8 @@ class Conditions:
     A condition is read by the names it declares, on the grid's points at once, with ``x`` a coordinate tuple and
     one number per point returned; on a network, at each node, with ``x`` the node as an int. A body that also
     names ``t`` is read at ``T`` (``u_terminal``) or ``0`` (``m_initial``), wherever it writes it
-    (docs/user/CONVENTIONS.md § Callable signatures).
+    (docs/user/CONVENTIONS.md § Callable signatures). On a periodic axis of a grid, a condition with two values at the
+    two ends is refused: they are one point.
 
     Args:
         u_terminal: The terminal cost u_T(x). `MFGProblem` requires it.

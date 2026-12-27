@@ -28,6 +28,7 @@ computed numerically.
 from __future__ import annotations
 
 import copy
+import functools
 import inspect
 import math
 import numbers
@@ -50,6 +51,7 @@ from mfgarchon.types.callable_protocols import (
     _refuse_unless_equal,
     bound_attribute,
     coordinate_tuple,
+    frozen_by_keyword,
     point_at,
     point_tuple,
     refuse_overridden,
@@ -688,6 +690,30 @@ def _declares_cross_density(member: object) -> bool:
         return False
 
 
+def _frozen_arguments(member: object) -> list[str]:
+    """The ranked arguments that ``member``, a family method, froze by keyword in a ``functools.partial`` or a
+    ``partialmethod``. The library passes each of them by keyword, so the frozen value would never be read.
+
+    A partial is found under a ``functools.wraps`` wrapper, and in another callable by its signature, which shows a
+    frozen argument as keyword-only with a default. A ``def`` with such a default of its own froze nothing.
+    """
+    fn: Any = member.__func__ if isinstance(member, (staticmethod, classmethod)) else member
+    if isinstance(fn, functools.partialmethod):
+        fn = functools.partial(fn.func, *fn.args, **fn.keywords)
+    if not callable(fn):
+        return []
+    fn = inspect.unwrap(fn, stop=lambda level: isinstance(level, functools.partial))
+    if inspect.isfunction(fn):
+        return []
+    frozen = set(frozen_by_keyword(fn, _ARGUMENT_RANK))
+    try:
+        shown = list(inspect.signature(fn).parameters.values())
+    except (TypeError, ValueError):
+        shown = []
+    frozen.update(p.name for p in shown if p.kind is p.KEYWORD_ONLY and p.default is not p.empty)
+    return sorted(frozen.intersection(_ARGUMENT_RANK), key=_ARGUMENT_RANK.__getitem__)
+
+
 def _out_of_ruling8_order(names: Iterable[str]) -> bool:
     """Whether the ranked names among ``names`` are out of `_ARGUMENT_RANK`'s order, or two share a rank. The
     class-creation check and the library-wide test both read it.
@@ -827,7 +853,9 @@ class MFGOperatorBase(_RefusesWritesOnceBuilt, ABC):
 
         Checked: a method the subclass defines, under a public name or as ``__call__``, that a class of the library
         among its bases defines too. So a method the library adds is covered without an edit here. Not checked: a
-        subclass's own helpers. A checked method that declares ``cross_density`` is refused as well.
+        subclass's own helpers. A checked method that declares ``cross_density`` is refused as well, and so is one that
+        is a ``functools.partial`` freezing one of those arguments by keyword. Not seen: a partial that a function in
+        the class calls, and a method put on the class once it exists.
         """
         super().__init_subclass__(**kwargs)
         api = {
@@ -854,6 +882,13 @@ class MFGOperatorBase(_RefusesWritesOnceBuilt, ABC):
                     f"(#2375 ruling 8) the order is (t, x, p, m) for a Hamiltonian and (t, x, alpha, m) for a "
                     f"Lagrangian, with any further parameters after them: reorder the parameters, and call the "
                     f"method by keyword."
+                )
+            frozen = ", ".join(_frozen_arguments(member))
+            if frozen:
+                raise TypeError(
+                    f"{cls.__qualname__}.{name} is a functools.partial that freezes {frozen}. A solve passes {frozen} "
+                    f"by keyword, so the frozen value would be overridden without an error. Write a def that takes "
+                    f"{frozen} as a plain parameter and computes with the value it means."
                 )
 
     def __init__(

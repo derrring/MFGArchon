@@ -30,7 +30,11 @@ from mfgarchon.core.route_inputs import (
     advice_for,
     refuse_what_this_route_does_not_read,
 )
-from mfgarchon.geometry.grids.tensor_grid import points_are_grid_nodes
+from mfgarchon.geometry.grids.tensor_grid import (
+    VALUE_ROUNDING,
+    points_are_grid_nodes,
+    refuse_two_values_at_a_repeated_node,
+)
 from mfgarchon.geometry.protocol import GeometryProtocol, how_points_differ
 from mfgarchon.operators.interaction.energy_functionals import (
     energy_a_source_reads,
@@ -2012,6 +2016,19 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             from mfgarchon.utils.validation.functions import _refuse_a_non_finite_source
 
             _refuse_a_non_finite_source(self)
+
+            # On a periodic axis the grid holds its end point twice, and the data there are not averaged.
+            for name, handed, rounding in (
+                ("u_terminal", self.u_terminal, VALUE_ROUNDING),
+                ("m_initial", self.m_initial, 0.0),
+            ):
+                refuse_two_values_at_a_repeated_node(
+                    handed,
+                    self.geometry,
+                    name=name,
+                    remedy="Write it as a function of x modulo the period.",
+                    rounding=rounding,
+                )
 
         # The derivatives are compared with H, and the optimal control with -dH/dp, since the HJB solvers read H and dp
         # and the FP solvers read the control, at 0, T/2 and T: a wrong one is refused here instead of steering every
