@@ -1,562 +1,230 @@
 # Multi-Dimensional Mean Field Games: User Guide
 
-> **Status (2026-09-29): stale against the current API** — the first code block raises (#2432).
-> Build problems as in the [Quickstart](quickstart.md); the conventions are in
-> [`CONVENTIONS.md`](CONVENTIONS.md).
-
-Complete guide for setting up and solving 2D and 3D Mean Field Game problems using MFGArchon's multi-dimensional infrastructure.
+A problem in two or three space dimensions is stated with the same four objects as in one: a `Model`, a domain,
+`Conditions` and an `MFGProblem` (see the [quickstart](quickstart.md)). Three things change with the dimension: the
+grid, what a callable is handed, and the shape of what a solve returns. This guide goes through them on one example.
 
 ## Table of Contents
 
-1. [Overview](#overview)
-2. [Quick Start](#quick-start)
-3. [Tensor Product Grids](#tensor-product-grids)
-4. [Sparse Matrix Operations](#sparse-matrix-operations)
-5. [Multi-Dimensional Visualization](#multi-dimensional-visualization)
-6. [Complete Workflows](#complete-workflows)
-7. [Application Examples](#application-examples)
-8. [Best Practices](#best-practices)
+1. [The grid](#the-grid)
+2. [A problem in 2D](#a-problem-in-2d)
+3. [Reading the result](#reading-the-result)
+4. [A potential that depends on time](#a-potential-that-depends-on-time)
+5. [Three dimensions](#three-dimensions)
+6. [Cost](#cost)
+7. [What this guide does not cover](#what-this-guide-does-not-cover)
 
 ---
 
-## Overview
+## The grid
 
-MFGArchon's multi-dimensional framework enables efficient solution of Mean Field Games on 2D and 3D spatial domains with memory-efficient data structures, sparse linear algebra, and interactive visualizations.
-
-### Key Features
-
-- **Tensor Product Grids**: Memory-efficient O(∑Nᵢ) storage for d-dimensional grids
-- **Sparse Operations**: CSR/CSC matrices for large-scale linear systems
-- **Multi-Dimensional Visualization**: Interactive 3D plots, animations, and analysis
-- **Proven Applications**: Traffic flow, portfolio optimization, epidemic modeling
-
-### When to Use Multi-Dimensional MFG
-
-**2D Problems**:
-- Urban traffic routing with spatial congestion
-- Financial markets with (wealth, allocation) state space
-- Epidemic spread across geographic regions
-- Crowd dynamics in 2D venues
-
-**3D Problems**:
-- Drone/aerial vehicle navigation (x, y, z)
-- Multi-asset portfolio management
-- 3D crowd evacuation scenarios
-
----
-
-## Quick Start
-
-### Minimal 2D Example
-
-```python
-from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.utils.sparse_operations import SparseMatrixBuilder, SparseSolver
-from mfgarchon.visualization import MultiDimVisualizer
-
-# 1. Create 2D grid
-grid = TensorProductGrid(
-    dimension=2,
-    bounds=[(0.0, 10.0), (0.0, 10.0)],  # [0,10] × [0,10]
-    Nx_points=[51, 51]  # 51×51 grid
-)
-
-# 2. Build sparse Laplacian
-builder = SparseMatrixBuilder(grid, matrix_format='csr')
-L = builder.build_laplacian(boundary_conditions='neumann')
-
-# 3. Solve simple diffusion
-import numpy as np
-X, Y = grid.meshgrid(indexing='ij')
-u0 = np.exp(-((X-5)**2 + (Y-5)**2) / 2)  # Initial condition
-
-# 4. Visualize
-viz = MultiDimVisualizer(grid, backend='plotly')
-fig = viz.surface_plot(u0, title='Initial Distribution',
-                        xlabel='x', ylabel='y', zlabel='Density')
-viz.save(fig, 'output.html')
-```
-
-**Output**: Interactive 3D surface plot in `output.html`
-
----
-
-## Tensor Product Grids
-
-Efficient structured grids for multi-dimensional problems.
-
-### Creating Grids
-
-```python
-from mfgarchon.geometry import TensorProductGrid
-
-# 2D Grid
-grid_2d = TensorProductGrid(
-    dimension=2,
-    bounds=[(0.0, L_x), (0.0, L_y)],
-    Nx_points=[Nx, Ny]
-)
-
-# 3D Grid
-grid_3d = TensorProductGrid(
-    dimension=3,
-    bounds=[(0.0, L_x), (0.0, L_y), (0.0, L_z)],
-    Nx_points=[Nx, Ny, Nz]
-)
-```
-
-### Grid Properties
-
-```python
-# Dimension and size
-print(f"Dimension: {grid.dimension}")  # 2 or 3
-print(f"Total points: {grid.total_points()}")  # Nx * Ny * Nz
-
-# Coordinate arrays (memory-efficient)
-coords = grid.coordinates  # Tuple of 1D arrays, one per axis
-print(f"Memory: {sum(len(c) for c in coords)} values")  # Nx + Ny + Nz
-
-# Spacing
-dx, dy = grid.spacing  # For 2D
-
-# What each node actually owns. The grid is endpoint-inclusive, so the two end
-# nodes of every axis own half a cell -- the measure is the trapezoid, not dx*dy.
-w_x = grid.quadrature_weights(0)  # shape (Nx,); sums to Lx, not to Nx*dx
-mass = grid.integrate(m)          # integral over the domain get_bounds() reports
-```
-
-### Meshgrid for Computations
-
-```python
-# 2D case
-X, Y = grid.meshgrid(indexing='ij')
-# Now X[i,j], Y[i,j] are spatial coordinates
-
-# Define functions on grid
-u = np.sin(np.pi * X / L_x) * np.sin(np.pi * Y / L_y)
-
-# 3D case
-X, Y, Z = grid.meshgrid(indexing='ij')
-u = np.exp(-((X-cx)**2 + (Y-cy)**2 + (Z-cz)**2))
-```
-
-### Index Mapping
-
-```python
-# Multi-index to flat index
-i, j = 10, 15  # 2D indices
-flat_idx = grid.get_index((i, j))
-
-# Flat index to multi-index
-multi_idx = grid.get_multi_index(flat_idx)
-```
-
-### Memory Efficiency
-
-```python
-# 2D: 100×100 grid
-grid = TensorProductGrid(2, [(0, 1), (0, 1)], [100, 100])
-
-# Traditional meshgrid: 100×100×2 = 20,000 values
-# Tensor product: 100 + 100 = 200 values (100× less!)
-
-# 3D: 50×50×50 grid
-grid = TensorProductGrid(3, [(0, 1)]*3, [50, 50, 50])
-
-# Traditional: 50³ × 3 = 375,000 values
-# Tensor product: 50 + 50 + 50 = 150 values (2500× less!)
-```
-
----
-
-## Sparse Matrix Operations
-
-Efficient sparse linear algebra for large-scale systems.
-
-### Building Sparse Operators
-
-```python
-from mfgarchon.utils.sparse_operations import SparseMatrixBuilder
-
-builder = SparseMatrixBuilder(grid, matrix_format='csr')
-```
-
-### Laplacian Operator
-
-```python
-# Dirichlet BC: u = 0 on boundary
-L_dirichlet = builder.build_laplacian(boundary_conditions='dirichlet')
-
-# Neumann BC: ∂u/∂n = 0 on boundary (no-flux)
-L_neumann = builder.build_laplacian(boundary_conditions='neumann')
-
-# Properties
-print(f"Matrix shape: {L.shape}")  # (N, N) where N = total_points()
-print(f"Nonzeros: {L.nnz}")  # Much less than N²
-print(f"Sparsity: {L.nnz / (N*N):.2%}")  # Typically < 1%
-```
-
-### Gradient Operators
-
-```python
-# 2D gradients
-Gx = builder.build_gradient(direction=0, order=2)  # ∂/∂x
-Gy = builder.build_gradient(direction=1, order=2)  # ∂/∂y
-
-# 3D gradients
-Gz = builder.build_gradient(direction=2, order=2)  # ∂/∂z
-
-# Compute gradient of function u
-u_flat = u.flatten()
-du_dx = (Gx @ u_flat).reshape(grid.Nx_points)
-du_dy = (Gy @ u_flat).reshape(grid.Nx_points)
-```
-
-### Solving Linear Systems
-
-```python
-from mfgarchon.utils.sparse_operations import SparseSolver
-
-# Direct solver (best for small-medium problems)
-solver_direct = SparseSolver(method='direct')
-u = solver_direct.solve(A, b)
-
-# Iterative solvers (best for large problems)
-solver_cg = SparseSolver(method='cg', tol=1e-8, max_iter=1000)
-u = solver_cg.solve(A, b)  # For symmetric positive definite A
-
-solver_gmres = SparseSolver(method='gmres', tol=1e-8, max_iter=1000)
-u = solver_gmres.solve(A, b)  # For general A
-```
-
-### Choosing Solver Methods
-
-| Problem Size | Matrix Type | Recommended Method |
-|:-------------|:------------|:-------------------|
-| < 10,000 DOF | Any | `direct` |
-| 10,000 - 100,000 | SPD | `cg` |
-| 10,000 - 100,000 | Non-SPD | `gmres` |
-| > 100,000 | SPD | `cg` with preconditioner |
-| > 100,000 | Non-SPD | `gmres` with preconditioner |
-
----
-
-## Multi-Dimensional Visualization
-
-Create publication-quality and interactive visualizations.
-
-### Creating Visualizer
-
-```python
-from mfgarchon.visualization import MultiDimVisualizer
-
-# Plotly backend (interactive HTML)
-viz = MultiDimVisualizer(grid, backend='plotly', colorscale='Viridis')
-
-# Matplotlib backend (static images)
-viz_mpl = MultiDimVisualizer(grid, backend='matplotlib')
-```
-
-### Surface Plots (3D view of 2D data)
-
-```python
-# Basic surface plot
-fig = viz.surface_plot(
-    u,  # 2D array (Nx, Ny)
-    title='Value Function u(x,y)',
-    xlabel='x (km)',
-    ylabel='y (km)',
-    zlabel='Cost-to-go'
-)
-viz.save(fig, 'surface.html')
-```
-
-### Heatmaps (Top-down view)
-
-```python
-fig = viz.heatmap(
-    density,
-    title='Population Density m(x,y)',
-    xlabel='x',
-    ylabel='y'
-)
-viz.save(fig, 'heatmap.html')
-```
-
-### Contour Plots (Level sets)
-
-```python
-fig = viz.contour_plot(
-    u,
-    title='Value Function Contours',
-    xlabel='x',
-    ylabel='y',
-    levels=20  # Number of contour lines
-)
-viz.save(fig, 'contours.html')
-```
-
-### Slice Plots (1D cross-sections)
-
-```python
-# Slice along y=constant (middle)
-fig = viz.slice_plot(
-    u,
-    slice_dim=1,  # Slice along dimension 1 (y)
-    slice_index=Ny//2,  # Middle index
-    title='Value at y=5'
-)
-viz.save(fig, 'slice.html')
-```
-
-### Animations (Time evolution)
-
-```python
-# u_time has shape (Nt+1, *Nx_points)
-fig = viz.animation(
-    u_time,
-    title='Density Evolution m(t,x,y)',
-    xlabel='x',
-    ylabel='y',
-    zlabel='Density',
-    fps=10  # Frames per second
-)
-viz.save(fig, 'animation.html')
-```
-
-### Colorscale Options
-
-- `'Viridis'` - General purpose (default)
-- `'Reds'` - For infection/heat maps
-- `'Blues'` - For population/water
-- `'RdYlGn'` - For financial gains/losses
-- `'Plasma'` - High contrast
-
----
-
-## Complete Workflows
-
-### 2D MFG Problem Template
+A `TensorProductGrid` is a box with one set of nodes per axis. It takes the bounds and the number of nodes of each
+axis, and the boundary conditions of its faces.
 
 ```python
 import numpy as np
 from mfgarchon.geometry import TensorProductGrid
-from mfgarchon.utils.sparse_operations import SparseMatrixBuilder, SparseSolver
-from mfgarchon.visualization import MultiDimVisualizer
+from mfgarchon.geometry.boundary import no_flux_bc
 
-# === PROBLEM SETUP ===
-L = 10.0  # Domain size
-Nx = Ny = 51
-T = 1.0  # Time horizon
-Nt = 50
+# A room of 2 by 1, with 41 nodes along x and 21 along y, and walls agents cannot cross
+domain = TensorProductGrid(
+    bounds=[(0.0, 2.0), (0.0, 1.0)],
+    Nx_points=[41, 21],
+    boundary_conditions=no_flux_bc(dimension=2),
+)
 
-grid = TensorProductGrid(2, [(0, L), (0, L)], [Nx, Ny])
-dt = T / Nt
+print(domain.dimension)  # 2
+print(domain.Nx_points)  # [41, 21]
+print(domain.spacing)  # [0.05, 0.05]
+```
 
-# Parameters
-sigma = 0.5  # SDE volatility; the PDE diffusion is sigma**2 / 2
-lambda_param = 1.0  # Control cost
+**A field on the grid has one axis per coordinate, in the order of the bounds**: shape `(41, 21)` here, with axis 0
+along `x`. `meshgrid()` returns the coordinates in that layout, and `coordinates` the nodes of each axis.
 
-# === INITIALIZATION ===
-X, Y = grid.meshgrid(indexing='ij')
+```python
+X, Y = domain.meshgrid()  # each of shape (41, 21); X[i, j] is the x of node (i, j)
+x_nodes, y_nodes = domain.coordinates  # shapes (41,) and (21,)
 
-# Initial density
-m0 = np.exp(-((X - L/4)**2 + (Y - L/4)**2) / 2)
-m0 /= grid.integrate(m0)
+field = np.sin(np.pi * X) * Y  # a function on the grid
+```
 
-# Terminal cost
-g = 0.5 * ((X - L/2)**2 + (Y - L/2)**2)
+**`integrate` is the integral over the box.** The nodes on a wall own half a cell, so the sum of a field's values
+times `dx * dy` is not its integral; use `integrate`.
 
-# === SPARSE OPERATORS ===
-builder = SparseMatrixBuilder(grid, matrix_format='csr')
-L_op = builder.build_laplacian(boundary_conditions='neumann')
-Gx = builder.build_gradient(direction=0, order=2)
-Gy = builder.build_gradient(direction=1, order=2)
+```python
+print(domain.integrate(np.ones((41, 21))))  # 2.0, the area of the room
+```
 
-# === SOLUTION ARRAYS ===
-u = np.zeros((Nt+1, Nx, Ny))
-m = np.zeros((Nt+1, Nx, Ny))
+A flattened field lists the nodes in C order, the last axis fastest, and the grid converts between the two indices:
 
-u[-1, :, :] = g  # Terminal condition
-m[0, :, :] = m0  # Initial condition
-
-# === FIXED-POINT ITERATION ===
-for iteration in range(max_iter):
-    # Backward HJB solve
-    for n in range(Nt-1, -1, -1):
-        # ... HJB step ...
-        pass
-
-    # Forward FP solve
-    for n in range(Nt):
-        # ... FP step ...
-        pass
-
-    # Check convergence
-    if converged:
-        break
-
-# === VISUALIZATION ===
-viz = MultiDimVisualizer(grid, backend='plotly')
-
-# Multiple plots
-fig_u = viz.surface_plot(u[-1], title='Value Function')
-fig_m0 = viz.heatmap(m[0], title='Initial Density')
-fig_mT = viz.heatmap(m[-1], title='Final Density')
-fig_anim = viz.animation(m, title='Density Evolution')
-
-viz.save(fig_u, 'value.html')
-viz.save(fig_m0, 'density_initial.html')
-viz.save(fig_mT, 'density_final.html')
-viz.save(fig_anim, 'evolution.html')
+```python
+k = domain.get_index((3, 5))  # 68 = 3 * 21 + 5
+print(domain.get_multi_index(k))  # (3, 5)
+print(domain.total_points())  # 861 = 41 * 21
+assert field.ravel()[k] == field[3, 5]
 ```
 
 ---
 
-## Application Examples
+## A problem in 2D
 
-### Example 1: Traffic Flow (2D Routing)
+A crowd starts near the left of the room and has to be near the point (1.5, 0.5) at the final time. Moving costs
+$\tfrac12 |\alpha|^2$, and being where others are costs $0.5\,m$.
 
-See `examples/advanced/traffic_flow_2d_demo.py`
+```python
+from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 
-**Problem**: Optimal vehicle routing in 20km × 20km urban network
+# The game: H(t, x, p, m) = |p|^2/2 - f(m), with the congestion cost f(m) = 0.5 m
+H = SeparableHamiltonian(
+    control_cost=QuadraticControlCost(lambda_=1.0),
+    coupling=lambda m: 0.5 * m,
+    coupling_dm=lambda m: 0.5 * np.ones_like(m),
+)
+model = Model(hamiltonian=H, volatility=0.3)
 
-**Key Features**:
-- Destination: City center
-- Cost: Travel time + congestion
-- Output: 6 interactive visualizations
 
-**Run**:
-```bash
-python examples/advanced/traffic_flow_2d_demo.py
+# A callable of the position is handed x as a tuple, one entry per coordinate
+def start(x):
+    return np.exp(-((x[0] - 0.5) ** 2 + (x[1] - 0.5) ** 2) / 0.02)
+
+
+mass = domain.integrate(start(domain.meshgrid()))
+
+conditions = Conditions(
+    u_terminal=lambda x: (x[0] - 1.5) ** 2 + (x[1] - 0.5) ** 2,  # the cost of ending away from the target
+    m_initial=lambda x: start(x) / mass,  # the library does not rescale a density to mass 1
+    T=1.0,
+)
+
+problem = MFGProblem(model=model, domain=domain, conditions=conditions, Nt=20)
+result = problem.solve()
+
+print(f"Converged: {result.converged} in {result.iterations} iterations")
 ```
 
-### Example 2: Portfolio Optimization (2D State-Control)
+**What a callable is handed.** `x` is a tuple with one entry per coordinate, `x[0]` and `x[1]` in 2D, and the
+callable returns one number per point. Written with array operations on `x[0]` and `x[1]`, as above, one body
+serves a single point and a whole grid alike. The forms a callable may take, and the names it may declare, are in
+[`CONVENTIONS.md`](CONVENTIONS.md), § *Callable signatures*.
 
-See `examples/advanced/portfolio_optimization_2d_demo.py`
+---
 
-**Problem**: Wealth allocation between bonds and stocks with market impact
+## Reading the result
 
-**State Space**: (W, α) where W = wealth, α = stock fraction
+`result.U` and `result.M` hold the value function and the density at every time level, time first:
 
-**Output**: Value surfaces, indifference curves, distribution evolution
+```python
+print(result.U.shape)  # (21, 41, 21): (Nt + 1, nodes along x, nodes along y)
+print(result.M.shape)  # the same
 
-**Run**:
-```bash
-python examples/advanced/portfolio_optimization_2d_demo.py
+m_final = result.M[-1]  # the density at t = T, a field on the grid
 ```
 
-### Example 3: Epidemic Modeling (2D Spatial Disease)
+A time level is a field on the grid, so the grid integrates it:
 
-See `examples/advanced/epidemic_modeling_2d_demo.py`
+```python
+for n in (0, 10, 20):
+    total = domain.integrate(result.M[n])
+    mean_x = domain.integrate(result.M[n] * X)
+    print(f"t = {n * 1.0 / 20:.2f}: mass {total:.6f}, mean x {mean_x:.3f}")
+```
 
-**Problem**: Optimal mobility with infection risk and economic activity
+With walls that agents cannot cross the mass stays 1, and the mean position moves from the start towards the
+target.
 
-**Dynamics**: Coupled population movement + SIR disease spread
+To draw a time level, remember that axis 0 is `x`: `imshow` puts axis 0 on the vertical, so the field is transposed.
 
-**Output**: Infection maps, peak analysis, population response
+```python
+import matplotlib.pyplot as plt
 
-**Run**:
-```bash
-python examples/advanced/epidemic_modeling_2d_demo.py
+fig, axes = plt.subplots(1, 3, figsize=(12, 3))
+for ax, n in zip(axes, (0, 10, 20)):
+    image = ax.imshow(result.M[n].T, origin="lower", extent=[0.0, 2.0, 0.0, 1.0], cmap="viridis")
+    ax.set_title(f"m at t = {n * 1.0 / 20:.2f}")
+    ax.set_xlabel("x")
+    ax.set_ylabel("y")
+    fig.colorbar(image, ax=ax)
+plt.tight_layout()
+plt.show()
 ```
 
 ---
 
-## Best Practices
+## A potential that depends on time
 
-### Grid Resolution
-
-**2D Grids**:
-- **Coarse**: 21×21 (quick prototyping)
-- **Medium**: 51×51 (standard quality)
-- **Fine**: 101×101 (high accuracy, slower)
-
-**3D Grids**:
-- **Coarse**: 11×11×11 (prototyping)
-- **Medium**: 21×21×21 (standard)
-- **Fine**: 41×41×41 (expensive!)
-
-### Memory Considerations
+A cost for being somewhere is the Hamiltonian's `potential`, a callable of `(t, x)` or of `(x)`. Here a place in the
+middle of the room is costly at first, and free at the end:
 
 ```python
-# 2D: 101×101 grid
-# - Grid coordinates: 202 values
-# - Solution u(t,x,y): (Nt+1) × 101 × 101 × 8 bytes
-#   Example: 50 time steps = 50 × 101 × 101 × 8 = 4 MB
+H_with_potential = SeparableHamiltonian(
+    control_cost=QuadraticControlCost(lambda_=1.0),
+    coupling=lambda m: 0.5 * m,
+    coupling_dm=lambda m: 0.5 * np.ones_like(m),
+    potential=lambda t, x: 5.0 * (1.0 - t) * np.exp(-((x[0] - 1.0) ** 2 + (x[1] - 0.5) ** 2) / 0.02),
+)
 
-# 3D: 41×41×41 grid
-# - Grid coordinates: 123 values
-# - Solution u(t,x,y,z): (Nt+1) × 41³ × 8 bytes
-#   Example: 20 time steps = 20 × 68,921 × 8 = 11 MB
+problem_with_potential = MFGProblem(
+    model=Model(hamiltonian=H_with_potential, volatility=0.3),
+    domain=domain,
+    conditions=conditions,
+    Nt=20,
+)
+result_with_potential = problem_with_potential.solve()
 ```
 
-### Computational Efficiency
+A potential is a cost: agents avoid where it is large (`CONVENTIONS.md`, § *The HJB equation, and the sign of every
+term in it*). Boundary conditions other than walls, and conditions that differ from face to face, are in the
+[boundary conditions guide](guides/boundary_conditions.md).
 
-1. **Use appropriate grid resolution**: Start coarse, refine as needed
-2. **Iterative solvers for large systems**: CG/GMRES for > 10,000 unknowns
-3. **Sparse matrix formats**: CSR for operations, CSC for column access
-4. **Visualization backends**: Plotly for exploration, Matplotlib for publication
+---
 
-### Debugging Workflow
+## Three dimensions
+
+The same objects, with three bounds and three node counts:
 
 ```python
-# 1. Verify grid setup
-print(f"Grid: {grid.Nx_points}, Total: {grid.total_points()}")
-print(f"Spacing: {grid.spacing}")
+domain_3d = TensorProductGrid(
+    bounds=[(0.0, 1.0), (0.0, 1.0), (0.0, 1.0)],
+    Nx_points=[11, 11, 11],
+    boundary_conditions=no_flux_bc(dimension=3),
+)
 
-# 2. Check sparse matrix properties
-print(f"Laplacian: {L.shape}, NNZ: {L.nnz}, Sparsity: {L.nnz/(N*N):.4%}")
 
-# 3. Visualize intermediate results
-viz = MultiDimVisualizer(grid, backend='plotly')
-fig = viz.heatmap(m[Nt//2], title=f'Density at t={T/2}')
-viz.save(fig, 'debug_halfway.html')
+def start_3d(x):
+    return np.exp(-sum((xi - 0.3) ** 2 for xi in x) / 0.02)
 
-# 4. Monitor convergence
-for iteration in range(max_iter):
-    # ... solver iteration ...
-    print(f"Iter {iteration}: Δu = {u_change:.6f}, Δm = {m_change:.6f}")
-```
 
-### Common Pitfalls
+mass_3d = domain_3d.integrate(start_3d(domain_3d.meshgrid()))
 
-❌ **Don't**: Create full meshgrids for storage
-```python
-# Bad: Wastes memory
-X_full = np.outer(x_coords, np.ones_like(y_coords))
-Y_full = np.outer(np.ones_like(x_coords), y_coords)
-```
+conditions_3d = Conditions(
+    u_terminal=lambda x: sum((xi - 0.7) ** 2 for xi in x),
+    m_initial=lambda x: start_3d(x) / mass_3d,
+    T=0.5,
+)
 
-✅ **Do**: Use tensor product grid's meshgrid only when needed
-```python
-# Good: Generate on-the-fly
-X, Y = grid.meshgrid(indexing='ij')
-u = f(X, Y)  # Compute immediately
-```
+problem_3d = MFGProblem(model=model, domain=domain_3d, conditions=conditions_3d, Nt=8)
+result_3d = problem_3d.solve()
 
-❌ **Don't**: Use dense matrices for large grids
-```python
-# Bad: O(N²) memory
-L_dense = L.toarray()  # Huge for large N!
-```
-
-✅ **Do**: Keep sparse format
-```python
-# Good: O(NNZ) memory
-u = SparseSolver(method='cg').solve(L, b)  # Direct sparse solve
+print(result_3d.U.shape)  # (9, 11, 11, 11)
 ```
 
 ---
 
-## Further Reading
+## Cost
 
-- **Examples**: `examples/advanced/` directory for complete applications
-- **Tests**: `tests/integration/test_multidim_workflow.py` for usage patterns
-- **API Reference**: `docs/reference/` for detailed API documentation
-- **Theory**: See MFG literature references in examples for mathematical formulations
+- **Memory.** `U` and `M` each hold `(Nt + 1)` fields of `Nx * Ny` numbers in 2D, `Nx * Ny * Nz` in 3D.
+- **Work.** Every sweep of the coupled solve takes `Nt` implicit steps for each equation, each on all the nodes of
+  the grid. Halving the spacing multiplies the nodes by 4 in 2D and by 8 in 3D, before the time step is refined.
+- **Start coarse.** Check the problem on a coarse grid first: that it converges, that the mass is what the boundary
+  conditions imply, that the density goes where the costs send it. Refine after that.
 
 ---
 
-*Last Updated: 2025-10-06*
-*MFGArchon Version: 1.4.0+*
+## What this guide does not cover
+
+- **A domain that is not a box.** A `TensorProductGrid` is a box. A domain of another shape is built as a mesh
+  (`mfgarchon.geometry.meshes.Mesh2D`), which has its own input forms.
+- **Other numerical schemes.** `problem.solve()` with no scheme uses finite differences for both equations. Another
+  scheme is asked for with `problem.solve(scheme=...)`, a member of `mfgarchon.types.NumericalScheme`
+  ([user documentation](README.md), § *Solving*).
