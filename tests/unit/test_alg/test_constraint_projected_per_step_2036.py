@@ -120,18 +120,26 @@ def test_a_y_independent_2d_solve_reproduces_the_1d_solve():
 
 @pytest.mark.parametrize("dim", [1, 2], ids=["1d", "2d"])
 @pytest.mark.parametrize(
-    ("below_floor", "refusal"),
+    ("below_floor", "floor_there", "refusal"),
     [
-        (1e-13, None),
-        (1e-9, "U_terminal lies outside the constraint set"),
+        (1e-13, 0.1, None),
+        (1e-9, 0.1, "U_terminal lies outside the constraint set"),
         # A NaN entry is refused at the door, before the constraint is consulted (#2975).
-        (np.nan, "U_terminal is non-finite where it reads it: .*, the first nan, at its door"),
+        (np.nan, 0.1, "U_terminal is non-finite where it reads it: .*, the first nan, at its door"),
+        # No U_terminal lies above or below a NaN floor (#2975).
+        (
+            0.0,
+            np.nan,
+            "the obstacle of ObstacleConstraint is non-finite where it reads it: .*, the first nan, at its door",
+        ),
     ],
-    ids=["round_off_accepted", "violation_refused", "nan_refused"],
+    ids=["round_off_accepted", "violation_refused", "nan_refused", "nan_floor_refused"],
 )
-def test_the_terminal_condition_must_lie_in_the_constraint_set(dim, below_floor, refusal):
+def test_the_terminal_condition_must_lie_in_the_constraint_set(dim, below_floor, floor_there, refusal):
     shape = (NX,) if dim == 1 else (9, 9)
-    floor = ObstacleConstraint(np.full(shape, 0.1), constraint_type="lower")
+    obstacle = np.full(shape, 0.1)
+    obstacle.flat[0] = floor_there
+    floor = ObstacleConstraint(obstacle, constraint_type="lower")
     u_terminal = np.full(shape, 0.1)
     u_terminal.flat[0] = np.nan if np.isnan(below_floor) else 0.1 - below_floor
     solver = _quiet(lambda: HJBFDMSolver(_problem(dim=dim, nt=2, points=list(shape)), constraint=floor))

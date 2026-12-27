@@ -1368,6 +1368,7 @@ def compute_hjb_jacobian(
         method="evaluate_dp",
     )  # (Nx, 1)
     wall, _ = dirichlet_wall_rows(bc, (Nx,), current_time, problem.geometry)
+    refuse_a_non_finite_dp(dH_dp, p_grid, m_grid, wall, current_time)
     dH_dp = dH_dp.ravel()
 
     # dp_i/dU_j is row i of the gradient operator the residual applied, the walls' rows included, so it is extracted
@@ -1427,6 +1428,40 @@ def _with_the_walls_rows(matrix: Any, wall: np.ndarray) -> sparse.csr_matrix:
     return sparse.csr_matrix(
         (np.concatenate([entries.data[kept], np.ones(walls.size)]), (rows, columns)), shape=entries.shape
     )
+
+
+def refuse_a_non_finite_dp(
+    H_p: np.ndarray, p: np.ndarray, m: np.ndarray, dropped: np.ndarray, time: float, matrix: str = "Newton step"
+) -> None:
+    """Refuse by name a ``dp`` that is NaN or infinite at a finite ``p``, where one of HJB-FDM's matrices reads it.
+
+    ``H_p`` and ``p`` are (N, d). ``dropped`` marks the nodes whose rows the matrix does not take from ``dp``: the
+    Dirichlet walls in the Newton step's, every boundary node in the linearised operator's. A step asks only where its
+    residual is finite: where it is not, the step's own failure stands, and names what the residual read."""
+    bad = np.flatnonzero(~np.isfinite(H_p).all(axis=1) & np.isfinite(p).all(axis=1) & ~np.ravel(dropped))
+    if bad.size:
+        refuse_a_non_finite_read(
+            f"HJBFDMSolver's {matrix}",
+            f"t={time:g}, p={p[bad[0]].tolist()}, m={m[bad[0]]:g}, the first of {bad.size} node(s). Return its value at "
+            f"that p, or, where dp is a HamiltonianBase subclass's own, leave it out and the library differences H",
+            {"the Hamiltonian's dp": H_p[bad[0]]},
+        )
+
+
+def projected_onto(constraint: ConstraintProtocol, u: np.ndarray, where: str) -> np.ndarray:
+    """``u`` projected onto ``constraint``'s set, as HJB-FDM reads the constraint. A projection that is NaN or infinite
+    at a node where ``u`` is finite read a non-finite obstacle there, and is refused by name. An obstacle that binds
+    nowhere, -inf below or inf above, moves nothing and is not refused."""
+    projected = constraint.project(u)
+    entered = np.where(np.isfinite(u), projected, 0.0)
+    if not np.all(np.isfinite(entered)):
+        node = tuple(int(i) for i in np.argwhere(~np.isfinite(entered))[0])
+        refuse_a_non_finite_read(
+            "HJBFDMSolver's projection onto the constraint",
+            f"{where}, first at node {node}",
+            {f"the obstacle of {type(constraint).__name__}": entered},
+        )
+    return projected
 
 
 def matrix_of_a_callable(
@@ -1552,6 +1587,7 @@ def newton_hjb_step(
     numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,  # Issue #2313
     matrix_at: Callable[[np.ndarray], sparse.csr_matrix]
     | None = None,  # the matrix, in place of compute_hjb_jacobian's
+    threshold: float = -np.inf,  # an iterate whose residual norm is within it is handed back, and no matrix is built
 ) -> tuple[np.ndarray, float, float]:
     measure = problem.spatial_measure()
 
@@ -1581,6 +1617,8 @@ def newton_hjb_step(
 
     if not np.all(np.isfinite(residual_F_U)):
         return U_n_current_newton_iterate, np.inf, np.inf
+    if residual_norm <= threshold:
+        return U_n_current_newton_iterate, 0.0, residual_norm
 
     if matrix_at is not None:
         jacobian_J_U = matrix_at(U_n_current_newton_iterate)
@@ -1599,7 +1637,7 @@ def newton_hjb_step(
             numerical_hamiltonian=numerical_hamiltonian,
         )
     if np.any(np.isnan(jacobian_J_U.data)) or np.any(np.isinf(jacobian_J_U.data)):
-        return U_n_current_newton_iterate, np.inf, np.inf
+        return U_n_current_newton_iterate, np.inf, residual_norm
 
     delta_U = np.zeros_like(U_n_current_newton_iterate)
     l2_error_of_step = np.inf
@@ -1749,8 +1787,8 @@ def solve_hjb_timestep_newton(
     steps = 0
 
     # One pass more than the step budget: the last pass only measures the iterate being returned, so a solve
-    # that spends its budget reports that iterate's residual rather than its predecessor's. It assembles a
-    # Jacobian nobody uses, and only on a solve that did not converge.
+    # that spends its budget reports that iterate's residual rather than its predecessor's. Its threshold is
+    # infinite, since no step follows it and no matrix is wanted.
     for iiter in range(max_newton_iterations + 1):
         U_n_next_newton_iterate, step_norm, residual_norm = newton_hjb_step(
             U_n_current_newton_iterate,
@@ -1769,6 +1807,7 @@ def solve_hjb_timestep_newton(
             cross_density_at_n=cross_density_at_n,  # Issue #1071
             numerical_hamiltonian=numerical_hamiltonian,
             matrix_at=None if jacobian is None else matrix_at,
+            threshold=threshold if iiter < max_newton_iterations else np.inf,
         )
 
         # `residual_norm` is measured at the iterate ENTERING this step, which is the standard Newton
@@ -1823,8 +1862,8 @@ def solve_hjb_timestep_newton(
         # A value the step read at its start state, U at t_{n+1} with the data and the density, that is non-finite
         # makes the step fail; it is named here, at the decision it enters, by the residual re-assembled there. A
         # non-finite value of the residual only at a state Newton's own iterates reach is not named: the failure goes to
-        # the owner's policy below (#2975; naming those is #2993). One that enters only the matrix is named where the
-        # matrix is built.
+        # the owner's policy below (#2975; naming those is #2993). One that enters only the matrix, dp or jacobian=, is
+        # named where the matrix is built.
         start_state: dict[str, Any] = {
             "volatility_at_n": volatility_at_n,
             "use_upwind": use_upwind,
@@ -2111,7 +2150,7 @@ def solve_hjb_system_backward(
             jacobian=jacobian,
         )
         if constraint is not None:
-            U_new_n = constraint.project(U_new_n)
+            U_new_n = projected_onto(constraint, U_new_n, f"t={current_time:g}")
         U_solution_this_picard_iter[n_idx_hjb, :] = U_new_n
 
         # Check for NaN introduction during Newton step
