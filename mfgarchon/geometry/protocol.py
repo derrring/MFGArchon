@@ -669,12 +669,12 @@ def is_geometry_compatible(geometry: object) -> bool:
 
 
 def how_points_differ(geometry: GeometryProtocol, other: GeometryProtocol) -> str | None:
-    """None where the two geometries have the same points, else how their points differ, in words.
+    """None where the two geometries are one for an array over their points, else how the points differ, in words. Read by
+    `assert_paired_solver_geometry` and by `MFGProblem.with_domain`.
 
-    The one owner of whether an array indexed by one geometry's points can be read at another's. The points are the
-    same where ``get_spatial_grid()`` is bit-identical, so a grid built again with other boundary conditions keeps them.
-    An `ImplicitDomain`'s points are a fresh random sample on every read (#2778), so where either side is one, the two
-    have the same points only as one object."""
+    Two are one where ``get_spatial_grid()`` is bit-identical, so a grid built again with other boundary conditions is one
+    with the first. An `ImplicitDomain`'s points are a fresh random sample on every read (#2778), so it is one only with
+    itself, as one object."""
     from mfgarchon.geometry.implicit.implicit_domain import ImplicitDomain
 
     if geometry is other:

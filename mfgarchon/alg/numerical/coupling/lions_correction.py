@@ -193,6 +193,7 @@ def create_lions_source(
     # Analytic path: EnergyFunctional carries its own exact flat derivative.
     from mfgarchon.operators.interaction.energy_functionals import (
         EnergyFunctional,
+        a_source_built_at_points,
         a_source_reading,
         energy_functional_members,
         flat_derivative_from_energy_gradient,
@@ -221,7 +222,7 @@ def create_lions_source(
             return np.asarray(analytic.flat_derivative(m_flat, t=t)).ravel()
 
         # Holding the energy, so the problem given this source decides whether it is its own (#3028 plan v3.1)
-        return a_source_reading(analytic, source_term_hjb_analytic)
+        return a_source_built_at_points(a_source_reading(analytic, source_term_hjb_analytic))
 
     # Not an EnergyFunctional. Distinguish "almost one" from "not one at all":
     # a near-miss that happens to be callable would otherwise take the FD path
@@ -312,7 +313,7 @@ def create_lions_source(
         w = np.full(Nx, w_scalar) if w_scalar is not None else w_array
         return flat_derivative_from_energy_gradient(gradient, w)
 
-    return source_term_hjb
+    return a_source_built_at_points(source_term_hjb)
 
 
 def create_nonlocal_source(
@@ -357,7 +358,7 @@ def create_nonlocal_source(
         >>> W = np.exp(-((x[:, None] - x[None, :]) ** 2) / (2 * 0.1**2))
         >>> source = create_nonlocal_source(W, problem.spatial_measure().weights)
     """
-    from mfgarchon.operators.interaction.energy_functionals import validate_weights
+    from mfgarchon.operators.interaction.energy_functionals import a_source_built_at_points, validate_weights
 
     if np.ndim(weights) == 0:
         raise ValueError(
@@ -423,4 +424,4 @@ def create_nonlocal_source(
         m_spatial = _spatial_density(m, w.size)
         return W @ (w * m_spatial)
 
-    return source_term_hjb
+    return a_source_built_at_points(source_term_hjb)
