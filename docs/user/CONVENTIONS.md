@@ -376,8 +376,8 @@ A `LagrangianBase` subclass gives the library its $H$ in one of two ways:
   `proximal` then run a local search over $\alpha$, in `control_bounds()`, or in the box $(-10, 10)$ per component where
   that returns `None`.
 
-**A solve on a grid needs two closed forms, each for a batch:** `conjugate_argmax`, and `evaluate_hamiltonian(t, x, p, m)`, which
-returns $H$ with one value per row. The declaration does not serve such a solve, since its search reads one point.
+**A solve on a grid needs two closed forms that also read a batch:** `conjugate_argmax`, and `evaluate_hamiltonian(t, x, p,
+m)`, which returns $H$ with one value per row. The declaration does not serve such a solve, since its search reads one point.
 
 For an $L$ convex in $\alpha$ every local maximum of $-p\cdot\alpha - L$ is the supremum. For another $L$ the search can
 stop at a lower one, so without the declaration it is refused, with a `TypeError` that names both ways. **The library does
@@ -1275,8 +1275,8 @@ decides a solve:
   `H`, `hamiltonian_class`, `running_cost`, `get_m_initial`, `get_u_terminal`, `get_boundary_conditions`, `volatility` and the
   others of `INPUTS` in `core/route_inputs.py`. So are the names it once read, such as `hamiltonian`, `terminal_cost`, `rho0` or
   `sigma`.
-- **No solve reads a method that you name `m_initial`, `u_terminal`, `coupling_cost` or `potential`**, and none says so. Give
-  those to `Model` or `Conditions`. A name with a leading underscore can be the library's own.
+- **No solve reads a method that you name `m_initial`, `u_terminal`, `coupling_cost`, `potential`, `source_term_hjb` or
+  `state_penalty`**, and none says so. Give those to the constructor. A name with a leading underscore can be the library's own.
 - **What the problem derives is its own.** It builds the Hamiltonian that the routes read once, with the soft wall in it, and
   leaves the components as you gave them, so a second problem can start from them. A Hamiltonian taken from a built problem's
   `hamiltonian_class` that has a soft wall in it is refused as an input: use `problem.components.hamiltonian` and give the
