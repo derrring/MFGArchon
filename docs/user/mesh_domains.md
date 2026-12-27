@@ -33,7 +33,8 @@ assert data.vertices.shape == (N, 2)  # one row per vertex: its coordinates
 assert data.elements.shape[1] == 3  # one row per triangle: the indices of its three vertices
 ```
 
-- **`generate_mesh()` is a step of its own.** A problem built on a mesh that was not generated is refused.
+- **`generate_mesh()` is a step of its own.** A problem built on a mesh that was not generated is refused. With a hole,
+  Gmsh prints `Physical curve 1 already exists`; the mesh is complete all the same.
 - **`bounds` is `(xmin, xmax, ymin, ymax)`**, not the grid's list of one `(min, max)` per axis.
 - **A hole** is `{"type": "circle", "center": (x, y), "radius": r}` or
   `{"type": "rectangle", "bounds": (xmin, xmax, ymin, ymax)}`. Spell the type: one that is neither is dropped with no
@@ -160,20 +161,20 @@ assert leaving > 0  # the mass that has left through the exit by time T
 
 ## The limit of the default pair
 
-The order-1 pair discretises the drift without upwinding, and no step of it keeps the density nonnegative. Where the
+The order-1 pair discretises the drift without upwinding, and nothing in its step keeps the density nonnegative. Where the
 drift dominates the diffusion on the scale of the mesh, the density undershoots below zero (#2888). The library keeps
 the negative values, so that the mass is not changed, and reports them in the log and in
 `result.metadata["fp_negative_density"]`. With a coupling the iteration then usually stops contracting: the solve
 returns with `result.converged` false, or raises. Without one it can converge to a density that is negative in places.
 **Read `result.converged` and `result.M.min()`, both.**
 
-This page's first problem is such a case at `volatility=0.3`: it runs out its iterations with a density that dips
-below zero.
+This page's first problem is such a case at `volatility=0.3`. It needs more sweeps than the default budget, and then
+converges to a density that dips below zero:
 
 ```python
 small = MFGProblem(model=Model(hamiltonian=H, volatility=0.3), domain=mesh, conditions=conditions, Nt=20)
-small_result = small.solve()
-assert not small_result.converged
+small_result = small.solve(max_iterations=400)
+assert small_result.converged
 assert small_result.M.min() < 0
 assert min(small_result.metadata["fp_negative_density"]["minimum"]) < 0
 ```

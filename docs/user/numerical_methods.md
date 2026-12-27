@@ -13,8 +13,9 @@ yet holds it to the checks the default has to pass.
 | `TensorProductGrid` | upwind finite differences | the finite-difference scheme dual to it |
 | `Mesh2D` | order-1 finite elements | order-1 finite elements |
 
-Both step implicitly and are first order in the time step; the grid pair is first order in the node spacing too. The
-steps are stable for any `Nt`, but the error is not small for any `Nt`: refine `Nt` together with the grid.
+Both step implicitly and are first order in the time step; the grid pair is first order in the node spacing too. For a
+scalar volatility the steps are stable for any `Nt`, but the error is not small for any `Nt`: refine `Nt` together with
+the grid.
 
 ```python
 import numpy as np
@@ -43,7 +44,7 @@ result = problem.solve(verbose=False)
 
 On a grid the default takes no-flux and zero-Neumann walls, Dirichlet exits, and a box periodic on every axis. It
 refuses a box periodic on some axes only, and a Robin condition. A mesh has its own page,
-[Solving on a Mesh](mesh_domains.md), with the volatilities below which its default is not usable.
+[Solving on a Mesh](mesh_domains.md), with the limit of its default at a small volatility.
 
 ## Read the verdict before the result
 
@@ -70,14 +71,16 @@ A scheme picks both halves, the value function's and the density's, so that they
 
 | `NumericalScheme` | Walls | Dirichlet exit | Periodic axes | Volatility |
 |---|---|---|---|---|
-| `FDM_UPWIND`, the default on a grid | yes | yes | all or none | scalar, callable, constant diagonal tensor |
-| `FDM_CENTERED` | yes | yes | all or none | scalar, callable, constant diagonal tensor |
+| `FDM_UPWIND`, the default on a grid | yes | yes | all or none | scalar, callable, array field, diagonal tensor |
+| `FDM_CENTERED` | yes | yes | all or none | scalar, callable, array field, diagonal tensor |
 | `FVM_UPWIND`, `FVM_MUSCL` | yes | refused | all or none | scalar |
 | `SL_LINEAR`, `SL_CUBIC` | yes | refused | any | scalar |
 | `FEM_P1`, the default on a mesh | yes | yes | none | scalar |
 
 - "Walls" are no-flux and zero-Neumann conditions. No scheme takes a Robin condition.
 - What a scheme does not take is refused with an error, not approximated.
+- A constant diagonal tensor is stepped by a density scheme of its own, explicit and upwind, the same for both members.
+  It needs a small time step, and refuses a Dirichlet exit (#3209). Where the diagonal entries are equal, give the scalar.
 - Three members have no working route here: `GFDM` and `MESHLESS_GALERKIN` are refused, and are built by hand
   ([below](#a-pair-built-by-hand)); `FEM_P2` needs a mesh with nodes at the edge midpoints, which `Mesh2D` does not
   build.
@@ -88,12 +91,13 @@ They keep the default's value function and replace the density's step by a finit
 keeps the density non-negative.
 
 - **Use `FVM_MUSCL` for a density with a steep front at a small volatility.** Its limited reconstruction spreads a front
-  much less than the default. On smooth data it gains nothing.
+  much less than the default. On smooth data the gain depends on the steps, and can be none.
 - **The coupled solve is first order, not second.** Second order is the reconstruction inside a cell; the time step and
   the value function are first order.
 - **A steady state carries an error proportional to the time step**, which the default does not have: the step is
   split into advection and diffusion.
-- A control cost whose optimal control is not proportional to the gradient, such as `L1ControlCost`, is accepted.
+- A control cost whose optimal control is not proportional to the gradient, such as `L1ControlCost`, is accepted in one
+  dimension. In two the solve stops with a shape error (#2429).
 
 ### Centred differences: `FDM_CENTERED`
 
@@ -133,7 +137,7 @@ assert result.converged
 ## A pair built by hand
 
 `solve()` also takes the two solvers themselves, both or neither. The library warns when they are not dual to each
-other. Three methods are reached only this way.
+other. Four methods are reached only this way.
 
 **GFDM**, generalised finite differences on scattered points, for the value function; its own density step is withdrawn
 (#2583), so it is paired with `FPFDMSolver` on a grid:
@@ -148,7 +152,7 @@ spacing = nodes[1] - nodes[0]
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")  # the pair is not dual, and the library says so
     result = problem.solve(
-        hjb_solver=HJBGFDMSolver(problem, collocation_points=nodes[:, None], delta=3 * spacing),
+        hjb_solver=HJBGFDMSolver(problem, collocation_points=nodes[:, None], delta=5 * spacing),
         fp_solver=FPFDMSolver(problem),
         verbose=False,
     )
@@ -156,9 +160,14 @@ assert result.converged
 ```
 
 - **Give `delta`, the neighbourhood's radius, in proportion to the spacing.** Its default is a length, 0.1, and does
-  not shrink with the points.
-- Put the collocation points at the grid's nodes. With others the result is right and `converged` stays `False`.
+  not shrink with the points. The library warns when it leaves a point with too few neighbours.
+- Put the collocation points at the grid's nodes. With others the sweeps stall above the tolerance.
 - On a 2-D grid a problem with `source_term_hjb` is refused.
+
+**WENO**, `HJBWENOSolver` for the value function beside `FPFDMSolver`: fifth-order reconstruction, explicit in time with
+sub-steps of its own. It takes walls, a box periodic on every axis and a scalar volatility, and refuses a Dirichlet
+exit. It is not monotone, so convergence to the viscosity solution is not guaranteed, and the density step beside it
+stays first order.
 
 **Meshless Galerkin** runs in one dimension only. Its limits are in [Conventions](CONVENTIONS.md), § *The meshless
 Galerkin pair is experimental*.
@@ -184,9 +193,23 @@ assert result.converged
 ```
 
 - `solver_type="fixed_point"` replaces Newton's method by a damped fixed-point iteration, in two dimensions and more;
-  `relaxation` is its damping.
+  `relaxation` is its damping. It converges only when the time step is small for the grid.
 - `jacobian=` replaces the matrix of the Newton step by your own, for a Hamiltonian whose structure you can use.
 - `numerical_hamiltonian="rouy_tourin"` replaces the default upwind Hamiltonian, `"engquist_osher"`.
 - A step whose Newton iteration fails is recorded, and a coupled solve does not report convergence over one.
 
 The docstrings of `HJBFDMSolver` and `FPFDMSolver` state every option.
+
+## The coupling
+
+`solve()` couples the two equations by a fixed-point iteration whose damping adapts to the sweeps (Aitken relaxation).
+The other couplings are classes of `mfgarchon.alg.numerical.coupling`, built on a pair of solvers and solved by hand.
+They are experimental too:
+
+- **`FictitiousPlayIterator`** averages with the weight $1/(k+1)$ at sweep $k$, so its change per sweep dies out slowly
+  and may stay above the default tolerance for the whole default budget.
+- **`BlockJacobiIterator`, `BlockGaussSeidelIterator`** damp by a constant, 0.5, where the default adapts. Expect more
+  sweeps.
+- **`NewtonMFGSolver`** differentiates the whole coupled solve by finite differences: each step costs a number of
+  solves proportional to the number of unknowns (#2996).
+- **`RegimeSwitchingIterator`** creates mass when the switching rate times the time step is not small (#3110).

@@ -72,8 +72,8 @@ print(f"Converged: {result.converged} in {result.iterations} iterations")
 
 - **One problem, stated once** - `Model` (the game) + a domain (the space) + `Conditions` (the data), then `problem.solve()`
 - **Your own terms** - a Hamiltonian, its coupling, a potential, sources, a volatility that varies in time and space, given as callables
-- **Your own solvers** - `problem.solve(hjb_solver=..., fp_solver=...)` takes any pair; the solvers' settings are their constructors' arguments
-- **Grids and meshes** - boxes in any dimension, periodic axes, and triangular meshes with holes
+- **Your own solvers** - `problem.solve(hjb_solver=..., fp_solver=...)` takes a pair of your own; the solvers' settings are their constructors' arguments
+- **Grids, meshes and networks** - boxes in any dimension, periodic axes, [triangular meshes with holes](docs/user/mesh_domains.md), and [graphs](docs/user/tutorial_network_mfg.md)
 - **Boundary conditions** - walls, exits and mixed boundaries, declared once, on the domain, and read by both equations
 
 ---
@@ -98,9 +98,9 @@ print(f"Converged: {result.converged} in {result.iterations} iterations")
 both equations, coupled by a damped fixed-point iteration.
 
 **Everything else is experimental.** It runs, with known limits, and is not yet held to the checks the default has to
-pass. [Choosing a Numerical Method](docs/user/numerical_methods.md) says what each scheme accepts and its known limits.
+pass. [Choosing a Numerical Method](docs/user/numerical_methods.md) says what each accepts and its known limits.
 
-- **Schemes for both equations**: finite volumes (upwind, MUSCL), centred differences, semi-Lagrangian, order-2 finite elements
+- **Schemes for both equations**: finite volumes (upwind, MUSCL), centred differences, semi-Lagrangian
 - **Single solvers**: GFDM and WENO for the value function, particles for the density, a meshless Galerkin pair
 - **Couplings**: fictitious play, block iterations, Newton on the coupled system, regime switching, games on a graph, homotopy continuation
 

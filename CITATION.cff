@@ -21,5 +21,6 @@ keywords:
   - finite-element-method
   - generalized-finite-differences
 abstract: >-
-  A comprehensive Python framework for solving Mean Field Game (MFG) systems
-  using modern numerical methods and GPU acceleration.
+  A Python framework for Mean Field Games, which solves the coupled
+  Hamilton-Jacobi-Bellman and Fokker-Planck equations with a method the user
+  can choose or replace.
