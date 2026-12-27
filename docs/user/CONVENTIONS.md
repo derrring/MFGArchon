@@ -1380,8 +1380,8 @@ Each door states it, in `callable_protocols.py`'s `Slots`, and the check below r
 by name (§ *A callable is read by the names it declares*), in `x`, `p` and `m` of a method of a Hamiltonian you write
 wherever a solve reads it, in what a control cost's methods are handed, and in the density a coupling cost's or a
 terminal coupling's energy reads. A write that numpy checks, such as `m *= 0.5`, is refused, and the message says
-`read-only`; one that it does not check, such as `np.add.at` with integer indices, stays in the copy. Write into a copy
-of your own, `m = m.copy()`, or into a new array, `0.5 * m`.
+`read-only`; one that it does not check, such as compiled code's through the array's memory, stays in the copy. Write
+into a copy of your own, `m = m.copy()`, or into a new array, `0.5 * m`.
 
 - **A function that numba compiled for a stated signature**, such as `"float64[:](float64[:])"`, takes writeable arrays
   only and refuses this one, whether it writes or not; the message says `No matching definition`. Leave the signature

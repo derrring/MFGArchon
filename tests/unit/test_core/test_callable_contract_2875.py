@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pickle
 import re
+from types import SimpleNamespace
 
 import pytest
 
@@ -193,9 +194,11 @@ def _halves(array, value):
 
 
 def _halves_unchecked(array, value):
-    """The same write by a route on which numpy does not ask the array's flag."""
+    """The same write through the array's memory, as compiled code makes it: numpy's flag is not asked."""
     if np.ndim(array):
-        np.multiply.at(array, np.indices(array.shape, sparse=True), 0.5)
+        memory = array.__array_interface__
+        writeable = {**memory, "data": (memory["data"][0], False)}
+        np.asarray(SimpleNamespace(__array_interface__=writeable))[...] *= 0.5
     return value
 
 
