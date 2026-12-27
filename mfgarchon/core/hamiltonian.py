@@ -60,6 +60,7 @@ For a Lagrangian with no closed form, the numerical Legendre transform runs when
 
 from __future__ import annotations
 
+import copy
 import inspect
 import math
 import numbers
@@ -629,10 +630,12 @@ class _MoreauYosidaControlCost(ControlCostBase):
     """Moreau-Yosida envelope of a ControlCostBase. C^{1,1} smooth. Internal.
 
     H_eps(p) = inf_q { H(q) + |p-q|^2 / (2*epsilon) }
-    dH_eps/dp = (p - prox_{eps*H}(p)) / epsilon
+    dH_eps/dp = (p - prox_{eps*H}(p)) / epsilon = -prox_{L/epsilon}(-p/epsilon)
 
-    For L1ControlCost: prox = clip to [-lambda, lambda] (projection).
-    For QuadraticControlCost: prox = p * lambda / (lambda + epsilon).
+    The second equality is Moreau's identity, for L convex and closed and H(p) = sup_a { -p.a - L(a) }. The derivative
+    is read from it, through the base cost's own ``proximal``: the first form loses about ulp(p) / epsilon. A cost that
+    does not implement ``proximal`` is minimised numerically, one component at a time, which is its envelope only where
+    H is a sum over components (#3208).
     """
 
     def __init__(self, base: ControlCostBase, epsilon: float):
@@ -642,55 +645,25 @@ class _MoreauYosidaControlCost(ControlCostBase):
         self.base = base
         self.epsilon = epsilon
 
+    def _base_implements_proximal(self) -> bool:
+        return type(self.base).proximal is not ControlCostBase.proximal
+
     def _prox_h(self, p: np.ndarray) -> np.ndarray:
         """Proximal of H (Hamiltonian), not L. Used for Moreau-Yosida."""
-        p_arr = np.atleast_1d(p)
-        if isinstance(self.base, L1ControlCost):
-            # prox of max(|p|-lambda, 0): soft-threshold toward [-lambda, lambda]
-            # For p > lambda: prox = p - epsilon * sign(p), but clamped
-            # Actually: prox of H where H = max(|p|-lam, 0)
-            # prox_{eps*H}(p) = p - eps * dH/dp if |p| > lam+eps, else clip
-            lam = self.base._lambda
-            result = np.copy(p_arr)
-            above = p_arr > lam + self.epsilon
-            below = p_arr < -(lam + self.epsilon)
-            middle_pos = (p_arr > lam) & ~above
-            middle_neg = (p_arr < -lam) & ~below
-            result[above] = p_arr[above] - self.epsilon
-            result[below] = p_arr[below] + self.epsilon
-            result[middle_pos] = lam
-            result[middle_neg] = -lam
-            # |p| <= lam: prox = p (H=0, gradient=0)
-            return result
-        elif isinstance(self.base, QuadraticControlCost):
-            lam = self.base._lambda
-            return p_arr * lam / (lam + self.epsilon)
-        elif isinstance(self.base, BoundedControlCost):
-            # Proximal of bounded quadratic Hamiltonian
-            lam = self.base._lambda
-            a_max = self.base.max_control
-            threshold = lam * a_max
-            # Interior: prox of quadratic = rescale
-            result = p_arr * lam / (lam + self.epsilon)
-            # Saturated region: prox of linear = shift toward threshold
-            sat_pos = p_arr > threshold + self.epsilon * a_max
-            sat_neg = p_arr < -(threshold + self.epsilon * a_max)
-            result[sat_pos] = p_arr[sat_pos] - self.epsilon * a_max
-            result[sat_neg] = p_arr[sat_neg] + self.epsilon * a_max
-            return result
-        else:
-            # General: pointwise scalar optimization
-            from scipy.optimize import minimize_scalar
+        p_arr = np.atleast_1d(np.asarray(p, dtype=float))
+        if self._base_implements_proximal():
+            return p_arr - self.epsilon * self.dp(p_arr)
+        from scipy.optimize import minimize_scalar
 
-            result = np.empty_like(p_arr, dtype=float)
-            for i in range(p_arr.size):
-                pi = float(p_arr.flat[i])
-                res = minimize_scalar(
-                    lambda q, _pi=pi: float(self.base.evaluate(np.array([q]))) + (_pi - q) ** 2 / (2 * self.epsilon)
-                )
-                _check_minimiser(res, f"{type(self).__name__}._prox_h", "minimize_scalar (Brent)", f"p={pi!r}")
-                result.flat[i] = res.x
-            return result
+        result = np.empty_like(p_arr)
+        for i in range(p_arr.size):
+            pi = float(p_arr.flat[i])
+            res = minimize_scalar(
+                lambda q, _pi=pi: float(self.base.evaluate(np.array([q]))) + (_pi - q) ** 2 / (2 * self.epsilon)
+            )
+            _check_minimiser(res, f"{type(self).__name__}._prox_h", "minimize_scalar (Brent)", f"p={pi!r}")
+            result.flat[i] = res.x
+        return result
 
     def optimal_control(self, p: np.ndarray) -> np.ndarray:
         """Smooth optimal control from Moreau-Yosida gradient."""
@@ -713,8 +686,10 @@ class _MoreauYosidaControlCost(ControlCostBase):
         return base_total + np.sum((p_arr - q) ** 2, axis=-1) / (2 * self.epsilon)
 
     def dp(self, p: np.ndarray) -> np.ndarray:
-        """dH_eps/dp = (p - prox(p)) / epsilon. Always Lipschitz."""
-        p_arr = np.atleast_1d(p)
+        """dH_eps/dp, Lipschitz with constant 1/epsilon (the class docstring gives its two forms)."""
+        p_arr = np.atleast_1d(np.asarray(p, dtype=float))
+        if self._base_implements_proximal():
+            return -self.base.proximal(1.0 / self.epsilon, -p_arr / self.epsilon)
         return (p_arr - self._prox_h(p_arr)) / self.epsilon
 
     def lagrangian(self, alpha: np.ndarray) -> np.ndarray:
@@ -1907,7 +1882,8 @@ class HamiltonianBase(MFGOperatorBase):
         Returns
         -------
         HamiltonianBase
-            Smoothed Hamiltonian. Returns self if already smooth.
+            Smoothed Hamiltonian. Returns self if smooth from the start; one that holds a regularized cost gives the
+            regularization of the original cost at the new epsilon.
         """
         if self.is_smooth():
             return self
@@ -2727,6 +2703,22 @@ class DualLagrangian(LagrangianBase):
 # ============================================================================
 
 
+def _with_its_cost_regularized(hamiltonian: Any, epsilon: float, method: str) -> Any:
+    """A copy of ``hamiltonian`` whose control cost is ``control_cost.regularize(epsilon, method)``, or ``hamiltonian``
+    itself where the cost returns itself, being smooth from the start.
+
+    The cost decides what is regularized, so a second call is at the new ``epsilon`` on the original cost. Everything
+    else is copied: the class, its own terms, ``population_index``. A subclass that keeps something it computed from
+    its cost at construction keeps the old value, and overrides ``regularize`` to compute it again.
+    """
+    cost = hamiltonian.control_cost.regularize(epsilon, method)
+    if cost is hamiltonian.control_cost:
+        return hamiltonian
+    regularized = copy.copy(hamiltonian)
+    object.__setattr__(regularized, "control_cost", cost)
+    return regularized
+
+
 class SeparableHamiltonian(HamiltonianBase):
     """
     Separable Hamiltonian: H(t, x, p, m) = H_control(p) - V(t, x) - f(m).
@@ -2968,15 +2960,11 @@ class SeparableHamiltonian(HamiltonianBase):
         return self.control_cost.is_smooth()
 
     def regularize(self, epsilon: float, method: str = "moreau-yosida") -> SeparableHamiltonian:
-        """Smooth the control cost, preserving separable structure."""
-        if self.is_smooth():
-            return self
-        return SeparableHamiltonian(
-            control_cost=self.control_cost.regularize(epsilon, method),
-            potential=self._potential,
-            coupling=self._coupling,
-            coupling_dm=self._coupling_dm,
-        )
+        """A copy of this Hamiltonian with its control cost regularized (`_with_its_cost_regularized`)."""
+        regularized = _with_its_cost_regularized(self, epsilon, method)
+        if regularized is not self:
+            regularized._seal(SeparableHamiltonian)
+        return regularized
 
 
 class CongestionHamiltonian(HamiltonianBase):
@@ -3243,17 +3231,8 @@ class CongestionHamiltonian(HamiltonianBase):
         return self.control_cost.is_smooth()
 
     def regularize(self, epsilon: float, method: str = "moreau-yosida") -> CongestionHamiltonian:
-        """Smooth the control cost, preserving congestion structure."""
-        if self.is_smooth():
-            return self
-        return CongestionHamiltonian(
-            control_cost=self.control_cost.regularize(epsilon, method),
-            congestion_factor=self._congestion_factor,
-            congestion_factor_dm=self._congestion_factor_dm,
-            potential=self._potential,
-            coupling=self._coupling,
-            coupling_dm=self._coupling_dm,
-        )
+        """A copy of this Hamiltonian with its control cost regularized (`_with_its_cost_regularized`)."""
+        return _with_its_cost_regularized(self, epsilon, method)
 
 
 class QuadraticMFGHamiltonian(SeparableHamiltonian):
