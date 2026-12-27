@@ -149,7 +149,7 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
     - ``dp(p)`` added -- gradient/subdifferential of H w.r.t. p
     - ``lambda_`` replaces ``.control_cost`` attribute (naming collision fix)
     - ``regularize(epsilon)`` -- Moreau-Yosida smoothing
-    - ``proximal(tau, z)`` -- proximal of Lagrangian, read by ``regularize`` and by ADMM/variational solvers
+    - ``proximal(tau, z)`` -- proximal of Lagrangian, read by a regularized cost
 
     Parameters
     ----------
@@ -345,7 +345,8 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
 
     def is_smooth(self) -> bool:
         """Whether H_control is C^1 in p. Default True, override for non-smooth. ``regularize`` does not read the
-        default as an answer: it regularizes a cost whose class does not override this."""
+        default as an answer: it regularizes a cost for which no class overrides this. A subclass inherits its parent's
+        answer, so a non-smooth subclass of `QuadraticControlCost` overrides it to return False."""
         return True
 
     def regularize(self, epsilon: float, method: str = "moreau-yosida") -> ControlCostBase:
@@ -353,6 +354,9 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
 
         Continuation-friendly: calling regularize() on an already-regularized
         cost re-regularizes the ORIGINAL base cost with the new epsilon.
+
+        A cost that does not implement ``proximal`` is regularized in 1-D only: the result refuses a momentum of more
+        than one component.
 
         Parameters
         ----------
@@ -645,8 +649,10 @@ class _MoreauYosidaControlCost(ControlCostBase):
 
     The second equality is Moreau's identity, for L convex and closed and H(p) = sup_a { -p.a - L(a) }. The derivative
     is read from it, through the base cost's own ``proximal``: past the layer that the smoothing curves, the first form
-    loses about ulp(p) / epsilon, and inside the layer the second does. A cost that does not implement ``proximal`` is
-    minimised numerically, one component at a time, which is its envelope only where H is a sum over components (#3208).
+    loses about ulp(p) / epsilon; inside the layer the second does where the proximal subtracts a threshold, as the L1
+    cost's does. A cost that does not implement ``proximal`` is minimised numerically over one component, so a momentum
+    of more than one is refused: one component at a time gives the envelope only where H is a sum over components, which
+    the cost does not say (#3208).
     """
 
     def __init__(self, base: ControlCostBase, epsilon: float):
@@ -677,6 +683,13 @@ class _MoreauYosidaControlCost(ControlCostBase):
         p_arr = np.atleast_1d(np.asarray(p, dtype=float))
         if self._base_implements_proximal():
             return p_arr - self.epsilon * self.dp(p_arr)
+        if p_arr.shape[-1] > 1:
+            raise NotImplementedError(
+                f"{type(self.base).__name__} implements no proximal, so its regularization is computed for a momentum of "
+                f"one component only, and this one has {p_arr.shape[-1]}. Implement proximal(tau, z), the argmin of "
+                "L(alpha) + |alpha - z|^2 / (2 tau) over the control set: for lambda/2 |alpha|^2 on a closed convex set, "
+                "the projection of z / (1 + tau lambda) onto it."
+            )
         from scipy.optimize import minimize_scalar
 
         result = np.empty_like(p_arr)
