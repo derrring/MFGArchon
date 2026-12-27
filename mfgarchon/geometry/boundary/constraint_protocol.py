@@ -111,7 +111,7 @@ class ConstraintProtocol(Protocol):
             u: Field to project, shape (N,) or (Nx, Ny, ...)
 
         Returns:
-            Projected field P_K(u), same shape as u
+            Projected field P_K(u), same shape as u. HJB-FDM refuses one that is not finite where u is
 
         Properties:
             - **Idempotent**: project(project(u)) = project(u)

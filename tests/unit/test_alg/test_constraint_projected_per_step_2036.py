@@ -37,6 +37,7 @@ from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import ObstacleConstraint, no_flux_bc
+from mfgarchon.utils.non_finite_read import NonFiniteReadError
 
 NX, NT, T = 41, 20, 1.0
 X = np.linspace(0.0, 1.0, NX)
@@ -118,20 +119,25 @@ def test_a_y_independent_2d_solve_reproduces_the_1d_solve():
     )
 
 
-@pytest.mark.parametrize("dim", [1, 2], ids=["1d", "2d"])
 @pytest.mark.parametrize(
-    ("below_floor", "refusal"),
+    ("dim", "below_floor", "floor_there", "refusal"),
     [
-        (1e-13, None),
-        (1e-9, "U_terminal lies outside the constraint set"),
+        pytest.param(1, 1e-13, 0.1, None, id="round_off_accepted-1d"),
+        pytest.param(2, 1e-13, 0.1, None, id="round_off_accepted-2d"),
+        pytest.param(1, 1e-9, 0.1, (ValueError, "outside the constraint set"), id="violation_refused-1d"),
+        pytest.param(2, 1e-9, 0.1, (ValueError, "outside the constraint set"), id="violation_refused-2d"),
         # A NaN entry is refused at the door, before the constraint is consulted (#2975).
-        (np.nan, "U_terminal is non-finite where it reads it: .*, the first nan, at its door"),
+        pytest.param(1, np.nan, 0.1, (NonFiniteReadError, "U_terminal"), id="nan_refused-1d"),
+        pytest.param(2, np.nan, 0.1, (NonFiniteReadError, "U_terminal"), id="nan_refused-2d"),
+        # No U_terminal lies above or below a NaN floor (#2975).
+        pytest.param(1, 0.0, np.nan, (NonFiniteReadError, "ObstacleConstraint"), id="nan_floor_refused-1d"),
     ],
-    ids=["round_off_accepted", "violation_refused", "nan_refused"],
 )
-def test_the_terminal_condition_must_lie_in_the_constraint_set(dim, below_floor, refusal):
+def test_the_terminal_condition_must_lie_in_the_constraint_set(dim, below_floor, floor_there, refusal):
     shape = (NX,) if dim == 1 else (9, 9)
-    floor = ObstacleConstraint(np.full(shape, 0.1), constraint_type="lower")
+    obstacle = np.full(shape, 0.1)
+    obstacle.flat[0] = floor_there
+    floor = ObstacleConstraint(obstacle, constraint_type="lower")
     u_terminal = np.full(shape, 0.1)
     u_terminal.flat[0] = np.nan if np.isnan(below_floor) else 0.1 - below_floor
     solver = _quiet(lambda: HJBFDMSolver(_problem(dim=dim, nt=2, points=list(shape)), constraint=floor))
@@ -139,5 +145,6 @@ def test_the_terminal_condition_must_lie_in_the_constraint_set(dim, below_floor,
     if refusal is None:
         assert np.all(np.isfinite(_quiet(solve)))
     else:
-        with pytest.raises(ValueError, match=refusal):
+        error, names = refusal
+        with pytest.raises(error, match=names):
             solve()
