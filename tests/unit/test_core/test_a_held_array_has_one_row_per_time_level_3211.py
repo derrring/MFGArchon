@@ -43,7 +43,10 @@ def _field(levels):
 
 
 def _conditions(T=1.0):
-    return Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: 0.0 * x[0], T=T)
+    """A density of mass 1 on [0, 1] and on [0, 2]: a hat over [0, 0.8], whose corners are nodes of both grids."""
+    return Conditions(
+        m_initial=lambda x: 2.5 * np.maximum(1 - abs(x[0] - 0.4) / 0.4, 0), u_terminal=lambda x: 0.0 * x[0], T=T
+    )
 
 
 def _problem(Nt=NT, held_at_points=None, **volatility):
