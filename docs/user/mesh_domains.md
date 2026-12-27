@@ -41,6 +41,8 @@ assert data.elements.shape[1] == 3  # one row per triangle: the indices of its t
   error when a valid hole stands beside it (#3220).
 - **A disc** is `Mesh2D(domain_type="circle", center=(x, y), radius=r, mesh_size=h)`. The mesh is a polygon inscribed
   in the circle, so its area is below $\pi r^2$ and tends to it as `mesh_size` falls.
+- **A polygon**, convex or not, is `Mesh2D(domain_type="polygon", vertices=[(x0, y0), (x1, y1), ...], mesh_size=h)`, its
+  corners in order around the boundary. It takes no holes.
 
 ## Boundary conditions
 

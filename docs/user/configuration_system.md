@@ -84,9 +84,13 @@ result = problem.solve(hjb_solver=hjb, fp_solver=fp, config=config)
 ## Files
 
 The library reads and writes no configuration file. A file is read with the standard library, and
-each table goes to the object that owns its settings. With `run.toml`:
+each table goes to the object that owns its settings:
 
-```toml
+```python
+import tomllib
+from pathlib import Path
+
+Path("run.toml").write_text("""
 scheme = "fdm_upwind"
 
 [solver.picard]
@@ -95,10 +99,7 @@ tolerance = 1e-7
 
 [hjb]
 newton_tolerance = 1e-9
-```
-
-```python
-import tomllib
+""")
 
 with open("run.toml", "rb") as f:
     run = tomllib.load(f)

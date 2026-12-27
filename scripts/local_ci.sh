@@ -575,20 +575,15 @@ check $? "workflows parse, declare jobs, and have no dangling needs"
 
 # A ratchet whose measurement has gone blind reports a stable or FALLING count and reads exactly
 # like success. Every ratchet below therefore carries a positive control, and the controls are run
-# here rather than existing unrun: check_doc_api and capability_matrix have had one since they were
-# written and this gate never invoked either. ~4.1 s for the first ten in the loop (three runs: 4.1 / 4.1 / 4.1),
-# of which check_manifests is 2.0 s; check_layering, the eleventh, adds 0.14 s (three runs: 0.14 / 0.14 / 0.14).
+# here rather than existing unrun.
 # check_layering's check of the package runs as its own step below, after this loop (#2938).
-# check_doc_api also self-tests inside --check-baseline, so it runs twice. Kept in this loop on
-# purpose: this is the ONE visible place asserting that every instrument is controlled, and if that
-# internal call is ever dropped the coverage would vanish with nothing here to say so.
 step "Ratchet self-tests (the instruments, before their numbers)"
 # family_queue's self-test is the OFFLINE half on purpose: its `--online` arm asks GitHub whether
 # the order file's family names are real labels, and this gate makes no network call at all. That
 # arm runs in `.github/workflows/family-emptied.yml`, which has a token anyway. Proven rather than
 # assumed: with a `gh` on PATH that exits 127 and says so, `--self-test` passes and
 # `--self-test --online` fails, so the offline pass is not an artefact of the stub being missed.
-for _selftest in check_fail_fast check_doc_api check_assertion_strength check_citations check_warnings check_manifests check_mypy_scope check_docstring_kwargs family_queue check_oracle_pins check_layering; do
+for _selftest in check_fail_fast check_assertion_strength check_citations check_warnings check_manifests check_mypy_scope check_docstring_kwargs family_queue check_oracle_pins check_layering; do
   "${PYS[@]}" "scripts/${_selftest}.py" --self-test || { check 1 "ratchet self-tests: ${_selftest} cannot see what it counts"; }
 done
 check 0 "every fast ratchet still detects what it claims to detect"
@@ -597,19 +592,12 @@ step "Fail-fast ratchet"
 "${PYS[@]}" scripts/check_fail_fast.py --path mfgarchon --check-baseline scripts/fail_fast_baseline.json
 check $? "no new silent fallbacks vs baseline"
 
-# Docs are the one artefact almost nothing runs. Two test files execute any docstring example:
-# test_tensor_grid_docstring_examples.py (#1638, one class) and test_docstring_examples_2346.py
-# (#2346, 24 of the 182 modules that carry examples). Of the package's 2439 examples, 1348 FAIL when
-# run -- they execute, they do not pass -- and 1153 of those raise NameError because they use a
-# neighbouring docstring's names, which stock per-docstring isolation cannot supply. So a rename
-# still leaves tutorials teaching a NameError (#1759). The Doc-API ratchet immediately below sees
-# missing API in docs; the docstring-keyword ratchet further down (past the Manifest step) sees a
-# keyword an example passes that its callee does not accept.
-# Pure AST, no imports -- importing would make the count depend on which optional
-# dependencies are installed, and would drift with the environment rather than with the docs.
-step "Doc-API ratchet"
-"${PYS[@]}" scripts/check_doc_api.py --path . --check-baseline scripts/doc_api_baseline.json
-check $? "docs teach no more missing API than the baseline records"
+# A page's python blocks run in page order, as a reader would run them (#3024). Most docstring examples are still run
+# by nothing: test_tensor_grid_docstring_examples.py (#1638) and test_docstring_examples_2346.py (#2346) run some, and
+# the docstring-keyword ratchet below sees a keyword an example passes that its callee does not accept.
+step "The user pages run"
+"${PYS[@]}" scripts/check_doc_pages.py
+check $? "every python block of the user pages runs, in page order"
 
 # CLAUDE.md names three quantities that must have exactly one owner (diffusion_from_volatility,
 # fp_drift_coefficient, hjb_residual_norm) and nothing measured whether the restatements were
