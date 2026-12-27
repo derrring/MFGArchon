@@ -300,7 +300,7 @@
 {"path": "utils/numerical/volatility.py", "qualname": "volatility_from_diffusion", "type": "ValueError", "members": 6, "raises": 6},
 {"path": "utils/particle_utils.py", "qualname": "apply_boundary_conditions_gpu", "type": "ValueError", "members": 1, "raises": 2},
 {"path": "utils/particle_utils.py", "qualname": "apply_boundary_conditions_gpu", "type": "non_finite_refusal", "members": 1, "raises": 1},
-{"path": "utils/pde_coefficients.py", "qualname": "CoefficientField._extract_from_array", "type": "ValueError", "members": 3, "raises": 3},
+{"path": "utils/pde_coefficients.py", "qualname": "CoefficientField._extract_from_array", "type": "ValueError", "members": 2, "raises": 2},
 {"path": "utils/pde_coefficients.py", "qualname": "CoefficientField._validate_callable_output", "type": "TypeError", "members": 1, "raises": 1},
 {"path": "utils/pde_coefficients.py", "qualname": "CoefficientField._validate_callable_output", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "utils/pde_coefficients.py", "qualname": "CoefficientField.evaluate_at", "type": "TypeError", "members": 1, "raises": 1},

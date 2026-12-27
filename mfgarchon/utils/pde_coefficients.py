@@ -22,6 +22,7 @@ from mfgarchon.types.callable_protocols import (
     point_tuple,
 )
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
+from mfgarchon.utils.validation import ValidationError, validate_field_shape
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -351,6 +352,8 @@ class CoefficientField:
         Name of coefficient for error messages (e.g., "volatility", "drift_field")
     dimension : int
         Spatial dimension (1 for 1D, 2 for 2D, etc.)
+    n_time_levels : int | None
+        The number of rows an array with a time axis must have, Nt + 1 for a problem of Nt steps. None: not compared.
 
     Examples
     --------
@@ -359,7 +362,7 @@ class CoefficientField:
     >>> sigma = field.evaluate_at(timestep=5, grid=x_coords, density=m)
 
     Array diffusion:
-    >>> sigma_array = np.ones((Nt, Nx)) * 0.1
+    >>> sigma_array = np.ones((Nt + 1, Nx)) * 0.1
     >>> field = CoefficientField(sigma_array, 0.0, "volatility", dimension=1)
     >>> sigma = field.evaluate_at(timestep=5, grid=x_coords, density=m)
 
@@ -386,8 +389,10 @@ class CoefficientField:
         default_value: float | np.ndarray,
         field_name: str = "coefficient",
         dimension: int = 1,
+        n_time_levels: int | None = None,
     ):
         self.field = field
+        self.n_time_levels = n_time_levels
         self.default = default_value
         self.name = field_name
         self.dimension = dimension
@@ -539,6 +544,8 @@ class CoefficientField:
         ------
         ValueError
             If array dimensions are incompatible
+        ValidationError
+            If an array with a time axis has another number of rows than ``n_time_levels``, or another spatial shape
         """
         field_ndim = self.field.ndim
 
@@ -551,17 +558,12 @@ class CoefficientField:
                 )
             return self.field
 
-        # Spatiotemporal: shape is (Nt, *spatial_shape)
+        # Spatiotemporal: shape is (Nt + 1, *spatial_shape)
         elif field_ndim == self.dimension + 1:
-            # Extract at timestep
-            extracted = self.field[timestep_idx, ...]
-
-            if extracted.shape != expected_shape:
-                raise ValueError(
-                    f"Spatiotemporal {self.name} array at timestep {timestep_idx} "
-                    f"has shape {extracted.shape}, expected {expected_shape}"
-                )
-            return extracted
+            levels = validate_field_shape(self.field, expected_shape, self.name, n_time_levels=self.n_time_levels)
+            if not levels.is_valid:
+                raise ValidationError(levels)
+            return self.field[timestep_idx, ...]
 
         else:
             raise ValueError(
