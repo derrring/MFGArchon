@@ -36,6 +36,7 @@
     blamed the CFL condition for a NaN `M_initial`. Each concrete door reads that row, and a test reads every such
     definition from source.
 
-  Not yet (#2573): FP-SL, HJB-FEM, the weak-form FP, GFDM, Howard and the meshless solvers beyond their doors;
+  Not yet (#2573): FP-SL, the particle FP, HJB-FEM, the weak-form FP, GFDM, Howard, the two network HJB solvers and
+  the meshless solvers beyond their doors;
   HJB-WENO's source, though it judges $H$ and $\partial H/\partial p$ at every stage since #3174;
   HJB-SL's source in either dimension, its one-dimensional path and its stochastic, Carlini–Silva and DPP steps.

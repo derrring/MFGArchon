@@ -902,11 +902,12 @@ Stated limits:
   callable (`CallableRefusedError`, § *A body must read a batch and a point the same*) and a programming error are let
   out (`run_a_naming_read`).
 
-Not read here yet (#2573): FP-SL, HJB-FEM, the weak-form FP, GFDM, Howard and the meshless solvers
-(experimental, § *The meshless Galerkin pair is experimental*) beyond their doors; HJB-WENO's source, which it refuses
-only at the next stage and under the Hamiltonian's name; and HJB-SL's source in either dimension, added after the value
-update, its one-dimensional path and its stochastic, Carlini–Silva and DPP steps, whose naming is #2993's to plan. There
-a non-finite value reaches the solution and comes back non-finite, or the solve raises naming something else.
+Not read here yet (#2573): FP-SL, the particle FP, HJB-FEM, the weak-form FP, GFDM, Howard, the two network HJB
+solvers and the meshless solvers (experimental, § *The meshless Galerkin pair is experimental*) beyond their doors;
+HJB-WENO's source, which it refuses only at the next stage and under the Hamiltonian's name; and HJB-SL's source in
+either dimension, added after the value update, its one-dimensional path and its stochastic, Carlini–Silva and DPP
+steps, whose naming is #2993's to plan. There a non-finite value reaches the solution and comes back non-finite, or the
+solve raises naming something else.
 
 HJB-SL's step on a grid of two or more dimensions, under each `diffusion_method` but `stochastic`, judges its result
 and not the read: after the diffusion solve and the source, and on a sub-step after its boundary write, a non-finite

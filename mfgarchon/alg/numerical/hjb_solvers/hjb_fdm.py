@@ -472,7 +472,7 @@ class HJBFDMSolver(BaseHJBSolver):
             # A non-finite U_terminal is refused at the door above (#2975), so whether it lies in the set can be checked.
             u_terminal = np.asarray(U_terminal, dtype=float)
             projected = base_hjb.projected_onto(self.constraint, u_terminal, "its door, for U_terminal")
-            violation = float(np.max(np.abs(np.asarray(projected, dtype=float) - u_terminal)))
+            violation = float(np.max(np.abs(projected - u_terminal)))
             if violation > 1e-12 * max(1.0, float(np.max(np.abs(u_terminal)))):
                 raise ValueError(
                     f"U_terminal lies outside the constraint set of {type(self.constraint).__name__}: projecting it "

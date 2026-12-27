@@ -1452,7 +1452,9 @@ def projected_onto(constraint: ConstraintProtocol, u: np.ndarray, where: str) ->
     """``u`` projected onto ``constraint``'s set, as HJB-FDM reads the constraint. A projection that is NaN or infinite
     at a node where ``u`` is finite read a non-finite obstacle there, and is refused by name. An obstacle that binds
     nowhere, -inf below or inf above, moves nothing and is not refused."""
-    projected = constraint.project(u)
+    # A copy, since a projection may write into the array it is given, and `u` is compared with the result below and by
+    # the caller.
+    projected = np.asarray(constraint.project(u.copy()), dtype=float)
     entered = np.where(np.isfinite(u), projected, 0.0)
     if not np.all(np.isfinite(entered)):
         node = tuple(int(i) for i in np.argwhere(~np.isfinite(entered))[0])
