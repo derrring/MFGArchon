@@ -3238,11 +3238,33 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         return self._rebuilt(domain=domain)
 
     def with_conditions(self, conditions: Any) -> MFGProblem:
-        """Return new problem with different conditions (time + IC/TC)."""
+        """Return new problem with different conditions (time + IC/TC).
+
+        A problem that holds a volatility field with a time axis refuses another ``T``: the rows record no times, so
+        they would be read as a field of ``t`` stretched to the new horizon."""
         if self._v1_model is None:
             raise ValueError("with_conditions() requires a problem created with model/domain/conditions")
         self._refuse_a_rebuild_that_drops("with_conditions()")
-        return self._rebuilt(conditions=conditions)
+        rebuilt = self._rebuilt(conditions=conditions)
+        if rebuilt.T != self.T and self._holds_a_volatility_field_in_time():
+            from mfgarchon.utils.validation import ValidationError
+
+            raise ValidationError.from_message(
+                f"with_conditions(): this problem's volatility is a field with one row per time level of T = "
+                f"{float(self.T)!r}, and the new conditions have T = {float(rebuilt.T)!r}. The rows record no times and are "
+                "never resampled. Build a new MFGProblem on the new conditions, from a Model whose volatility is sampled "
+                "over that horizon, or give the volatility as a callable of t.",
+                location="volatility",
+            )
+        return rebuilt
+
+    def _holds_a_volatility_field_in_time(self) -> bool:
+        from mfgarchon.utils.validation import validate_field_shape
+
+        volatility = self._volatility
+        if self._volatility_kind != "field" or not isinstance(volatility, np.ndarray):
+            return False
+        return validate_field_shape(volatility, self.spatial_shape, "volatility").context["is_temporal"] is True
 
     def _refuse_a_rebuild_that_drops(self, method: str) -> None:
         """Refuse by name what this problem's declaration lists (#3018): ``method``, the call as a message names it,
