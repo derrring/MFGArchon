@@ -1,9 +1,6 @@
 """
-Core Type Protocols for MFGarchon
-
-These protocols define the clean, simple interfaces that users interact with.
-They use duck typing - any object that implements these methods will work,
-regardless of inheritance.
+Structural protocols of a problem, a solver, a result and a configuration, for a type checker. The library's own
+classes do not derive from them.
 """
 
 from __future__ import annotations
@@ -17,10 +14,7 @@ if TYPE_CHECKING:
 @runtime_checkable
 class MFGProblem(Protocol):
     """
-    Protocol for MFG problem objects.
-
-    Any object that implements these methods can be used as an MFG problem,
-    regardless of its actual class hierarchy.
+    A problem read through methods.
     """
 
     def get_domain_bounds(self) -> tuple[float, float]:
@@ -36,7 +30,7 @@ class MFGProblem(Protocol):
         ...
 
     def get_m_initial(self) -> NDArray:
-        """Get initial density m_0(x), the problem's one source of it (#1472)."""
+        """Get initial density m_0(x), the problem's one source of it."""
         ...
 
     def get_initial_value_function(self) -> NDArray:
@@ -47,21 +41,12 @@ class MFGProblem(Protocol):
 @runtime_checkable
 class MFGSolver(Protocol):
     """
-    Protocol for MFG solver objects.
-
-    Any object that implements solve() can be used as a solver.
+    An object with ``solve(problem)``.
     """
 
     def solve(self, problem: MFGProblem, **kwargs) -> MFGResult:
         """
-        Solve the MFG problem.
-
-        Args:
-            problem: MFG problem to solve
-            **kwargs: Additional solver parameters
-
-        Returns:
-            Solution result
+        The solution of ``problem``.
         """
         ...
 
@@ -69,9 +54,7 @@ class MFGSolver(Protocol):
 @runtime_checkable
 class MFGResult(Protocol):
     """
-    Protocol for MFG solution results.
-
-    Provides clean access to solutions and analysis methods.
+    A solution: u, m, whether it converged and in how many iterations.
     """
 
     @property
@@ -106,9 +89,7 @@ class MFGResult(Protocol):
 @runtime_checkable
 class SolverConfig(Protocol):
     """
-    Protocol for solver configuration objects.
-
-    Provides a clean interface for solver parameters.
+    A solver's parameters: an iteration cap, a tolerance, and others by name.
     """
 
     @property
@@ -126,31 +107,20 @@ class SolverConfig(Protocol):
         ...
 
 
-# =============================================================================
-# Subsystem Solver Protocols (Issue #543 Phase 2)
-# =============================================================================
+# === The two half-solvers ===
 
 
 @runtime_checkable
 class HJBSolverProtocol(Protocol):
     """
-    Protocol for Hamilton-Jacobi-Bellman (HJB) equation solvers.
+    An HJB solver with a ``solve`` of its own. A coupling loop does not call it: it calls ``solve_hjb_system``, which
+    this protocol does not declare.
 
-    This protocol defines the interface that HJB solvers must implement
-    for use in coupling algorithms (Fictitious Play, Fixed Point Iteration).
-
-    Issue #543 Phase 2: Eliminates hasattr checks like:
-        if hasattr(self.hjb_solver, "solve_hjb_system"):
-
-    Methods:
-        solve(...): Main solve method (preferred modern API)
-        solve_hjb_system(...): Legacy solve method (for backward compatibility)
-
-    Note: Solvers should implement at least one of these methods. A solver handed to a coupling loop also carries
-    ``problem``, the problem it was built for: the loop compares its geometry with the problem it solves, and refuses
-    a solver without one by name (#2775). A solver whose DOFs sit at points of its own, not its geometry's, declares
-    them as ``dof_points``, an (N, d) array in the DOFs' order, and the loop requires them to equal the points of the
-    problem it solves, bit for bit; on an implicit domain, whose data have no fixed points (#2778), it refuses them.
+    A solver handed to a coupling loop also carries ``problem``, the problem it was built for: the loop compares its
+    geometry with the problem it solves, and refuses a solver without one by name. A solver whose DOFs sit at points
+    of its own, not its geometry's, declares them as ``dof_points``, an (N, d) array in the DOFs' order, and the loop
+    requires them to equal the points of the problem it solves, bit for bit; on an implicit domain, whose data have no
+    fixed points (#2778), it refuses them.
     """
 
     def solve(
@@ -160,17 +130,12 @@ class HJBSolverProtocol(Protocol):
         **kwargs,
     ) -> NDArray:
         """
-        Solve HJB equation given density m.
+        The value function u(t, x) at every time step, for a density m given at every time step.
 
         Args:
             m: Density field m(t, x) at all time steps
             dt: Time step (optional, can be inferred from problem)
             **kwargs: Additional solver parameters
-
-        Returns:
-            Value function u(t, x) at all time steps
-
-        Note: Modern API. Preferred over solve_hjb_system().
         """
         ...
 
@@ -178,23 +143,14 @@ class HJBSolverProtocol(Protocol):
 @runtime_checkable
 class FPSolverProtocol(Protocol):
     """
-    Protocol for Fokker-Planck (FP) equation solvers.
+    An FP solver with a ``solve`` of its own. A coupling loop does not call it: it calls ``solve_fp_system``, which
+    this protocol does not declare.
 
-    This protocol defines the interface that FP solvers must implement
-    for use in coupling algorithms (Fictitious Play, Fixed Point Iteration).
-
-    Issue #543 Phase 2: Eliminates hasattr checks like:
-        if hasattr(self.fp_solver, "solve_fp_system"):
-
-    Methods:
-        solve(...): Main solve method (preferred modern API)
-        solve_fp_system(...): Legacy solve method (for backward compatibility)
-
-    Note: Solvers should implement at least one of these methods. A solver handed to a coupling loop also carries
-    ``problem``, the problem it was built for: the loop compares its geometry with the problem it solves, and refuses
-    a solver without one by name (#2775). A solver whose DOFs sit at points of its own, not its geometry's, declares
-    them as ``dof_points``, an (N, d) array in the DOFs' order, and the loop requires them to equal the points of the
-    problem it solves, bit for bit; on an implicit domain, whose data have no fixed points (#2778), it refuses them.
+    A solver handed to a coupling loop also carries ``problem``, the problem it was built for: the loop compares its
+    geometry with the problem it solves, and refuses a solver without one by name. A solver whose DOFs sit at points
+    of its own, not its geometry's, declares them as ``dof_points``, an (N, d) array in the DOFs' order, and the loop
+    requires them to equal the points of the problem it solves, bit for bit; on an implicit domain, whose data have no
+    fixed points (#2778), it refuses them.
     """
 
     def solve(
@@ -204,16 +160,11 @@ class FPSolverProtocol(Protocol):
         **kwargs,
     ) -> NDArray:
         """
-        Solve Fokker-Planck equation given value function u.
+        The density m(t, x) at every time step, for a value function u given at every time step.
 
         Args:
             u: Value function u(t, x) at all time steps
             dt: Time step (optional, can be inferred from problem)
             **kwargs: Additional solver parameters
-
-        Returns:
-            Density field m(t, x) at all time steps
-
-        Note: Modern API. Preferred over solve_fp_system().
         """
         ...

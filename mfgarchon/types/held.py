@@ -1,4 +1,4 @@
-"""The one refusal of a write to an object a built problem holds, and its mark (#3092).
+"""The one refusal of a write to an object a built problem holds, and its mark.
 
 `HeldList`, `HeldDict` and `HeldSet` are what a problem's build holds in place of each list, dict and set it meets:
 each refuses every in-place change, and its copies are the plain type (`held_container`).
@@ -86,8 +86,8 @@ def hold(holder: Any, name: str, value: Any) -> None:
 
 
 def fill_cache(holder: Any, name: str, value: Any) -> None:
-    """Write ``value`` to ``holder.<name>``, an attribute its class names in ``_listed_caches``: a cache whose one writer
-    fills it after the build, from what the build holds fixed (R-c). Written past the refusal, as `bound_attribute`
+    """Write ``value`` to ``holder.<name>``, an attribute its class names in ``_listed_caches``: a cache whose one
+    writer fills it after the build, from what the build holds fixed. Written past the refusal, as `bound_attribute`
     writes a binding."""
     if not any(name in vars(base).get("_listed_caches", ()) for base in type(holder).__mro__):
         raise TypeError(f"{type(holder).__name__}.{name} is not a listed cache (#3092)")
@@ -115,7 +115,7 @@ def _refuse(self: Any, *args: Any, **kwargs: Any) -> Any:
 
 class HeldList(list):
     """A list a built problem holds: equal to, and an instance of, the list it was built from, refusing every in-place
-    change (#3092). A copy, by ``copy``, ``deepcopy``, ``pickle``, a slice or ``.copy()``, is a plain list."""
+    change. A copy, by ``copy``, ``deepcopy``, ``pickle``, a slice or ``.copy()``, is a plain list."""
 
     __slots__ = ("_where",)
     __init__ = __setitem__ = __delitem__ = __iadd__ = __imul__ = _refuse
@@ -127,7 +127,7 @@ class HeldList(list):
 
 class HeldDict(dict):
     """A dict a built problem holds: equal to, and an instance of, the dict it was built from, refusing every in-place
-    change (#3092). A copy, by ``copy``, ``deepcopy``, ``pickle``, ``.copy()`` or ``|``, is a plain dict."""
+    change. A copy, by ``copy``, ``deepcopy``, ``pickle``, ``.copy()`` or ``|``, is a plain dict."""
 
     __slots__ = ("_where",)
     __init__ = __setitem__ = __delitem__ = __ior__ = _refuse
@@ -139,7 +139,7 @@ class HeldDict(dict):
 
 class HeldSet(set):
     """A set a built problem holds: equal to, and an instance of, the set it was built from, refusing every in-place
-    change (#3092). A copy, by ``copy``, ``deepcopy``, ``pickle``, ``.copy()`` or an operator, is a plain set."""
+    change. A copy, by ``copy``, ``deepcopy``, ``pickle``, ``.copy()`` or an operator, is a plain set."""
 
     __slots__ = ("_where",)
     __init__ = __ior__ = __iand__ = __isub__ = __ixor__ = _refuse
@@ -179,8 +179,8 @@ def _without_the_mark(state: Any) -> Any:
 
 
 class _RefusesWritesOnceBuilt:
-    """Refuses every attribute write or delete, private names and ``__dict__`` included, on an instance that carries
-    the mark (#3092).
+    """Refuses every attribute write or delete, private names and ``__dict__`` included, on an instance that carries the
+    mark.
 
     - **Who sets the mark.** The constructor of ``SeparableHamiltonian``, ``QuadraticMFGHamiltonian``,
       ``SeparableLagrangian`` and ``DualHamiltonian``, on an instance of exactly that class (`_seal`). And a problem's

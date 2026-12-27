@@ -1,18 +1,9 @@
 """
-Type protocols for callable signatures in MFGarchon.
+How the library reads a callable the user wrote: the slots each kind may declare, its binding to them by name, the
+coordinate tuple it is handed, and the comparison of its batch and point reads.
 
-This module defines Protocol classes for callable objects used throughout the framework,
-enabling precise type checking and better IDE support.
-
-Usage:
-    from mfgarchon.types.callable_protocols import DriftFieldCallable, DiffusionFieldCallable
-
-    def solve_fp_system(
-        self,
-        drift_field: np.ndarray | DriftFieldCallable | None = None,
-        volatility: float | np.ndarray | DiffusionFieldCallable | None = None,
-    ) -> np.ndarray:
-        ...
+The protocols at the end are for a type checker. No solver reads them: what a callable may declare is stated by the
+slots.
 """
 
 from __future__ import annotations
@@ -37,9 +28,9 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Slots:
-    """What one kind of user callable may read. A callable is read by the names it declares (#2875), so ``order`` says
-    which names there are.
-    ``required`` are slots it must declare to be read at all: a raw Hamiltonian reads ``p``, and may read nothing else.
+    """What one kind of user callable may read. A callable is read by the names it declares, so ``order`` says which
+    names there are. ``required`` are slots it must declare to be read at all: a raw Hamiltonian reads ``p``, and may
+    read nothing else.
 
     What the slots beside ``x`` hold is stated, and `BoundCallable.check_on` reads the statement. ``fields`` hold a field
     over the points ``x`` holds, such as the density: a body may read one whole, ``np.max(m)``, so a point read gets it
@@ -61,13 +52,12 @@ class Slots:
 
 
 # What each user callable the library invokes may read: time, then space, then the u-derivative family, then the
-# measure, then further parameters (#2375 ruling 8). These are the one statement of it. `DualLagrangian` and the
-# validators' reading of a family's method call a callable by name with no binding, and read `refuse_overridden`
-# (#2869).
+# measure, then further parameters. These are the one statement of it. `DualLagrangian` and the validators' reading of a
+# family's method call a callable by name with no binding, and read `refuse_overridden`.
 POTENTIAL_SLOTS = Slots(("t", "x"))
-# A density term reads the own density, and every population's if it declares `cross_density` (#2335).
+# A density term reads the own density, and every population's if it declares `cross_density`.
 DENSITY_SLOTS = Slots(("m", "cross_density"))
-# `u_terminal` / `m_initial`: read at T and at 0 when they declare time (#2431).
+# `u_terminal` / `m_initial`: read at T and at 0 when they declare time.
 CONDITION_SLOTS = Slots(("t", "x"))
 BOUNDARY_VALUE_SLOTS = Slots(("t", "x"))
 SOURCE_TERM_SLOTS = Slots(("t", "x", "v", "m"), fields=("v", "m"))
@@ -78,17 +68,17 @@ VOLATILITY_SLOTS = Slots(("t", "x", "m"), fields=("m",), fixed_return=True)
 HAMILTONIAN_SLOTS = Slots(("t", "x", "p", "m"), required=("p",), per_point=("p", "m"))
 CONDITIONAL_HAMILTONIAN_SLOTS = Slots(("t", "x", "p", "m", "theta"), per_point=("p", "m"))
 CONDITIONAL_TERMINAL_SLOTS = Slots(("x", "theta"))
-# Howard's policy update reads the time index, not a time: its own slot (user ruling, 2026-11-04).
+# Howard's policy update reads the time index, not a time: its own slot.
 ALPHA_STAR_SLOTS = Slots(("t_idx", "x", "p", "m"), per_point=("p", "m"))
 HOWARD_RUNNING_COST_SLOTS = Slots(("t_idx",))
 # The matrix of HJB-FDM's Newton step: u and m are the whole grid's, as is what it returns.
 JACOBIAN_SLOTS = Slots(("t", "u", "m"))
 CONTROL_LAGRANGIAN_SLOTS = Slots(("alpha",))
-# A graph's node plays x; its adjacency stays with it (user ruling 2026-09-25).
+# A graph's node plays x; its adjacency stays with it.
 NETWORK_HAMILTONIAN_SLOTS = Slots(("t", "node", "neighbors", "p", "m"))
 NODE_POTENTIAL_SLOTS = Slots(("t", "node"))
 NODE_INTERACTION_SLOTS = Slots(("t", "node", "m"))
-# A graph node's boundary value, and a CUSTOM node's rule, which also reads the field it is applied to (#2296).
+# A graph node's boundary value, and a CUSTOM node's rule, which also reads the field it is applied to.
 NODE_VALUE_SLOTS = Slots(("t", "node"))
 NODE_RULE_SLOTS = Slots(("t", "node", "field"))
 NODE_SELECTOR_SLOTS = Slots(("num_nodes",))
@@ -104,9 +94,9 @@ EXACT_SOLUTION_SLOTS = Slots(("t", "x"))
 
 def coordinate_tuple(points: Any, dimension: int, *, shape: tuple[int, ...] | None = None) -> tuple[Any, ...]:
     """``points`` in the form every user callable reads ``x``: one entry per coordinate, each a scalar or an array, with
-    the coordinate axis first (user ruling, 2026-11-04). ``dimension`` is what tells ``(N,)`` apart, N points on a line or
-    one point in N dimensions, so the door that holds the points states it. A tuple is taken as already in that form.
-    ``shape``, where the door states one, is the shape each entry is given, such as the density's grid shape.
+    the coordinate axis first. ``dimension`` is what tells ``(N,)`` apart, N points on a line or one point in N
+    dimensions, so the door that holds the points states it. A tuple is taken as already in that form. ``shape``,
+    where the door states one, is the shape each entry is given, such as the density's grid shape.
     """
     if isinstance(points, tuple):
         coordinates = points
@@ -124,9 +114,9 @@ def coordinate_tuple(points: Any, dimension: int, *, shape: tuple[int, ...] | No
 
 
 class MovingPoints(tuple):
-    """A coordinate tuple whose points change from one read to the next, so no read of them is recorded (#3033). Only
-    `moving_points` makes one. A library closure that hands ``x`` on carries it, and a body the user wrote is handed a plain
-    tuple."""
+    """A coordinate tuple whose points change from one read to the next, so no read of them is recorded. Only
+    `moving_points` makes one. A library closure that hands ``x`` on carries it, and a body the user wrote is handed
+    a plain tuple."""
 
     __slots__ = ()
 
@@ -166,8 +156,8 @@ def point_at(x: tuple[Any, ...], index: int) -> tuple[Any, ...]:
     return tuple(np.ravel(entry)[index] if np.ndim(entry) else entry for entry in x)
 
 
-# What a refusal advises for a callable that cannot be bound by name. In words, never a lambda: one written from the slots
-# passes a slot into a defaulted parameter (#2861).
+# What a refusal advises for a callable that cannot be bound by name. In words, never a lambda: one written from the
+# slots passes a slot into a defaulted parameter.
 _WRITE_A_FUNCTION = "a function named for the slots it reads that passes each argument to the parameter that reads it"
 
 
@@ -180,8 +170,9 @@ def _partial_levels(fn: Any) -> Iterator[functools.partial]:
 
 
 def keeping_what_it_froze(fn: Any, advice: str) -> str:
-    """``advice``, unless ``fn`` is a partial that froze by position. Told to name its parameters, ``partial(lambda a, b:
-    100*b + a, 9.0)`` becomes ``partial(lambda t, x: 100*t + x, 9.0)``, accepted with the 9.0 moved from x to t (#2869)."""
+    """``advice``, unless ``fn`` is a partial that froze by position. Told to name its parameters,
+    ``partial(lambda a, b: 100*b + a, 9.0)`` becomes ``partial(lambda t, x: 100*t + x, 9.0)``, accepted with the 9.0
+    moved from x to t."""
     if any(level.args for level in _partial_levels(fn)):
         return f"Write {_WRITE_A_FUNCTION}, passing the frozen value by keyword"
     return advice
@@ -206,7 +197,7 @@ class FrozenSlotError(TypeError):
 
 
 def refuse_overridden(fn: Any, passes: Collection[str], *, role: str) -> None:
-    """Refuse ``fn``, about to be called by name with ``passes``, if that would override what a partial froze (#2869)."""
+    """Refuse ``fn``, about to be called by name with ``passes``, if that would override what a partial froze."""
     frozen = list(frozen_by_keyword(fn, passes))
     if frozen:
         raise FrozenSlotError(
@@ -218,8 +209,8 @@ def refuse_overridden(fn: Any, passes: Collection[str], *, role: str) -> None:
 
 
 def _as_written(fn: Any) -> Any:
-    """``fn`` rebuilt from its own code and the partials over it. ``inspect.signature`` follows ``__wrapped__`` and reads
-    ``__signature__`` at face value, so a wrapper can show names it does not take (#2871)."""
+    """``fn`` rebuilt from its own code and the partials over it. ``inspect.signature`` follows ``__wrapped__`` and
+    reads ``__signature__`` at face value, so a wrapper can show names it does not take."""
     if isinstance(fn, functools.partial):
         return functools.partial(_as_written(fn.func), *fn.args, **fn.keywords)
     rebuilt = types.FunctionType(fn.__code__, fn.__globals__, fn.__name__, fn.__defaults__, fn.__closure__)
@@ -228,11 +219,11 @@ def _as_written(fn: Any) -> Any:
 
 
 def bind_user_callable(fn: Callable[..., Any], slots: Slots, *, role: str) -> BoundCallable:
-    """Bind a user-supplied callable to its slots, once, when the library accepts it (#2875).
+    """Bind a user-supplied callable to its slots, once, when the library accepts it.
 
-    The result is invoked with every slot by keyword, ``bound(x=..., t=...)``, and passes the user's function the slots
-    it names. It is a function the user writes, a ``def`` or a ``lambda``, or a ``functools.partial`` of one (user ruling,
-    2026-10-11): another callable's parameter names were not written against the slots.
+    The result is invoked with every slot by keyword, ``bound(x=..., t=...)``, and passes the user's function the
+    slots it names. It is a function the user writes, a ``def`` or a ``lambda``, or a ``functools.partial`` of one:
+    another callable's parameter names were not written against the slots.
 
     Refused here, rather than failing or computing at the first call: any other callable, a positional-only parameter, a
     ``*args`` or ``**kwargs`` parameter, which nothing reaches, a parameter with no default named for no slot, a function
@@ -289,7 +280,6 @@ class ComparedPoints:
     which they were, each as its bytes, or None for a body that reads no time."""
 
     #: The coordinates, copied at a solve from what the body read: a listed cache, which a problem's build does not hold
-    #: (#3092)
     _listed_caches: ClassVar[frozenset[str]] = frozenset({"points"})
 
     points: tuple[NDArray, ...]
@@ -308,12 +298,12 @@ _KEPT_SETS = 32
 
 @dataclass
 class CheckState(_RefusesWritesOnceBuilt):
-    """What is kept of a body's comparisons, never the body itself: the slots it binds, and the points and times at which its
-    batch and point reads have been compared and agreed. So what a body was accepted on stands for those reads and no others
-    (#3033). A refusal is not kept: it raises, and a later read compares again. Every `BoundCallable` reads and writes one,
-    kept with its binding, so a door holds no flag of its own (#2875)."""
+    """What is kept of a body's comparisons, never the body itself: the slots it binds, and the points and times at
+    which its batch and point reads have been compared and agreed. So what a body was accepted on stands for those
+    reads and no others. A refusal is not kept: it raises, and a later read compares again. Every `BoundCallable`
+    reads and writes one, kept with its binding, so a door holds no flag of its own."""
 
-    #: Written at a solve from what the body returned: listed caches, which a problem's build does not hold (#3092)
+    #: Written at a solve from what the body returned: listed caches, which a problem's build does not hold
     _listed_caches: ClassVar[frozenset[str]] = frozenset({"passes", "compared"})
 
     passes: tuple[str, ...]
@@ -333,19 +323,18 @@ class CheckState(_RefusesWritesOnceBuilt):
         return kept
 
 
-# How each source callable is bound -- the rule and the slots, never the callable itself -- keyed by
-# the callable's identity, with a weak reference that drops the entry when the callable dies. Not by
-# the callable: the couplers build a fresh closure per Picard iteration that captures that
-# iteration's arrays, and holding it kept every one alive (#2406 review, round 2). Not by equality
-# either: two different callables that compare equal would share one plan (round 3).
+# How each source callable is bound -- the rule and the slots, never the callable itself -- keyed by the callable's
+# identity, with a weak reference that drops the entry when the callable dies. Not by the callable: the couplers build a
+# fresh closure per Picard iteration that captures that iteration's arrays, and holding it would keep every one alive.
+# Not by equality either: two different callables that compare equal would share one plan.
 _SOURCE_PLANS: dict[tuple[int, Slots], tuple[weakref.ref, CheckState]] = {}
 
 
 def _remembered(fn: Callable[..., Any], slots: Slots, role: str) -> BoundCallable:
-    """``fn`` bound to ``slots``, sharing the state kept under ``(id(fn), slots)`` while ``fn`` lives, so a door that binds
-    per read or per solve compares a body once at each set of points and each time. Per callable and not on a
-    bound object, which held here would keep the callable alive, so a loop inspects the signature once (#2406 review: +7.5%
-    on a small FP solve). Whatever `bind_user_callable` accepts, a function or a partial of one, can be weakly referenced."""
+    """``fn`` bound to ``slots``, sharing the state kept under ``(id(fn), slots)`` while ``fn`` lives, so a door that
+    binds per read or per solve compares a body once at each set of points and each time. Per callable and not on a
+    bound object, which held here would keep the callable alive, so a loop inspects the signature once. Whatever
+    `bind_user_callable` accepts, a function or a partial of one, can be weakly referenced."""
     key = (id(fn), slots)
     entry = _SOURCE_PLANS.get(key)
     if entry is None or entry[0]() is not fn:
@@ -359,7 +348,7 @@ def _remembered(fn: Callable[..., Any], slots: Slots, role: str) -> BoundCallabl
 def evaluate_solver_source(
     source_term: Callable[..., Any], *, t: Any, x: Any, dimension: int, hjb_step: int | None = None
 ) -> Any:
-    """A solver's ``source_term`` at ``(t, x)``: the one place a solver evaluates the source it was handed (#2875).
+    """A solver's ``source_term`` at ``(t, x)``: the one place a solver evaluates the source it was handed.
 
     A closure the library composed is called with the solver's own ``x``, since it is not a user input: what it wraps reads
     its own door, and it is not checked, so the fresh one a coupler builds per Picard iteration adds no calls. Anything else
@@ -383,8 +372,8 @@ def evaluate_solver_source(
 def read_region(
     region: Callable[..., Any], points: Any, *, role: str = "region", one_point: bool = False, moving: bool = False
 ) -> Any:
-    """A region's signed distance or predicate: the one place a door reads one (#2875). A function the user wrote reads
-    ``x`` as a coordinate tuple. The library's own region classes are not user callables, and take the points as they are.
+    """A region's signed distance or predicate: the one place a door reads one. A function the user wrote reads ``x`` as
+    a coordinate tuple. The library's own region classes are not user callables, and take the points as they are.
 
     ``points`` is one point of shape ``(d,)`` where the caller reads one and says so with ``one_point``, and otherwise
     points of shape ``(..., d)``, the last axis the coordinates. A 1-D array is refused there by name: it does not say
@@ -419,7 +408,7 @@ def _forget_source(key: tuple[int, Slots], dead: weakref.ref) -> None:
 
 def _defined_by_the_library(fn: Any) -> bool:
     """Whether ``fn`` is a closure the library composed. It is not a user input: what it wraps has its own door, and the
-    couplers build one per Picard iteration (#2875). The test is the module that defined it."""
+    couplers build one per Picard iteration. The test is the module that defined it."""
     while isinstance(fn, functools.partial):
         fn = fn.func
     return (getattr(fn, "__module__", None) or "").partition(".")[0] == "mfgarchon"
@@ -432,28 +421,28 @@ _UNREADABLE = (TypeError, ValueError, IndexError, ArithmeticError, AttributeErro
 
 
 class CallableRefusedError(Exception):
-    """A refusal the library makes of a callable it was handed (#3052). It derives from neither ``ValueError`` nor
-    any error a guard for a value that could not be computed takes, so no such guard takes it. A clause that names it
-    or a subtype, or takes ``Exception``, still can:
-    ``tests/unit/test_core/test_a_refusal_of_a_callable_has_one_owner_3052.py`` lists the one #3052's rule allows, and
-    those its later stages remove, as its plan v3 drew them."""
+    """A refusal the library makes of a callable it was handed. It derives from neither ``ValueError`` nor any error a
+    guard for a value that could not be computed takes, so no such guard takes it. A clause that names it or a
+    subtype, or takes ``Exception``, still can:
+    ``tests/unit/test_core/test_a_refusal_of_a_callable_has_one_owner_3052.py`` lists the one that may, and those
+    still to be removed."""
 
 
 class ReadsDisagreeError(CallableRefusedError):
     """A body read a batch and its points differently: true of the body on any batch, so it is raised wherever the
-    comparison is made, a construction probe included (#2875, #3052)."""
+    comparison is made, a construction probe included."""
 
 
 class NoEntryPerPointError(ReadsDisagreeError):
     """A return with no entry per point of the batch it was handed, which a door with a field may return on another
     batch: a probe on a batch the library chose and the solve does not hand skips it, and the solve's read of its own
-    batch decides (#3052)."""
+    batch decides."""
 
 
-# The diagnostic of #3047: past `BoundCallable.check_on`'s returns for one point, an empty batch, a jax tracer and a
-# closure the library wrote, a batch is compared at every row, with no samples, no re-reads and the record not consulted.
-# Read from the environment at each call, so a worker process the library starts, which imports this module afresh, reads
-# it as the program does.
+# The diagnostic mode: past `BoundCallable.check_on`'s returns for one point, an empty batch, a jax tracer and a closure
+# the library wrote, a batch is compared at every row, with no samples, no re-reads and the record not consulted. Read
+# from the environment at each call, so a worker process the library starts, which imports this module afresh, reads it
+# as the program does.
 _COMPARE_EVERY_READ = "MFGARCHON_COMPARE_EVERY_READ"
 
 
@@ -482,11 +471,11 @@ class Margin:
     of_the_largest: float
 
 
-# One door against its method, at one point: the same numbers, so a difference past round-off is another formula (#2901).
+# One door against its method, at one point: the same numbers, so a difference past round-off is another formula.
 MARGIN_AT_A_POINT = Margin(relative=1e-10, of_the_largest=1e-12)
-# A batch against its rows, or against itself with other rows moved. A batch runs other instructions than one row does, a
-# BLAS product or a sum in another order, and the round-off grows with what is summed: the weights of a cubic
-# `RBFInterpolator` on 300 noisy points of a line reach 5.7e10 times its largest value (#3033).
+# A batch against its rows, or against itself with other rows moved. A batch runs other instructions than one row does,
+# a BLAS product or a sum in another order, and the round-off grows with what is summed: the weights of a cubic
+# `RBFInterpolator` on noisy points can exceed its largest value by ten orders of magnitude.
 MARGIN_ON_A_BATCH = Margin(relative=1e-8, of_the_largest=1e-10)
 
 
@@ -502,13 +491,13 @@ def _refuse_unless_equal(
     atol: NDArray | None = None,
     points: NDArray | None = None,
 ) -> None:
-    """Refuse two reads that differ: ``together`` and ``alone``, one row each per point, or one row, named in the refusal by
-    ``first`` and ``second``. NaN only matches NaN, and the margin is scaled by the finite values alone, so one infinite
-    value cannot make the comparison vacuous (#2479). ``atol`` replaces the absolute part of ``margin`` where a read carries
-    noise of its own, one entry per row (#2901). The refusal states how many rows differ, by how much at most beside what is
-    allowed there, or, where a value furthest apart is not finite in a read, that it is not, or, where two finite values
-    are further apart than the largest float, that they are; and the three furthest apart, at their ``points``, one row
-    each, where the caller gives them."""
+    """Refuse two reads that differ: ``together`` and ``alone``, one row each per point, or one row, named in the
+    refusal by ``first`` and ``second``. NaN only matches NaN, and the margin is scaled by the finite values alone,
+    so one infinite value cannot make the comparison vacuous. ``atol`` replaces the absolute part of ``margin`` where
+    a read carries noise of its own, one entry per row. The refusal states how many rows differ, by how much at most
+    beside what is allowed there, or, where a value furthest apart is not finite in a read, that it is not, or, where
+    two finite values are further apart than the largest float, that they are; and the three furthest apart, at their
+    ``points``, one row each, where the caller gives them."""
     alone = np.atleast_2d(alone)
     if together.size != alone.size:
         raise ReadsDisagreeError(
@@ -561,8 +550,8 @@ def spread_samples(count: int, samples: int, turn: float = 0.0) -> NDArray:
 
 
 def _turn(time: bytes | None) -> float:
-    """Where a comparison's samples and its split start, in [0, 1), from the value of the time alone: a later time compares
-    other rows, and two solves of one problem compare the same ones (#3033). 0 at a door with no time."""
+    """Where a comparison's samples and its split start, in [0, 1), from the value of the time alone: a later time
+    compares other rows, and two solves of one problem compare the same ones. 0 at a door with no time."""
     return 0.0 if time is None else zlib.crc32(time) / 2.0**32
 
 
@@ -595,7 +584,7 @@ def _rows_of(entries: Sequence[NDArray], rows: NDArray) -> NDArray:
 
 # How many parts the re-reads take a batch's rows in. Two cover every row. In two, a batch whose extreme is tied between
 # them reads the same each time; at later reads the turn puts the tie elsewhere. A body that takes a whole field has one
-# first read of its points and no row alone, so it gets eight there (#3033).
+# first read of its points and no row alone, so it gets eight there.
 _PARTS, _PARTS_OF_A_FIELDS_FIRST_READ = 2, 8
 
 
@@ -610,9 +599,9 @@ def _compare_reads(
     parts: int = _PARTS,
     turn: float = 0.0,
 ) -> None:
-    """Compare a body's read of the batch ``values`` holds with its read of those points one at a time (#2875): of every
-    point with ``every_row``, and otherwise of a few, spread across the batch, and then every row against the batch with
-    other rows moved (`_compare_with_others_moved`, #3033).
+    """Compare a body's read of the batch ``values`` holds with its read of those points one at a time: of every point
+    with ``every_row``, and otherwise of a few, spread across the batch, and then every row against the batch with
+    other rows moved (`_compare_with_others_moved`).
 
     A point read gets one point's ``x`` and each ``per_point`` slot's value there, and every other slot as the batch read
     gets it: so a body may read a field whole. A batch too small to compare, of fewer than two points or of exactly ``d``,
@@ -707,10 +696,11 @@ def _compare_with_others_moved(
     parts: int,
     turn: float,
 ) -> None:
-    """Compare every row of ``together``, a body's read of ``batch``, in ``parts`` further reads of a batch of that shape
-    (#3033). Each keeps one part of the rows and puts every other row at one of the points kept, with its ``per_point``
-    values, and hands a field whole. A kept row that reads its own point reads the same; one that reads the rest of its
-    batch changes with it, unless what it reads there is tied between the parts, such as an extreme at two points."""
+    """Compare every row of ``together``, a body's read of ``batch``, in ``parts`` further reads of a batch of that
+    shape. Each keeps one part of the rows and puts every other row at one of the points kept, with its ``per_point``
+    values, and hands a field whole. A kept row that reads its own point reads the same; one that reads the rest of
+    its batch changes with it, unless what it reads there is tied between the parts, such as an extreme at two
+    points."""
     entries = batch["x"]
     shape, count = entries[0].shape, entries[0].size
     rows = np.arange(count)
@@ -751,8 +741,8 @@ def _compare_with_others_moved(
 
 class BoundCallable(_RefusesWritesOnceBuilt):
     """A user callable and the slots it reads, by name, and where the library has compared its batch and point reads. A
-    class, not a closure, so an object holding one still pickles. Its sixth slot holds the mark of a problem that holds
-    it (#3092)."""
+    class, not a closure, so an object holding one still pickles. Its sixth slot holds the mark of a problem that
+    holds it."""
 
     __slots__ = ("_writes_refused", "fn", "passes", "role", "slots", "state")
 
@@ -777,21 +767,21 @@ class BoundCallable(_RefusesWritesOnceBuilt):
         return self.fn(**{slot: as_handed(values[slot]) for slot in self.passes})
 
     def check_on(self, values: Mapping[str, Any]) -> None:
-        """Compare this body's batch and point reads on what ``values`` holds, unless they agreed there before (#2875, #3033). A
-        door with samples when it accepts the callable calls this there; any other is compared in `__call__`.
+        """Compare this body's batch and point reads on what ``values`` holds, unless they agreed there before. A door
+        with samples when it accepts the callable calls this there; any other is compared in `__call__`.
 
         - A point, an empty batch, or a closure the library wrote has nothing to compare.
         - Points that stay: at their first read, every row against its point read alone. At a later time, for a body that
           reads the time, the samples and the re-reads of `_compare_reads`. So at the first read too, in more parts, for a
           body that takes a field or a measure whole, where each row alone would cost a read of all of it.
         - `MovingPoints`: the samples and the re-reads, at each batch, and no record.
-        - With ``MFGARCHON_COMPARE_EVERY_READ=1`` (`_compare_every_read`), a batch past those returns and a jax tracer's
-          at every row, whatever the record holds: the diagnostic of #3047, which docs/user/CONVENTIONS.md § A body must
-          read a batch and a point the same, *What is compared*, states.
+        - With ``MFGARCHON_COMPARE_EVERY_READ=1`` (`_compare_every_read`), a batch past those returns and a jax
+          tracer's at every row, whatever the record holds: the diagnostic mode, which docs/user/CONVENTIONS.md § A
+          body must read a batch and a point the same, *What is compared*, states.
 
         A difference is refused as `ReadsDisagreeError`, a return with no entry per point of the batch as its subtype
-        `NoEntryPerPointError`, and one of `_UNREADABLE`'s raises as a ``ValueError`` holding it (#3052). A refusal is
-        not remembered: a later read compares again.
+        `NoEntryPerPointError`, and one of `_UNREADABLE`'s raises as a ``ValueError`` holding it. A refusal is not
+        remembered: a later read compares again.
         """
         x = values["x"]
         if all(np.ndim(entry) == 0 for entry in x) or _defined_by_the_library(self.fn):
@@ -844,8 +834,8 @@ class BoundCallable(_RefusesWritesOnceBuilt):
         return self._read(**values)
 
     def at_a_node(self, **values: Any) -> Any:
-        """A read on a network, where ``x`` is a node, an `int` that the network geometry's ``node_x`` builds (#1472, the
-        user's ruling of 2026-11-28). A node is neither a coordinate tuple nor a batch, so neither is checked here."""
+        """A read on a network, where ``x`` is a node, an `int` that the network geometry's ``node_x`` builds. A node is
+        neither a coordinate tuple nor a batch, so neither is checked here."""
         if "x" in values and (isinstance(values["x"], bool) or not isinstance(values["x"], int)):
             raise TypeError(
                 f"the library handed {getattr(self.fn, '__qualname__', self.fn)!r} x as {type(values['x']).__name__}, "
@@ -857,11 +847,10 @@ class BoundCallable(_RefusesWritesOnceBuilt):
 def bound_attribute(owner: Any, attr: str, slots: Slots, *, role: str) -> BoundCallable:
     """``getattr(owner, attr)`` bound to ``slots``, cached on ``owner`` and keyed on the callable.
 
-    Keyed on identity rather than bound once at construction, because the attribute can be
-    replaced afterwards (a problem's soft wall is composed into a copy's ``_potential`` by
-    ``derive_the_hamiltonian_and_lagrangian``), and a binding cached earlier would silently keep
-    evaluating the old callable. The cache is written into ``owner.__dict__``, past an owner's
-    write refusal (#3092): it is not a value the owner was given.
+    Keyed on identity rather than bound once at construction, because the attribute can be replaced afterwards (a
+    problem's soft wall is composed into a copy's ``_potential`` by ``derive_the_hamiltonian_and_lagrangian``), and a
+    binding cached earlier would silently keep evaluating the old callable. The cache is written into
+    ``owner.__dict__``, past an owner's write refusal: it is not a value the owner was given.
     """
     fn = getattr(owner, attr)
     key = f"_{attr.lstrip('_')}_binding"
@@ -875,34 +864,25 @@ def bound_attribute(owner: Any, attr: str, slots: Slots, *, role: str) -> BoundC
 @runtime_checkable
 class DriftFieldCallable(Protocol):
     """
-    Protocol for callable drift field α(t, x, m).
+    A drift α(t, x, m), the velocity of the Fokker-Planck equation
 
-    A drift field specifies the velocity field for Fokker-Planck evolution:
-        ∂m/∂t + ∇·(α m) = (σ²/2) Δm
+        ∂m/∂t + ∇·(α m) = ∂ᵢ∂ⱼ(Dᵢⱼ m)
 
-    Signature:
-        α(t, x, m) -> drift vector
+    given to an FP solver as ``drift_field=``.
 
     Args:
         t: Current time (float)
         x: Position, a coordinate tuple: one entry per coordinate, each a scalar or an array
-        m: Density field (ndarray)
+        m: Density at the same points (ndarray)
 
     Returns:
-        Drift vector (ndarray of shape (d,) or (N, d))
+        The velocity at those points, in the solver's own layout. ``FPFDMSolver`` reads the coordinate axis first:
+        ``(d, *grid shape)``, or ``(Nx,)`` in 1-D. ``FPParticleSolver`` reads it last: ``(N, d)``, or ``(N,)`` in 1-D.
 
     Examples:
-        >>> # Constant wind
-        >>> def wind_drift(t: float, x: tuple, m: np.ndarray) -> np.ndarray:
+        >>> # Constant wind on a 2-D grid, for FPFDMSolver
+        >>> def wind(t, x, m):
         ...     return np.stack([np.full_like(x[0], 1.0), np.full_like(x[0], 0.5)])
-
-        >>> # State-dependent drift
-        >>> def density_drift(t: float, x: tuple, m: np.ndarray) -> np.ndarray:
-        ...     return -grad(m) / (m + 1e-10)  # Diffusion approximation
-
-        >>> # Optimal control drift (MFG)
-        >>> def control_drift(t: float, x: tuple, m: np.ndarray) -> np.ndarray:
-        ...     return -grad_U / sigma_sq
     """
 
     def __call__(
@@ -911,44 +891,38 @@ class DriftFieldCallable(Protocol):
         x: tuple[Any, ...],
         m: NDArray[np.floating],
     ) -> NDArray[np.floating]:
-        """Evaluate drift field at (t, x, m)."""
+        """α(t, x, m)."""
         ...
 
 
 @runtime_checkable
 class DiffusionFieldCallable(Protocol):
     """
-    Protocol for callable diffusion field σ(t, x, m).
+    A volatility σ(t, x, m), given to an FP solver as ``volatility=``, for
 
-    A diffusion field specifies spatially/temporally/state-varying diffusion coefficient, in Itô form (#2841):
-        ∂m/∂t + ∇·(α m) = ∂ᵢ∂ⱼ(Dᵢⱼ m),   Δ((1/2) σ(t,x,m)² m) for an isotropic σ
-
-    Signature:
-        σ(t, x, m) -> diffusion coefficient(s)
+        ∂m/∂t + ∇·(α m) = ∂ᵢ∂ⱼ(Dᵢⱼ m),   which is Δ(½ σ(t, x, m)² m) for an isotropic σ.
 
     Args:
         t: Current time (float)
         x: Position, a coordinate tuple: one entry per coordinate, each a scalar or an array
-        m: Density field (ndarray)
+        m: Density at the same points (ndarray)
 
     Returns:
         - Scalar: an isotropic volatility σ (the diffusion is σ²/2)
         - Array of the density's shape: a spatially varying isotropic volatility σ(x); any other shape is refused
-        - With volatility_kind="tensor", the callable is read per point and returns the (d, d) volatility matrix
-          Σ(t, x, m), whose diffusion is ΣΣᵀ/2
+        - With volatility_kind="tensor", the callable is read per point and returns the (d, d) volatility matrix Σ,
+          whose diffusion is ΣΣᵀ/2
 
     Examples:
-        >>> # Spatially varying diffusion
-        >>> def varying_diffusion(t: float, x: tuple, m: np.ndarray) -> np.ndarray:
+        >>> def varying(t, x, m):
         ...     return 0.1 + 0.05 * np.linalg.norm(x, axis=0)
 
-        >>> # Density-dependent diffusion
-        >>> def density_diffusion(t: float, x: tuple, m: np.ndarray) -> np.ndarray:
-        ...     return 0.1 * (1 + m)  # Higher diffusion in dense regions
+        >>> def crowded(t, x, m):
+        ...     return 0.1 * (1 + m)
 
-        >>> # Anisotropic diffusion: one noise matrix for every point, read under volatility_kind="tensor"
-        >>> def anisotropic_diffusion(t: float, x: tuple, m: np.ndarray) -> np.ndarray:
-        ...     return np.diag([0.1, 0.05])  # Different diffusion in x and y
+        >>> # One noise matrix for every point, read under volatility_kind="tensor"
+        >>> def anisotropic(t, x, m):
+        ...     return np.diag([0.1, 0.05])
     """
 
     def __call__(
@@ -957,45 +931,27 @@ class DiffusionFieldCallable(Protocol):
         x: tuple[Any, ...],
         m: NDArray[np.floating],
     ) -> float | NDArray[np.floating]:
-        """Evaluate diffusion field at (t, x, m)."""
+        """σ(t, x, m)."""
         ...
 
 
 @runtime_checkable
 class HamiltonianCallable(Protocol):
     """
-    Protocol for the per-point Hamiltonian API, H(t, x, p, m) at one grid point.
-
-    The Hamiltonian appears in the HJB equation:
-        -∂u/∂t + H(x, m, ∇u, t) - (σ²/2) Δu = 0
-
-    Signature:
-        H(x_idx, m_at_x, derivs, **kwargs) -> float
+    A Hamiltonian read at one grid point with the momentum given as derivatives of u, the form of ``MFGProblem.H``. A
+    problem takes no such callable: its Hamiltonian is a ``HamiltonianBase``.
 
     Args:
         x_idx: Grid index (int)
-        m_at_x: Density at x (float)
-        derivs: Derivatives in tuple notation:
-                - 1D: {(0,): u, (1,): ∂u/∂x}
-                - 2D: {(0,0): u, (1,0): ∂u/∂x, (0,1): ∂u/∂y}
+        m_at_x: Density there (float)
+        derivs: Derivatives of u by multi-index: {(1,): ∂u/∂x} in 1D, {(1,0): ∂u/∂x, (0,1): ∂u/∂y} in 2D
         t_idx: Time index (optional, int)
-        x_position: Actual spatial coordinate (optional, ndarray)
-        current_time: Actual time value (optional, float)
+        x_position: The point itself (optional, ndarray)
+        current_time: The time (optional, float)
         problem: Problem instance (optional)
 
     Returns:
-        Hamiltonian value H(t, x, p, m)
-
-    Examples:
-        >>> # Quadratic Hamiltonian (LQ control)
-        >>> def lq_hamiltonian(x_idx, m_at_x, derivs, **kwargs):
-        ...     p = derivs[(1,)]
-        ...     return 0.5 * p**2 - V[x_idx] - m_at_x**2
-
-        >>> # Non-quadratic Hamiltonian
-        >>> def custom_hamiltonian(x_idx, m_at_x, derivs, **kwargs):
-        ...     p = derivs[(1,)]
-        ...     return np.sqrt(1 + p**2) - np.log(1 + m_at_x)
+        H(t, x, p, m)
     """
 
     def __call__(
@@ -1008,35 +964,14 @@ class HamiltonianCallable(Protocol):
         current_time: float | None = None,
         problem: object | None = None,
     ) -> float:
-        """Evaluate the Hamiltonian at one grid point."""
+        """H at one grid point."""
         ...
 
 
 @runtime_checkable
 class HamiltonianDerivativeCallable(Protocol):
     """
-    Protocol for the per-point Hamiltonian derivative dH/dm, at one grid point.
-
-    The derivative dH/dm appears in the Fokker-Planck coupling term:
-        ∂m/∂t + ∇·(α m) = (σ²/2) Δm - ∇·(m ∇(dH/dm))
-
-    Signature:
-        dH/dm(x_idx, m_at_x, derivs, **kwargs) -> float
-
-    Args:
-        (Same as HamiltonianCallable)
-
-    Returns:
-        Derivative dH/dm at (t, x, p, m)
-
-    Examples:
-        >>> # For H = 0.5 p² - V - m²
-        >>> def hamiltonian_dm(x_idx, m_at_x, derivs, **kwargs):
-        ...     return -2 * m_at_x
-
-        >>> # For H = 0.5 p² - V - log(m)
-        >>> def hamiltonian_dm(x_idx, m_at_x, derivs, **kwargs):
-        ...     return -1 / (m_at_x + 1e-10)
+    ∂H/∂m read at one grid point, the form of ``MFGProblem.dH_dm``. The arguments are `HamiltonianCallable`'s.
     """
 
     def __call__(
@@ -1049,105 +984,67 @@ class HamiltonianDerivativeCallable(Protocol):
         current_time: float | None = None,
         problem: object | None = None,
     ) -> float:
-        """Evaluate dH/dm at one grid point."""
+        """∂H/∂m at one grid point."""
         ...
 
 
 @runtime_checkable
 class PotentialCallable(Protocol):
     """
-    Protocol for potential function V(t, x) (#2375 ruling 8: time first).
-
-    The potential appears in the running cost:
-        Running cost = ∫ V(t, x) m(t, x) dx
-
-    Signature:
-        V(t, x) -> float
+    A potential V(t, x), the part of the running cost that depends on time and place: positive where a place is
+    expensive.
 
     Args:
         t: Time (float)
         x: Position, a coordinate tuple: one entry per coordinate, each a scalar or an array
 
     Returns:
-        Potential value V(t, x)
+        One value per point
 
-    Examples:
-        >>> # Time-independent potential
+    A body may leave out either name, as it is read by the names it declares:
         >>> def quadratic_potential(x):
         ...     return 0.5 * sum(xi**2 for xi in x)
 
-        >>> # Time-dependent potential
         >>> def moving_well(t, x):
-        ...     center = np.sin(t)
-        ...     return 0.5 * (x[0] - center)**2
+        ...     return 0.5 * (x[0] - np.sin(t))**2
     """
 
     def __call__(self, t: float, x: tuple[Any, ...]) -> float:
-        """Evaluate potential at (t, x)."""
+        """V(t, x)."""
         ...
 
 
 @runtime_checkable
 class InitialDensityCallable(Protocol):
     """
-    Protocol for initial density function m₀(x).
+    An initial density m₀(x), with ``x`` a coordinate tuple: one entry per coordinate, each a scalar or an array. It
+    returns one value per point, none negative.
 
-    Signature:
-        m₀(x) -> density
-
-    Args:
-        x: Position, a coordinate tuple: one entry per coordinate, each a scalar or an array
-
-    Returns:
-        Initial density m₀(x) ≥ 0
-
-    Examples:
-        >>> # Gaussian density
+    Example:
         >>> def gaussian_initial(x):
         ...     return np.exp(-100 * (x[0] - 0.5)**2)
-
-        >>> # Multi-modal density
-        >>> def bimodal_initial(x):
-        ...     return np.exp(-200 * (x[0] - 0.2)**2) + np.exp(-200 * (x[0] - 0.8)**2)
     """
 
     def __call__(self, x: tuple[Any, ...]) -> float:
-        """Evaluate initial density at x."""
+        """m₀(x)."""
         ...
 
 
 @runtime_checkable
 class FinalValueCallable(Protocol):
     """
-    Protocol for terminal value function u_T(x).
+    A terminal value u_T(x), the condition u(T, x) = u_T(x), with ``x`` a coordinate tuple: one entry per coordinate,
+    each a scalar or an array. It returns one value per point.
 
-    The terminal condition for the HJB equation:
-        u(T, x) = u_T(x)
-
-    Signature:
-        u_T(x) -> value
-
-    Args:
-        x: Position, a coordinate tuple: one entry per coordinate, each a scalar or an array
-
-    Returns:
-        Terminal value u_T(x)
-
-    Examples:
-        >>> # Quadratic terminal cost
+    Example:
         >>> def quadratic_terminal(x):
         ...     return 0.5 * (x[0] - 0.5)**2
-
-        >>> # Indicator terminal cost
-        >>> def indicator_terminal(x):
-        ...     return np.where((x[0] >= 0.4) & (x[0] <= 0.6), 0.0, 1000.0)
     """
 
     def __call__(self, x: tuple[Any, ...]) -> float:
-        """Evaluate terminal value at x."""
+        """u_T(x)."""
         ...
 
 
-# Type aliases for convenience
 CoefficientFieldType = float | NDArray[np.floating] | DriftFieldCallable | DiffusionFieldCallable | None
-"""Type alias for coefficient fields (scalar | array | callable | None)."""
+"""A coefficient: a number, an array, a callable, or None."""

@@ -1,23 +1,12 @@
 """
-Advanced Types for MFGarchon
+The types the library's signatures name: arrays, callables, the solver protocols, the schemes, and what a solve
+reports.
 
-This module contains type definitions for advanced users who need
-to customize solver behavior or implement custom algorithms.
+    from mfgarchon.types import NumericalScheme
 
-⚠️  Advanced API Warning:
-    These types are stable but considered "advanced". They may change
-    between major versions. For simple usage, stick to the main API
-    in mfgarchon.__init__.py
-
-Basic Types (safe to use):
-    from mfgarchon.types import MFGProblem, MFGResult, SolverConfig
-    from mfgarchon.types import SolutionArray, SpatialGrid, TimeGrid
-
-Internal Types (use with caution):
-    from mfgarchon.types.solver_types import HamiltonianFunction
+``arrays`` and ``solver_types`` hold further aliases, imported from there.
 """
 
-# Re-export the most commonly needed types
 from .arrays import SolutionArray, SpatialGrid, TimeGrid
 from .callable_protocols import (
     CoefficientFieldType,
@@ -43,7 +32,6 @@ from .solver_types import HamiltonianJacobians, SolverReturnTuple
 from .state import ConvergenceInfo
 
 __all__ = [
-    # Core types
     "ConvergenceInfo",
     "FPSolverProtocol",
     "HamiltonianJacobians",
@@ -57,12 +45,10 @@ __all__ = [
     "SolverReturnTuple",
     "SpatialGrid",
     "TimeGrid",
-    # Legacy coefficient types (kept for backward compatibility)
     "DiffusionCallable",
     "DiffusionField",
     "DriftCallable",
     "DriftField",
-    # New callable protocols (Phase 3.5 - enhanced type hints)
     "CoefficientFieldType",
     "DiffusionFieldCallable",
     "DriftFieldCallable",
@@ -72,10 +58,3 @@ __all__ = [
     "InitialDensityCallable",
     "PotentialCallable",
 ]
-
-# Array types available via explicit import:
-# from mfgarchon.types.arrays import SpatialArray, TemporalArray, ParticleArray, ...
-
-# Solver types and advanced types available via explicit import:
-# from mfgarchon.types.solver_types import JAXSolverReturn, ComplexSolverState, MetadataDict, ...
-# from mfgarchon.types.solver_types import HamiltonianFunction, ...

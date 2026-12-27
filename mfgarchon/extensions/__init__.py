@@ -1,12 +1,9 @@
 """
-Framework extensions for MFG problems.
+Problem formulations beyond `MFGProblem`'s own: `NetworkHamiltonian` (``extensions.topology``), the Hamiltonian of a
+problem on a network geometry.
 
-Extensions provide optional problem formulations beyond the core MFGProblem:
-- Network MFG: `NetworkHamiltonian` (`extensions.topology`), the Hamiltonian of a problem on a network geometry
-
-Note: Variational MFG lives in mfgarchon.alg.optimization.variational_problem
-(VariationalMFGProblem, VariationalMFGComponents). Its solver stack is
-experimental and blocked by Issue #1342.
+The variational formulation is in ``mfgarchon.alg.optimization.variational_problem`` (VariationalMFGProblem,
+VariationalMFGComponents). Its solvers are experimental.
 """
 
 __all__: list[str] = []

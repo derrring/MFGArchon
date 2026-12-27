@@ -1,23 +1,10 @@
 """
-Stochastic MFG problem definitions.
+A mean-field game with a common noise θ_t, which every agent sees.
 
-This module extends the base MFG problem class to support stochastic formulations
-with common noise processes and conditional dynamics.
+    Noise:         dθ_t = μ(θ_t, t) dt + σ_θ(θ_t, t) dB_t
 
-Mathematical Background:
-    Stochastic MFG with common noise involves:
-
-    HJB Equation (Conditional on noise θ_t):
-        ∂u/∂t + H(x, ∇u, m^θ, θ_t) + σ²/2 Δu = 0
-        u(T, x, θ_T) = g(x, θ_T)
-
-    Fokker-Planck Equation (Conditional):
-        ∂m^θ/∂t - div(m^θ ∇_p H(x, ∇u, m^θ, θ)) - σ²/2 Δm^θ = 0
-        m^θ(0, x) = m_0(x)
-
-    Common Noise Process:
-        dθ_t = μ(θ_t, t) dt + σ_θ(θ_t, t) dB_t
-        θ_0 given
+    HJB, given θ:  -∂u/∂t + H(x, ∇u, m, θ_t) - σ²/2 Δu = 0,          u(T, x) = g(x, θ_T)
+    FP, given θ:   ∂m/∂t - div(m ∇_p H(x, ∇u, m, θ_t)) - σ²/2 Δm = 0,  m(0, x) = m_0(x)
 
 References:
     - Carmona & Delarue (2018): Probabilistic Theory of Mean Field Games
@@ -51,12 +38,12 @@ if TYPE_CHECKING:
     from mfgarchon.core.stochastic.noise_processes import NoiseProcess
 
 # The route that reads a common-noise problem's noise inputs, by module and qualified name, as the refusal compares a
-# route's class and its bases (#3018); a name rather than the class, since this layer does not import `alg` (#2938)
+# route's class and its bases; a name rather than the class, since this layer does not import `alg`
 _COMMON_NOISE_SOLVER = "mfgarchon.alg.numerical.stochastic.common_noise_solver.CommonNoiseMFGSolver"
 
-# The methods of this class `CommonNoiseMFGSolver` calls on the problem it solves (#3018, 7266038817, part H), each with
-# the input that gives what it computes. A subclass's or an instance's own is retired: the inputs are the one way to
-# give it, and every route refuses one by name, with that input as its advice (#3018).
+# The methods of this class `CommonNoiseMFGSolver` calls on the problem it solves, each with the input that gives what
+# it computes. The inputs are the one way to give it, so every route refuses a subclass's or an instance's own by name,
+# with that input as its advice.
 _RETIRED_OVERRIDES: dict[str, str] = {
     "H_conditional": "Give it as conditional_hamiltonian=",
     "g_conditional": "Give it as conditional_terminal_cost=",
@@ -65,13 +52,13 @@ _RETIRED_OVERRIDES: dict[str, str] = {
     "conditional problem",
     "has_common_noise": "Give noise_process=, or build the problem without one",
 }
-# A terminal source of the problem's own, a method of its class or set on it, which `g_conditional` read before #3018
-# retired it; held where it is not None.
+# A terminal source of the problem's own, a method of its class or set on it, which no route reads; held where it is not
+# None.
 _RETIRED_TERMINAL_SOURCES = ("terminal_cost", "g")
 _RETIRED_TERMINAL_ADVICE = (
     "Give it as the components' u_terminal, or as conditional_terminal_cost= where it reads the noise's final value"
 )
-# The terminal coupling's names: with a noise process no input takes one (#3018 stage 2, review 1's B3)
+# The terminal coupling's names: with a noise process no input takes one
 _TERMINAL_COUPLING = ("declared_terminal_coupling", "terminal_energy")
 _NO_TERMINAL_COUPLING_UNDER_NOISE = (
     "With a noise process, no input takes a terminal coupling: CommonNoiseMFGSolver solves each conditional problem "
@@ -79,7 +66,7 @@ _NO_TERMINAL_COUPLING_UNDER_NOISE = (
     "without the noise process, or give a terminal cost in (x, theta) through conditional_terminal_cost="
 )
 # With a noise process, the input that gives what each kind of input in `route_inputs.INPUTS` gives the solve, where
-# `CommonNoiseMFGSolver` builds the conditional problems from this problem's inputs (#3018)
+# `CommonNoiseMFGSolver` builds the conditional problems from this problem's inputs
 _UNDER_NOISE_GIVE: dict[str, str] = {
     "the Hamiltonian": "give it in conditional_hamiltonian=",
     "the coupling costs": "give it in conditional_hamiltonian=",
@@ -95,62 +82,45 @@ _UNDER_NOISE_GIVE: dict[str, str] = {
 
 class StochasticMFGProblem(MFGProblem):
     """
-    Stochastic MFG problem with common noise process.
+    A mean-field game with a common noise, solved by `CommonNoiseMFGSolver`.
 
-    Extends the base MFG problem to support:
-    - Common noise process θ_t affecting all agents
-    - Conditional Hamiltonians H(x, p, m^θ, θ)
-    - Noise-dependent terminal conditions g(x, θ_T)
-    - Stochastic coupling terms
+    That solver draws paths of the noise, solves a deterministic game for each, and averages. Each game knows its
+    whole path, so the mean is over perfect-foresight equilibria: in general it is not the value of the game with
+    common noise, whose agents know θ up to the present only (#3202).
 
-    The problem is solved by:
-    1. Sampling K paths of the common noise process θ_t
-    2. Solving conditional MFG for each noise realization
-    3. Aggregating solutions via Monte Carlo averaging
-
-    With a noise process, `CommonNoiseMFGSolver` solves each conditional problem with ``conditional_hamiltonian`` in
-    place of the components' Hamiltonian or Lagrangian, and with ``conditional_terminal_cost`` in place of their
-    ``u_terminal``, or, where that is not given, with the components' ``u_terminal`` as the problem was built (#3018).
-    The components still need both, which every route reads without a noise process. The constructor's inputs are the
-    one way to give the conditional problem: a ``terminal_cost`` or ``g`` of the problem's own, and a subclass's or an
-    instance's own `H_conditional`, `g_conditional`, `sample_noise_path`, `create_conditional_problem` or
-    `has_common_noise`, are refused by name by every route, as an MFGProblem's own of any input is
-    (`route_inputs.INPUTS`); with a noise process the advice names the input `CommonNoiseMFGSolver` reads instead.
+    With a noise process, each conditional problem has ``conditional_hamiltonian`` in place of the components'
+    Hamiltonian or Lagrangian, and ``conditional_terminal_cost`` in place of their ``u_terminal``, or, where that is
+    not given, the components' ``u_terminal`` as the problem was built. The components still need both, which every
+    route reads without a noise process. The constructor's inputs are the one way to give the conditional problem: a
+    ``terminal_cost`` or ``g`` of the problem's own, and a subclass's or an instance's own `H_conditional`,
+    `g_conditional`, `sample_noise_path`, `create_conditional_problem` or `has_common_noise`, are refused by name by
+    every route, as an MFGProblem's own of any input is (`route_inputs.INPUTS`); with a noise process the advice names
+    the input `CommonNoiseMFGSolver` reads instead.
 
     Attributes:
-        noise_process: Common noise process θ_t
-        conditional_hamiltonian: H(x, p, m, θ) depending on noise
-        noise_coupling: Additional coupling through noise
-        theta_initial: Initial value of noise process
+        noise_process: The common noise θ_t
+        conditional_hamiltonian: H(x, p, m, theta), or H(t, x, p, m, theta)
+        conditional_terminal_cost: g(x, theta_T), or None
+        theta_initial: Initial value of the noise, or None
 
     Example:
-        >>> from mfgarchon.core.stochastic import (
-        ...     StochasticMFGProblem,
-        ...     OrnsteinUhlenbeckProcess
+        >>> noise = OrnsteinUhlenbeckProcess(kappa=2.0, mu=1.0, sigma=0.4)
+        >>>
+        >>> def H(x, p, m, theta):  # a control cost scaled by the noise, and a cost of crowding
+        ...     return 0.5 * theta * np.sum(p**2, axis=-1) - 0.1 * m
+        >>>
+        >>> components = MFGComponents(
+        ...     hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0)),
+        ...     m_initial=lambda x: 1.0 + 0 * x[0],
+        ...     u_terminal=lambda x: x[0] ** 2,
         ... )
-        >>>
-        >>> # Define common noise (market volatility)
-        >>> vix_process = OrnsteinUhlenbeckProcess(
-        ...     kappa=2.0, mu=20.0, sigma=8.0
-        ... )
-        >>>
-        >>> # Define conditional Hamiltonian
-        >>> def market_hamiltonian(x, p, m, theta):
-        ...     # Control cost adjusted by market volatility
-        ...     risk_premium = 0.5 * (theta / 20.0) * p**2
-        ...     congestion = 0.1 * m
-        ...     return risk_premium + congestion
-        >>>
-        >>> # Create stochastic MFG problem
         >>> problem = StochasticMFGProblem(
-        ...     xmin=0.0, xmax=10.0, Nx=100,
-        ...     T=1.0, Nt=100,
-        ...     noise_process=vix_process,
-        ...     conditional_hamiltonian=market_hamiltonian,
+        ...     xmin=0.0, xmax=1.0, Nx=100, T=1.0, Nt=100, volatility=0.3, components=components,
+        ...     noise_process=noise, conditional_hamiltonian=H,
         ... )
     """
 
-    # The names its constructor writes, and only there, each with its advice (#3018 stage 2, line 66)
+    # The names its constructor writes, and only there, each with its advice
     _assigned_by_the_constructor: ClassVar[dict[str, str]] = {
         "xmin": "Give it as StochasticMFGProblem(xmin=), or give the geometry as geometry=",
         "xmax": "Give it as StochasticMFGProblem(xmax=), or give the geometry as geometry=",
@@ -162,8 +132,7 @@ class StochasticMFGProblem(MFGProblem):
         "problem_type": "It is the class's own, 'stochastic_mfg', which StochasticMFGProblem.__init__ sets",
         "_terminal_cost_normalized": "It is the components' u_terminal as built: give it as the components' u_terminal",
     }
-    # Written through `_hold`, which a type checker does not read as an assignment: each declared with the type it was
-    # inferred to have at 6d7ac116
+    # Written through `_hold`, which a type checker does not read as an assignment
     noise_process: NoiseProcess
     conditional_hamiltonian: Callable[..., Any]
     conditional_terminal_cost: Callable[..., Any]
@@ -188,51 +157,46 @@ class StochasticMFGProblem(MFGProblem):
         **kwargs: Any,
     ) -> None:
         """
-        Initialize stochastic MFG problem.
-
         Args:
-            xmin, xmax, Nx: Spatial domain [xmin, xmax] with Nx intervals, so Nx + 1 grid points; [0, 1] with 51
-                where none is given. Refused beside ``geometry=``, which they would not reach (#3018).
+            xmin, xmax, Nx: Spatial domain [xmin, xmax] with Nx intervals, so Nx + 1 grid points; [0, 1] with 51 where
+                none is given. Refused beside ``geometry=``, which they would not reach.
             T, Nt: Time horizon [0, T] with Nt time steps
-            volatility: The agents' own SDE volatility Sigma, as on MFGProblem -- not the common
-                noise's, which belongs to ``noise_process``. The PDE diffusion is 1/2 Sigma Sigma^T.
+            volatility: The agents' own SDE volatility Sigma, as on MFGProblem -- not the common noise's, which
+                belongs to ``noise_process``. The PDE diffusion is 1/2 Sigma Sigma^T.
             volatility_kind: How an array volatility is read, as on MFGProblem.
-            noise_process: Common noise process θ_t (e.g., OrnsteinUhlenbeck)
-            conditional_hamiltonian: H(x, p, m, theta) - Hamiltonian depending on noise. With a noise process,
-                `CommonNoiseMFGSolver` solves with it in place of the components' Hamiltonian or Lagrangian (#3018).
-            conditional_terminal_cost: g(x, theta_T) - Terminal cost depending on final noise. With a noise process,
-                `CommonNoiseMFGSolver` solves with it in place of the components' ``u_terminal``, and where it is not
-                given, with that ``u_terminal`` as the problem was built (#3018).
-            theta_initial: Initial value θ_0 of noise process (default: process-dependent)
-            components: Optional MFGComponents for additional customization
-            **kwargs: Additional problem parameters
+            noise_process: Common noise process θ_t (e.g., OrnsteinUhlenbeckProcess)
+            conditional_hamiltonian: H(x, p, m, theta) or H(t, x, p, m, theta), the Hamiltonian given the noise's
+                value. On a batch p is (N, d) and m is (N,), and it returns one value per point: write it to reduce
+                over p's last axis, as ``np.sum(p**2, axis=-1)``.
+            conditional_terminal_cost: g(x, theta_T), the terminal cost given the noise's final value. Where it is not
+                given, the components' ``u_terminal`` as the problem was built.
+            theta_initial: Initial value θ_0 of the noise (default: the process's own)
+            components: The MFGComponents, which give the initial density, and the Hamiltonian and terminal condition
+                that a route reads without a noise process
+            **kwargs: Other MFGProblem parameters
 
         Raises:
-            ValueError: If noise_process provided but conditional_hamiltonian is None
+            ValueError: If noise_process is given and conditional_hamiltonian is not
         """
         # Its own attributes, set before MFGProblem.__init__ runs, which refuses a public attribute set once it has
-        # returned (#3018 stage 2, line 61)
+        # returned
         if noise_process is not None and conditional_hamiltonian is None:
             raise ValueError("If noise_process is provided, conditional_hamiltonian must also be specified")
         self._hold("noise_process", noise_process)
         self._hold("conditional_hamiltonian", conditional_hamiltonian)
-        if conditional_hamiltonian is not None:  # bound at acceptance (#2375 ruling 8)
+        if conditional_hamiltonian is not None:  # bound at acceptance
             bound_attribute(
                 self, "conditional_hamiltonian", CONDITIONAL_HAMILTONIAN_SLOTS, role="conditional_hamiltonian"
             )
         self._hold("conditional_terminal_cost", conditional_terminal_cost)
         self._hold("theta_initial", theta_initial)
         self._hold("problem_type", "stochastic_mfg")
-        # The components' terminal condition as given, which `g_conditional` reads where no conditional_terminal_cost= is
-        # given, as `problem.solve()` reads the terminal values built from it at construction (#3018). The problem's own
-        # copy of the components holds the same object (`own_copy_for_a_problem`), and it is written here, before the
-        # build marks the problem (#3092). The attribute keeps the name it had before #3018, so a problem pickled then
-        # carries it.
+        # The components' terminal condition as given, which `g_conditional` reads where no conditional_terminal_cost=
+        # is given, as `problem.solve()` reads the terminal values built from it at construction. The problem's own copy
+        # of the components holds the same object (`own_copy_for_a_problem`), and it is written here, before the build
+        # marks the problem. The attribute keeps this name so that a pickled problem carries it.
         self._hold("_terminal_cost_normalized", components.u_terminal if components is not None else None)
 
-        # Initialize base MFG problem.
-        # Issue #1363: MFGProblem no longer accepts legacy xmin/xmax/Nx kwargs;
-        # translate this subclass's 1D domain spec to the geometry-first API.
         if "geometry" in kwargs:
             given = [f"{name}=" for name, value in (("xmin", xmin), ("xmax", xmax), ("Nx", Nx)) if value is not None]
             if given:
@@ -269,7 +233,7 @@ class StochasticMFGProblem(MFGProblem):
 
     def _inputs_read_by_one_route(self) -> dict[str, ReadBy]:
         """What this problem holds now that one route reads, or none, with the advice a route that does not read it
-        gives (#3018). Read when a route is built, so an input carried through pickling is the one declared.
+        gives. Read when a route is built, so an input carried through pickling is the one declared.
 
         - Its noise inputs are read by `CommonNoiseMFGSolver` alone, and only with a noise process, in the components=
           form, off a network: without a noise process that solver refuses the problem; it builds its conditional
@@ -278,8 +242,8 @@ class StochasticMFGProblem(MFGProblem):
         - A ``terminal_cost`` or ``g`` of the problem's own, and its own `H_conditional`, `g_conditional`,
           `sample_noise_path`, `create_conditional_problem` or `has_common_noise`, are read by no route: they are
           retired, and the constructor's inputs are the one way to give what they gave.
-        - What an MFGProblem declares (#3018 stage 2): its own of each input, and line 51's late boundary conditions. With
-          a noise process, the advice for its own of an input names the input `CommonNoiseMFGSolver` reads, since it
+        - What an MFGProblem declares: its own of each input, and boundary conditions set after construction. With a
+          noise process, the advice for its own of an input names the input `CommonNoiseMFGSolver` reads, since it
           solves each conditional problem as an MFGProblem built from this problem's inputs.
         """
         noisy = self.noise_process is not None
@@ -338,19 +302,16 @@ class StochasticMFGProblem(MFGProblem):
 
     def has_common_noise(self) -> bool:
         """
-        Check if problem has common noise component.
-
-        Returns:
-            True if noise process is defined, False otherwise
+        Whether the problem has a noise process.
         """
         return self.noise_process is not None
 
     def sample_noise_path(self, seed: int | None = None) -> np.ndarray:
         """
-        Sample a path of the common noise process.
+        Draw a path of the common noise on the problem's time grid.
 
         Args:
-            seed: Random seed for reproducibility
+            seed: Seed of the draw
 
         Returns:
             Array of shape (Nt+1,) with noise values θ_0, ..., θ_T
@@ -377,8 +338,7 @@ class StochasticMFGProblem(MFGProblem):
         theta: float | np.ndarray,
     ) -> float | np.ndarray:
         """
-        Evaluate conditional Hamiltonian H(t, x, p, m, θ) (#2375 ruling 8: θ is a further
-        parameter, after the measure).
+        The conditional Hamiltonian H(t, x, p, m, θ).
 
         Args:
             t: Current time
@@ -387,16 +347,13 @@ class StochasticMFGProblem(MFGProblem):
             m: Density value
             theta: Current noise value θ_t
 
-        Returns:
-            Hamiltonian value H(t, x, p, m, θ)
-
         Raises:
             ValueError: If conditional_hamiltonian not defined
         """
         if self.conditional_hamiltonian is None:
             raise ValueError("Conditional Hamiltonian not defined for this problem")
 
-        # Through its binding: a callable that declares no time is not passed one (#2375 ruling 8)
+        # Through its binding: a callable that declares no time is not passed one
         bound = bound_attribute(
             self, "conditional_hamiltonian", CONDITIONAL_HAMILTONIAN_SLOTS, role="conditional_hamiltonian"
         )
@@ -404,63 +361,45 @@ class StochasticMFGProblem(MFGProblem):
 
     def g_conditional(self, x: tuple[Any, ...], theta_T: float | np.ndarray) -> float | np.ndarray:
         """
-        Evaluate conditional terminal cost g(x, θ_T).
+        The terminal cost g(x, θ_T): conditional_terminal_cost, or the components' u_terminal where that is not given.
 
         Args:
             x: Position, a coordinate tuple
-            theta_T: Terminal noise value
-
-        Returns:
-            Terminal cost value g(x, θ_T)
+            theta_T: The noise's final value
         """
         x = coordinate_tuple(x, self.dimension)  # a point or a batch a caller passes as it holds it, or a tuple
-        # In place of the components' terminal condition where it is given (#3018)
         if self.conditional_terminal_cost is not None:
             bound = bound_attribute(
                 self, "conditional_terminal_cost", CONDITIONAL_TERMINAL_SLOTS, role="conditional_terminal_cost"
             )
             return bound(x=x, theta=theta_T)
-        # Else the components' terminal condition as the problem was built.
-        #
-        # #2197 review: `terminal_cost` and `g` were the WHOLE chain, and `MFGProblem` defines
-        # NEITHER -- measured, `hasattr` is False for both -- so this was unconditionally None and
-        # every conditional solve fell through `g_conditional` to a literal 0.0. The parent's
-        # terminal condition was silently discarded: end-to-end, `u_mean` was bit-identical for
-        # `u_terminal = 0.5x^2` and for no terminal cost at all (0.000e+00), against an `m_initial`
-        # control on the same surface that moves it by 1.988e-03. That is the failure this whole
-        # class of bug is named for -- a broken fallback reaching for an attribute nobody defines,
-        # which reads as a deliberate default.
-        #
-        # `components.u_terminal` is where a terminal condition actually lives on this hierarchy,
-        # and it is the same place `create_conditional_problem` already reads `m_initial` from.
         if self._terminal_cost_normalized is None:
-            # No terminal cost defined - use zero
             return 0.0
         bound = bound_attribute(self, "_terminal_cost_normalized", CONDITION_SLOTS, role="u_terminal")
         return bound(x=x, t=self.T)
 
     def create_conditional_problem(self, noise_path: np.ndarray) -> MFGProblem:
         """
-        Create conditional MFG problem for given noise realization.
+        The deterministic problem whose Hamiltonian and terminal cost read θ from one path of the noise.
 
-        Given a sample path θ_0, ..., θ_T of the noise process,
-        create a deterministic MFG problem with noise-dependent coefficients.
+        Its agents know the whole path, so its value function depends on the noise after t. The mean of such solutions
+        over paths is over perfect-foresight equilibria, in general not the value of the game with common noise
+        (#3202).
 
         Args:
-            noise_path: Array of shape (Nt+1,) with noise realization; another length is refused
+            noise_path: Array of shape (Nt+1,), one value per time level; another length is refused
 
         Returns:
-            Deterministic MFGProblem with frozen noise path
+            An MFGProblem
 
         Example:
-            >>> problem = StochasticMFGProblem(...)
             >>> noise_path = problem.sample_noise_path(seed=42)
             >>> conditional_problem = problem.create_conditional_problem(noise_path)
-            >>> # Now solve conditional_problem as standard MFG
+            >>> result = conditional_problem.solve()
         """
         # Refused here rather than at the rebuild below, whose guard would name a private class: a state penalty is
         # composed into a SeparableHamiltonian's potential, and each conditional problem's Hamiltonian is the user's
-        # conditional_hamiltonian, which has none (#2700). Before #2666 the penalty was dropped instead.
+        # conditional_hamiltonian, which has none.
         if self.state_penalty is not None:
             raise NotImplementedError(
                 "This common-noise problem declares state_penalty, which its conditional problems cannot carry: each "
@@ -471,28 +410,14 @@ class StochasticMFGProblem(MFGProblem):
                 "without state_penalty."
             )
 
-        # A frozen-noise Hamiltonian, as a real `HamiltonianBase` (#2191).
-        #
-        # This used to construct an EMPTY `MFGComponents` and then attach `hamiltonian_func` /
-        # `hamiltonian_dm_func` to it. Neither is a field of `MFGComponents`, so those two lines set
-        # attributes nothing reads; and the constructor validates that a Hamiltonian or Lagrangian
-        # is present, so it raised before ever reaching them. The result was that
-        # `CommonNoiseMFGSolver.solve()` could not complete a single conditional solve. No test
-        # noticed: the three test files that mention common noise only CONSTRUCT the solver.
-        #
-        # The two APIs disagree on shape, which is why this is an adapter and not a cast.
-        # `HamiltonianBase.__call__` takes (t, x, p, m) of VALUES; the old component callables took
-        # (x_idx, m_at_x, p_values, t_idx) of grid indices, with `p` arriving as a
-        # forward/backward dict to be averaged. `theta` is bound from the frozen path here, so the
-        # conditional problem is an ordinary deterministic MFG to everything downstream -- which is
-        # the whole point of conditioning on a realisation.
+        # theta is read from the path here, so the conditional problem is an ordinary deterministic one to every solver
         path = np.asarray(noise_path, dtype=float)
         levels = validate_field_shape(path, (), "noise_path", n_time_levels=self.Nt + 1)
         if not levels.is_valid:
             raise ValidationError(levels)
 
         class _FrozenNoiseHamiltonian(HamiltonianBase):
-            """H(t, x, p, m) with theta read from one frozen realisation of the noise."""
+            """H(t, x, p, m) with theta read from one path of the noise, at the time level nearest t."""
 
             def __init__(self, problem: StochasticMFGProblem, realisation: np.ndarray) -> None:
                 super().__init__()
@@ -505,37 +430,10 @@ class StochasticMFGProblem(MFGProblem):
 
             def __call__(self, t, x, p, m):
                 value = self._problem.H_conditional(x=x, p=p, m=m, theta=self._theta(t), t=t)
-                # `HamiltonianBase.__call__` is a POINT evaluation: x and p are shape (d,) and the
-                # result is a scalar. A user's `conditional_hamiltonian` is written pointwise but
-                # numpy-broadcasts, so on a 1-D problem it hands back shape (1,) -- and the base
-                # class's finite-difference `dm`/`dp`, which `MFGProblem.__init__`'s
-                # derivative-consistency check calls, then fail with "only 0-dimensional arrays can
-                # be converted to Python scalars". Collapsing a size-1 result honours the contract.
-                #
-                # ~~anything larger is a vectorised call and is passed through untouched~~
-                # [CORRECTED 2026-09-01, #2197 review] That reasoning is false for exactly the
-                # pointwise user functions this class documents. In BATCH, HamiltonianBase supplies
-                # x and p as (N, d) and m as (N,), so a pointwise `0.5*p**2 + theta*m` broadcasts
-                # (N,1) against (N,) to (N, N). Measured on a real conditional solve: `__call__`
-                # returned (21, 21) where (21,) was expected, and `dm` -- the documented FP-coupling
-                # primitive -- returned 441 values with NO exception at all. Only `dp` came back
-                # right, via a defensive try/except in the base class that silently falls back to a
-                # per-point loop; that fallback is the sole reason today's answers are correct.
-                #
-                # So the size is CHECKED rather than assumed. A batch call must return one value per
-                # point; anything else is the user's H not vectorising the way the caller assumed.
-                #
-                # WHAT THIS ACTUALLY BUYS, measured on a real conditional Hamiltonian at N = 21,
-                # because two earlier versions of this comment got it wrong in both directions:
-                #
-                #   __call__ (batch)   raises the ValueError below
-                #   dm                 (21,)  -- was 441 values, silently
-                #   dp                 (21,1) -- correct before and after
-                #
-                # Since #2875 the batch read has no per-point fallback behind it: the problem's check compares it with
-                # its point reads when the conditional problem takes this Hamiltonian, so a pointwise H that cannot read
-                # a batch is refused there, by name, before a solve, and this check is what a batch of the wrong size
-                # meets after it.
+                # At one point the result is a scalar, and a user's H that broadcasts returns shape (1,) there. On a
+                # batch, x and p are (N, d) and m is (N,), and a pointwise `0.5*p**2 + theta*m` broadcasts to (N, N), so
+                # the size is checked: one value per point. The problem's own check compares the batch with its point
+                # reads, and refuses such an H before a solve.
                 array = np.asarray(value)
                 if array.size == 1:
                     return array.item()
@@ -553,12 +451,11 @@ class StochasticMFGProblem(MFGProblem):
                 return value
 
             def is_smooth(self) -> bool:
-                # Unknowable: `conditional_hamiltonian` is a user callable. Reporting True would
-                # route solvers down smooth-only paths on a function that may not be one.
+                # Not known: `conditional_hamiltonian` is the user's
                 return False
 
         def conditional_g(x):
-            """Terminal cost evaluated at the noise's final value."""
+            """The terminal cost at the noise's final value."""
             return self.g_conditional(x, path[-1])
 
         component_kwargs: dict[str, Any] = {
@@ -567,22 +464,18 @@ class StochasticMFGProblem(MFGProblem):
             "description": "Conditional MFG with noise path (seed dependent)",
             "problem_type": "conditional_mfg",
         }
-        # Issue #2666: the conditional problem is THIS problem with its Hamiltonian and terminal cost frozen at the
-        # path, so it is rebuilt from everything this problem was given, through the one owner of a rebuild. It
-        # was built by hand from five fields, which dropped every other input -- `source_term_hjb`,
-        # `source_term_fp`, `nonlocal_operator`, ... -- and every conditional solve ran without them, in silence.
-        # `replace` carries every MFGComponents field the same way; the Lagrangian is cleared because the frozen
-        # Hamiltonian replaces the one it described. `self.components` is never None here: the constructor
-        # refuses a problem without u_terminal and m_initial, which only components carry in this form.
+        # The conditional problem is this problem with its Hamiltonian and terminal cost frozen at the path, so it is
+        # rebuilt from everything this problem was given, through the one owner of a rebuild, and `replace` carries
+        # every MFGComponents field. The Lagrangian is cleared, because the frozen Hamiltonian replaces the one it
+        # described.
         conditional_components = dataclasses.replace(
             self.components,
             lagrangian=None,
             parameters=dict(self.components.parameters),
             **component_kwargs,
         )
-        # The three inputs `problem.solve()` reads where the problem holds them at the solve, read here where the
-        # problem holds them now: `_rebuilt` replays them as given at construction, which dropped one set after it
-        # (#3018, 7266038817, part V).
+        # The three inputs `problem.solve()` reads where the problem holds them, read here where the problem holds them
+        # now: `_rebuilt` replays them as given at construction.
         return self._rebuilt(
             components=conditional_components,
             source_term_hjb=self.source_term_hjb,
@@ -591,7 +484,7 @@ class StochasticMFGProblem(MFGProblem):
         )
 
     def __repr__(self) -> str:
-        """String representation of stochastic MFG problem."""
+        """The domain, the time grid, the volatility and the noise."""
         noise_info = "None" if self.noise_process is None else str(self.noise_process)
         b = self.geometry.get_bounds()
         return (

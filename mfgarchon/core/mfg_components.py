@@ -1,12 +1,5 @@
-"""MFG Components and evaluation mixins.
-
-This module contains:
-- MFGComponents: Dataclass for custom MFG problem definition
-- HamiltonianMixin: Mixin providing Hamiltonian evaluation methods (H, dH_dm, dH_dp)
-- ConditionsMixin: Mixin providing initial/final/boundary condition methods
-
-The mixin pattern allows MFGProblem to inherit these methods while keeping
-the logic in separate, focused modules.
+"""``MFGComponents``, the description of the game in the components= form, and the mixins that give `MFGProblem` its
+Hamiltonian reads and its initial, terminal and boundary conditions.
 """
 
 from __future__ import annotations
@@ -28,8 +21,6 @@ from mfgarchon.types.callable_protocols import (
     point_tuple,
 )
 from mfgarchon.types.held import _RefusesWritesOnceBuilt, writes_refused
-
-# Issue #670: npart, ppart imports removed - no default Hamiltonian
 from mfgarchon.utils.mfg_logging import get_logger
 
 logger = get_logger(__name__)
@@ -42,17 +33,15 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.boundary.conditions import BoundaryConditions
     from mfgarchon.geometry.protocol import GeometryProtocol
 
-# Define a limit for values before squaring to prevent overflow within H
+# No code reads this
 VALUE_BEFORE_SQUARE_LIMIT = 1e150
 
 
-# ============================================================================
-# MFG Components for Custom Problem Definition
-# ============================================================================
+# === The components ===
 
 
 # Where each field of a problem's own components is given, in both forms, as the refusal of an assignment of it after
-# construction advises (#3018 stage 2, line 68)
+# construction advises
 _FIELD_ADVICE: dict[str, str] = {
     "hamiltonian": "Give it as MFGComponents(hamiltonian=) in the components= form, or as Model(hamiltonian=) in the "
     "model/domain/conditions form",
@@ -75,82 +64,59 @@ _OWN_DATA_ADVICE = "Keep it in the components' parameters: MFGComponents(paramet
 @dataclass
 class MFGComponents(_RefusesWritesOnceBuilt):
     """
-    Container for all components that define a custom MFG problem.
-
-    Issue #673: Class-based Hamiltonian API only (legacy function-based removed).
-
-    Hamiltonian Specification
-    -------------------------
-    Use class-based Hamiltonian (HamiltonianBase subclass):
+    The game as the components= form of `MFGProblem` takes it: a Hamiltonian or a Lagrangian, and the initial and
+    terminal conditions.
 
     ```python
     from mfgarchon.core.hamiltonian import SeparableHamiltonian, QuadraticControlCost
 
     H = SeparableHamiltonian(
-        control_cost=QuadraticControlCost(control_cost=1.0),
+        control_cost=QuadraticControlCost(lambda_=1.0),
         coupling=lambda m: m**2,
-        coupling_dm=lambda m: 2*m,
+        coupling_dm=lambda m: 2 * m,
     )
     components = MFGComponents(hamiltonian=H, m_initial=..., u_terminal=...)
-    ```
-
-    Or use Lagrangian (auto-converted via Legendre transform):
-
-    ```python
-    from mfgarchon.core.hamiltonian import LagrangianBase
-
-    class MyLagrangian(LagrangianBase):
-        convex_in_alpha = True  # the numerical Legendre step's precondition, the author's to state (#3092)
-
-        def __call__(self, t, x, alpha, m):
-            return 0.5 * np.sum(alpha**2)
-
-    components = MFGComponents(lagrangian=MyLagrangian(), m_initial=..., u_terminal=...)
     ```
 
     Attributes
     ----------
     hamiltonian : HamiltonianBase, optional
-        Class-based Hamiltonian H(t, x, p, m). Give it or ``lagrangian``, not both (#2901).
+        The Hamiltonian H(t, x, p, m). Give it or ``lagrangian``, not both.
     lagrangian : LagrangianBase, optional
-        The alternative to ``hamiltonian``. The problem built from these components builds its Hamiltonian (the
-        ``SeparableHamiltonian`` on a ``SeparableLagrangian``'s control cost, potential and coupling, ``DualHamiltonian``
-        of any other ``LagrangianBase``, which ``as_hamiltonian()`` and ``legendre_transform()`` return too; #3092) and
-        holds it:
-        ``hamiltonian`` stays ``None``, as given, and the derived Hamiltonian is read through
-        ``MFGProblem.hamiltonian_class`` (user ruling, 2026-11-11; #3028).
+        The alternative to ``hamiltonian``. The problem built from these components derives its Hamiltonian from it:
+        the ``SeparableHamiltonian`` on a ``SeparableLagrangian``'s control cost, potential and coupling, and
+        ``DualHamiltonian`` of any other ``LagrangianBase``. The latter's numerical Legendre step reads one point at a
+        time, so the FDM, FVM and semi-Lagrangian schemes, which hand it a batch, raise on it. Under FDM_UPWIND and the
+        FVM schemes a Lagrangian that overrides ``conjugate_argmax`` and ``evaluate_hamiltonian``, both reading a
+        batch, solves. ``hamiltonian`` stays ``None``, as given; the derived one is ``MFGProblem.hamiltonian_class``.
     m_initial : Callable | NDArray
-        Initial density distribution m_0(x).
+        The initial density m_0(x), or its values on the problem's grid.
     u_terminal : Callable | NDArray
-        Terminal value function u_T(x).
+        The terminal value u_T(x), or its values on the problem's grid.
     boundary_conditions : BoundaryConditions, optional
-        Boundary conditions for the domain.
+        The boundary conditions, where the geometry declares none (`ConditionsMixin.get_boundary_conditions`).
     """
 
-    # Class-based Hamiltonian or Lagrangian (Issue #673)
-    hamiltonian: Any = None  # HamiltonianBase instance
-    lagrangian: Any = None  # LagrangianBase instance (auto-converted)
+    # One of the two
+    hamiltonian: Any = None
+    lagrangian: Any = None
 
-    # Initial and terminal conditions
     m_initial: Callable | NDArray | None = None  # m_0(x): initial density
     u_terminal: Callable | NDArray | None = None  # u_T(x): terminal value function
 
-    # The fields below are keyword-only: u_final, once the fifth field, is deleted, and a fifth positional argument
-    # must not land in boundary_conditions.
+    # The fields below are keyword-only: a fifth positional argument must not land in boundary_conditions.
     _: KW_ONLY
 
-    # Boundary conditions
     boundary_conditions: BoundaryConditions | None = None
 
-    # Problem parameters and metadata
     parameters: dict[str, Any] = field(default_factory=dict)
     description: str = "MFG Problem"
     problem_type: str = "mfg"
 
     def __setattr__(self, name: str, value: Any) -> None:
-        """Assign ``name``, refused once a built problem holds these components, private names included (#3018 stage 2,
-        line 66): the build marks what the problem holds (#3092). The boundary conditions are not judged, line 51's
-        allowance (the approver's ruling of 2026-11-30)."""
+        """Assign ``name``, refused once a built problem holds these components, private names included: the build
+        marks what the problem holds. The boundary conditions are not judged here: the routes that do not read them
+        refuse them (`MFGProblem._inputs_read_by_one_route`)."""
         if name != "boundary_conditions" and writes_refused(self):
             advice = _FIELD_ADVICE.get(name, _OWN_DATA_ADVICE)
             raise NotImplementedError(
@@ -162,21 +128,20 @@ class MFGComponents(_RefusesWritesOnceBuilt):
 
     def __post_init__(self):
         """Refuse what does not describe one game: neither a Hamiltonian nor a Lagrangian, both, one a problem composed
-        with its soft wall, or a Hamiltonian that is not a ``HamiltonianBase``. The components hold the fields as given:
-        the problem built from them derives its Hamiltonian and Lagrangian from these fields as they are then
-        (`derive_the_hamiltonian_and_lagrangian`, #3028). In the components= form nothing derived is written into
-        them; a model/domain/conditions problem marks its own (`mark_as_built_from_a_model`)."""
+        with its soft wall, or a Hamiltonian that is not a ``HamiltonianBase``. The components hold the fields as
+        given: the problem built from them derives its Hamiltonian and Lagrangian from these fields as they are then
+        (`derive_the_hamiltonian_and_lagrangian`). In the components= form nothing derived is written into them; a
+        model/domain/conditions problem marks its own (`mark_as_built_from_a_model`)."""
         refuse_what_does_not_describe_one_game(self.hamiltonian, self.lagrangian, "MFGComponents")
 
 
 def own_copy_for_a_problem(components: MFGComponents | None) -> MFGComponents | None:
-    """The copy of ``components`` a problem holds, and its record of its inputs replays (#2702, #3028).
+    """The copy of ``components`` a problem holds, and its record of its inputs replays.
 
-    A construction marks the components it holds as its own, which then refuse an assignment (#3018 stage 2; the build's
-    walk, #3092); into a shallow copy, the mark leaves the caller's components object the caller's to change. Nothing
-    derived is written into them: the problem holds what it derives (#3028). On the copy the build holds each array as a
-    read-only copy and the parameters as a dict that refuses an in-place change (#3092); the other values are shared, and no construction
-    writes into the caller's (#2702's census). ``MFGProblem`` reads this.
+    A construction marks the components it holds as its own, which then refuse an assignment; into a shallow copy,
+    the mark leaves the caller's object the caller's to change. Nothing derived is written into them: the problem
+    holds what it derives. On the copy the build holds each array as a read-only copy and the parameters as a dict
+    that refuses an in-place change; the other values are shared, and no construction writes into the caller's.
     """
     return None if components is None else copy.copy(components)
 
@@ -190,8 +155,8 @@ def _shown_name(components: MFGComponents) -> str:
 class _ComponentsBuiltFromAModel(MFGComponents):
     """The components a model/domain/conditions problem's construction builds from its ``Model`` and ``Conditions``:
     derived, and a description of part of the game, since they hold no field for the Model's ``coupling_cost``,
-    ``terminal_coupling``, ``volatility`` or ``volatility_kind`` (#3028 plan v3, § 4.7). The class adds no field and is
-    the mark: ``copy.copy``, ``copy.deepcopy``, pickle and ``dataclasses.replace`` all keep an object's class, where
+    ``terminal_coupling``, ``volatility`` or ``volatility_kind``. The class adds no field and is the mark:
+    ``copy.copy``, ``copy.deepcopy``, pickle and ``dataclasses.replace`` all keep an object's class, where
     ``dataclasses.replace`` would drop an attribute set on the instance. ``MFGProblem``'s components form refuses it."""
 
     def __repr__(self) -> str:
@@ -201,38 +166,25 @@ class _ComponentsBuiltFromAModel(MFGComponents):
 
 def mark_as_built_from_a_model(components: MFGComponents | None) -> None:
     """Mark ``components`` as the ones a model/domain/conditions problem's construction builds from its Model: their
-    class becomes `_ComponentsBuiltFromAModel`, which adds no field (#3028 plan v3 § 4.7). The construction's one deriver
-    calls it, for a problem built and for one unpickled or copied, whose components a pickle written before the class
-    existed holds as plain ``MFGComponents`` (plan v4, review 2's B2)."""
+    class becomes `_ComponentsBuiltFromAModel`, which adds no field. The construction's one deriver calls it, for a
+    problem built and for one unpickled or copied, whose components a pickle written before the class existed holds
+    as plain ``MFGComponents``."""
     if components is not None and type(components) is MFGComponents:
         components.__class__ = _ComponentsBuiltFromAModel
 
 
-# ============================================================================
-# Hamiltonian Mixin - H, dH_dm, Coupling
-# ============================================================================
+# === Reads of the Hamiltonian ===
 
 
 class HamiltonianMixin:
     """
-    Mixin class providing Hamiltonian evaluation methods.
+    The problem's Hamiltonian and its derivatives read at one grid point, with the momentum given as derivatives of u.
 
-    Provides:
-    - H(): Hamiltonian evaluation
-    - dH_dm(): Hamiltonian derivative w.r.t. density
-
-    Required attributes from the inheriting class:
-    - components: MFGComponents | None
-    - _hamiltonian: the Hamiltonian the problem's construction derived (#3028)
-    - is_custom: bool
-    - tSpace: np.ndarray
-    - spatial_shape: tuple
-    - dimension: int
-    - _get_spatial_grid_internal(): method
-    - _get_num_intervals(): method
+    Read from the inheriting class: ``components``, ``_hamiltonian`` (the one the problem's construction derived),
+    ``tSpace``, ``spatial_shape``, ``dimension``, ``geometry``, ``_get_spatial_grid_internal()``.
     """
 
-    # Type hints for attributes expected from MFGProblem
+    # Declared for a type checker: MFGProblem holds them
     components: MFGComponents | None
     _hamiltonian: Any
     is_custom: bool
@@ -241,11 +193,7 @@ class HamiltonianMixin:
     dimension: int
 
     def _validate_hamiltonian_components(self) -> None:
-        """Validate Hamiltonian-related components.
-
-        Issue #670, #673: Class-based Hamiltonian required - no function-based API.
-        """
-        # Issue #670: components must be provided
+        """Refuse a problem with no components, or with no Hamiltonian."""
         if self.components is None:
             raise ValueError(
                 "MFGComponents must be provided. No default problem is supported.\n\n"
@@ -260,7 +208,6 @@ class HamiltonianMixin:
                 "  problem = MFGProblem(geometry=grid, components=components, ...)"
             )
 
-        # Issue #673: Class-based Hamiltonian required
         if self._hamiltonian is None:
             raise ValueError(
                 "Class-based Hamiltonian must be provided in MFGComponents.\n\n"
@@ -285,25 +232,19 @@ class HamiltonianMixin:
         current_time: float | None = None,
     ) -> float:
         """
-        Hamiltonian function H(t, x, p, m).
-
-        Issue #673: Class-based Hamiltonian API only - no legacy function support.
+        H(t, x, p, m) at one grid point.
 
         Args:
-            x_idx: Grid index (0 to Nx)
-            m_at_x: Density at grid point x_idx
-            derivs: Derivatives - DerivativeTensors or tuple-key dict {(1,): du/dx}
-            t_idx: Time index (optional)
-            x_position: Actual position coordinate (computed from x_idx if not provided)
-            current_time: Actual time value (computed from t_idx if not provided)
-
-        Returns:
-            Hamiltonian value H(t, x, p, m)
+            x_idx: Grid index
+            m_at_x: Density at that point
+            derivs: Derivatives of u: DerivativeTensors, or a dict by multi-index such as {(1,): du/dx}
+            t_idx: Time index, which gives current_time where that is not given; one beyond the time grid reads t = 0
+            x_position: The point itself, read off the grid at x_idx where it is not given
+            current_time: The time; 0 where neither it nor t_idx is given
         """
         if derivs is None:
             raise ValueError("Must provide 'derivs' to H()")
 
-        # Get class-based Hamiltonian
         H_class = self._hamiltonian
         if H_class is None:
             raise ValueError(
@@ -318,13 +259,11 @@ class HamiltonianMixin:
                 "  components = MFGComponents(hamiltonian=H, m_initial=..., u_terminal=...)"
             )
 
-        # Convert derivs to numpy p array for class-based H(t, x, p, m)
         if isinstance(derivs, DerivativeTensors):
             derivs_dict = to_multi_index_dict(derivs)
         else:
             derivs_dict = derivs
 
-        # Extract momentum p from derivs dict
         if derivs_dict:
             dim = max(len(k) for k in derivs_dict) if derivs_dict else 1
             p = np.zeros(dim)
@@ -334,7 +273,6 @@ class HamiltonianMixin:
         else:
             p = np.zeros(1)
 
-        # Compute x_position if not provided
         if x_position is None:
             if isinstance(x_idx, tuple):
                 if self.geometry is not None and self.spatial_shape is not None and len(self.spatial_shape) > 1:
@@ -346,7 +284,6 @@ class HamiltonianMixin:
                 if spatial_grid is not None:
                     x_position = spatial_grid[x_idx]
 
-        # Compute current_time if not provided
         if current_time is None and t_idx is not None:
             current_time = self.tSpace[t_idx] if t_idx < len(self.tSpace) else 0.0
         if current_time is None:
@@ -368,25 +305,19 @@ class HamiltonianMixin:
         current_time: float | None = None,
     ) -> float:
         """
-        Hamiltonian derivative with respect to density dH/dm.
-
-        Issue #673: Class-based Hamiltonian API only - no legacy function support.
+        dH/dm at one grid point.
 
         Args:
-            x_idx: Grid index (0 to Nx)
-            m_at_x: Density at grid point x_idx
-            derivs: Derivatives - DerivativeTensors or tuple-key dict {(1,): du/dx}
-            t_idx: Time index (optional)
-            x_position: Actual position coordinate (computed from x_idx if not provided)
-            current_time: Actual time value (computed from t_idx if not provided)
-
-        Returns:
-            Derivative dH/dm at (t, x, p, m)
+            x_idx: Grid index
+            m_at_x: Density at that point
+            derivs: Derivatives of u: DerivativeTensors, or a dict by multi-index such as {(1,): du/dx}
+            t_idx: Time index, which gives current_time where that is not given; one beyond the time grid reads t = 0
+            x_position: The point itself, read off the grid at x_idx where it is not given
+            current_time: The time; 0 where neither it nor t_idx is given
         """
         if derivs is None:
             raise ValueError("Must provide 'derivs' to dH_dm()")
 
-        # Get class-based Hamiltonian
         H_class = self._hamiltonian
         if H_class is None:
             raise ValueError(
@@ -401,13 +332,11 @@ class HamiltonianMixin:
                 "  components = MFGComponents(hamiltonian=H, m_initial=..., u_terminal=...)"
             )
 
-        # Convert derivs to numpy p array
         if isinstance(derivs, DerivativeTensors):
             derivs_dict = to_multi_index_dict(derivs)
         else:
             derivs_dict = derivs
 
-        # Extract momentum p from derivs dict
         if derivs_dict:
             dim = max(len(k) for k in derivs_dict) if derivs_dict else 1
             p = np.zeros(dim)
@@ -417,7 +346,6 @@ class HamiltonianMixin:
         else:
             p = np.zeros(1)
 
-        # Compute x_position if not provided
         if x_position is None:
             if isinstance(x_idx, tuple):
                 if self.geometry is not None and self.spatial_shape is not None and len(self.spatial_shape) > 1:
@@ -429,7 +357,6 @@ class HamiltonianMixin:
                 if spatial_grid is not None:
                     x_position = spatial_grid[x_idx]
 
-        # Compute current_time if not provided
         if current_time is None and t_idx is not None:
             current_time = self.tSpace[t_idx] if t_idx < len(self.tSpace) else 0.0
         if current_time is None:
@@ -450,33 +377,25 @@ class HamiltonianMixin:
         current_time: float | None = None,
     ) -> np.ndarray:
         """
-        Hamiltonian derivative with respect to momentum dH/dp.
-
-        Issue #673: Class-based Hamiltonian API - reads H.dp().
+        dH/dp at one grid point, an array of one entry per dimension.
 
         Args:
-            x_idx: Grid/point index
-            m_at_x: Density at the point
-            derivs: Derivatives - DerivativeTensors or tuple-key dict
-            t_idx: Time index (optional)
-            x_position: Actual position coordinate (optional)
-            current_time: Actual time value (optional)
-
-        Returns:
-            Array of shape (dimension,) containing dH/dp_i for each dimension.
+            x_idx: Grid index
+            m_at_x: Density at that point
+            derivs: Derivatives of u: DerivativeTensors, or a dict by multi-index such as {(1,): du/dx}
+            t_idx: Time index, which gives current_time where that is not given; one beyond the time grid reads t = 0
+            x_position: The point itself, read off the grid at x_idx where it is not given
+            current_time: The time; 0 where neither it nor t_idx is given
         """
-        # Get class-based Hamiltonian
         H_class = self._hamiltonian
         if H_class is None:
             raise ValueError("Class-based Hamiltonian must be provided in MFGComponents.")
 
-        # Convert derivs to numpy p array
         if isinstance(derivs, DerivativeTensors):
             derivs_dict = to_multi_index_dict(derivs)
         else:
             derivs_dict = derivs
 
-        # Extract momentum p from derivs dict
         if derivs_dict:
             dim = max(len(k) for k in derivs_dict) if derivs_dict else 1
             p = np.zeros(dim)
@@ -486,13 +405,11 @@ class HamiltonianMixin:
         else:
             p = np.zeros(1)
 
-        # Compute x_position if not provided
         if x_position is None:
             spatial_grid = self._get_spatial_grid_internal()
             if spatial_grid is not None:
                 x_position = spatial_grid[x_idx]
 
-        # Compute current_time if not provided
         if current_time is None and t_idx is not None:
             current_time = self.tSpace[t_idx] if t_idx < len(self.tSpace) else 0.0
         if current_time is None:
@@ -504,31 +421,18 @@ class HamiltonianMixin:
         return H_class.evaluate_dp(HEvalState(x=x, m=m_at_x, p=p, t=current_time))
 
 
-# ============================================================================
-# Conditions Mixin - Initial, Final, Boundary Conditions
-# ============================================================================
+# === The initial, terminal and boundary conditions ===
 
 
 class ConditionsMixin:
     """
-    Mixin class providing initial/final/boundary condition methods.
+    The initial density and the terminal value on the problem's grid, and the boundary conditions its solvers share.
 
-    Provides:
-    - _setup_custom_initial_density(): Initial density setup
-    - _setup_custom_final_value(): Final value setup
-    - get_boundary_conditions(): Boundary condition access
-
-    Required attributes from the inheriting class:
-    - components: MFGComponents | None
-    - is_custom: bool
-    - m_init: np.ndarray
-    - u_fin: np.ndarray
-    - dimension: int
-    - _get_spatial_grid_internal(): method
-    - _get_num_intervals(): method
+    Read from the inheriting class: ``components``, ``dimension``, ``geometry``, ``tSpace``, the arrays ``m_initial``
+    and ``u_terminal`` it writes into, ``_get_spatial_grid_internal()`` and ``_get_num_intervals()``.
     """
 
-    # Type hints for attributes expected from MFGProblem
+    # Declared for a type checker: MFGProblem holds them
     components: MFGComponents | None
     is_custom: bool
     m_init: np.ndarray
@@ -537,9 +441,9 @@ class ConditionsMixin:
     geometry: GeometryProtocol
 
     def _condition_on_grid(self, condition: Any, time_value: float, role: str) -> NDArray | None:
-        """``condition`` on the problem's grid, read by the names it declares at ``time_value`` if it declares time
-        (#2431, #2875), or None with no grid to read it on. The grid is its first batch, so its reads are compared here.
-        On a network it is read at each node instead, with the node as x (#1472)."""
+        """``condition`` on the problem's grid, read by the names it declares at ``time_value`` if it declares time, or
+        None with no grid to read it on. The grid is its first batch, so its reads are compared here. On a network it
+        is read at each node instead, with the node as x."""
         bound = _remembered(condition, CONDITION_SLOTS, role)
         if "x" not in bound.passes:
             advice = keeping_what_it_froze(condition, "Name its space parameter x")
@@ -564,18 +468,18 @@ class ConditionsMixin:
         return np.asarray(bound(t=time_value, x=coordinate_tuple(grid, ndim)), dtype=float)
 
     def _setup_custom_initial_density(self) -> None:
-        """Setup custom initial density function m_0(x)."""
+        """Write the components' initial density into ``m_initial``."""
         if self.components is None or self.components.m_initial is None:
             return
 
         m_initial = self.components.m_initial
 
-        # Issue #681: Handle NDArray m_initial (shape validated in _initialize_functions)
+        # An array's shape is checked before this, by `validate_components`
         if isinstance(m_initial, np.ndarray):
             self.m_initial.flat[:] = m_initial.flat[: len(self.m_initial.flat)]
             return
 
-        # Issue #672: Remove silent clamping - validation happens in _initialize_functions()
+        # Values are not moved: `_initialize_functions` checks them
         values = self._condition_on_grid(m_initial, 0.0, "m_initial")
         if values is None:
             import warnings
@@ -590,13 +494,13 @@ class ConditionsMixin:
         self.m_initial.flat[:] = np.broadcast_to(values.ravel() if values.size > 1 else values, (self.m_initial.size,))
 
     def _setup_custom_final_value(self) -> None:
-        """Setup custom final value function u_T(x), read at the terminal time if it declares time."""
+        """Write the components' terminal value into ``u_terminal``, read at the terminal time if it declares time."""
         if self.components is None or self.components.u_terminal is None:
             return
 
         u_terminal = self.components.u_terminal
 
-        # Issue #681: Handle NDArray u_terminal (shape validated in _initialize_functions)
+        # An array's shape is checked before this, by `validate_components`
         if isinstance(u_terminal, np.ndarray):
             self.u_terminal.flat[:] = u_terminal.flat[: len(self.u_terminal.flat)]
             return
@@ -618,11 +522,11 @@ class ConditionsMixin:
         )
 
     def get_boundary_conditions(self) -> BoundaryConditions | Any:
-        """The BC this problem's solvers share: the one owner of which channel supplies it (#2530, row B9).
+        """The BC this problem's solvers share: the one owner of which channel supplies it.
 
         A solver handed its own BC uses that one (`BaseMFGSolver._lookup_boundary_conditions`); every other reader
-        asks here, so the HJB and the FP of one problem read one BC. A graph geometry's node BCs are its own (#1471):
-        the owner returns them, None included, and a components BC beside them is refused.
+        asks here, so the HJB and the FP of one problem read one BC. A graph geometry's node BCs are its own: the
+        owner returns them, None included, and a components BC beside them is refused.
 
         - The geometry's BC, when the geometry declares one: ``has_explicit_boundary_conditions`` on a `Geometry`,
           and a BC from ``get_boundary_conditions`` on any other `GeometryProtocol`, whose contract answers None
@@ -631,18 +535,17 @@ class ConditionsMixin:
           (`BoundaryConditions.declares_the_same_as`); two that differ are refused by name. On the
           ``spatial_bounds=`` route the grid is built with the components BC (`MFGProblem._init_grid`), so there
           the two are one.
-        - The components BC, on a geometry that declares none: an implicit domain, a point cloud, a mesh with no
-          BC attached. It is refused where part of it would be dropped on this geometry
-          (`wrapped_axes`), and so is one bound to another grid whose periodic axes
-          differ from this geometry's; it keeps its own binding (#3125).
-        - A geometry periodic on every axis, a torus, answers ``BoundaryConditions(dimension=d)``, bound to it: it has
-          no face to condition (#3125). This comes before the geometry's own default, which on a torus is one it has
-          no face for.
+        - The components BC, on a geometry that declares none: an implicit domain, a point cloud, a mesh with no BC
+          attached. It is refused where part of it would be dropped on this geometry (`wrapped_axes`), and so is one
+          bound to another grid whose periodic axes differ from this geometry's; it keeps its own binding.
+        - A geometry periodic on every axis, a torus, answers ``BoundaryConditions(dimension=d)``, bound to it: it
+          has no face to condition. This comes before the geometry's own default, which on a torus is one it has no
+          face for.
         - The geometry's own default, where it has one.
-        - Otherwise no channel declares a BC, and it is refused by name (#2589).
+        - Otherwise no channel declares a BC, and it is refused by name.
 
-        A FLUX in the BC it returns is refused (`refuse_shared_flux`): it is the FP's alone, given to the FP solver as
-        its own BC (#2581, user ruling 2026-10-09, B-2).
+        A FLUX in the BC it returns is refused (`refuse_shared_flux`): it is the FP's alone, given to the FP solver
+        as its own BC.
         """
         from mfgarchon.geometry.base import Geometry, GraphGeometry
         from mfgarchon.geometry.boundary.bc_utils import refuse_shared_flux
@@ -661,7 +564,7 @@ class ConditionsMixin:
             geometry_declares = geometry.has_explicit_boundary_conditions()
         else:
             geometry_declares = geometry is not None and geometry.get_boundary_conditions() is not None
-        # One exit: every channel's BC leaves through the FLUX refusal (B-2), which passes a network's node BCs through.
+        # One exit: every channel's BC leaves through the FLUX refusal, which passes a network's node BCs through.
         if isinstance(geometry, GraphGeometry):
             bc = geometry.get_boundary_conditions()
         elif geometry_declares:

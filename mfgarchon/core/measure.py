@@ -1,21 +1,5 @@
 """
-Measure representations for MFG on measure space (Layer 2).
-
-Provides the ``MeasureRepresentation`` Protocol and concrete implementations
-for representing probability measures mu in P_2(R^d). These are the building
-blocks for:
-- Master Equation: v(t, x, mu) where mu is a measure argument
-- Common Noise PDE: conditional measures mu^theta evolving in measure space
-- Lions derivative: delta U / delta m computed via measure perturbation
-
-Issue #956: Layer 2 alignment.
-
-Current implementations:
-    - ParticleMeasure: empirical measure m_N = (1/N) sum_i w_i delta_{y_i}
-
-Planned (not yet implemented):
-    - BasisExpansionMeasure: density expanded in basis (d <= 2)
-    - NeuralMeasure: neural network parametrization (high-dimensional)
+A probability measure on R^d as an object: the protocol, and the weighted particle measure.
 """
 
 from __future__ import annotations
@@ -36,54 +20,31 @@ logger = get_logger(__name__)
 
 @runtime_checkable
 class MeasureRepresentation(Protocol):
-    """Protocol for probability measure representations.
-
-    Any object satisfying this protocol can be used as a measure argument
-    in MFG solvers operating on measure space (Layer 2).
-
-    Methods:
-        to_density: Project measure onto a spatial grid as density array.
-        total_mass: Return total mass (should be 1.0 for probability measures).
-        dimension: Spatial dimension of the measure support.
-    """
+    """A probability measure on R^d: its density at given points, its mass and its dimension."""
 
     def to_density(self, grid_points: NDArray) -> NDArray:
-        """Project measure onto spatial grid as density array.
-
-        Args:
-            grid_points: Spatial grid, shape (N,) for 1D or (N, d) for dD.
-
-        Returns:
-            Density values at grid points, shape (N,).
-        """
+        """The density at the given points, shape (N,), for points of shape (N,) in 1D or (N, d) in dD."""
         ...
 
     def total_mass(self) -> float:
-        """Return total mass of the measure."""
+        """Total mass, 1 for a probability measure."""
         ...
 
     @property
     def dimension(self) -> int:
-        """Spatial dimension of the measure support."""
+        """Spatial dimension d."""
         ...
 
 
 class ParticleMeasure:
-    """Empirical measure: m_N = sum_i w_i delta_{y_i}.
-
-    Represents a probability measure as a weighted sum of Dirac masses
-    at particle positions. This is the natural representation for:
-    - Monte Carlo methods (common noise sampling)
-    - N-player game convergence
-    - Particle-based FP solvers
-    - Functional derivative computation via position perturbation
+    """A weighted sum of Dirac masses, sum_i w_i delta_{y_i}.
 
     Parameters
     ----------
     positions : NDArray
         Particle positions, shape (N,) for 1D or (N, d) for dD.
     weights : NDArray | None
-        Particle weights, shape (N,). Default: uniform 1/N.
+        Particle weights, shape (N,), divided by their sum. Default: uniform 1/N. Their signs are not checked.
 
     Example
     -------
@@ -126,20 +87,18 @@ class ParticleMeasure:
         return self._dim
 
     def total_mass(self) -> float:
-        """Total mass (should be 1.0 for probability measure)."""
+        """Total mass, 1 by the constructor's division."""
         return float(self._weights.sum())
 
     def to_density(self, grid_points: NDArray, bandwidth: float | None = None) -> NDArray:
-        """Project onto spatial grid via kernel density estimation.
+        """The density at the given points by a Gaussian kernel estimate, shape (M,).
 
-        Uses Gaussian KDE with bandwidth selected by Scott's rule if not specified.
+        The estimate is over R^d and knows no domain, so part of its mass lies outside a bounded one.
 
         Args:
-            grid_points: Grid points, shape (M,) for 1D or (M, d) for dD.
-            bandwidth: KDE bandwidth. None = Scott's rule: h = N^{-1/(d+4)} * std.
-
-        Returns:
-            Density values at grid points, shape (M,).
+            grid_points: Points, shape (M,) for 1D or (M, d) for dD.
+            bandwidth: The kernel's width h. None takes N^{-1/(d+4)} times the standard deviation of the positions,
+                unweighted and averaged over the axes; for particles all at one place, 0.1 with a warning.
         """
         grid = np.asarray(grid_points, dtype=float)
         if grid.ndim == 1:
@@ -148,33 +107,30 @@ class ParticleMeasure:
         if self._dim == 1:
             return self._kde_1d(grid[:, 0], bandwidth)
 
-        # General dD KDE
         return self._kde_nd(grid, bandwidth)
 
     def _kde_1d(self, x: NDArray, bandwidth: float | None) -> NDArray:
-        """1D kernel density estimation."""
+        """The estimate on a line."""
         positions = self._positions[:, 0]
         if bandwidth is None:
             std = np.std(positions)
             if std > 0:
                 bandwidth = std * self._n_particles ** (-1 / 5)
             else:
-                # Issue #1071: degenerate cloud (zero spread) — fall back to a fixed bandwidth
-                # to avoid div-by-zero, but surface it (the density estimate is unreliable).
+                # Every particle at one place: a fixed width, with a warning
                 logger.warning(
                     "MeasureField 1D KDE: particle cloud has zero spread (std=0, degenerate); "
                     "using fallback bandwidth 0.1 — the density estimate is unreliable."
                 )
                 bandwidth = 0.1
 
-        # Gaussian kernel: K(u) = (1/sqrt(2*pi)) * exp(-u^2/2)
-        # density(x) = sum_i w_i * K((x - y_i) / h) / h
-        diff = x[:, None] - positions[None, :]  # (M, N)
+        # density(x) = sum_i w_i K((x - y_i) / h) / h, with K the standard normal density
+        diff = x[:, None] - positions[None, :]
         kernel_vals = np.exp(-0.5 * (diff / bandwidth) ** 2) / (bandwidth * np.sqrt(2 * np.pi))
-        return kernel_vals @ self._weights  # (M,)
+        return kernel_vals @ self._weights
 
     def _kde_nd(self, x: NDArray, bandwidth: float | None) -> NDArray:
-        """General dD kernel density estimation (product kernel)."""
+        """The estimate in d dimensions, with one width for every axis."""
         d = self._dim
         if bandwidth is None:
             std = np.std(self._positions, axis=0).mean()
@@ -191,36 +147,31 @@ class ParticleMeasure:
         M = x.shape[0]
         density = np.zeros(M)
         for i in range(self._n_particles):
-            diff = x - self._positions[i]  # (M, d)
-            sq_dist = np.sum(diff**2, axis=1)  # (M,)
+            diff = x - self._positions[i]
+            sq_dist = np.sum(diff**2, axis=1)
             kernel_vals = np.exp(-0.5 * sq_dist / bandwidth**2) / (bandwidth * np.sqrt(2 * np.pi)) ** d
             density += self._weights[i] * kernel_vals
         return density
 
     def wasserstein_distance(self, other: ParticleMeasure, p: int = 2) -> float:
-        """Compute p-Wasserstein distance to another ParticleMeasure.
+        """The distance W_p to another particle measure, for p = 1 or 2.
 
-        For 1D with equal weights, uses the exact formula via sorted quantiles:
-            W_p(mu, nu) = (int_0^1 |F_mu^{-1}(t) - F_nu^{-1}(t)|^p dt)^{1/p}
+        Exact on a line, from the quantile functions, and in any dimension between two measures of equally many
+        particles with uniform weights, as an assignment problem. Otherwise it is the entropic approximation of
+        regularization 0.1 (`_sinkhorn_distance`), whose square at p = 2 is off by a size of order 0.1: between two
+        listings of one measure it is not 0.
 
-        For general case (nD or unequal weights), uses the discrete optimal
-        transport formulation via scipy.optimize.linear_sum_assignment on
-        the pairwise cost matrix.
-
-        Args:
-            other: Another ParticleMeasure.
-            p: Order of Wasserstein distance (1 or 2). Default 2.
-
-        Returns:
-            W_p(self, other) >= 0.
+        Two measures of equally many particles whose weight arrays agree in order are taken as uniform, on a line
+        too, so the result is wrong where they are not. In more than one dimension a p other than 1 and 2 is not
+        refused, and gives a wrong number.
 
         Raises:
-            ValueError: If dimensions don't match.
+            ValueError: If the dimensions differ.
         """
         if self._dim != other._dim:
             raise ValueError(f"Dimension mismatch: {self._dim} vs {other._dim}")
 
-        # 1D with equal uniform weights: exact sorted quantile formula
+        # Equally many particles, weights taken as uniform, on a line: the sorted positions pair
         if self._dim == 1 and self._n_particles == other._n_particles and np.allclose(self._weights, other._weights):
             x_sorted = np.sort(self._positions[:, 0])
             y_sorted = np.sort(other._positions[:, 0])
@@ -228,15 +179,13 @@ class ParticleMeasure:
                 return float(np.mean(np.abs(x_sorted - y_sorted)))
             return float(np.mean(np.abs(x_sorted - y_sorted) ** p) ** (1.0 / p))
 
-        # General case: discrete OT via assignment problem
-        # Cost matrix: C_{ij} = |x_i - y_j|^p
-        diff = self._positions[:, None, :] - other._positions[None, :, :]  # (N, M, d)
-        cost = np.sum(diff**2, axis=2)  # (N, M) squared distances
+        # Otherwise the cost |x_i - y_j|^p, for p = 1 and 2
+        diff = self._positions[:, None, :] - other._positions[None, :, :]
+        cost = np.sum(diff**2, axis=2)
         if p == 1:
             cost = np.sqrt(cost)
-        # For p=2: cost is already |x-y|^2, take p-th root at the end
 
-        # Equal weights: use linear_sum_assignment (Hungarian algorithm)
+        # Equally many particles, weights taken as uniform: an assignment problem
         if self._n_particles == other._n_particles and np.allclose(self._weights, other._weights):
             from scipy.optimize import linear_sum_assignment
 
@@ -246,7 +195,6 @@ class ParticleMeasure:
                 return float(np.sqrt(total_cost))
             return float(total_cost ** (1.0 / p))
 
-        # Unequal weights or different N: use scipy 1D or POT if available
         if self._dim == 1:
             from scipy.stats import wasserstein_distance as _w1d
 
@@ -259,32 +207,29 @@ class ParticleMeasure:
                         v_weights=other._weights,
                     )
                 )
-            # For p=2, 1D: use quantile integration
-            # Approximate via sorted weighted quantiles
             return self._wasserstein_1d_weighted(other, p)
 
-        # nD unequal weights: Sinkhorn-regularized OT (pure numpy)
         if p == 1:
             return self._sinkhorn_distance(cost, self._weights, other._weights, reg=0.1)
-        # p=2: cost matrix is squared distances, Sinkhorn on it gives W_2^2
         return float(np.sqrt(self._sinkhorn_distance(cost, self._weights, other._weights, reg=0.1)))
 
     @staticmethod
     def _sinkhorn_distance(
         cost: NDArray, a: NDArray, b: NDArray, reg: float = 0.1, max_iter: int = 500, tol: float = 1e-9
     ) -> float:
-        """Sinkhorn-regularized OT distance (pure numpy, no external deps).
+        """The transport cost of the entropically regularized plan, by Sinkhorn's iteration.
 
-        For large N where Hungarian O(N^3) is too slow. Complexity O(N^2 / reg).
-        Approximation improves as reg -> 0 (but numerical stability degrades).
+        The plan spreads mass over a width set by ``reg``, so the cost exceeds the optimal one. With a small
+        ``reg`` the kernel exp(-cost / reg) underflows. It returns the last iterate where ``max_iter`` is reached,
+        without a warning.
 
         Args:
             cost: Cost matrix, shape (N, M).
             a: Source weights, shape (N,), sum to 1.
             b: Target weights, shape (M,), sum to 1.
-            reg: Entropic regularization. Smaller = more accurate.
+            reg: Entropic regularization, in the cost's unit.
             max_iter: Maximum Sinkhorn iterations.
-            tol: Convergence tolerance on marginal error.
+            tol: Largest change of the scaling vector u at which the iteration stops.
         """
         K = np.exp(-cost / reg)
         u = np.ones_like(a)
@@ -298,8 +243,7 @@ class ParticleMeasure:
         return float(np.sum(P * cost))
 
     def _wasserstein_1d_weighted(self, other: ParticleMeasure, p: int) -> float:
-        """1D Wasserstein-p for weighted empirical measures via quantile matching."""
-        # Sort both by position
+        """W_p on a line for any weights, from the quantile functions."""
         idx_self = np.argsort(self._positions[:, 0])
         idx_other = np.argsort(other._positions[:, 0])
 
@@ -308,11 +252,10 @@ class ParticleMeasure:
         y = other._positions[idx_other, 0]
         w_y = other._weights[idx_other]
 
-        # Merge CDFs and compute integral
+        # Both quantile functions are constant between consecutive levels
         cdf_x = np.cumsum(w_x)
         cdf_y = np.cumsum(w_y)
 
-        # Piecewise constant quantile functions
         all_levels = np.unique(np.concatenate([np.array([0.0]), cdf_x, cdf_y, np.array([1.0])]))
         cost = 0.0
         for i in range(len(all_levels) - 1):
@@ -330,21 +273,17 @@ class ParticleMeasure:
         grid_points: NDArray,
         n_particles: int | None = None,
     ) -> ParticleMeasure:
-        """Construct ParticleMeasure from grid density via weighted sampling.
+        """The measure with a particle at each node of positive density, weighted in proportion to the density there.
 
-        Converts a density array m(x_i) on a grid to a particle representation
-        by placing particles at grid points with weights proportional to m(x_i).
+        The weights are the nodal values alone, without quadrature weights: on a graded grid it is another measure.
 
         Args:
-            density: Density values, shape (N,). A value past the round-off gate below zero, or a non-finite one, is
-                refused (#2845): a measure holds neither, and dropping it would be a repair. A negative at round-off
+            density: Density values, shape (N,). A value past the round-off gate below zero, or a non-finite one,
+                is refused: a measure holds neither, and dropping it would be a repair. A negative at round-off
                 counts as zero, by `clip_nonnegative_or_raise`.
             grid_points: Grid point positions, shape (N,) for 1D or (N, d) for dD.
-            n_particles: If None, use all grid points with non-zero density.
-                If specified, subsample to n_particles by importance sampling.
-
-        Returns:
-            ParticleMeasure with particles at grid points.
+            n_particles: If given, the nodes of largest density alone are kept, this many, and the rest of the mass
+                is dropped before the weights are divided by their sum.
         """
         density = np.asarray(density, dtype=float).ravel()
         if not np.all(np.isfinite(density)):
@@ -364,13 +303,11 @@ class ParticleMeasure:
         if grid.ndim == 1:
             grid = grid.reshape(-1, 1)
 
-        # Filter zero-density points
         mask = density > 0
         positions = grid[mask]
         weights = density[mask]
 
         if n_particles is not None and n_particles < len(positions):
-            # Importance sampling: keep top-n by weight
             top_idx = np.argsort(weights)[-n_particles:]
             positions = positions[top_idx]
             weights = weights[top_idx]

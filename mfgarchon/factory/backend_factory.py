@@ -1,7 +1,7 @@
 """
-Backend Factory for MFGarchon
+Computational backends by name, or by a problem's size.
 
-Factory methods for creating computational backends with appropriate configurations.
+A backend made here is not handed to a solver by this module: a solver takes one through its own ``backend`` argument.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from mfgarchon.backends import create_backend, get_available_backends, get_backe
 
 
 class BackendFactory:
-    """Factory for creating and managing computational backends."""
+    """Backends by name, by a problem's size, and a timing of the ones installed."""
 
     @staticmethod
     def create_backend(backend_name: str = "auto", **kwargs: Any) -> BaseBackend:
@@ -37,39 +37,37 @@ class BackendFactory:
     @staticmethod
     def create_optimal_backend(problem: MFGProblem, prefer_gpu: bool = True, precision: str = "float64") -> BaseBackend:
         """
-        Create optimal backend based on problem characteristics.
+        JAX where it is installed and either ``prefer_gpu`` or the problem has more than 100000 space-time nodes;
+        NumPy otherwise. The threshold is not measured.
 
         Args:
             problem: MFG problem instance
-            prefer_gpu: Whether to prefer GPU acceleration
+            prefer_gpu: Ask JAX for a GPU device. With JAX installed and no GPU, that raises RuntimeError.
             precision: Numerical precision
 
         Returns:
-            Optimal backend for the problem
+            Backend instance
         """
         available = get_available_backends()
 
-        # Problem size analysis
         grid_shape = problem.geometry.get_grid_shape()
         total_size = int(np.prod(grid_shape)) * problem.Nt
         is_large_problem = total_size > 100000
 
-        # Backend selection logic
         if available.get("jax", False) and (is_large_problem or prefer_gpu):
-            # Use JAX for large problems or when GPU is preferred
             device = "gpu" if prefer_gpu else "auto"
             return create_backend("jax", device=device, precision=precision)
         else:
-            # Use NumPy for small problems or when JAX unavailable
             return create_backend("numpy", precision=precision)
 
     @staticmethod
     def benchmark_backends(problem: MFGProblem, backends: list | None = None) -> dict[str, Any]:
         """
-        Benchmark available backends on a given problem.
+        Time the creation of three arrays, a difference and a trapezoid rule on each backend. It runs no solver, so
+        the times say nothing of a solve's.
 
         Args:
-            problem: Test problem for benchmarking
+            problem: Problem whose grid's first axis sizes the arrays
             backends: List of backends to test (default: all available)
 
         Returns:
@@ -85,24 +83,20 @@ class BackendFactory:
 
         for backend_name in backends:
             try:
-                # Create backend
                 backend = create_backend(backend_name)
 
-                # Simple benchmark: create arrays and do basic operations
                 start_time = time.perf_counter()
 
-                # Test array creation
                 grid_shape = problem.geometry.get_grid_shape()
                 bounds = problem.geometry.get_bounds()
                 U = backend.zeros((grid_shape[0],))
                 M = backend.ones((grid_shape[0],))
                 x_grid = backend.linspace(bounds[0][0], bounds[1][0], grid_shape[0])
 
-                # Test basic operations
                 for _ in range(10):
                     U_grad = backend.diff(U)
                     backend.trapezoid(M, x=x_grid)
-                    U = U + 0.01 * U_grad[:-1]  # Simple update
+                    U = U + 0.01 * U_grad[:-1]
 
                 end_time = time.perf_counter()
 
@@ -125,7 +119,8 @@ class BackendFactory:
     @staticmethod
     def get_backend_recommendations(problem: MFGProblem) -> dict[str, Any]:
         """
-        Get backend recommendations based on problem characteristics.
+        Backends to consider for a problem: a list by its number of space-time nodes, less those not installed. The
+        thresholds and the reasons are not measurements.
 
         Args:
             problem: MFG problem to analyze
@@ -144,7 +139,6 @@ class BackendFactory:
             "recommendations": [],
         }
 
-        # Size-based recommendations
         if total_size < 1000:
             recommendations["recommendations"].append(
                 {
@@ -170,7 +164,7 @@ class BackendFactory:
                     "priority": 2,
                 }
             )
-        else:  # Large problems
+        else:
             if available.get("jax", False):
                 recommendations["recommendations"].append(
                     {
@@ -198,15 +192,15 @@ class BackendFactory:
 
 def create_backend_for_problem(problem: MFGProblem, backend: str = "auto", **kwargs: Any) -> BaseBackend:
     """
-    Convenience function to create backend for a specific problem.
+    The backend named ``backend``, or under "auto" the one `BackendFactory.create_optimal_backend` picks.
 
     Args:
         problem: MFG problem instance
-        backend: Backend type or "auto" for automatic selection
+        backend: Backend type or "auto"
         **kwargs: Backend configuration
 
     Returns:
-        Configured backend instance
+        Backend instance
     """
     if backend == "auto":
         return BackendFactory.create_optimal_backend(problem, **kwargs)

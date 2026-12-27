@@ -1,14 +1,9 @@
 """
-Model and Conditions classes: the model/domain/conditions form of MFGProblem.
+``Model`` and ``Conditions``, which describe a game in the model/domain/conditions form of `MFGProblem`, and the one
+derivation of a problem's Hamiltonian and Lagrangian.
 
-These dataclasses separate the mathematical description of an MFG problem
-into orthogonal components:
-
-- Model: Game rules (Hamiltonian/Lagrangian + diffusion + coupling)
-- Conditions: Problem data (time horizon + initial/terminal conditions)
-
-Design doc: mfg-research/docs/archon-notes/development/API_V1_DESIGN.md
-Issue: derrring/MFGArchon#875
+A ``Model`` holds the rules of the game: the Hamiltonian, the volatility and the coupling costs. ``Conditions`` holds
+the horizon and the initial and terminal conditions. Neither holds a grid.
 """
 
 from __future__ import annotations
@@ -38,7 +33,7 @@ UNREAD_DRIFT = (
 )
 
 
-# The mark a problem's construction sets on the walled Hamiltonian and the composed potential (#3028)
+# The mark a problem's construction sets on the walled Hamiltonian and the composed potential
 _COMPOSED_BY_A_PROBLEM = "_composed_by_a_problem"
 # What a door given neither description advises, one example per door
 _ONE_DESCRIPTION_EXAMPLE = {
@@ -49,8 +44,8 @@ _ONE_DESCRIPTION_EXAMPLE = {
 
 def mark_as_composed_by_a_problem(operator: object) -> None:
     """Mark what a problem's construction composed with its soft wall, the walled Hamiltonian and the composed potential
-    function, which `refuse_what_does_not_describe_one_game` refuses as an input (#3028). The Lagrangian is not marked:
-    it holds the composed potential, so it is found through the potential's mark, as an operator another method builds
+    function, which `refuse_what_does_not_describe_one_game` refuses as an input. The Lagrangian is not marked: it
+    holds the composed potential, so it is found through the potential's mark, as an operator another method builds
     around it (``as_hamiltonian``, ``regularize``) is."""
     operator.__dict__[_COMPOSED_BY_A_PROBLEM] = True
 
@@ -79,8 +74,8 @@ def _composed_by_a_problem(given: object) -> bool:
     return False
 
 
-#: Where each door's refusal of a composed operator advises the description that problem was given (#3028): the model form
-#: takes no Lagrangian (#2429), so a problem given one is built in the components= form
+#: Where each door's refusal of a composed operator advises the description that problem was given: the model form takes
+#: no Lagrangian (#2429), so a problem given one is built in the components= form
 _DESCRIPTION_GIVEN = {
     "MFGComponents": "problem.components.hamiltonian or problem.components.lagrangian, whichever is not None",
     "Model": (
@@ -93,12 +88,12 @@ _DESCRIPTION_GIVEN = {
 def refuse_what_does_not_describe_one_game(hamiltonian: object, lagrangian: object, door: str) -> None:
     """The refusals of what does not describe one game, read by each door a Hamiltonian or Lagrangian is given at:
     ``Model``, ``MFGComponents``, and a problem's construction, which derives from its own components' fields as they
-    are then (`derive_the_hamiltonian_and_lagrangian`, #3028). ``door`` names it.
+    are then (`derive_the_hamiltonian_and_lagrangian`). ``door`` names it.
 
     - **Neither** is given.
-    - **Both** are given (#2901): each reader would take one of them, and nothing would compare the two.
-    - **One a problem composed** with its soft wall, as ``problem.hamiltonian_class`` and ``problem.lagrangian_class``
-      hand it out (`mark_as_composed_by_a_problem`, #3028).
+    - **Both** are given: each reader would take one of them, and nothing would compare the two.
+    - **One a problem composed** with its soft wall, as ``problem.hamiltonian_class`` and
+      ``problem.lagrangian_class`` hand it out (`mark_as_composed_by_a_problem`).
     - **A Hamiltonian that is not a** ``HamiltonianBase``.
     """
     from mfgarchon.core.hamiltonian import HamiltonianBase
@@ -133,8 +128,8 @@ def refuse_what_does_not_describe_one_game(hamiltonian: object, lagrangian: obje
 
 class Derived(NamedTuple):
     """What `derive_the_hamiltonian_and_lagrangian` returns: the Hamiltonian every route of the problem solves, the
-    Lagrangian a route may price beside it or ``None``, and, where a soft wall was composed, the Hamiltonian before the
-    wall, which the construction reads the wall back against (#2901), else ``None``."""
+    Lagrangian a route may price beside it or ``None``, and, where a soft wall was composed, the Hamiltonian before
+    the wall, which the construction reads the wall back against, else ``None``."""
 
     hamiltonian: Any
     lagrangian: Any
@@ -150,11 +145,11 @@ def derive_the_hamiltonian_and_lagrangian(
     state_penalty_scale: float = 1.0,
 ) -> Derived:
     """The Hamiltonian and Lagrangian a problem's routes read, derived from the one description it was given: the one
-    derivation (#3028, #3092). ``MFGProblem``'s one deriver, `_derive_what_the_routes_read`, alone calls it, for a
-    problem built and for one unpickled or copied, with the fields its own components hold then, its geometry where it
-    is a network (``MFGProblem.is_network``), and its soft wall. The fields are judged here first
-    (`refuse_what_does_not_describe_one_game`), so a field assigned after ``MFGComponents.__post_init__`` and before the
-    problem is built is read, and judged, as it is then.
+    derivation. ``MFGProblem``'s one deriver, `_derive_what_the_routes_read`, alone calls it, for a problem built and
+    for one unpickled or copied, with the fields its own components hold then, its geometry where it is a network
+    (``MFGProblem.is_network``), and its soft wall. The fields are judged here first
+    (`refuse_what_does_not_describe_one_game`), so a field assigned after ``MFGComponents.__post_init__`` and before
+    the problem is built is read, and judged, as it is then.
 
     - **The Hamiltonian:** the one given; for a ``LagrangianBase``, the one the library builds from it
       (`the_hamiltonian_of`), which reads none of its methods; for another Lagrangian, none. On a network it is bound
@@ -179,13 +174,13 @@ def derive_the_hamiltonian_and_lagrangian(
 
 
 def _what_a_route_may_price_beside(hamiltonian: Any, lagrangian: Any) -> Any:
-    """The Lagrangian a route may price beside ``hamiltonian``, the one a problem solves, or ``None`` (#3092): one rule
-    for both descriptions.
+    """The Lagrangian a route may price beside ``hamiltonian``, the one a problem solves, or ``None``: one rule for both
+    descriptions.
 
-    - **A separable game**, given as a ``SeparableHamiltonian`` or as a ``SeparableLagrangian``: a ``SeparableLagrangian``
-      built on the Hamiltonian's own control cost, potential and coupling, where the cost stands for it as the library
-      ships both (`why_the_cost_is_not_the_hamiltonians`, user ruling 2026-11-11). A subclass of either, or a user's
-      cost, would have HJB-SL's DPP solve another Hamiltonian.
+    - **A separable game**, given as a ``SeparableHamiltonian`` or as a ``SeparableLagrangian``: a
+      ``SeparableLagrangian`` built on the Hamiltonian's own control cost, potential and coupling, where the cost
+      stands for it as the library ships both (`why_the_cost_is_not_the_hamiltonians`). A subclass of either, or a
+      user's cost, would have HJB-SL's DPP solve another Hamiltonian.
     - **Another** ``LagrangianBase``: the given one, where neither its class nor its instance overrides
       ``conjugate_argmax`` or ``evaluate_hamiltonian``, so that its Hamiltonian, ``DualHamiltonian(lagrangian)``, is
       the owner's step over the ``__call__`` and box a route prices.
@@ -211,10 +206,10 @@ def _what_a_route_may_price_beside(hamiltonian: Any, lagrangian: Any) -> Any:
 
 
 def _bound_to_its_network(hamiltonian: Any, network: NetworkGeometry) -> Any:
-    """On a network, the problem's Hamiltonian is the `NetworkHamiltonian` it is given, bound to its network geometry
-    (#1472); a Hamiltonian that is not a network's is refused by name, since the network solvers read a
-    `NetworkHamiltonian`'s methods, and so is a subclass of it, until #2901 states which of its methods they read. The
-    components' field is left as given, as with a composed Hamiltonian (#2702, #3028)."""
+    """On a network, the problem's Hamiltonian is the `NetworkHamiltonian` it is given, bound to its network geometry.
+    A Hamiltonian that is not a network's is refused by name, since the network solvers read a
+    `NetworkHamiltonian`'s methods, and so is a subclass of it. The components' field is left as given, as with a
+    composed Hamiltonian."""
     from mfgarchon.extensions.topology import NetworkHamiltonian
 
     if not isinstance(hamiltonian, NetworkHamiltonian):
@@ -234,36 +229,28 @@ def _bound_to_its_network(hamiltonian: Any, network: NetworkGeometry) -> Any:
 
 
 def _walled(hamiltonian: Any, state_penalty: Callable[..., Any], scale: float) -> Any:
-    """A copy of ``hamiltonian`` with ``state_penalty`` folded into its potential, with the layer's sign (#2002).
+    """A copy of ``hamiltonian`` with ``state_penalty`` folded into its potential.
 
-    ``state_penalty`` is COST-signed: positive where the region is expensive. So is the Hamiltonian's ``potential``
-    (#2375 ruling 3), so the composition **adds**::
+    ``state_penalty`` is a cost, positive where the region is expensive, and so is the Hamiltonian's ``potential``,
+    so the composition **adds**::
 
-        V_new(x, t) = V_old(x, t) + scale * state_penalty(x)
+        V_new(t, x) = V_old(t, x) + scale * state_penalty(x)
 
-    Measured on a Gaussian wall at x = 0.5 with no coupling: a potential amplitude of ``+5`` raises ``u(0, mid)`` to
-    ``+0.524`` while ``-5`` lowers it to ``-1.319``. The composition exists in one place so the sign is written once.
+    It is a copy and not a rebuild: ``copy.copy`` keeps the type and every attribute, and leaves the caller's own
+    object as it is. The composed potential is written by the class's own writer
+    (`SeparableHamiltonian._hold_a_composed_potential`), past its write refusal. The Lagrangian a route prices is
+    then built on the walled Hamiltonian's objects (`_what_a_route_may_price_beside`), so no second holder of the
+    potential is kept in step.
 
-    COPIES rather than rebuilds. An earlier version constructed a fresh ``SeparableHamiltonian`` from five of its six
-    constructor parameters, which silently dropped ``population_index`` and downgraded a ``QuadraticMFGHamiltonian`` to
-    its base class. ``copy.copy`` preserves the type and every attribute, and leaves the caller's own object unmutated;
-    the composed potential is written by the class's own writer (`SeparableHamiltonian._hold_a_composed_potential`),
-    past its write refusal (#3092). The Lagrangian a route prices is then built on the walled Hamiltonian's objects
-    (`_what_a_route_may_price_beside`), so no second holder of the potential is kept in step.
+    The problem holds the composed Hamiltonian, as ``_hamiltonian``, and the components' field stays as given: a
+    copy of ``problem.components`` carries the Hamiltonian the user gave, and a problem built from it composes its
+    own wall once. The composed Hamiltonian is marked as a problem's composition (`mark_as_composed_by_a_problem`),
+    so a door given one, as ``hamiltonian_class`` hands it out, refuses it.
 
-    The problem holds the composed Hamiltonian, as ``_hamiltonian`` (#3028); the components' PUBLIC field is left as
-    given (user ruling, 2026-11-12, #2702), and nothing is written into them. A copy of ``problem.components`` then
-    carries the Hamiltonian the user gave, and a problem built from it composes its own wall once. The composed
-    Hamiltonian is marked as a problem's composition (`mark_as_composed_by_a_problem`), so a door given one, as
-    ``hamiltonian_class`` hands it out, refuses it (#3028, M2).
+    The composed potential returns the shape the base potential returns, so one that reads a batch still does. With
+    no base the wall alone is squeezed.
 
-    SHAPE. The composed closure returns exactly what the base potential returns, so a vectorised base stays vectorised
-    -- ``SeparableHamiltonian`` probes the potential on a batch to decide whether it can call it that way, and a
-    composition that changed the returned shape defeated that probe. With no base there is nothing to match, so the
-    wall alone is squeezed: the per-point call sites wrap it in ``float()``, and in 1-D ``x`` arrives as
-    ``array([0.3])``.
-
-    Raises rather than silently skipping when the Hamiltonian cannot carry a potential.
+    Raises where the Hamiltonian cannot carry a potential.
     """
     import copy
 
@@ -294,7 +281,7 @@ def _walled(hamiltonian: Any, state_penalty: Callable[..., Any], scale: float) -
             squeezed = wall.squeeze()
             return float(squeezed) if squeezed.ndim == 0 else squeezed
         base = previous(t=t, x=x)
-        # Match the base's own contract exactly -- it decides the shape, not this wrapper.
+        # The base decides the shape
         if np.size(wall) == np.size(base):
             wall = np.reshape(wall, np.shape(base))
         return base + wall
@@ -308,8 +295,8 @@ def _walled(hamiltonian: Any, state_penalty: Callable[..., Any], scale: float) -
 
 @runtime_checkable
 class CouplingCost(Protocol):
-    """A coupling cost F[m], the value of ``Model.coupling_cost``: a specification free of any discretization, which
-    the library binds to a problem (#1642, the user's ruling 1 of 2026-10-14).
+    """A coupling cost F[m], the value of ``Model.coupling_cost``: a specification free of any discretization, which the
+    library binds to a problem.
 
     ``bind(problem)`` returns the ``EnergyFunctional`` of F on that problem's nodes and measure, whose flat derivative
     the HJB source composes. The shipped specifications are ``InteractionCost(kernel)`` and ``PotentialCost(V)`` in
@@ -321,51 +308,48 @@ class CouplingCost(Protocol):
 
 @dataclass(frozen=True)
 class Model:
-    """The game rules -- agent dynamics and cost structure.
+    """The rules of the game: its Hamiltonian, its volatility and its coupling costs.
 
-    Provide EITHER hamiltonian OR lagrangian (dual descriptions of the same game). Only the
-    Hamiltonian form can be solved today: ``MFGProblem`` refuses a ``Model`` given a Lagrangian
-    (#2429; docs/user/CONVENTIONS.md § Component ownership).
+    Give a Hamiltonian or a Lagrangian, not both. ``MFGProblem`` refuses a ``Model`` given a Lagrangian (#2429);
+    the components= form takes one.
 
-    The Hamiltonian formulation H(t, x, p, m) enters the HJB equation:
+    The Hamiltonian H(t, x, p, m) enters the HJB equation
         -du/dt + H(t, x, grad(u), m) - tr(A D^2 u) = 0,  A = 1/2 Sigma Sigma^T
-    The Lagrangian formulation L(t, x, alpha, m) enters the variational problem:
-        min_alpha integral L(t, x, alpha, m) dt
+    and the Lagrangian L(t, x, alpha, m) is the running cost an agent minimises along its path.
 
     Args:
-        hamiltonian: H(t, x, p, m) -- Hamiltonian formulation.
-        lagrangian: L(t, x, alpha, m) -- Lagrangian formulation.
-        volatility: The SDE volatility Sigma in dX = alpha dt + Sigma dW -- a float, an array
-            (which needs ``volatility_kind``), or a callable; ``None`` is refused. Not the PDE
-            diffusion, which is A = 1/2 Sigma Sigma^T and is derived from it (#2375 ruling 6).
-        volatility_kind: For an array volatility, ``"field"`` (isotropic per-point sigma) or
-            ``"tensor"`` (a square ``(d, d)`` matrix, or ``(*grid, d, d)`` per point; a non-square
-            matrix is refused). Required for an array.
-        drift_field: Refused when given: no solver reads a problem-level drift (#2678). A solver's and an iterator's own
+        hamiltonian: H(t, x, p, m), a ``HamiltonianBase``.
+        lagrangian: L(t, x, alpha, m), a ``LagrangianBase``.
+        volatility: The SDE volatility Sigma in dX = alpha dt + Sigma dW -- a float, an array (which needs
+            ``volatility_kind``), or a callable; ``None`` is refused. Default 0.1. Not the PDE diffusion, which is
+            A = 1/2 Sigma Sigma^T and is derived from it.
+        volatility_kind: For an array volatility, ``"field"`` (isotropic per-point sigma) or ``"tensor"`` (a square
+            ``(d, d)`` matrix, or ``(*grid, d, d)`` per point; a non-square matrix is refused). Required for an
+            array.
+        drift_field: Refused when given: no solver reads a problem-level drift. A solver's and an iterator's own
             ``drift_field=`` are the routes, and the refusal names them.
         coupling_cost: The coupling cost F[m], a `CouplingCost` -- ``InteractionCost(kernel)``,
-            ``PotentialCost(V)`` or their sum (``mfgarchon.core.coupling_costs``). ``MFGProblem`` binds it to its grid
-            and measure, and the HJB carries its flat derivative ``delta F / delta m`` as a source, cost-signed, summed
-            with the Hamiltonian's own coupling ``f`` (#1642). Bound on a ``TensorProductGrid``; HJB-GFDM, which
-            evaluates its source at its collocation points, reads ``delta F / delta m`` there. Off a grid the HJB solver
-            that evaluates it binds it on its own points and weights: HJB-FEM P1 on its dofs with the mesh's own
-            measure, on a triangle, quad, tetrahedron or hexahedron mesh or a generated ``Mesh1D`` (#1642 stage 1b-2,
-            #3065). There a solver or a loop that binds none refuses it by name at solve time, the meshless Galerkin
-            solver at construction. Refused on a network, where no solve takes a ``Model`` (#2045).
-            In a multi-population problem each population's own ``Model`` carries
-            its own F_k, which reads that population's density m_k alone; coupling across populations belongs in each
-            H_k, through the stacked densities (#2173). The same holds per regime of a regime-switching problem and per
-            node problem of a graph solve, on a grid: each composes its own F on its own density. A plain
-            ``F[m] -> float`` is refused: it would carry its own quadrature, so it is bound to one grid (#1642, the
-            user's ruling 3).
-        terminal_coupling: The terminal coupling cost G[m(T)], a `CouplingCost` like ``coupling_cost``. ``MFGProblem``
-            binds it to its grid and measure, and the terminal condition is ``u(T, x) = g(x) + delta G / delta m`` at the
-            density m(T) the HJB solve uses (`MFGProblem.terminal_value`, #1642 stage 2). Bound on a
-            ``TensorProductGrid``. Off a grid the HJB solver binds it beside F, on the same points and weights: HJB-FEM
-            P1 on its dofs (#1642, stage 1b's G line). HJB-FEM P2 and the meshless Galerkin solver refuse it at
-            construction, and a solver or loop that binds none refuses it by name where it reads u(T). Refused on a
-            network (#2568), and in `MultiPopulationIterator`, which with more than one population couples them through
-            their stacked densities (#1642).
+            ``PotentialCost(V)`` or their sum (``mfgarchon.core.coupling_costs``). The HJB carries its flat
+            derivative ``delta F / delta m`` as a source, a cost, summed with the Hamiltonian's own coupling ``f``.
+            ``MFGProblem`` binds it to its grid and measure on a ``TensorProductGrid``; HJB-GFDM, which evaluates
+            its source at its collocation points, reads ``delta F / delta m`` there. Off a grid the HJB solver that
+            evaluates it binds it on its own points and weights: HJB-FEM P1 on its dofs with the mesh's own
+            measure, on a triangle, quad, tetrahedron or hexahedron mesh or a generated ``Mesh1D``. A solver or a
+            loop that binds none refuses it by name at solve time, HJB-FEM P2 and the meshless Galerkin solver at
+            construction.
+            Refused on a network.
+            In a multi-population problem each population's own ``Model`` carries its own F_k, which reads that
+            population's density m_k alone; coupling across populations belongs in each H_k, through the stacked
+            densities. The same holds per regime of a regime-switching problem and per node problem of a graph
+            solve, on a grid: each composes its own F on its own density. A plain ``F[m] -> float`` is refused: it
+            would carry its own quadrature, so it is bound to one grid.
+        terminal_coupling: The terminal coupling cost G[m(T)], a `CouplingCost` like ``coupling_cost``. The
+            terminal condition is ``u(T, x) = g(x) + delta G / delta m`` at the density m(T) the HJB solve uses
+            (`MFGProblem.terminal_value`).
+            Bound where ``coupling_cost`` is, on the same points and weights. HJB-FEM P2 and the meshless Galerkin
+            solver refuse it at construction, and a solver or loop that binds none refuses it by name where it
+            reads u(T). Refused on a network, and in `MultiPopulationIterator`, which with more than one population
+            couples them through their stacked densities.
     """
 
     hamiltonian: HamiltonianBase | None = None
@@ -381,10 +365,9 @@ class Model:
         refuse_what_does_not_describe_one_game(self.hamiltonian, self.lagrangian, "Model")
 
     def refuse_what_is_not_bound(self) -> None:
-        """The refusals of what a problem cannot bind, read at construction (#1642): a ``coupling_cost`` or
-        ``terminal_coupling`` that is not a `CouplingCost`, a ``drift_field``, which no solver reads (#2678), and a
-        ``volatility`` of ``None``, which states none (#3218). A ``Model`` is frozen, so a problem binds the fields these
-        refusals read (#3018 stage 2, line 67)."""
+        """Refuse what a problem cannot bind: a ``coupling_cost`` or ``terminal_coupling`` that is not a
+        `CouplingCost`, a ``drift_field``, which no solver reads, and a ``volatility`` of ``None``, which states
+        none. A ``Model`` is frozen, so a problem binds the fields these refusals read."""
         if self.volatility is None:
             raise TypeError(
                 "Model(volatility=None) states no volatility. Give a real number, an array with volatility_kind=, or a "
@@ -399,37 +382,23 @@ class Model:
 
 @dataclass(frozen=True)
 class Conditions:
-    """Problem data: time horizon + initial/terminal conditions.
+    """The data of the problem: the horizon and the initial and terminal conditions.
 
-    Both u_terminal and m_initial MUST be callables (not arrays).
-    This preserves orthogonality with Domain -- the same conditions
-    work on any grid resolution.
+    Both conditions are callables, not arrays: they are functions on the continuum, so one ``Conditions`` serves
+    any grid. `MFGProblem` evaluates each at construction, and holds the arrays as ``problem.m_initial`` and
+    ``problem.u_terminal``. A density known at points only goes in as its interpolant, such as
+    ``lambda x: np.interp(x[0], nodes, values)`` in 1-D; ``lambda x: values`` is refused, since a read of one point
+    must give one number.
 
-    The conversion is one-way and it already happens: `MFGProblem` evaluates the
-    callable once at construction and stores an array on `problem.m_initial`,
-    while `conditions.m_initial` keeps the callable. Measured, a callable and the
-    equivalent array produce element-wise identical internal state -- so this rule
-    is not about the representation the solvers see. It is about what THIS object
-    holds: a callable is `m_0(x)` on the continuum, an array is already a
-    projection onto one grid, and a Conditions holding a grid is a Conditions that
-    is no longer orthogonal to Domain.
-
-    A density with no closed form -- a KDE, a measured histogram, a previous
-    solve's output -- currently has no expression on `Conditions`. `lambda x: snapshot` does
-    NOT work: its read of one point returns the whole array, which holds no entry per point,
-    so it is refused. That gap is real and wants a constructor that ADMITS it is grid-bound,
-    not a relaxation of this rule.
-
-    Callable signature: read by the names it declares, on the grid's points at once, with ``x`` a
-    coordinate tuple and one number per point returned; on a network, at each node, with ``x`` the node as an int
-    (#1472). A body that also names ``t`` is read at ``T``
-    (``u_terminal``) or ``0`` (``m_initial``), wherever it writes it
+    A condition is read by the names it declares, on the grid's points at once, with ``x`` a coordinate tuple and
+    one number per point returned; on a network, at each node, with ``x`` the node as an int. A body that also
+    names ``t`` is read at ``T`` (``u_terminal``) or ``0`` (``m_initial``), wherever it writes it
     (docs/user/CONVENTIONS.md § Callable signatures).
 
     Args:
-        u_terminal: Terminal cost u_T(x). None for variational (u is derived).
-        m_initial: Initial density m_0(x).
-        T: Time horizon (physics, not discretization).
+        u_terminal: The terminal cost u_T(x). `MFGProblem` requires it.
+        m_initial: The initial density m_0(x). `MFGProblem` requires it.
+        T: The horizon, positive.
     """
 
     u_terminal: Callable | None = None
@@ -463,7 +432,7 @@ class Conditions:
 
 def _refuse_unbindable_cost(field: str, cost: object) -> None:
     """Refuse a ``Model.coupling_cost`` or ``Model.terminal_coupling`` the library cannot bind: a class, an
-    ``EnergyFunctional`` already bound to a grid, or anything that is not a `CouplingCost` (#1642). None passes."""
+    ``EnergyFunctional`` already bound to a grid, or anything that is not a `CouplingCost`. None passes."""
     if cost is None or (not isinstance(cost, type) and isinstance(cost, CouplingCost)):
         return
     from mfgarchon.operators.interaction.energy_functionals import missing_energy_functional_members

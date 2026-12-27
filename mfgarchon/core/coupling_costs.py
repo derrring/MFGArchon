@@ -1,9 +1,9 @@
-"""Coupling costs: the values of ``Model.coupling_cost``, free of any discretization (#1642 stage 1).
+"""Coupling costs: the values of ``Model.coupling_cost``, free of any discretization.
 
 A coupling cost is a specification of the interaction cost F[m]. ``bind(problem)`` returns the discrete
-`EnergyFunctional` of F on that problem's nodes and measure, which is what the user's ruling 1 of 2026-10-14 asks: the
-model holds a specification, and the library binds it to a discretization. The problem binds it at construction, and the
-HJB carries its flat derivative ``delta F / delta m`` as a cost-signed source (`MFGProblem.coupling_energy`).
+`EnergyFunctional` of F on that problem's nodes and measure: the model holds a specification, and the library binds
+it to a discretization. The problem binds it at construction, and the HJB carries its flat derivative
+``delta F / delta m`` as a cost-signed source (`MFGProblem.coupling_energy`).
 
 - `InteractionCost(kernel)` binds to `QuadraticInteractionEnergy` on the problem's convolution,
   ``F[m] = (1/2) integral integral K(x - y) m(x) m(y) dx dy``;
@@ -16,20 +16,20 @@ Node order: every bound array is in the order of ``problem.geometry.get_spatial_
 C-order ravel, the order ``MFGProblem`` evaluates ``m_initial`` in. The HJB source's coupling part flattens a density
 slice the same way (`source_composition`).
 
-Each bound energy also evaluates its flat derivative at points that are not the nodes, `PointwiseFlatDerivative`: V(x)
-for a potential, the bound quadrature applied at x for an interaction. That is what a solver evaluating its source at
-its own points, such as HJB-GFDM's collocation points, reads (#1642 stage 1b-1).
+Each bound energy also evaluates its flat derivative at points that are not the nodes, `PointwiseFlatDerivative`:
+V(x) for a potential, the bound quadrature applied at x for an interaction. That is what a solver evaluating its
+source at its own points, such as HJB-GFDM's collocation points, reads.
 
 Every library cost binds on a point measure, `bind_on(measure)` (`mfgarchon.operators.interaction.point_measure`):
-points with one quadrature weight each. For `InteractionCost` and `PotentialCost`, ``bind(problem)`` is ``bind_on`` on
-the problem's grid, `GridPointMeasure`, through `bind_on_measure`, the one place a measure is put to use.
-`CombinedCost.bind` binds each part through its own ``bind(problem)``, so a user's part with ``bind`` alone still binds
-on a grid. A solver that integrates on its own points, such as a finite-element space, binds the same cost on its own
-measure (stage 1b-2).
+points with one quadrature weight each. For `InteractionCost` and `PotentialCost`, ``bind(problem)`` is ``bind_on``
+on the problem's grid, `GridPointMeasure`, through `bind_on_measure`, the one place a measure is put to use.
+`CombinedCost.bind` binds each part through its own ``bind(problem)``, so a user's part with ``bind`` alone still
+binds on a grid. A solver that integrates on its own points, such as a finite-element space, binds the same cost on
+its own measure.
 
 The model holds the specification, and this module also holds what reads a problem to bind it: `GridPointMeasure`,
 `bound_energy_functional`, and the grid branch of `InteractionCost.bind_on`, which builds the convolution from the
-problem's grid, measure and topology. The operators they bind to read no problem (#2938 stage 2d).
+problem's grid, measure and topology. The operators they bind to read no problem.
 """
 
 from __future__ import annotations
@@ -95,11 +95,11 @@ class InteractionCost(_SummableCost):
 
     Binds to `QuadraticInteractionEnergy` on a point measure, ``sum_j K(|x - y_j|) w_j m_j`` over its points and
     weights. On a problem's grid (`GridPointMeasure`) the convolution takes the grid path: the same quadrature, built
-    from three things the problem owns. Its grid, a `TensorProductGrid`; its measure, :meth:`MFGProblem.spatial_measure`,
-    whose ``weights`` become the operator's; and its topology, the axes its geometry declares periodic (`periodic_axes`,
-    #3125). A uniform grid gets the operator's regular mode, where the FFT path is available; a graded
-    grid gets its point mode with the same weights, which is direct only. The measure's points go with it, so the energy
-    evaluates ``(K * m)(x)`` at points that are not nodes.
+    from three things the problem owns. Its grid, a `TensorProductGrid`; its measure,
+    :meth:`MFGProblem.spatial_measure`, whose ``weights`` become the operator's; and its topology, the axes its
+    geometry declares periodic (`periodic_axes`). A uniform grid gets the operator's regular mode, where the FFT path
+    is available; a graded grid gets its point mode with the same weights, which is direct only. The measure's points
+    go with it, so the energy evaluates ``(K * m)(x)`` at points that are not nodes.
 
     Refused by name on a problem's grid:
 
@@ -256,9 +256,9 @@ class CombinedCost(_SummableCost):
 
 
 def bound_energy_functional(cost: Any, problem: Any) -> EnergyFunctional:
-    """``cost.bind(problem)``, refused by the cost's name where what it returns is not an `EnergyFunctional` (#1642):
-    the one check for every binding, a part of a sum included, so a near-miss is refused at construction rather than
-    at the first evaluation."""
+    """``cost.bind(problem)``, refused by the cost's name where what it returns is not an `EnergyFunctional`: the one
+    check for every binding, a part of a sum included, so a near-miss is refused at construction rather than at the
+    first evaluation."""
     energy = cost.bind(problem)
     missing = missing_energy_functional_members(energy)
     if missing:
@@ -274,19 +274,19 @@ class GridPointMeasure:
     C-order ravel and the order ``MFGProblem`` evaluates ``m_initial`` in, with the problem's measure,
     ``problem.spatial_measure().weights``.
 
-    Its ``domain_measure`` is the volume of the grid's box, ``geometry.get_bounds()``, read independently of the weights.
-    That is what the problem's measure integrates over, wherever the nodes stop within it (#2769).
+    Its ``domain_measure`` is the volume of the grid's box, ``geometry.get_bounds()``, read independently of the
+    weights. That is what the problem's measure integrates over, wherever the nodes stop within it.
 
     It holds its problem and nothing else. `InteractionCost` reads the grid and its measure from the problem for the
     convolution's grid path, and the problem's topology to refuse a periodic axis (#2725), so this measure must be
     exactly the problem's: ``points``, ``weights`` and ``domain_measure`` are derived from the problem at each read,
-    the arrays as read-only copies, ``problem`` cannot be reassigned, and the class refuses subclassing. A deep copy or
-    a pickle carries a copy of the problem and a shallow copy shares it; either way it stays its problem's measure.
-    Another measure on the grid's points implements `PointMeasure` itself. Outside the contract: assigning
+    the arrays as read-only copies, ``problem`` cannot be reassigned, and the class refuses subclassing. A deep copy
+    or a pickle carries a copy of the problem and a shallow copy shares it; either way it stays its problem's
+    measure. Another measure on the grid's points implements `PointMeasure` itself. Outside the contract: assigning
     ``__class__``, setting ``flags.writeable`` on a returned array, replacing a private attribute, a mixin whose
-    ``__init_subclass__`` skips ``super()``, and patching the class's properties (``mock.patch.object``), which the grid
-    path does not read. A ``weakref.proxy`` of the measure is not the measure's type, so it takes the direct path,
-    where a periodic axis is not refused (#1642's condition on a measure that carries no topology).
+    ``__init_subclass__`` skips ``super()``, and patching the class's properties (``mock.patch.object``), which the
+    grid path does not read. A ``weakref.proxy`` of the measure is not the measure's type, so it takes the direct
+    path, where a periodic axis is not refused.
     """
 
     def __init_subclass__(cls, **kwargs: Any) -> None:

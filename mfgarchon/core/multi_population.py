@@ -1,17 +1,5 @@
 """
-Multi-population MFG problem container.
-
-Issue #910 Phase 2: Holds K single-population MFGProblems and defines
-cross-population coupling. NOT an MFGProblem subclass — it is a
-container that coordinates K independent problems.
-
-Each population k has:
-- Its own HamiltonianBase H_k (may depend on all densities m_1,...,m_K)
-- Its own (u_k, m_k) solution pair
-- Its own HJB and FP solvers
-
-Cross-population coupling enters through H_k's coupling function,
-which receives the full density state (all K populations).
+K populations, each an `MFGProblem` of its own, coupled through their Hamiltonians.
 """
 
 from __future__ import annotations
@@ -25,35 +13,34 @@ if TYPE_CHECKING:
 
 @dataclass
 class MultiPopulationProblem:
-    """Container for K-population MFG problem.
+    """K single-population problems solved together by `MultiPopulationIterator`. It is a container, not an
+    `MFGProblem`.
 
-    Each population is a standard MFGProblem. Cross-coupling is defined
-    by how each H_k evaluates its coupling function with the full
-    density state.
+    Population k has its own Hamiltonian H_k, whose coupling may read every population's density: a coupling that
+    declares ``cross_density`` receives them stacked. A population's own ``Model.coupling_cost`` reads its own
+    density alone.
 
     Parameters
     ----------
     populations : list[MFGProblem]
-        K individual MFG problems, one per population.
+        One problem per population. ``T`` and ``Nt`` are read from the first; that the others share them is not
+        checked here.
     population_names : list[str] or None
-        Optional names for each population (for logging/plotting).
+        One name per population. None names them pop_0, pop_1, ...
 
     Examples
     --------
     >>> from mfgarchon import MFGProblem, Model
     >>> prob_A = MFGProblem(model=Model(hamiltonian=H_A), ...)
     >>> prob_B = MFGProblem(model=Model(hamiltonian=H_B), ...)
-    >>> multi = MultiPopulationProblem(
-    ...     populations=[prob_A, prob_B],
-    ...     population_names=["commuters", "residents"],
-    ... )
-    >>> multi.K  # number of populations
+    >>> multi = MultiPopulationProblem(populations=[prob_A, prob_B], population_names=["commuters", "residents"])
+    >>> multi.K
     2
     """
 
     populations: list[MFGProblem]
     population_names: list[str] | None = None
-    _: KW_ONLY  # the fields below are keyword-only (#2648)
+    _: KW_ONLY  # The fields below are keyword-only
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self):
@@ -83,5 +70,5 @@ class MultiPopulationProblem:
         return self.populations[0].Nt
 
     def get_population(self, k: int) -> MFGProblem:
-        """Get the k-th population's MFGProblem."""
+        """The k-th population's MFGProblem."""
         return self.populations[k]

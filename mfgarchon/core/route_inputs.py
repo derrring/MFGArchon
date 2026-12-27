@@ -1,4 +1,4 @@
-"""Which route reads which of a problem's inputs (#3018).
+"""Which route reads which of a problem's inputs.
 
 A problem declares the inputs it holds that only one route reads, or that no route reads as it stands
 (`MFGProblem._inputs_read_by_one_route`), from its state when a route is built, each with the advice a route that does
@@ -12,12 +12,12 @@ from typing import Any, NamedTuple
 
 
 class ReadBy(NamedTuple):
-    """Which route reads one input a problem holds (#3018): ``route``, the module and qualified name of the class of the
-    one route that reads it, or None where no route #3018 ran reads it as the problem stands; and ``advice``, what a
-    route that does not read it tells the user to do. ``not_read_by``, where given, names the routes that do not read
-    an input every other route reads (the allowance below), and ``route`` is then None. ``outside_the_constructor``
-    marks an input the problem holds that its constructor was not given, an override of its own or a value set after
-    construction, which every route refuses (#3018 stage 2), and ``route`` is then None."""
+    """Which route reads one input a problem holds: ``route``, the module and qualified name of the class of the one
+    route that reads it, or None where no route reads it as the problem stands; and ``advice``, what a route that
+    does not read it tells the user to do. ``not_read_by``, where given, names the routes that do not read an input
+    every other route reads, and ``route`` is then None. ``outside_the_constructor`` marks an input the problem holds
+    that its constructor was not given, an override of its own or a value set after construction, which every route
+    refuses, and ``route`` is then None."""
 
     route: str | None
     advice: str
@@ -25,12 +25,10 @@ class ReadBy(NamedTuple):
     outside_the_constructor: bool = False
 
 
-# The routes that do not read a problem's `components.boundary_conditions` set after construction (#3018 stage 2, the
-# approver's ruling of 2026-11-30 on line 51): of the routes #3018's census ran, the network solvers (7270339907, part
-# C). In the model/domain/conditions form, a domain that holds no boundary conditions is given none by Model or
-# Conditions (#2684), so setting them on the components after construction is allowed, and read by the other routes,
-# until #2684 and the "BC data in Conditions" plan give them an input; these routes refuse it, and so do `with_model`,
-# `with_domain`, `with_conditions` and `solve(Nt=)`, since their rebuild drops it.
+# The routes that do not read a problem's `components.boundary_conditions` set after construction: the network solvers.
+# In the model/domain/conditions form, a domain that holds no boundary conditions is given none by Model or Conditions
+# (#2684), so setting them on the components after construction is allowed, and read by the other routes; these refuse
+# it, and so do `with_model`, `with_domain`, `with_conditions` and `solve(Nt=)`, since their rebuild drops it.
 NOT_READING_A_LATE_BOUNDARY_CONDITION: frozenset[str] = frozenset(
     {
         "mfgarchon.alg.numerical.network_solvers.hjb_network.NetworkHJBSolver",
@@ -50,14 +48,10 @@ LATE_BOUNDARY_CONDITION_ADVICE = (
 )
 
 
-# Each public name of an MFGProblem that gives a solve what it computes, an input, with the kind of what it gives (#3018
-# stage 2, the user's ruling Q-2 of 2026-11-30). A subclass's or an instance's own of an input is retired: every route
-# refuses it by name, with its kind's advice in `INPUT_ADVICE` (Q-1). The names are drawn at 6d7ac116 (#3018,
-# 7270339907 and 7271433459): each public name a class of MFGProblem's MRO defines and each name route code reads off a
-# problem by getattr, run on each route in both construction forms; the names a route uses, the per-point methods, a
-# subclass's `running_cost`, and the hooks `CommonNoiseMFGSolver` calls on a plain MFGProblem. Drawn again at the head
-# that deletes `mfgarchon.meta`, which held the only getattr read of `hamiltonian`: no route reads it, and it is a
-# retired name now (the approver's ruling, #1919 7346783248).
+# Each public name of an MFGProblem that gives a solve what it computes, an input, with the kind of what it gives. A
+# subclass's or an instance's own of an input is refused by name on every route, with its kind's advice in
+# `INPUT_ADVICE`: a route would read the override in one place and the input in another. The names are drawn from the
+# public ones of MFGProblem's classes and the ones route code reads off a problem by getattr.
 INPUTS: dict[str, str] = {
     "H": "the Hamiltonian",
     "hamiltonian_class": "the Hamiltonian",
@@ -87,7 +81,7 @@ INPUTS: dict[str, str] = {
     "create_conditional_problem": "the common noise",
 }
 
-# For each kind of input, the input that gives it, as a refusal of a subclass's or an instance's own advises (#3018).
+# For each kind of input, the input that gives it, as a refusal of a subclass's or an instance's own advises
 INPUT_ADVICE: dict[str, str] = {
     "the Hamiltonian": "give it in Model(hamiltonian=) in the model/domain/conditions form, or in the components' "
     "hamiltonian or lagrangian",
@@ -106,7 +100,7 @@ INPUT_ADVICE: dict[str, str] = {
 }
 
 # The advice for one name of a kind where the kind's does not reach it: the boundary conditions, which an implicit
-# domain or a point cloud does not take (#3018 stage 2, review 1's M1)
+# domain or a point cloud does not take
 ADVICE_BY_NAME: dict[str, str] = {
     "get_boundary_conditions": "give the boundary conditions on a domain that takes them, as "
     "TensorProductGrid(boundary_conditions=) or a mesh's boundary_conditions, or as the components' boundary_conditions "
@@ -114,28 +108,24 @@ ADVICE_BY_NAME: dict[str, str] = {
     "components' boundary_conditions after construction, which #2684 and the 'BC data in Conditions' plan retire",
 }
 
-# The names MFGProblem or a library subclass of it defined, or the library taught a problem to define, and that no
-# route reads, each with the kind of what it gave (#3018 stage 2, amendment line 55, the approver's ruling of
-# 2026-11-30). A problem's own of one that is not None, a subclass's or an instance's, is retired: every route refuses
-# it by name, with its kind's advice. No class of the library defines one. `hamiltonian` joined it from `INPUTS` when
-# `mfgarchon.meta` was deleted (the approver's ruling, #1919 7346783248), so one that is None is not refused.
+# Names that no route reads and that a problem of the user's may define, taking them for inputs, each with the kind of
+# what it would give. A problem's own of one that is not None, a subclass's or an instance's, is refused by name on
+# every route, with its kind's advice. No class of the library defines one.
 RETIRED_NAMES: dict[str, str] = {
-    "terminal_cost": "the terminal condition",  # MFGProblemProtocol, the two benchmarks and the HJB solver guide
-    "hamiltonian": "the Hamiltonian",  # MFGProblemProtocol
-    "g": "the terminal condition",  # the CLI's sample problem
-    "rho0": "the initial density",  # the CLI's sample problem
-    "initial_density": "the initial density",  # MFGProblemProtocol, the two benchmarks and the HJB solver guide
-    "f": "the running cost",  # the CLI's sample problem
-    "sigma": "the volatility",  # the CLI's sample problem
-    "setup_components": "the components",  # the two benchmarks and the HJB solver guide
-    "Dx": "the domain",  # HJB-WENO's 1-D step bound, its only reader, until #3174
-    "get_hjb_residual_m_coupling_term": "the Hamiltonian",  # MFGProblem; HJB-FDM's 1-D residual added what it returned
+    "terminal_cost": "the terminal condition",
+    "hamiltonian": "the Hamiltonian",
+    "g": "the terminal condition",
+    "rho0": "the initial density",
+    "initial_density": "the initial density",
+    "f": "the running cost",
+    "sigma": "the volatility",
+    "setup_components": "the components",
+    "Dx": "the domain",
+    "get_hjb_residual_m_coupling_term": "the Hamiltonian",
 }
 
 # Each public name of an MFGProblem that is not an input: an accessor, whose override is the user's own and no route
-# reads (#3018 stage 2, Q-2). `solve` is the route itself (the approver's ruling 2, #3018 7266092263). `xmin`, `xmax`
-# and `periodic` left it when `mfgarchon.meta` was deleted, which held the only getattr read of each (the approver's
-# ruling, #1919 7346783248).
+# reads. `solve` is the route itself.
 ACCESSORS: frozenset[str] = frozenset(
     {
         "get_problem_info", "get_solver_info", "get_computational_cost_estimate", "has_state_dependent_coefficients",
@@ -164,19 +154,19 @@ def _readers(read_by: ReadBy) -> str:
 
 
 def advice_for(declared: dict[str, ReadBy]) -> str:
-    """The advice for the inputs ``declared`` lists, each input's own, each distinct advice once and in order (#3018):
-    what a refusal of them tells the user to do."""
+    """The advice for the inputs ``declared`` lists, each input's own, each distinct advice once and in order: what a
+    refusal of them tells the user to do."""
     return "; ".join(dict.fromkeys(read_by.advice for read_by in declared.values()))
 
 
 def refuse_what_this_route_does_not_read(problem: Any, route: str | type) -> None:
-    """Refuse by name each input ``problem`` holds that ``route`` does not read (#3018).
+    """Refuse by name each input ``problem`` holds that ``route`` does not read.
 
-    ``route`` is the route's class, or the name of a route that is not a class, ``"problem.solve()"``. A class reads an
-    input declared read by it or by one of its bases, compared by module and qualified name, so a subclass of the
+    ``route`` is the route's class, or the name of a route that is not a class, ``"problem.solve()"``. A class reads
+    an input declared read by it or by one of its bases, compared by module and qualified name, so a subclass of the
     reading route reads what it reads, and a class that only shares the reading route's name does not. The problem's
-    declaration is read now, so an input carried through pickling, or line 51's late boundary conditions, is seen. An
-    object that is not an `MFGProblem`, such as a test's stand-in, declares nothing.
+    declaration is read now, so an input carried through pickling, or boundary conditions set after construction, is
+    seen. An object that is not an `MFGProblem`, such as a test's stand-in, declares nothing.
     """
     from mfgarchon.core.mfg_problem import MFGProblem  # mfg_problem imports this module
 

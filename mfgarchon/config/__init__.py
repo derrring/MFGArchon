@@ -15,13 +15,8 @@ A solver's settings go to ``create_paired_solvers``:
 
 ``mfgarchon.config`` reads and writes no file. A TOML file is read with ``tomllib`` and its table handed to
 ``MFGSolverConfig.model_validate``; ``model_dump_json(exclude_unset=True)`` writes a record of what was set. The
-problem itself (Hamiltonian, initial
-density, terminal cost, geometry) is an ``MFGProblem``, in Python.
+problem itself (Hamiltonian, initial density, terminal cost, geometry) is an ``MFGProblem``, in Python.
 """
-
-# =============================================================================
-# CORE CONFIG CLASSES (Pydantic-based)
-# =============================================================================
 
 from .array_validation import (
     ArrayValidationConfig,
@@ -36,17 +31,12 @@ from .core import (
     LoggingConfig,
     MFGSolverConfig,
     PicardConfig,
-    SolverConfig,  # Backward compatibility alias for MFGSolverConfig
+    SolverConfig,  # MFGSolverConfig under another name
 )
 from .damping import DampingPolicy, FieldDamping
 from .translator import backend_config_to_kwargs, check_logging_config
 
-# =============================================================================
-# PUBLIC API
-# =============================================================================
-
 __all__ = [
-    # Core classes
     "BaseConfig",
     "SolverConfig",
     "PicardConfig",
@@ -54,12 +44,9 @@ __all__ = [
     "FieldDamping",
     "BackendConfig",
     "LoggingConfig",
-    # What problem.solve() reads from backend and logging
     "backend_config_to_kwargs",
     "check_logging_config",
-    # MFG solver config
     "MFGSolverConfig",
-    # Array validation
     "ArrayValidationConfig",
     "CollocationConfig",
     "ExperimentConfig",

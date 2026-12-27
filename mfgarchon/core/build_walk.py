@@ -1,4 +1,4 @@
-"""What a problem's build holds, and the one walk that holds it (#3092 stage 1b).
+"""What a problem's build holds, and the one walk that holds it.
 
 At the end of ``MFGProblem.__init__``, and of ``MFGProblem.__setstate__`` on a problem being loaded, `hold_what_it_holds`
 walks every object the problem holds and:
@@ -70,7 +70,7 @@ _CONTAINERS = (list, tuple, dict, set, frozenset, MappingProxyType)
 _REFUSED_CONTAINERS = (collections.deque, bytearray, array.array)
 #: The callables the walk enters when the library composed them
 _CALLABLES = (types.FunctionType, types.MethodType, functools.partial)
-#: The logging objects, which are the process's (X5)
+#: The logging objects, which are the process's
 _LOGGING = (logging.Filterer, logging.Manager, logging.PlaceHolder, logging.LoggerAdapter)
 
 #: Each array or sparse matrix a build made, by id, so that a later walk keeps it rather than copying it again
@@ -98,7 +98,7 @@ def is_a_stop(obj: Any) -> bool:
 
 def listed_caches(cls: type) -> frozenset[str]:
     """The attributes ``cls`` and its bases name in ``_listed_caches``: each one's one writer writes it after the build,
-    so the walk does not enter it (R-c)."""
+    so the walk does not enter it."""
     names: set[str] = set()
     for base in cls.__mro__:
         names.update(vars(base).get("_listed_caches", ()))
@@ -394,6 +394,6 @@ class _Walk:
 
 
 def hold_what_it_holds(problem: Any) -> None:
-    """Hold what ``problem`` holds, and mark it (#3092 stage 1b): the walk this module's docstring states, from the
-    problem. Its own attributes are written by the same rule, and the problem is marked last."""
+    """Hold what ``problem`` holds, and mark it: the walk this module's docstring states, from the problem. Its own
+    attributes are written by the same rule, and the problem is marked last."""
     _Walk().held(problem, type(problem).__qualname__)

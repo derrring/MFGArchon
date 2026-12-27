@@ -1,24 +1,12 @@
 """
-Measure-dependent fields for Layer 2 MFG.
+Fields v(t, x, mu) that depend on a whole measure mu, and not on the local density m(x) alone.
 
-A MeasureField represents v(t, x, mu) — a function on the product space
-Omega x P_2(R^d) x [0,T]. This is the central object in:
+`GridMeasureField` holds one value function per stored measure and answers at the nearest of them; the coupled
+iterators fill one under ``track_measure_field=True``. `FunctionalMeasureField` wraps a callable. No solver takes
+either as an input.
 
-- Master equation: dU/dt + H(x, nabla_x U, mu) + integral of Lions derivative = 0
-- Common noise MFG: conditional value function U^theta(t, x)
-- Sensitivity analysis: how the equilibrium responds to measure perturbation
-
-The key distinction from classical MFG is that v depends on the full
-measure mu, not just the local density m(x). This enables:
-- Lions derivative computation: delta v / delta mu
-- Wasserstein continuity: v(x, mu_1, t) close to v(x, mu_2, t) when W_2(mu_1, mu_2) small
-- Master equation discretization (future)
-
-Issue #956: Part of Layer 2 (Measure-Dependent MFG).
-
-Mathematical reference:
+Reference:
     Carmona & Delarue (2018), Vol II, Ch. 5: The Master Equation
-    Lions (2007-2011), College de France lectures on Mean Field Games
 """
 
 from __future__ import annotations
@@ -39,14 +27,7 @@ if TYPE_CHECKING:
 
 @runtime_checkable
 class MeasureFieldProtocol(Protocol):
-    """Protocol for measure-dependent fields v(t, x, mu).
-
-    Any object satisfying this protocol can be used as a value function
-    in measure-dependent MFG solvers (master equation, common noise).
-
-    The field maps (spatial point, probability measure, time) -> scalar:
-        v: Omega x P_2(R^d) x [0,T] -> R
-    """
+    """A field v(t, x, mu): Omega x P_2(R^d) x [0, T] -> R."""
 
     def evaluate(self, t: float, x: NDArray, mu: MeasureRepresentation) -> NDArray:
         """Evaluate v(t, x, mu) at spatial points x.
@@ -76,18 +57,14 @@ class MeasureFieldProtocol(Protocol):
 
 
 class GridMeasureField:
-    """MeasureField stored on a spatial grid with measure snapshots.
+    """Value functions on one space-time grid, one per stored measure: v(x_i, mu_k, t_n).
 
-    Stores v(x_i, mu_k, t_n) as a collection of grid-based value functions
-    indexed by (measure_index, time_index, spatial_index). This is the natural
-    representation when the value function is computed at a discrete set of
-    measure snapshots (e.g., Picard iterates, parameter sweeps, MC samples).
+    A read takes the stored measure nearest to the one asked for, and the time node nearest to t. Neither is
+    interpolated, and ``evaluate`` returns the values at the stored nodes whatever points it is given.
 
-    The field supports:
-    - Evaluation at stored measure snapshots (exact lookup)
-    - Evaluation at new measures (interpolation in Wasserstein space)
-    - Lions derivative via finite differences between measure snapshots
-    - Restriction to a fixed density (classical value function)
+    Two measures are compared by `ParticleMeasure.wasserstein_distance` at p = 2, with the limits it states, where both
+    are of that class, and otherwise by the root mean square difference of their densities at the nodes, which is not
+    a Wasserstein distance.
 
     Parameters
     ----------
@@ -101,7 +78,7 @@ class GridMeasureField:
     >>> field = GridMeasureField(x_grid, t_grid)
     >>> field.add_snapshot(mu_0, U_0)  # U_0 shape (Nt+1, Nx)
     >>> field.add_snapshot(mu_1, U_1)
-    >>> v = field.evaluate(t=0.5, x=x_query, mu=mu_query)
+    >>> v = field.evaluate(t=0.5, x=x_grid, mu=mu_query)
     """
 
     def __init__(self, grid_points: NDArray, times: NDArray):
@@ -113,7 +90,6 @@ class GridMeasureField:
         self._dim = self._grid.shape[1]
         self._nt = len(self._times)
 
-        # Storage: list of (measure, value_function) pairs
         self._snapshots: list[tuple[MeasureRepresentation, NDArray]] = []
 
     @property
@@ -139,7 +115,7 @@ class GridMeasureField:
             values: Value function v(x_i, mu, t_n), shape (Nt+1, Nx).
 
         Raises:
-            ValueError: If values shape doesn't match grid.
+            ValueError: If the shape of ``values`` is not the grid's.
         """
         values = np.asarray(values, dtype=float)
         if values.shape != (self._nt, self._nx):
@@ -151,40 +127,37 @@ class GridMeasureField:
         return self._snapshots[index]
 
     def evaluate(self, t: float, x: NDArray, mu: MeasureRepresentation) -> NDArray:
-        """Evaluate v(t, x, mu) by nearest-snapshot lookup.
-
-        Finds the stored measure closest to mu in Wasserstein distance
-        and returns the corresponding value function at time t.
+        """v at the nodes, from the stored measure nearest to mu and the time node nearest to t.
 
         Args:
-            x: Query points, shape (N,) for 1D or (N, d) for dD.
-                If x matches the stored grid, exact lookup is used.
-            mu: Query measure.
             t: Query time.
+            x: Not read: the values returned are those at the stored nodes.
+            mu: Query measure.
 
         Returns:
-            Field values at query points, shape (N,).
+            Field values at the stored nodes, shape (Nx,).
         """
         if len(self._snapshots) == 0:
             raise RuntimeError("No snapshots stored. Call add_snapshot() first.")
 
-        # Find time index
         t_idx = int(np.argmin(np.abs(self._times - t)))
 
         if len(self._snapshots) == 1:
             return self._snapshots[0][1][t_idx]
 
-        # Find nearest snapshot by Wasserstein distance
         best_idx = self._find_nearest_snapshot(mu)
         return self._snapshots[best_idx][1][t_idx]
 
     def spatial_gradient(self, t: float, x: NDArray, mu: MeasureRepresentation) -> NDArray:
-        """Compute nabla_x v at nearest snapshot via finite differences.
+        """The gradient of the values ``evaluate`` returns, by second-order differences on a uniform 1-D grid.
+
+        It is right on a line only: in 2-D and more the values are differenced along the flat node order, which is
+        not an axis of the grid.
 
         Args:
-            x: Query points (must match stored grid).
-            mu: Query measure.
             t: Query time.
+            x: Not read: the gradient is at the stored nodes.
+            mu: Query measure.
 
         Returns:
             Gradient, shape (Nx,) for 1D or (Nx, d) for dD.
@@ -196,7 +169,6 @@ class GridMeasureField:
         if self._dim == 1:
             dx = self._grid[1, 0] - self._grid[0, 0] if self._nx > 1 else 1.0
             return np.gradient(u, dx, edge_order=2)
-        # nD: gradient per axis
         grads = []
         for axis in range(self._dim):
             spacing = self._grid[1, axis] - self._grid[0, axis] if self._nx > 1 else 1.0
@@ -204,14 +176,7 @@ class GridMeasureField:
         return np.column_stack(grads)
 
     def restrict_to_density(self, mu: MeasureRepresentation) -> NDArray:
-        """Get classical value function u(t, x) = v(t, x, mu) for fixed mu.
-
-        Args:
-            mu: The measure to fix.
-
-        Returns:
-            Value function array, shape (Nt+1, Nx).
-        """
+        """The stored value function u(t, x) of the measure nearest to mu, a copy of shape (Nt+1, Nx)."""
         if len(self._snapshots) == 0:
             raise RuntimeError("No snapshots stored.")
         best_idx = self._find_nearest_snapshot(mu)
@@ -220,36 +185,28 @@ class GridMeasureField:
     def lions_derivative_fd(
         self, mu: MeasureRepresentation, t: float, snapshot_idx_1: int, snapshot_idx_2: int
     ) -> NDArray:
-        """Estimate Lions derivative via finite differences between snapshots.
+        """The difference quotient of v between two stored measures at time t,
 
-        Approximates delta v / delta mu by comparing v at two nearby measures:
+            (v(t, x, mu_2) - v(t, x, mu_1)) / d(mu_1, mu_2),
 
-            delta v / delta mu ≈ (v(·, mu_2, t) - v(·, mu_1, t)) / W_2(mu_1, mu_2)
-
-        This is a directional derivative in measure space, not the full
-        functional derivative. For the full Lions derivative, use
-        FunctionalDerivative from functional_calculus.py.
+        of shape (Nx,), with d the class's distance (see `GridMeasureField`), and zero where d is below 1e-15. It is a
+        slope along one direction in measure space, not the Lions derivative.
 
         Args:
-            mu: Not used directly (for API consistency).
-            t: Time at which to evaluate.
-            snapshot_idx_1: Index of first snapshot.
-            snapshot_idx_2: Index of second snapshot.
-
-        Returns:
-            Approximate derivative, shape (Nx,).
+            mu: Not read.
+            t: Time, read at the nearest node.
+            snapshot_idx_1: Index of the first stored measure.
+            snapshot_idx_2: Index of the second.
         """
         mu1, U1 = self._snapshots[snapshot_idx_1]
         mu2, U2 = self._snapshots[snapshot_idx_2]
         t_idx = int(np.argmin(np.abs(self._times - t)))
 
-        # Wasserstein distance between snapshots
         from mfgarchon.core.measure import ParticleMeasure
 
         if isinstance(mu1, ParticleMeasure) and isinstance(mu2, ParticleMeasure):
             w_dist = mu1.wasserstein_distance(mu2, p=2)
         else:
-            # Fallback: L2 distance between densities on grid
             d1 = mu1.to_density(self._grid[:, 0] if self._dim == 1 else self._grid)
             d2 = mu2.to_density(self._grid[:, 0] if self._dim == 1 else self._grid)
             w_dist = float(np.sqrt(np.mean((d1 - d2) ** 2)))
@@ -260,18 +217,9 @@ class GridMeasureField:
         return (U2[t_idx] - U1[t_idx]) / w_dist
 
     def wasserstein_continuity_estimate(self, t: float) -> float | None:
-        """Estimate Lipschitz constant of v(·, ·, t) in Wasserstein distance.
-
-        Computes max_{i,j} ||v(·, mu_i, t) - v(·, mu_j, t)|| / W_2(mu_i, mu_j)
-        over all pairs of stored snapshots.
-
-        Returns None if fewer than 2 snapshots are stored.
-
-        Args:
-            t: Time at which to evaluate.
-
-        Returns:
-            Estimated Lipschitz constant, or None.
+        """The largest difference quotient max_x |v(t, x, mu_i) - v(t, x, mu_j)| / W_2(mu_i, mu_j) over the pairs of
+        stored measures: a lower bound of the Lipschitz constant of v(t, x, .), not the constant. None with fewer
+        than 2 stored measures. The distance is the class's: see `GridMeasureField`.
         """
         n = len(self._snapshots)
         if n < 2:
@@ -287,10 +235,8 @@ class GridMeasureField:
                 mu_i, U_i = self._snapshots[i]
                 mu_j, U_j = self._snapshots[j]
 
-                # Value difference
                 du = float(np.max(np.abs(U_i[t_idx] - U_j[t_idx])))
 
-                # Measure distance
                 if isinstance(mu_i, ParticleMeasure) and isinstance(mu_j, ParticleMeasure):
                     w_dist = mu_i.wasserstein_distance(mu_j, p=2)
                 else:
@@ -304,7 +250,7 @@ class GridMeasureField:
         return max_lip
 
     def _find_nearest_snapshot(self, mu: MeasureRepresentation) -> int:
-        """Find index of stored snapshot nearest to mu."""
+        """The index of the stored measure nearest to mu."""
         if len(self._snapshots) == 1:
             return 0
 
@@ -317,7 +263,6 @@ class GridMeasureField:
             if isinstance(mu, ParticleMeasure) and isinstance(mu_i, ParticleMeasure):
                 dist = mu.wasserstein_distance(mu_i, p=2)
             else:
-                # Fallback: L2 distance on densities
                 grid_1d = self._grid[:, 0] if self._dim == 1 else self._grid
                 d_query = mu.to_density(grid_1d)
                 d_stored = mu_i.to_density(grid_1d)
@@ -334,28 +279,26 @@ class GridMeasureField:
 
 
 def _coordinates(x: NDArray) -> tuple[Any, ...]:
-    """Query points as a field callable reads them: ``(N,)`` or a float on a line, ``(N, d)`` otherwise (#2875)."""
+    """Query points as a field callable reads them: ``(N,)`` or a float on a line, ``(N, d)`` otherwise."""
     return coordinate_tuple(x, np.shape(x)[-1] if np.ndim(x) == 2 else 1)
 
 
 class FunctionalMeasureField:
-    """MeasureField defined by a callable v(t, x, mu).
-
-    Wraps a user-provided function into the MeasureFieldProtocol interface.
-    Useful for analytical solutions or parameterized models.
+    """A field given by a callable v(t, x, mu).
 
     Parameters
     ----------
-    field_fn : Callable[[float, NDArray, MeasureRepresentation], NDArray]
-        The field function v(t, x, mu) -> values at x (#2375 ruling 8: time first).
+    field_fn : Callable
+        The field, read by the names it declares among ``t``, ``x`` and ``mu``, with ``x`` a coordinate tuple. It
+        returns one value per point.
     gradient_fn : Callable or None
-        Optional nabla_x v(t, x, mu). If None, computed via finite differences.
+        Its gradient in x, read the same way. If None, central differences of ``field_fn``.
     grid_spacing : float
-        Grid spacing for FD gradient (only used if gradient_fn is None).
+        The step of those differences.
 
     Example
     -------
-    >>> # Analytical: v(t, x, mu) = -log(mu.to_density(x))
+    >>> # v(t, x, mu) = -log(mu.to_density(x))
     >>> def v_fn(t, x, mu):
     ...     m = mu.to_density(np.stack(x, axis=-1).reshape(-1, len(x)))  # to_density takes an array of points
     ...     return -np.log(np.maximum(m, 1e-15))
@@ -371,7 +314,7 @@ class FunctionalMeasureField:
         self._fn = field_fn
         self._grad_fn = gradient_fn
         self._dx = grid_spacing
-        # Bound at acceptance, so a signature that cannot be matched is refused here (#2375 ruling 8)
+        # Bound at acceptance, so a signature that cannot be matched is refused here
         self._field()
         if gradient_fn is not None:
             self._gradient()
@@ -387,18 +330,16 @@ class FunctionalMeasureField:
         return np.asarray(self._field()(x=_coordinates(x), mu=mu, t=t))
 
     def spatial_gradient(self, t: float, x: NDArray, mu: MeasureRepresentation) -> NDArray:
-        """Compute nabla_x v via provided function or finite differences."""
+        """The gradient in x: ``gradient_fn``'s, or central differences of the field."""
         if self._grad_fn is not None:
             return np.asarray(self._gradient()(x=_coordinates(x), mu=mu, t=t))
 
-        # Central finite differences
         x = np.asarray(x, dtype=float)
         if x.ndim == 1:
             v_plus = self._field()(x=_coordinates(x + self._dx), mu=mu, t=t)
             v_minus = self._field()(x=_coordinates(x - self._dx), mu=mu, t=t)
             return (np.asarray(v_plus) - np.asarray(v_minus)) / (2 * self._dx)
 
-        # nD: per-axis
         grads = []
         for axis in range(x.shape[1]):
             x_plus = x.copy()
