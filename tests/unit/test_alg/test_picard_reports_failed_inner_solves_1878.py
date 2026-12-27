@@ -69,7 +69,7 @@ def _solve(problem: MFGProblem, **hjb_options):
 
 
 def _hjb_residual_per_step(problem: MFGProblem, U: np.ndarray, M: np.ndarray) -> np.ndarray:
-    """max|F_n(U[n]; U[n+1], M[n])| for every backward step n, from the returned arrays."""
+    """max|F_n(U[n]; U[n+1], M[n+1])| for every backward step n, from the returned arrays."""
     bc = problem.geometry.get_boundary_conditions()
     bounds = problem.geometry.get_bounds()
     domain_bounds = np.array([[bounds[0][0], bounds[1][0]]])
@@ -77,11 +77,11 @@ def _hjb_residual_per_step(problem: MFGProblem, U: np.ndarray, M: np.ndarray) ->
     grid = get_spatial_grid(problem)
     out = []
     for n in range(U.shape[0] - 1):
-        volatility_at_n = diffusion.evaluate_at(timestep_idx=n, grid=grid, density=M[n], dt=problem.dt)
+        volatility_at_n = diffusion.evaluate_at(timestep_idx=n, grid=grid, density=M[n + 1], dt=problem.dt)
         residual = base_hjb.compute_hjb_residual(
             U[n],
             U[n + 1],
-            M[n],
+            M[n + 1],
             problem,
             volatility_at_n,
             True,

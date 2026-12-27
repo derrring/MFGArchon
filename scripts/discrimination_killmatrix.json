@@ -555,19 +555,6 @@
     "tests/regression/test_solver_golden_baseline.py::test_baseline_is_sensitive_to_control_cost": [
       "optimal_control_sign"
     ],
-    "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline": [
-      "diffusion_scalar_2x",
-      "drift_coefficient_2x",
-      "optimal_control_sign",
-      "grid_spacing_uses_point_count",
-      "quadrature_wall_node_counting_measure",
-      "picard_criterion_reads_as_or",
-      "engquist_osher_magnitude_is_the_larger_branch",
-      "engquist_osher_derivative_drops_the_forward_branch",
-      "terminal_condition_pinned_at_initial_index",
-      "hjb_marches_forward_in_time",
-      "fp_initial_condition_written_at_final_index"
-    ],
     "tests/regression/test_solver_golden_baseline.py::test_gfdm_baseline_is_sensitive_to_control_cost": [
       "optimal_control_sign"
     ],
@@ -4992,14 +4979,6 @@
     ],
     "tests/unit/test_alg/test_hjb_canonical_cs_sl.py::TestCanonicalCSStability::test_gate2_large_dt_bounded": [
       "optimal_control_sign"
-    ],
-    "tests/unit/test_alg/test_hjb_fdm_1d_nd_cross_path_agreement.py::TestHJBFDMCouplingIndexCrossPath::test_1d_and_nd_couple_un_to_mn[5]": [
-      "optimal_control_sign",
-      "hjb_marches_forward_in_time"
-    ],
-    "tests/unit/test_alg/test_hjb_fdm_1d_nd_cross_path_agreement.py::TestHJBFDMCouplingIndexCrossPath::test_1d_and_nd_couple_un_to_mn[7]": [
-      "optimal_control_sign",
-      "hjb_marches_forward_in_time"
     ],
     "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_1d]": [
       "diffusion_scalar_2x",
@@ -11855,18 +11834,6 @@
       "grid_spacing_uses_point_count",
       "quadrature_wall_node_counting_measure"
     ],
-    "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_coupling_part_reads_the_density_slice_at_the_time_it_is_given[HJBFDMSolver-t_n with m_n]": [
-      "optimal_control_sign",
-      "quadrature_wall_node_counting_measure"
-    ],
-    "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_coupling_part_reads_the_density_slice_at_the_time_it_is_given[HJBSemiLagrangianSolver-t_{n+1} with m_{n+1}]": [
-      "optimal_control_sign",
-      "quadrature_wall_node_counting_measure"
-    ],
-    "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_coupling_part_reads_the_density_slice_at_the_time_it_is_given[HJBWENOSolver-each stage time t with m at round(t / dt)]": [
-      "optimal_control_sign",
-      "quadrature_wall_node_counting_measure"
-    ],
     "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs": [
       "optimal_control_sign",
       "quadrature_wall_node_counting_measure"
@@ -14641,7 +14608,7 @@
       "verify": "float(diffusion_from_volatility(np.array([2.0]), kind='field')[0]) == 4.0"
     },
     "diffusion_scalar_2x": {
-      "kill_count": 338,
+      "kill_count": 337,
       "killed": [
         "tests/integration/test_diffusion_magnitude_gate.py::test_adi_diffusion_magnitude[1]",
         "tests/integration/test_diffusion_magnitude_gate.py::test_adi_diffusion_magnitude[2]",
@@ -14659,7 +14626,6 @@
         "tests/integration/test_mms_validation.py::TestMMSFokkerPlanck1D::test_source_term_steady_state_convergence",
         "tests/integration/test_mms_validation.py::TestMMSHJB1D::test_backward_heat_periodic_convergence",
         "tests/integration/test_sl_mms_anisotropic_2198.py::test_sl_is_first_order_with_an_off_diagonal_sigma",
-        "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline",
         "tests/regression/test_solver_golden_baseline.py::test_gfdm_hjb_matches_golden_baseline",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_door_refuses_a_non_finite_solution_row_by_name[FPNetworkSolver]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_volatility_nan_at_a_corner_no_kept_row_reads_solves_as_its_twin",
@@ -14988,10 +14954,9 @@
       "verify": "diffusion_from_volatility(2.0) == 4.0"
     },
     "drift_coefficient_2x": {
-      "kill_count": 139,
+      "kill_count": 138,
       "killed": [
         "tests/integration/test_newton_mfg_solver.py::TestMFGResidualComputation::test_residual_computation",
-        "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline",
         "tests/unit/test_alg/test_adjoint_verify_runs_2338.py::test_the_check_runs_and_reports_which_pairing_is_adjoint[engquist_osher-False]",
         "tests/unit/test_alg/test_adjoint_verify_runs_2338.py::test_the_report_agrees_with_the_check_it_ships_beside",
         "tests/unit/test_alg/test_adjoint_verify_runs_2338.py::test_the_window_is_the_grid_it_is_given",
@@ -15136,12 +15101,11 @@
       "verify": "fp_drift_coefficient(_stub_problem(control_cost=2.0)) == 1.0"
     },
     "engquist_osher_derivative_drops_the_forward_branch": {
-      "kill_count": 131,
+      "kill_count": 130,
       "killed": [
         "tests/integration/test_fdm_solvers_mfg_complete.py::TestFDMSolversNumericalProperties::test_terminal_condition_satisfaction",
         "tests/integration/test_mms_validation.py::TestMMSHJB1D::test_backward_heat_periodic_convergence",
         "tests/integration/test_three_mode_api.py::TestExpertMode::test_expert_mode_mismatched_solvers_warning",
-        "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_callable_volatility_is_named_by_the_step_that_reads_it[array]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_callable_volatility_is_named_by_the_step_that_reads_it[scalar]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_density_h_does_not_read_is_discarded",
@@ -15276,9 +15240,8 @@
       "verify": "float(upwind_momentum_derivatives(np.array([1.0]), np.array([-1.0]), \"engquist_osher\")[1][0]) == 0.0"
     },
     "engquist_osher_magnitude_is_the_larger_branch": {
-      "kill_count": 60,
+      "kill_count": 59,
       "killed": [
-        "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline",
         "tests/unit/test_alg/test_adjoint_verify_runs_2338.py::test_the_check_runs_and_reports_which_pairing_is_adjoint[engquist_osher-False]",
         "tests/unit/test_alg/test_adjoint_verify_runs_2338.py::test_the_report_agrees_with_the_check_it_ships_beside",
         "tests/unit/test_alg/test_adjoint_verify_runs_2338.py::test_the_window_is_the_grid_it_is_given",
@@ -15424,7 +15387,7 @@
       "verify": "_tensor_naming() == \"ValueError\""
     },
     "fp_initial_condition_written_at_final_index": {
-      "kill_count": 281,
+      "kill_count": 280,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_gauss_seidel_runs_and_produces_finite_M",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestFictitiousPlayFPDriftConvention::test_fictitious_play_density_is_non_negative",
@@ -15473,7 +15436,6 @@
         "tests/integration/test_three_mode_api.py::TestSafeMode::test_safe_mode_fdm_upwind",
         "tests/integration/test_three_mode_api.py::TestSafeMode::test_safe_mode_string_scheme",
         "tests/integration/test_warm_start_nameerror_1285.py::TestWarmStartNameError1285::test_fictitious_play_iterator_warm_start",
-        "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_computed_failure_beside_a_discarded_nan_names_nothing",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_fp_fdm_still_names_the_cfl_condition_for_a_step_that_overflows_from_finite_inputs",
         "tests/unit/test_alg/test_callback_abort_is_not_convergence_1684.py::test_the_aborted_error_really_is_worse_than_the_run_that_reports_failure",
@@ -15929,10 +15891,9 @@
       "verify": "TensorProductGrid(bounds=[(0.0, 1.0)], Nx=[10], boundary_conditions=no_flux_bc(dimension=1)).Nx_points == [10]"
     },
     "grid_spacing_uses_point_count": {
-      "kill_count": 179,
+      "kill_count": 178,
       "killed": [
         "tests/integration/test_three_mode_api.py::TestSafeMode::test_safe_mode_sl_linear",
-        "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_naming_does_not_refuse_what_main_returned[SL adi, no-flux, sub-steps]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_naming_does_not_refuse_what_main_returned[SL adi, periodic, sub-steps]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_hjb_sl_refuses_a_non_finite_step_where_its_fallback_stood",
@@ -16139,7 +16100,7 @@
       "verify": "_nd_start_on_a_nan_iterate() != \"NonFiniteReadError\""
     },
     "hjb_marches_forward_in_time": {
-      "kill_count": 71,
+      "kill_count": 68,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestFictitiousPlayFPDriftConvention::test_pre_fix_drift_field_produces_wrong_M",
         "tests/integration/test_coupling_source_reaches_every_loop_2207.py::test_each_population_solves_with_its_own_source[source_term_hjb]",
@@ -16147,7 +16108,6 @@
         "tests/integration/test_coupling_source_reaches_every_loop_2207.py::test_every_conditional_problem_carries_the_source[source_term_hjb]",
         "tests/integration/test_hjb_with_obstacle.py::TestObstacleConvergenceProperties::test_tolerance_scaling",
         "tests/integration/test_mms_validation.py::TestMMSHJB1D::test_backward_heat_periodic_convergence",
-        "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_density_test_whose_substitute_raises_names_nothing_and_the_order_goes_on",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_non_finite_h_only_at_a_newton_iterate_goes_to_the_inner_failure_policy",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_hjb_fdm_names_the_other_populations_row",
@@ -16165,8 +16125,6 @@
         "tests/unit/test_alg/test_fp_drift_from_optimal_control_2900.py::test_on_the_widened_set_an_own_control_solves_as_the_library_hamiltonian_it_describes[1-D FLUX 0.2 on x_max]",
         "tests/unit/test_alg/test_fp_gfdm_is_withdrawn_2583.py::test_the_alternatives_the_refusal_names_hold_a_wall[dual scheme]",
         "tests/unit/test_alg/test_fp_particle_absorbing_mass_2519.py::test_a_coupled_exit_cost_reaches_the_hjb_and_the_fp_absorbs",
-        "tests/unit/test_alg/test_hjb_fdm_1d_nd_cross_path_agreement.py::TestHJBFDMCouplingIndexCrossPath::test_1d_and_nd_couple_un_to_mn[5]",
-        "tests/unit/test_alg/test_hjb_fdm_1d_nd_cross_path_agreement.py::TestHJBFDMCouplingIndexCrossPath::test_1d_and_nd_couple_un_to_mn[7]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_1d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[neumann_1d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[no_flux_1d]",
@@ -16508,7 +16466,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3573,
+      "kill_count": 3567,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -16647,7 +16605,6 @@
         "tests/regression/test_joint_socp_relaxed_rows_1689.py::test_opted_in_relaxed_rows_are_mains",
         "tests/regression/test_joint_socp_relaxed_rows_1689.py::test_without_the_opt_in_the_rows_are_refused_by_name",
         "tests/regression/test_solver_golden_baseline.py::test_baseline_is_sensitive_to_control_cost",
-        "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline",
         "tests/regression/test_solver_golden_baseline.py::test_gfdm_baseline_is_sensitive_to_control_cost",
         "tests/regression/test_solver_golden_baseline.py::test_gfdm_hjb_matches_golden_baseline",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_a_callable_tensor_is_named_as_non_finite_where_it_enters_and_not_where_it_is_discarded",
@@ -17752,8 +17709,6 @@
         "tests/unit/test_alg/test_hjb_canonical_cs_sl.py::TestCanonicalCSInitialization::test_nonlinear_interpolation_rejected[quintic]",
         "tests/unit/test_alg/test_hjb_canonical_cs_sl.py::TestCanonicalCSMultiDimensional::test_2d_runs_and_bounded",
         "tests/unit/test_alg/test_hjb_canonical_cs_sl.py::TestCanonicalCSStability::test_gate2_large_dt_bounded",
-        "tests/unit/test_alg/test_hjb_fdm_1d_nd_cross_path_agreement.py::TestHJBFDMCouplingIndexCrossPath::test_1d_and_nd_couple_un_to_mn[5]",
-        "tests/unit/test_alg/test_hjb_fdm_1d_nd_cross_path_agreement.py::TestHJBFDMCouplingIndexCrossPath::test_1d_and_nd_couple_un_to_mn[7]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_1d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_faced_x_2d]",
         "tests/unit/test_alg/test_hjb_fdm_bc_oracles_2512.py::test_an_exact_solution_is_reproduced_to_its_order_level_and_wall[dirichlet_faced_y_2d]",
@@ -19534,9 +19489,6 @@
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_bound_nodes_and_the_density_slice_share_the_grids_order",
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_coupling_part_evaluates_off_the_nodes_by_the_bound_energy[1]",
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_coupling_part_evaluates_off_the_nodes_by_the_bound_energy[2]",
-        "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_coupling_part_reads_the_density_slice_at_the_time_it_is_given[HJBFDMSolver-t_n with m_n]",
-        "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_coupling_part_reads_the_density_slice_at_the_time_it_is_given[HJBSemiLagrangianSolver-t_{n+1} with m_{n+1}]",
-        "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_coupling_part_reads_the_density_slice_at_the_time_it_is_given[HJBWENOSolver-each stage time t with m at round(t / dt)]",
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs",
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_what_stage_two_does_not_bind_is_refused",
         "tests/unit/test_core/test_dp_has_ps_shape_2875.py::test_each_read_refuses_a_dp_of_another_shape[HJB-FDM Newton-double]",
@@ -20366,7 +20318,7 @@
       "verify": "pad_array_with_ghosts(np.array([1.0, 2.0, 3.0]), periodic_bc(dimension=1), ghost_depth=1, spacing=1.0)[0] == 2.0"
     },
     "picard_criterion_reads_as_or": {
-      "kill_count": 221,
+      "kill_count": 220,
       "killed": [
         "tests/integration/test_block_iterators.py::TestBlockIteratorBasic::test_jacobi_executes",
         "tests/integration/test_coupling_source_reaches_every_loop_2207.py::test_each_population_solves_with_its_own_source[source_term_fp]",
@@ -20378,7 +20330,6 @@
         "tests/integration/test_newton_mfg_solver.py::TestMFGResidualComputation::test_residual_computation",
         "tests/integration/test_newton_mfg_solver.py::test_one_newton_step_reduces_the_mfg_residual",
         "tests/integration/test_newton_picard_agreement.py::test_residual_consistent_with_picard_fixed_point",
-        "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_hjb_fdm_names_the_term_its_newton_step_read[the coupling where m < 1]",
         "tests/unit/test_alg/test_callback_abort_is_not_convergence_1684.py::test_a_callback_that_does_not_return_false_does_not_stop_the_loop[None]",
         "tests/unit/test_alg/test_callback_abort_is_not_convergence_1684.py::test_a_callback_that_does_not_return_false_does_not_stop_the_loop[True]",
@@ -20596,7 +20547,7 @@
       "verify": "check_convergence_criteria(1.0, 1.0, 1e-9, 1e-9, 1e-6)[0]"
     },
     "quadrature_wall_node_counting_measure": {
-      "kill_count": 279,
+      "kill_count": 275,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_gauss_seidel_runs_and_produces_finite_M",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestFictitiousPlayFPDriftConvention::test_fictitious_play_density_is_non_negative",
@@ -20623,7 +20574,6 @@
         "tests/integration/test_three_mode_api.py::TestSafeMode::test_safe_mode_fdm_upwind",
         "tests/integration/test_three_mode_api.py::TestSafeMode::test_safe_mode_sl_linear",
         "tests/integration/test_three_mode_api.py::TestSafeMode::test_safe_mode_string_scheme",
-        "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_hjb_fdm_names_the_term_its_newton_step_read[the coupling cost at x = 0.3]",
         "tests/unit/test_alg/test_a_non_finite_read_is_refused_where_it_is_read_2975.py::test_the_composed_source_sums_its_three_parts_in_one_order",
         "tests/unit/test_alg/test_advection_coupled_conservation.py::TestCoupledAdvectionConservation::test_conservative_branch_sums_to_zero_under_no_flux",
@@ -20817,9 +20767,6 @@
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_bound_nodes_and_the_density_slice_share_the_grids_order",
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_coupling_part_evaluates_off_the_nodes_by_the_bound_energy[1]",
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_coupling_part_evaluates_off_the_nodes_by_the_bound_energy[2]",
-        "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_coupling_part_reads_the_density_slice_at_the_time_it_is_given[HJBFDMSolver-t_n with m_n]",
-        "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_coupling_part_reads_the_density_slice_at_the_time_it_is_given[HJBSemiLagrangianSolver-t_{n+1} with m_{n+1}]",
-        "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_the_coupling_part_reads_the_density_slice_at_the_time_it_is_given[HJBWENOSolver-each stage time t with m at round(t / dt)]",
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs",
         "tests/unit/test_core/test_coupling_cost_binds_1642.py::test_what_stage_two_does_not_bind_is_refused",
         "tests/unit/test_core/test_initial_density_mass_1888.py::TestTheReportedMass::test_it_matches_an_independently_derived_integral[1-11]",
@@ -20934,7 +20881,7 @@
       "verify": "float(gradient_upwind(np.array([0.0, 1.0, 3.0]), axis=0, h=1.0)[1]) == 0.0"
     },
     "terminal_condition_pinned_at_initial_index": {
-      "kill_count": 51,
+      "kill_count": 50,
       "killed": [
         "tests/integration/test_coupling_source_reaches_every_loop_2207.py::test_each_population_solves_with_its_own_source[source_term_fp]",
         "tests/integration/test_coupling_source_reaches_every_loop_2207.py::test_each_population_solves_with_its_own_source[source_term_hjb]",
@@ -20944,7 +20891,6 @@
         "tests/integration/test_newton_mfg_solver.py::TestMFGResidualComputation::test_residual_computation",
         "tests/integration/test_newton_picard_agreement.py::test_newton_matches_picard_small",
         "tests/integration/test_newton_picard_agreement.py::test_residual_consistent_with_picard_fixed_point",
-        "tests/regression/test_solver_golden_baseline.py::test_coupled_solve_matches_golden_baseline",
         "tests/unit/test_alg/test_component_routes_read_the_owner_2997.py::test_a_warm_up_sweep_that_meets_the_criteria_ends_newtons_solve[capped]",
         "tests/unit/test_alg/test_component_routes_read_the_owner_2997.py::test_a_warm_up_sweep_that_meets_the_criteria_ends_newtons_solve[converging]",
         "tests/unit/test_alg/test_diverged_hjb_stops_before_fp_1718.py::test_graph_solver_stops_and_publishes_a_usable_result",

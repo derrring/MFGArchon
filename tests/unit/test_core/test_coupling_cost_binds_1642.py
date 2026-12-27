@@ -271,7 +271,7 @@ def test_the_bound_nodes_and_the_density_slice_share_the_grids_order():
         ),
     ):
         p = problem(cost)
-        source = compose_hjb_source(p, M, U)(0.0, nodes)
+        source = compose_hjb_source(p, M, U)(0.0, nodes, hjb_step=0)
         np.testing.assert_allclose(source, expected, rtol=1e-12, atol=1e-12, err_msg=type(cost).__name__)
 
 
@@ -299,17 +299,17 @@ class _RecordingCost:
 
 
 @pytest.mark.parametrize(
-    ("solver", "levels"),
+    ("solver", "called"),
     [
-        (HJBFDMSolver, "t_n with m_n"),
-        (HJBSemiLagrangianSolver, "t_{n+1} with m_{n+1}"),
-        (HJBWENOSolver, "each stage time t with m at round(t / dt)"),
+        (HJBFDMSolver, "at t_n"),
+        (HJBSemiLagrangianSolver, "at t_{n+1}"),
+        (HJBWENOSolver, "at each stage time of the step"),
     ],
 )
-def test_the_coupling_part_reads_the_density_slice_at_the_time_it_is_given(solver, levels):
-    """The part evaluates ``delta F / delta m`` at the slice of m its solver's time selects; it compensates for
-    nothing. Which (t, slice) each solver pairs is the solvers' and the source primitive's (#2557): an O(dt) offset
-    in the part would leave a converged-solution oracle green, so this pins it per call. Each slice of m is distinct."""
+def test_the_coupling_part_reads_the_density_of_the_step_at_whatever_time_it_is_called(solver, called):
+    """The part evaluates ``delta F / delta m`` at the density of the HJB step it is called in, ``M[n + 1]`` for step
+    ``n``, whatever time its solver calls it at; it compensates for nothing (#2557). An O(dt) offset in the part would
+    leave a converged-solution oracle green, so this pins it per call. Each level of m is distinct."""
     cost = _RecordingCost()
     nt = 4
     problem = MFGProblem(
@@ -328,15 +328,23 @@ def test_the_coupling_part_reads_the_density_slice_at_the_time_it_is_given(solve
     hjb.solve_hjb_system(M, U[-1], U, source_term=compose_hjb_source(problem, M, U))
     dt = problem.dt
     assert cost.calls, "the coupling part was never called"
+    # Each level of M is distinct, so a call's density names its level. The calls come step by step, from n = nt - 1
+    # down to 0, and every call of step n is handed M[n + 1].
+    read = []
     for t, m in cost.calls:
-        np.testing.assert_array_equal(m, M[round(t / dt)], err_msg=f"at t = {t}")
-    indices = sorted({round(t / dt) for t, _ in cost.calls})
-    expected = {
-        "t_n with m_n": list(range(nt)),
-        "t_{n+1} with m_{n+1}": list(range(1, nt + 1)),
-        "each stage time t with m at round(t / dt)": list(range(nt + 1)),
-    }[levels]
-    assert indices == expected, f"{solver.__name__} pairs {levels}: read slices {indices}"
+        level = [j for j in range(nt + 1) if np.array_equal(m, M[j])]
+        assert len(level) == 1, f"at t = {t} the part was handed no one level of M"
+        read.append((level[0], t / dt))
+    levels = [level for i, (level, _) in enumerate(read) if i == 0 or level != read[i - 1][0]]
+    assert levels == [n + 1 for n in range(nt - 1, -1, -1)], f"{solver.__name__} read the levels {levels}"
+    in_its_step = {
+        "at t_n": lambda n, t: abs(t - n) < 1e-9,
+        "at t_{n+1}": lambda n, t: abs(t - (n + 1)) < 1e-9,
+        "at each stage time of the step": lambda n, t: n - 1e-9 <= t <= n + 1 + 1e-9,
+    }[called]
+    assert all(in_its_step(level - 1, t) for level, t in read), (
+        f"{solver.__name__} is called {called}: (level, t / dt) {read}"
+    )
 
 
 def test_each_population_s_coupling_cost_reads_its_own_density():
@@ -480,7 +488,7 @@ def test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs():
         ),
     )
     M = np.ones((3, 7, 5))
-    np.testing.assert_allclose(compose_hjb_source(advised, M, 0 * M)(0.0, nodes), V2, rtol=0, atol=1e-8)
+    np.testing.assert_allclose(compose_hjb_source(advised, M, 0 * M)(0.0, nodes, hjb_step=0), V2, rtol=0, atol=1e-8)
     cell = float(np.prod(plane.get_grid_spacing()))
     scalar = MFGProblem(
         model=Model(hamiltonian=_hamiltonian(), volatility=0.3),
@@ -493,7 +501,7 @@ def test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs():
             weights=cell,
         ),
     )
-    np.testing.assert_allclose(compose_hjb_source(scalar, M, 0 * M)(0.0, nodes), V2, rtol=0, atol=1e-8)
+    np.testing.assert_allclose(compose_hjb_source(scalar, M, 0 * M)(0.0, nodes, hjb_step=0), V2, rtol=0, atol=1e-8)
     from mfgarchon.alg.numerical.coupling.lions_correction import create_nonlocal_source
 
     W = np.exp(-(np.linalg.norm(nodes[:, None] - nodes[None], axis=2) ** 2))
@@ -514,7 +522,9 @@ def test_what_stage_one_does_not_bind_is_refused_and_each_named_route_runs():
             source_term_hjb=source,
         )
         Ms = np.array([m2] * 3)
-        np.testing.assert_allclose(compose_hjb_source(routed, Ms, 0 * Ms)(0.0, nodes), expected, rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(
+            compose_hjb_source(routed, Ms, 0 * Ms)(0.0, nodes, hjb_step=0), expected, rtol=1e-12, atol=1e-12
+        )
 
     def timed(**kwargs):
         return MFGProblem(
@@ -704,9 +714,9 @@ def test_an_energy_that_evaluates_only_at_its_nodes_is_refused_elsewhere():
             Nt=2,
         )
         source = compose_hjb_source(problem, M, 0 * M)
-        np.testing.assert_allclose(source(0.0, x[:, None]), parts * _V(x), rtol=0, atol=1e-14)
+        np.testing.assert_allclose(source(0.0, x[:, None], hjb_step=0), parts * _V(x), rtol=0, atol=1e-14)
         with pytest.raises(NotImplementedError, match=refusal):
-            source(0.0, x[::-1, None])
+            source(0.0, x[::-1, None], hjb_step=0)
 
     grid = _grid(21)
     w = grid.measure_weights().ravel()

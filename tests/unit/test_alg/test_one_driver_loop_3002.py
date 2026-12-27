@@ -62,7 +62,7 @@ from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.core.regime_switching import RegimeSwitchingConfig
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
-from mfgarchon.utils.numerical.nonlinear_solvers import NewtonRun
+from mfgarchon.utils.numerical.nonlinear_solvers import NewtonRun, NewtonSolver
 
 ROUTES = [
     "FixedPoint",
@@ -181,8 +181,6 @@ def _bad_fp(problem, at: int, how: str) -> FPFDMSolver:
                 M[0, 4] = np.nan
             elif how == "inf":
                 M[3, 4] = np.inf
-            elif how == "x1e3":
-                M = M * 1e3
             else:
                 M = M * 1e5
         fp.last = M
@@ -940,7 +938,23 @@ def test_newtons_cold_start_is_not_reported_as_measured(stop, measured, monkeypa
 
         hjb.solve_hjb_system = poisoned
     elif stop == "a named stop at the first iterate":
-        fp = _bad_fp(p, 1, "x1e3")  # under the magnitude: the line search fails
+        # The FP's output is 1000 times too large from the moment the first line search starts, so no trial step
+        # reduces the residual, and Newton stops on `line_search_failed` at its first iterate.
+        searching, search = [], NewtonSolver._backtracking_line_search
+
+        def arming_the_fault(self, *args, **kwargs):
+            searching.append(1)
+            return search(self, *args, **kwargs)
+
+        monkeypatch.setattr(NewtonSolver, "_backtracking_line_search", arming_the_fault)
+        solve_fp = fp.solve_fp_system
+
+        @functools.wraps(solve_fp)
+        def too_large(*args, **kwargs):
+            M = np.array(solve_fp(*args, **kwargs), dtype=float)
+            return M * 1e3 if searching else M
+
+        fp.solve_fp_system = too_large
     else:
         calls = []
 
