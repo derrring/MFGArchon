@@ -31,7 +31,7 @@ python examples/tutorials/05_config_system.py
 | [01_hello_mfg.py](tutorials/01_hello_mfg.py) | Simplest MFG setup | 10 min | ⭐ Beginner |
 | [02_custom_hamiltonian.py](tutorials/02_custom_hamiltonian.py) | Custom problem definition | 15 min | ⭐ Beginner |
 | [03_2d_geometry.py](tutorials/03_2d_geometry.py) | 2D spatial domains | 20 min | ⭐⭐ Intermediate |
-| [04_particle_methods.py](tutorials/04_particle_methods.py) | Particle vs grid solvers | 25 min | ⭐⭐ Intermediate |
+| [04_particle_methods.py](tutorials/04_particle_methods.py) | Settings of a solve | 25 min | ⭐⭐ Intermediate |
 | [05_config_system.py](tutorials/05_config_system.py) | ConfigBuilder API | 20 min | ⭐⭐ Intermediate |
 
 [Full Tutorial Guide →](tutorials/README.md)
@@ -134,7 +134,7 @@ Generated outputs and visualizations (gitignored, auto-regenerated).
 |--------------|----------|
 | **Learn MFGArchon from scratch** | [tutorials/](tutorials/) (start with 01) |
 | **Work with 2D problems** | [tutorials/03_2d_geometry.py](tutorials/03_2d_geometry.py) or [basic/geometry/2d_crowd_motion_fdm.py](basic/geometry/2d_crowd_motion_fdm.py) |
-| **Use particle methods** | [tutorials/04_particle_methods.py](tutorials/04_particle_methods.py) |
+| **Set the tolerance and the sweep budget** | [tutorials/04_particle_methods.py](tutorials/04_particle_methods.py) |
 | **Configure solvers** | [tutorials/05_config_system.py](tutorials/05_config_system.py) |
 | **Try advanced solvers** | [advanced/solvers_advanced/](advanced/solvers_advanced/) |
 | **Apply MFG to real problems** | [advanced/applications/](advanced/applications/) |

@@ -1,6 +1,6 @@
 # MFGArchon Tutorials
 
-A structured 6-step learning path for Mean Field Games in Python.
+A five-step learning path for Mean Field Games in Python.
 
 ## Format
 
@@ -26,7 +26,7 @@ Define custom MFG problems with non-standard Hamiltonians.
 
 ---
 
-### 03. [2D Geometry](./03_2d_geometry.py)
+### 03. [2D Geometry](./03_2d_geometry.py) | [notebook](./03_2d_geometry.ipynb)
 **Difficulty**: Intermediate | **Time**: 20 minutes
 
 Move from 1D to 2D spatial domains.
@@ -35,12 +35,13 @@ Move from 1D to 2D spatial domains.
 
 ---
 
-### 04. [Particle Methods](./04_particle_methods.py) | [notebook](./04_particle_methods.ipynb)
+### 04. [Solver Configuration](./04_particle_methods.py) | [notebook](./04_particle_methods.ipynb)
 **Difficulty**: Intermediate | **Time**: 25 minutes
 
-Particle-based FP solvers as alternative to grid methods.
+The settings of a solve, given through `MFGSolverConfig`. **Despite the filename, this tutorial does not use a
+particle solver**; [Choosing a Numerical Method](../../docs/user/numerical_methods.md) says how one is reached.
 
-**You'll learn**: FDM vs particle solvers, particle count vs accuracy tradeoff, solver configuration
+**You'll learn**: tolerance and sweep budget, comparing solves under different settings
 
 ---
 
@@ -78,4 +79,4 @@ python examples/tutorials/05_config_system.py
 - [Basic Examples](../basic/) - Single-concept demonstrations
 - [Advanced Examples](../advanced/) - Research-grade problems
 - [Boundary Conditions Guide](../../docs/user/guides/boundary_conditions.md)
-- [HJB Solver Selection Guide](../../docs/user/HJB_SOLVER_SELECTION_GUIDE.md)
+- [Choosing a Numerical Method](../../docs/user/numerical_methods.md)

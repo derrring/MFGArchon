@@ -8,7 +8,8 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.19251867.svg)](https://doi.org/10.5281/zenodo.19251867)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/derrring/MFGArchon/blob/main/LICENSE)
 
-A Python framework for solving Mean Field Game systems using modern numerical methods and GPU acceleration.
+A Python framework for Mean Field Games: state the problem once, and solve the coupled Hamilton–Jacobi–Bellman and
+Fokker–Planck equations with a method you can choose or replace.
 
 ---
 
@@ -34,7 +35,7 @@ from mfgarchon.geometry.boundary import neumann_bc
 # Model: game rules (Hamiltonian + diffusion)
 model = Model(
     hamiltonian=SeparableHamiltonian(
-        control_cost=QuadraticControlCost(control_cost=1.0),
+        control_cost=QuadraticControlCost(lambda_=1.0),
         coupling=lambda m: 0.1 * m,
         coupling_dm=lambda m: 0.1 * np.ones_like(m),
     ),
@@ -69,15 +70,11 @@ print(f"Converged: {result.converged} in {result.iterations} iterations")
 
 ## Key Features
 
-- **Clean API** - `Model` (game rules) + `Domain` (space) + `Conditions` (data) = `Problem.solve()`
-- **Modular** - Mix and match HJB + FP solvers (FDM, GFDM, Semi-Lagrangian, WENO, Particles, FEM)
-- **Multi-Dimensional** - 1D/2D/3D/nD support with TensorProductGrid and implicit domains
-- **Geometry Traits** - Protocols that name what a geometry can do (`mfgarchon.geometry.protocols`)
-- **Unified BC Framework** - 4-layer architecture: specification, resolution, enforcement, application
-- **Network MFG** - Graph-coupled multi-node solvers with pluggable coupling operators
-- **Measure-Dependent MFG** - MeasureField, Lions derivative, Wasserstein distance (Layer 2)
-- **Reinforcement Learning** - ⛔ Frozen design prototype (DDPG, TD3, SAC) — see `CLAUDE.md`
-- **GPU Acceleration** - PyTorch, JAX, Numba backends
+- **One problem, stated once** - `Model` (the game) + a domain (the space) + `Conditions` (the data), then `problem.solve()`
+- **Your own terms** - a Hamiltonian, its coupling, a potential, sources, a volatility that varies in time and space, given as callables
+- **Your own solvers** - `problem.solve(hjb_solver=..., fp_solver=...)` takes a pair of your own; the solvers' settings are their constructors' arguments
+- **Grids, meshes and networks** - boxes in any dimension, periodic axes, [triangular meshes with holes](docs/user/mesh_domains.md), and [graphs](docs/user/tutorial_network_mfg.md)
+- **Boundary conditions** - walls, exits and mixed boundaries, declared once, on the domain, and read by both equations
 
 ---
 
@@ -87,7 +84,7 @@ print(f"Converged: {result.converged} in {result.iterations} iterations")
 - [01 - Hello MFG](examples/tutorials/01_hello_mfg.ipynb) - Your first MFG solve
 - [02 - Custom Hamiltonian](examples/tutorials/02_custom_hamiltonian.ipynb) - Non-quadratic control
 - [03 - 2D Geometry](examples/tutorials/03_2d_geometry.ipynb) - Multi-dimensional problems
-- [04 - Particle Methods](examples/tutorials/04_particle_methods.ipynb) - Monte Carlo FP solver
+- [04 - Solver Configuration](examples/tutorials/04_particle_methods.ipynb) - Settings of a solve
 - [05 - Problem Variations](examples/tutorials/05_config_system.ipynb) - parameter studies and solution comparison
 
 **Guides** (`docs/user/guides/`):
@@ -97,37 +94,15 @@ print(f"Converged: {result.converged} in {result.iterations} iterations")
 
 ## Numerical Methods
 
-### HJB Solvers
-- **Finite Difference (FDM)** - Standard grid-based with upwind schemes
-- **GFDM** - Meshfree generalized FDM; `stencil=JointSOCP()` solves its interior stencils under an M-matrix constraint, and `stencil=PositiveQPFan()` (2-D, Dirichlet or homogeneous reflecting faces, a `SeparableHamiltonian` with a quadratic control cost, `inner_solver="howard"`) makes every interior row an M-matrix row. A boundary row is its BC row, and a no-flux one is not an M-matrix row, except under `PositiveQPFan` (#1689)
-- **Semi-Lagrangian** - Adaptive time-stepping with periodic BC support
-- **WENO** - High-order (5th) shock-capturing with high-order ghost nodes
-- **FEM** - scikit-fem based P1/P2 finite elements on unstructured meshes
-- **Meshless Galerkin (experimental)** - MLS Galerkin weak form on a point cloud; its limits are in `docs/user/CONVENTIONS.md`, *The meshless Galerkin pair is experimental*
-- **Neural (DGM, PINN)** - ⛔ Frozen design prototype — see `CLAUDE.md`
+**The default.** `problem.solve()` uses upwind finite differences on a grid and order-1 finite elements on a mesh, for
+both equations, coupled by a damped fixed-point iteration.
 
-### Fokker-Planck Solvers
-- **FDM** - Conservative finite difference with dict-dispatched BC
-- **Particle Methods** - Monte Carlo, KDE, MCMC sampling
-- **FEM** - Mass-conserving Galerkin weak form
-- **Meshless Galerkin (experimental)** - The MLS Galerkin HJB-FP pair; its limits are in `docs/user/CONVENTIONS.md`, *The meshless Galerkin pair is experimental*
-- **Semi-Lagrangian Adjoint** - Structure-preserving forward splatting
+**Everything else is experimental.** It runs, with known limits, and is not yet held to the checks the default has to
+pass. [Choosing a Numerical Method](docs/user/numerical_methods.md) says what each accepts and its known limits.
 
-### Coupling Methods
-- **Fixed-Point (Picard)** - Damped by Aitken relaxation, or by a constant or decaying factor
-- **Fictitious Play** - Decaying learning rates for potential games
-- **Block Iterators** - Jacobi and Gauss-Seidel with true adjoint mode
-- **Newton** - Quadratic convergence near solution
-- **Regime Switching** - Markov-chain coupled multi-regime systems
-- **Graph MFG** - N-node graph with pluggable coupling (adjacency, Laplacian)
-- **Homotopy Continuation** - Predictor-corrector for equilibrium branch tracing
-
-### Geometry & Boundaries
-- **TensorProductGrid** - Structured nD grids
-- **Implicit Domains** - SDF-based meshfree geometry with CSG operations
-- **Unstructured Meshes** - Gmsh integration for FEM (Mesh1D/2D/3D)
-- **Graph Networks** - MFG on abstract graphs and mazes
-- **Region Predicates** - `box_region()`, `sphere_region()`, `sdf_region()` for spatial marking
+- **Schemes for both equations**: finite volumes (upwind, MUSCL), centred differences, semi-Lagrangian
+- **Single solvers**: GFDM and WENO for the value function, particles for the density, a meshless Galerkin pair
+- **Couplings**: fictitious play, block iterations, Newton on the coupled system, regime switching, games on a graph, homotopy continuation
 
 See [CHANGELOG.md](CHANGELOG.md) for version history.
 
@@ -136,9 +111,10 @@ See [CHANGELOG.md](CHANGELOG.md) for version history.
 ## Installation
 
 ```bash
-pip install mfgarchon          # Batteries included (FDM, FEM, GFDM, viz, config)
-pip install mfgarchon[nn]      # + PyTorch (live: torch backends), gymnasium/SB3 (frozen RL only)
-pip install mfgarchon[all]     # + JAX, Numba, profiling tools
+pip install mfgarchon          # everything the default needs on a grid
+pip install mfgarchon gmsh     # + Gmsh, which builds the meshes
+pip install mfgarchon[nn]      # + PyTorch
+pip install mfgarchon[all]     # + PyTorch, JAX, Numba, CVXPY, plotting and profiling tools
 ```
 
 **Default install** includes: NumPy, SciPy, Matplotlib, Rich, Pydantic, PyYAML, scikit-fem, meshio, igraph, Plotly, pandas, h5py, nbformat, psutil.

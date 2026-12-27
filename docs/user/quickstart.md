@@ -139,7 +139,8 @@ plt.show()
 - **[Multi-Dimensional Problems](multidimensional_mfg_guide.md)** - Two and three dimensions
 - **[Boundary Conditions Guide](guides/boundary_conditions.md)** - BC types and usage
 - **[Advanced Examples](../../examples/advanced/)** - Research-grade problems
-- **[HJB Solver Selection](HJB_SOLVER_SELECTION_GUIDE.md)** - Choosing the right method
+- **[Solving on a Mesh](mesh_domains.md)** - A domain that is not a box
+- **[Choosing a Numerical Method](numerical_methods.md)** - The default, the other schemes and their limits
 
 ---
 

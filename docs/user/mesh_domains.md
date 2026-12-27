@@ -1,0 +1,184 @@
+# Solving on a Mesh
+
+A domain that is not a box, such as a room with a pillar or a disc, is given as a triangular mesh. A problem on a mesh
+is assembled from the same parts as on a grid ([Quickstart](quickstart.md)), and `problem.solve()` with no scheme pairs
+order-1 finite elements for the two equations. This page covers what differs from a grid: building the mesh, declaring
+its boundary conditions, how a field and a result are laid out, and the limit of the default pair.
+
+## What it needs
+
+`Mesh2D.generate_mesh()` calls [Gmsh](https://gmsh.info), which `pip install mfgarchon` does not install:
+
+```bash
+pip install gmsh
+```
+
+## The mesh
+
+```python
+import numpy as np
+from mfgarchon.geometry import Mesh2D
+
+# A 2 x 1 room with a round pillar in the middle
+mesh = Mesh2D(
+    domain_type="rectangle",
+    bounds=(0.0, 2.0, 0.0, 1.0),  # (xmin, xmax, ymin, ymax)
+    mesh_size=0.1,  # the target edge length
+    holes=[{"type": "circle", "center": (1.0, 0.5), "radius": 0.2}],
+)
+data = mesh.generate_mesh()
+
+N = data.num_vertices
+assert data.vertices.shape == (N, 2)  # one row per vertex: its coordinates
+assert data.elements.shape[1] == 3  # one row per triangle: the indices of its three vertices
+```
+
+- **`generate_mesh()` is a step of its own.** A problem built on a mesh that was not generated is refused. With a hole,
+  Gmsh prints `Physical curve 1 already exists`; the mesh is complete all the same.
+- **`bounds` is `(xmin, xmax, ymin, ymax)`**, not the grid's list of one `(min, max)` per axis.
+- **A hole** is `{"type": "circle", "center": (x, y), "radius": r}` or
+  `{"type": "rectangle", "bounds": (xmin, xmax, ymin, ymax)}`. Spell the type: one that is neither is dropped with no
+  error when a valid hole stands beside it (#3220).
+- **A disc** is `Mesh2D(domain_type="circle", center=(x, y), radius=r, mesh_size=h)`. The mesh is a polygon inscribed
+  in the circle, so its area is below $\pi r^2$ and tends to it as `mesh_size` falls.
+
+## Boundary conditions
+
+A mesh carries no boundary conditions until they are assigned, and a problem on a mesh without any is refused when it
+is solved. Assign them before the problem is built:
+
+```python
+from mfgarchon.geometry.boundary import no_flux_bc
+
+mesh.boundary_conditions = no_flux_bc(dimension=2)
+```
+
+No-flux holds on every wall, the pillar's included. [Boundary Conditions](guides/boundary_conditions.md) describes the
+kinds and what each means for the two equations; an exit is shown [below](#an-exit).
+
+## The problem
+
+```python
+from mfgarchon import Conditions, MFGProblem, Model
+from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+
+H = SeparableHamiltonian(
+    control_cost=QuadraticControlCost(lambda_=1.0),
+    coupling=lambda m: 0.5 * m,  # congestion: a cost that grows with the density
+    coupling_dm=lambda m: 0.5 * np.ones_like(m),
+)
+
+
+def bump(x):
+    return np.exp(-20 * ((x[0] - 0.4) ** 2 + (x[1] - 0.5) ** 2))
+
+
+# The library does not rescale a density to mass 1. On a mesh the mass is taken with the weight of each vertex,
+# the integral of its hat function.
+weights = data.nodal_measure()
+at_vertices = (data.vertices[:, 0], data.vertices[:, 1])
+mass = weights @ bump(at_vertices)
+
+conditions = Conditions(
+    u_terminal=lambda x: (x[0] - 1.6) ** 2 + (x[1] - 0.5) ** 2,  # the crowd is drawn to (1.6, 0.5)
+    m_initial=lambda x: bump(x) / mass,
+    T=1.0,
+)
+problem = MFGProblem(model=Model(hamiltonian=H, volatility=0.5), domain=mesh, conditions=conditions, Nt=20)
+result = problem.solve()
+assert result.converged
+```
+
+A callable is handed `x` as a tuple of two arrays, the coordinates of the vertices in the order of `data.vertices`.
+That is the grid's convention ([Conventions](CONVENTIONS.md)) with the vertices in place of the grid's nodes.
+
+## Reading the result
+
+```python
+assert result.U.shape == (problem.Nt + 1, N)  # one row per time level, one value per vertex
+assert result.M.shape == (problem.Nt + 1, N)
+
+measure = problem.spatial_measure()  # the same weights as data.nodal_measure()
+for n in (0, problem.Nt // 2, problem.Nt):
+    mass_n = measure.integrate(result.M[n])
+    mean_x = measure.integrate(result.M[n] * data.vertices[:, 0]) / mass_n
+    print(f"t = {problem.tSpace[n]:.2f}: mass {mass_n:.6f}, mean x {mean_x:.3f}")
+```
+
+With no-flux walls the mass stays 1 to rounding while the mean position moves towards the target.
+
+A field on a mesh is drawn on its triangles:
+
+```python
+import matplotlib.pyplot as plt
+from matplotlib.tri import Triangulation
+
+triangles = Triangulation(data.vertices[:, 0], data.vertices[:, 1], data.elements)
+fig, ax = plt.subplots(figsize=(8, 4))
+image = ax.tripcolor(triangles, result.M[-1], shading="gouraud")
+ax.set_aspect("equal")
+fig.colorbar(image, label="m(T, x)")
+```
+
+## An exit
+
+A Dirichlet segment on a side is an exit: the value function takes the given value there, and the density is absorbed,
+so mass leaves the room. A segment names a side of the bounding box; every other wall takes the default.
+
+```python
+from mfgarchon.geometry.boundary import BCSegment, BCType, mixed_bc
+
+room = Mesh2D(
+    domain_type="rectangle",
+    bounds=(0.0, 2.0, 0.0, 1.0),
+    mesh_size=0.1,
+    holes=[{"type": "circle", "center": (1.0, 0.5), "radius": 0.2}],
+)
+room_data = room.generate_mesh()
+room.boundary_conditions = mixed_bc(
+    [BCSegment(name="exit", bc_type=BCType.DIRICHLET, value=0.0, boundary="x_max")],
+    dimension=2,
+    default_bc=BCType.NEUMANN,
+)
+
+room_weights = room_data.nodal_measure()
+room_mass = room_weights @ bump((room_data.vertices[:, 0], room_data.vertices[:, 1]))
+with_exit = MFGProblem(
+    model=Model(hamiltonian=H, volatility=0.5),
+    domain=room,
+    conditions=Conditions(
+        u_terminal=lambda x: (x[0] - 2.0) ** 2,
+        m_initial=lambda x: bump(x) / room_mass,
+        T=1.0,
+    ),
+    Nt=20,
+)
+exit_result = with_exit.solve()
+
+leaving = 1.0 - room_weights @ exit_result.M[-1]
+assert leaving > 0  # the mass that has left through the exit by time T
+```
+
+## The limit of the default pair
+
+The order-1 pair discretises the drift without upwinding, and nothing in its step keeps the density nonnegative. Where the
+drift dominates the diffusion on the scale of the mesh, the density undershoots below zero (#2888). The library keeps
+the negative values, so that the mass is not changed, and reports them in the log and in
+`result.metadata["fp_negative_density"]`. With a coupling the iteration then usually stops contracting: the solve
+returns with `result.converged` false, or raises. Without one it can converge to a density that is negative in places.
+**Read `result.converged` and `result.M.min()`, both.**
+
+This page's first problem is such a case at `volatility=0.3`. It needs more sweeps than the default budget, and then
+converges to a density that dips below zero:
+
+```python
+small = MFGProblem(model=Model(hamiltonian=H, volatility=0.3), domain=mesh, conditions=conditions, Nt=20)
+small_result = small.solve(max_iterations=400)
+assert small_result.converged
+assert small_result.M.min() < 0
+assert min(small_result.metadata["fp_negative_density"]["minimum"]) < 0
+```
+
+A finer mesh is not a dependable cure (#2888 holds the measurements). Until that issue closes, a problem with small
+volatility belongs on a grid, where the default pair is upwind
+([Multi-Dimensional Problems](multidimensional_mfg_guide.md)).
