@@ -631,23 +631,27 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
                 self._abs_tol,
             )
 
-            # --- Damping, per regime and field (the policy, #2997), then the write-back: level 0 to m(0), and U's
-            # terminal row to the u(T) this sweep's HJB solve was given ---
-            for k in range(K):
-                U_k, M_k = runs[k].update(iteration, Us_full[k], Us_new[k], Ms[k], Ms_new[k])
-                Us_new[k], Ms_new[k] = states[k].write_back(U_k, M_k, terminals[k])
-            density.updates += 1
-            # The post-update rule every coupled route reads (#3002 class line 1); a stop publishes the iterate it judged
-            stop = updated_iterate_stop(
-                Us_new, Ms_new, producer="by the sweep's update", site="RegimeSwitchingIterator", iteration=iteration
-            )
-            if stop is not None:
-                record.diverged()
-                return self._result(Us_new, Ms_new, record, False, stop, density.measured)
+            # A met criterion ends the solve at the pair it judged; the update of that pair is judged by no sweep.
+            if not met:
+                # --- Damping, per regime and field (the policy, #2997), then the write-back: level 0 to m(0), and U's
+                # terminal row to the u(T) this sweep's HJB solve was given ---
+                for k in range(K):
+                    U_k, M_k = runs[k].update(iteration, Us_full[k], Us_new[k], Ms[k], Ms_new[k])
+                    Us_new[k], Ms_new[k] = states[k].write_back(U_k, M_k, terminals[k])
+                density.updates += 1
+                # The post-update rule every coupled route reads (#3002 class line 1); a stop publishes the iterate it judged
+                stop = updated_iterate_stop(
+                    Us_new,
+                    Ms_new,
+                    producer="by the sweep's update",
+                    site="RegimeSwitchingIterator",
+                    iteration=iteration,
+                )
+                if stop is not None:
+                    record.diverged()
+                    return self._result(Us_new, Ms_new, record, False, stop, density.measured)
+                Us_full, Ms = Us_new, Ms_new
             record.measured(per_regime)
-
-            Us_full = Us_new
-            Ms = Ms_new
 
             if met:
                 return self._result(Us_full, Ms, record, True, criteria_reason, density.measured)

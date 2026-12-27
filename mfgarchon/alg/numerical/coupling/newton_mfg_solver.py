@@ -234,9 +234,10 @@ class NewtonMFGSolver(BaseCouplingIterator):
                 iterators.
             verbose: Show the progress display
             iteration_callback: Optional ``callback(iteration, U, M, error_U, error_M)``. It is called after warm-up
-                sweep k's update, with ``iteration=k`` and the iterate the update left, and after the Newton phase's
-                verdict on each iterate, before its step, with the evaluation's index; an evaluation, update or verdict
-                that ends the solve before the call makes none. The post-warm-up check, index W after W warm-up sweeps,
+                sweep k, with ``iteration=k`` and the iterate the sweep's update left or, where the sweep met the
+                criterion, the pair it judged; and after the Newton phase's verdict on each iterate, before its step,
+                with the evaluation's index; an evaluation, update or verdict that ends the solve before the call makes
+                none. The post-warm-up check, index W after W warm-up sweeps,
                 makes no call: the Newton phase's first call, at W + 1, receives the iterate the check judged. A return
                 of False stops the solve, True or None continues (#2886)
             track_measure_field: If True, store each warm-up iterate as a MeasureField snapshot in
@@ -290,8 +291,8 @@ class NewtonMFGSolver(BaseCouplingIterator):
             # The Newton phase's bound, refused before any sweep runs, by the rule the budget is (#3002 class line 2)
             newton_bound = validate_budget(self.newton_max_iterations, type(self).__name__, "newton_max_iterations")
 
-            # Phase 1: the Picard warm-up, for robustness. A met criterion ends the solve with the iterate that sweep's
-            # update produced, whether or not its verdict is refused over failed inner HJB steps (#1878).
+            # Phase 1: the Picard warm-up, for robustness. A met criterion ends the solve at the pair that sweep
+            # judged, whether or not its verdict is refused over failed inner HJB steps (#1878).
             warmup = min(self.picard_warmup, driver.budget)
             if warmup > 0:
                 step = FixedPointStep(

@@ -453,20 +453,30 @@ class MultiPopulationIterator:
             ]
             worst = worst_sweep_change(per_population, "population")
 
-            # Damping, per population and field (the policy, #2997), then the write-back: level 0 to m(0), and U's
-            # terminal row to the u(T) this sweep's HJB solve was given.
-            for k in range(K):
-                U_k, M_k = runs[k].update(iteration, U_old[k], U_map[k], M_old[k], M_map[k])
-                U[k], M[k] = states[k].write_back(U_k, M_k, terminals[k])
-            density.updates += 1
-            # The post-update rule every coupled route reads (#3002 class line 1); a stop publishes the iterate it judged
-            stop = updated_iterate_stop(
-                U, M, producer="by the sweep's update", site="MultiPopulationIterator", iteration=iteration
+            met, criteria_reason = check_convergence_criteria(
+                worst["l2distu_rel"],
+                worst["l2distm_rel"],
+                worst["l2distu_abs"],
+                worst["l2distm_abs"],
+                tolerance,
+                absolute_tolerance,
             )
-            if stop is not None:
-                reason = stop
-                record.diverged()
-                break
+            # A met criterion ends the solve at the pair it judged; the update of that pair is judged by no sweep.
+            if not met:
+                # Damping, per population and field (the policy, #2997), then the write-back: level 0 to m(0), and U's
+                # terminal row to the u(T) this sweep's HJB solve was given.
+                for k in range(K):
+                    U_k, M_k = runs[k].update(iteration, U_old[k], U_map[k], M_old[k], M_map[k])
+                    U[k], M[k] = states[k].write_back(U_k, M_k, terminals[k])
+                density.updates += 1
+                # The post-update rule every coupled route reads (#3002 class line 1); a stop publishes the iterate it judged
+                stop = updated_iterate_stop(
+                    U, M, producer="by the sweep's update", site="MultiPopulationIterator", iteration=iteration
+                )
+                if stop is not None:
+                    reason = stop
+                    record.diverged()
+                    break
             record.measured(per_population)
 
             per_pop_m = [f"{change['l2distm_rel']:.2e}" for change in per_population]
@@ -477,14 +487,6 @@ class MultiPopulationIterator:
                 f"per_pop_m={per_pop_m}, per_pop_u={per_pop_u}"
             )
 
-            met, criteria_reason = check_convergence_criteria(
-                worst["l2distu_rel"],
-                worst["l2distm_rel"],
-                worst["l2distu_abs"],
-                worst["l2distm_abs"],
-                tolerance,
-                absolute_tolerance,
-            )
             if met:
                 converged, reason = True, criteria_reason
                 break
