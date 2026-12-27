@@ -290,8 +290,8 @@ class NewtonMFGSolver(BaseCouplingIterator):
             # The Newton phase's bound, refused before any sweep runs, by the rule the budget is (#3002 class line 2)
             newton_bound = validate_budget(self.newton_max_iterations, type(self).__name__, "newton_max_iterations")
 
-            # Phase 1: the Picard warm-up, for robustness. A met criterion ends the solve with the iterate that sweep's
-            # update produced, whether or not its verdict is refused over failed inner HJB steps (#1878).
+            # Phase 1: the Picard warm-up, for robustness. A met criterion ends the solve at the pair that sweep
+            # judged, whether or not its verdict is refused over failed inner HJB steps (#1878).
             warmup = min(self.picard_warmup, driver.budget)
             if warmup > 0:
                 step = FixedPointStep(

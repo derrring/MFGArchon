@@ -211,7 +211,9 @@ def test_each_component_takes_fixed_points_path(route, case, damping, coupling, 
     assert result.metadata["inner_hjb_failures"] == []
     assert result.execution_time > 0.0
     assert result.metadata["damping"] == (damping if damping is not None else DampingPolicy.constant(0.5))
-    if route == "MultiPopulationIterator":
+    if result.converged:  # at its first sweep, so each component is its cold start, which no FP of this solve produced
+        assert result.mass_conservation_error is None
+    elif route == "MultiPopulationIterator":
         assert result.mass_conservation_error == max(r.mass_conservation_error for r in references)
     else:
         masses = [np.asarray(p.geometry.integrate(r.M), dtype=float) for p, r in zip(problems, references, strict=True)]
@@ -565,14 +567,14 @@ def test_newtons_first_verdict_diverging_measures_no_mass():
 
 @pytest.mark.parametrize(
     ("route", "picard_warmup", "tolerance"),
-    [(route, None, 1e-6) for route in ALL_ROUTES] + [("NewtonMFGSolver", 0, 1e-6), ("NewtonMFGSolver", None, 1e12)],
+    [(route, None, 1e-6) for route in ALL_ROUTES] + [("NewtonMFGSolver", 0, 1e-6), ("NewtonMFGSolver", None, 0.5)],
     ids=[*ALL_ROUTES, "NewtonMFGSolver, its Newton phase", "NewtonMFGSolver, its warm-up's stop"],
 )
 def test_every_route_measures_the_mass_its_model_conserves(route, picard_warmup, tolerance):
     """`mass_conservation_error` on all seven routes (stage 1c, rulings 1 and 2): the drift of the geometry's integral of
     M from level 0, per component, and over the components the route conserves. Newton is run to each of its stops
-    that holds this solve's density: the Newton phase, with no warm-up, and a warm-up sweep whose change meets the
-    criteria. At ba36fa73 it was None on FictitiousPlay, Block and Newton."""
+    that holds this solve's density: the Newton phase, with no warm-up, and a warm-up's second sweep, whose change
+    meets the criteria. At ba36fa73 it was None on FictitiousPlay, Block and Newton."""
     problems = [_problem(c, terminal_coupled=False) for c in ((0.3,) if route not in ROUTES else (0.3, 0.6))]
     newton = {} if picard_warmup is None else {"picard_warmup": picard_warmup}
     result = _quiet(lambda: _any_route(route, problems, [HJBFDMSolver(p) for p in problems], 4, tolerance, **newton))
@@ -588,6 +590,25 @@ def test_every_route_measures_the_mass_its_model_conserves(route, picard_warmup,
     assert result.mass_conservation_error == expected, (result.mass_conservation_error, expected)
     assert result.execution_time > 0.0
     assert isinstance(result.metadata["damping"], DampingPolicy)
+
+
+@pytest.mark.parametrize("route", ALL_ROUTES)
+def test_a_converged_solve_returns_the_pair_it_judged(route):
+    """One sweep from the pair a converged solve returns changes it by what the solve recorded last (#3210), so the
+    tolerance bounds the change of the pair the caller holds. Nothing couples the components, so each one's sweep is
+    FixedPoint's; Newton's row is its warm-up. Mutant: the update of the judged pair returned, whose change no sweep
+    measured."""
+    problems = [_problem(c, terminal_coupled=False) for c in ((0.3,) if route not in ROUTES else (0.3, 0.6))]
+    result = _quiet(lambda: _any_route(route, problems, [HJBFDMSolver(p) for p in problems], 60, 1e-3))
+    assert result.converged
+    single = result.components is None
+    for k, p in enumerate(problems):
+        again = FixedPointIterator(p, HJBFDMSolver(p), FPFDMSolver(p))
+        again.set_warm_start_data((result.U, result.M) if single else (result.U[k], result.M[k]))
+        one = _quiet(lambda again=again: again.solve(max_iterations=1, tolerance=1e-12, verbose=False)).metadata
+        judged = result.metadata if single else result.metadata["per_component"][k]
+        for key in ("l2distu_rel", "l2distm_rel"):
+            assert one[key][0] == pytest.approx(judged[key][-1], rel=1e-9), f"component {k}'s {key}"
 
 
 @pytest.mark.parametrize("route", ["BlockGaussSeidelIterator", *ROUTES])

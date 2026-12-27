@@ -851,7 +851,7 @@ def _run_loop(name, calls, diverge_at=None):
         ).solve(max_iterations=1, tolerance=1e-14, verbose=False)
         return None, None
     if name == "NewtonMFGSolver warm-up":
-        # A warm start whose m(T) is not m_0, and a tolerance the warm-up meets at once: Newton never runs, and the
+        # A warm start whose m(T) is not m_0, and a budget that the warm-up's one sweep spends: Newton never runs, and the
         # solve publishes the warm-up's iterate, re-imposed (or restored, when its solve diverged) at that solve's u(T).
         problem = _terminal_coupled(n=11)
         solver = NewtonMFGSolver(
@@ -859,12 +859,12 @@ def _run_loop(name, calls, diverge_at=None):
         )
         M_w = np.tile(_unit_mass(lambda x: np.exp(-40 * (x - 0.7) ** 2), 11)((_x(problem),)), (problem.Nt + 1, 1))
         solver.set_warm_start_data((np.zeros_like(M_w), M_w))
-        newton_result = solver.solve(max_iterations=1, tolerance=1e30, verbose=False)
+        newton_result = solver.solve(max_iterations=1, tolerance=1e-14, verbose=False)
         U, _, info = newton_result.U, newton_result.M, newton_result.metadata
         if diverge_at is not None:
             assert info["convergence_reason"] == "diverged_nan", info["convergence_reason"]
         else:
-            assert info["convergence_reason"].startswith("Picard warm-up: Converged: "), info["convergence_reason"]
+            assert info["convergence_reason"] == "Maximum iterations reached", info["convergence_reason"]
         return np.asarray(U, dtype=float)[-1], np.asarray(problem.terminal_value(M_w[-1]), dtype=float)
     if name == "BaseHJBSolver.solve":
         problem = _terminal_coupled()

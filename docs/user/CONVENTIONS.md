@@ -1888,6 +1888,14 @@ each iterate its Newton loop evaluates, it decides through `sweep_change` and
 optimisation residual and its own density change, are separate algorithms with their own tolerances.
 This convention does not govern them (#2573).
 
+**A converged solve returns the pair the tolerance judged.** A sweep measures the change of the pair it starts from. A
+change that meets the criterion ends the solve at that pair; the damped update of it, whose own change no sweep has
+measured, is taken only when the criterion is not met. Each iterator named above does so. A solve whose budget runs out
+returns its last update. So a start whose first sweep meets the criterion comes back as it was given:
+
+- a warm start's first level and its terminal row are then within the tolerance of $m_0$ and $u(T)$, not equal to them;
+- `mass_conservation_error` is then None, since no FP step of that solve produced the density.
+
 **The norm of a convergence quantity has one owner**: `SpatialMeasure`'s `l1`, `l2` and `linf`, on the
 measure `MFGProblem.spatial_measure()` returns and under the name it gives that measure: `grid`,
 `mesh`, `uniform-cell`, `point-average` or `node-sum` (#2566), which § *The measure* defines. Each reduces the trailing spatial axes, so a
@@ -1929,8 +1937,9 @@ $\Delta t\,\lVert F_n\rVert$. Where a wall is Dirichlet a row reads $u$ itself, 
 `solver_type="fixed_point"` and in the weak form, $c = 0$:
 $\rho_n$ then grows with a constant, and binds once $u$'s size exceeds $\mathrm{rtol}\,\Delta t/(100\,\varepsilon\,T)$
 times its oscillation, $2.3 \times 10^6$ at rtol $10^{-6}$ and $N_t = 20$. **The solve as a whole is not
-gauge-invariant, in two places:** 1-D FDM's Newton step cap is absolute (#3076), and the outer Picard stop is relative
-to $\lVert U\rVert$, so $U$'s constant mode lags (#2573). The norm is the measure's `l2`, through
+gauge-invariant, in three places:** 1-D FDM's Newton step cap is absolute (#3076), the outer Picard stop is relative
+to $\lVert U\rVert$, so $U$'s constant mode lags (#2573), and Aitken's factor weighs $U$'s corrections by
+$\lVert U\rVert$ too. The norm is the measure's `l2`, through
 `base_hjb.hjb_residual_norm` on every path, and the line searches' merits and the 1-D step cap read it too; the
 2026-10-08 ruling settled the norm and its owner (#2429 comment 6056719248, C2), and the 2026-12-10 ruling settled
 the form (#1885). `base_hjb.hjb_step_threshold` forms $\tau_n$, and `base_hjb.checked_inner_tolerance` refuses a

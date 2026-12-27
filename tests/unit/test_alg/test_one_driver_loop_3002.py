@@ -432,13 +432,13 @@ def _inf_at_the_first_update() -> DampingPolicy:
 @pytest.mark.parametrize("route", ROUTES)
 def test_an_update_that_leaves_a_non_finite_iterate_stops_the_solve(route):
     """The post-update rule (review 2's code N1): an update can make a non-finite iterate of finite outputs, and the
-    stop publishes that iterate as it is. Newton's row is its warm-up sweep. Mutant: the rule removed; FixedPoint and
-    Block Gauss-Seidel then reported converged=True over a non-finite U at a tolerance of 1e12 (q6 at 0247587c)."""
+    stop publishes that iterate as it is. Newton's row is its warm-up sweep. Mutant: the rule removed; the one
+    sweep of the budget then ends as a spent budget over a non-finite U."""
     problems = _problems(route)
     hjbs, fps = [HJBFDMSolver(p) for p in problems], [FPFDMSolver(p) for p in problems]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        result = _solve(route, problems, hjbs, fps, sweeps=3, tol=1e12, damping=_inf_at_the_first_update())
+        result = _solve(route, problems, hjbs, fps, sweeps=1, damping=_inf_at_the_first_update())
     assert not result.converged
     assert _reason(result) == "diverged_nan", f"{route}: {_reason(result)!r}"
     assert result.iterations == 1
@@ -697,14 +697,14 @@ def test_newtons_warm_up_sweep_makes_one_hjb_and_one_fp_solve():
 
 
 def test_block_jacobis_map_is_newtons_residual_map_and_differs_from_gauss_seidel_in_m():
-    """One undamped sweep from the cold start, stopped by a met criterion. Mutant: Block Jacobi given the Gauss-Seidel
+    """One undamped sweep from the cold start. Mutant: Block Jacobi given the Gauss-Seidel
     order, which makes its M Gauss-Seidel's."""
     undamped = DampingPolicy.constant(1.0)
     results = {}
     for cls in (BlockJacobiIterator, BlockGaussSeidelIterator):
         p = _problem()
         results[cls] = cls(p, HJBFDMSolver(p), FPFDMSolver(p), damping=undamped).solve(
-            max_iterations=1, tolerance=1e12, verbose=False
+            max_iterations=1, tolerance=1e-12, verbose=False
         )
     jacobi, gauss_seidel = results[BlockJacobiIterator], results[BlockGaussSeidelIterator]
     assert np.array_equal(jacobi.U, gauss_seidel.U)
