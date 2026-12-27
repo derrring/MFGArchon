@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import json
 import logging
 import math
 import warnings
@@ -49,6 +50,7 @@ from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwi
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPParticleSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.config import DampingPolicy, MFGSolverConfig, PicardConfig
+from mfgarchon.config.array_validation import ArrayValidationConfig
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.core.regime_switching import RegimeSwitchingConfig
@@ -340,8 +342,7 @@ def test_a_field_set_to_none_states_nothing_only_where_its_type_admits_none(driv
 
 def test_picardconfig_takes_a_string_tolerance_and_a_float_budget():
     """`PicardConfig` validates after pydantic's coercion, so a tolerance given as the string ``"1e-8"`` and a budget
-    given as the float ``1000.0`` are read as their values, as its fields' docstrings say. Validated before the
-    coercion, both are refused."""
+    given as the float ``1000.0`` are read as their values. Validated before the coercion, both are refused."""
     picard = MFGSolverConfig.model_validate(
         {"picard": {"tolerance": "1e-8", "max_iterations": 1000.0, "absolute_tolerance": "1e-10"}}
     ).picard
@@ -352,7 +353,8 @@ def test_a_record_holds_every_field_that_was_set_whichever_way_it_was_set():
     """``model_dump(exclude_unset=True)`` is the record of a config, and the record validated again is the config: equal
     field by field, and with the same fields set in each section, which is what a solve reads (#2922). Pydantic alone
     leaves out a section the constructor was not given, whatever was assigned into it afterwards, and the record of
-    ``c.picard.max_iterations = 4`` then solves at the default budget (#3118)."""
+    ``c.picard.max_iterations = 4`` then solves at the default budget (#3118). A section assigned into is written as one
+    given at construction, and every other dump is pydantic's."""
 
     def assigned_into_default_sections() -> MFGSolverConfig:
         config = MFGSolverConfig()
@@ -399,18 +401,29 @@ def test_a_record_holds_every_field_that_was_set_whichever_way_it_was_set():
             assert [getattr(reloaded, name).model_fields_set for name in sections] == [
                 getattr(config, name).model_fields_set for name in sections
             ], case
-    # The caller's include and exclude narrow a section that was put back as they narrow one pydantic kept.
-    config = one_field_given_and_others_assigned()
-    config.logging.level = "DEBUG"
+    # The caller's include and exclude narrow a section assigned into as they narrow one given at construction.
+    config = assigned_into_default_sections()
+    config.picard.tolerance = 1e-7
     assert config.model_dump(exclude_unset=True, exclude={"picard": {"max_iterations"}, "backend": True}) == {
         "picard": {"tolerance": 1e-7},
         "logging": {"level": "DEBUG"},
     }
     assert config.model_dump(exclude_unset=True, include={"logging"}) == {"logging": {"level": "DEBUG"}}
-    # A dump without exclude_unset is pydantic's: every field of every section.
+    # A dump without exclude_unset holds every field of every section.
     assert {name: len(fields) for name, fields in MFGSolverConfig().model_dump().items()} == {
         name: len(type(getattr(config, name)).model_fields) for name in sections
     }
+    # Each value is written by its field's type, with exclude_unset and without. A numpy budget, which the solve reads
+    # as 4, is written 4 (pydantic warns that it is not an int); an infinite threshold stays infinite and loads.
+    config = MFGSolverConfig(picard=PicardConfig(tolerance=1e-7))
+    config.picard.max_iterations = np.int64(4)
+    assert json.loads(config.model_dump_json(exclude_unset=True, warnings=False)) == {
+        "picard": {"max_iterations": 4, "tolerance": 1e-7}
+    }
+    assert json.loads(config.model_dump_json(warnings=False))["picard"]["max_iterations"] == 4
+    unbounded = ArrayValidationConfig(smoothness_threshold=math.inf)
+    assert unbounded.model_dump(mode="json")["smoothness_threshold"] == math.inf
+    assert ArrayValidationConfig.model_validate(unbounded.model_dump(mode="json")) == unbounded
 
 
 @pytest.mark.parametrize("budget", [False, True])

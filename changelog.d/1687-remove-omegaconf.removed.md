@@ -1,4 +1,4 @@
-- **OmegaConf is removed; the config stack is Pydantic plus `config/io.py`** (Issue #1687). A
+- **OmegaConf is removed; the config stack is Pydantic** (Issue #1687). A
   numerical library should not own a config framework — it should accept typed objects, and loading
   config files belongs to the application layer. Gone: `OmegaConfManager` with `create_omega_manager`,
   `load_beach_config`, `load_experiment_config` and `create_parameter_sweep_configs`;
@@ -18,13 +18,10 @@
 
 - **YAML scientific notation.** Without OmegaConf a YAML file's scalars reached Pydantic as PyYAML reads them (`1e-8`
   as a string), which changed what `load_solver_config` accepted. That function is removed in this release (#3193) and
-  the package reads no file, so the change reaches no caller.
+  `mfgarchon.config` reads no file, so the change reaches no caller.
 
   Unknown-field rejection (#1766) is unaffected: it is `extra="forbid"` on the models in
-  `config/core.py`, not bridge behaviour. In `test_unknown_fields_are_rejected_1766.py`, two tests
-  that exercised it *through* the bridge are replaced by one that exercises it directly. Verified by
-  mutation: reverting to `extra="ignore"` fails 3 of 4 tests on the branch against 4 of 5 before, so
-  the guard is not weakened.
+  `config/core.py`, not bridge behaviour.
 
   Separately, `tests/unit/test_config/test_bridge.py` (14 tests) is deleted. Thirteen were
   bridge-scoped. The fourteenth, `test_the_alias_map_has_one_owner`, imports only `PicardConfig` and

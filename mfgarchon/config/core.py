@@ -3,8 +3,8 @@ Core solver configuration classes.
 
 A configuration states how a coupled solve iterates, not which problem it solves: ``MFGSolverConfig`` holds ``picard``,
 ``backend`` and ``logging``. A solver's own settings are its constructor's keywords, which
-``create_paired_solvers(problem, scheme, hjb_config={...}, fp_config={...})`` takes. The models are pydantic's, and the
-package reads no file: the caller reads one, with ``tomllib`` for TOML, and hands the mapping to
+``create_paired_solvers(problem, scheme, hjb_config={...}, fp_config={...})`` takes. The models are pydantic's, and
+``mfgarchon.config`` reads no file: the caller reads one, with ``tomllib`` for TOML, and hands the mapping to
 ``MFGSolverConfig.model_validate``.
 """
 
@@ -13,20 +13,17 @@ from __future__ import annotations
 import functools
 import math
 import numbers
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
     InstanceOf,
-    SerializationInfo,
-    SerializerFunctionWrapHandler,
     TypeAdapter,
     ValidationError,
     ValidationInfo,
     field_validator,
-    model_serializer,
     model_validator,
 )
 
@@ -152,58 +149,49 @@ class BaseConfig(BaseModel):
     Inherit from this, not from ``BaseModel``. Pydantic ignores extras by default, so a config
     class that inherited ``BaseModel`` would let ``PicardConfig(relaxation=0.2)``
     construct cleanly, drop the field, and leave ``damping`` unset -- the default damping while
-    the caller just asked for another, nothing raised. Under ``BaseConfig`` it raises, which is what
-    ``test_unknown_fields_are_rejected_1766.py`` pins. Same fail-fast rule as dead solver knobs
-    (#1426, #1766).
+    the caller just asked for another, nothing raised. Under ``BaseConfig`` it raises. Same fail-fast rule as dead
+    solver knobs (#1426, #1766).
+
+    ``model_dump(exclude_unset=True)`` and ``model_dump_json(exclude_unset=True)`` are the record of a config: a
+    section that holds a set field is written as if it had been given at construction, so the record validated again
+    is the config, with the same fields set in each section.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    # No return annotation: pydantic would take one as the serialised type, and the serialization-mode JSON schema
-    # would then describe that type and not the model's fields.
-    @model_serializer(mode="wrap")
-    def _a_record_holds_every_field_that_was_set(  # type: ignore[no-untyped-def]
-        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
-    ):
-        """Under ``exclude_unset`` a dump holds every field that was set, at every depth, whichever way it was set.
+    def _with_each_set_section_marked(self) -> Self:
+        """A shallow copy in which a section that holds a set field is itself set, at every depth.
 
         Pydantic decides ``exclude_unset`` per model from that model's own ``model_fields_set``. A field assigned into
         a section the constructor was not given (``config.picard.max_iterations = 4``) is set in the section and not in
         its parent, so pydantic leaves the whole section out, and the reloaded record would read the default where the
-        solve read 4. A field that is a config model, left out while it has a field set, is put back as its own
-        ``exclude_unset`` dump, narrowed by the caller's ``include`` and ``exclude`` as pydantic narrows them. A dump
-        without ``exclude_unset`` is pydantic's.
+        solve read 4. On the copy the parent has the section set, and pydantic writes it as one given at construction.
         """
-        data = handler(self)
-        if not info.exclude_unset:
-            return data
-        include, exclude = info.include, info.exclude
+        marked = self.model_copy()
         for name in type(self).model_fields:
-            section = getattr(self, name)
-            if name in data or not isinstance(section, BaseConfig):
-                continue
-            if include is not None and name not in include:
-                continue
-            # A mapping narrows the section; a set, or a mapping's True, names it whole.
-            inner_include: Any = include[name] if isinstance(include, dict) and include[name] is not True else None
-            inner_exclude: Any = (
-                exclude.get(name) if isinstance(exclude, dict) else (exclude is not None and name in exclude)
-            )
-            if inner_exclude is True:
-                continue
-            set_in_section = section.model_dump(
-                mode=info.mode,
-                include=inner_include,
-                exclude=inner_exclude or None,
-                exclude_unset=True,
-                by_alias=bool(info.by_alias),
-                exclude_defaults=info.exclude_defaults,
-                exclude_none=info.exclude_none,
-                round_trip=info.round_trip,
-            )
-            if set_in_section:
-                data[name] = set_in_section
-        return data
+            section = marked.__dict__.get(name)
+            if isinstance(section, BaseConfig):
+                inner = section._with_each_set_section_marked()
+                marked.__dict__[name] = inner
+                if inner.model_fields_set:
+                    marked.__pydantic_fields_set__.add(name)
+        return marked
+
+    def model_dump(self, **kwargs: Any) -> dict[str, Any]:
+        """Pydantic's ``model_dump``; under ``exclude_unset``, of the copy `_with_each_set_section_marked` makes.
+
+        Only this method and `model_dump_json` mark. A config held in a list or a dict of another model, or dumped
+        through a ``TypeAdapter``, is written by pydantic's rule alone, which leaves out a section assigned into.
+        """
+        if kwargs.get("exclude_unset"):
+            return BaseModel.model_dump(self._with_each_set_section_marked(), **kwargs)
+        return super().model_dump(**kwargs)
+
+    def model_dump_json(self, **kwargs: Any) -> str:
+        """Pydantic's ``model_dump_json``; under ``exclude_unset``, of the same copy as `model_dump`, with its limit."""
+        if kwargs.get("exclude_unset"):
+            return BaseModel.model_dump_json(self._with_each_set_section_marked(), **kwargs)
+        return super().model_dump_json(**kwargs)
 
 
 class LoggingConfig(BaseConfig):

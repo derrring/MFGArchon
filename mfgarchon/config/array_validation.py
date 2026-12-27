@@ -125,10 +125,7 @@ class MFGArrays(BaseConfig):
     M_solution: NDArray[np.floating] = Field(..., description="FP density array")
     grid_config: MFGGridConfig = Field(..., description="Grid configuration")
     validation_config: ArrayValidationConfig = Field(
-        default_factory=lambda: ArrayValidationConfig(
-            mass_conservation_rtol=1e-3, smoothness_threshold=1e3, cfl_max=0.5
-        ),
-        description="Validation configuration",
+        default_factory=ArrayValidationConfig, description="Validation configuration"
     )
 
     @field_validator("U_solution")
