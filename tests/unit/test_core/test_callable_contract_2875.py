@@ -221,9 +221,10 @@ def _halving_coupling(m):
     return m
 
 
-def _solved(*, hamiltonian=None, volatility=0.3, coupling_cost=None, **sources):
+def _solved(*, hamiltonian=None, volatility=0.3, coupling_cost=None, terminal_coupling=None, **sources):
     H = hamiltonian or SeparableHamiltonian(QuadraticControlCost(1.0))
-    model = Model(hamiltonian=H, volatility=volatility, coupling_cost=coupling_cost)
+    costs = {"coupling_cost": coupling_cost, "terminal_coupling": terminal_coupling}
+    model = Model(hamiltonian=H, volatility=volatility, **costs)
     conditions = Conditions(u_terminal=lambda x: 0.1 * x[0], m_initial=lambda x: 1.0, T=0.2)
     return MFGProblem(model=model, domain=_grid(), conditions=conditions, Nt=4, **sources).solve(verbose=False)
 
@@ -246,6 +247,7 @@ def _moved_particles():
         lambda: _solved(source_term_fp=lambda t, x, v, m: _halves(m, 0.0 * x[0])),
         lambda: _solved(hamiltonian=_WritingControl(QuadraticControlCost(1.0))),
         lambda: _solved(coupling_cost=_WritingCost()),
+        lambda: _solved(terminal_coupling=_WritingCost()),
         _moved_particles,
     ],
     ids=[
@@ -255,6 +257,7 @@ def _moved_particles():
         "source_term_fp's m",
         "a control's m",
         "a coupling cost's m",
+        "a terminal coupling's m",
         "a particle drift's x",
     ],
 )
@@ -1127,7 +1130,7 @@ def test_a_batch_that_differs_at_one_row_of_many_is_refused_at_that_row():
         bound(x=(first,))
 
 
-def test_the_comparison_copies_an_array_as_the_type_it_was_handed():
+def test_a_masked_array_is_handed_as_a_masked_array():
     """A body that reads a masked ``mu`` by its mask is handed a masked array: the read-only view keeps the array's type."""
     held = np.ma.masked_array([1.0, 2.0, 3.0], mask=[False, True, False])
 
