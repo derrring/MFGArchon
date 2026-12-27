@@ -59,7 +59,7 @@ Step-by-step learning from basics to advanced:
 | [01 - Hello MFG](../../examples/tutorials/01_hello_mfg.ipynb) | First MFG solve |
 | [02 - Custom Hamiltonian](../../examples/tutorials/02_custom_hamiltonian.ipynb) | Non-quadratic control |
 | [03 - 2D Geometry](../../examples/tutorials/03_2d_geometry.ipynb) | Multi-dimensional problems |
-| [04 - Particle Methods](../../examples/tutorials/04_particle_methods.ipynb) | Monte Carlo FP solver |
+| [04 - Solver Configuration](../../examples/tutorials/04_particle_methods.ipynb) | Settings of a solve |
 | [05 - Problem Variations](../../examples/tutorials/05_config_system.ipynb) | Parameter studies |
 
 ### Guides
@@ -70,7 +70,8 @@ Step-by-step learning from basics to advanced:
 | [Conventions](CONVENTIONS.md) | Signs, volatility vs diffusion, callable signatures, array layout — the one place each convention is stated |
 | [Multi-Dimensional Problems](multidimensional_mfg_guide.md) | The grid, callables and results in two and three dimensions |
 | [Boundary Conditions](guides/boundary_conditions.md) | BC types, mixed BC, ghost cells, periodic compatibility |
-| [HJB Solver Selection](HJB_SOLVER_SELECTION_GUIDE.md) | The inner solver of the finite-difference HJB step |
+| [Solving on a Mesh](mesh_domains.md) | A domain that is not a box: building the mesh, its boundary conditions, reading the result |
+| [Choosing a Numerical Method](numerical_methods.md) | The default, the other schemes, what each accepts and its known limits |
 | [Signed Distance Functions](sdf_utilities.md) | Shapes, their unions and intersections, gradients |
 | [Particle Interpolation](particle_interpolation.md) | Between a grid field and scattered positions |
 

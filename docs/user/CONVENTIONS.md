@@ -1493,6 +1493,9 @@ constructor's alone, as on the three component routes, which take no config.
 
 ### The meshless Galerkin pair is experimental
 
+Every method but the default is experimental (user ruling, 2026-12-25; #3057). The schemes and their known limits are in
+[Choosing a Numerical Method](numerical_methods.md); this section holds the meshless Galerkin pair's.
+
 `MeshlessGalerkinHJBSolver`, `MeshlessGalerkinFPSolver` and `NumericalScheme.MESHLESS_GALERKIN` are experimental (user
 ruling, 2026-12-10; #3057). They ship with their limits stated here, and #2512's oracle count leaves their 18 cells out:
 the gate prints them on a line of their own, `experimental:`. `scripts/oracle_pins.txt` records each unmet part of those

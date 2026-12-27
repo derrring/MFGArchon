@@ -224,7 +224,6 @@ print(result_3d.U.shape)  # (9, 11, 11, 11)
 ## What this guide does not cover
 
 - **A domain that is not a box.** A `TensorProductGrid` is a box. A domain of another shape is built as a mesh
-  (`mfgarchon.geometry.meshes.Mesh2D`), which has its own input forms.
-- **Other numerical schemes.** `problem.solve()` with no scheme uses finite differences for both equations. Another
-  scheme is asked for with `problem.solve(scheme=...)`, a member of `mfgarchon.types.NumericalScheme`
-  ([user documentation](README.md), § *Solving*).
+  ([Solving on a Mesh](mesh_domains.md)).
+- **Other numerical schemes.** `problem.solve()` with no scheme uses finite differences for both equations. The
+  others are in [Choosing a Numerical Method](numerical_methods.md).

@@ -23,8 +23,9 @@ project:
 
     - title: Solver Guides
       children:
-        - file: user/HJB_SOLVER_SELECTION_GUIDE.md
+        - file: user/numerical_methods.md
         - file: user/multidimensional_mfg_guide.md
+        - file: user/mesh_domains.md
 
     - title: Geometry & Boundaries
       children:
