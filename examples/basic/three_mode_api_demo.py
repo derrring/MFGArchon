@@ -39,10 +39,10 @@ def create_lq_model_and_conditions():
 
 
 def _fmt_mass_error(result) -> str:
-    """`mass_conservation_error` is None when the geometry has no volume element, or when the
-    coupling loop broke on iteration 1 with a non-finite U -- in which case `solve` returns
-    normally and formatting it would raise TypeError on the very line meant to make failure
-    visible."""
+    """`mass_conservation_error` is None when the geometry has no volume element, when the first
+    sweep met the tolerance, or when the coupling loop broke on iteration 1 with a non-finite U --
+    in which case `solve` returns normally and formatting it would raise TypeError on the very
+    line meant to make failure visible."""
     err = result.mass_conservation_error
     return "not measured" if err is None else f"{err:.3e}"
 

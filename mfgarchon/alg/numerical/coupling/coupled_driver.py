@@ -212,7 +212,7 @@ class CoupledDriver:
         iteration_callback: ``callback(iteration, U, M, error_U, error_M)``; a return of False stops the solve, and the
             verdict is then read at that iterate (#1684, #2886). True and None continue.
         verbose: Whether the progress display shows.
-        track_measure_field: Record each sweep's iterate as a measure-field snapshot (#956); a `CartesianGrid` only.
+        track_measure_field: Record the start and each update as a measure-field snapshot (#956); a `CartesianGrid` only.
         track_rates: Record each update's M damping factor.
     """
 
