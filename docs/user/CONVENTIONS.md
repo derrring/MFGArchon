@@ -1175,6 +1175,10 @@ produces a silently wrong diffusion exactly where fixtures and quick tests live.
   times: they are the levels of the horizon the problem is built with, and `with_conditions` with another $T$ is
   refused by name. A callable of $t$ is taken at any horizon. A meshfree solver's per-solve override is indexed like its
   density, by collocation point.
+- An array **per point**, a field or a tensor, records no coordinates: its values are at the points of the domain the
+  problem is built with, and `with_domain` with a domain that has other points is refused by name. So it is for
+  `nonlocal_operator`, a matrix between those points. A domain with the same points and other boundary conditions is
+  taken.
 - A **tensor** is square. A non-square $(d, k)$ noise matrix is refused: no solver reads one, and its
   symmetric $(d, d)$ square root, `volatility_from_diffusion(A, kind="tensor")`, has the same $A$. Grid
   axes lead and matrix axes trail. A tensor on a 1-D problem is refused; there it is the scalar

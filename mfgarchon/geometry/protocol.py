@@ -668,6 +668,25 @@ def is_geometry_compatible(geometry: object) -> bool:
     return isinstance(geometry, GeometryProtocol)
 
 
+def how_points_differ(geometry: GeometryProtocol, other: GeometryProtocol) -> str | None:
+    """None where the two geometries have the same points, else how their points differ, in words.
+
+    The one owner of whether an array indexed by one geometry's points can be read at another's. The points are the
+    same where ``get_spatial_grid()`` is bit-identical, so a grid built again with other boundary conditions keeps them.
+    An `ImplicitDomain`'s points are a fresh random sample on every read (#2778), so where either side is one, the two
+    have the same points only as one object."""
+    from mfgarchon.geometry.implicit.implicit_domain import ImplicitDomain
+
+    if geometry is other:
+        return None
+    if isinstance(geometry, ImplicitDomain) or isinstance(other, ImplicitDomain):
+        return "an implicit domain's points are a fresh sample on every read"
+    points, others = np.asarray(geometry.get_spatial_grid()), np.asarray(other.get_spatial_grid())
+    if points.shape != others.shape:
+        return f"{points.shape} points against {others.shape}"
+    return None if np.array_equal(points, others) else "other coordinates"
+
+
 def validate_geometry(geometry: object) -> None:
     """
     Validate that an object satisfies GeometryProtocol.

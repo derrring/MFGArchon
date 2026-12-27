@@ -82,10 +82,9 @@ def assert_paired_solver_geometry(hjb_solver: Any, fp_solver: Any, context: str,
     The contract, on each side:
 
     - The solver carries ``problem``, the problem it was built for; one without is refused by name.
-    - Its problem's geometry is the solved problem's: the same object, or one whose ``get_spatial_grid()`` is
-      bit-identical (shape, then ``np.array_equal``), so two separately built equal grids or meshes are one geometry. An
-      `ImplicitDomain`'s points are a fresh random sample on every read (#2778), so where either side is one, the two
-      are one geometry only as one object: an equal one built separately, or another geometry in its place, is refused.
+    - Its problem's geometry has the solved problem's points, by `how_points_differ`: two separately built equal grids or
+      meshes are one geometry, and an `ImplicitDomain` is one only with itself, as one object: an equal one built
+      separately, or another geometry in its place, is refused.
     - A solver whose DOFs are its own points declares them as ``dof_points`` (the weak-form solvers: HJB-FEM, FP-FEM and
       the meshless Galerkin pair), an (N, d) array in the DOFs' order. One whose values come back at its geometry's
       points declares none: HJB-GFDM maps its collocation points onto a tensor grid's nodes (#2756), and a particle FP
@@ -104,6 +103,7 @@ def assert_paired_solver_geometry(hjb_solver: Any, fp_solver: Any, context: str,
     Not checked here: the boundary conditions, T and Nt (#2446), and the volatility (`assert_paired_solver_sigma`).
     """
     from mfgarchon.geometry.implicit.implicit_domain import ImplicitDomain
+    from mfgarchon.geometry.protocol import how_points_differ
 
     for side, solver in (("HJB", hjb_solver), ("FP", fp_solver)):
         solver_problem = getattr(solver, "problem", None)
@@ -113,7 +113,8 @@ def assert_paired_solver_geometry(hjb_solver: Any, fp_solver: Any, context: str,
                 "discretizes cannot be compared with the problem being solved (#2775). Every built-in HJB and FP "
                 "solver sets it; a solver written to the protocol sets `self.problem` to the problem it was built for."
             )
-        if solver_problem is problem or solver_problem.geometry is problem.geometry:
+        how = how_points_differ(solver_problem.geometry, problem.geometry)
+        if how is None:
             continue
         if isinstance(problem.geometry, ImplicitDomain) or isinstance(solver_problem.geometry, ImplicitDomain):
             raise ValueError(
@@ -123,16 +124,12 @@ def assert_paired_solver_geometry(hjb_solver: Any, fp_solver: Any, context: str,
                 "the solvers from the problem being solved, or from a problem that shares its domain object, such as one "
                 "made from it by with_conditions or with_model."
             )
-        theirs = np.asarray(solver_problem.geometry.get_spatial_grid())
-        mine = np.asarray(problem.geometry.get_spatial_grid())
-        if theirs.shape != mine.shape or not np.array_equal(theirs, mine):
-            how = f"{theirs.shape} points against {mine.shape}" if theirs.shape != mine.shape else "other coordinates"
-            raise ValueError(
-                f"{context}: the {side} solver was built for a {type(solver_problem.geometry).__name__} whose points "
-                f"are not those of the problem being solved, a {type(problem.geometry).__name__} ({how}). The two "
-                "halves exchange arrays point for point, so each would read the other's values at its own points "
-                "(#2775). Build the solvers from the problem being solved, or from one whose geometry is bit-identical."
-            )
+        raise ValueError(
+            f"{context}: the {side} solver was built for a {type(solver_problem.geometry).__name__} whose points "
+            f"are not those of the problem being solved, a {type(problem.geometry).__name__} ({how}). The two "
+            "halves exchange arrays point for point, so each would read the other's values at its own points "
+            "(#2775). Build the solvers from the problem being solved, or from one whose geometry is bit-identical."
+        )
     declared = _declared_points(hjb_solver), _declared_points(fp_solver)
     if isinstance(problem.geometry, ImplicitDomain):
         for side, points in zip(("HJB", "FP"), declared, strict=True):
