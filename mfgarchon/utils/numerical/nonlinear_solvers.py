@@ -49,9 +49,9 @@ class SolverInfo:
 
     Attributes:
         converged: Whether solver converged within tolerance
-        iterations: The length of ``residual_history``: how many iterates the solver tested. A Newton solve that converges
-            at the last of its B steps has B + 1; one that takes B steps without converging has B, and ``residual`` is
-            then that of the iterate the last step reached, which the history does not hold
+        iterations: The length of ``residual_history``. A Newton solve that converges at the last of its B steps has
+            B + 1; one that takes B steps without converging has B, and ``residual`` is then that of the iterate the
+            last step reached, which the history does not hold
         residual: Final residual norm
         residual_history: Residual at each iteration
         solver_time: Total time in seconds (if tracked)

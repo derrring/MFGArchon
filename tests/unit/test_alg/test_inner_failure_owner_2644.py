@@ -94,8 +94,8 @@ def test_newtons_result_lists_its_inner_failures_as_every_coupler_does():
 @pytest.mark.parametrize(("stop", "max_iterations"), [("a named stop", 20), ("an exhausted budget", 6)])
 def test_newtons_reason_says_how_it_stopped(stop, max_iterations, monkeypatch):
     """Newton's reason follows its stop (#2644 review 3, M-2). On a named stop, here line_search_failed, NewtonSolver
-    returns the iterate its last verdict judged; when its budget runs out, it evaluates F at its last iterate without a
-    verdict, so that verdict read the iterate before. The stop is read from NewtonSolver's own warning.
+    returns the iterate its last verdict judged; when the coupled phase's budget runs out, F is evaluated at its last
+    iterate without a verdict, so that verdict read the iterate before. The stop is read from NewtonSolver's own warning.
 
     The named stop is made at the line search, which returns its failure value, 0.0, at its third call: the first whose
     iterate a verdict has judged to meet the criteria and refused for the failed inner solves, at ||F|| near 1e-7.
