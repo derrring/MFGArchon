@@ -131,9 +131,9 @@ def report_inner_solve_failure(
     """Report an HJB inner nonlinear solve that stopped without a root, by
     ``mfgarchon.utils.exceptions.report_inner_failure``.
 
-    Every HJB inner iteration that can exhaust its budget hands its failure here and says nothing itself, so the
-    caller gets one answer in one channel: a ``ConvergenceError`` under "raise", or a record and one
-    ``RuntimeWarning`` under "record".
+    An HJB solver that iterates to a root in each step hands a failure here and says nothing itself, so the caller gets
+    one answer in one channel: a ``ConvergenceError`` under "raise", or a record and one ``RuntimeWarning`` under
+    "record". The minimisations at each node of HJBSemiLagrangianSolver do not come here.
     """
     from mfgarchon.utils.exceptions import report_inner_failure
 
@@ -220,7 +220,7 @@ def _compute_gradient_array_1d(
     if Nx <= 1:
         return np.zeros(Nx)
 
-    # `Dx` is handed on because an inhomogeneous Neumann ghost is g times the spacing.
+    # `Dx` is handed on because an inhomogeneous Neumann ghost holds g times a multiple of the spacing.
     u_work = pad_array_with_ghosts(U_array, bc, ghost_depth=1, time=time, spacing=Dx, periods=periods)
 
     if upwind:
@@ -361,7 +361,7 @@ class BaseHJBSolver(BaseNumericalSolver):
     def inner_solve_failures(self) -> tuple[InnerSolveFailure, ...] | None:
         """The time steps of the latest ``solve_hjb_system`` whose nonlinear solve did not converge.
 
-        ``None`` means this solver does not track its inner solves, because its solve has no inner iteration, so a
+        ``None`` means nothing is recorded: this solver does not track its inner solves, or it has not solved yet. A
         coupling loop can certify nothing from it either way. An empty tuple means every step it solved converged.
         A solver whose inner solve iterates starts the record on entry (``_begin_inner_solve_record``), so that a
         coupled result built on steps that are not roots of the discrete HJB is not reported as converged.
@@ -654,7 +654,7 @@ def compute_hjb_residual(
     use_upwind: bool = True,  # the upwind momentum, else the central one
     bc: BoundaryConditions | None = None,
     domain_bounds: np.ndarray | None = None,  # not read
-    current_time: float = 0.0,  # for a time-dependent boundary value
+    current_time: float = 0.0,  # the time H and a boundary value are read at
     bc_values: dict[str, float] | None = None,  # not read
     source_term: np.ndarray | None = None,  # S at t_n, one value per node
     source_callable: Callable | None = None,  # what source_term was evaluated from, to name a non-finite part
@@ -1159,7 +1159,7 @@ def compute_hjb_jacobian(
     use_upwind: bool = True,  # the upwind momentum, else the central one
     bc: BoundaryConditions | None = None,
     domain_bounds: np.ndarray | None = None,  # not read
-    current_time: float = 0.0,  # for a time-dependent boundary value
+    current_time: float = 0.0,  # the time H and a boundary value are read at
     cross_density_at_n: np.ndarray | None = None,  # one row per population, stacked
     numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,
 ) -> sparse.csr_matrix:
@@ -1355,9 +1355,9 @@ def matrix_of_a_callable(
 def hjb_residual_norm(residual: np.ndarray, measure: SpatialMeasure) -> float:
     """The size of an HJB residual: the L2 norm of the problem's measure, over every row.
 
-    Every inner HJB stop compares it with `hjb_step_threshold`, and the line searches and step caps on those paths
-    read the same measure, so a merit decreases the quantity the stop reads. The measure weighs a wall node with
-    its half cell, and it needs no spacing.
+    The inner stops of HJB-FDM, HJB-GFDM and the weak forms compare it with `hjb_step_threshold`, and the line searches
+    and step caps on those paths read the same measure, so a merit decreases the quantity the stop reads. The measure
+    weighs a wall node with its half cell, and it needs no spacing.
     """
     return float(measure.l2(residual))
 
@@ -1398,8 +1398,8 @@ def level_of_a_step(
     """The constant c that a Newton step takes out of u: it solves for U^n - c from U^{n+1} - c, and adds c to the answer.
 
     F_n reads u through its differences, apart from the time difference, so this is the same step. In doubles it is a
-    better one: u is rounded at the size of its values, and the diffusion multiplies that rounding by up to 4 D / h^2.
-    The fixed point needs none: at its default relaxation it converges only where 4 D / h^2 is at most about 1 / dt, and
+    better one: u is rounded at the size of its values, and the diffusion multiplies that rounding by up to 4 d D / h^2.
+    The fixed point needs none: at its default relaxation it contracts only where 4 d D / h^2 is below about 1 / dt, and
     there the stop's floor, 100 eps ||u|| / dt, is above that rounding.
 
     c = c0 - dt mean(F_n(c0)) at the constant field c0, the mean of U^{n+1}: where no flux enters through the walls, c0
@@ -1433,7 +1433,7 @@ def newton_hjb_step(
     use_upwind: bool = True,  # the upwind momentum, else the central one
     bc: BoundaryConditions | None = None,
     domain_bounds: np.ndarray | None = None,  # not read
-    current_time: float = 0.0,  # for a time-dependent boundary value
+    current_time: float = 0.0,  # the time H and a boundary value are read at
     bc_values: dict[str, float] | None = None,  # not read
     source_term: np.ndarray | None = None,  # S at t_n, one value per node
     source_callable: Callable | None = None,  # what source_term was evaluated from, to name a non-finite part
@@ -1543,7 +1543,7 @@ def solve_hjb_timestep_newton(
     use_upwind: bool = True,  # the upwind momentum, else the central one
     bc: BoundaryConditions | None = None,
     domain_bounds: np.ndarray | None = None,  # not read
-    current_time: float = 0.0,  # for a time-dependent boundary value
+    current_time: float = 0.0,  # the time H and a boundary value are read at
     bc_values: dict[str, float] | None = None,  # not read
     source_term: np.ndarray | None = None,  # S at t_n, one value per node
     source_callable: Callable | None = None,  # what source_term was evaluated from, to name a non-finite part
@@ -1683,9 +1683,9 @@ def solve_hjb_timestep_newton(
             stop_reason = "the Newton step could not be computed"
             break
 
-        # A step that raises the residual does not stop the loop. On this monotone system Newton's first step often
-        # raises it, and the iterates converge after that. Nor is the best iterate seen handed back in place of the
-        # last: that can be the start itself, a step that read neither the density nor the source.
+        # A step that raises the residual does not stop the loop. On the monotone system of the upwind momentum Newton's
+        # first step often raises it, and the iterates converge after that. Nor is the best iterate seen handed back in
+        # place of the last: that can be the start itself, a step that read neither the density nor the source.
         U_n_current_newton_iterate = U_n_next_newton_iterate
         steps += 1
 

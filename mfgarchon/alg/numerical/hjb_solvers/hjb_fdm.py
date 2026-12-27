@@ -209,8 +209,7 @@ class HJBFDMSolver(BaseHJBSolver):
             relaxation: The fixed point's under-relaxation factor, in (0, 1]
             max_newton_iterations: Each step's budget of iterations, the fixed point's too. Default 30.
             newton_tolerance: The inner stop's relative tolerance, rtol in `base_hjb.hjb_step_threshold`: a step stops
-                once its residual's L2 norm under the problem's measure is at most rtol times U's oscillation, over T,
-                plus the arithmetic's floor. Default 1e-6.
+                once its residual's L2 norm under the problem's measure is at most the bound given there. Default 1e-6.
             constraint: The set K of a variational inequality:
                 - ObstacleConstraint: u ≥ ψ or u ≤ ψ
                 - BilateralConstraint: ψ_lower ≤ u ≤ ψ_upper
@@ -359,7 +358,9 @@ class HJBFDMSolver(BaseHJBSolver):
 
     def _log_cfl_diagnostic(self, volatility: Any = None) -> None:
         """Log the diffusive CFL number D dt / dx² where it is above 0.5: the first time at INFO, then at DEBUG, since
-        a coupled solve calls this every sweep. The scheme is stable at any step.
+        a coupled solve calls this every sweep. The implicit scheme is stable at any step, and its accuracy falls as
+        this number grows. With ``solver_type="fixed_point"`` at its default relaxation, a step's iteration can diverge
+        once the number is above about 1 / (4 d).
         """
         try:
             dt = self.problem.dt
@@ -1067,8 +1068,7 @@ class HJBFDMSolver(BaseHJBSolver):
         The upwind matrix of v · ∇ for the drift v = -c ∇U, with c the Hamiltonian's (`fp_drift_coefficient`),
         upwinded on the sign of v.
 
-        Its transpose is not the FP solver's operator. The strict-adjoint coupling uses `build_linearized_operator`,
-        the exact derivative, whose transpose is that on the interior.
+        Its transpose is not the FP solver's operator. The strict-adjoint coupling uses `build_linearized_operator`.
 
         Args:
             U: The value function at one time level, on the grid's shape
@@ -1079,8 +1079,9 @@ class HJBFDMSolver(BaseHJBSolver):
             out.
 
         Note:
-            The velocity is ``-c p`` with ``p`` the momentum of the solver's ``numerical_hamiltonian``, and that is
-            the optimal control only where the momentum is a single one-sided difference. At a discrete local maximum
+            The velocity is ``-c p`` with ``p`` the momentum of the solver's ``numerical_hamiltonian``, or the central
+            difference under ``gradient_centered``. The upwind one is the optimal control only where the momentum is a
+            single one-sided difference. At a discrete local maximum
             ``engquist_osher`` takes ``sqrt((a+)^2 + (b-)^2)``, up to ``sqrt(2)`` times either difference, so this
             matrix depends on the preset and its velocity is not the optimal control there.
 
@@ -1239,15 +1240,18 @@ class HJBFDMSolver(BaseHJBSolver):
         time: float = 0.0,
     ) -> sparse.csr_matrix:
         """
-        The advection part of the HJB equation's Jacobian: ``A[i, j] = Σ_d (∂H/∂p_d)_i (∂p_d,i/∂U_j)``.
+        The advection part of the HJB equation's Jacobian with the upwind momentum:
+        ``A[i, j] = Σ_d (∂H/∂p_d)_i (∂p_d,i/∂U_j)``.
 
         ∂H/∂p is the Hamiltonian's, for any H, and ∂p/∂U comes from the derivatives of ``numerical_hamiltonian``,
-        which weigh both one-sided differences. The transpose is the advection operator that a strict-adjoint FP step
+        which weigh both one-sided differences. It reads the upwind momentum under ``gradient_centered`` too, and is not
+        that solver's Jacobian there. The transpose is the advection operator that a strict-adjoint FP step
         uses (`BlockIterator`'s ``jacobian_transpose``). `build_advection_matrix` is another matrix, built from the
         velocity.
 
-        The rows of the boundary nodes are zero, a no-flux wall's, so this operator's transpose is FP-FDM's own
-        operator on the interior only.
+        Under ``engquist_osher`` the transpose is, on the interior, the operator of an FP-FDM with
+        ``divergence_upwind``. At a wall it is not: the rows of the boundary nodes are zero, a no-flux wall's. Under
+        ``rouy_tourin`` it is neither.
 
         Args:
             U: The value function at one time level, on the grid's shape

@@ -163,10 +163,11 @@ def sl_backend(method: str, dimension: int, *, monotone_required: bool) -> str:
     so both ask here.
 
     ``monotone_required``: the caller's scheme needs an interpolant that keeps the data's monotonicity, as
-    ``diffusion_method='stochastic'`` does. Then "cubic" and "quintic" are PCHIP and every other method is linear,
-    in any dimension.
+    ``diffusion_method='stochastic'`` does. Then, in nD, "cubic" and "quintic" are PCHIP and every other method is
+    linear.
 
-    In 1D "cubic" is always PCHIP: a cubic spline overshoots at a steep front, and the solve can blow up on it.
+    In 1D "cubic" is always PCHIP, since a cubic spline overshoots at a steep front and the solve can blow up on it, and
+    every other method is linear.
 
     Returns ``"linear"``, ``"pchip"``, or a ``RegularGridInterpolator`` method name. It names the interpolant and
     not what happens outside the grid, where the callers differ: they fold a foot into the domain first.

@@ -137,8 +137,8 @@ class HJBGFDMSolver(BaseHJBSolver):
 
     The derivatives at a point are those of a Taylor polynomial fitted to its neighbours by weighted least squares,
     or, with ``stencil``, of a monotone construction. Each backward time step is a nonlinear system, solved by
-    Newton's method or by policy iteration (``inner_solver``). The points stay where they are throughout a coupled
-    solve.
+    Newton's method or by policy iteration (``inner_solver``). Do not move the points between the iterations of a
+    coupled solve: the stencils are built once, at construction.
     """
 
     from mfgarchon.alg.base_solver import SchemeFamily
@@ -253,13 +253,16 @@ class HJBGFDMSolver(BaseHJBSolver):
         Args:
             problem: The MFG problem. A tensor volatility is refused: the stencils have no cross derivative.
             collocation_points: The points, shape (N, d)
-            delta: The radius of a point's neighbourhood, and the support of its kernel
+            delta: The radius of a point's neighbourhood, and the length of its kernel: the support of the Wendland
+                kernels, and half that of "cubic_spline"
             taylor_order: The order of the polynomial fitted at each point. Use 2: a first-order fit has no second
                 derivative, so with 1 the diffusion term is 0.
             weight_function: The kernel of the least-squares fit: "wendland" (default, C4), "wendland_c2",
-                "wendland_c6", "cubic_spline", "gaussian", "uniform", or "phs3" and the like
-            weight_scale: The Gaussian kernel's width, at the points whose stencil this solver rebuilds (an enlarged,
-                filtered or rotated one). At every other point the width is delta.
+                "wendland_c6", "cubic_spline", "gaussian", "uniform", or "phs3" and the like. Where this solver
+                rebuilds a stencil (an enlarged, filtered or rotated one, or one with ghosts), "wendland_c2",
+                "wendland_c6" and the "phs" kernels are refused, and "cubic_spline" has the support delta.
+            weight_scale: The Gaussian kernel's width at the points whose stencil this solver rebuilds. At every other
+                point the width is delta.
             max_newton_iterations: Newton's budget for one time step. Default 30. Policy iteration does not read it.
             newton_tolerance: The inner stop's relative tolerance, rtol in `base_hjb.hjb_step_threshold`. Default
                 1e-6. Policy iteration does not read it.
@@ -268,9 +271,9 @@ class HJBGFDMSolver(BaseHJBSolver):
                 warns.
             inner_solver: How each time step is solved. ``"newton"``, the default, is Newton with an Armijo line
                 search on the collocation operator. ``"howard"`` is `HJBHowardSolver`'s policy iteration, which has no
-                line search. It needs a quadratic control cost, and an H that is that cost's plus a term free of the
-                momentum; another H is refused when the solve starts. Without a ``stencil`` it warns that its matrices
-                are not guaranteed monotone.
+                line search. It needs an H that is a quadratic control cost's plus a term free of the momentum; another
+                H is refused when the solve starts. Without a ``stencil`` it warns that its matrices are not guaranteed
+                monotone.
                 **In d >= 2 the choice also changes the advection's discretisation.** Howard is handed
                 ``discretisation="upwind_projection"``, a one-sided stencil along the policy direction, which is first
                 order in space; in 1-D it is handed ``"central"``. Under ``stencil=PositiveQPFan()``, which is 2-D
@@ -293,8 +296,8 @@ class HJBGFDMSolver(BaseHJBSolver):
                   every policy. It needs two dimensions, ``inner_solver="howard"`` and a ``SeparableHamiltonian`` with
                   a ``QuadraticControlCost``. It closes Dirichlet faces and homogeneous reflecting faces (no-flux, or
                   Neumann with g = 0) of an axis-aligned box, whole faces in any combination. An obstacle in a domain
-                  with a reflecting face, a door, a curved boundary, a no-flux or Neumann datum not verifiably 0, a
-                  Robin face and a periodic face are refused by name; so is a row it cannot build.
+                  with a reflecting face, a door, a curved reflecting boundary, a no-flux or Neumann datum not
+                  verifiably 0, a Robin face and a periodic face are refused by name; so is a row it cannot build.
                 A boundary row is its boundary condition's, and a no-flux or Neumann one is not an M-matrix row,
                 except under ``PositiveQPFan``, which writes a value-copy row there. The parameters of the last two
                 are documented on `gfdm_components.JointSOCP` and `gfdm_components.PositiveQPFan`, and both need
@@ -304,7 +307,8 @@ class HJBGFDMSolver(BaseHJBSolver):
                 have weight 0 (#2286).
             k_min: The least number of neighbours that stops the enlargement. None is the number of derivatives
                 fitted, C(d + p, p) - 1 at order p, and a smaller value is raised to it with a warning.
-            max_delta_multiplier: The enlargement's limit, as a multiple of delta
+            max_delta_multiplier: The enlargement stops once delta's factor has reached this. The factor grows by 1.2
+                at a time, so it can end above.
             k_neighbors: The number of neighbours of "knn", and the least number of "hybrid". None is 3 times the
                 number of derivatives.
             neighborhood_mode: How a point's neighbours are chosen:
@@ -312,12 +316,14 @@ class HJBGFDMSolver(BaseHJBSolver):
                 - "knn": the k nearest points
                 - "hybrid" (default): the points within delta, and at least k
             use_local_coordinate_rotation: Fit a boundary point's polynomial in axes turned to its normal. On a
-                stencil of full rank the derivatives are the unrotated ones up to round-off.
+                stencil of full rank a solve's derivatives are the unrotated ones up to round-off.
+                `approximate_derivatives` turns them back in two dimensions only.
             use_ghost_nodes: At a Neumann or no-flux point, keep the equation's row, on a stencil with the neighbours
                 mirrored across the wall, in place of the condition's own row. The condition's value is not read
                 (#2516). **The matrices of a solve leave the mirrored neighbours' weights out, so the Laplacian of
                 such a row is about half the true one, at every resolution (#3085).** It takes precedence over
-                use_local_coordinate_rotation, and is refused with a ``stencil``.
+                use_local_coordinate_rotation, and is refused with a ``stencil`` and, at a solve, with
+                ``inner_solver="howard"``.
             use_wind_dependent_bc: Accepted with use_ghost_nodes=True, and has no effect: every ghost takes its
                 mirror's value.
             collocation_geometry: The geometry the points lie in, where it is not the problem's. It must declare the
@@ -329,10 +335,10 @@ class HJBGFDMSolver(BaseHJBSolver):
                 negative in the navigable region. See `NeighborhoodBuilder`.
             visibility_samples: Samples along each stencil edge for the line-of-sight test. An obstacle thinner than
                 their spacing can be missed.
-            visibility_margin: An edge with a sample at ``obstacle_sdf`` below this is dropped. Default 0.
+            visibility_margin: An edge with a sample at ``obstacle_sdf`` at or below this is dropped. Default 0.
             llf_augmentation: Add a local Lax-Friedrichs viscosity: at node i the diffusion coefficient is raised to
-                ``C l_H(i) delta`` where sigma^2/2 is below it. It changes the equation solved by a term of first
-                order in delta. Default False.
+                ``C l_H(i) delta`` where sigma^2/2 is below it, which keeps ``l_H delta / (2 D)`` at most 1 / (2 C).
+                It changes the equation solved by a term of first order in delta. Default False.
             llf_cone_constant: The C above. Default 0.5.
             llf_l_H: The bound ``l_H(i)`` on |dH/dp| at each node, a number or an array of shape (N,). Required with
                 llf_augmentation.
@@ -918,8 +924,8 @@ class HJBGFDMSolver(BaseHJBSolver):
             return None
 
     def _get_bc_type_for_point(self, point_idx: int) -> str:
-        """The type of the condition at a boundary point: "dirichlet", "neumann" (for NEUMANN and NO_FLUX), or another
-        BCType's value in lower case.
+        """The type of the condition at a boundary point: the BCType's value in lower case, but "neumann" for a NO_FLUX
+        segment of a mixed condition.
 
         Mixed conditions are read from the segments `_preclassify_boundary_points` matched, and a uniform condition
         from ``_bc_config``. A point with no matched segment is refused, not given the default condition: every
@@ -1193,7 +1199,7 @@ class HJBGFDMSolver(BaseHJBSolver):
 
     def _compute_gradient_at_point(self, u_values: np.ndarray, point_idx: int) -> np.ndarray:
         """
-        ∇u at one point.
+        ∇u at one point. Nothing calls it, and it raises KeyError: no builder writes the ``weights`` it reads.
 
         Args:
             u_values: u at the points, shape (N,)
@@ -1235,8 +1241,10 @@ class HJBGFDMSolver(BaseHJBSolver):
         ``D_lap @ u``.
 
         A row holds the weights of the point's real neighbours, and closes on minus their sum, so it is 0 on a
-        constant. The weights of ghost neighbours are left out, so a ghost counts as the point itself and not as its
-        mirror (#3085). A point with no stencil has a zero row.
+        constant. On a periodic axis a neighbour can enter twice, once delta passes half the period: the row then keeps
+        one image's weight while the sum has both, and it is not 0 on a constant. The weights of ghost neighbours are
+        left out, so a ghost counts as the point itself and not as its mirror (#3085). A point with no stencil has a
+        zero row.
         """
         from scipy.sparse import lil_matrix
 
@@ -1328,8 +1336,8 @@ class HJBGFDMSolver(BaseHJBSolver):
 
     def approximate_derivatives(self, u_values: np.ndarray, point_idx: int) -> dict[tuple[int, ...], float]:
         """
-        The derivatives at one point, ``{multi-index: value}``, with this solver's ghosts, rotation and joint SOCP
-        weights.
+        The derivatives at one point, ``{multi-index: value}``. Under ghosts or JointSOCP they are of this solver's
+        stencil; otherwise they are the operator's own fit, which knows neither the rotation nor an enlarged stencil.
 
         Args:
             u_values: The values at the points, shape (N,)
@@ -1433,9 +1441,8 @@ class HJBGFDMSolver(BaseHJBSolver):
                 derivatives, self._boundary_handler.boundary_rotations[point_idx]
             )
 
-        # The residual of a step under JointSOCP reads these derivatives, and its Jacobian reads the joint SOCP's
-        # weights, so the weights replace the fit's here: a Newton step whose residual and Jacobian belong to two
-        # discretizations does not converge to a root of either.
+        # The residual of a step under JointSOCP reads these derivatives, so the joint SOCP's weights replace the fit's
+        # here. With the fit's, Newton would converge, if at all, to the root of the fit's discretization.
         if self._joint_socp_stencils is not None and self._joint_socp_stencils.has_stencil(point_idx):
             socp = self._joint_socp_stencils.get_weights_dict(point_idx)
             if socp is not None:
@@ -2062,8 +2069,8 @@ class HJBGFDMSolver(BaseHJBSolver):
 
         Args:
             point_idx: The point's index. None gives a number, or for the problem's own field or callable one value
-                per point, without the Lax-Friedrichs viscosity; an override's array then gives its mean, which no
-                solve reads.
+                per point, without the Lax-Friedrichs viscosity; the array of the last solve's override then gives
+                its mean.
 
         In order of precedence: `_llf_sigma_eff` at a point, under llf_augmentation; the running solve's
         `_solve_sigma` at a point; the solve's override; ``problem.nu``; the problem's volatility.
@@ -2192,8 +2199,7 @@ class HJBGFDMSolver(BaseHJBSolver):
 
     def _resolve_diffusion_source(self, source: float | np.ndarray | Callable, point_idx: int | None) -> float:
         """sigma of one source at a point (`mfgarchon.utils.pde_coefficients.resolve_diffusion_source`). With
-        ``point_idx=None`` an array gives its mean and a callable its value at the domain's centre, which no solve
-        reads.
+        ``point_idx=None`` an array gives its mean and a callable its value at the domain's centre.
         """
         return resolve_diffusion_source(source, index=point_idx, points=self.collocation_points)
 
@@ -2213,9 +2219,9 @@ class HJBGFDMSolver(BaseHJBSolver):
         Args:
             M_density: The density at the Nt + 1 time levels, either on the problem's grid, ``(Nt + 1, *grid_shape)``
                 or ``(Nt + 1, n_grid_nodes)``, or at the collocation points, ``(Nt + 1, N)``. Its shape decides which,
-                and the terminal value and the returned U follow the same representation. When the shape fits both, a
-                grid with as many nodes as there are collocation points, M is read as the grid's and mapped to the
-                points, which is what the coupling iterators pass; only where the points are the grid's nodes in its
+                and the terminal value is read in the same representation. When the shape fits both, a grid with as many
+                nodes as there are collocation points, M is read as the grid's and mapped to the points, which is what
+                the coupling iterators pass; only where the points are the grid's nodes in its
                 order, so that the two readings agree, is it used as it stands. A density at the points whose count
                 happens to equal the grid's is therefore read as grid values. On a geometry with no tensor grid, M
                 must be at the collocation points.
@@ -2232,7 +2238,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             volatility_kind: "field" or "tensor" for an array override
 
         Returns:
-            U, in the representation of M_density
+            U: at the points, shape ``(Nt + 1, N)``, where M_density is, and else on the grid, in the grid's shape
         """
         # The terminal value is refused here if it is not finite, before any work. Every other array is judged by the
         # step that reads it.
@@ -2468,8 +2474,8 @@ class HJBGFDMSolver(BaseHJBSolver):
             # since none is harmless.
             _slices = np.arange(M_collocation.shape[0])
 
-            # The momenta reach the size of the solve's own: `_gT` is the largest |u_T(x_i) - u_T(x_j)| / |x_i - x_j|, a
-            # bound on the terminal value's discrete gradient that settles under refinement. Too large a value is safe,
+            # The momenta reach the size of the solve's own: `_gT` is the largest |u_T(x_i) - u_T(x_j)| / |x_i - x_j|,
+            # the scale of the terminal value's gradient, which settles under refinement. Too large a value is safe,
             # since a quadratic kinetic part matches its reference at every |p|.
             _uT = np.asarray(U_terminal_colloc, dtype=float).ravel()
             _dists = np.linalg.norm(_pts[:, None, :] - _pts[None, :, :], axis=-1)

@@ -205,7 +205,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 nearest node's value
             rbf_kernel: Kernel of that RBF: one of scipy's that needs no shape parameter. 'multiquadric' and
                 'gaussian' need one, so they fail and the nearest node's value is taken (#1664)
-            use_jax: Whether the 1D node-by-node sweep calls JAX for its foot and its linear interpolant. None: where
+            use_jax: Whether the 1D node-by-node reads call JAX for the foot and the linear interpolant. None: where
                 JAX is installed
             tolerance: Stopping tolerance of the minimisation at each node, on the 'canonical_cs' and DPP paths; no
                 other path reads it
@@ -318,7 +318,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
         self.dimension = self._detect_dimension()
 
-        # The wall values after an unsplit 1D step, and after every other step
+        # Two writers of the wall values after a step; `_enforce_boundary_conditions` lists which step has which
         self.bc_applicator = FDMApplicator(dimension=self.dimension)
         self.interp_bc_applicator = InterpolationApplicator(dimension=self.dimension)
 
@@ -481,9 +481,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
     def _reset_gradient_stats(self):
         """Clear the clipping record, for a new solve."""
         self.gradient_stats = {
-            "count": 0,  # points clipped, over all steps
+            "count": 0,  # points clipped, over every gradient read; the CFL measurement's reads count here only
             "max_gradient": 0.0,  # the largest |∇u| read, clipped or not
-            "locations": [],  # [{t_idx, spatial_idx, gradient_value, density_value}], ten per step at most
+            "locations": [],  # [{t_idx, spatial_idx, gradient_value, density_value}], the first of them
             "by_timestep": {},  # {t_idx: points clipped}
         }
 
@@ -747,9 +747,9 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         Write the wall values of ``U`` that the boundary condition gives, after a step.
 
         Through InterpolationApplicator: at a wall with zero normal derivative (4 U[1] - U[2]) / 3, and on a periodic
-        axis the mean of the two copies of its first node. An unsplit step does not come here: the 1D one goes through
-        FDMApplicator, which writes nothing at a no-flux wall, and the n-D operator-splitting one writes no wall
-        value.
+        axis the mean of the two copies of its first node. Three steps do not come here: an unsplit 1D one and every 1D
+        'stochastic' one go through FDMApplicator, which writes nothing at a no-flux wall, and the n-D
+        operator-splitting one, where unsplit, and the 'canonical_cs' one write no wall value.
 
         Args:
             U: Solution array, shape (Nx,) or (N1, N2, ..., Nd), with axis 0 the x axis
@@ -865,8 +865,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         if U_coupling_prev is None:
             raise ValueError("U_coupling_prev is required")
 
-        # MFGProblem requires a Hamiltonian, so this meets only one removed later. The canonical-CS step would go on
-        # without it, with h = 0.
+        # MFGProblem requires a Hamiltonian, so this meets only one removed later.
         if self.problem.hamiltonian_class is None:
             raise ValueError(
                 "HJBSemiLagrangianSolver: problem.hamiltonian_class is None. Specify a Hamiltonian "
@@ -876,8 +875,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
 
         # The forcing of ``-u_t + H(x, m, grad u) - tr(D . Hess u) = S``, the convention of
         # `mfgarchon.utils.manufactured` and of the other HJB solvers. It enters as a rate, times the length of the
-        # sub-step, at the time the sub-step starts from: (n + 1) * dt, decreasing by each sub-step, as in
-        # HJBWENOSolver. The points are the geometry's, as (N, d), so that one manufactured source runs on every solver.
+        # sub-step, at the time the sub-step starts from: (n + 1) * dt, decreasing by each sub-step. The points are the
+        # geometry's, as (N, d), so that one manufactured source runs on every solver.
         source_points = self.problem.geometry.get_spatial_grid() if source_term is not None else None
 
         self._reset_gradient_stats()

@@ -347,7 +347,7 @@ class BoundaryHandler:
         Count neighbors with sufficient depth in the inward normal direction.
 
         For boundary points, "deep" neighbors are those that lie sufficiently into the interior (in the direction
-        opposite to the outward normal). A stencil with none cannot resolve the normal derivative.
+        opposite to the outward normal). The neighborhood builder enlarges a stencil with too few of them.
 
         Parameters
         ----------
@@ -381,11 +381,12 @@ class BoundaryHandler:
 
     def build_rotation_matrix(self, normal: np.ndarray) -> np.ndarray:
         """
-        Build the rotation matrix that carries the first axis onto the given normal vector: ``R @ e_1 == normal``.
+        Build the rotation matrix that carries the first axis onto the given normal vector: ``R @ e_1 == normal``,
+        except for the normal (-1, 0, 0) in three dimensions, where it leaves the first axis in place.
 
         `apply_local_coordinate_rotation` multiplies the neighbor offsets by R. That brings the normal onto the first
         axis where the wall is perpendicular to an axis, and not on a slanted wall, where it would take the transpose.
-        The derivatives do not depend on it: they are turned back by the same R.
+        The weights of a solve do not depend on it: they are turned back by the same R.
 
         Parameters
         ----------
@@ -450,7 +451,7 @@ class BoundaryHandler:
 
         Rotates each boundary point's neighbor offsets by `build_rotation_matrix` before the Taylor weights are
         computed. The least-squares fit is over every monomial up to its order, a space that a rotation keeps, so on a
-        stencil of full rank the derivatives are the unrotated ones up to round-off.
+        stencil of full rank the weights a solve reads are the unrotated ones up to round-off.
 
         Must be called after neighborhood structure is built and before
         derivative computations.
@@ -695,8 +696,8 @@ class BoundaryHandler:
         Get u values for neighbors, mapping ghost indices to mirror values.
 
         A ghost point (negative index) takes the value of its mirror point, which enforces du/dn = 0. With
-        ``use_wind_dependent_bc``, where grad u . n >= 0 at the boundary point, it is extrapolated linearly through
-        that point instead.
+        ``use_wind_dependent_bc`` and a ``gradient_computer``, which `HJBGFDMSolver` does not give, a ghost of a
+        boundary point where grad u . n >= 0 is extrapolated linearly through that point instead.
 
         Parameters
         ----------

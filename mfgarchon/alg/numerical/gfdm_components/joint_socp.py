@@ -516,8 +516,7 @@ class PrecomputedJointSocpStencils:
         next-nearest cloud points and the SOCP retried, up to this many enlargement steps. This can place a stencil
         whose neighbors lie on one side (beside a wall, a corner or an obstacle), which a larger C does not. Default
         0: no enlargement. The enlarged neighbor set is in ``JointSocpStencilData.neighbor_indices``, which the
-        HJB-GFDM assembly reads; ``neighborhoods``, which the operator and the boundary handler read, does not
-        change.
+        HJB-GFDM assembly reads; ``neighborhoods``, which the boundary handler reads, does not change.
     enlargement_step : int
         Number of next-nearest cloud points added per enlargement step. Default 2.
     obstacle_sdf : Callable | None

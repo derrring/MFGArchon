@@ -293,7 +293,7 @@ class TaylorOperator(DifferentialOperator):
                 if adaptive_params provided)
             taylor_order: Order of Taylor expansion (1 or 2)
             weight_function: Weight function type ("wendland", "gaussian", "uniform")
-            weight_scale: Not read. The kernel's support is delta.
+            weight_scale: Not read. The kernel's length is delta.
             k_neighbors: Number of neighbors in "knn" mode and the least number in "hybrid". None: 3 times the number
                 of derivatives. Raised to the number of derivatives plus one. Ignored if adaptive_params provided.
             neighborhood_mode: Neighborhood selection strategy:
@@ -315,7 +315,7 @@ class TaylorOperator(DifferentialOperator):
             visibility_samples: Number of interior samples per stencil edge for visibility check. Default 10. An
                 obstacle thinner than the sample spacing can be missed.
             visibility_margin: Safety margin for visibility filter; edges with
-                any sample at ``obstacle_sdf < margin`` are blocked. Default 0.0.
+                any sample at ``obstacle_sdf <= margin`` are blocked. Default 0.0.
         """
         self._points = np.asarray(points)
         self._n_points, self._dimension = self._points.shape
@@ -352,7 +352,7 @@ class TaylorOperator(DifferentialOperator):
                 overdetermination = 3.0
                 self.k_neighbors = int(overdetermination * n_derivatives)
             else:
-                # One more than the number of derivatives, so that the fit is overdetermined
+                # One more than the number of derivatives, since the center is counted and gives no equation
                 self.k_neighbors = max(k_neighbors, n_derivatives + 1)
 
         from mfgarchon.geometry.protocols import SupportsPeriodic
@@ -662,8 +662,8 @@ class TaylorOperator(DifferentialOperator):
 
         Notes:
         A stencil needs at least C(d+p, p) points of nonzero weight, the center included, for taylor_order p in
-        dimension d: 3 in 1D, 6 in 2D and 10 in 3D at order 2. A compactly supported kernel gives a neighbor at or
-        beyond delta the weight 0.
+        dimension d: 3 in 1D, 6 in 2D and 10 in 3D at order 2. A Wendland kernel gives a neighbor at or beyond delta
+        the weight 0, "cubic_spline" one at or beyond 2 delta.
         """
         import warnings
 
@@ -755,7 +755,8 @@ class TaylorOperator(DifferentialOperator):
 
         Args:
             distances: Distance array to neighbors
-            delta: The kernel's support radius. If None, self.delta.
+            delta: The kernel's length: the support radius of a Wendland kernel, half that of "cubic_spline" and a
+                third of that of "quintic_spline". If None, self.delta.
         """
         if delta is None:
             delta = self.delta
@@ -1172,7 +1173,7 @@ class UpwindOperator(TaylorOperator):
     TaylorOperator on stencils biased against the flow, for advection-dominated problems.
 
     A point's stencil is itself, the neighbors within 0.3 delta, and those within 1.5 delta on the side the velocity
-    comes from; a compactly supported kernel gives the ones beyond delta the weight 0. Where those are fewer than
+    comes from; a Wendland kernel, the default, gives the ones beyond delta the weight 0. Where those are fewer than
     k_neighbors it is the k nearest points, whatever the flow, and a warning counts such points.
 
     It is upwind in the choice of neighbors only: the weights are the least-squares ones, whose signs no constraint
@@ -1629,7 +1630,8 @@ def wendland_c2_effective_ratio(dimension: int) -> float:
     Returns:
         eta(d)
     """
-    # B(d,5) = 4! / [d(d+1)(d+2)(d+3)(d+4)]⏎B(d+1,5) = 4! / [(d+1)(d+2)(d+3)(d+4)(d+5)]
+    # B(d,5) = 4! / [d(d+1)(d+2)(d+3)(d+4)]
+    # B(d+1,5) = 4! / [(d+1)(d+2)(d+3)(d+4)(d+5)]
     d = dimension
     prod1 = d * (d + 1) * (d + 2) * (d + 3) * (d + 4)
     prod2 = (d + 1) * (d + 2) * (d + 3) * (d + 4) * (d + 5)

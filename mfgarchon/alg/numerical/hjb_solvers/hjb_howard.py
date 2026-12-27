@@ -275,8 +275,9 @@ class HJBHowardSolver:
         scales row i of D_lap by σ_i²/2.
     use_provider_bc_rows : bool
         True takes the provider's boundary rows, which carry a Dirichlet value and the normal derivative's stencil.
-        False (the default) sets u = 0 at a Dirichlet point, whatever its value (#2625), and at every other point
-        without a stencil the value of the nearest interior point.
+        False (the default) is for homogeneous no-flux walls only, and no other condition is refused. Every boundary
+        point takes the value of the nearest interior point, also under a uniform Dirichlet condition, which is then
+        not imposed; a Dirichlet point of a mixed condition takes 0, whatever its value (#2625).
     volatility_kind : str | None
         "field" for an array volatility; a tensor is refused.
     control_cost : QuadraticControlCost | None
@@ -304,7 +305,7 @@ class HJBHowardSolver:
         shape `(n,)`.
     NotImplementedError
         For a tensor volatility; and at a solve, for `cross_density`, `source_term` or `volatility` passed to
-        `solve_hjb_system`, and for a periodic BC in the provider's boundary rows.
+        `solve_hjb_system`, and for a Robin condition in the provider's boundary rows other than α = 0, β = 1.
     """
 
     def __init__(
@@ -514,8 +515,8 @@ class HJBHowardSolver:
                 interior_mask[i] = True
         boundary_idx = np.where(~interior_mask)[0]
 
-        # Dirichlet where the provider classified the point's segment as such; every other boundary point is closed by
-        # extension.
+        # Dirichlet where the provider classified the point's segment as such, which it does under mixed conditions
+        # only. Every other boundary point is closed by extension.
         is_dirichlet = np.zeros(n, dtype=bool)
         per_pt = getattr(s, "_bc_segment_per_point", None)
         if per_pt is not None:
@@ -641,8 +642,9 @@ class HJBHowardSolver:
                 for i, (row, target) in bc_rows.items():
                     A_lil[i, :] = row
                     b[i] = target
-                # boundary_idx holds every point without a stencil. One that the provider gives no row to is an interior
-                # point whose stencil could not be built, and its bare row A[i, i] = 1/dt would freeze the value there.
+                # A point of boundary_idx that the provider gives no row to is an interior point whose stencil could not
+                # be built, or a wall point under the provider's ghost nodes. Its bare row A[i, i] = 1/dt would freeze
+                # the value there.
                 uncovered = [int(i) for i in boundary_idx if i not in bc_rows]
                 if uncovered:
                     raise RuntimeError(
@@ -654,8 +656,8 @@ class HJBHowardSolver:
                         "succeeds for all interior points (Issue #1254)."
                     )
             else:
-                # u = 0 at a Dirichlet point, whatever its value (#2625); elsewhere the value of the nearest interior
-                # point.
+                # For homogeneous no-flux walls only: the value of the nearest interior point. A Dirichlet point of a
+                # mixed condition takes 0, whatever its value, and a uniform Dirichlet condition is not seen (#2625).
                 for i in boundary_idx:
                     A_lil[i, :] = 0
                     if is_dirichlet[i]:
@@ -787,8 +789,8 @@ class HJBHowardSolver:
         T_final = float(self.problem.T)
         dt = T_final / Nt
 
-        # The override, or the problem's volatility as the stencil provider normalises it -- a scalar or a
-        # collocation-space field, never a collapsed scalar.
+        # The override, or the volatility the stencil provider gives: the problem's, a scalar or one value per point.
+        # After a solve of the provider's own with an array override, it gives that override's mean instead.
         source = (
             self._volatility_override
             if self._volatility_override is not None

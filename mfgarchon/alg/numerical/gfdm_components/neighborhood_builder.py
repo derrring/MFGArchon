@@ -566,8 +566,8 @@ class NeighborhoodBuilder:
     def build_taylor_matrices(self) -> None:
         """
         Pre-compute Taylor expansion matrices A for all collocation points: the GFDM operator's own where the stencil
-        is the operator's, and new ones where it was enlarged, filtered or rotated. A point with fewer neighbors than
-        derivatives gets None.
+        is the operator's, and new ones where it was enlarged, filtered, rotated or given ghosts. A point with fewer
+        neighbors than derivatives gets None.
         """
         self.taylor_matrices = {}
 
@@ -814,8 +814,8 @@ class NeighborhoodBuilder:
         """
         Fallback for counting deep neighbors when BoundaryHandler is not available.
 
-        A "deep" neighbor lies at least min_depth from the boundary point toward the domain's center, which stands in
-        for the normal here.
+        A "deep" neighbor lies at least min_depth from the boundary point toward the point (the mean of the axes'
+        minima, the mean of their maxima), which stands in for the normal here and is not the domain's center.
 
         Parameters
         ----------
@@ -833,7 +833,7 @@ class NeighborhoodBuilder:
         """
         center_point = self.collocation_points[point_idx]
 
-        # The direction to the domain's center, as the inward normal
+        # The mean over the axes of (min, max), which is not the center, as what the inward normal points to
         domain_center = np.mean(list(self.domain_bounds), axis=0)
         inward_normal = domain_center - center_point
         inward_normal_mag = np.linalg.norm(inward_normal)

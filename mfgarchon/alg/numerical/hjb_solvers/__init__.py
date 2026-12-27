@@ -2,8 +2,7 @@
 Solvers of the Hamilton-Jacobi-Bellman equation, backward in time.
 
 - BaseHJBSolver: what every one of them has in common
-- HJBFDMSolver: finite differences on a grid, in any dimension, with a Newton solve per step; `constraint=` takes an
-  obstacle
+- HJBFDMSolver: finite differences on a grid, in any dimension, implicit in time; `constraint=` takes an obstacle
 - HJBGFDMSolver: generalised finite differences on a cloud of points
 - HJBHowardSolver: policy iteration on the stencils of an HJBGFDMSolver
 - HJBSemiLagrangianSolver: semi-Lagrangian steps on a uniform grid

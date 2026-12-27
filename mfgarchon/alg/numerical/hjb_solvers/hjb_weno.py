@@ -61,9 +61,10 @@ class HJBWENOSolver(BaseHJBSolver):
     right-biased gradients, and adds a Lax-Friedrichs term per axis; the diffusion is the three-point difference. The
     step from t_{n+1} to t_n reads the density m^{n+1} and takes as many sub-steps as stability asks for.
 
-    Order, for a smooth u: the one-sided derivatives are of fifth order in h and the diffusion of second, so a solve
-    with σ > 0 is of second order. With σ = 0 the time step limits it, which is third order for ``"tvd_rk3"`` and
-    first for ``"explicit_euler"``.
+    Order, for a smooth u: the one-sided derivatives are of fifth order in h and the diffusion of second. In time the
+    sub-steps are of third order for ``"tvd_rk3"`` and first for ``"explicit_euler"``, with the density held. Every
+    sub-step of a step reads the one m^{n+1}, so where the density moves in time, as in a coupled solve, the answer is
+    of first order in the problem's dt.
 
     The variants differ in the weights of the three candidate stencils:
     - ``"weno5"``: the weights of Jiang & Shu. Where the second derivative of u vanishes they fall below fifth order.
