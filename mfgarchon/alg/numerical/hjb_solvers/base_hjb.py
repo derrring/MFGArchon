@@ -131,9 +131,10 @@ def report_inner_solve_failure(
     """Report an HJB inner nonlinear solve that stopped without a root, by
     ``mfgarchon.utils.exceptions.report_inner_failure``.
 
-    An HJB solver that iterates to a root in each step hands a failure here and says nothing itself, so the caller gets
-    one answer in one channel: a ``ConvergenceError`` under "raise", or a record and one ``RuntimeWarning`` under
-    "record". The minimisations at each node of HJBSemiLagrangianSolver do not come here.
+    An HJB solver whose iteration exhausts its budget in a step hands the failure here, so the caller gets one answer in
+    one channel: a ``ConvergenceError`` under "raise", or a record and one ``RuntimeWarning`` under "record". n-D
+    HJB-FDM raises by itself where Newton raised, and warns by itself when it falls back. The minimisations at each node
+    of HJBSemiLagrangianSolver do not come here.
     """
     from mfgarchon.utils.exceptions import report_inner_failure
 

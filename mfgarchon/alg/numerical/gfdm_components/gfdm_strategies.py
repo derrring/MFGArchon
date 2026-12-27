@@ -293,7 +293,8 @@ class TaylorOperator(DifferentialOperator):
                 if adaptive_params provided)
             taylor_order: Order of Taylor expansion (1 or 2)
             weight_function: Weight function type ("wendland", "gaussian", "uniform")
-            weight_scale: Not read. The kernel's length is delta.
+            weight_scale: Not read. The kernel's length is delta, or 1.01 times the farthest neighbor's distance where
+                "hybrid" or adaptive_params takes the k nearest points.
             k_neighbors: Number of neighbors in "knn" mode and the least number in "hybrid". None: 3 times the number
                 of derivatives. Raised to the number of derivatives plus one. Ignored if adaptive_params provided.
             neighborhood_mode: Neighborhood selection strategy:
@@ -662,8 +663,8 @@ class TaylorOperator(DifferentialOperator):
 
         Notes:
         A stencil needs at least C(d+p, p) points of nonzero weight, the center included, for taylor_order p in
-        dimension d: 3 in 1D, 6 in 2D and 10 in 3D at order 2. A Wendland kernel gives a neighbor at or beyond delta
-        the weight 0, "cubic_spline" one at or beyond 2 delta.
+        dimension d: 3 in 1D, 6 in 2D and 10 in 3D at order 2. A Wendland kernel gives a neighbor at or beyond its
+        length the weight 0, "cubic_spline" one at or beyond twice its length (see ``weight_scale`` in the constructor).
         """
         import warnings
 

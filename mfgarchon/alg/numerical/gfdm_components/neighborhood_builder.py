@@ -566,8 +566,8 @@ class NeighborhoodBuilder:
     def build_taylor_matrices(self) -> None:
         """
         Pre-compute Taylor expansion matrices A for all collocation points: the GFDM operator's own where the stencil
-        is the operator's, and new ones where it was enlarged, filtered, rotated or given ghosts. A point with fewer
-        neighbors than derivatives gets None.
+        is the operator's, and new ones where it was enlarged, rotated or given ghosts, or has another size. A point
+        with fewer neighbors than derivatives gets None.
         """
         self.taylor_matrices = {}
 

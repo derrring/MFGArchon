@@ -347,7 +347,8 @@ class BoundaryHandler:
         Count neighbors with sufficient depth in the inward normal direction.
 
         For boundary points, "deep" neighbors are those that lie sufficiently into the interior (in the direction
-        opposite to the outward normal). The neighborhood builder enlarges a stencil with too few of them.
+        opposite to the outward normal). With ``adaptive_neighborhoods``, the neighborhood builder enlarges a stencil
+        that has too few of them.
 
         Parameters
         ----------
@@ -386,7 +387,7 @@ class BoundaryHandler:
 
         `apply_local_coordinate_rotation` multiplies the neighbor offsets by R. That brings the normal onto the first
         axis where the wall is perpendicular to an axis, and not on a slanted wall, where it would take the transpose.
-        The weights of a solve do not depend on it: they are turned back by the same R.
+        A solve's derivatives are turned back by the same R, so on a stencil of full rank they do not depend on it.
 
         Parameters
         ----------
@@ -451,7 +452,9 @@ class BoundaryHandler:
 
         Rotates each boundary point's neighbor offsets by `build_rotation_matrix` before the Taylor weights are
         computed. The least-squares fit is over every monomial up to its order, a space that a rotation keeps, so on a
-        stencil of full rank the weights a solve reads are the unrotated ones up to round-off.
+        stencil of full rank the rotation itself changes a solve's derivatives by round-off only. The rotated stencil's
+        kernel is `NeighborhoodBuilder.compute_weights`'s, which is not everywhere the GFDM operator's, so a solve with
+        rotation can still differ from one without.
 
         Must be called after neighborhood structure is built and before
         derivative computations.

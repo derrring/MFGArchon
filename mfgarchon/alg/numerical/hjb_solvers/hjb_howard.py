@@ -790,7 +790,8 @@ class HJBHowardSolver:
         dt = T_final / Nt
 
         # The override, or the volatility the stencil provider gives: the problem's, a scalar or one value per point.
-        # After a solve of the provider's own with an array override, it gives that override's mean instead.
+        # After a solve of the provider's own with an override, it gives that override instead: an array's mean,
+        # or a callable's value at the domain's centre.
         source = (
             self._volatility_override
             if self._volatility_override is not None

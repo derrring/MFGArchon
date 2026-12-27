@@ -358,9 +358,9 @@ class HJBFDMSolver(BaseHJBSolver):
 
     def _log_cfl_diagnostic(self, volatility: Any = None) -> None:
         """Log the diffusive CFL number D dt / dx² where it is above 0.5: the first time at INFO, then at DEBUG, since
-        a coupled solve calls this every sweep. The implicit scheme is stable at any step, and its accuracy falls as
-        this number grows. With ``solver_type="fixed_point"`` at its default relaxation, a step's iteration can diverge
-        once the number is above about 1 / (4 d).
+        a coupled solve calls this every sweep. The implicit scheme is stable at any step, and its error in time
+        grows with dt. With ``solver_type="fixed_point"`` at its default relaxation, a step's iteration can diverge
+        once this number is above about 1 / (4 d).
         """
         try:
             dt = self.problem.dt
@@ -1079,11 +1079,11 @@ class HJBFDMSolver(BaseHJBSolver):
             out.
 
         Note:
-            The velocity is ``-c p`` with ``p`` the momentum of the solver's ``numerical_hamiltonian``, or the central
-            difference under ``gradient_centered``. The upwind one is the optimal control only where the momentum is a
-            single one-sided difference. At a discrete local maximum
-            ``engquist_osher`` takes ``sqrt((a+)^2 + (b-)^2)``, up to ``sqrt(2)`` times either difference, so this
-            matrix depends on the preset and its velocity is not the optimal control there.
+            The velocity is ``-c p`` with ``p`` the momentum of the solver's ``numerical_hamiltonian``, or, in more than
+            one dimension, the central difference under ``gradient_centered``. The upwind one is the optimal control
+            only where the momentum is a single one-sided difference. At a discrete local maximum ``engquist_osher``
+            takes ``sqrt((a+)^2 + (b-)^2)``, up to ``sqrt(2)`` times either difference, so this matrix depends on the
+            preset and its velocity is not the optimal control there.
 
         Raises:
             NotImplementedError: The geometry has a periodic axis; no entry crosses the seam.
@@ -1251,7 +1251,7 @@ class HJBFDMSolver(BaseHJBSolver):
 
         Under ``engquist_osher`` the transpose is, on the interior, the operator of an FP-FDM with
         ``divergence_upwind``. At a wall it is not: the rows of the boundary nodes are zero, a no-flux wall's. Under
-        ``rouy_tourin`` it is neither.
+        ``rouy_tourin`` the interior rows and columns that a local maximum touches differ too.
 
         Args:
             U: The value function at one time level, on the grid's shape

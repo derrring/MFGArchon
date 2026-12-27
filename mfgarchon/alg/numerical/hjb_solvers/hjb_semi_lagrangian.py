@@ -747,7 +747,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         Write the wall values of ``U`` that the boundary condition gives, after a step.
 
         Through InterpolationApplicator: at a wall with zero normal derivative (4 U[1] - U[2]) / 3, and on a periodic
-        axis the mean of the two copies of its first node. Three steps do not come here: an unsplit 1D one and every 1D
+        axis the mean of the two copies of its first node. These steps do not come here: an unsplit 1D one and every 1D
         'stochastic' one go through FDMApplicator, which writes nothing at a no-flux wall, and the n-D
         operator-splitting one, where unsplit, and the 'canonical_cs' one write no wall value.
 

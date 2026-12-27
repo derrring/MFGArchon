@@ -254,15 +254,16 @@ class HJBGFDMSolver(BaseHJBSolver):
             problem: The MFG problem. A tensor volatility is refused: the stencils have no cross derivative.
             collocation_points: The points, shape (N, d)
             delta: The radius of a point's neighbourhood, and the length of its kernel: the support of the Wendland
-                kernels, and half that of "cubic_spline"
+                kernels, and half that of "cubic_spline". Where "hybrid" takes the k nearest points, the length is
+                1.01 times the farthest one's distance.
             taylor_order: The order of the polynomial fitted at each point. Use 2: a first-order fit has no second
                 derivative, so with 1 the diffusion term is 0.
             weight_function: The kernel of the least-squares fit: "wendland" (default, C4), "wendland_c2",
                 "wendland_c6", "cubic_spline", "gaussian", "uniform", or "phs3" and the like. Where this solver
-                rebuilds a stencil (an enlarged, filtered or rotated one, or one with ghosts), "wendland_c2",
-                "wendland_c6" and the "phs" kernels are refused, and "cubic_spline" has the support delta.
+                rebuilds a stencil (an enlarged or rotated one, or one with ghosts), the support of "wendland" and of
+                "cubic_spline" is delta, and "wendland_c2", "wendland_c6" and the "phs" kernels are refused.
             weight_scale: The Gaussian kernel's width at the points whose stencil this solver rebuilds. At every other
-                point the width is delta.
+                point the width is the length given under ``delta``.
             max_newton_iterations: Newton's budget for one time step. Default 30. Policy iteration does not read it.
             newton_tolerance: The inner stop's relative tolerance, rtol in `base_hjb.hjb_step_threshold`. Default
                 1e-6. Policy iteration does not read it.
@@ -316,8 +317,9 @@ class HJBGFDMSolver(BaseHJBSolver):
                 - "knn": the k nearest points
                 - "hybrid" (default): the points within delta, and at least k
             use_local_coordinate_rotation: Fit a boundary point's polynomial in axes turned to its normal. On a
-                stencil of full rank a solve's derivatives are the unrotated ones up to round-off.
-                `approximate_derivatives` turns them back in two dimensions only.
+                stencil of full rank the fit does not depend on its axes, so a solve's derivatives change only where
+                the rebuilt stencil has another kernel (see ``weight_function``). Under JointSOCP in one dimension,
+                `approximate_derivatives` gives the left wall's derivative with its sign reversed.
             use_ghost_nodes: At a Neumann or no-flux point, keep the equation's row, on a stencil with the neighbours
                 mirrored across the wall, in place of the condition's own row. The condition's value is not read
                 (#2516). **The matrices of a solve leave the mirrored neighbours' weights out, so the Laplacian of
@@ -1241,10 +1243,10 @@ class HJBGFDMSolver(BaseHJBSolver):
         ``D_lap @ u``.
 
         A row holds the weights of the point's real neighbours, and closes on minus their sum, so it is 0 on a
-        constant. On a periodic axis a neighbour can enter twice, once delta passes half the period: the row then keeps
-        one image's weight while the sum has both, and it is not 0 on a constant. The weights of ghost neighbours are
-        left out, so a ghost counts as the point itself and not as its mirror (#3085). A point with no stencil has a
-        zero row.
+        constant. On a periodic axis a neighbour can enter twice, once a stencil reaches past half the period: the row
+        then keeps one image's weight while the sum has both, and it is not 0 on a constant. The weights of ghost
+        neighbours are left out, so a ghost counts as the point itself and not as its mirror (#3085). A point with no
+        stencil has a zero row.
         """
         from scipy.sparse import lil_matrix
 
