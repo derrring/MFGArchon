@@ -1,7 +1,9 @@
-"""An array with a time axis that a problem holds has one row per time level, Nt + 1 (#3211).
+"""An array with a time axis that a problem holds has one row per time level, Nt + 1, of that problem's horizon (#3211,
+#3230).
 
-Class 1: each row here returned an answer of another problem without an error. A field of 17 levels on 8 steps was
-read as sigma(t/2), and a noise path of 21 values on 10 steps as theta(t/2); one of 6 was continued by its last value.
+Class 1: each case here returned an answer of another problem without an error. A field of 17 levels on 8 steps was
+read as sigma(t/2), and so was one of 9 levels given for T = 1 and rebuilt at T = 2; a noise path of 21 values on 10
+steps was read as theta(t/2), and one of 6 was continued by its last value.
 """
 
 from __future__ import annotations
@@ -35,13 +37,17 @@ def _field(levels):
     return np.repeat(np.linspace(0.2, 0.8, levels)[:, None], NX, axis=1)
 
 
+def _conditions(T=1.0):
+    return Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: 0.0 * x[0], T=T)
+
+
 def _problem(Nt=NT, **volatility):
-    return MFGProblem(
-        model=Model(hamiltonian=_hamiltonian(), **(volatility or {"volatility": 0.3})),
-        domain=_grid(),
-        conditions=Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: 0.0 * x[0], T=1.0),
-        Nt=Nt,
-    )
+    model = Model(hamiltonian=_hamiltonian(), **(volatility or {"volatility": 0.3}))
+    return MFGProblem(model=model, domain=_grid(), conditions=_conditions(), Nt=Nt)
+
+
+def _with_a_field(levels, Nt=NT):
+    return _problem(Nt, volatility=_field(levels), volatility_kind="field")
 
 
 def _override(solver):
@@ -70,23 +76,22 @@ def _conditional(values):
     return problem.create_conditional_problem(np.linspace(0.0, 1.0, values))
 
 
+#: By door: the input the refusal names, what the array was given for, what it is read for (levels, or horizons), the read
 DOORS = {
-    "the constructor": ("volatility", 17, 9, lambda: _problem(volatility=_field(17), volatility_kind="field")),
-    "solve(Nt=)": (
-        "volatility",
-        17,
-        9,
-        lambda: _problem(16, volatility=_field(17), volatility_kind="field").solve(Nt=NT),
-    ),
-    "an HJB override": ("volatility", 17, 9, lambda: _override(HJBFDMSolver)),
-    "an FP override": ("volatility", 17, 9, lambda: _override(FPFDMSolver)),
-    "a noise path too long": ("noise_path", 21, 11, lambda: _conditional(21)),
-    "a noise path too short": ("noise_path", 6, 11, lambda: _conditional(6)),
+    "the constructor": [("volatility", 17, 9, lambda: _with_a_field(17))],
+    "a rebuild": [
+        ("volatility", 17, 9, lambda: _with_a_field(17, Nt=16).solve(Nt=NT)),
+        ("volatility", 1, 2, lambda: _with_a_field(9).with_conditions(_conditions(T=2.0))),
+    ],
+    "an HJB override": [("volatility", 17, 9, lambda: _override(HJBFDMSolver))],
+    "an FP override": [("volatility", 17, 9, lambda: _override(FPFDMSolver))],
+    "a noise path too long": [("noise_path", 21, 11, lambda: _conditional(21))],
+    "a noise path too short": [("noise_path", 6, 11, lambda: _conditional(6))],
 }
 
 
 @pytest.mark.parametrize("door", list(DOORS))
 def test_an_array_with_another_number_of_time_levels_is_refused(door):
-    name, given, levels, read = DOORS[door]
-    with pytest.raises(ValidationError, match=rf"\b{name}\b.*\b{given}\b.*\b{levels}\b"):
-        read()
+    for name, given, wanted, read in DOORS[door]:
+        with pytest.raises(ValidationError, match=rf"\b{name}\b.*\b{given}\b.*\b{wanted}\b"):
+            read()

@@ -1171,8 +1171,10 @@ produces a silently wrong diffusion exactly where fixtures and quick tests live.
 
 - A **field** may vary in time, with the time axis leading: one row per time level $t_0, \dots, t_{N_t}$, so $N_t + 1$
   rows. Another number is refused by name, at construction and in a per-solve override that is read by level. A field
-  is never resampled, so a problem that holds one refuses `solve(Nt=...)` with another $N_t$. A meshfree solver's
-  per-solve override is indexed like its density, by collocation point.
+  is never resampled, so a problem that holds one refuses `solve(Nt=...)` with another $N_t$. Its rows record no
+  times: they are the levels of the horizon the problem is built with, and `with_conditions` with another $T$ is
+  refused by name. A callable of $t$ is taken at any horizon. A meshfree solver's per-solve override is indexed like its
+  density, by collocation point.
 - A **tensor** is square. A non-square $(d, k)$ noise matrix is refused: no solver reads one, and its
   symmetric $(d, d)$ square root, `volatility_from_diffusion(A, kind="tensor")`, has the same $A$. Grid
   axes lead and matrix axes trail. A tensor on a 1-D problem is refused; there it is the scalar
