@@ -6,7 +6,6 @@ for the Fokker-Planck finite difference solver.
 Functions:
     drift_from_value_function: alpha = -coupling_coefficient * grad(U)
     compute_advection_from_drift_nd: Compute div(alpha * m)
-    outflow_rate_nd: each node's upwind outflow over the spacing, for an explicit step's limit
 
 Mathematical Background:
     Advection term: div(alpha * m)
@@ -74,29 +73,6 @@ def _velocity_field(drift: np.ndarray, shape: tuple[int, ...]) -> np.ndarray:
     )
 
 
-def outflow_rate_nd(drift: np.ndarray, geometry: CartesianGrid, shape: tuple[int, ...]) -> np.ndarray:
-    """Each node's upwind outflow over the spacing, summed over the axes: ``sum_i |b_i| / h_i`` for a constant drift
-    ``b`` away from the walls. A face's velocity is the mean of its two nodes', and a wall has none.
-
-    It enters the stability limit of an explicit step. `advective_outflow_rate` is the same outflow over the control
-    volume, half a spacing at a wall, and bounds the step that keeps every node non-negative.
-    """
-    rate = np.zeros(shape)
-    spans = periodic_axis_spans(geometry)
-    for d, (component, h) in enumerate(zip(_velocity_field(drift, shape), geometry.get_grid_spacing(), strict=True)):
-        v = np.moveaxis(component, d, 0)
-        faces = 0.5 * (v[:-1] + v[1:])
-        if spans[d] is None:
-            before = after = np.zeros_like(v[0])
-        elif spans[d] == shape[d]:
-            before = after = 0.5 * (v[-1] + v[0])
-        else:  # the last node repeats the first
-            before, after = faces[-1], faces[0]
-        right, left = np.concatenate([faces, after[None]]), np.concatenate([before[None], faces])
-        rate += np.moveaxis(np.maximum(right, 0.0) + np.maximum(-left, 0.0), 0, d) / h
-    return rate
-
-
 def compute_advection_from_drift_nd(
     M: np.ndarray,
     drift: np.ndarray,
@@ -136,7 +112,7 @@ def compute_advection_from_drift_nd(
     -----
     The drift is used as handed. `drift_from_value_function` gives the one of a value function, -λ∇U. The operator is
     AdvectionOperator's divergence form ∇·(vm), upwinded by the velocity (not Godunov). In an explicit time step it has
-    a CFL limit, which reads `outflow_rate_nd`.
+    a CFL limit, which reads `advective_outflow_rate`.
     """
     from mfgarchon.operators import advection_operator
 

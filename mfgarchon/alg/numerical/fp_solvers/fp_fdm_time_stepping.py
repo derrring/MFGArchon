@@ -57,7 +57,7 @@ if TYPE_CHECKING:
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_the_first_read_that_entered
 
-from .fp_fdm_advection import compute_advection_from_drift_nd, drift_from_value_function, outflow_rate_nd
+from .fp_fdm_advection import _velocity_field, compute_advection_from_drift_nd, drift_from_value_function
 from .fp_fdm_alg_divergence_centered import (
     add_boundary_no_flux_entries_divergence_centered,
     add_interior_entries_divergence_centered,
@@ -65,6 +65,7 @@ from .fp_fdm_alg_divergence_centered import (
 from .fp_fdm_alg_divergence_upwind import add_interior_entries_divergence_upwind
 from .fp_fdm_bc import add_boundary_no_flux_entries_divergence_upwind
 from .fp_fdm_operators import is_boundary_point, ito_diffusion
+from .fp_fvm_flux import advective_outflow_rate
 
 logger = get_logger(__name__)
 
@@ -1372,34 +1373,44 @@ def _where_in_a_read(read: Any, i: int, shape: tuple) -> str:
 def _refuse_a_step_past_the_explicit_limit(
     A: np.ndarray, drift: np.ndarray, dt: float, grid: Any, shape: tuple[int, ...], n_steps: int
 ) -> None:
-    """Refuse a forward Euler step longer than ``1 / max(c sum_i A_ii / h_i^2 + outflow)``, with `outflow_rate_nd` and
-    ``c = 2``, or ``c = d^2 / (2 (d - 1))`` where ``A`` has off-diagonal entries: 2 in 2-D, 9/4 in 3-D.
+    """Refuse a forward Euler step longer than ``1 / max(c sum_i A_ii / h_i^2 + outflow)``: each node's upwind outflow
+    over its own control volume (`advective_outflow_rate`), and ``c = 2``, or ``c = d^2 / (2 (d - 1))`` where ``A`` has
+    off-diagonal entries: 2 in 2-D, 9/4 in 3-D.
 
-    With constant coefficients no Fourier mode grows inside it, and past it one does for a diagonal ``A``, for any ``A``
-    in 2-D, and, where there is no drift, for equal ``A_ii / h_i^2`` with fully correlated noise in d dimensions. The
-    mode is the grid's checkerboard for ``c = 2``. A mode at angle ``t`` on every axis has ``(1 - cos t)^2 +
-    d sin(t)^2`` per axis, whose maximum is ``d^2 / (d - 1)`` for ``d > 2``.
+    For a diagonal ``A`` the limit is sufficient, whatever varies. The rate is minus the diagonal of the step's
+    operator, whose other entries are non-negative and which conserves mass, so inside the limit the density stays
+    non-negative and its mass-weighted L1 norm does not grow.
 
-    With coefficients that vary it is that limit frozen at the worst node, which does not suffice: where the tensor or
-    the drift changes from node to node, above all beside a wall, a step inside it can still grow. It does not make the
-    density non-negative, at a wall or where ``A`` has off-diagonal entries (#2413).
+    Where ``A`` has off-diagonal entries it is proved for constant coefficients: no Fourier mode grows inside it. A mode
+    at angle ``t`` on every axis has ``(1 - cos t)^2 + d sin(t)^2`` per axis, whose maximum is ``d^2 / (d - 1)`` for
+    ``d > 2`` and 4, at the grid's checkerboard, for ``d = 2``. Where such a tensor, or the drift beside it, changes
+    from node to node, a step inside the limit can still grow, and the limit does not make the density non-negative
+    (#2413).
 
     A rate that is not finite is not judged: the read behind it is named where the density comes out non-finite.
     """
-    h, d = np.asarray(grid.get_grid_spacing(), dtype=float), A.shape[-1]
-    mixed = d > 2 and not is_diagonal_tensor(A)
-    c = d**2 / (2 * (d - 1)) if mixed else 2.0
-    rate = c * np.sum(np.diagonal(A, axis1=-2, axis2=-1) / h**2, axis=-1) + outflow_rate_nd(drift, grid, shape)
+    h, d, spans = np.asarray(grid.get_grid_spacing(), dtype=float), A.shape[-1], periodic_axis_spans(grid)
+    faces, seams = [], []
+    for axis, component in enumerate(_velocity_field(drift, shape)):
+        v = np.moveaxis(component, axis, 0)
+        faces.append(np.moveaxis(0.5 * (v[:-1] + v[1:]), 0, axis))
+        seams.append(0.5 * (v[-1] + v[0]) if spans[axis] == shape[axis] else None)
+    kinds = ["no_flux" if span is None else "periodic" for span in spans]
+    c = d**2 / (2 * (d - 1)) if d > 2 and not is_diagonal_tensor(A) else 2.0
+    rate = c * np.sum(np.diagonal(A, axis1=-2, axis2=-1) / h**2, axis=-1) + advective_outflow_rate(
+        faces, seams, list(h), kinds, shape, list(spans)
+    )
     worst = float(np.max(rate))
     if not math.isfinite(worst) or dt * worst <= 1.0 + 1e-12:
         return
     node = tuple(int(i) for i in np.unravel_index(int(np.argmax(rate)), shape))
     raise ValueError(
         f"FPFDMSolver steps this volatility tensor by forward Euler, and dt={dt:.15g} is past the step's limit "
-        f"{1.0 / worst:.15g} at node {node}: 1 / ({c:g} sum_i A_ii / h_i^2 + the upwind outflow, sum_i |b_i| / h_i), with "
-        f"A = 1/2 Sigma Sigma^T and b the drift. Past it the density can oscillate from node to node with a growing "
-        f"amplitude. At this drift Nt >= {math.ceil(n_steps * dt * worst)} meets it. A constant diagonal tensor whose "
-        f"drift is no callable is stepped implicitly and has no such limit."
+        f"{1.0 / worst:.15g} at node {node}: 1 / ({c:g} sum_i A_ii / h_i^2 + the drift's upwind outflow "
+        f"over the node's control volume, half a spacing wide at a wall), with A = 1/2 Sigma Sigma^T. Past it the "
+        f"density can oscillate from node to node with a growing amplitude. At this drift Nt >= "
+        f"{math.ceil(n_steps * dt * worst)} meets it. A constant diagonal tensor whose drift is no callable is stepped "
+        f"implicitly and has no such limit."
     )
 
 
