@@ -741,6 +741,7 @@ def compute_hjb_residual(
     cross_density_at_n: np.ndarray | None = None,  # Issue #1071: stacked (K*Nx,) cross-density at this timestep
     numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,  # Issue #2313
     name_a_non_finite_term: bool = False,  # #2975: a failed step's start state, where a non-finite read is named
+    hjb_step: int | None = None,  # the step, which the naming read hands the composed source
 ) -> np.ndarray:
     Nx = problem.geometry.get_grid_shape()[0]
     dx = problem.geometry.get_grid_spacing()[0]
@@ -841,6 +842,7 @@ def compute_hjb_residual(
             source_callable,
             cross_grid,
             volatility=sigma,
+            hjb_step=hjb_step,
         )
     return residual
 
@@ -858,6 +860,7 @@ def _refuse_a_non_finite_hjb_term(
     cross_rows: np.ndarray | None = None,
     solver: str = "HJBFDMSolver's Newton step",
     volatility: Any = None,
+    hjb_step: int | None = None,
 ) -> None:
     """The HJB-FDM residual's naming of a non-finite read (#2975), run on a step that failed, at its start state.
 
@@ -871,8 +874,8 @@ def _refuse_a_non_finite_hjb_term(
       (`_a_handed_density_that_entered`): a density H does not read at that row is discarded there, and not named;
     - the density terms H holds (`_hamiltonian_density_terms_at`), then H's value itself, which is what an own
       ``__call__`` gives;
-    - the source, by its part when it is the problem's composed source (`ComposedHJBSource.parts`), else as
-      ``source_term``.
+    - the source, by its part when it is the problem's composed source and ``hjb_step`` says which step reads it
+      (`ComposedHJBSource.parts`), else as ``source_term``.
 
     The first value non-finite at a row the residual keeps is named at the first such row, with its (t, x, p, m). A part
     that returns one number holds at every row. A row non-finite with every read finite is left to the Newton step's
@@ -927,10 +930,10 @@ def _refuse_a_non_finite_hjb_term(
         named[f"{type(H).__name__}'s value"] = lambda: _per_row(H_values, n)[bad]
         refuse(named)
     if source_values is not None and not np.all(np.isfinite(_per_row(source_values, n)[bad])):
-        if isinstance(source_callable, ComposedHJBSource):
+        if isinstance(source_callable, ComposedHJBSource) and hjb_step is not None:
             # Read as the step read the sum: `evaluate_solver_source` calls a closure the library composed with the
-            # solver's own x.
-            parts = run_a_naming_read(lambda: source_callable.parts(current_time, x_grid)) or {}
+            # solver's own x and its step.
+            parts = run_a_naming_read(lambda: source_callable.parts(current_time, x_grid, hjb_step=hjb_step)) or {}
             refuse({name: partial(at_bad_rows, value) for name, value in parts.items()})
         refuse({"source_term": lambda: _per_row(source_values, n)[bad]})
 
@@ -1831,6 +1834,7 @@ def solve_hjb_timestep_newton(
             "cross_density_at_n": cross_density_at_n,
             "numerical_hamiltonian": numerical_hamiltonian,
             "name_a_non_finite_term": True,
+            "hjb_step": t_idx_n,
         }
         compute_hjb_residual(
             U_n_plus_1_from_hjb_step,
@@ -1956,6 +1960,29 @@ def solve_hjb_timestep_newton(
     return U_n_current_newton_iterate + level
 
 
+def density_the_hjb_step_reads(M: Any, n: int) -> Any:
+    """The density HJB step ``n`` reads: ``M[n + 1]``, the level the FP step from ``t_n`` to ``t_{n+1}`` solves for.
+
+    Step ``n`` computes ``u^n`` from ``u^{n+1}``, for ``n = Nt - 1`` down to 0, and ``M`` holds the levels 0 to ``Nt``
+    along its first axis. Every density the coefficients of step ``n`` read is this one, in the HJB step and in the FP
+    velocity ``-H_p(grad u^n, m)``: the Hamiltonian's and the coupling's, ``cross_density``, the density a volatility
+    reads and the composed source's, at every stage of a multi-stage step. With one level in both halves, the level of
+    the density the FP step weighs with, a monotone coupling gives the discrete pair one solution
+    (`docs/user/CONVENTIONS.md` § *The density the HJB step reads*). An HJB solver written outside the library and
+    paired with the library's FP solvers calls this function too.
+
+    A step whose level ``M`` does not hold is refused by name.
+    """
+    levels = len(M)
+    if not 0 <= n < levels - 1:
+        raise ValueError(
+            f"density_the_hjb_step_reads: HJB step {n} reads the density at level {n + 1}, and the array handed holds "
+            f"the levels 0 to {levels - 1}. A solve over Nt intervals has the steps 0 to Nt - 1 and a density of "
+            f"Nt + 1 levels."
+        )
+    return M[n + 1]
+
+
 def solve_hjb_system_backward(
     M_density_from_prev_picard: np.ndarray,  # M_k in notebook
     U_final_condition_at_T: np.ndarray,
@@ -2040,14 +2067,9 @@ def solve_hjb_system_backward(
             U_solution_this_picard_iter[n_idx_hjb, :] = U_n_plus_1_current_picard
             continue
 
-        # BUG #7 FIX: Use M at the same time index as we're solving for U
-        # Previously used M[n+1], now correctly uses M[n] to match HJB equation structure
-        M_n_prev_picard = M_density_from_prev_picard[n_idx_hjb, :]  # M_k[n] - FIXED from n_idx_hjb+1
-
-        # Issue #1071: index the stacked cross-density trajectory at the SAME integer timestep as
-        # the own density above (n_idx_hjb) — an honest integer row-pick (no reverse-engineered
-        # round(t/dt)), consistent with M_density's own indexing. None => single-population.
-        cross_density_at_n = cross_density[n_idx_hjb, :] if cross_density is not None else None
+        # The step's density, own and stacked cross density alike, is the owner's level (#2557).
+        M_n_prev_picard = density_the_hjb_step_reads(M_density_from_prev_picard, n_idx_hjb)
+        cross_density_at_n = density_the_hjb_step_reads(cross_density, n_idx_hjb) if cross_density is not None else None
 
         U_n_prev_picard = U_from_prev_picard[n_idx_hjb, :]  # U_k[n] from notebook
 
@@ -2067,7 +2089,7 @@ def solve_hjb_system_backward(
         if source_term is not None:
             x_grid = problem.geometry.get_spatial_grid()  # (Nx, d) ndarray
             source_at_n = evaluate_solver_source(
-                source_term, t=current_time, x=x_grid, dimension=problem.dimension
+                source_term, t=current_time, x=x_grid, dimension=problem.dimension, hjb_step=n_idx_hjb
             ).ravel()
         else:
             source_at_n = None
@@ -2075,7 +2097,7 @@ def solve_hjb_system_backward(
         U_new_n = solve_hjb_timestep_newton(
             U_n_plus_1_current_picard,  # U_new[n+1]
             U_n_prev_picard,  # U_k[n] (for Jacobian)
-            M_n_prev_picard,  # M_k[n] - FIXED: now uses correct time index
+            M_n_prev_picard,  # the density step n reads
             problem,
             max_newton_iterations=max_newton_iterations,
             newton_tolerance=newton_tolerance,

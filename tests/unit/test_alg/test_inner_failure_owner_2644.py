@@ -390,7 +390,7 @@ def test_hjb_gfdm_records_the_residual_of_the_step_it_returns():
     for failure in failures:
         n = failure.t_idx
         grad, lap = solver._compute_derivatives_vectorized(U[n])
-        pde = solver._compute_hjb_residual_hamiltonian(U[n], U[n + 1], M[n], grad, lap, H, n * T / NT)
+        pde = solver._compute_hjb_residual_hamiltonian(U[n], U[n + 1], M[n + 1], grad, lap, H, n * T / NT)
         _, residual = solver._apply_boundary_conditions_to_sparse_system(None, pde, n, U[n])
         # The collocation points are the grid's nodes, so the norm is the problem's measure's L2 (#1885)
         np.testing.assert_allclose(failure.residual, problem.spatial_measure().l2(residual), rtol=1e-12)

@@ -238,7 +238,11 @@ def test_each_library_control_is_read_at_the_exact_gradient_at_its_face(dimensio
         if control == "L1":
             # The fixture keeps every face off L1's switch, where round-off would decide the sign.
             assert np.abs(np.abs(p) - L1_LAMBDA).min() > 1e-6
-        component = closed_form(p, 0.5 * (M + _density(across)))
+        # Row k is the velocity of the FP step from t_k, and reads the density HJB step k reads, M[k + 1]; the last
+        # row starts no step and reads the last level.
+        m_face = 0.5 * (M + _density(across))
+        m_face = np.stack([m_face[min(k + 1, len(STEPS) - 1)] for k in range(len(STEPS))])
+        component = closed_form(p, m_face)
         if not wraps:
             component[last] = 0.0
         expected[:, d] = component

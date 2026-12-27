@@ -47,6 +47,7 @@ from .base_hjb import (
     InnerSolveFailure,
     checked_inner_budget,
     checked_inner_tolerance,
+    density_the_hjb_step_reads,
     hjb_residual_norm,
     hjb_step_threshold,
     level_of_a_step,
@@ -2846,7 +2847,8 @@ class HJBGFDMSolver(BaseHJBSolver):
                 # Getting this backwards is not subtle -- measured on the manufactured pair,
                 # `-r_u` converges at EOC 2.00/1.99 while `+r_u` sits flat at 1.42.
                 s_n = np.asarray(
-                    evaluate_solver_source(source_term, t=n * _dt, x=_x, dimension=self.problem.dimension), dtype=float
+                    evaluate_solver_source(source_term, t=n * _dt, x=_x, dimension=self.problem.dimension, hjb_step=n),
+                    dtype=float,
                 )
                 # Shape-check rather than reshape. A 2D source handed back in the wrong point
                 # order has the right SIZE and silently yields a different value function --
@@ -2934,7 +2936,7 @@ class HJBGFDMSolver(BaseHJBSolver):
 
                 U_solution_collocation[n, :] = self._solve_timestep(
                     U_solution_collocation[n + 1, :],
-                    M_collocation[n, :],  # FIXED: Use m^n, not m^{n+1} (same-time coupling)
+                    density_the_hjb_step_reads(M_collocation, n),
                     n,
                     additive_source=rc_n,
                 )
@@ -3374,10 +3376,9 @@ class HJBGFDMSolver(BaseHJBSolver):
                 method="evaluate_dp",
             )
 
-        # Issue #1247 (#1118 PR2): route the Hamiltonian's non-quadratic-in-alpha source terms
-        # — potential V(t, x), density coupling f(m^n) — and the MMS source into Howard's
-        # running_cost slot, so Howard solves the full non-LQ HJB. There is no user running
-        # cost to route: #1999 removed that channel.
+        # The Hamiltonian's terms that are not quadratic in alpha — the potential V(t, x) and the coupling f(m) at
+        # the density the step reads — and the MMS source go into Howard's running_cost slot, so Howard solves
+        # the full non-LQ HJB. There is no user running cost to route.
         #
         #   SIGN of rc_t (load-bearing). Howard's converged policy-evaluation equation is
         #       (u^n - u^{n+1})/dt + (1/2)|grad u^n|^2 - (sigma^2/2) Lap u^n - rc_t = 0
@@ -3422,7 +3423,7 @@ class HJBGFDMSolver(BaseHJBSolver):
             def howard_running_cost(t_idx):
                 rc = np.zeros(self.n_points)
                 if has_H_extra:
-                    # H(x, m^n, 0, t) via the SAME eval_H_batch the Newton residual uses (single
+                    # H(x, m, 0, t), m the step's density, via the SAME eval_H_batch the Newton residual uses (single
                     # source). NOT because H_control(0) = 0 -- the guard never establishes that, and
                     # for the bare `HamiltonianBase` classes admitted since #2011 there is no
                     # H_control to speak of. What licenses it is the telescoping identity the guard
@@ -3430,7 +3431,13 @@ class HJBGFDMSolver(BaseHJBSolver):
                     rc = (
                         rc
                         + np.asarray(
-                            eval_H_batch(H_class, colloc_pts, M_collocation[t_idx], p_zero, t_idx * dt),
+                            eval_H_batch(
+                                H_class,
+                                colloc_pts,
+                                density_the_hjb_step_reads(M_collocation, t_idx),
+                                p_zero,
+                                t_idx * dt,
+                            ),
                             dtype=float,
                         ).ravel()
                     )

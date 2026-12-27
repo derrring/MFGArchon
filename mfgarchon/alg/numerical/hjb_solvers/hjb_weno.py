@@ -36,7 +36,8 @@ References:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from functools import partial
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
@@ -49,7 +50,7 @@ from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 from mfgarchon.utils.pde_coefficients import resolve_volatility_override, scalar_volatility
 
-from .base_hjb import BaseHJBSolver
+from .base_hjb import BaseHJBSolver, density_the_hjb_step_reads
 from .h_eval import eval_dH_dp_batch, eval_H_batch
 
 if TYPE_CHECKING:
@@ -576,21 +577,21 @@ class HJBWENOSolver(BaseHJBSolver):
             raise ValueError("U_coupling_prev is required")
         self._refuse_another_shape(U_terminal=U_terminal, **{"each time level of M_density": M_density[0]})
 
-        source_fn = None
-        if source_term is not None:
-
-            def source_fn(t: float) -> np.ndarray:
-                return evaluate_solver_source(source_term, t=t, x=self._nodes, dimension=self.dimension)
-
         n_time_points = M_density.shape[0]
         dt = self.problem.T / (n_time_points - 1)
         U_solved = np.zeros((n_time_points, *self.num_grid_points))
         U_solved[-1] = U_terminal
         for t_idx in range(n_time_points - 2, -1, -1):
+            # Every stage of step t_idx reads the step's density, and the source is told the step it is read in.
+            source_fn = None if source_term is None else partial(self._source_in_step, source_term, t_idx)
             U_solved[t_idx] = self._advance_full_interval(
-                U_solved[t_idx + 1], M_density[t_idx], dt, (t_idx + 1) * dt, source_fn
+                U_solved[t_idx + 1], density_the_hjb_step_reads(M_density, t_idx), dt, (t_idx + 1) * dt, source_fn
             )
         return U_solved
+
+    def _source_in_step(self, source_term: Callable[..., Any], step: int, t: float) -> np.ndarray:
+        """The source at ``t``, a stage time of HJB step ``step``."""
+        return evaluate_solver_source(source_term, t=t, x=self._nodes, dimension=self.dimension, hjb_step=step)
 
     def _refuse_another_shape(self, **fields: np.ndarray) -> None:
         """An array of another shape would be broadcast, or read in another node order, without an error."""

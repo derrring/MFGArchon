@@ -103,7 +103,7 @@ def test_each_level_is_a_root_of_the_system_its_step_solves(terminal):
     H = solver.problem.hamiltonian_class
     for n in range(NT):
         grad, lap = solver._compute_derivatives_vectorized(U[n])
-        pde = solver._compute_hjb_residual_hamiltonian(U[n], U[n + 1], M[n], grad, lap, H, n * T / NT)  # as the solver
+        pde = solver._compute_hjb_residual_hamiltonian(U[n], U[n + 1], M[n + 1], grad, lap, H, n * T / NT)
         _, residual = solver._apply_boundary_conditions_to_sparse_system(None, pde, n, U[n])
         assert np.linalg.norm(residual) < solver.newton_tolerance, (n, np.linalg.norm(residual))
 

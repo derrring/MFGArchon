@@ -1,30 +1,13 @@
 #!/usr/bin/env python3
-"""Issue #1430 (Strand C — cross-path pinning): the 1D and nD HJB-FDM specializations must couple
-U^n to the density at the SAME time level, M[n].
+"""The 1-D and n-D HJB-FDM specializations read the same density in step n: ``M[n + 1]`` (#2557).
 
-Context. The two paths are distinct code — ``base_hjb.solve_hjb_system_backward`` (1D) and
-``HJBFDMSolver._solve_hjb_nd`` (nD) — and are *intentionally different discretizations* (the 1D path
-is an optimized, BC-aware solver; Issue #1430 keeps the fork). They converge to the same continuous
-solution only at O(h): on a y-invariant LQ problem the 1D-vs-nD value gap is ~6% at N=16 and falls
-first-order under refinement (measured max|U_1d - U_2d|/|U| = 6.3e-2, 4.0e-2, 2.8e-2, 1.7e-2 at
-N=16/24/32/48). So an end-to-end *value* comparison cannot sharply detect an O(dt) *convention* drift
-between the paths — the O(h) scheme gap dominates it. This pin therefore asserts the shared
-CONVENTION at the seam, not the discretized value.
+The two paths are distinct code, ``base_hjb.solve_hjb_system_backward`` (1-D) and ``HJBFDMSolver._solve_hjb_nd``
+(n-D), and distinct discretizations, whose values agree only at O(h). A comparison of values therefore cannot see an
+O(dt) difference of level between them, so this pins the level at the seam.
 
-Issue #1423/#1437: the nD path coupled U^n to M[n+1] while the 1D path used M[n] ("BUG #7 FIX") — a
-silent O(dt) cross-path off-by-one. ``test_hjb_fdm_nd_coupling_time_level.py`` pins only the nD path;
-this asserts the 1D path AND that the two AGREE, so a future divergence in *either* path's coupling
-index fails CI. It would have caught #1423.
-
-Method. Feed a density whose time slices are strictly distinct (M[k] is the constant k+1). Spy each
-path's per-timestep solve and record which slice it consumes when solving U^n: the 1D path by
-monkeypatching ``base_hjb.solve_hjb_timestep_newton`` (3rd positional arg is M[n]; the ``t_idx_n``
-kwarg names the step), the nD path by wrapping ``solver._solve_single_timestep``. Both must yield the
-M[n] sequence ``[Nt, Nt-1, ..., 1]``; a pre-#1437 nD path would yield ``[Nt+1, Nt, ..., 2]`` (M[n+1]).
-
-Why B0 (no baseline risk): pure test addition validating existing (post-#1437) behavior; no
-production code is touched. Verified passing on current main. Refs #1430, #1423, #1071. Generalizes
-the #1421/#1422 pinning pattern.
+Method. The density's level k is the constant k + 1. Each path's per-step solve is spied, and the level it is handed
+when solving U^n recorded: the 1-D path through ``base_hjb.solve_hjb_timestep_newton`` (its third positional argument,
+with ``t_idx_n`` naming the step), the n-D path through ``solver._solve_single_timestep``.
 """
 
 import warnings
@@ -78,10 +61,10 @@ def _problem_2d(Nt: int) -> MFGProblem:
 
 
 class TestHJBFDMCouplingIndexCrossPath:
-    """The 1D and nD HJB-FDM paths must agree on the coupling time index (Issue #1423 convention)."""
+    """The 1D and nD HJB-FDM paths read the density of the step, and agree."""
 
     @pytest.mark.parametrize("Nt", [5, 7])
-    def test_1d_and_nd_couple_un_to_mn(self, monkeypatch, Nt):
+    def test_1d_and_nd_read_the_density_of_the_step(self, monkeypatch, Nt):
         p1 = _problem_1d(Nt)
         p2 = _problem_2d(Nt)
         with warnings.catch_warnings():
@@ -123,30 +106,24 @@ class TestHJBFDMCouplingIndexCrossPath:
             warnings.simplefilter("ignore")
             s2.solve_hjb_system(m2, u_terminal_nd, U_coupling_prev=np.zeros((Nt + 1, *shape_nd)))
 
-        # The backward loop solves U^n for n = Nt-1, ..., 0; the correct coupling slice is M[n], whose
-        # constant value is (n+1). So both paths must produce [Nt, Nt-1, ..., 1].
-        expected = [float(n + 1) for n in range(Nt - 1, -1, -1)]
-        buggy = [float(n + 2) for n in range(Nt - 1, -1, -1)]  # pre-#1437 nD path (M[n+1])
+        # The backward loop solves U^n for n = Nt-1, ..., 0, and step n reads M[n + 1], whose constant value is
+        # n + 2. So both paths must produce [Nt + 1, Nt, ..., 2].
+        expected = [float(m1[n + 1, 0]) for n in range(Nt - 1, -1, -1)]
+        assert expected == [float(n + 2) for n in range(Nt - 1, -1, -1)]
 
-        # (i) 1D per-call invariant: solving U^{t_idx} consumes M[t_idx] (value t_idx + 1), never M[t_idx+1].
+        # (i) 1D per-call invariant: solving U^{t_idx} reads M[t_idx + 1].
         for t_idx, m_value in captured_1d:
-            assert m_value == float(t_idx + 1), (
-                f"1D HJB-FDM coupled U^{t_idx} to M[{int(m_value) - 1}] (value {m_value}), not M[{t_idx}] "
-                f"— violates the Issue #1423 same-time-level coupling convention."
+            assert m_value == float(m1[t_idx + 1, 0]), (
+                f"1D HJB-FDM read M[{int(m_value) - 1}] (value {m_value}) in step {t_idx}, not M[{t_idx + 1}]."
             )
 
         sequence_1d = [m_value for _, m_value in captured_1d]
-        assert sequence_1d == expected, f"1D coupling sequence {sequence_1d} != M[n] {expected}."
-        assert captured_nd == expected, (
-            f"nD HJB-FDM coupling sequence {captured_nd} != M[n] {expected} "
-            f"(a pre-#1437 M[n+1] path would yield {buggy}). Issue #1423/#1437."
-        )
+        assert sequence_1d == expected, f"1D sequence of levels {sequence_1d} != M[n + 1] {expected}."
+        assert captured_nd == expected, f"nD HJB-FDM sequence of levels {captured_nd} != M[n + 1] {expected}."
 
-        # (ii) cross-path agreement: the two specializations use the SAME coupling time index. A future
-        # fix or refactor that shifts one path's index without the other fails here.
+        # (ii) the two specializations read the same level.
         assert sequence_1d == captured_nd, (
-            f"1D and nD HJB-FDM disagree on the coupling time index: 1D {sequence_1d} vs nD "
-            f"{captured_nd}. Cross-path shared-logic divergence (Issue #1430 / #1423)."
+            f"1D and nD HJB-FDM disagree on the level they read: 1D {sequence_1d} vs nD {captured_nd}."
         )
 
 
