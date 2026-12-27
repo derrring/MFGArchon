@@ -90,8 +90,8 @@ _ALIASES = {"FPNetworkSolver": ["NetworkFPSolver"], "NetworkHJBSolver": ["HJBNet
 #: Named, not discovered, and incomplete: other non-subclass classes branch on a BC type too.
 #:
 #: ~~"Apply BC segments"~~ [CORRECTED 2026-08-17] -- true of one of the three. `HJBHowardSolver`
-#: reads `seg.bc_type` and branches on DIRICHLET (hjb_howard.py:363). `BoundaryHandler` probes
-#: `segments` for truthiness only, to classify "mixed" (boundary_handler.py:324). `ImplicitHeatSolver`
+#: reads `seg.bc_type` and branches on DIRICHLET (`_build_static`). `BoundaryHandler` probes
+#: `segments` for truthiness only, to classify "mixed" (`create_bc_config`). `ImplicitHeatSolver`
 #: forwards `bc` to `laplacian_operator` and otherwise mentions a segment
 #: only inside a `__repr__` f-string (:293). The roster is right; the verb was not.
 _NOT_REACHED = {

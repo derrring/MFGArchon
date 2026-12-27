@@ -403,7 +403,7 @@ class TestInterpolationMethods:
 
         **Why it passes is not established.** An earlier version of this docstring asserted that
         #583's fix -- routing ``interpolation_method='cubic'`` through PCHIP rather than a natural
-        cubic spline (``hjb_sl_interpolation.py:79-86``) -- was the reason. That is refuted by
+        cubic spline (``interpolate_value_1d``) -- was the reason. That is refuted by
         counterfactual: aliasing ``PchipInterpolator`` to ``scipy.interpolate.CubicSpline`` and
         re-running leaves this class **passing** (5 passed). PCHIP dispatch is real and
         deliberate, but it is not what makes this test green. #583's own remaining-work note

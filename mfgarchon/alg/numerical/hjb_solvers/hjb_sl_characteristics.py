@@ -1,25 +1,18 @@
 """
-Characteristic Tracing Methods for Semi-Lagrangian HJB Solver.
+Characteristic feet of the semi-Lagrangian steps: how a step is cut, where its foot lies, and how a foot past a wall
+is folded back.
 
-This module provides methods for tracing characteristics backward in time,
-which is the core operation in the semi-Lagrangian scheme.
+The HJB step from t + dt to t evaluates u(t + dt) at the foot of the optimal trajectory that leaves x at t,
 
-The characteristic equation is:
-    dX/dt = -∇_p H(X, P, m)
+    x - dt * dH/dp(x, grad u, m),
 
-For standard MFG with quadratic Hamiltonian H = |p|²/2 + f(m):
-    dX/dt = -P, so X(t-dt) = X(t) - P*dt
-
-The velocity is held constant over the step: explicit Euler, first order in dt.
-
-Module structure per issue #392:
-    hjb_sl_characteristics.py - Characteristic tracing for semi-Lagrangian solver
+with the velocity held constant over the step: explicit Euler, first order in dt.
 
 Functions:
-    trace_characteristic_backward_1d: 1D characteristic tracing
-    trace_characteristic_backward_nd: nD characteristic tracing
-    apply_boundary_conditions_1d: 1D boundary condition handling
-    apply_boundary_conditions_nd: nD boundary condition handling
+    check_substep_settings, cfl_substeps: how many sub-steps a step takes
+    trace_characteristic_backward_1d, trace_characteristic_backward_nd: the foot of one node
+    fold_into_domain, reflect_into_domain: many feet folded into the domain
+    apply_boundary_conditions_1d, apply_boundary_conditions_nd: one foot folded into the domain
 """
 
 from __future__ import annotations
@@ -31,8 +24,8 @@ import numpy as np
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 
 # How finely a semi-Lagrangian step is cut when its CFL number exceeds max(1, cfl_target). Both halves of the SL pair
-# (HJBSemiLagrangianSolver and FPSLSolver) share this function; each measures the CFL number on its own
-# velocity and time level (#1880).
+# (HJBSemiLagrangianSolver and FPSLSolver) share this function; each measures the CFL number on its own velocity and
+# time level.
 DEFAULT_CFL_TARGET = 0.9
 DEFAULT_MAX_SUBSTEPS = 100
 
@@ -48,20 +41,14 @@ def _refuse_meaningless_substep_settings(cfl_target: float, max_substeps: int) -
 def check_substep_settings(cfl_target: float, max_substeps: int) -> None:
     """Check a half's sub-step schedule when it is built: refuse one that means nothing, warn above 1.
 
-    ``cfl_target`` is the *planned* crossing: the cells a sub-step's foot would cross at the velocity
-    measured at the step's start. The HJB half's traced feet run past it, since the gradient steepens
-    within the step (#2439); the FP half holds its velocity fixed within a step and does not. A step
-    is not split at all while its CFL number is at most ``max(1, cfl_target)``, so an unsplit foot can
-    cross that many cells: one at the default, ``cfl_target`` above 1.
+    ``cfl_target`` is the *planned* crossing: the cells a sub-step's foot would cross at the velocity measured at the
+    step's start. The HJB half's traced feet run past it, since the gradient can steepen within the step; the FP half
+    holds its velocity fixed within a step and does not. A step is not split at all while its CFL number is at most
+    ``max(1, cfl_target)``, so an unsplit foot can cross that many cells: one at the default, ``cfl_target`` above 1.
 
-    Above 1 the target is accepted with a warning, not refused (#2458): where the pair becomes
-    unstable is a measurement on one fixture, not a property of the scheme, and the growth measured
-    above 1 changed with the grid (#2448: a 2-D HJB half at 1.5 read 1.152 against 1-D's 2.190). On
-    #1880's matrix fixture (sigma = 0.2), with the HJB half at c and the FP half at its default, a
-    seeded asymmetry changes per sweep by 0.984 at c = 1.0, 1.005 at 1.02,
-    0.994 at 1.05, 1.121 at 1.1 and 2.190 at 1.5 (#2448). An FP half at up to 1.5 beside a default
-    HJB half was stable; at 50 either half behaves as if it did not sub-step at all, which the pair's
-    duality check does not see, since it compares the declared switch (#2443).
+    Above 1 the target is accepted with a warning, not refused: the coupled sweeps can amplify an asymmetry there,
+    and from which value depends on the problem and the grid (#2448). A half with a very large target does not
+    sub-step at all, which the pair's duality check does not see, since it compares the declared switch.
     """
     _refuse_meaningless_substep_settings(cfl_target, max_substeps)
     if cfl_target > 1:
@@ -84,23 +71,16 @@ def cfl_substeps(
 ) -> int:
     """Sub-steps for one semi-Lagrangian step of CFL number ``cfl``.
 
-    One when ``cfl <= 1``; otherwise ``ceil(cfl / cfl_target)``. A step that needs more than
-    ``max_substeps`` is refused rather than capped (#2438). On the #1880 fixture at 41 points, a
-    capped HJB step grew U smoothly while its sub-step CFL was 1.6-1.9. From 2.07 on, U grew faster
-    than in that smooth phase, 2.2 to 267 over ten sub-steps, then roughly squared per sub-step, and the solve
-    ended in NaN. With room for the 195 sub-steps it needed, it stayed finite and symmetric. The HJB
-    half's pointwise update takes one foot from the node's own gradient; for the quadratic control
-    cost that can only overestimate the Lax-Oleinik infimum, and does once the foot is cells away.
+    One when ``cfl <= 1``; otherwise ``ceil(cfl / cfl_target)``. A step that needs more than ``max_substeps`` is
+    refused rather than capped, since a capped HJB step can run away: the HJB half's pointwise update takes one foot
+    from the node's own gradient; for the quadratic control cost that can only overestimate the Lax-Oleinik infimum,
+    and does once the foot is cells away.
 
-    Both halves measure the CFL number on the velocity their foot moves at: the HJB half on dH/dp,
-    the FP half on its drift. The HJB half used max|grad u| until #2439, which is that speed only at
-    lambda = 1.
+    Both halves measure the CFL number on the velocity their foot moves at: the HJB half on dH/dp, the FP half on its
+    drift.
 
-    The two halves of the SL pair must structure a step alike: sub-stepped in both, or in neither
-    (#1880). When the HJB half sub-stepped and the FP half made one forward splat of ~10 cells, the
-    coupled Picard map amplified an antisymmetric perturbation ~3.3x per sweep on a symmetric fixture,
-    where upwind FD damps it at 0.89. The mirror mismatch -- FP sub-stepping while HJB does not --
-    destabilises the pair as well.
+    The two halves of the SL pair must structure a step alike: sub-stepped in both, or in neither. With one half
+    sub-stepping alone, whichever it is, the coupled Picard sweeps can amplify an antisymmetric perturbation.
     """
     _refuse_meaningless_substep_settings(cfl_target, max_substeps)
     refuse_a_non_finite_read("cfl_substeps", "its sub-step count", {"the CFL number of the foot's velocity": cfl})
@@ -128,25 +108,21 @@ def trace_characteristic_backward_1d(
     jax_solve_fn: object | None = None,
 ) -> float:
     """
-    Trace characteristic backward in time for 1D problems.
-
-    The characteristic equation is dx/dt = -p.
-    Computes X(t-dt) given X(t) and optimal control p.
+    The foot ``x_current - dt * p_optimal`` of a 1D step.
 
     Args:
         x_current: Current spatial position (scalar)
-        p_optimal: Optimal control value (scalar)
+        p_optimal: Foot velocity dH/dp, which is the gradient p itself for H = |p|²/2 (scalar)
         dt: Time step size
         use_jax: Whether to use JAX acceleration
         jax_solve_fn: JAX solve function if available
 
     Returns:
-        Departure point X(t-dt)
+        The foot, not folded into the domain
     """
     x_scalar = float(x_current) if np.ndim(x_current) > 0 else x_current
     p_scalar = float(p_optimal) if np.ndim(p_optimal) > 0 else p_optimal
 
-    # JAX acceleration path
     if use_jax and jax_solve_fn is not None:
         return float(jax_solve_fn(x_scalar, p_scalar, dt))
 
@@ -160,19 +136,16 @@ def trace_characteristic_backward_nd(
     dimension: int,
 ) -> np.ndarray:
     """
-    Trace characteristic backward in time for nD problems.
-
-    The characteristic equation is dX/dt = -P.
-    Computes X(t-dt) given X(t) and optimal control P.
+    The foot ``x_current - dt * p_optimal`` of an nD step.
 
     Args:
         x_current: Current spatial position, shape (dimension,)
-        p_optimal: Optimal control value, shape (dimension,)
+        p_optimal: Foot velocity dH/dp, shape (dimension,)
         dt: Time step size
         dimension: Spatial dimension
 
     Returns:
-        Departure point X(t-dt), shape (dimension,)
+        The foot, not folded into the domain, shape (dimension,)
     """
     x_vec = np.atleast_1d(x_current)
     p_vec = np.atleast_1d(p_optimal)
@@ -191,9 +164,7 @@ def apply_boundary_conditions_1d(
     max_reflections: int = 10,
 ) -> float:
     """
-    Apply boundary conditions to ensure x is in valid domain (1D).
-
-    Issue #702: Support all BC types for adjoint consistency between HJB-SL and FP-SL.
+    Fold one point into the domain (1D).
 
     Args:
         x: Position to constrain
@@ -201,10 +172,9 @@ def apply_boundary_conditions_1d(
         xmax: Domain maximum
         bc_type: Boundary condition type:
             - 'periodic': Wrap around domain
-            - 'reflect' / 'no_flux' / 'neumann': Mirror about boundary (default for MFG)
-            - 'clamp' / 'dirichlet' / None: Clamp to boundary
-        max_reflections: Maximum number of boundary reflections for reflect/neumann BC.
-            Large displacements may require multiple reflections. Default 10.
+            - 'reflect' / 'no_flux' / 'neumann': Mirror about boundary
+            - anything else, None included: Clamp to boundary
+        max_reflections: Maximum number of reflections; a point still outside after them is clamped. Default 10.
 
     Returns:
         Position within domain bounds
@@ -218,8 +188,6 @@ def apply_boundary_conditions_1d(
         return x
 
     if bc_type in ("reflect", "no_flux", "neumann"):
-        # Mirror reflection about boundaries
-        # Handles multiple reflections for large displacements
         for _ in range(max_reflections):
             if x < xmin:
                 x = 2 * xmin - x
@@ -227,10 +195,9 @@ def apply_boundary_conditions_1d(
                 x = 2 * xmax - x
             else:
                 break
-        # Safety clamp after reflections
+        # Still outside after max_reflections
         return float(np.clip(x, xmin, xmax))
 
-    # Default: clamp to domain (dirichlet / absorbing)
     return float(np.clip(x, xmin, xmax))
 
 
@@ -253,10 +220,8 @@ def reflect_into_domain(
     Identity for in-bounds ``x``; resolves arbitrarily many bounces in one pass. ``xmin`` /
     ``xmax`` may be scalars (1D) or per-axis arrays broadcastable against ``x`` (nD).
 
-    The leading ``L -`` is load-bearing: the variant ``xmin + |((x - xmin) mod 2L) - L|``
-    (without it) is a point-inversion about the domain *center* (``x -> xmin + xmax - x``),
-    not a boundary reflection — it displaces even in-bounds points and is correct only on
-    domains/data symmetric about the midpoint.
+    Without the leading ``L -`` the formula is a point inversion about the domain's *center*
+    (``x -> xmin + xmax - x``), which moves in-bounds points too.
     """
     span = xmax - xmin
     return xmin + span - np.abs(((x - xmin) % (2.0 * span)) - span)
@@ -275,19 +240,16 @@ def fold_into_domain(
 ) -> np.ndarray:
     r"""Fold departure points into ``[xmin, xmax]`` under the geometric operation ``bc_op``.
 
-    The one owner of the vectorized Semi-Lagrangian boundary fold. ``bc_op`` must come from
-    :func:`~mfgarchon.geometry.boundary.bc_utils.bc_type_to_geometric_operation`; this function
-    dispatches on that vocabulary and no other.
+    ``bc_op`` must come from :func:`~mfgarchon.geometry.boundary.bc_utils.bc_type_to_geometric_operation`; this
+    function dispatches on that vocabulary and no other.
 
     ``xmin`` / ``xmax`` are scalars (1D) or per-axis arrays broadcastable against ``x`` (nD).
 
-    ``bc_op`` may be one operation per axis, from
-    :func:`~mfgarchon.geometry.boundary.bc_utils.per_axis_operations`; axis ``d`` of ``x`` (its last
-    dimension) is then folded by ``bc_op[d]`` (#1560, #1697).
+    ``bc_op`` may be one operation per axis, from :func:`~mfgarchon.geometry.boundary.bc_utils.per_axis_operations`;
+    axis ``d`` of ``x`` (its last dimension) is then folded by ``bc_op[d]``.
 
     Raises:
-        ValueError: for any other operation. Do not add a fall-through -- an unrecognised
-            spelling would then silently pick a boundary condition instead of stopping.
+        ValueError: for any other operation, so that an unrecognised spelling does not pick a boundary condition.
     """
     if not isinstance(bc_op, str):
         lo, hi = np.broadcast_to(xmin, (len(bc_op),)), np.broadcast_to(xmax, (len(bc_op),))
@@ -315,19 +277,17 @@ def apply_boundary_conditions_nd(
     max_reflections: int = 10,
 ) -> np.ndarray:
     """
-    Apply boundary conditions to ensure x is in valid domain (nD).
-
-    Issue #702: Support all BC types for adjoint consistency between HJB-SL and FP-SL.
+    Fold one point into the domain (nD).
 
     Args:
         x: Position vector to constrain, shape (dimension,)
         bounds: List of (min, max) tuples for each dimension
-        bc_type: Boundary condition type, or one per axis (#1560, #1697):
+        bc_type: Boundary condition type, or one per axis:
             - 'periodic': Wrap around domain
-            - 'reflect' / 'no_flux' / 'neumann': Mirror about boundary (default for MFG)
-            - 'clamp' / 'dirichlet' / None: Clamp to boundary
-        max_reflections: Maximum number of boundary reflections per dimension
-            for reflect/neumann BC. Default 10.
+            - 'reflect' / 'no_flux' / 'neumann': Mirror about boundary
+            - anything else, None included: Clamp to boundary
+        max_reflections: Maximum number of reflections per dimension; a point still outside after them is clamped.
+            Default 10.
 
     Returns:
         Position within domain bounds, shape (dimension,)
@@ -345,7 +305,6 @@ def apply_boundary_conditions_nd(
             while x_bounded[d] > xmax:
                 x_bounded[d] -= length
         elif axis_type in ("reflect", "no_flux", "neumann"):
-            # Mirror reflection about boundaries
             for _ in range(max_reflections):
                 if x_bounded[d] < xmin:
                     x_bounded[d] = 2 * xmin - x_bounded[d]
@@ -355,7 +314,6 @@ def apply_boundary_conditions_nd(
                     break
             x_bounded[d] = np.clip(x_bounded[d], xmin, xmax)
         else:
-            # Default: clamp (dirichlet / absorbing)
             x_bounded[d] = np.clip(x_bounded[d], xmin, xmax)
 
     return x_bounded

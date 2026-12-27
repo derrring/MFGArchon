@@ -378,9 +378,9 @@ PLANTED = {
     ),
     "a second, silent loop inside a member": (
         "mfgarchon/alg/numerical/hjb_solvers/hjb_howard.py",
-        "        for _iteration in range(self.max_iter):  # named for the #2072 diagnostic below\n",
+        "        for _iteration in range(self.max_iter):  # its number goes into the refusal below\n",
         "        for _ in range(self.max_iter):\n            if alpha is None:\n                break\n"
-        "        for _iteration in range(self.max_iter):  # named for the #2072 diagnostic below\n",
+        "        for _iteration in range(self.max_iter):  # its number goes into the refusal below\n",
     ),
     "a second loop in an allowed function": (
         "mfgarchon/alg/numerical/gfdm_components/positive_qp_fan.py",

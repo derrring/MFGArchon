@@ -3,17 +3,9 @@ Boundary Handling Component for GFDM Solvers.
 
 This component provides boundary-related functionality for GFDM-based HJB solvers:
 - Outward normal computation for boundary points
-- Local Coordinate Rotation (LCR) for boundary stencil conditioning
+- Local Coordinate Rotation (LCR) of boundary stencils
 - Ghost nodes method for structural Neumann BC enforcement
 - Wind-dependent BC for viscosity solutions
-
-Extracted from GFDMBoundaryMixin as part of Issue #545 (mixin refactoring).
-Uses composition pattern instead of inheritance for better testability and reusability.
-
-Issue #531: GFDM boundary stencil degeneracy fix.
-
-Author: MFGarchon Development Team
-Created: 2026-01-11
 """
 
 from __future__ import annotations
@@ -36,16 +28,11 @@ class BoundaryHandler:
     """
     Handles boundary operations for GFDM solvers (normals, LCR, ghost nodes).
 
-    This component provides all boundary-related functionality needed for GFDM
-    solvers, including:
+    It provides:
     - Computation of outward normals at boundary points
-    - Local Coordinate Rotation (LCR) for improved boundary stencil conditioning
+    - Local Coordinate Rotation (LCR) of boundary stencils
     - Ghost nodes method for structural Neumann BC enforcement
     - Wind-dependent BC handling for Hamilton-Jacobi equations
-
-    Composition Pattern (Issue #545):
-        This component is injected into HJBGFDMSolver instead of using mixin inheritance.
-        Benefits: Testable independently, reusable for other solvers, clear dependencies.
 
     Parameters
     ----------
@@ -165,38 +152,23 @@ class BoundaryHandler:
     def compute_outward_normal(self, point_idx: int, tolerance: float = BOUNDARY_TOL) -> np.ndarray:
         """Compute outward normal vector at a single boundary point.
 
-        Routes through ``BoundaryConditions.identify_boundary_face`` +
-        ``outward_normal_for_face`` when a ``BoundaryConditions`` object is
-        attached — the canonical PR #1097 / Issue #1098 path with closed-
-        inequality tolerance and exact face-derived ±1 unit normal. Falls
-        back to ``compute_normal_from_bounds`` (legacy axis-aligned with
-        strict ``<`` and ``tol=1e-10``) only when no BC object is present,
-        which is the only case the legacy path was correct for anyway.
-
-        This is the **single-point sibling** of ``compute_boundary_normals``
-        (the bulk method also migrated by PR #1097). Both methods must use
-        the same classification to avoid the dual-source bug class
-        (G-013-style): if bulk and single-point produce different normals
-        for the same point, every downstream consumer that mixes calls is
-        a latent bug surface.
-
-        Issue #1110 Bug B: ``create_ghost_neighbors`` calls this method with
-        ε-off-wall boundary points; before this fix, ``compute_normal_from_
-        bounds`` returned ``[0, 0]`` (tol=1e-10 < ε=1e-6), so ghost
-        augmentation silently emitted zero ghosts.
+        The normal of the face ``BoundaryConditions.identify_boundary_face`` names, a unit vector along an axis.
+        Without a ``BoundaryConditions`` object, or where the point lies on no face within ``tolerance``, it is
+        ``compute_normal_from_bounds``, which is zero off the box's walls. So on a curved ``domain_sdf`` it is zero
+        where ``compute_boundary_normals`` gives the normal of the SDF (#2677).
 
         Parameters
         ----------
         point_idx : int
             Index of boundary point.
         tolerance : float
-            Closed-inequality tolerance for face classification (default
-            1e-6, matched to ``BoundaryConditions.identify_boundary_face``).
+            Distance from a face within which a point is on it, bounds included; the one ``identify_boundary_face``
+            reads.
 
         Returns
         -------
         np.ndarray
-            Unit outward normal vector, shape (dimension,).
+            Outward normal, shape (dimension,).
         """
         point = self.collocation_points[point_idx]
         if self.boundary_conditions is not None:
@@ -211,10 +183,9 @@ class BoundaryHandler:
                 if face is not None:
                     return self.boundary_conditions.outward_normal_for_face(face, dimension=self.dimension)
             except AttributeError:
-                # Older BC objects without identify_boundary_face / outward_
-                # normal_for_face — fall through to legacy.
+                # A BC object without these two methods is read as none.
                 pass
-        # Legacy fallback for setups with no BC object attached.
+        # No BC object, or no face at this point
         return compute_normal_from_bounds(point, self.domain_bounds)
 
     def compute_boundary_normals(self, tolerance: float = BOUNDARY_TOL) -> np.ndarray | None:
@@ -222,29 +193,21 @@ class BoundaryHandler:
 
         Resolution order:
 
-        1. **BoundaryConditions.identify_boundary_face** + **outward_normal_for_face**:
-           on a rectangular (or hybrid) domain, classify the point to an
-           axis-aligned face and emit the face-derived ±1 normal. This is
-           the canonical path; aligns with the pre-classification used by
-           HJBGFDMSolver and uses the same closed-inequality tolerance.
-        2. **BoundaryConditions.get_outward_normal** (SDF-only fallback):
-           for genuinely SDF-defined boundaries where no axis-aligned face
-           matches. Uses SDF gradient.
-        3. **compute_normal_from_bounds** (legacy, last resort): when no
-           BoundaryConditions object is attached.
+        1. **BoundaryConditions.identify_boundary_face** + **outward_normal_for_face**: on a rectangular (or hybrid)
+           domain, the normal of the axis-aligned face the point lies on, as HJBGFDMSolver classifies its boundary
+           points.
+        2. **BoundaryConditions.get_outward_normal**: where no axis-aligned face matches, the normal from the SDF's
+           gradient.
+        3. **compute_normal_from_bounds**: where neither gives one, or no BoundaryConditions object is attached.
 
-        Previously path 1 was missing and path 2 mis-fired on Difference-
-        style domains where ``domain_sdf`` is the *obstacle* SDF rather
-        than the outer box's, producing zero or wrong-direction normals
-        for outer-wall points. Path 3 had ``tol=1e-10`` which missed
-        boundary points placed at ε=1e-6 off-wall by collocation
-        generators.
+        The face comes first because on a difference domain ``domain_sdf`` can be the obstacle's, whose gradient at a
+        point of the outer wall is not that wall's normal.
 
         Parameters
         ----------
         tolerance : float
-            Closed-inequality tolerance for face classification (default
-            1e-6, matching ``BoundaryConditions.identify_boundary_face``).
+            Distance from a face within which a point is on it, bounds included; the one ``identify_boundary_face``
+            reads.
 
         Returns
         -------
@@ -262,7 +225,7 @@ class BoundaryHandler:
         for local_idx, global_idx in enumerate(self.boundary_indices):
             point = self.collocation_points[global_idx]
 
-            # Path 1: classify to axis-aligned face, derive normal from face.
+            # Path 1: the face's normal
             if bc_obj is not None:
                 try:
                     face = bc_obj.identify_boundary_face(point=point, tolerance=tolerance, domain_bounds=bounds)
@@ -273,9 +236,9 @@ class BoundaryHandler:
                         normals[local_idx] = bc_obj.outward_normal_for_face(face, dimension=self.dimension)
                         continue
                     except AttributeError:
-                        pass  # older BC objects without outward_normal_for_face
+                        pass  # a BC object without outward_normal_for_face
 
-                # Path 2: SDF-only fallback.
+                # Path 2: the SDF's normal
                 try:
                     normal = bc_obj.get_outward_normal(point)
                 except AttributeError:
@@ -284,19 +247,15 @@ class BoundaryHandler:
                     normals[local_idx] = normal
                     continue
 
-            # Path 3: axis-aligned from bounds (no BC object).
+            # Path 3: from the bounds
             normals[local_idx] = self.compute_outward_normal(global_idx)
 
         return normals
 
     def create_bc_config(self) -> dict | None:
         """
-        Create unified BC configuration dict (single source of truth).
-
-        This ensures consistent BC handling between:
-        - _apply_boundary_conditions_to_sparse_system (Jacobian)
-        - _apply_boundary_conditions_to_solution (normals only; values come from the segments, #2513)
-        - DirectCollocationHandler.apply_to_residual (residual)
+        Create the BC configuration dict that HJBGFDMSolver reads: the global type, where there is one, and the
+        normals.
 
         Returns
         -------
@@ -308,14 +267,10 @@ class BoundaryHandler:
         bc_type = self._bc_property_getter("type", None)
 
         if bc_type is None:
-            # `.type` is undefined for mixed BC (multiple segments), so
-            # _bc_property_getter returned None. Infer a legacy global "type" hint.
-            # Issue #1100: default_bc may now be None (unspecified). Resolution
-            # order: explicit default_bc -> "mixed" sentinel if the BC carries
-            # segments (it IS specified; per-point dispatch enforces each point)
-            # -> None only when there is genuinely no BC at all. The "mixed"
-            # sentinel is never consumed as a uniform type: every enforcement path
-            # routes mixed BC through use_per_point_bc / _get_bc_type_for_point.
+            # `.type` is undefined for mixed BC (multiple segments), so _bc_property_getter returned None. The type is
+            # then the default BC's, or "mixed" where the BC carries segments, or None where there is no BC. No
+            # enforcement path reads "mixed" as a uniform type: each routes mixed BC through use_per_point_bc /
+            # _get_bc_type_for_point.
             from mfgarchon.geometry.boundary import BCType
 
             default_bc = getattr(self.boundary_conditions, "default_bc", None)
@@ -324,16 +279,14 @@ class BoundaryHandler:
             elif getattr(self.boundary_conditions, "segments", None):
                 bc_type = "mixed"
             else:
-                # No global type, no explicit default, no segments -> unspecified.
+                # Unspecified
                 return None
 
         if isinstance(bc_type, str):
             bc_type = bc_type.lower()
 
-        # Get BC values
         bc_value = self._bc_property_getter("value", None)
 
-        # Build values dict
         if callable(bc_value):
             bc_values = bc_value
         else:
@@ -347,10 +300,7 @@ class BoundaryHandler:
 
     def build_neumann_bc_weights(self) -> dict[int, tuple[np.ndarray, np.ndarray, float]]:
         """
-        Build GFDM weights for normal derivative at boundary points.
-
-        For Neumann BC (du/dn = 0), we need weights such that:
-            du/dn approx sum_j w_j u_j = 0
+        Build GFDM weights for normal derivative at boundary points: du/dn approx sum_j w_j u_j.
 
         Returns
         -------
@@ -396,9 +346,9 @@ class BoundaryHandler:
         """
         Count neighbors with sufficient depth in the inward normal direction.
 
-        For boundary points, "deep" neighbors are those that lie sufficiently
-        into the interior (in the direction opposite to the outward normal).
-        This ensures the stencil can capture normal derivatives accurately.
+        For boundary points, "deep" neighbors are those that lie sufficiently into the interior (in the direction
+        opposite to the outward normal). With ``adaptive_neighborhoods``, the neighborhood builder enlarges a stencil
+        that has too few of them.
 
         Parameters
         ----------
@@ -432,12 +382,12 @@ class BoundaryHandler:
 
     def build_rotation_matrix(self, normal: np.ndarray) -> np.ndarray:
         """
-        Build rotation matrix that aligns first axis with the given normal vector.
+        Build the rotation matrix that carries the first axis onto the given normal vector: ``R @ e_1 == normal``,
+        except for the normal (-1, 0, 0) in three dimensions, where it leaves the first axis in place.
 
-        For Local Coordinate Rotation (LCR) at boundary points, this rotation
-        transforms neighbor offsets so that:
-        - First axis (x') aligns with outward normal
-        - Remaining axes (y', z', ...) are tangential to boundary
+        `apply_local_coordinate_rotation` multiplies the neighbor offsets by R. That brings the normal onto the first
+        axis where the wall is perpendicular to an axis, and not on a slanted wall, where it would take the transpose.
+        A solve's derivatives are turned back by the same R, so on a stencil of full rank they do not depend on it.
 
         Parameters
         ----------
@@ -447,32 +397,30 @@ class BoundaryHandler:
         Returns
         -------
         np.ndarray
-            Rotation matrix R, shape (dimension, dimension).
-            To transform: x_rotated = R @ x_original
+            Orthogonal matrix R, shape (dimension, dimension); in four dimensions or more it is a reflection.
         """
         dim = len(normal)
 
         if dim == 1:
-            # 1D: trivial - just sign
+            # 1D: the sign
             return np.array([[np.sign(normal[0]) if abs(normal[0]) > 1e-10 else 1.0]])
 
         elif dim == 2:
-            # 2D: Rotation matrix that maps e_x to normal
+            # 2D: the rotation that maps e_x to normal
             n_x, n_y = normal
             return np.array([[n_x, -n_y], [n_y, n_x]])
 
         elif dim == 3:
-            # 3D: Use Rodrigues' rotation formula
+            # 3D: Rodrigues' formula
             e_x = np.array([1.0, 0.0, 0.0])
 
-            # Check if normal is already aligned with e_x
+            # Aligned with e_x, where the formula divides by 0
             dot = np.dot(e_x, normal)
             if abs(dot - 1.0) < 1e-10:
                 return np.eye(3)
             if abs(dot + 1.0) < 1e-10:
                 return np.diag([1.0, -1.0, -1.0])
 
-            # General case: Rodrigues' formula
             v = np.cross(e_x, normal)
             s = np.linalg.norm(v)
             c = dot
@@ -482,7 +430,7 @@ class BoundaryHandler:
             return R
 
         else:
-            # Higher dimensions: Use Householder reflection
+            # Higher dimensions: a Householder reflection
             e_1 = np.zeros(dim)
             e_1[0] = 1.0
 
@@ -502,14 +450,14 @@ class BoundaryHandler:
         """
         Apply Local Coordinate Rotation (LCR) to boundary point stencils.
 
-        For each boundary point, rotates the neighbor offsets to align with
-        the boundary normal before computing Taylor expansion weights.
-        This improves accuracy for normal derivatives at boundaries.
+        Rotates each boundary point's neighbor offsets by `build_rotation_matrix` before the Taylor weights are
+        computed. The least-squares fit is over every monomial up to its order, a space that a rotation keeps, so on a
+        stencil of full rank the rotation itself changes a solve's derivatives by round-off only. The rotated stencil's
+        kernel is `NeighborhoodBuilder.compute_weights`'s, which is not everywhere the GFDM operator's, so a solve with
+        rotation can still differ from one without.
 
         Must be called after neighborhood structure is built and before
         derivative computations.
-
-        Issue #531: GFDM boundary stencil degeneracy fix (part 2).
         """
         if len(self.boundary_indices) == 0:
             return
@@ -519,13 +467,8 @@ class BoundaryHandler:
         for i in boundary_set:
             normal = self.compute_outward_normal(i)
 
-            # Defense: zero normal means BC classifier returned no face for
-            # this point. After PR #1097 + #1111 this should never happen
-            # (closed-inequality tolerance + face-derived ±1 normal). Raise
-            # rather than silent-skip per #547 policy (Issue #1113): a
-            # silent-skipped LCR point falls back to plain (non-rotated)
-            # Taylor LSQ, which may degrade boundary-stencil conditioning
-            # in ways that aren't visible until Newton convergence fails.
+            # A zero normal: the classifier found no face for this point. Refused, since the point would be left on an
+            # unrotated stencil with no word.
             if np.linalg.norm(normal) < 1e-10:
                 raise ValueError(
                     f"apply_local_coordinate_rotation: zero outward normal at "
@@ -535,20 +478,16 @@ class BoundaryHandler:
                     f"segment coverage. Raising per #547 / Issue #1113."
                 )
 
-            # Build rotation matrix
             R = self.build_rotation_matrix(normal)
             self._boundary_rotations[i] = R
 
-            # Get neighborhood
             neighborhood = self.neighborhoods[i]
             neighbor_points = neighborhood["points"]
             center = self.collocation_points[i]
 
-            # Rotate neighbor offsets
             offsets = neighbor_points - center
             rotated_offsets = (R @ offsets.T).T  # shape: (n_neighbors, dim)
 
-            # Store rotated offsets
             neighborhood["rotated_offsets"] = rotated_offsets
             neighborhood["rotation_matrix"] = R
 
@@ -558,9 +497,8 @@ class BoundaryHandler:
         """
         Rotate derivatives from rotated frame back to original coordinates.
 
-        For LCR boundary points, derivatives are computed in a rotated frame
-        where the first axis aligns with the boundary normal. This method
-        transforms them back to the original coordinate frame.
+        For LCR boundary points, derivatives are computed in a rotated frame. In two dimensions this method transforms
+        them back to the original one; in any other it returns them as they are, in the rotated frame.
 
         Parameters
         ----------
@@ -579,30 +517,26 @@ class BoundaryHandler:
         - Second derivatives (Hessian): H_orig = R^T @ H_rotated @ R
         """
         if self.dimension != 2:
-            # Only 2D transformation is implemented for now
+            # Only the 2D transformation is implemented
             return derivatives
 
         rotated = dict(derivatives)
         R_T = R.T
 
-        # Extract first derivatives (gradient)
         u_xp = derivatives.get((1, 0), 0.0)
         u_yp = derivatives.get((0, 1), 0.0)
 
-        # Transform gradient
         grad_rotated = np.array([u_xp, u_yp])
         grad_orig = R_T @ grad_rotated
         rotated[(1, 0)] = float(grad_orig[0])
         rotated[(0, 1)] = float(grad_orig[1])
 
-        # Extract second derivatives (Hessian)
         u_xxp = derivatives.get((2, 0), 0.0)
         u_xyp = derivatives.get((1, 1), 0.0)
         u_yyp = derivatives.get((0, 2), 0.0)
 
         H_rotated = np.array([[u_xxp, u_xyp], [u_xyp, u_yyp]])
 
-        # Transform Hessian
         H_orig = R_T @ H_rotated @ R
         rotated[(2, 0)] = float(H_orig[0, 0])
         rotated[(1, 1)] = float(H_orig[0, 1])
@@ -618,10 +552,8 @@ class BoundaryHandler:
         self, point_idx: int, neighbor_points: np.ndarray, neighbor_indices: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """
-        Create ghost neighbors for a boundary point to enforce Neumann BC structurally.
-
-        For Neumann boundary conditions (du/dn = 0), ghost nodes provide a structural
-        enforcement by creating mirror-image neighbors outside the domain.
+        Create ghost neighbors for a boundary point: the mirror images, outside the domain, of its interior neighbors.
+        With the mirror's value at each, the stencil's normal derivative is that of an even function, 0.
 
         Delegates position computation to geometry/boundary/ghost.create_reflection_ghost_points().
 
@@ -639,12 +571,13 @@ class BoundaryHandler:
         tuple[np.ndarray, np.ndarray, np.ndarray]
             Tuple of (ghost_points, ghost_indices, mirror_indices)
 
-        Issue #531: Terminal BC compatibility via structural Neumann enforcement
+        The indices are ``-(point_idx * 10000 + k)``, so point 0's first ghost has index 0 and reads as the node
+        itself (#2749).
         """
         center = self.collocation_points[point_idx]
         normal = self.compute_outward_normal(point_idx)
 
-        # Select interior neighbors (on interior side of tangent plane)
+        # Neighbors on the interior side of the tangent plane
         offsets = neighbor_points - center
         normal_components = offsets @ normal
         interior_mask = normal_components < -1e-10
@@ -652,14 +585,9 @@ class BoundaryHandler:
         interior_indices = neighbor_indices[interior_mask]
 
         if len(interior_points) == 0:
-            # No neighbor lies strictly inside the half-space defined by the
-            # outward normal — geometric edge case (e.g. degenerate one-sided
-            # stencil where every neighbor sits along the wall plane). Cannot
-            # build reflection ghosts. Raising rather than returning empty
-            # per #547 / Issue #1113: silent zero-ghost return would let the
-            # broader ghost augmentation continue with no ghost neighbors for
-            # this point, indistinguishable from a successfully ghosted point
-            # at the call site.
+            # No neighbor lies strictly inside the half-space of the outward normal, as where every neighbor sits along
+            # the wall plane, so there is nothing to reflect. Refused, since a point with no ghost could not be told
+            # from a ghosted one at the call site.
             raise ValueError(
                 f"create_ghost_neighbors: no interior-side neighbor at "
                 f"boundary point {int(point_idx)} "
@@ -672,10 +600,9 @@ class BoundaryHandler:
                 f"per #547 / Issue #1113."
             )
 
-        # Create ghost points by reflection (delegated to geometry utility)
         ghost_points = create_reflection_ghost_points(center, interior_points, normal)
 
-        # Assign negative indices to ghost points (GFDM-specific)
+        # Ghost points take negative indices
         n_ghosts = len(ghost_points)
         ghost_indices = -(point_idx * 10000 + np.arange(n_ghosts))
 
@@ -688,12 +615,8 @@ class BoundaryHandler:
         neighborhood with mirror-image ghost neighbors that structurally
         enforce du/dn = 0. Skipped for Dirichlet (e.g. exit) segments.
 
-        **Per-point dispatch (Issue #1110 Bug A fix)**: when
-        ``bc_type_for_point`` is provided, the per-point classification is
-        consulted for each boundary point individually. This handles mixed
-        BC correctly (apply ghost to wall segments only, skip exit). When
-        not provided, falls back to the legacy global ``_bc_property_
-        getter("type")`` check — correct only for uniform BC.
+        With ``bc_type_for_point`` each boundary point is read by its own type, which mixed BC needs. Without it one
+        global type is read for every point, which is right only for uniform BC.
 
         Must be called after neighborhood structure is built and before
         Taylor matrix construction.
@@ -701,19 +624,14 @@ class BoundaryHandler:
         Parameters
         ----------
         bc_type_for_point : Callable[[int], str] | None
-            Per-point BC type resolver (returns "neumann"/"no_flux"/
-            "dirichlet"/etc. for a given collocation point index). The
-            HJBGFDMSolver passes ``self._get_bc_type_for_point`` which
-            after PR #1097 reads from the pre-classified table.
-
-        Issue #531: Terminal BC compatibility fix.
-        Issue #1110: per-point dispatch for mixed BC.
+            Per-point BC type resolver (returns "neumann"/"no_flux"/ "dirichlet"/etc. for a given collocation point
+            index). The HJBGFDMSolver passes ``self._get_bc_type_for_point``.
         """
         if len(self.boundary_indices) == 0:
             return
 
         if bc_type_for_point is None:
-            # Legacy uniform-BC path (kept for backward compat)
+            # Uniform BC: one type for every point
             bc_type_val = self._bc_property_getter("type", None)
             if bc_type_val is not None:
                 global_bc_type = bc_type_val.lower() if isinstance(bc_type_val, str) else str(bc_type_val).lower()
@@ -727,7 +645,7 @@ class BoundaryHandler:
                     )
                 except AttributeError:
                     return
-            # Uniform: ghost nodes only apply to Neumann/no-flux
+            # Ghost nodes apply to Neumann/no-flux only
             if global_bc_type not in ("neumann", "no_flux"):
                 return
             bc_type_for_point = lambda _i: global_bc_type  # noqa: E731
@@ -735,36 +653,27 @@ class BoundaryHandler:
         boundary_set = {int(i) for i in self.boundary_indices}
 
         for i in boundary_set:
-            # Per-point BC type — skip Dirichlet (exit) segments
             try:
                 pt_bc_type = bc_type_for_point(int(i))
             except (KeyError, ValueError):
-                # Point not classified (e.g. boundary_indices mutated); skip
-                # rather than fall through to wrong default
+                # A point that is not classified (e.g. boundary_indices changed since) is left without ghosts
                 continue
             if pt_bc_type not in ("neumann", "no_flux"):
                 continue
-            # Get existing neighborhood
             neighborhood = self.neighborhoods[i]
             neighbor_points = neighborhood["points"]
             neighbor_indices = neighborhood["indices"]
 
-            # Create ghost neighbors. After the silent-skip → raise sweep
-            # (#1113), create_ghost_neighbors raises on the empty-interior
-            # geometric edge case rather than returning empty arrays.
-            # Reaching here always yields a non-empty ghost set.
             ghost_points, ghost_indices, mirror_indices = self.create_ghost_neighbors(
                 i, neighbor_points, neighbor_indices
             )
 
-            # Augment neighborhood
             augmented_points = np.vstack([neighbor_points, ghost_points])
             augmented_indices = np.concatenate([neighbor_indices, ghost_indices])
 
             center = self.collocation_points[i]
             augmented_distances = np.linalg.norm(augmented_points - center, axis=1)
 
-            # Update neighborhood
             neighborhood["points"] = augmented_points
             neighborhood["indices"] = augmented_indices
             neighborhood["distances"] = augmented_distances
@@ -772,7 +681,6 @@ class BoundaryHandler:
             neighborhood["has_ghost"] = True
             neighborhood["ghost_count"] = len(ghost_points)
 
-            # Store ghost node mapping
             ghost_to_mirror = {}
             for ghost_idx, mirror_idx in zip(ghost_indices, mirror_indices, strict=True):
                 ghost_to_mirror[int(ghost_idx)] = int(mirror_idx)
@@ -790,8 +698,9 @@ class BoundaryHandler:
         """
         Get u values for neighbors, mapping ghost indices to mirror values.
 
-        Ghost points (negative indices) get their values from corresponding mirror points
-        (positive indices) to enforce du/dn = 0 symmetrically.
+        A ghost point (negative index) takes the value of its mirror point, which enforces du/dn = 0. With
+        ``use_wind_dependent_bc`` and a ``gradient_computer``, which `HJBGFDMSolver` does not give, a ghost of a
+        boundary point where grad u . n >= 0 is extrapolated linearly through that point instead.
 
         Parameters
         ----------
@@ -808,19 +717,15 @@ class BoundaryHandler:
             Array of u values at neighbor locations
         """
         if not self.use_ghost_nodes or not self._ghost_node_map:
-            # No ghost nodes, direct indexing
             return u_values[neighbor_indices]
 
-        # Build global ghost mapping
         ghost_to_mirror_global: dict[int, int] = {}
         for ghost_info in self._ghost_node_map.values():
             ghost_to_mirror_global.update(ghost_info["ghost_to_mirror"])
 
-        # Check wind-dependent BC
         use_wind_check = self.use_wind_dependent_bc and point_idx is not None and point_idx in self._ghost_node_map
 
         if use_wind_check and self._gradient_computer is not None:
-            # Compute gradient at boundary point
             grad_u = self._gradient_computer(u_values, point_idx)
             normal = self.compute_outward_normal(point_idx)
             grad_dot_normal = np.dot(grad_u, normal)
@@ -828,13 +733,10 @@ class BoundaryHandler:
         else:
             enforce_bc = True
 
-        # Get values with ghost mapping
         u_neighbors = np.zeros(len(neighbor_indices))
         for i, idx in enumerate(neighbor_indices):
             if idx < 0:
-                # Ghost index
                 if enforce_bc:
-                    # Use mirror
                     mirror_idx = ghost_to_mirror_global.get(int(idx))
                     if mirror_idx is not None:
                         u_neighbors[i] = u_values[mirror_idx]
@@ -857,7 +759,6 @@ class BoundaryHandler:
                     else:
                         u_neighbors[i] = 0.0
             else:
-                # Regular index
                 u_neighbors[i] = u_values[int(idx)]
 
         return u_neighbors

@@ -26,10 +26,6 @@ if TYPE_CHECKING:
     from mfgarchon.geometry.boundary import BoundaryConditions, ConstraintProtocol
     from mfgarchon.types.callable_protocols import BoundCallable
 
-# BC-aware gradient computation (Issue #542 fix)
-# Validated in: mfg-research/experiments/crowd_evacuation_2d/runners/exp14b_fdm_bc_fix_validation.py
-# Issue #638: Import Robin BC ghost cell computation
-# Issue #625: Migrated from tensor_calculus to operators/stencils (tensor_calculus deprecated v0.18.0)
 from mfgarchon.geometry.boundary import pad_array_with_ghosts
 from mfgarchon.geometry.boundary.applicator_fdm import a_row_reads_u_itself, dirichlet_wall_rows
 from mfgarchon.geometry.boundary.conditions import bound_to, wrapped_axes
@@ -53,25 +49,24 @@ if TYPE_CHECKING:
     from mfgarchon.config import BaseConfig
     from mfgarchon.core.mfg_problem import MFGProblem, SpatialMeasure
 
-    # from mfgarchon.utils.aux_func import npart, ppart # Not needed here if problem provides jacobian parts
 
-# Default Newton solver parameters shared across HJB solvers (Issue #966)
+# The Newton solvers' default step budget.
 DEFAULT_NEWTON_MAX_ITERATIONS: int = 30
-#: The inner stop's default rtol, stated once (#1885).
+#: The inner stop's default relative tolerance.
 DEFAULT_NEWTON_TOLERANCE: float = 1e-6
-#: kappa in the inner stop's arithmetic floor, kappa * eps * (||U^{n+1}|| + dt ||F_n(U^{n+1})||) / dt (#1885).
+#: kappa in the inner stop's arithmetic floor (`hjb_step_threshold`).
 ARITHMETIC_FLOOR_FACTOR: float = 100.0
 
 
 @dataclass(frozen=True)
 class InnerSolveFailure:
-    """A backward time step whose nonlinear solve returned something that is not a root (#1878).
+    """A backward time step whose nonlinear solve returned something that is not a root.
 
-    ``residual`` is the member's own measure of where its solve stopped, compared with ``tolerance``, and ``measure``
-    names it: the members measure different quantities (a residual norm of the iterate returned, the size of the last
-    step, a policy change, a fixed-point step's residual at the iterate it started from), so a reader compares
-    ``residual`` with its own ``tolerance`` and never with another member's (#2644). ``steps`` is how many solver steps
-    the returned iterate is from the start, and ``reason`` says why the solve stopped.
+    ``residual`` is the solver's own measure of where its solve stopped, compared with ``tolerance``, and
+    ``measure`` names it: the solvers measure different quantities (a residual norm of the iterate returned, the
+    size of the last step, a policy change, a fixed-point step's residual at the iterate it started from), so a
+    reader compares ``residual`` with its own ``tolerance`` and never with another solver's. ``steps`` is how many
+    solver steps the returned iterate is from the start, and ``reason`` says why the solve stopped.
     """
 
     t_idx: int
@@ -82,20 +77,19 @@ class InnerSolveFailure:
     measure: str
 
 
-#: What a solver does when an inner nonlinear solve stops without converging (#2644). "raise", the default, refuses
-#: the iterate. "record" keeps it, appends the failure to the solver's record for a reader, and warns; a coupled
-#: solve sets it on its HJB solvers for its sweeps and reads the record at its verdict (#1878). "fallback", which only
-#: HJB-FDM takes, retries a failed nD Newton step with value iteration and records if that fails too; on HJB-FDM's other
-#: inner solves, 1-D Newton and the nD fixed point, it records as "record" does.
+#: What a solver does when an inner nonlinear solve stops without converging. "raise", the default, refuses the iterate.
+#: "record" keeps it, appends the failure to the solver's record, and warns; a coupled solve sets it on its HJB solvers
+#: for its sweeps and reads the record at its verdict. "fallback", which only HJB-FDM takes, retries a failed nD Newton
+#: step with value iteration and records if that fails too; on HJB-FDM's other inner solves, 1-D Newton and the nD fixed
+#: point, it records as "record" does.
 INNER_FAILURE_POLICIES: tuple[str, ...] = ("raise", "record")
 
 
 def checked_inner_budget(budget: object, name: str, solver: str, minimum: int = 1) -> int:
     """An inner iteration's budget, a number of steps: an integer (a ``numbers.Integral`` that is not a bool) of at
-    least ``minimum``, or refused by name (#2644). A float was truncated or failed later without naming itself. A
-    solver's minimum is 1: a budget of 0 takes no step, so it would hand the starting value back as the step's answer,
-    or fail every step by construction. The module-level Newton step's is 0, where a budget of 0 measures and reports
-    its starting iterate (#1878).
+    least ``minimum``, or refused by name. A solver's minimum is 1: a budget of 0 takes no step, so it would hand
+    the starting value back as the step's answer, or fail every step by construction. The module-level Newton
+    step's is 0, where a budget of 0 measures and reports its starting iterate.
     """
     if isinstance(budget, (bool, np.bool_)) or not isinstance(budget, numbers.Integral):
         raise TypeError(
@@ -110,9 +104,8 @@ def checked_inner_budget(budget: object, name: str, solver: str, minimum: int = 
 
 
 def checked_inner_tolerance(tolerance: object, name: str, solver: str) -> float:
-    """An inner HJB solve's relative tolerance, the rtol of `hjb_step_threshold` (#1885): None takes
-    ``DEFAULT_NEWTON_TOLERANCE``, and anything but a finite number greater than 0 is refused by name. NaN compared
-    false with every bound, so a check of ``<= 0`` let it through.
+    """An inner HJB solve's relative tolerance, the rtol of `hjb_step_threshold`: None takes
+    ``DEFAULT_NEWTON_TOLERANCE``, and anything but a finite number greater than 0 is refused by name.
     """
     if tolerance is None:
         return DEFAULT_NEWTON_TOLERANCE
@@ -135,13 +128,13 @@ def report_inner_solve_failure(
     solver: str,
     steps_unit: str = "step(s)",
 ) -> None:
-    """An HJB inner nonlinear solve that stopped without a root, in the HJB's words, handed to the one owner,
-    ``mfgarchon.utils.exceptions.report_inner_failure`` (#2644).
+    """Report an HJB inner nonlinear solve that stopped without a root, by
+    ``mfgarchon.utils.exceptions.report_inner_failure``.
 
-    Every HJB inner iteration that can exhaust its budget hands its failure here and says nothing itself, so the
-    caller gets one answer in one channel: a ``ConvergenceError`` under "raise", or a record and one
-    ``RuntimeWarning`` under "record". A ``logger.warning`` was the channel before, and no warning filter and no
-    result could see it.
+    An HJB solver whose iteration exhausts its budget in a step hands the failure here, so the caller gets one answer in
+    one channel: a ``ConvergenceError`` under "raise", or a record and one ``RuntimeWarning`` under "record". n-D
+    HJB-FDM raises by itself where Newton raised, and warns by itself when it falls back. The minimisations at each node
+    of HJBSemiLagrangianSolver do not come here.
     """
     from mfgarchon.utils.exceptions import report_inner_failure
 
@@ -171,8 +164,8 @@ def report_inner_solve_failure(
 
 
 def _checked_step_policy(on_failure: str, failures: list[InnerSolveFailure] | None, where: str) -> None:
-    """A module-level Newton entry's policy, refused at entry by name rather than when a step first fails: "raise", or
-    "record" with a failures list to record into (#2644 review 3, M-5)."""
+    """Refuse by name, at the entry of a module-level Newton function, a policy that is not "raise" or "record", and a
+    "record" with no failures list to record into."""
     if on_failure not in ("raise", "record"):
         raise ValueError(f"{where}: on_failure is {on_failure!r}; it takes 'raise' or 'record' (#2644).")
     if on_failure == "record" and failures is None:
@@ -189,11 +182,11 @@ def _one_sided_differences_1d(
     time: float,
     periods: dict[int, float] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """``(backward, forward)`` differences of a 1D array, with the same ghost padding the gradient uses (#2313).
+    """``(backward, forward)`` differences of a 1D array, with the same ghost padding the gradient uses.
 
     Both are affine in ``U_array``, so the analytic Jacobian can extract their bands; the upwind momentum and its
-    derivatives are then functions of these two arrays alone. ``periods`` is ``periodic_axes`` of the grid: a periodic
-    axis wraps, and ``bc`` governs the faces of the others (#3125).
+    derivatives are then functions of these two arrays alone. ``periods`` is ``periodic_axes`` of the grid: a
+    periodic axis wraps, and ``bc`` governs the faces of the others.
     """
     u_work = pad_array_with_ghosts(U_array, bc, ghost_depth=1, time=time, spacing=Dx, periods=periods)
     return gradient_backward(u_work, axis=0, h=Dx)[1:-1], gradient_forward(u_work, axis=0, h=Dx)[1:-1]
@@ -210,38 +203,27 @@ def _compute_gradient_array_1d(
     periods: dict[int, float] | None = None,
 ) -> np.ndarray:
     """
-    Compute gradient for entire 1D array using BC-aware computation.
-
-    Uses operators/stencils with ghost cell padding from geometry/boundary.
+    The gradient of a whole 1-D array, by differences over ghost cells that hold the boundary condition.
 
     Args:
-        U_array: Solution array of shape (Nx,)
-        Dx: Spatial grid spacing
+        U_array: Values of shape (Nx,)
+        Dx: Grid spacing
         bc: Boundary conditions of a face that is not periodic. None governs no face, so the axis must be periodic.
-        upwind: If True, the upwind momentum of ``numerical_hamiltonian`` (#2313); otherwise the central gradient
-        time: Current time for time-dependent BCs
+        upwind: If True, the upwind momentum of ``numerical_hamiltonian``; otherwise the central gradient
+        time: The time a time-dependent boundary value is read at
         numerical_hamiltonian: ``"engquist_osher"`` (default) or ``"rouy_tourin"``; read only when ``upwind``
-        periods: ``periodic_axes`` of the grid; a periodic axis wraps (#3125)
+        periods: ``periodic_axes`` of the grid; a periodic axis wraps
 
     Returns:
-        Gradient array of shape (Nx,) with du/dx at each point
-
-    Note:
-        Issue #542 fix. Validated in:
-        mfg-research/experiments/crowd_evacuation_2d/runners/exp14b_fdm_bc_fix_validation.py
-        Achieves 23x error reduction (47.98% -> 2.06%) for Tower-on-Beach problem.
-
-        Issue #625: Migrated from tensor_calculus to operators/stencils.
+        du/dx at each point, of shape (Nx,)
     """
     Nx = len(U_array)
     if Nx <= 1:
         return np.zeros(Nx)
 
-    # `Dx` is threaded so the buffer does not fall back to dx = 1.0, which applied an
-    # inhomogeneous Neumann value as g/h rather than g (#1904).
+    # `Dx` is handed on because an inhomogeneous Neumann ghost holds g times a multiple of the spacing.
     u_work = pad_array_with_ghosts(U_array, bc, ghost_depth=1, time=time, spacing=Dx, periods=periods)
 
-    # Compute gradient with selected scheme
     if upwind:
         grad = upwind_momentum(
             gradient_backward(u_work, axis=0, h=Dx), gradient_forward(u_work, axis=0, h=Dx), numerical_hamiltonian
@@ -262,27 +244,23 @@ def _compute_laplacian_1d(
     periods: dict[int, float] | None = None,
 ) -> np.ndarray:
     """
-    Compute Laplacian for entire 1D array using BC-aware computation.
-
-    Delegates to operators/stencils/finite_difference.laplacian_with_bc
-    for unified ghost cell handling, matching the nD path (Issue #639).
+    The Laplacian of a whole 1-D array, by `laplacian_with_bc`, whose ghost cells hold the boundary condition.
 
     Args:
-        U_array: Solution array of shape (Nx,)
-        Dx: Spatial grid spacing
+        U_array: Values of shape (Nx,)
+        Dx: Grid spacing
         bc: Boundary conditions of a face that is not periodic. None governs no face, so the axis must be periodic.
-        domain_bounds: Unused (kept for backward compatibility)
-        time: Current time for time-dependent BCs
-        periods: ``periodic_axes`` of the grid; a periodic axis wraps (#3125)
+        domain_bounds: Not read
+        time: The time a time-dependent boundary value is read at
+        periods: ``periodic_axes`` of the grid; a periodic axis wraps
 
     Returns:
-        Laplacian array of shape (Nx,) with d^2u/dx^2 at each point
+        d²u/dx² at each point, of shape (Nx,)
     """
     Nx = len(U_array)
     if Nx <= 1:
         return np.zeros(Nx)
 
-    # Delegate to unified stencil infrastructure (Issue #639)
     return laplacian_with_bc(U_array, [Dx], bc=bc, time=time, periods=periods)
 
 
@@ -293,28 +271,23 @@ def _get_bc_info_1d(
     geometry: Any = None,
 ) -> tuple:
     """
-    Extract full BC info for a given side from BoundaryConditions (Issue #638).
+    The boundary condition that governs one end of a 1-D grid.
 
-    Returns (bc_type, value, alpha, beta) to support Robin BC:
-        alpha*u + beta*du/dn = value
-
-    For non-Robin BC, alpha=1.0, beta=0.0 (Dirichlet-like encoding).
+    It is that of `BoundaryConditions.segment_for_face`, the segment the residual's ghost cells impose, so the write
+    after the Newton solve and the residual read one condition.
 
     Args:
         bc: Boundary conditions object
         side: "left" or "right"
-        time: Current time for time-dependent BCs
-        geometry: The solver's grid, on which the owner decides a region or sdf_region placement
+        time: The time a time-dependent value is read at
+        geometry: The solver's grid, on which a region or sdf_region placement is decided
 
     Returns:
-        Tuple (BCType, value, alpha, beta)
+        ``(bc_type, value, alpha, beta)``, for a Robin condition ``alpha u + beta du/dn = value``. For any other type
+        alpha and beta are 1.0 and 0.0, and mean nothing.
     """
     from mfgarchon.geometry.boundary.types import BCType, BoundaryFace, segment_robin_coefficients, segment_value
 
-    # The face owner's segment (#2512 row B1), the one the residual's ghosts impose: its type, value and
-    # (for ROBIN) coefficients come from that one segment. This read placed a `boundary=` segment ahead of
-    # any other, whatever the priority, so the wall rows and the ghosts could impose different conditions
-    # in one solve (#2624); and it gave a ROBIN default the coefficients (1, 0), which are a Dirichlet wall.
     target_face = BoundaryFace(0, "min" if side == "left" else "max")
     where = f"the 1-D HJB boundary read of face {target_face.to_string()}"
     seg = bc.segment_for_face(target_face, geometry)
@@ -326,26 +299,12 @@ def _get_bc_info_1d(
 class BaseHJBSolver(BaseNumericalSolver):
     """Base class for Hamilton-Jacobi-Bellman equation solvers."""
 
-    # Scheme family trait for duality validation (Issue #580)
     _scheme_family = SchemeFamily.GENERIC
 
-    # --- Signature gate (#2020) ------------------------------------------------------------
-    # An abstract method's signature is a DECLARATION, and Python does not enforce it: a subclass
-    # may override with `(*args, **kwargs)` and nothing checks. That is the structural reason six
-    # solvers silently discarded `source_term` for months -- `**kwargs` converts the loud TypeError
-    # a narrower signature would have raised into silence, and a signature-keyed census then reads
-    # the swallower as accepting the parameter.
-    #
-    # Scoped to the two parameters with an incident history rather than to every declared name:
-    # `source_term` (#1424, #2020) and `volatility` (#1316, #1783). A blanket "must name every
-    # declared parameter" rule is NOT satisfiable here -- the base declares `M_density` while
-    # implementations use other names for it, so it would fail almost every solver in the tree and
-    # would be a rename, not a gate.
-    #
-    # Fires at class-definition time, so an offending solver cannot be imported rather than failing
-    # at some caller far away. A solver that cannot support a parameter still NAMES it and raises
-    # inside -- that is what HJBWENOSolver does for an array `volatility`, and it is the honest
-    # shape: refusal is a behaviour, not an absent signature.
+    # A subclass whose `solve_hjb_system` takes **kwargs must name these two parameters. **kwargs would take either one
+    # with no error, and the solve would ignore what the caller asked for. A solver that cannot honour one still names
+    # it and raises NotImplementedError inside. The check runs when the class is defined.
+    # Other parameters are not checked: a solver may give `M_density` another name.
     _GUARDED_PARAMETERS = ("source_term", "volatility")
 
     def __init_subclass__(cls, **kwargs):
@@ -357,7 +316,7 @@ class BaseHJBSolver(BaseNumericalSolver):
             return
         params = _inspect.signature(own).parameters
         if not any(p.kind is _inspect.Parameter.VAR_KEYWORD for p in params.values()):
-            # No **kwargs: an unnamed parameter raises TypeError at the call site, which is loud.
+            # Without **kwargs, a parameter the solver does not name raises TypeError where it is passed.
             return
         missing = [p for p in cls._GUARDED_PARAMETERS if p not in params]
         if missing:
@@ -369,13 +328,13 @@ class BaseHJBSolver(BaseNumericalSolver):
                 f"inside; refusing is a behaviour, an absent signature is not."
             )
 
-    #: The values ``on_inner_failure`` takes on this solver; HJB-FDM's nD Newton adds "fallback" (#2644).
+    #: The values ``on_inner_failure`` takes on this solver; HJB-FDM's nD Newton adds "fallback".
     _inner_failure_policies: tuple[str, ...] = INNER_FAILURE_POLICIES
 
     @property
     def on_inner_failure(self) -> str:
-        """What this solver does when an inner nonlinear solve stops without converging (#2644): "raise" (the
-        default) or "record", see ``INNER_FAILURE_POLICIES``. A coupled solve sets "record" for its sweeps."""
+        """What this solver does when an inner nonlinear solve stops without converging: "raise" (the default) or
+        "record", see ``INNER_FAILURE_POLICIES``. A coupled solve sets "record" for its sweeps."""
         return getattr(self, "_on_inner_failure", "raise")
 
     @on_inner_failure.setter
@@ -392,7 +351,7 @@ class BaseHJBSolver(BaseNumericalSolver):
         self._inner_solve_failures: list[InnerSolveFailure] | None = []
 
     def _inner_solve_failed(self, failure: InnerSolveFailure) -> None:
-        """Hand an inner solve that stopped without a root to the owner, under this solver's policy (#2644)."""
+        """Report an inner solve that stopped without a root, under this solver's policy."""
         report_inner_solve_failure(
             failure,
             policy=self.on_inner_failure,
@@ -401,32 +360,31 @@ class BaseHJBSolver(BaseNumericalSolver):
         )
 
     def inner_solve_failures(self) -> tuple[InnerSolveFailure, ...] | None:
-        """The time steps of the latest ``solve_hjb_system`` whose nonlinear solve did not converge (#1878).
+        """The time steps of the latest ``solve_hjb_system`` whose nonlinear solve did not converge.
 
-        ``None`` means this solver does not track its inner solves, so a coupling loop can certify nothing
-        from it either way: a solver whose solve has no inner iteration never starts a record. An empty tuple
-        means every step it solved converged. A solver whose inner solve iterates starts the record on entry
-        (``_begin_inner_solve_record``), so that a coupled result built on steps that are not roots of the
-        discrete HJB is not reported as converged.
+        ``None`` means nothing is recorded: this solver does not track its inner solves, or it has not solved yet. A
+        coupling loop can certify nothing from it either way. An empty tuple means every step it solved converged.
+        A solver whose inner solve iterates starts the record on entry (``_begin_inner_solve_record``), so that a
+        coupled result built on steps that are not roots of the discrete HJB is not reported as converged.
         """
         record = getattr(self, "_inner_solve_failures", None)
         return None if record is None else tuple(record)
 
     def coupling_binding(self) -> CouplingBinding | None:
-        """``Model.coupling_cost`` bound on this solver's own points and weights, or None (#1642 stage 1b-2).
+        """``Model.coupling_cost`` bound on this solver's own points and weights, or None.
 
-        None by default: the solver evaluates the solved problem's own binding, on its grid (`coupling_binding_for`).
-        A solver that integrates on its own points and weights binds the cost of the problem it was built from there,
-        as HJB-FEM P1 does on its dofs. It is read off a grid only: on a grid the solved problem's own binding is read,
-        whatever this returns. The couplers built on ``BaseCouplingIterator``, ``MultiPopulationIterator`` and
-        the standalone ``solve()`` hand it to ``compose_hjb_source``; off a grid, a declared cost with no binding of its
-        own is refused there.
+        None by default: the solver evaluates the solved problem's own binding, on its grid
+        (`coupling_binding_for`). A solver that integrates on its own points and weights binds the cost of the
+        problem it was built from there, as HJB-FEM P1 does on its dofs.
+
+        It is read off a grid only: on a grid the solved problem's own binding is read, whatever this returns. The
+        couplers built on ``BaseCouplingIterator``, ``MultiPopulationIterator`` and the standalone ``solve()`` hand
+        it to ``compose_hjb_source``; off a grid, a declared cost with no binding of its own is refused there.
         """
         return None
 
     def terminal_binding(self) -> CouplingBinding | None:
-        """``Model.terminal_coupling`` bound on this solver's own points and weights, or None (#1642, stage 1b's G
-        line).
+        """``Model.terminal_coupling`` bound on this solver's own points and weights, or None.
 
         None by default, as `coupling_binding` is, and read where it is: off a grid, by the couplers that hand
         `coupling_binding` to ``compose_hjb_source``, which hand this to ``problem.terminal_value``.
@@ -434,32 +392,28 @@ class BaseHJBSolver(BaseNumericalSolver):
         return None
 
     def __init__(self, problem: MFGProblem, config: BaseConfig | None = None) -> None:
-        # Maintain backward compatibility - if no config provided, create a minimal one
+        # Without a config, an empty one.
         if config is None:
             config = type("MinimalConfig", (), {})()
 
         super().__init__(problem, config)
         self.hjb_method_name = "BaseHJB"
 
-        # Validate solver compatibility if problem supports it (Phase 3.1.5)
         self._validate_problem_compatibility()
 
     def _validate_problem_compatibility(self) -> None:
         """
         Validate that this solver is compatible with the problem.
 
-        This method checks if the problem has solver compatibility detection
-        (Phase 3.1 unified interface) and validates compatibility if available.
-        For older problems without this feature, validation is skipped.
+        It asks the problem's `validate_solver_type`, and does nothing for a problem that has none.
         """
-        # Issue #543 Phase 2: Replace hasattr with try/except
         try:
             # Get solver type identifier from subclass
             solver_type = self._get_solver_type_id()
             if solver_type is not None:
                 self.problem.validate_solver_type(solver_type)
         except AttributeError:
-            # Backward compatibility: problem doesn't have validate_solver_type
+            # The problem has no validate_solver_type
             return
         except ValueError as e:
             # Re-raise with solver class information
@@ -477,7 +431,7 @@ class BaseHJBSolver(BaseNumericalSolver):
         type_mapping = {
             "HJBFDMSolver": "fdm",
             "HJBSemiLagrangianSolver": "semi_lagrangian",
-            "HJBWENOSolver": "semi_lagrangian",  # WENO is a semi-Lagrangian variant
+            "HJBWENOSolver": "semi_lagrangian",
             "HJBGFDMSolver": "gfdm",
             "HJBNetworkSolver": "network_solver",
             "HJBDGMSolver": "dgm",
@@ -485,20 +439,13 @@ class BaseHJBSolver(BaseNumericalSolver):
         }
         return type_mapping.get(class_name)
 
-    # === Hamiltonian single source of truth (Issue #1071) ===
-
     def _hamiltonian_control_cost(self):
-        """Control-cost component of the problem's Hamiltonian -- the #1071 single source.
-
-        The Hamiltonian class (``problem.hamiltonian_class``) is the canonical source of
-        the control-cost weight ``lambda`` and the optimal control ``alpha* = -dH/dp``.
-        This returns its ``ControlCostBase`` component, which exposes ``.lambda_``,
+        """The control cost that the problem's Hamiltonian holds, a ``ControlCostBase`` with ``.lambda_``,
         ``.optimal_control(p)``, ``.dp(p)`` and ``.evaluate(p)``.
 
-        Fail loud when the problem carries no Hamiltonian class (or a Hamiltonian without a
-        control-cost component): there is then no canonical control cost to read, and a
-        solver must not silently fall back to a scalar placeholder (Issue #1071, the root
-        of the #1247 Howard lambda desync).
+        Raises:
+            ValueError: The problem carries no Hamiltonian, or one that holds no control cost. There is then no
+                weight to read, and none is assumed.
         """
         H_class = getattr(self.problem, "hamiltonian_class", None)
         if H_class is None:
@@ -516,14 +463,13 @@ class BaseHJBSolver(BaseNumericalSolver):
         return control_cost
 
     def _control_cost_lambda(self) -> float:
-        """Control-cost weight ``lambda`` from the Hamiltonian single source (Issue #1071), for a Hamiltonian as the
-        library ships it (#2901).
+        """The control cost's weight ``lambda``, for a Hamiltonian as the library ships it.
 
         The cost's ``lambda_`` stands for the control's scale only where the cost is known to be the Hamiltonian's:
-        a ``SeparableHamiltonian`` or ``QuadraticMFGHamiltonian`` and a ``QuadraticControlCost`` exactly as the library
-        ships them, which ``why_the_drift_is_not_the_control_costs`` decides (#2914). Any other Hamiltonian is refused,
-        since its own methods may describe another one, and the cost's answer would then be returned with no error
-        (#2901). A problem always carries a Hamiltonian (#670), and holds no control cost of its own (#2977).
+        a ``SeparableHamiltonian`` or ``QuadraticMFGHamiltonian`` and a ``QuadraticControlCost`` exactly as the
+        library ships them, which ``why_the_drift_is_not_the_control_costs`` decides. Any other Hamiltonian is
+        refused, since its own methods may describe another one, and the cost's answer would then be returned with
+        no error.
         """
         from mfgarchon.utils.pde_coefficients import why_the_drift_is_not_the_control_costs
 
@@ -545,70 +491,64 @@ class BaseHJBSolver(BaseNumericalSolver):
             )
         return lambda_val
 
-    # Implementation of BaseMFGSolver abstract methods
     def solve(self) -> np.ndarray:
         """
-        Solve standalone HJB equation (single-agent optimal control).
+        Solve the HJB equation alone, against a frozen density: the uniform ``m = 1 / |Omega|`` at every time.
 
-        This method solves the HJB equation in standalone mode, against a frozen density: it passes the uniform
-        density ``m = 1 / |Omega|`` at every time. That has no population effect only where the coupling vanishes
-        there; otherwise H is evaluated at that constant density, and a terminal coupling's derivative is added to
-        u(T) at it. It is suitable for:
-        - Single-agent optimal control problems
-        - HJB solver comparison and benchmarking
-        - Algorithm testing and validation
-
-        For Mean Field Games with population coupling, use through MFG fixed-point
-        solver which calls solve_hjb_system() with density from Fokker-Planck equation.
+        That is the problem without a population only where the coupling vanishes at that density. Otherwise H is
+        evaluated at it, and a terminal coupling's derivative is added to u(T) at it. For the mean field game use
+        ``problem.solve()`` or a coupling iterator, which call ``solve_hjb_system()`` with the Fokker-Planck density.
 
         Returns:
-            np.ndarray: Value function U(t,x) of shape (Nt+1, Nx+1) for 1D problems
-                       or (Nt+1, *spatial_shape) for nD problems.
+            The value function u(t, x), of shape (Nt+1, *spatial_shape)
 
         Raises:
             NotImplementedError: The problem declares an HJB source (`hjb_source_fields`: ``source_term_hjb``,
                 ``nonlocal_operator``, a ``coupling_cost``), which this entry has no route for; the message names the
-                routes that do (#2666). A coupling cost this solver does not bind is refused for that instead (#1642).
+                routes that do. A coupling cost this solver does not bind is refused for that instead.
 
         Example:
-            >>> from mfgarchon.core.mfg_problem import MFGProblem
-            >>> from mfgarchon.alg.numerical.hjb_solvers.hjb_fdm import HJBFDMSolver
+            >>> from mfgarchon import MFGProblem
+            >>> from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
+            >>> from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
+            >>> from mfgarchon.core.mfg_components import MFGComponents
             >>> from mfgarchon.geometry import TensorProductGrid
-            >>> grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[101])
-            >>> problem = MFGProblem(geometry=grid, Nt=50, T=1.0)
-            >>> solver = HJBFDMSolver(problem)
-            >>> U = solver.solve()  # Standalone HJB solution
-            >>> print(U.shape)  # (51, 101)
+            >>> from mfgarchon.geometry.boundary import no_flux_bc
+            >>> grid = TensorProductGrid(
+            ...     bounds=[(0.0, 1.0)], Nx_points=[101], boundary_conditions=no_flux_bc(dimension=1)
+            ... )
+            >>> components = MFGComponents(
+            ...     hamiltonian=SeparableHamiltonian(control_cost=QuadraticControlCost(control_cost=1.0)),
+            ...     u_terminal=lambda x: (x[0] - 0.5) ** 2,
+            ...     m_initial=lambda x: 1.0,
+            ... )
+            >>> problem = MFGProblem(geometry=grid, components=components, T=1.0, Nt=50, volatility=0.2)
+            >>> HJBFDMSolver(problem).solve().shape
+            (51, 101)
         """
-        # Create the uniform density the standalone mode freezes (see the docstring: not the absence of coupling)
-        # Using geometry-first API (works for any dimension)
-        Nt_points = self.problem.Nt + 1  # Time points (Nt intervals + 1)
+        Nt_points = self.problem.Nt + 1  # Nt intervals
 
-        # Get spatial info from geometry
-        spatial_shape = self.problem.geometry.get_grid_shape()  # tuple of Nx_points per dim
+        spatial_shape = self.problem.geometry.get_grid_shape()  # points per axis
         bounds = self.problem.geometry.get_bounds()
 
-        # Compute domain volume for normalization
         volume = 1.0
         for dim in range(len(spatial_shape)):
             volume *= bounds[1][dim] - bounds[0][dim]
 
-        # Create uniform density: shape (Nt_points, *spatial_shape)
         full_shape = (Nt_points, *spatial_shape)
         m_uniform = np.ones(full_shape) / volume
 
-        # u(T) at the frozen density's m(T): a terminal coupling adds its derivative there (#1642)
+        # u(T) at the frozen density: a terminal coupling adds its derivative there
         U_terminal = self.problem.terminal_value(
             m_uniform[-1], binding=self.terminal_binding(), reader=f"{type(self).__name__}.solve"
         )
 
-        # Initial guess for nonlinear solver: repeat terminal condition across time
+        # The guess: the terminal value at every time
         U_prev_picard = np.tile(U_terminal, (Nt_points,) + (1,) * len(spatial_shape))
 
-        # Issue #2666: this entry passes no source, so a problem that declares one was solved without it and
-        # nothing said so. The predicate is the composition owner's own -- whatever it would compose is refused --
-        # rather than a restated list of fields. Refused rather than composed: the coupled loops recompose the
-        # source from the iterates every sweep, and a nonlocal term bound here would read the initial guess.
+        # This entry passes no source, so a problem that declares one is refused. The test is what the composition's
+        # owner would compose, not a second list of fields. The source is not composed here, since a nonlocal term would
+        # read the guess and not the solution, where a coupled loop composes it again every sweep.
         from mfgarchon.alg.numerical.coupling.source_composition import compose_hjb_source, hjb_source_fields
 
         if (
@@ -621,8 +561,8 @@ class BaseHJBSolver(BaseNumericalSolver):
             )
             is not None
         ):
-            # Named for the message only; the predicate above decides, so a field the owner learns to compose
-            # is refused even before it is named here.
+            # The names are for the message only; the test above decides, so a field the owner learns to compose is
+            # refused even before it is named here.
             named = hjb_source_fields(self.problem)
             raise NotImplementedError(
                 f"{type(self).__name__}.solve() has no route for the problem's HJB source "
@@ -636,22 +576,18 @@ class BaseHJBSolver(BaseNumericalSolver):
                 "U_guess you pass, so a nonlocal term reads U_guess, not the solution."
             )
 
-        # Solve using the specific solver's implementation
         return self.solve_hjb_system(m_uniform, U_terminal, U_prev_picard)
 
     def validate_solution(self) -> dict[str, float]:
-        """Validate the HJB solution."""
-        # Basic validation - can be extended by specific solvers
+        """Return 0.0 under each name. Nothing is measured."""
         return {
-            "hjb_residual": 0.0,  # Placeholder
-            "boundary_error": 0.0,  # Placeholder
-            "terminal_condition_error": 0.0,  # Placeholder
+            "hjb_residual": 0.0,
+            "boundary_error": 0.0,
+            "terminal_condition_error": 0.0,
         }
 
     def discretize(self) -> None:
-        """Set up spatial and temporal discretization for HJB equation."""
-        # Most HJB solvers will discretize based on the problem geometry
-        # This is a placeholder that can be overridden
+        """Do nothing. A subclass may override it to set its discretization up."""
 
     @abstractmethod
     def solve_hjb_system(
@@ -664,57 +600,42 @@ class BaseHJBSolver(BaseNumericalSolver):
         volatility_kind: str | None = None,
     ) -> np.ndarray:
         """
-        Solve the HJB system given density evolution and boundary conditions.
+        Solve the HJB equation backward from ``U_terminal``, given the density at every time.
 
-        This is the main method that specific HJB solvers must implement.
+        The equation is
 
-        The HJB equation is:
-            -∂u/∂t + H(∇u, x, t, m) - S(t, x) = 0
+            -∂u/∂t + H(x, ∇u, m, t) - (σ²/2) Δu = S(t, x),    u(T, x) = U_terminal(x)
 
-        where S is an optional source term (default: 0), and H includes the
-        diffusion term -(σ²/2)Δu internally.
-
-        The source_term enables:
-        - Non-local operators: J[v] for jump-diffusion MFG
-        - Regime-switching cross-terms: λ_{kj}(v^k - v^j)
-        - Penalty for variational inequalities: (1/ε)max(0, Ψ-v)
-        - Common Noise Lions derivative correction (Layer 2)
+        with S the optional ``source_term``, 0 by default. A coupled solve puts there what the problem adds to the
+        equation, such as a nonlocal operator, regime-switching terms or a coupling cost.
 
         Args:
-            M_density: Density field m(t,x) from Fokker-Planck equation
-                                        For MFG: from previous Picard iteration
-                                        For standalone: uniform density
-            U_terminal: Terminal condition u(T,x) at final time
-            U_coupling_prev: Value function from previous Picard iteration
-                               For MFG: actual previous iterate U^{k-1}
-                               For standalone: initial guess (zeros, terminal condition, etc.)
-            volatility: Volatility override -- the SDE volatility σ or Σ, not the diffusion
-                        (optional): None uses problem.volatility with the problem's kind; a
-                        float is a constant isotropic σ; an array needs volatility_kind;
-                        a callable σ(t, x, m) is read per point.
-            volatility_kind: "field" (one σ per point) or "tensor" (a (d, k) noise matrix)
-                             for an array override (#2378 part 2a, #2375 ruling 6).
-            source_term: Optional source/sink term S(t, x) in the HJB equation.
-                         Read by the names it declares, of t and x, with x a coordinate tuple; it
-                         returns one value per point, of shape (N,) or the grid's, or a constant.
-                         Subtracted from H in the residual: F(u) = (u-u_next)/dt + H - S = 0.
-                         Default: None (classical MFG, no source term).
+            M_density: The density m(t, x) at the Nt + 1 time levels. Step n, from t_{n+1} to t_n, reads level n + 1
+                (`density_the_hjb_step_reads`).
+            U_terminal: The terminal value u(T, x)
+            U_coupling_prev: The value function of the previous sweep, or a guess. Not every solver reads it.
+            volatility: Overrides the problem's volatility. It is the volatility σ or Σ, not the diffusion σ²/2. None
+                uses problem.volatility with the problem's kind; a float is a constant isotropic σ; an array needs
+                volatility_kind; a callable σ(t, x, m) is read per point.
+            volatility_kind: "field" (one σ per point) or "tensor" (a (d, k) noise matrix) for an array.
+            source_term: S(t, x). Read by the names it declares, of t and x, with x a coordinate tuple; it returns one
+                value per point, of shape (N,) or the grid's, or a constant. It enters the residual as
+                ``F(u) = (u - u_next)/dt + H - (σ²/2) Δu - S``.
 
         Returns:
-            np.ndarray: Value function U(t,x) solution
+            The value function u(t, x) at the Nt + 1 time levels.
 
         Note:
-            For MFG consistency, the same volatility should be used in both
-            HJB and FP solvers. The coupling solver handles this synchronization.
+            The HJB and the FP solver of one coupled solve must read the same volatility; `assert_paired_solver_sigma`
+            refuses a pair shown to differ.
         """
 
 
 def _volatility_at_n(problem: Any, volatility_at_n: float | np.ndarray | None) -> float | np.ndarray:
     """The volatility an HJB assembly uses at t_n: ``volatility_at_n``, or the problem's own.
 
-    A scalar or per-point array is used as is. A callable problem volatility needs a time and a
-    density to evaluate, which only the per-timestep driver has, so it is refused here rather than
-    replaced by a collapsed scalar (#2376).
+    A scalar or per-point array is used as is. A callable problem volatility needs a time and a density to
+    evaluate, which only the per-timestep driver has, so it is refused here rather than replaced by one number.
     """
     sigma = problem.volatility if volatility_at_n is None else volatility_at_n
     if callable(sigma):
@@ -726,21 +647,21 @@ def _volatility_at_n(problem: Any, volatility_at_n: float | np.ndarray | None) -
 
 
 def compute_hjb_residual(
-    U_n_current_newton_iterate: np.ndarray,  # U_kp1_n in notebook's getFnU_withM
-    U_n_plus_1_from_hjb_step: np.ndarray,  # U_kp1_np1 in notebook
-    M_density_at_n_plus_1: np.ndarray,  # M_k_np1 in notebook
+    U_n_current_newton_iterate: np.ndarray,  # u^n, the iterate
+    U_n_plus_1_from_hjb_step: np.ndarray,  # u^{n+1}
+    M_density_at_n_plus_1: np.ndarray,
     problem: MFGProblem,
-    volatility_at_n: float | np.ndarray | None = None,  # SDE volatility at t_n (not D = sigma^2/2)
-    use_upwind: bool = True,  # Use the upwind momentum (True) or central (False)
-    bc: BoundaryConditions | None = None,  # Boundary conditions (Issue #542 fix)
-    domain_bounds: np.ndarray | None = None,  # Domain bounds for BC
-    current_time: float = 0.0,  # Current time for time-dependent BCs
-    bc_values: dict[str, float] | None = None,  # Issue #574: Per-boundary BC values
-    source_term: np.ndarray | None = None,  # MMS verification: pre-evaluated S(t, x)
-    source_callable: Callable | None = None,  # #2975: what source_term was evaluated from, to name a non-finite part
-    cross_density_at_n: np.ndarray | None = None,  # Issue #1071: stacked (K*Nx,) cross-density at this timestep
-    numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,  # Issue #2313
-    name_a_non_finite_term: bool = False,  # #2975: a failed step's start state, where a non-finite read is named
+    volatility_at_n: float | np.ndarray | None = None,  # SDE volatility at t_n, not the diffusion
+    use_upwind: bool = True,  # the upwind momentum, else the central one
+    bc: BoundaryConditions | None = None,
+    domain_bounds: np.ndarray | None = None,  # not read
+    current_time: float = 0.0,  # the time H and a boundary value are read at
+    bc_values: dict[str, float] | None = None,  # not read
+    source_term: np.ndarray | None = None,  # S at t_n, one value per node
+    source_callable: Callable | None = None,  # what source_term was evaluated from, to name a non-finite part
+    cross_density_at_n: np.ndarray | None = None,  # one row per population, stacked
+    numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,
+    name_a_non_finite_term: bool = False,  # set at a failed step's start state
     hjb_step: int | None = None,  # the step, which the naming read hands the composed source
 ) -> np.ndarray:
     Nx = problem.geometry.get_grid_shape()[0]
@@ -749,7 +670,6 @@ def compute_hjb_residual(
     bc = bound_to(bc, problem.geometry)  # no copy inside a Newton step, which hands a bound BC
     periods = wrapped_axes(bc, problem.geometry)
 
-    # The volatility at t_n; None is the problem's own. NumPy broadcasts a scalar automatically.
     sigma = _volatility_at_n(problem, volatility_at_n)
 
     Phi_U = np.zeros(Nx)
@@ -757,8 +677,6 @@ def compute_hjb_residual(
     if not np.all(np.isfinite(U_n_current_newton_iterate)):
         return np.full(Nx, np.nan)
 
-    # Time derivative: (U_n_current - U_{n+1})/dt
-    # Notebook FnU[i] += -(Ukp1_np1[i] - Ukp1_n[i])/dt;  (U_n - U_{n+1})/dt
     if abs(dt) < 1e-14:
         if not np.allclose(U_n_current_newton_iterate, U_n_plus_1_from_hjb_step, rtol=1e-9, atol=1e-9):
             pass
@@ -769,10 +687,7 @@ def compute_hjb_residual(
             return Phi_U
         Phi_U += time_deriv_term
 
-    # Diffusion term: -(sigma^2/2) * (U_n_current)_xx
-    # Notebook FnU[i] += - ((sigma**2)/2.) * (Ukp1_n[i+1]-2*Ukp1_n[i]+Ukp1_n[i-1])/(dx**2)
     if Nx > 1:
-        # BC-aware Laplacian (Issue #542 fix)
         U_xx = _compute_laplacian_1d(
             U_n_current_newton_iterate,
             dx,
@@ -785,8 +700,6 @@ def compute_hjb_residual(
             Phi_U[:] = np.nan
             return Phi_U
 
-        # Apply diffusion term (NumPy broadcasts scalar automatically)
-        # Works for both constant σ (scalar) and σ(x,t) (array)
         Phi_U += -diffusion_from_volatility(sigma, kind="field") * U_xx
 
     precomputed_grad = _compute_gradient_array_1d(
@@ -799,13 +712,11 @@ def compute_hjb_residual(
         periods=periods,
     )
 
-    # H on every node, in one call
     H_class = problem.hamiltonian_class
     x_grid = problem.geometry.get_spatial_grid()  # (Nx, 1)
-    # The population's own density is m, in a multi-population solve too (#2335). The stacked cross-density the
-    # backward loop indexed to this timestep (integer n_idx_hjb, #1071) goes beside it as cross_density, one row per
-    # population, which only a density term that declares that slot reads; with no stack, a term reads the own row.
-    # HEvalState stays physics-only: no dt on the state, and no reverse-engineered round(t/dt).
+    # The population's own density is m, in a multi-population solve too. The stacked cross-density goes beside it, one
+    # row per population, and only a density term that declares that slot reads it; with no stack, a term reads the own
+    # row.
     m_grid = np.asarray(M_density_at_n_plus_1, dtype=float)  # (Nx,)
     cross_grid = (
         None
@@ -814,17 +725,15 @@ def compute_hjb_residual(
     )
     p_grid = precomputed_grad.reshape(-1, 1)  # (Nx, 1)
 
-    # The residual reads H and not its gradient, which the Jacobian reads by itself (#1071)
     H_values = H_class.evaluate_H(
         HEvalState(x=x_grid, p=p_grid, m=m_grid, t=current_time, cross_density=cross_grid)
     ).ravel()
 
-    # Mask: propagate NaN from existing Phi_U or from NaN gradients
+    # A row is NaN where H or the gradient is not finite
     nan_mask = np.isnan(Phi_U) | np.isnan(precomputed_grad) | ~np.isfinite(H_values)
     Phi_U[~nan_mask] += H_values[~nan_mask]
-    Phi_U[nan_mask & ~np.isnan(Phi_U)] = np.nan  # New NaN from grad/H
+    Phi_U[nan_mask & ~np.isnan(Phi_U)] = np.nan
 
-    # Subtract source term (MMS verification): F(u) = ... - S = 0
     if source_term is not None:
         Phi_U -= source_term
 
@@ -862,14 +771,15 @@ def _refuse_a_non_finite_hjb_term(
     volatility: Any = None,
     hjb_step: int | None = None,
 ) -> None:
-    """The HJB-FDM residual's naming of a non-finite read (#2975), run on a step that failed, at its start state.
+    """Name the non-finite value that made a Newton step fail, at the step's start state.
 
-    A row the residual keeps, its Dirichlet rows imposed, that is non-finite at the start state comes from a value the
-    step read there. The first such value is named, in the order the residual assembles them, each re-read as the
-    residual reads it:
+    A row the residual keeps, its Dirichlet rows imposed, that is non-finite at the start state comes from a value
+    the step read there. The first such value is named, in the order the residual assembles them, each re-read as
+    the residual reads it:
 
     - the volatility of the diffusion term, a number or one per row;
-    - the terms of H that read x alone: the wall (`wall_values`), then each potential H holds (`_hamiltonian_terms_at`);
+    - the terms of H that read x alone: the wall (`wall_values`), then each potential H holds
+      (`_hamiltonian_terms_at`);
     - the density handed to the step, and the population rows beside it, where they entered H's value
       (`_a_handed_density_that_entered`): a density H does not read at that row is discarded there, and not named;
     - the density terms H holds (`_hamiltonian_density_terms_at`), then H's value itself, which is what an own
@@ -877,10 +787,10 @@ def _refuse_a_non_finite_hjb_term(
     - the source, by its part when it is the problem's composed source and ``hjb_step`` says which step reads it
       (`ComposedHJBSource.parts`), else as ``source_term``.
 
-    The first value non-finite at a row the residual keeps is named at the first such row, with its (t, x, p, m). A part
-    that returns one number holds at every row. A row non-finite with every read finite is left to the Newton step's
-    policy (#2644). Each read is run through `run_a_naming_read`, one at a time: one that fails with a computation's
-    error is not named, and the order goes on (#2981's review 4).
+    The first value non-finite at a row the residual keeps is named at the first such row, with its (t, x, p, m). A
+    part that returns one number holds at every row. A row non-finite with every read finite is left to the Newton
+    step's policy. Each read is run through `run_a_naming_read`, one at a time: one that fails with a computation's
+    error is not named, and the order goes on.
     """
     bad = np.flatnonzero(~np.isfinite(np.asarray(residual, dtype=float)))
     if bad.size == 0:
@@ -943,14 +853,16 @@ def _a_handed_density_that_entered(
     m_rows: np.ndarray,
     cross_rows: np.ndarray | None,
 ) -> dict[str, np.ndarray]:
-    """The density handed to a step, and the population rows beside it (``cross_rows``, one row per population), at the
-    rows where a value the step computed from them is non-finite, kept non-finite only where they entered that value
-    (#2975). ``evaluate(m, cross)`` is the value at those rows. It is finite with both given a finite density in place
-    of a non-finite one (1.0) where the handed densities are the cause; then the density is named where the value with
-    only the populations' rows replaced is still non-finite, and the populations' rows where the value with only the
-    density replaced is. Elsewhere the entry is 0.0: a density the value does not read at that row is discarded, and
-    not named. Each evaluation is a naming read (`run_a_naming_read`): one that fails with a computation's error leaves
-    the test inconclusive, so nothing is named and the caller's order goes on (#2981's reviews 3 and 4)."""
+    """The density handed to a step, and the population rows beside it (``cross_rows``, one row per population), at
+    the rows where a value the step computed from them is non-finite, kept non-finite only where they entered that
+    value.
+
+    ``evaluate(m, cross)`` is the value at those rows. It is finite with both given a finite density in place of a
+    non-finite one (1.0) where the handed densities are the cause; then the density is named where the value with
+    only the populations' rows replaced is still non-finite, and the populations' rows where the value with only
+    the density replaced is. Elsewhere the entry is 0.0: a density the value does not read at that row is
+    discarded, and not named. Each evaluation is a naming read (`run_a_naming_read`): one that fails with a
+    computation's error leaves the test inconclusive, so nothing is named and the caller's order goes on."""
     m = np.asarray(m_rows, dtype=float).ravel()
     cross = None if cross_rows is None else np.asarray(cross_rows, dtype=float)
     m_bad = ~np.isfinite(m)
@@ -981,14 +893,14 @@ def _a_handed_density_that_entered(
 
 
 def _per_row(value: Any, n: int) -> np.ndarray:
-    """``value`` as ``n`` rows: a term that returns one number holds at every row (#2975)."""
+    """``value`` as ``n`` rows: a term that returns one number holds at every row."""
     flat = np.asarray(value, dtype=float).ravel()
     return np.full(n, flat[0]) if flat.size == 1 else flat
 
 
 def _grid_points(x_grid: np.ndarray | list[np.ndarray], n: int) -> np.ndarray:
     """The ``n`` points of a geometry's grid, one row each: as `get_spatial_grid` hands an array of points, or, from a
-    geometry that hands one array per axis, the rows of their columns. For the naming of a non-finite term (#2975)."""
+    geometry that hands one array per axis, the rows of their columns."""
     if isinstance(x_grid, list):
         return np.column_stack([np.ravel(axis) for axis in x_grid]).reshape(n, -1)
     return np.asarray(x_grid, dtype=float).reshape(n, -1)
@@ -999,10 +911,10 @@ def _hamiltonian_terms_at(
     current_time: float,
     rows: tuple[np.ndarray, ...],
 ) -> dict[str, Callable[[], object]]:
-    """The terms of H's value that read x alone, at the points ``rows`` (one array per axis), each a read for the naming
-    to run, through the function H's evaluation reads it with (#2975): the wall (`wall_values`), then each potential H
-    holds (`_read_of_the_potential`). The wall, which is composed into H's potential, is named as itself. A read is run
-    only when the naming reaches it, so one that fails does not stop the others (#2981's review 4)."""
+    """The terms of H's value that read x alone, at the points ``rows`` (one array per axis), each a read for the
+    naming to run, through the function H's evaluation reads it with: the wall (`wall_values`), then each potential
+    H holds (`_read_of_the_potential`). The wall, which is composed into H's potential, is named as itself. A read
+    is run only when the naming reaches it, so one that fails does not stop the others."""
     from mfgarchon.core.hamiltonian import _read_of_the_potential, held_sources
     from mfgarchon.core.mfg_problem import wall_values
     from mfgarchon.types.callable_protocols import POTENTIAL_SLOTS
@@ -1021,9 +933,8 @@ def _hamiltonian_density_terms_at(
     problem: MFGProblem, m_rows: np.ndarray, cross_rows: np.ndarray | None = None
 ) -> dict[str, Callable[[], object]]:
     """The density terms H holds, at the densities ``m_rows``, each a read for the naming to run, as H's evaluation
-    reads it (`_read_of_the_density`): with the population rows the step handed (``cross_rows``, #2335), else the own
-    row (#2975). H's value is the caller's to add, read as it read it. A read is run only when the naming reaches it
-    (#2981's review 4)."""
+    reads it (`_read_of_the_density`): with the population rows the step handed (``cross_rows``), else the own row.
+    H's value is the caller's to add, read as it read it. A read is run only when the naming reaches it."""
     from mfgarchon.core.hamiltonian import _own_rows, _read_of_the_density, held_sources
     from mfgarchon.types.callable_protocols import DENSITY_SLOTS
 
@@ -1053,61 +964,39 @@ def _impose_dirichlet_rows(
 def _dirichlet_wall_values(
     bc: BoundaryConditions | None, time: float, geometry: Any, n: int
 ) -> list[tuple[int, float]]:
-    """``(index, g)`` for each 1-D wall node carrying a Dirichlet condition.
+    """``(index, g)`` for each 1-D wall node that carries a Dirichlet condition.
 
-    A prescribed node has no PDE row: its equation is ``u_wall - g = 0``. The residual and the
-    Jacobian both replace the wall row with it, so Newton's root already satisfies the condition and
-    the post-solve write of ``g`` is a no-op. Solving the PDE row there and overwriting afterwards
-    returned an array that was not the root Newton certified: the #1900 law failed by 4.2e+01 (at `93c490ba`) on
-    `dirichlet_bc` (#2515), the same shape #1900 removed for Neumann.
+    A prescribed node has no PDE row: its equation is ``u_wall - g = 0``. The residual and the Jacobian both
+    replace the wall row with it, so Newton's root already holds the condition and the write of ``g`` after the
+    solve changes nothing. With the PDE row solved there and ``g`` written afterwards, the array returned would not
+    be the root whose residual was measured.
 
-    Read from `dirichlet_wall_rows` on the ``n`` nodes, the tensor grid's one statement of which rows a Dirichlet
-    condition replaces, which the inner stop's PDE rows also read (#1885).
+    The rows are those of `dirichlet_wall_rows`, which the inner stop's PDE rows also read.
     """
     wall, values = dirichlet_wall_rows(bc, (n,), time, geometry)
     return [(int(idx), float(values[idx])) for idx in np.flatnonzero(wall)]
 
 
 def _extract_bands(Nx: int, apply, label: str):
-    """Bands of a linear operator, recovered by probing it. `apply(vec)` is that operator.
+    """The bands of a linear operator, found by applying it to probe vectors. ``apply(vec)`` is that operator.
 
-    Shared by every band extraction in this module so the machinery has one owner: the Laplacian and
-    the central gradient differ only in what `apply` does, and the upwind gradient -- which is not
-    linear and has no bands to probe -- is built from those two by `_advection_bands`. A second copy
-    of this would be the same defect class the extraction exists to close.
+    Returns ``(sub, diag, sup, extras)``: ``sub[i] = L[i, i-1]``, ``diag[i] = L[i, i]``, ``sup[i] = L[i, i+1]``,
+    and ``extras`` the entries outside the three bands as ``(row, column, value)``. On a periodic axis the operator
+    is cyclic tridiagonal, and its wrap entries are in ``extras``.
 
-        Returns ``(sub, diag, sup)`` with ``sub[i] = L[i, i-1]``, ``diag[i] = L[i, i]``,
-        ``sup[i] = L[i, i+1]`` -- the convention `J_L`/`J_D`/`J_U` use.
+    The Jacobian takes its stencils from here and writes none by hand, so its rows at the walls are those of the
+    operator the residual applies: the no-flux Laplacian's first row is ``[-2, 2] / dx²``, which is not the
+    interior stencil cut at the wall. A second statement of a stencil beside this one could disagree with the
+    residual.
 
-        Extracted rather than restated. The Jacobian used to write the interior three-point stencil by
-        hand, which is right in the interior and wrong at both ends: the true end rows are
-        ``[-1, 1]/dx^2`` under no-flux and ``[-3, 1]/dx^2`` under Dirichlet against the hardcoded
-        ``[-2, 1]/dx^2``. That is #1894, and a second implementation of this operator is what caused it.
+    Two tiers. Comb probes, which set every third column at once, recover a banded operator in a number of
+    applications that does not grow with Nx. A control vector that no probe was built from decides whether that
+    held. Where it did not, one probe per column gives the exact matrix of any linear operator. At Nx = 6 the comb
+    has two adjacent columns and cannot separate them, so the second tier runs there for a banded operator too.
 
-        Under periodic BC the operator is *cyclic* tridiagonal -- row 0 reads ``[-2, 1, 0 ... 0, 1]``,
-        the interior stencil plus a wrap term the hardcoded version simply omitted -- so the corners
-        ``L[0, Nx-1]`` and ``L[Nx-1, 0]`` are returned too and the caller carries them as extra bands.
-
-    Two tiers. Comb probes recover a banded operator in O(Nx); a control vector none of them was
-        built from decides whether that held, and one probe per column -- exact for any structure --
-        is used when it did not. ~~Obstacle masks, nonlocal terms and Robin BCs all produce operators
-        the comb cannot attribute, so the fallback is reached in practice rather than defensively.~~
-        [CORRECTED 2026-08-12, and the correction was itself wrong -- see below] Measured over every
-        BC constructible in this repo, including Robin: tier 1 succeeds for all of them. Probe counts
-        are 4 / 5 / 6 at Nx = 3 / 4 / 5, **12 at Nx = 6**, and a flat 8 for every Nx >= 7, identically
-        under no-flux, Dirichlet and periodic.
-
-        Nx = 6 is the one size where the comb degenerates: `edges` takes {0, 1, 4, 5}, leaving
-        `interior = [2, 3]`, whose length below 3 collapses `stride` to 1 -- so the single comb probes
-        two ADJACENT columns, `pack` cannot attribute them, the control vector fails, and tier 2 runs.
-        It is not a BC effect; a hand-built pure tridiagonal operator pays it too. The bands are still
-        exact there, because tier 2 is exact for any structure. `tests/conftest.py`'s `tiny_problem`
-        is Nx = 6, so this fires in-tree on every run.
-
-        ~~at a constant 9 probes for every Nx ... reached by no in-tree configuration~~ was written
-        here on 2026-08-12 and is false on both halves. The "9" was lifted from a review that had
-        measured Nx in {9, 21, 101, 401} and restated as a universal without carrying its population;
-        the true count on that set is 8. This is the defect class the correction was documenting.
+    Raises:
+        ValueError: The second tier does not reproduce the control vector either: ``apply`` is not linear, and
+            ``label`` names it.
     """
 
     def column(cols) -> np.ndarray:
@@ -1116,15 +1005,11 @@ def _extract_bands(Nx: int, apply, label: str):
         return apply(probe)
 
     def pack(columns, isolated) -> tuple:
-        """Bands plus off-band (row, col, value) triples, from a map of column index -> its column.
+        """The bands and the ``(row, column, value)`` entries outside them, from a map of column index to its column.
 
-        Off-band entries are read only from columns in `isolated` -- those probed alone. A comb
-        response is nonzero near EVERY tooth, so attributing its far rows to each tooth mints one
-        spurious entry per (tooth, other tooth's row) pair: 240 of them at Nx=21 under no-flux,
-        where the true operator has none. The control vector then always failed and tier 2 always
-        ran, making the whole O(Nx) tier dead code -- measured as `Nx + 9` probes for every Nx and
-        every BC. A comb can see the three band positions and nothing else; if a comb column really
-        does carry an off-band entry, the control catches it and tier 2 runs, which is the contract.
+        Entries outside the bands are read only from the columns in `isolated`, those probed alone. A comb's
+        response is nonzero near each of its teeth, so its far rows cannot be attributed to one of them. An
+        operator that has such an entry in a comb's column fails the control vector, and the second tier runs.
         """
         sub, diag, sup = np.zeros(Nx), np.zeros(Nx), np.zeros(Nx)
         extras: list[tuple[int, int, float]] = []
@@ -1151,16 +1036,14 @@ def _extract_bands(Nx: int, apply, label: str):
             out[i] += value * vec[j]
         return out
 
-    # Control vector no probe was built from.
+    # A vector no probe was built from.
     check = np.linspace(-1.0, 1.0, Nx) + 0.37
     want = apply(check)
     scale = max(float(np.abs(want).max()), 1.0)
 
-    # Tier 1: comb probes, O(Nx). Exact when the operator is banded, which is the common case --
-    # the wrap columns get their own probes because a comb mixes columns and an off-band entry
-    # cannot then be attributed, and because the wrap POSITION depends on the periodic convention
-    # (exclusive puts it at (0, Nx-1); ENDPOINT_INCLUSIVE, which TensorProductGrid uses, at
-    # (0, Nx-2)). Assuming that position is how the first version of this got grid periodics wrong.
+    # Tier 1: comb probes. The columns at both ends get their own probes: they hold the wrap entries, whose position
+    # depends on the periodic convention, (0, Nx-1) with the end point excluded and (0, Nx-2) with it included, which a
+    # TensorProductGrid uses.
     edges = sorted({0, 1, Nx - 2, Nx - 1} & set(range(Nx)))
     columns = {j: column([j]) for j in edges}
     interior = [j for j in range(Nx) if j not in edges]
@@ -1176,9 +1059,7 @@ def _extract_bands(Nx: int, apply, label: str):
     if np.allclose(reconstruct(*packed, check), want, rtol=1e-9, atol=1e-9 * scale):
         return packed
 
-    # Tier 2: one probe per column, O(Nx^2). Exact for any structure -- obstacle masks, nonlocal
-    # terms and Robin or inhomogeneous-Neumann BCs (#574) all produce operators the comb cannot attribute.
-    # Reached only when tier 1's control fails, so the cost is paid only where it is needed.
+    # Tier 2: one probe per column, exact for any linear operator.
     packed = pack({j: column([j]) for j in range(Nx)}, isolated=set(range(Nx)))
     if not np.allclose(reconstruct(*packed, check), want, rtol=1e-9, atol=1e-9 * scale):
         raise ValueError(
@@ -1191,13 +1072,11 @@ def _extract_bands(Nx: int, apply, label: str):
 def _bc_laplacian_bands(
     Nx: int, dx: float, bc: BoundaryConditions | None, time: float, periods: dict[int, float] | None = None
 ) -> tuple[Any, ...]:
-    """Bands of the BC-aware Laplacian, extracted from the operator `compute_hjb_residual` applies.
+    """The bands of the Laplacian that `compute_hjb_residual` applies, the wall rows included, extracted from that
+    operator (`_extract_bands`). On a periodic axis the wrap entries come back as ``extras``.
 
-    The Jacobian used to write the interior three-point stencil by hand, which is right in the
-    interior and wrong at both ends: the true end rows are ``[-1, 1]/dx^2`` under no-flux and
-    ``[-3, 1]/dx^2`` under Dirichlet against the hardcoded ``[-2, 1]/dx^2``. That is #1894, and a
-    second implementation of this operator is what caused it. Under periodic BC the operator is
-    *cyclic* tridiagonal, so the corners come back as ``extras`` and the caller carries them.
+    At a Dirichlet wall the row is the operator's own. `_with_the_walls_rows` replaces it with the identity's in
+    the matrix.
     """
     zero = _compute_laplacian_1d(np.zeros(Nx), dx, bc=bc, time=time, periods=periods)
 
@@ -1216,24 +1095,21 @@ def _advection_bands(
     numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,
     periods: dict[int, float] | None = None,
 ):
-    """Bands of ``d(p)/dU``, the momentum the residual evaluates ``H`` at, linearised at ``U``.
+    """The bands of ``d(p)/dU``, linearised at ``U``, with ``p`` the momentum the residual evaluates ``H`` at.
 
-    The advection block used to restate the stencil by hand -- central as ``[-1/2dx, 0, +1/2dx]``, upwind as a
-    one-sided pair chosen by ``sign(precomputed_grad)``. Both wall rows were wrong for every BC (#1896 item 4): at Nx=9
-    the true no-flux central row 0 is ``{0: -4, 1: +4}`` and the Dirichlet one ``{0: +4, 1: +4}``, against a hardcoded
-    ``{1: +4}``. So every operator here is extracted from the residual's own ghost-padded differences, never restated.
+    Every operator here is extracted from the residual's own ghost-padded differences (`_extract_bands`), the wall
+    rows included.
 
-    Central is affine in ``U`` and is extracted directly. The upwind momentum is not, but it is a function of two affine
-    operators, the backward and forward differences (`_one_sided_differences_1d`), through the numerical-Hamiltonian
-    owner (#2313)::
+    The central gradient is affine in ``U`` and is extracted directly. The upwind momentum is not, but it is a
+    function of two affine operators, the backward and forward differences (`_one_sided_differences_1d`)::
 
         d(p_i)/dU = (dp/da)_i * row_i(backward) + (dp/db)_i * row_i(forward)
 
-    with ``(dp/da, dp/db)`` from `upwind_momentum_derivatives` at this ``U``. The residual's momentum comes from the
-    same owner and the same two arrays, so the branch the Jacobian takes is the one the residual took. That replaces a
-    measured-branch reconstruction whose tie-break restated the Rouy-Tourin rule (#1896 item 3), and it gives the exact
-    Jacobian of ``engquist_osher``, whose rows at a local maximum use both differences. Where ``rouy_tourin`` is not
-    differentiable (``a+ = -b- > 0``) the derivatives pick one branch, an element of the Clarke Jacobian.
+    with ``(dp/da, dp/db)`` from `upwind_momentum_derivatives` at this ``U``. The residual's momentum comes from
+    the same owner and the same two arrays, so the branch the Jacobian takes is the one the residual took. For
+    ``engquist_osher``, whose rows at a local maximum use both differences, that is the exact Jacobian. Where
+    ``rouy_tourin`` is not differentiable (``a+ = -b- > 0``) the derivatives pick one branch, an element of the
+    Clarke Jacobian.
     """
     U = np.asarray(U, dtype=float)
     Nx = len(U)
@@ -1267,8 +1143,8 @@ def _advection_bands(
     for weights, extras in ((d_backward, b_extras), (d_forward, f_extras)):
         for i, j, value in extras:
             merged[(i, j)] = merged.get((i, j), 0.0) + float(weights[i]) * value
-    # A wrap entry is zero on the branch that does not reach across it -- row 0's forward difference reads U[1], not
-    # the wrap column -- so drop what vanished rather than carry an entry that changes nnz but not the operator.
+    # A wrap entry is zero on the branch that does not reach across it: row 0's forward difference reads U[1] and not
+    # the wrap column. Such an entry is dropped, since it would change nnz and not the operator.
     band_scale = max(float(np.abs(np.concatenate([sub, diag, sup])).max()), 1.0)
     extras = [(i, j, v) for (i, j), v in sorted(merged.items()) if abs(v) > 1e-12 * band_scale]
 
@@ -1276,17 +1152,17 @@ def _advection_bands(
 
 
 def compute_hjb_jacobian(
-    U_n_current_newton_iterate: np.ndarray,  # U_new_n_tmp in notebook Newton step
-    U_k_n_from_prev_picard: np.ndarray,  # U_k_n (or Uoldn) in notebook Jacobian
+    U_n_current_newton_iterate: np.ndarray,  # u^n, the iterate
+    U_k_n_from_prev_picard: np.ndarray,  # not read
     M_density_at_n_plus_1: np.ndarray,
     problem: MFGProblem,
-    volatility_at_n: float | np.ndarray | None = None,  # SDE volatility at t_n (not D = sigma^2/2)
-    use_upwind: bool = True,  # Use the upwind momentum (True) or central (False)
-    bc: BoundaryConditions | None = None,  # Boundary conditions (Issue #542 fix)
-    domain_bounds: np.ndarray | None = None,  # Domain bounds for BC
-    current_time: float = 0.0,  # Current time for time-dependent BCs
-    cross_density_at_n: np.ndarray | None = None,  # Issue #1071: stacked (K*Nx,) cross-density at this timestep
-    numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,  # Issue #2313
+    volatility_at_n: float | np.ndarray | None = None,  # SDE volatility at t_n, not the diffusion
+    use_upwind: bool = True,  # the upwind momentum, else the central one
+    bc: BoundaryConditions | None = None,
+    domain_bounds: np.ndarray | None = None,  # not read
+    current_time: float = 0.0,  # the time H and a boundary value are read at
+    cross_density_at_n: np.ndarray | None = None,  # one row per population, stacked
+    numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,
 ) -> sparse.csr_matrix:
     Nx = problem.geometry.get_grid_shape()[0]
     dx = problem.geometry.get_grid_spacing()[0]
@@ -1294,7 +1170,6 @@ def compute_hjb_jacobian(
     bc = bound_to(bc, problem.geometry)  # no copy inside a Newton step, which hands a bound BC
     periods = wrapped_axes(bc, problem.geometry)
 
-    # The volatility at t_n; None is the problem's own. NumPy broadcasts a scalar automatically.
     sigma = _volatility_at_n(problem, volatility_at_n)
 
     U_n_np = np.asarray(U_n_current_newton_iterate)
@@ -1302,42 +1177,26 @@ def compute_hjb_jacobian(
     J_D = np.zeros(Nx)
     J_L = np.zeros(Nx)
     J_U = np.zeros(Nx)
-    J_extras: list[tuple[int, int, float]] = []  # off-band entries, periodic wrap only
+    J_extras: list[tuple[int, int, float]] = []  # entries outside the three bands: a periodic axis's wrap
 
     if not np.all(np.isfinite(U_n_np)):
         return sparse.diags([np.full(Nx, np.nan)], [0], shape=(Nx, Nx)).tocsr()
 
-    # Time derivative part: d/dU_n_current[j] of (U_n_current[i] - U_{n+1}[i])/dt
     if abs(dt) > 1e-14:
         J_D += 1.0 / dt
 
-    # Diffusion part: d/dU_n_current[j] of -(sigma^2/2) * (U_n_current)_xx[i]
-    # NumPy broadcasts scalar σ automatically to match array shapes
     if Nx > 1:
-        # d/dU_j of -D*(L U)_i is -D*L[i,j], with D = sigma^2/2 and L the SAME operator the
-        # residual applies. Restating L's interior stencil here left both end rows wrong by
-        # 1/dx^2 -- exactly proportional to sigma^2, absent at sigma=0, which is why every
-        # measurement taken on the sigma=0 fixture missed it (#1894).
+        # Row i of -D L, with D = sigma^2/2 and L the Laplacian the residual applies, its wall rows included.
         _diffusion = diffusion_from_volatility(sigma, kind="field")
         _sub, _diag, _sup, _extras = _bc_laplacian_bands(Nx, dx, bc, current_time, periods)
         J_D += -_diffusion * _diag
         J_L += -_diffusion * _sub
         J_U += -_diffusion * _sup
-        # Periodic wrap: entries a [-1, 0, +1] band structure cannot hold. Omitting them is what the
-        # hardcoded stencil did -- correct on the entries it had, and short by these (#1894).
-        #
-        # Index the diffusion by ROW. `_diffusion` is an (Nx,) array for a volatility field, and
-        # dRes_i/dU_j = -D_i * L[i, j], so the scalar band value belongs with D at the row. Writing
-        # `-_diffusion * v` put the whole array in each entry, `Jac[i, j] += <array>` raised
-        # ValueError, and the pre-existing handler below replaced the entire Jacobian with
-        # (1/dt)*I -- a plausible wrong answer, not a crash. The bands above already do this right
-        # by elementwise broadcast; only the off-band entries needed the explicit row index.
+        # The wrap entries of a periodic axis. An entry's diffusion is its row's: d(residual_i)/dU_j = -D_i L[i, j].
         _D_row = np.broadcast_to(np.asarray(_diffusion, dtype=float), (Nx,))
         J_extras += [(i, j, -float(_D_row[i]) * v) for i, j, v in _extras]
-        # Note: For spatially varying σ(x), this assumes σ is smooth.
-        # More accurate treatment would include ∂σ/∂x terms (Phase 3 extension)
 
-    # Hamiltonian part, by the chain rule: dH_i/dU_j = (dH/dp)_i (dp_i/dU_j), dp/dU from the gradient's stencil (#789)
+    # The Hamiltonian's part, by the chain rule: dH_i/dU_j = (dH/dp)_i (dp_i/dU_j)
     H_class = problem.hamiltonian_class
     precomputed_grad = _compute_gradient_array_1d(
         U_n_np,
@@ -1350,7 +1209,7 @@ def compute_hjb_jacobian(
     )
 
     x_grid = problem.geometry.get_spatial_grid()  # (Nx, 1)
-    # The own density is m, and the stacked cross-density goes beside it, as in compute_hjb_residual (#2335).
+    # The own density is m, and the stacked cross-density goes beside it, as in compute_hjb_residual.
     m_grid = np.asarray(M_density_at_n_plus_1, dtype=float)  # (Nx,)
     cross_grid = (
         None
@@ -1371,24 +1230,18 @@ def compute_hjb_jacobian(
     refuse_a_non_finite_dp(dH_dp, p_grid, m_grid, wall, current_time)
     dH_dp = dH_dp.ravel()
 
-    # dp_i/dU_j is row i of the gradient operator the residual applied, the walls' rows included, so it is extracted
-    # from that operator and not restated (#1896).
+    # dp_i/dU_j is row i of the gradient operator the residual applies, the walls' rows included
     _g_sub, _g_diag, _g_sup, _g_extras = _advection_bands(
         U_n_np, dx, bc, current_time, use_upwind, numerical_hamiltonian, periods
     )
     J_D += dH_dp * _g_diag
     J_L += dH_dp * _g_sub
     J_U += dH_dp * _g_sup
-    # The weight of an entry is its row's, as in the diffusion block (#1894).
+    # An entry's weight is its row's, as in the diffusion part.
     J_extras += [(i, j, float(dH_dp[i]) * v) for i, j, v in _g_extras]
 
-    # Assemble sparse Jacobian
-    # The original notebook used rolled J_L and J_U for its spdiags call:
-    # spdiags([np.roll(ML,-1),MD,np.roll(MU,1)],[-1,0,1],Nx,Nx)
-    # where ML[j] was dRes[j]/dU[j-1] and MU[j] was dRes[j]/dU[j+1]
-    # So, np.roll(J_L, -1)[k] = J_L[k+1] = dRes[k+1]/dU[k] (for offset -1)
-    # And np.roll(J_U, 1)[k] = J_U[k-1] = dRes[k-1]/dU[k] (for offset 1)
-    # This matches the spdiags convention if J_L and J_U are the direct band contributions.
+    # spdiags reads column k of each diagonal at index k, so the band of offset -1 is J_L moved up by one, and that of
+    # offset 1 is J_U moved down by one: row k+1 of J_L holds d(residual_{k+1})/dU_k.
 
     J_L_for_spdiags = np.roll(J_L, -1) if Nx > 1 else J_L
     J_U_for_spdiags = np.roll(J_U, 1) if Nx > 1 else J_U
@@ -1402,12 +1255,8 @@ def compute_hjb_jacobian(
         fallback_diag = np.ones(Nx) * (1.0 / dt if abs(dt) > 1e-14 else 1.0)
         Jac = sparse.diags([fallback_diag], [0], shape=(Nx, Nx)).tocsr()
 
-    # Periodic wrap, assembled OUTSIDE that handler on purpose. A [-1, 0, +1] structure cannot hold
-    # these, and the hardcoded stencil this replaced simply left them out -- correct on the entries
-    # it had, two short (#1894). Inside the try, a ValueError from this loop was caught by a handler
-    # meant for the band shapes and silently swapped the whole Jacobian for (1/dt)*I; the solve then
-    # returned a non-root with only a "Newton did not converge" warning pointing nowhere near the
-    # cause. An assembly bug here must propagate.
+    # The wrap entries do not fit the three diagonals. They are added outside the try, whose handler is for the bands'
+    # shapes: a ValueError raised here must reach the caller, not replace the Jacobian with I/dt.
     if J_extras:
         Jac = Jac.tolil()
         for _i, _j, _v in J_extras:
@@ -1436,8 +1285,8 @@ def refuse_a_non_finite_dp(
     """Refuse by name a ``dp`` that is NaN or infinite at a finite ``p``, where one of HJB-FDM's matrices reads it.
 
     ``H_p`` and ``p`` are (N, d). ``dropped`` marks the nodes whose rows the matrix does not take from ``dp``: the
-    Dirichlet walls in the Newton step's, every boundary node in the linearised operator's. A step asks only where its
-    residual is finite: where it is not, the step's own failure stands, and names what the residual read."""
+    Dirichlet walls in the Newton step's, every boundary node in the linearised operator's. A step asks only where
+    its residual is finite: where it is not, the step's own failure stands, and names what the residual read."""
     bad = np.flatnonzero(~np.isfinite(H_p).all(axis=1) & np.isfinite(p).all(axis=1) & ~np.ravel(dropped))
     if bad.size:
         refuse_a_non_finite_read(
@@ -1449,11 +1298,11 @@ def refuse_a_non_finite_dp(
 
 
 def projected_onto(constraint: ConstraintProtocol, u: np.ndarray, where: str) -> np.ndarray:
-    """``u`` projected onto ``constraint``'s set, as HJB-FDM reads the constraint. A projection that is NaN or infinite
-    at a node where ``u`` is finite read a non-finite obstacle there, and is refused by name. An obstacle that binds
-    nowhere, -inf below or inf above, moves nothing and is not refused."""
-    # A copy, since a projection may write into the array it is given, and `u` is compared with the result below and by
-    # the caller.
+    """``u`` projected onto ``constraint``'s set, as HJB-FDM reads the constraint.
+
+    A projection that is NaN or infinite at a node where ``u`` is finite read a non-finite obstacle there, and is
+    refused by name. An obstacle that binds nowhere, -inf below or inf above, moves nothing and is not refused."""
+    # A copy, since a projection may write into the array it is given, and `u` is read again below and by the caller.
     projected = np.asarray(constraint.project(u.copy()), dtype=float)
     entered = np.where(np.isfinite(u), projected, 0.0)
     if not np.all(np.isfinite(entered)):
@@ -1474,11 +1323,13 @@ def matrix_of_a_callable(
     residual: Callable[[np.ndarray], np.ndarray],
     time: float,
 ) -> sparse.csr_matrix:
-    """The Newton matrix that the caller's ``jacobian`` returns at the iterate ``u``, with the walls' rows the step's own.
+    """The Newton matrix that the caller's ``jacobian`` returns at the iterate ``u``, with the walls' rows the step's
+    own.
 
-    ``jacobian`` reads ``u`` and ``m`` as copies on the grid's shape. It returns a real (N, N) matrix, sparse or dense,
-    its nodes in C order, and anything else is refused. A NaN or infinite entry in a row the step keeps is refused by
-    name where ``residual``, the step's, is finite at ``u``; where it is not, the step's own failure stands.
+    ``jacobian`` reads ``u`` and ``m`` as copies on the grid's shape. It returns a real (N, N) matrix, sparse or
+    dense, its nodes in C order, and anything else is refused. A NaN or infinite entry in a row the step keeps is
+    refused by name where ``residual``, the step's, is finite at ``u``; where it is not, the step's own failure
+    stands.
     """
     n = np.size(u)
     given = jacobian(t=time, u=np.array(u, dtype=float), m=np.array(m, dtype=float))
@@ -1503,11 +1354,11 @@ def matrix_of_a_callable(
 
 
 def hjb_residual_norm(residual: np.ndarray, measure: SpatialMeasure) -> float:
-    """The one owner of "how large is this HJB residual": the problem's measure's L2 norm over every row (#1885).
+    """The size of an HJB residual: the L2 norm of the problem's measure, over every row.
 
-    Every inner HJB stop compares it with `hjb_step_threshold`, and the line searches and step caps on those paths read
-    the same measure, so a merit decreases the quantity the stop reads. It is the measure's, not ``||F||_2 * sqrt(dx)``:
-    that weighted a wall node as a whole cell, and a path with no ``dx`` had nothing to scale by (#2566).
+    The inner stops of HJB-FDM, HJB-GFDM and the weak forms compare it with `hjb_step_threshold`, and the line searches
+    and step caps on those paths read the same measure, so a merit decreases the quantity the stop reads. The measure
+    weighs a wall node with its half cell, and it needs no spacing.
     """
     return float(measure.l2(residual))
 
@@ -1520,17 +1371,19 @@ def hjb_step_threshold(
     pde_rows: np.ndarray | None,
     problem: MFGProblem,
 ) -> float:
-    """The bound tau_n of the inner HJB stop on the step from U^{n+1} to U^n, the one place it is formed (#1885):
+    """The bound tau_n of the inner HJB stop on the step from U^{n+1} to U^n:
 
-        tau_n = rtol (osc U^{n+1} + dt osc_P F_n(U^{n+1})) / T + kappa eps (||U^{n+1}|| + dt ||F_n(U^{n+1})||) / dt.
+        tau_n = rtol (osc U^{n+1} + dt osc_P F_n(U^{n+1})) / T + kappa eps (||U^{n+1}|| + dt ||F_n(U^{n+1})||) /
+        dt.
 
-    ``residual_at_u_next`` is the step's residual F_n at U^{n+1}, and ``pde_rows`` the rows P that hold the PDE, the
-    complement of those the path's boundary writer replaces (None for every row). The norm, ``osc`` and ``osc_P`` are
-    ``measure``'s, ``osc_P`` in the measure restricted to P. dt and T are the problem's. The first term scales with U and
-    no constant added to U changes it; the second is the arithmetic's floor, F's terms including U^n / dt, with eps
-    double precision's and kappa `ARITHMETIC_FLOOR_FACTOR`. A step that solves for U less a constant hands U^{n+1} less
-    it, so that the floor is its own arithmetic's (`level_of_a_step`). What the bound certifies is stated in CONVENTIONS,
-    § *The measure*, *What a tolerance bounds*.
+    ``residual_at_u_next`` is the step's residual F_n at U^{n+1}, and ``pde_rows`` the rows P that hold the PDE,
+    the complement of those the path's boundary writer replaces (None for every row). The norm, ``osc`` and
+    ``osc_P`` are ``measure``'s, ``osc_P`` in the measure restricted to P. dt and T are the problem's.
+
+    The first term scales with U and no constant added to U changes it; the second is the arithmetic's floor, F's
+    terms including U^n / dt, with eps double precision's and kappa `ARITHMETIC_FLOOR_FACTOR`. A step that solves
+    for U less a constant hands U^{n+1} less it, so that the floor is its own arithmetic's (`level_of_a_step`).
+    What the bound certifies is stated in CONVENTIONS, § *The measure*, *What a tolerance bounds*.
     """
     dt, horizon = float(problem.dt), float(problem.T)
     u = np.asarray(u_next, dtype=float)
@@ -1546,8 +1399,8 @@ def level_of_a_step(
     """The constant c that a Newton step takes out of u: it solves for U^n - c from U^{n+1} - c, and adds c to the answer.
 
     F_n reads u through its differences, apart from the time difference, so this is the same step. In doubles it is a
-    better one: u is rounded at the size of its values, and the diffusion multiplies that rounding by up to 4 D / h^2.
-    The fixed point needs none: at its default relaxation it converges only where 4 D / h^2 is at most about 1 / dt, and
+    better one: u is rounded at the size of its values, and the diffusion multiplies that rounding by up to 4 d D / h^2.
+    The fixed point needs none: at its default relaxation it contracts only where 4 d D / h^2 is below about 1 / dt, and
     there the stop's floor, 100 eps ||u|| / dt, is above that rounding.
 
     c = c0 - dt mean(F_n(c0)) at the constant field c0, the mean of U^{n+1}: where no flux enters through the walls, c0
@@ -1572,21 +1425,21 @@ def level_of_a_step(
 
 
 def newton_hjb_step(
-    U_n_current_newton_iterate: np.ndarray,  # U_new_n_tmp in notebook
-    U_n_plus_1_from_hjb_step: np.ndarray,  # U_new_np1 in notebook
-    U_k_n_from_prev_picard: np.ndarray,  # U_k_n in notebook
+    U_n_current_newton_iterate: np.ndarray,  # u^n, the iterate
+    U_n_plus_1_from_hjb_step: np.ndarray,  # u^{n+1}
+    U_k_n_from_prev_picard: np.ndarray,  # not read
     M_density_at_n_plus_1: np.ndarray,
     problem: MFGProblem,
-    volatility_at_n: float | np.ndarray | None = None,  # SDE volatility at t_n (not D = sigma^2/2)
-    use_upwind: bool = True,  # Use the upwind momentum (True) or central (False)
-    bc: BoundaryConditions | None = None,  # Boundary conditions (Issue #542 fix)
-    domain_bounds: np.ndarray | None = None,  # Domain bounds for BC
-    current_time: float = 0.0,  # Current time for time-dependent BCs
-    bc_values: dict[str, float] | None = None,  # Issue #574
-    source_term: np.ndarray | None = None,  # MMS verification
-    source_callable: Callable | None = None,  # #2975: what source_term was evaluated from, to name a non-finite part
-    cross_density_at_n: np.ndarray | None = None,  # Issue #1071: stacked (K*Nx,) cross-density at this timestep
-    numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,  # Issue #2313
+    volatility_at_n: float | np.ndarray | None = None,  # SDE volatility at t_n, not the diffusion
+    use_upwind: bool = True,  # the upwind momentum, else the central one
+    bc: BoundaryConditions | None = None,
+    domain_bounds: np.ndarray | None = None,  # not read
+    current_time: float = 0.0,  # the time H and a boundary value are read at
+    bc_values: dict[str, float] | None = None,  # not read
+    source_term: np.ndarray | None = None,  # S at t_n, one value per node
+    source_callable: Callable | None = None,  # what source_term was evaluated from, to name a non-finite part
+    cross_density_at_n: np.ndarray | None = None,  # one row per population, stacked
+    numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,
     matrix_at: Callable[[np.ndarray], sparse.csr_matrix]
     | None = None,  # the matrix, in place of compute_hjb_jacobian's
     threshold: float = -np.inf,  # an iterate whose residual norm is within it is handed back, and no matrix is built
@@ -1606,15 +1459,14 @@ def newton_hjb_step(
         bc=bc,
         domain_bounds=domain_bounds,
         current_time=current_time,
-        bc_values=bc_values,  # Issue #574
+        bc_values=bc_values,
         source_term=source_term,
         source_callable=source_callable,
-        cross_density_at_n=cross_density_at_n,  # Issue #1071
+        cross_density_at_n=cross_density_at_n,
         numerical_hamiltonian=numerical_hamiltonian,
     )
-    # Issue #1745: the residual at the CURRENT iterate is already in hand for the linear
-    # solve. Returning it costs nothing and gives the caller the quantity that actually says
-    # whether this is a root; the step norm below says only that the iteration stopped moving.
+    # The residual at the iterate handed in says whether it is a root. The norm of the step says only how far the
+    # iterate moves.
     residual_norm = hjb_residual_norm(residual_F_U, measure)
 
     if not np.all(np.isfinite(residual_F_U)):
@@ -1626,8 +1478,8 @@ def newton_hjb_step(
         jacobian_J_U = matrix_at(U_n_current_newton_iterate)
     else:
         jacobian_J_U = compute_hjb_jacobian(
-            U_n_current_newton_iterate,  # For time/diffusion deriv
-            U_k_n_from_prev_picard,  # For specific H-deriv
+            U_n_current_newton_iterate,
+            U_k_n_from_prev_picard,
             M_density_at_n_plus_1,
             problem,
             volatility_at_n,
@@ -1635,7 +1487,7 @@ def newton_hjb_step(
             bc=bc,
             domain_bounds=domain_bounds,
             current_time=current_time,
-            cross_density_at_n=cross_density_at_n,  # Issue #1071
+            cross_density_at_n=cross_density_at_n,
             numerical_hamiltonian=numerical_hamiltonian,
         )
     if np.any(np.isnan(jacobian_J_U.data)) or np.any(np.isinf(jacobian_J_U.data)):
@@ -1648,11 +1500,6 @@ def newton_hjb_step(
         if not jacobian_J_U.nnz > 0 and Nx > 0:
             pass
         else:
-            # Original notebook's RHS for Newton solve was effectively:
-            # b = Jac * U_current_newton_iterate - Residual(U_current_newton_iterate)
-            # And it solved Jac * U_next_newton_iterate = b
-            # This is equivalent to Jac * delta_U = -Residual
-            # where delta_U = U_next_newton_iterate - U_current_newton_iterate
             delta_U = sparse.linalg.spsolve(jacobian_J_U, -residual_F_U)
 
         if np.any(np.isnan(delta_U)) or np.any(np.isinf(delta_U)):
@@ -1661,21 +1508,20 @@ def newton_hjb_step(
             l2_error_of_step = float(measure.l2(delta_U))
 
     except (ValueError, RuntimeError) as e:
-        # Issue #547: Replace silent fallback with logged warning
-        # Sparse solver can fail due to singular matrix, shape mismatch, etc.
+        # The solve can fail on a singular matrix or a shape mismatch. The step is then zero and its norm stays
+        # infinite, which the caller reads as no step.
         logger.warning(
             "Newton iteration linear solve failed: %s. "
             "Using zero update (delta_U = 0) for this step. "
             "This may indicate numerical instability.",
             e,
         )
-        # delta_U already initialized to zeros above, l2_error_of_step = inf
 
     max_delta_u_norm = 1e2
     current_delta_u_norm = float(measure.l2(delta_U))
     if not np.isfinite(current_delta_u_norm):
-        # A finite step whose norm overflows: clipping would scale it by 1e2/inf = 0 and report a zero step
-        # norm, so the caller would re-measure the same point until its budget ran out (#1878).
+        # A finite step whose norm overflows. Clipping would scale it to zero and report a step of norm zero, and the
+        # caller would measure the same iterate until its budget ran out.
         return U_n_current_newton_iterate, np.inf, residual_norm
     if current_delta_u_norm > max_delta_u_norm and current_delta_u_norm > 1e-9:
         delta_U = delta_U * (max_delta_u_norm / current_delta_u_norm)
@@ -1687,64 +1533,65 @@ def newton_hjb_step(
 
 
 def solve_hjb_timestep_newton(
-    U_n_plus_1_from_hjb_step: np.ndarray,  # U_new[n+1] in notebook
-    U_k_n_from_prev_picard: np.ndarray,  # U_k[n] in notebook
-    M_density_at_n_plus_1: np.ndarray,  # M_k[n+1] in notebook
+    U_n_plus_1_from_hjb_step: np.ndarray,  # u^{n+1}
+    U_k_n_from_prev_picard: np.ndarray,  # not read
+    M_density_at_n_plus_1: np.ndarray,
     problem: MFGProblem,
     max_newton_iterations: int | None = None,
     newton_tolerance: float | None = None,
-    t_idx_n: int | None = None,  # time index for U_n being solved
-    volatility_at_n: float | np.ndarray | None = None,  # SDE volatility at t_n (not D = sigma^2/2)
-    use_upwind: bool = True,  # Use the upwind momentum (True) or central (False)
-    bc: BoundaryConditions | None = None,  # Boundary conditions (Issue #542 fix)
-    domain_bounds: np.ndarray | None = None,  # Domain bounds for BC
-    current_time: float = 0.0,  # Current time for time-dependent BCs
-    bc_values: dict[str, float] | None = None,  # Issue #574: Per-boundary BC values
-    source_term: np.ndarray | None = None,  # MMS verification
-    source_callable: Callable | None = None,  # #2975: what source_term was evaluated from, to name a non-finite part
-    cross_density_at_n: np.ndarray | None = None,  # Issue #1071: stacked (K*Nx,) cross-density at this timestep
-    failures: list[InnerSolveFailure] | None = None,  # Issue #1878: collects this step if it does not converge
-    numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,  # Issue #2313
-    on_failure: str = "raise",  # #2644: the owner's policy for a step that does not converge; "record" needs failures
+    t_idx_n: int | None = None,  # the step's index n, for a failure's report
+    volatility_at_n: float | np.ndarray | None = None,  # SDE volatility at t_n, not the diffusion
+    use_upwind: bool = True,  # the upwind momentum, else the central one
+    bc: BoundaryConditions | None = None,
+    domain_bounds: np.ndarray | None = None,  # not read
+    current_time: float = 0.0,  # the time H and a boundary value are read at
+    bc_values: dict[str, float] | None = None,  # not read
+    source_term: np.ndarray | None = None,  # S at t_n, one value per node
+    source_callable: Callable | None = None,  # what source_term was evaluated from, to name a non-finite part
+    cross_density_at_n: np.ndarray | None = None,  # one row per population, stacked
+    failures: list[InnerSolveFailure] | None = None,  # collects this step if it does not converge
+    numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,
+    on_failure: str = "raise",  # or "record", which needs failures
     jacobian: BoundCallable | None = None,  # the caller's Newton matrix, bound to JACOBIAN_SLOTS
 ) -> np.ndarray:
     """
-    Solve HJB timestep using Newton's method.
+    Solve one backward step of the 1-D HJB equation, from u^{n+1} to u^n, by Newton's method.
 
     Args:
-        U_n_plus_1_from_hjb_step: Solution at next time step
-        U_k_n_from_prev_picard: Solution from previous Picard iteration
-        M_density_at_n_plus_1: Density at next time step
-        problem: MFG problem instance
-        max_newton_iterations: Maximum Newton iterations (new parameter name)
-        newton_tolerance: The inner stop's relative tolerance, rtol in `hjb_step_threshold`'s bound (#1885); None
-            is ``DEFAULT_NEWTON_TOLERANCE``
-        t_idx_n: Time index for current solution
-        bc_values: Per-boundary BC values (Issue #574)
+        U_n_plus_1_from_hjb_step: u^{n+1}, which is also Newton's start
+        U_k_n_from_prev_picard: Not read
+        M_density_at_n_plus_1: The density the step reads
+        problem: The MFG problem
+        max_newton_iterations: The step budget, ``DEFAULT_NEWTON_MAX_ITERATIONS`` for None. 0 measures and reports the
+            start.
+        newton_tolerance: The inner stop's relative tolerance, rtol in `hjb_step_threshold`'s bound; None is
+            ``DEFAULT_NEWTON_TOLERANCE``
+        t_idx_n: The step's index n, for a failure's report
+        bc_values: Not read
         jacobian: The step's matrix, read at each iterate (`matrix_of_a_callable`); None assembles it
+
+    A start that is not finite is handed back as it is.
     """
     _checked_step_policy(on_failure, failures, "solve_hjb_timestep_newton")
-    # Set defaults if still None
     if max_newton_iterations is None:
         max_newton_iterations = DEFAULT_NEWTON_MAX_ITERATIONS
-    # The module-level step keeps a budget of 0, which measures and reports its starting iterate (#1878); a solver's
-    # budget is at least 1.
+    # A budget of 0 is accepted here, and measures the start; a solver's budget is at least 1.
     max_newton_iterations = checked_inner_budget(
         max_newton_iterations, "max_newton_iterations", "solve_hjb_timestep_newton", minimum=0
     )
     newton_tolerance = checked_inner_tolerance(newton_tolerance, "newton_tolerance", "solve_hjb_timestep_newton")
     if t_idx_n is None:
         t_idx_n = 0
-    bc = bound_to(bc, problem.geometry)  # once per step at most, for the residuals and Jacobians below
+    bc = bound_to(bc, problem.geometry)  # bound here, so that no residual or Jacobian below binds it again
 
-    # Initial guess for Newton for U_n is U_{n+1} (from current HJB backward step)
+    # Newton starts at u^{n+1}
     U_n_plus_1_from_hjb_step = np.asarray(U_n_plus_1_from_hjb_step)
     U_n_current_newton_iterate = U_n_plus_1_from_hjb_step.copy()
 
     if not np.all(np.isfinite(U_n_current_newton_iterate)):
         return U_n_current_newton_iterate
 
-    # The stop's bound, from the residual at U^{n+1}, the start, and the rows its Dirichlet walls do not replace (#1885).
+    # The stop's bound reads the residual at the start, and the rows its Dirichlet walls do not replace.
     U_next = np.asarray(U_n_plus_1_from_hjb_step, dtype=float)
 
     def residual_at(u: np.ndarray) -> np.ndarray:
@@ -1788,47 +1635,42 @@ def solve_hjb_timestep_newton(
     stop_reason = "iteration budget exhausted"
     steps = 0
 
-    # One pass more than the step budget: the last pass only measures the iterate being returned, so a solve
-    # that spends its budget reports that iterate's residual rather than its predecessor's. Its threshold is
-    # infinite, since no step follows it and no matrix is wanted.
+    # One pass more than the step budget: the last pass only measures the iterate being returned, so a solve that spends
+    # its budget reports that iterate's residual rather than its predecessor's. Its threshold is infinite, since no step
+    # follows it and no matrix is wanted.
     for iiter in range(max_newton_iterations + 1):
         U_n_next_newton_iterate, step_norm, residual_norm = newton_hjb_step(
             U_n_current_newton_iterate,
             U_n_plus_1_from_hjb_step,
-            U_k_n_from_prev_picard,  # Pass U from prev Picard for Jacobian
+            U_k_n_from_prev_picard,
             M_density_at_n_plus_1,
             problem,
-            volatility_at_n,  # the volatility at t_n
-            use_upwind,  # Pass advection scheme flag
+            volatility_at_n,
+            use_upwind,
             bc=bc,
             domain_bounds=domain_bounds,
             current_time=current_time,
-            bc_values=bc_values,  # Issue #574
+            bc_values=bc_values,
             source_term=source_term,
             source_callable=source_callable,
-            cross_density_at_n=cross_density_at_n,  # Issue #1071
+            cross_density_at_n=cross_density_at_n,
             numerical_hamiltonian=numerical_hamiltonian,
             matrix_at=None if jacobian is None else matrix_at,
             threshold=threshold if iiter < max_newton_iterations else np.inf,
         )
 
-        # `residual_norm` is measured at the iterate ENTERING this step, which is the standard Newton
-        # structure (test F(x_k), then step) and costs nothing -- the residual was already assembled for
-        # the linear solve. That iterate is the one returned whenever the loop stops here, so recording
-        # its residual now keeps the report about what the caller receives (#1745: reporting the previous
-        # iterate's residual described a point nobody received, up to 8.5x better than the truth).
+        # `residual_norm` is measured at the iterate that enters this pass. That iterate is the one returned whenever
+        # the loop stops here, so the report is about what the caller receives.
         final_residual_norm = residual_norm
 
-        # Issue #1745: convergence is tested on the RESIDUAL, not on the step. A small step does not
-        # imply a root -- a stalled iteration produces one, and so does a large Jacobian. Measured before
-        # that change, on 1-D FDM_UPWIND solves, the step criterion accepted iterates whose HJB residual
-        # was 59-77x the requested tolerance at N=21 and 267-402x at N=41, worse under refinement.
+        # Convergence is read off the residual and not off the step: a stalled iteration or a large Jacobian gives a
+        # small step far from a root.
         if residual_norm <= threshold:
             converged = True
             break
 
-        # The budget is spent: this pass only measured the iterate being returned, so what the step computed
-        # from it -- finite or not -- is not why the solve stops.
+        # The budget is spent: this pass only measured the iterate being returned, so what the step computed from it,
+        # finite or not, is not why the solve stops.
         if iiter == max_newton_iterations:
             break
 
@@ -1836,36 +1678,23 @@ def solve_hjb_timestep_newton(
             stop_reason = "the Newton step produced a non-finite iterate"
             break
 
-        # `newton_hjb_step` returns an infinite step norm when it could not compute a step -- a non-finite
-        # residual or Jacobian, or a failed linear solve -- and hands the iterate back unchanged. Going on
-        # would spend the whole budget re-measuring one point and count each pass as a step.
+        # An infinite step norm says that no step could be computed: a non-finite residual or Jacobian, or a failed
+        # linear solve. The iterate came back unchanged, so going on would measure one point until the budget ran out.
         if not np.isfinite(step_norm):
             stop_reason = "the Newton step could not be computed"
             break
 
-        # No non-decrease guard (#1878). One stopped the loop as soon as a step failed to reduce the
-        # residual. On this monotone system Newton's first step routinely RAISES the residual and the
-        # iterates converge after it: on the 1-D smoke fixture at 6c0610d2, |r| went 1.1e+01, 2.4e+02,
-        # 5.7e+01, ... 1.1e-11 in 12 steps at t_idx 9, with an assembled Jacobian equal to the central
-        # difference of the residual (step 1e-7) to 7.5e-09. The guard read the overshoot as failure and
-        # returned the iterate after it -- worse than the start -- at three of ten steps, and Picard
-        # certified a fixed point 2.57 away in U from the one the same scheme reaches without it. Returning the best-seen
-        # iterate instead was also tried and reverted (#1745): on the multi-population fixture it handed
-        # back the input unchanged, an identity map that erased the coupling
-        # test_hjb_sees_cross_density_bug_1157 detects. A solve that does not converge within its budget
-        # now says so, and the coupled result does not report convergence over it.
+        # A step that raises the residual does not stop the loop. On the monotone system of the upwind momentum Newton's
+        # first step often raises it, and the iterates converge after that. Nor is the best iterate seen handed back in
+        # place of the last: that can be the start itself, a step that read neither the density nor the source.
         U_n_current_newton_iterate = U_n_next_newton_iterate
         steps += 1
 
-    # Issue #1745: this branch was a literal `pass`. The inner Newton could fail to converge and
-    # nothing said so -- `converged` is local and never returned, so no caller could see it, and
-    # the outer Picard loop treated a failed HJB solve exactly like a successful one.
     if not converged:
-        # A value the step read at its start state, U at t_{n+1} with the data and the density, that is non-finite
-        # makes the step fail; it is named here, at the decision it enters, by the residual re-assembled there. A
-        # non-finite value of the residual only at a state Newton's own iterates reach is not named: the failure goes to
-        # the owner's policy below (#2975; naming those is #2993). One that enters only the matrix, dp or jacobian=, is
-        # named where the matrix is built.
+        # A value the step read at its start state, U at t_{n+1} with the data and the density, that is non-finite makes
+        # the step fail. The residual is assembled once more there to name it. A residual that is non-finite only at a
+        # later iterate is not named, and the failure goes to the owner's policy below (#2993). A non-finite value that
+        # enters only the matrix, dp or jacobian=, is named where the matrix is built.
         start_state: dict[str, Any] = {
             "volatility_at_n": volatility_at_n,
             "use_upwind": use_upwind,
@@ -1887,9 +1716,7 @@ def solve_hjb_timestep_newton(
             source_callable=source_callable,
             **start_state,
         )
-        # The step count is the steps the returned iterate actually took. This printed
-        # `max_newton_iterations`, so a solve the guard stopped one step from its start read "after 30
-        # iterations" (#1878). What follows is the owner's: raise, or record and warn (#2644).
+        # The steps the returned iterate took, which can be fewer than the budget.
         report_inner_solve_failure(
             InnerSolveFailure(
                 t_idx=int(t_idx_n) if t_idx_n is not None else -1,
@@ -1905,62 +1732,26 @@ def solve_hjb_timestep_newton(
             steps_unit="Newton steps",
         )
 
-    # Enforce BC on solution (Issue #542)
-    # BC-aware Laplacian uses ghost cells for derivatives, but boundary values must be explicitly set.
-    # A periodic axis has no face to set (#3125).
+    # Newton's root holds the walls' conditions already, by its Dirichlet rows and its ghost cells. What follows writes
+    # the wall values of a Dirichlet and of a Robin condition. A periodic axis has no face.
     if bc is not None and 0 not in wrapped_axes(bc, problem.geometry):
         from mfgarchon.geometry.boundary.types import BCType
 
-        # Grid spacing from the geometry that owns it, not re-derived here. The re-derivation
-        # divided the domain span by the POINT count where the interval count is meant, giving
-        # 1/21 against a true 1/20 at Nx=21 -- off by Nx/(Nx-1), and worse on coarse grids. It was
-        # inert under no-flux (it multiplied g = 0) and live for Robin, where it enters the
-        # denominator `alpha + beta/dx`. Third known site of the node-count/interval-count
-        # confusion (#1889, #1896 item 8); asking the owner is what stops a fourth. (#1900)
         dx = float(problem.geometry.get_grid_spacing()[0])
 
-        # Left boundary - Issue #638: Use _get_bc_info_1d for Robin BC support
+        # Left wall
         left_type, left_value, left_alpha, left_beta = _get_bc_info_1d(bc, "left", current_time, problem.geometry)
 
         if left_type == BCType.DIRICHLET:
-            # Dirichlet: Set boundary value directly
+            # The value the wall's row already gave
             U_n_current_newton_iterate[0] = left_value
         elif left_type in (BCType.NEUMANN, BCType.NO_FLUX):
-            # Nothing to enforce: the residual's ghost padding already owns this condition, and
-            # overwriting u[0] afterwards destroys the root Newton just found. (#1900)
-            #
-            # ~~u[0] = u[1] - g*dx~~ stood here, a first-order one-sided form -- so with g = 0 it
-            # forced u[0] == u[1], which the residual never asked for. Measured on the repository's
-            # own smoke fixture: it changed the returned array on 50 of 50 inner solves and
-            # destroyed convergence on 11 of 11 that had achieved it. At t_idx=9, Newton converged
-            # to a residual of 4.424e-07 against a 1e-6 tolerance, reported success, and the array
-            # it returned had a residual of 4.338e-02 -- five orders worse, 4e+04 times the
-            # tolerance it had just certified. `converged` is True there, so the non-convergence
-            # warning is structurally blind to it.
-            #
-            # ~~Which of the two implementations owns the condition was measured ... O(h^2).~~
-            # [RETRACTED 2026-08-12 -- SUPERSEDED-BY: #1904] That measurement showed the two
-            # implementations approach the SAME LIMIT, which is a statement about their difference
-            # and not about either being right. The residual does NOT own this condition: the ghost
-            # is `u[-1] = u[0]`, a CELL-centred mirror on a NODE-centred grid, so the wall Laplacian
-            # converges to HALF the true value -- 0.4959 / 0.4990 / 0.49997 / 0.499984 at
-            # Nx = 21 / 81 / 161 / 321, against 0.9918 -> 0.99997 for the node-centred reflection
-            # `u[-1] = u[1]`. The wall equation is inconsistent, and this overwrite was compensating
-            # for it: deleting it destroys a first-order boundary correction and makes the answer
-            # measurably worse (L2 6-24%, wall node 1.1-3.2x). Fix #1904 first.
-            # [RESOLVED 2026-10-03 -- #1935] The ghost now mirrors about the wall node, `u[-1] = u[1] + 2h g`, and
-            # the wall Laplacian converges to the true value at order 2.00, so the residual's wall row carries
-            # the condition consistently. The overwrite stays deleted (#1902).
-            #
-            # Issue #1685's point survives: on the HJB side NO_FLUX *is* du/dn = 0, so it must not
-            # fall through to the `else` and raise. It is a distinct condition only on the FP side.
+            # Nothing to write: the residual's ghost row is u[-1] = u[1] + 2 h g, and a value written here would not be
+            # the root Newton found. On the HJB side a no-flux wall is du/dn = 0.
             pass
         elif left_type == BCType.ROBIN:
-            # Issue #638: Robin BC enforcement: alpha*u + beta*du/dn = g
-            # At left boundary, outward normal is -x, so du/dn = (u[0] - u[1])/dx
-            # alpha*u[0] + beta*(u[0] - u[1])/dx = g
-            # u[0]*(alpha + beta/dx) = g + beta*u[1]/dx
-            # u[0] = (g + beta*u[1]/dx) / (alpha + beta/dx)
+            # du/dn = (u[0] - u[1])/dx, so u[0] = (g + beta u[1]/dx) / (alpha + beta/dx). This is first order, where the
+            # ghost row is second order, and the array returned is not Newton's root (#2508).
             denom = left_alpha + left_beta / dx
             if abs(denom) > 1e-14:
                 u1 = U_n_current_newton_iterate[1]
@@ -1971,23 +1762,17 @@ def solve_hjb_timestep_newton(
                 f"Supported types: DIRICHLET, NEUMANN, NO_FLUX, ROBIN."
             )
 
-        # Right boundary - Issue #638: Use _get_bc_info_1d for Robin BC support
+        # Right wall
         right_type, right_value, right_alpha, right_beta = _get_bc_info_1d(bc, "right", current_time, problem.geometry)
 
         if right_type == BCType.DIRICHLET:
-            # Dirichlet: Set boundary value directly
+            # The value the wall's row already gave
             U_n_current_newton_iterate[-1] = right_value
         elif right_type in (BCType.NEUMANN, BCType.NO_FLUX):
-            # Deleted for the same reason as the left wall, and measured the same way: the residual
-            # owns du/dn = 0 through its ghost padding, and ~~u[-1] = u[-2] + g*dx~~ overwrote the
-            # converged value with a first-order restatement of it. See the left branch. (#1900)
+            # Nothing to write, as at the left wall.
             pass
         elif right_type == BCType.ROBIN:
-            # Issue #638: Robin BC enforcement: alpha*u + beta*du/dn = g
-            # At right boundary, outward normal is +x, so du/dn = (u[-1] - u[-2])/dx
-            # alpha*u[-1] + beta*(u[-1] - u[-2])/dx = g
-            # u[-1]*(alpha + beta/dx) = g + beta*u[-2]/dx
-            # u[-1] = (g + beta*u[-2]/dx) / (alpha + beta/dx)
+            # As at the left wall, with du/dn = (u[-1] - u[-2])/dx (#2508).
             denom = right_alpha + right_beta / dx
             if abs(denom) > 1e-14:
                 u_m2 = U_n_current_newton_iterate[-2]
@@ -2025,46 +1810,45 @@ def density_the_hjb_step_reads(M: Any, n: int) -> Any:
 
 
 def solve_hjb_system_backward(
-    M_density_from_prev_picard: np.ndarray,  # M_k in notebook
+    M_density_from_prev_picard: np.ndarray,
     U_final_condition_at_T: np.ndarray,
-    U_from_prev_picard: np.ndarray,  # U_k in notebook
+    U_from_prev_picard: np.ndarray,  # not read by the step
     problem: MFGProblem,
     max_newton_iterations: int | None = None,
     newton_tolerance: float | None = None,
     volatility: float | np.ndarray | None = None,  # the SDE volatility, not the diffusion
-    use_upwind: bool = True,  # Use the upwind momentum (True) or central (False)
-    bc: BoundaryConditions | None = None,  # Boundary conditions (Issue #542 fix)
-    domain_bounds: np.ndarray | None = None,  # Domain bounds for BC
-    bc_values: dict[str, float] | None = None,  # Issue #574: Per-boundary BC values
-    source_term: Callable | None = None,  # MMS verification: S(t, x_grid) -> values
-    cross_density=None,  # Issue #1071: stacked (Nt+1, K*Nx) cross-density trajectory (lock-faithful)
-    failures: list[InnerSolveFailure] | None = None,  # Issue #1878: collects every step that does not converge
-    numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,  # Issue #2313
-    on_failure: str = "raise",  # #2644: the owner's policy for a step that does not converge; "record" needs failures
-    volatility_kind: str | None = None,  # #2378 part 2a: 'field' for an array; a tensor is refused in 1-D
-    constraint: ConstraintProtocol | None = None,  # Issue #2036: projected onto after each step's Newton solve
+    use_upwind: bool = True,  # the upwind momentum, else the central one
+    bc: BoundaryConditions | None = None,
+    domain_bounds: np.ndarray | None = None,  # not read
+    bc_values: dict[str, float] | None = None,  # not read
+    source_term: Callable | None = None,  # S(t, x)
+    cross_density=None,  # (Nt+1, K*Nx), the populations' densities stacked
+    failures: list[InnerSolveFailure] | None = None,  # collects every step that does not converge
+    numerical_hamiltonian: NumericalHamiltonian = DEFAULT_NUMERICAL_HAMILTONIAN,
+    on_failure: str = "raise",  # or "record", which needs failures
+    volatility_kind: str | None = None,  # 'field' for an array; a tensor is refused in 1-D
+    constraint: ConstraintProtocol | None = None,  # each step's solution is projected onto it
     jacobian: BoundCallable | None = None,  # the caller's Newton matrix, bound to JACOBIAN_SLOTS
 ) -> np.ndarray:
     """
-    Solve HJB system backward in time using Newton's method.
+    Solve the 1-D HJB equation backward in time, one Newton solve per step (`solve_hjb_timestep_newton`).
 
     Args:
-        M_density_from_prev_picard: Density from previous Picard iteration
-        U_final_condition_at_T: Terminal condition for value function
-        U_from_prev_picard: Value function from previous Picard iteration
-        problem: MFG problem instance
-        max_newton_iterations: Maximum Newton iterations (new parameter name)
-        newton_tolerance: The inner stop's relative tolerance, rtol in `hjb_step_threshold`'s bound (#1885); None
-            is ``DEFAULT_NEWTON_TOLERANCE``
-        bc_values: Per-boundary Neumann BC values (Issue #574):
-            {"x_min": gradient_left, "x_max": gradient_right}
-            Default: None (standard BC with 0 gradient).
-        constraint: A variational-inequality constraint K (Issue #591). Each step's Newton solution is
-            projected onto K before the next, earlier step uses it, so the obstacle propagates backward
-            through the sweep. The terminal slice is the caller's and is neither projected nor
-            checked: the caller must pass one inside K. `HJBFDMSolver.solve_hjb_system` checks it
-            and refuses one outside (Issue #2036).
+        M_density_from_prev_picard: The density at the Nt + 1 time levels; step n reads `density_the_hjb_step_reads`
+        U_final_condition_at_T: The terminal value u(T, x)
+        U_from_prev_picard: Not read by the step; an array with a row per step
+        problem: The MFG problem
+        max_newton_iterations: Each step's budget, ``DEFAULT_NEWTON_MAX_ITERATIONS`` for None
+        newton_tolerance: The inner stop's relative tolerance, rtol in `hjb_step_threshold`'s bound; None is
+            ``DEFAULT_NEWTON_TOLERANCE``
+        bc_values: Not read
+        constraint: The set K of a variational inequality. Each step's Newton solution is projected onto K before the
+            next, earlier step uses it, so the obstacle propagates backward through the sweep. The terminal row is the
+            caller's and is neither projected nor checked here: the caller passes one inside K.
+            `HJBFDMSolver.solve_hjb_system` refuses one outside it.
         jacobian: `HJBFDMSolver`'s ``jacobian``, handed to each step.
+
+    A step whose u^{n+1} is not finite is not solved: its row is u^{n+1}.
     """
     volatility, volatility_kind = resolve_volatility_override(
         volatility, volatility_kind, problem=problem, consumer="1-D HJB-FDM (solve_hjb_system_backward)"
@@ -2076,53 +1860,46 @@ def solve_hjb_system_backward(
         )
     _checked_step_policy(on_failure, failures, "solve_hjb_system_backward")
 
-    # Set defaults if still None
     if max_newton_iterations is None:
         max_newton_iterations = DEFAULT_NEWTON_MAX_ITERATIONS
     newton_tolerance = checked_inner_tolerance(newton_tolerance, "newton_tolerance", "solve_hjb_system_backward")
-    bc = bound_to(bc, problem.geometry)  # once per solve, so no step copies it
+    bc = bound_to(bc, problem.geometry)  # once per solve, so that no step binds it
 
     Nt = problem.Nt + 1
     Nx = problem.geometry.get_grid_shape()[0]
 
-    # The terminal row is read before any work, and refused if not finite (#2975); HJBFDMSolver's door, which calls
-    # this, refuses it already, and a direct call meets the same rule. The density is judged by the step that reads it,
-    # and U_from_prev_picard is not read by the 1-D step.
+    # The terminal row is refused here if it is not finite, before any work. The density is judged by the step that
+    # reads it, and the 1-D step does not read U_from_prev_picard.
     refuse_a_non_finite_read(
         "solve_hjb_system_backward", "its entry", {"U_terminal": np.asarray(U_final_condition_at_T)}
     )
 
-    U_solution_this_picard_iter = np.zeros((Nt, Nx))  # U_new in notebook
+    U_solution_this_picard_iter = np.zeros((Nt, Nx))
     U_solution_this_picard_iter[Nt - 1, :] = U_final_condition_at_T
 
-    for n_idx_hjb in range(Nt - 2, -1, -1):  # Solves for U_solution_this_picard_iter at t_idx_n = n_idx_hjb
+    for n_idx_hjb in range(Nt - 2, -1, -1):
         U_n_plus_1_current_picard = U_solution_this_picard_iter[n_idx_hjb + 1, :]
 
         if not np.all(np.isfinite(U_n_plus_1_current_picard)):
             U_solution_this_picard_iter[n_idx_hjb, :] = U_n_plus_1_current_picard
             continue
 
-        # The step's density, own and stacked cross density alike, is the owner's level (#2557).
         M_n_prev_picard = density_the_hjb_step_reads(M_density_from_prev_picard, n_idx_hjb)
         cross_density_at_n = density_the_hjb_step_reads(cross_density, n_idx_hjb) if cross_density is not None else None
 
-        U_n_prev_picard = U_from_prev_picard[n_idx_hjb, :]  # U_k[n] from notebook
+        U_n_prev_picard = U_from_prev_picard[n_idx_hjb, :]
 
-        # Extract or evaluate diffusion using CoefficientField abstraction (Issue #1412: route
-        # through the single-source factory so a None override falls back to the problem's
-        # volatility as supplied). dimension=1: 1D path.
+        # With no override this is the problem's volatility as it was given
         diffusion = problem.get_diffusion_coefficient_field(override=volatility, field_name="volatility", dimension=1)
         grid = get_spatial_grid(problem)
         volatility_at_n = diffusion.evaluate_at(
             timestep_idx=n_idx_hjb, grid=grid, density=M_n_prev_picard, dt=problem.dt
         )
 
-        # Compute current time for time-dependent BCs
         current_time = n_idx_hjb * problem.dt
 
-        # Evaluate source term at current timestep (if provided)
         if source_term is not None:
-            x_grid = problem.geometry.get_spatial_grid()  # (Nx, d) ndarray
+            x_grid = problem.geometry.get_spatial_grid()  # (Nx, 1)
             source_at_n = evaluate_solver_source(
                 source_term, t=current_time, x=x_grid, dimension=problem.dimension, hjb_step=n_idx_hjb
             ).ravel()
@@ -2130,22 +1907,22 @@ def solve_hjb_system_backward(
             source_at_n = None
 
         U_new_n = solve_hjb_timestep_newton(
-            U_n_plus_1_current_picard,  # U_new[n+1]
-            U_n_prev_picard,  # U_k[n] (for Jacobian)
-            M_n_prev_picard,  # the density step n reads
+            U_n_plus_1_current_picard,
+            U_n_prev_picard,
+            M_n_prev_picard,
             problem,
             max_newton_iterations=max_newton_iterations,
             newton_tolerance=newton_tolerance,
             t_idx_n=n_idx_hjb,
-            volatility_at_n=volatility_at_n,  # the volatility at t_n
-            use_upwind=use_upwind,  # Pass advection scheme flag
-            bc=bc,  # Pass BC for Issue #542 fix
+            volatility_at_n=volatility_at_n,
+            use_upwind=use_upwind,
+            bc=bc,
             domain_bounds=domain_bounds,
             current_time=current_time,
-            bc_values=bc_values,  # Issue #574: Per-boundary BC values
+            bc_values=bc_values,
             source_term=source_at_n,
             source_callable=source_term,
-            cross_density_at_n=cross_density_at_n,  # Issue #1071
+            cross_density_at_n=cross_density_at_n,
             failures=failures,
             on_failure=on_failure,
             numerical_hamiltonian=numerical_hamiltonian,
@@ -2155,7 +1932,6 @@ def solve_hjb_system_backward(
             U_new_n = projected_onto(constraint, U_new_n, f"t={current_time:g}")
         U_solution_this_picard_iter[n_idx_hjb, :] = U_new_n
 
-        # Check for NaN introduction during Newton step
         if not np.all(np.isfinite(U_solution_this_picard_iter[n_idx_hjb, :])):
             logger.warning("U_solution became NaN after Newton step for t_idx_n=%d", n_idx_hjb)
 

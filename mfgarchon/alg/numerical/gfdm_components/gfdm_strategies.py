@@ -1,50 +1,26 @@
 """
-GFDM Strategy Pattern: Modular Differential Operators and Boundary Handlers.
+Derivative operators on a point cloud, and boundary handlers for a caller's own assembly.
 
-This module implements the Strategy Pattern for GFDM (Generalized Finite Difference
-Method) to cleanly separate:
-1. **DifferentialOperator**: Geometric derivative weight computation
-2. **BoundaryHandler**: Boundary condition enforcement (Row Replacement vs Ghost)
-
-Architecture Overview:
----------------------
     DifferentialOperator (ABC)
-    ├── TaylorOperator     - Standard GFDM (Taylor polynomial + WLS)
-    └── UpwindOperator     - Flow-biased stencils for advection
+    ├── TaylorOperator     - GFDM: Taylor polynomial and weighted least squares
+    └── UpwindOperator     - the same on stencils biased against the flow
 
     BoundaryHandler (ABC)
-    ├── DirectCollocationHandler  - Row Replacement (recommended)
-    └── GhostNodeHandler          - Legacy ghost particles
+    ├── DirectCollocationHandler  - replaces a boundary node's row by its condition
+    └── GhostNodeHandler          - does nothing: the condition is to be in the function values
+
+HJBGFDMSolver uses TaylorOperator, and assembles its boundary rows itself.
 
 Usage:
-------
-    from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import (
-        create_operator,
-        create_bc_handler,
-        TaylorOperator,
-        DirectCollocationHandler,
-    )
 
-    # Factory pattern (recommended)
+    from mfgarchon.alg.numerical.gfdm_components.gfdm_strategies import create_bc_handler, create_operator
+
     operator = create_operator(points, delta=0.1, method="direct")
-    bc_handler = create_bc_handler(method="direct")
-
-    # Direct instantiation
-    operator = TaylorOperator(points, delta=0.1, taylor_order=2)
-    bc_handler = DirectCollocationHandler()
-
-    # In solver
     grad = operator.gradient(u)
     lap = operator.laplacian(u)
+
+    bc_handler = create_bc_handler(method="direct")
     bc_handler.apply_to_matrix(A, b, boundary_indices, operator, bc_config)
-
-References:
-----------
-- docs/development/GFDM_BC_INVESTIGATION_REPORT.md (Sections 11, 12)
-- GitHub Issue #524
-
-Author: MFGarchon Development Team
-Created: 2025-12-18
 """
 
 from __future__ import annotations
@@ -66,8 +42,6 @@ if TYPE_CHECKING:
 # =============================================================================
 # Numerical Tolerance Constants
 # =============================================================================
-# Centralized tolerance values for consistent numerical behavior across the module.
-# These values form a hierarchy from machine precision to user-facing thresholds.
 
 # Near-zero checks (distances, denominators)
 ZERO_TOL = 1e-14
@@ -75,30 +49,15 @@ ZERO_TOL = 1e-14
 # SVD singular value cutoff for rank determination
 SVD_TOL = 1e-12
 
-# Condition number threshold for the "ill-conditioned" *diagnostic warning*
-# (Issue #1084). This is WARN-ONLY: `_validate_stencils` never rejects a stencil
-# for ill-conditioning (it returns valid=True regardless, see the comment at the
-# `ill_conditioned_points` branch), so the computed weights — and hence every
-# numerical result — are independent of this value. It only controls when a
-# diagnostic UserWarning is emitted.
+# Condition number above which a stencil is reported as ill-conditioned, in a warning. It decides nothing else: such a
+# stencil is used, and its weights are the same.
 #
-# Accuracy implication of the chosen level. For the (least-squares Taylor)
-# system A x = b solved for the stencil weights, the relative weight error is
-# bounded by kappa(A) * u with float64 unit roundoff u ~ 1.1e-16, so the weights
-# lose ~log10(kappa) digits: reliable_digits ~ 16 - log10(kappa). At the current
-# 1e12 the weights retain only ~4 reliable digits, which at realistic grids
-# (h ~ 1e-2..1e-3, O(h^2) truncation ~ 1e-4..1e-6) is on par with the truncation
-# error a stencil claims to achieve — i.e. conditioning up to 1e12 is *permitted*
-# and the advertised order can be masked by weight roundoff without any warning.
-#
-# Kept at 1e12 (not tightened to ~1e8) deliberately: the gate is warn-only so a
-# tighter value would not improve accuracy, only change diagnostics; the
-# narrower band is documented per-level in `get_condition_numbers` (Notes), and a
-# tightening attempt (PR #1341) was reverted. Callers needing a stricter audit
-# can pass `cond_threshold` explicitly to `_validate_stencils`.
+# The relative error of the weights is bounded by about the condition number times 1.1e-16, so at 1e12 they can be down
+# to about 4 reliable digits, which can be on par with the truncation error, and a stencil below the threshold gives no
+# warning. `_validate_stencils(cond_threshold=)` takes a stricter value.
 COND_THRESHOLD = 1e12
 
-# PHS singularity epsilon (added to r for r^m)
+# Added to r in the PHS weights r^m
 PHS_EPSILON = 1e-14
 
 # =============================================================================
@@ -108,21 +67,11 @@ PHS_EPSILON = 1e-14
 
 class DifferentialOperator(ABC):
     """
-    Abstract Strategy for computing spatial derivatives on point clouds.
+    Spatial derivatives on a point cloud, for collocation (strong form) methods.
 
-    This interface is generic for all **collocation methods** (Strong Form):
-    - FDM (Finite Difference Method)
-    - GFDM (Generalized FDM)
-    - RBF-FD (Radial Basis Function - Finite Difference)
-    - Spectral Collocation
-
-    NOT for weak-form methods (FEM, FVM) which require element stiffness matrices.
-
-    The key property is that derivatives are computed as weighted sums over a local
-    stencil. Implementations may differ in what the weights multiply -- raw values
-    `u(x_j)`, or deviations `u(x_j) - u(x_i)` -- so the form is not shared and the
-    caller owes a row closure. See `get_derivative_weights` for the contract; writing
-    one of the two forms here as if it were universal is what Issue #2081 was about.
+    A derivative is a weighted sum over a local stencil. Implementations may differ in what the weights multiply --
+    raw values `u(x_j)`, or deviations `u(x_j) - u(x_i)` -- so the form is not shared and the caller owes a row
+    closure. See `get_derivative_weights` for the contract.
 
     Subclasses must implement:
     - gradient(u): Compute gradient at all points
@@ -206,14 +155,10 @@ class DifferentialOperator(ABC):
         index can appear twice in a stencil with different displacements and different
         weights. Assignment keeps the last and silently drops the rest.
 
-        That closure is **mandatory** for deviation weights and **idempotent**
-        for raw-value ones -- closing a row that already sums to zero returns
-        it unchanged -- so applying it unconditionally is correct for every
-        operator here, and for any future one under either convention. A
-        consumer that skips it is correct only for raw-value weights, and
-        nothing in the returned dict will tell it which it was handed
-        (Issue #2081; pinned by
-        ``tests/unit/test_alg/test_gfdm_operator_weight_contract_2081.py``).
+        That closure is **mandatory** for deviation weights and **idempotent** for raw-value ones -- closing a row
+        that already sums to zero returns it unchanged -- so applying it unconditionally is correct for every operator
+        here, and for any future one under either convention. A consumer that skips it is correct only for raw-value
+        weights, and nothing in the returned dict will tell it which it was handed.
 
         Args:
             point_idx: Index of the center point
@@ -230,16 +175,7 @@ class DifferentialOperator(ABC):
 
 class BoundaryHandler(ABC):
     """
-    Abstract Strategy for enforcing boundary conditions.
-
-    Boundary handlers modify the linear system (A, b) to enforce BCs at
-    boundary points. Different strategies:
-
-    - **DirectCollocationHandler** (Row Replacement):
-      Clear PDE row, insert BC equation. Recommended for robustness.
-
-    - **GhostNodeHandler** (Legacy):
-      Use ghost particles to enforce BC implicitly. Can corrupt derivatives.
+    Enforces boundary conditions on a linear system (A, b) and on its residual.
 
     The handler receives:
     - The system matrix A and RHS vector b
@@ -297,62 +233,37 @@ class BoundaryHandler(ABC):
 
 
 # =============================================================================
-# TaylorOperator: Standard GFDM with Taylor Polynomial Basis
+# TaylorOperator: Taylor polynomial and weighted least squares
 # =============================================================================
 
 
 class TaylorOperator(DifferentialOperator):
     """
-    Standard GFDM operator using Taylor polynomial basis and weighted least squares.
+    GFDM operator: a Taylor polynomial at each point, fitted to its neighbors by weighted least squares.
 
-    This is the core GFDM implementation WITHOUT ghost particle logic.
-    Ghost particles are handled separately by BoundaryHandler.
-
-    Mathematical Background:
-    -----------------------
     Taylor expansion around x_i:
         f(x_j) = f(x_i) + grad f|_i . (x_j - x_i) + (1/2)(x_j - x_i)^T H|_i (x_j - x_i) + ...
 
-    Weighted least squares problem:
-        min_coeffs sum_j w(r_ij) [f(x_j) - sum_alpha c_alpha phi_alpha(x_j - x_i)]^2
+    The derivatives c_beta, 1 <= |beta| <= taylor_order, minimise
+        sum_j w(r_ij) [f(x_j) - f(x_i) - sum_beta c_beta (x_j - x_i)^beta / beta!]^2
 
-    Result: Derivative as linear combination of neighbor values
-        df/dx|_i = sum_j w_ij f(x_j)
+    so that a derivative is a combination of deviations from the center's value:
+        df/dx|_i = sum_j w_ij (f(x_j) - f(x_i))
 
-    Row Sum Properties:
-    ------------------
-    For a properly constructed stencil, the gradient weights should sum to zero:
-        sum_j w^grad_{k,j} = 0  for each dimension k
+    `gradient` and `laplacian` are therefore zero on a constant, at a boundary point as at an interior one. The
+    weights themselves do not sum to zero: see `get_derivative_weights`.
 
-    This is the "translation invariance" property: adding a constant to u
-    should not change the gradient.
+    It applies no boundary condition and holds no ghost points but the periodic images.
 
-    **At boundaries**: This property may be violated when the neighborhood is
-    asymmetric (truncated by the boundary). The row sum violation magnitude
-    indicates how much the constant-preservation property is lost.
+    A point with fewer neighbors than derivatives has no stencil: the constructor warns, its rows of `gradient` and
+    `laplacian` are zero, and `get_derivative_weights` returns None there. A point whose neighbors do not determine
+    every derivative is warned of too, and takes the least-squares solution of least norm.
 
-    For Laplacian weights, the row sum has no universal value (it depends on
-    the mesh and weights), but should be consistent across similar points.
-
-    Use `get_weights_at_point(i)` to inspect weights and check row sums.
-
-    Boundary Conditioning (Issue #529):
-    -----------------------------------
-    Near domain boundaries, stencils become poorly conditioned due to:
-    - Asymmetric neighbor distribution (truncated by boundary)
-    - Fewer available neighbors
-    - Translation invariance loss (row sum violation)
-
-    Use `get_boundary_conditioning_analysis(domain_bounds)` to diagnose if
-    boundary points cause ill-conditioning. If so, consider:
-    - Increasing delta (neighborhood radius)
-    - Using adaptive neighborhoods
-    - Adding ghost nodes via BoundaryHandler
+    Near a domain boundary the neighbors lie on one side and are fewer, so stencils are worse conditioned there;
+    `get_boundary_conditioning_analysis` compares the two groups. A larger delta, or `adaptive_params`, gives such a
+    point more neighbors.
 
     Attributes:
-        _points: Collocation points, shape (n_points, dimension)
-        _n_points: Number of collocation points
-        _dimension: Spatial dimension
         delta: Neighborhood radius
         taylor_order: Order of Taylor expansion (1 or 2)
         multi_indices: List of derivative multi-indices
@@ -374,7 +285,7 @@ class TaylorOperator(DifferentialOperator):
         visibility_margin: float = 0.0,
     ):
         """
-        Initialize Taylor operator with precomputed structure.
+        Build the neighborhoods, the stencils and the sparse matrices.
 
         Args:
             points: Collocation points, shape (n_points, dimension)
@@ -382,37 +293,30 @@ class TaylorOperator(DifferentialOperator):
                 if adaptive_params provided)
             taylor_order: Order of Taylor expansion (1 or 2)
             weight_function: Weight function type ("wendland", "gaussian", "uniform")
-            weight_scale: Scale parameter for weight function
-            k_neighbors: Number of neighbors for k-NN mode (auto-computed if None,
-                or ignored if adaptive_params provided)
+            weight_scale: Not read. The kernel's length is delta, or 1.01 times the farthest neighbor's distance where
+                "hybrid" or adaptive_params takes the k nearest points.
+            k_neighbors: Number of neighbors in "knn" mode and the least number in "hybrid". None: 3 times the number
+                of derivatives. Raised to the number of derivatives plus one. Ignored if adaptive_params provided.
             neighborhood_mode: Neighborhood selection strategy:
-                - "radius": Use all points within delta
+                - "radius": Use the points within delta
                 - "knn": Use exactly k nearest neighbors
                 - "hybrid": Use delta, but ensure at least k neighbors (default)
                 - "adaptive": Use per-point (k, delta) from adaptive_params
-            geometry: Geometry object implementing SupportsPeriodic protocol for
-                periodic domains (e.g., Hyperrectangle with periodic_dims).
-                If provided and periodic, enables wrap-around neighbor search.
-                Issue #711.
-            adaptive_params: Optional tuple (k_arr, delta_arr) of per-point arrays
-                from compute_adaptive_gfdm_params(). When provided, enables
-                per-point adaptive neighborhoods where each point has its own
-                (k, delta) values. This provides better boundary/corner handling.
-                Sets neighborhood_mode="adaptive" automatically.
-            obstacle_sdf: Optional callable ``f(x) -> NDArray`` giving the signed
-                distance to the obstacle region (Issue #1124). Convention:
-                ``obstacle_sdf(x) < 0`` means x is INSIDE obstacle. When provided,
-                neighbors whose line of sight to the center crosses an obstacle
-                are excluded from the stencil. This makes ``D_lap`` / ``D_grad``
-                respect domain connectivity in thin-wall geometries where
-                ``delta`` exceeds wall thickness. Same convention as
-                ``NeighborhoodBuilder.obstacle_sdf`` — pass the SDF of the
-                obstacle region (e.g., ``UnionDomain(...).signed_distance``),
-                not the navigable domain.
-            visibility_samples: Number of interior samples per stencil edge for
-                visibility check. Default 10 (sufficient for convex obstacles).
+            geometry: Geometry object implementing SupportsPeriodic protocol for periodic domains (e.g.,
+                Hyperrectangle with periodic_dims). If provided and periodic, enables wrap-around neighbor search.
+            adaptive_params: Optional tuple (k_arr, delta_arr) of per-point arrays from
+                compute_adaptive_gfdm_params(). When provided, each point has its own (k, delta), and
+                neighborhood_mode is "adaptive".
+            obstacle_sdf: Optional callable ``f(x) -> NDArray`` giving the signed distance to the obstacle region.
+                Convention: ``obstacle_sdf(x) < 0`` means x is INSIDE obstacle. When provided, neighbors whose line of
+                sight to the center crosses an obstacle are excluded from the stencil, so that no derivative couples
+                two sides of a wall thinner than ``delta``. Same convention as ``NeighborhoodBuilder.obstacle_sdf`` —
+                pass the SDF of the obstacle region (e.g., ``UnionDomain(...).signed_distance``), not the navigable
+                domain.
+            visibility_samples: Number of interior samples per stencil edge for visibility check. Default 10. An
+                obstacle thinner than the sample spacing can be missed.
             visibility_margin: Safety margin for visibility filter; edges with
-                any sample at ``obstacle_sdf < margin`` are blocked. Default 0.0.
+                any sample at ``obstacle_sdf <= margin`` are blocked. Default 0.0.
         """
         self._points = np.asarray(points)
         self._n_points, self._dimension = self._points.shape
@@ -424,7 +328,6 @@ class TaylorOperator(DifferentialOperator):
         self._visibility_samples = int(visibility_samples)
         self._visibility_margin = float(visibility_margin)
 
-        # Handle adaptive parameters mode
         if adaptive_params is not None:
             k_arr, delta_arr = adaptive_params
             if len(k_arr) != self._n_points or len(delta_arr) != self._n_points:
@@ -435,7 +338,7 @@ class TaylorOperator(DifferentialOperator):
             self._k_arr = np.asarray(k_arr, dtype=int)
             self._delta_arr = np.asarray(delta_arr)
             self.neighborhood_mode = "adaptive"
-            # Store representative scalars for compatibility (mean values)
+            # Representative scalars: the means
             self.delta = float(np.mean(self._delta_arr))
             self.k_neighbors = int(np.mean(self._k_arr))
         else:
@@ -443,37 +346,29 @@ class TaylorOperator(DifferentialOperator):
             self._delta_arr = None
             self.neighborhood_mode = neighborhood_mode
             self.delta = delta
-            # Compute k_neighbors from Taylor order if not provided
-            # Formula: k = ρ × n_derivatives where n_derivatives = C(d+p, p) - 1
-            # Uses unified design with overdetermination ratio ρ = 3.0
+            # k = 3 x the number of derivatives, C(d+p, p) - 1
             n_monomials = self._count_monomials(self._dimension, taylor_order)
-            n_derivatives = n_monomials - 1  # Exclude constant term
+            n_derivatives = n_monomials - 1
             if k_neighbors is None:
-                overdetermination = 3.0  # Unified design parameter
+                overdetermination = 3.0
                 self.k_neighbors = int(overdetermination * n_derivatives)
             else:
-                # User-provided k must be at least n_derivatives + 1 for overdetermination
+                # One more than the number of derivatives, since the center is counted and gives no equation
                 self.k_neighbors = max(k_neighbors, n_derivatives + 1)
 
-        # Check if geometry supports periodicity (Issue #711)
-        # Use isinstance() with Protocol per CLAUDE.md standards (no hasattr duck typing)
         from mfgarchon.geometry.protocols import SupportsPeriodic
 
         self._is_periodic = isinstance(geometry, SupportsPeriodic) and len(geometry.periodic_dimensions) > 0
 
-        # Build multi-index set for Taylor expansion
         self.multi_indices = self._build_multi_indices()
         self.n_derivatives = len(self.multi_indices)
 
-        # Precompute neighbor structure (NO ghost particles)
         self._build_neighborhoods()
 
-        # Precompute Taylor matrices and validate stencil quality
         self._build_taylor_matrices()
         self._validate_stencils()
 
-        # Pre-assemble global sparse derivative matrices (Issue #932)
-        # Runtime gradient/laplacian become single sparse matmuls
+        # One sparse matrix per derivative, so that gradient and laplacian are matrix products
         self._gradient_matrices: list | None = None
         self._laplacian_matrix = None
         self._preassemble_sparse_matrices()
@@ -527,17 +422,14 @@ class TaylorOperator(DifferentialOperator):
         return multi_indices
 
     # =========================================================================
-    # Periodic Domain Support (Issue #711)
-    # Delegates to geometry.SupportsPeriodic protocol methods
+    # Periodic Domain Support
     # =========================================================================
 
     def _wrap_displacement(self, delta_x: np.ndarray) -> np.ndarray:
-        """Wrap a displacement to the minimum image, from what the protocol declares.
+        """Wrap a displacement to the minimum image.
 
-        `get_periods()` rather than a `wrap_displacement` method: the former is promised by
-        `SupportsPeriodic`, which is what `_is_periodic` above tests for, while the latter was
-        implemented by exactly one geometry. `TensorProductGrid` satisfies the protocol and has no
-        such method, so a periodic grid passed the guard and then raised AttributeError (#1841).
+        It asks the geometry for `get_periods()`, which `SupportsPeriodic` promises; a `wrap_displacement` method
+        is not in that protocol.
         """
         if not self._is_periodic:
             return delta_x
@@ -550,29 +442,24 @@ class TaylorOperator(DifferentialOperator):
         if not self._is_periodic:
             return self._points, np.arange(self._n_points)
 
-        # Issue #711: Call periodic utility (parallel to enforcement.py)
-        # Geometry provides protocol info (bounds, periodic_dims), utility does work
         from mfgarchon.geometry.boundary.periodic import create_periodic_ghost_points
 
-        # Issue #1056: uniform get_bounds() accessor; create_periodic_ghost_points takes the
-        # (d, 2) form, so rebuild it from (mins, maxs).
+        # create_periodic_ghost_points takes the (d, 2) form of the bounds
         bounds = np.column_stack(self._geometry.get_bounds())
         periodic_dims = self._geometry.periodic_dimensions
         return create_periodic_ghost_points(self._points, bounds, periodic_dims)
 
     def _build_neighborhoods(self):
         """Build neighborhood structure for all points."""
-        # For periodic domains, use augmented points for tree search
         augmented_points, original_indices = self._get_augmented_points_for_tree()
         tree = cKDTree(augmented_points)
 
         self.neighborhoods: list[dict] = []
         self._hybrid_expanded_count = 0
         self._visibility_filtered_count = 0
-        self._visibility_filtered_min_kept = self._n_points  # tracks worst-case stencil size
+        self._visibility_filtered_min_kept = self._n_points  # the smallest stencil the filter left
 
         for i in range(self._n_points):
-            # Get per-point k and delta for adaptive mode
             if self.neighborhood_mode == "adaptive":
                 k_i = self._k_arr[i]
                 delta_i = self._delta_arr[i]
@@ -590,16 +477,15 @@ class TaylorOperator(DifferentialOperator):
                 aug_neighbor_points = augmented_points[aug_neighbor_indices]
                 distances = np.linalg.norm(aug_neighbor_points - self._points[i], axis=1)
             elif self.neighborhood_mode == "adaptive":
-                # Adaptive mode: use per-point (k, delta) with hybrid strategy
                 aug_neighbor_indices = tree.query_ball_point(self._points[i], delta_i)
                 aug_neighbor_indices = np.array(aug_neighbor_indices)
 
                 if len(aug_neighbor_indices) < k_i:
-                    # Fallback to k-NN if not enough neighbors in delta
+                    # Too few neighbors within delta: the k nearest
                     distances, aug_neighbor_indices = tree.query(self._points[i], k=k_i)
                     aug_neighbor_indices = np.array(aug_neighbor_indices)
                     distances = np.array(distances)
-                    # Expand delta to include all k neighbors (for weight computation)
+                    # The kernel's support reaches past the k-th neighbor
                     delta_i = distances.max() * 1.01
                     self._hybrid_expanded_count += 1
                 else:
@@ -611,29 +497,24 @@ class TaylorOperator(DifferentialOperator):
                 aug_neighbor_indices = np.array(aug_neighbor_indices)
 
                 if len(aug_neighbor_indices) < k_i:
-                    # k-NN fallback: find k neighbors beyond original delta
+                    # Too few neighbors within delta: the k nearest
                     distances, aug_neighbor_indices = tree.query(self._points[i], k=k_i)
                     aug_neighbor_indices = np.array(aug_neighbor_indices)
                     distances = np.array(distances)
-                    # Expand delta to include all k neighbors (for weight computation)
+                    # The kernel's support reaches past the k-th neighbor
                     delta_i = distances.max() * 1.01
                     self._hybrid_expanded_count += 1
                 else:
                     aug_neighbor_points = augmented_points[aug_neighbor_indices]
                     distances = np.linalg.norm(aug_neighbor_points - self._points[i], axis=1)
 
-            # Map augmented indices back to original point indices
             neighbor_indices = original_indices[aug_neighbor_indices]
 
-            # Get neighbor points from augmented cloud (preserves ghost positions for delta_x)
+            # The periodic images' own positions, for the displacements
             neighbor_points = augmented_points[aug_neighbor_indices]
 
-            # Issue #1124: visibility filter at operator level. Without this,
-            # ``get_derivative_weights(i)`` returns weights on a stencil whose
-            # edges may cross obstacles, and the assembled ``D_lap`` / ``D_grad``
-            # couple values through walls. The NeighborhoodBuilder layered on
-            # top re-applies this filter, but the pre-assembled operator-side
-            # sparse matrices come straight from these stencils.
+            # The filter acts here, since the sparse matrices are assembled from these stencils. NeighborhoodBuilder
+            # applies it to its own.
             if self._obstacle_sdf is not None and len(neighbor_indices) > 0:
                 from mfgarchon.geometry.visibility import filter_visible_neighbors
 
@@ -654,11 +535,11 @@ class TaylorOperator(DifferentialOperator):
 
             self.neighborhoods.append(
                 {
-                    "indices": neighbor_indices,  # Original indices (for value lookup)
-                    "points": neighbor_points,  # Augmented points (for delta_x)
+                    "indices": neighbor_indices,  # indices into the cloud, to look values up
+                    "points": neighbor_points,  # positions, periodic images included
                     "distances": distances,
                     "size": len(neighbor_indices),
-                    "delta": delta_i,  # Store per-point delta for weight computation
+                    "delta": delta_i,  # the kernel's support at this point
                 }
             )
 
@@ -712,15 +593,12 @@ class TaylorOperator(DifferentialOperator):
                 self.taylor_matrices.append(None)
                 continue
 
-            # Build Taylor expansion matrix A
             A = np.zeros((n_neighbors, self.n_derivatives))
             center_point = self._points[i]
             neighbor_points = neighborhood["points"]
 
             for j, neighbor_point in enumerate(neighbor_points):
-                # Issue #711: Use wrapped displacement for periodic domains
-                # For non-periodic: delta_x = neighbor - center (standard)
-                # For periodic: delta_x wraps to [-L/2, L/2] (shortest path)
+                # On a periodic axis, the shortest displacement
                 delta_x = self._wrap_displacement(neighbor_point - center_point)
 
                 for k, beta in enumerate(self.multi_indices):
@@ -732,26 +610,22 @@ class TaylorOperator(DifferentialOperator):
                             factorial *= math.factorial(beta[dim])
                     A[j, k] = term / factorial
 
-            # Compute weights (use per-point delta for adaptive mode)
             delta_i = neighborhood.get("delta", self.delta)
             weights = self._compute_weights(neighborhood["distances"], delta=delta_i)
             W = np.diag(weights)
             sqrt_W = np.sqrt(W)
 
-            # SVD decomposition for numerical stability
             WA = sqrt_W @ A
             try:
                 U, S, Vt = np.linalg.svd(WA, full_matrices=False)
                 rank = np.sum(SVD_TOL < S)
 
-                # Handle rank=0 as failure (all singular values below threshold)
-                # This prevents empty arrays in subsequent computations
+                # Every singular value is below the cutoff: no stencil
                 if rank == 0:
                     self.taylor_matrices.append(None)
                     continue
 
-                # Compute condition number from singular values
-                # κ = σ_max / σ_min (only consider non-zero singular values)
+                # Over the singular values kept
                 if S[rank - 1] > ZERO_TOL:
                     cond = S[0] / S[rank - 1]
                 else:
@@ -774,21 +648,13 @@ class TaylorOperator(DifferentialOperator):
 
     def _validate_stencils(self, weight_threshold: float = 0.01, cond_threshold: float = COND_THRESHOLD) -> bool:
         """
-        Validate stencil quality after construction.
-
-        Checks that all points have sufficient rank in their Taylor matrices
-        to compute the requested derivatives. Also checks for ill-conditioned
-        stencils. Emits warnings if issues are found.
+        Warn of points whose stencil does not determine every derivative, and of ill-conditioned ones.
 
         Args:
-            weight_threshold: Neighbors with weight < threshold * max_weight
-                are considered ineffective. Default 0.01 (1% of max).
-            cond_threshold: Condition numbers above this trigger the
-                ill-conditioned *diagnostic warning*. Default 1e12 (~4 reliable
-                float64 digits in the solved weights; reliable_digits ~ 16 -
-                log10(kappa)). This is warn-only and does NOT affect the returned
-                validity or any computed result (see COND_THRESHOLD, Issue #1084).
-                Pass a smaller value (e.g. 1e8 for ~8 digits) for a stricter audit.
+            weight_threshold: Neighbors with weight <= threshold * max_weight are not counted as effective in the
+                message. Default 0.01.
+            cond_threshold: Condition numbers above this are warned of; nothing else depends on it (see
+                COND_THRESHOLD).
 
         Returns:
             True if all stencils are valid, False if any are degenerate
@@ -796,15 +662,9 @@ class TaylorOperator(DifferentialOperator):
             only emits a warning.
 
         Notes:
-            Degenerate stencils occur when effective data points < n_derivatives.
-            "Effective" means neighbors with weight above threshold (compact
-            support kernels like Wendland zero out distant neighbors).
-
-            Minimum data points needed for taylor_order p in dimension d:
-              n_min = C(d+p, p) = (d+p)! / (d! * p!)
-
-            Examples (taylor_order=2):
-              1D: 3 points,  2D: 6 points,  3D: 10 points
+        A stencil needs at least C(d+p, p) points of nonzero weight, the center included, for taylor_order p in
+        dimension d: 3 in 1D, 6 in 2D and 10 in 3D at order 2. A Wendland kernel gives a neighbor at or beyond its
+        length the weight 0, "cubic_spline" one at or beyond twice its length (see ``weight_scale`` in the constructor).
         """
         import warnings
 
@@ -822,7 +682,6 @@ class TaylorOperator(DifferentialOperator):
             cond = taylor_data.get("condition_number", np.inf)
 
             if rank < self.n_derivatives:
-                # Count effective neighbors
                 W = taylor_data.get("W")
                 if W is not None:
                     weights = np.diag(W)
@@ -833,7 +692,6 @@ class TaylorOperator(DifferentialOperator):
                 n_total = self.neighborhoods[i]["size"]
                 degenerate_points.append((i, "rank_deficient", rank, n_total, n_effective, cond))
             elif cond > cond_threshold:
-                # Stencil is full rank but ill-conditioned
                 n_total = self.neighborhoods[i]["size"]
                 ill_conditioned_points.append((i, cond, n_total))
 
@@ -863,7 +721,7 @@ class TaylorOperator(DifferentialOperator):
             warnings.warn("\n".join(msg_lines), UserWarning, stacklevel=3)
 
         if ill_conditioned_points:
-            # Don't mark as invalid for ill-conditioning alone, just warn
+            # Ill-conditioned stencils are used, so they do not make the result False
             n_issues = len(ill_conditioned_points)
             examples = ill_conditioned_points[:3]
             cond_stats = self.get_condition_numbers()
@@ -887,34 +745,29 @@ class TaylorOperator(DifferentialOperator):
 
     def _compute_weights(self, distances: np.ndarray, delta: float | None = None) -> np.ndarray:
         """
-        Compute weights based on distance using kernel infrastructure.
-
-        Integrates with mfgarchon.utils.numerical.kernels for a unified
-        kernel interface. Supported kernels:
+        Least-squares weights of neighbors at the given distances. Supported kernels:
         - "wendland_c0", "wendland_c2", "wendland_c4", "wendland_c6"
         - "gaussian"
         - "cubic_spline", "quintic_spline"
         - "cubic", "quartic"
         - "uniform" (special case: all weights = 1)
-        - "phs" (Polyharmonic Spline: r^m, no shape parameter)
-
-        For backward compatibility, "wendland" maps to "wendland_c4".
+        - "phs", "phs3", "phs5" (Polyharmonic Spline: r^m, with m = 3 for "phs")
+          "wendland" is "wendland_c4". A PHS weight grows with the distance.
 
         Args:
             distances: Distance array to neighbors
-            delta: Support radius for kernel. If None, uses self.delta.
-                For adaptive mode, pass the per-point delta.
+            delta: The kernel's length: the support radius of a Wendland kernel, half that of "cubic_spline" and a
+                third of that of "quintic_spline". If None, self.delta.
         """
         if delta is None:
             delta = self.delta
 
-        # Uniform weights (special case, not a kernel)
         if self.weight_function == "uniform":
             return np.ones_like(distances)
 
-        # Polyharmonic Spline: φ(r) = r^m (no shape parameter to tune)
+        # Polyharmonic Spline: r^m, which has no support radius
         if self.weight_function.startswith("phs"):
-            # Parse order: "phs" -> m=3, "phs3" -> m=3, "phs5" -> m=5
+            # "phs" is m=3
             if self.weight_function == "phs":
                 m = 3
             else:
@@ -922,15 +775,12 @@ class TaylorOperator(DifferentialOperator):
                     m = int(self.weight_function[3:])
                 except ValueError:
                     m = 3
-            # Add small epsilon to avoid r=0 singularity
             return (distances + PHS_EPSILON) ** m
 
-        # Map backward-compatible names
         kernel_name = self.weight_function
         if kernel_name == "wendland":
-            kernel_name = "wendland_c4"  # C^4 is the default (good balance)
+            kernel_name = "wendland_c4"
 
-        # Create kernel and evaluate
         try:
             kernel = create_kernel(kernel_name, dimension=self._dimension)
             return kernel(distances, h=delta)
@@ -950,12 +800,10 @@ class TaylorOperator(DifferentialOperator):
         neighborhood = self.neighborhoods[point_idx]
         neighbor_indices = neighborhood["indices"]
 
-        # Function values (NO ghost particle handling - that's BoundaryHandler's job)
         u_center = u[point_idx]
         u_neighbors = u[neighbor_indices]
         b = u_neighbors - u_center
 
-        # Solve using SVD
         sqrt_W = taylor_data["sqrt_W"]
         U = taylor_data["U"]
         S = taylor_data["S"]
@@ -970,41 +818,36 @@ class TaylorOperator(DifferentialOperator):
 
     def approximate_derivatives_at_point(self, u: np.ndarray, point_idx: int) -> dict[tuple[int, ...], float]:
         """
-        Public accessor for derivative computation at a single point.
-
-        This is the core GFDM computation. Returns a dict mapping multi-indices
-        to derivative values at the specified point.
+        The derivatives at a single point, by multi-index.
 
         Args:
             u: Function values at all points
             point_idx: Index of point where derivatives are computed
 
         Returns:
-            Dict mapping multi-indices (e.g., (1,0) for ∂/∂x) to derivative values
+            Dict mapping multi-indices (e.g., (1,0) for ∂/∂x) to derivative values, empty where the point has no
+            stencil
         """
         return self._approximate_derivatives_at_point(u, point_idx)
 
     def _preassemble_sparse_matrices(self) -> None:
-        """Pre-assemble global sparse gradient and Laplacian matrices (Issue #932).
+        """Assemble the sparse gradient and Laplacian matrices.
 
         Each row i of the sparse matrix encodes:
             deriv[i] = sum_j w_ij * (u[j] - u[i])
                      = sum_j w_ij * u[j] - u[i] * sum_j w_ij
 
         So: diagonal = -sum(weights), off-diagonal = weights.
-        Runtime gradient/laplacian become single sparse matmuls: ``W @ u``.
         """
         import scipy.sparse
 
         N = self._n_points
         d = self._dimension
 
-        # Collect COO entries for gradient matrices (one per dimension)
         grad_rows: list[list[int]] = [[] for _ in range(d)]
         grad_cols: list[list[int]] = [[] for _ in range(d)]
         grad_vals: list[list[float]] = [[] for _ in range(d)]
 
-        # COO entries for Laplacian matrix
         lap_rows: list[int] = []
         lap_cols: list[int] = []
         lap_vals: list[float] = []
@@ -1018,14 +861,13 @@ class TaylorOperator(DifferentialOperator):
             g_weights = dw["grad_weights"]  # (dimension, n_neighbors)
             l_weights = dw["lap_weights"]  # (n_neighbors,)
 
-            # Gradient: for each dimension, row i has weights on neighbors
-            # and -sum(weights) on diagonal (from b = u_neighbor - u_center)
+            # Row i has the weights on its neighbors and -sum(weights) on the diagonal
             for dim in range(d):
                 w = g_weights[dim]
                 diag_val = -w.sum()
                 for j_local, j_global in enumerate(neighbor_indices):
                     if j_global == i:
-                        # Neighbor is center point — combine with diagonal correction
+                        # The center is one of its neighbors
                         grad_rows[dim].append(i)
                         grad_cols[dim].append(i)
                         grad_vals[dim].append(w[j_local] + diag_val)
@@ -1033,13 +875,11 @@ class TaylorOperator(DifferentialOperator):
                         grad_rows[dim].append(i)
                         grad_cols[dim].append(j_global)
                         grad_vals[dim].append(w[j_local])
-                # If center not in neighbors, add pure diagonal
                 if i not in neighbor_indices:
                     grad_rows[dim].append(i)
                     grad_cols[dim].append(i)
                     grad_vals[dim].append(diag_val)
 
-            # Laplacian: same pattern
             diag_val = -l_weights.sum()
             for j_local, j_global in enumerate(neighbor_indices):
                 if j_global == i:
@@ -1062,11 +902,11 @@ class TaylorOperator(DifferentialOperator):
         self._laplacian_matrix = scipy.sparse.csr_matrix((lap_vals, (lap_rows, lap_cols)), shape=(N, N))
 
     def gradient(self, u: np.ndarray) -> np.ndarray:
-        """Compute gradient at all points via pre-assembled sparse matrices."""
+        """Compute gradient at all points. A point without a stencil gets 0."""
         if self._gradient_matrices is not None:
             return np.column_stack([G @ u for G in self._gradient_matrices])
 
-        # Fallback: per-point loop (should not be reached after init)
+        # Before the matrices are assembled
         grad = np.zeros((self._n_points, self._dimension))
         for i in range(self._n_points):
             derivs = self._approximate_derivatives_at_point(u, i)
@@ -1076,11 +916,11 @@ class TaylorOperator(DifferentialOperator):
         return grad
 
     def laplacian(self, u: np.ndarray) -> np.ndarray:
-        """Compute Laplacian at all points via pre-assembled sparse matrix."""
+        """Compute Laplacian at all points. A point without a stencil gets 0, and so does every point at taylor_order=1."""
         if self._laplacian_matrix is not None:
             return self._laplacian_matrix @ u
 
-        # Fallback: per-point loop
+        # Before the matrix is assembled
         lap = np.zeros(self._n_points)
         for i in range(self._n_points):
             derivs = self._approximate_derivatives_at_point(u, i)
@@ -1090,7 +930,9 @@ class TaylorOperator(DifferentialOperator):
         return lap
 
     def hessian(self, u: np.ndarray) -> np.ndarray:
-        """Compute Hessian matrix at all points."""
+        """Compute Hessian matrix at all points. A point without a stencil gets 0, and so does every point at
+        taylor_order=1.
+        """
         hess = np.zeros((self._n_points, self._dimension, self._dimension))
 
         for i in range(self._n_points):
@@ -1108,13 +950,9 @@ class TaylorOperator(DifferentialOperator):
     def get_derivative_weights(self, point_idx: int) -> dict | None:
         """Get derivative sensitivity weights for matrix assembly.
 
-        **Deviation convention**: these weights multiply ``u_j - u_center``, so
-        a row does not sum to zero and the caller must close it (see the base
-        class). Assembled without the closure the Laplacian is wrong by O(1), not by
-        a small amount that might pass for discretisation error: on a uniform 41-point
-        1D cloud with ``delta=0.1`` and ``q = x^2/2``, whose exact Laplacian is 1, the
-        unclosed operator errs by up to 8.6e+02 over all rows and 5.3e+02 over the
-        interior rows 4..36.
+        **Deviation convention**: these weights multiply ``u_j - u_center``, so a row does not sum to zero and the
+        caller must close it (see the base class). Assembled without the closure the Laplacian is wrong by
+        ``u_center * sum(lap_weights)``, which grows as the stencil shrinks.
         """
         taylor_data = self.taylor_matrices[point_idx]
         if taylor_data is None:
@@ -1129,10 +967,9 @@ class TaylorOperator(DifferentialOperator):
         S = taylor_data["S"]
         Vt = taylor_data["Vt"]
 
-        # M maps b (neighbor deviations) to Taylor coefficients
+        # M maps b (neighbor deviations) to the derivatives
         M = Vt.T @ np.diag(1.0 / S) @ U.T @ sqrt_W
 
-        # Gradient weights
         grad_weights = np.zeros((self._dimension, n_neighbors))
         for d in range(self._dimension):
             multi_idx = tuple(1 if j == d else 0 for j in range(self._dimension))
@@ -1140,7 +977,6 @@ class TaylorOperator(DifferentialOperator):
                 k = self.multi_indices.index(multi_idx)
                 grad_weights[d, :] = M[k, :]
 
-        # Laplacian weights
         lap_weights = np.zeros(n_neighbors)
         for d in range(self._dimension):
             multi_idx = tuple(2 if j == d else 0 for j in range(self._dimension))
@@ -1148,7 +984,6 @@ class TaylorOperator(DifferentialOperator):
                 k = self.multi_indices.index(multi_idx)
                 lap_weights += M[k, :]
 
-        # Find center index in neighbors
         center_in_neighbors = -1
         for idx, n_idx in enumerate(neighbor_indices):
             if n_idx == point_idx:
@@ -1182,16 +1017,12 @@ class TaylorOperator(DifferentialOperator):
             - 'max': maximum finite condition number
             - 'mean': mean of finite condition numbers
             - 'median': median of finite condition numbers
-            - 'n_ill_conditioned': count where κ > 1e12
+            - 'n_ill_conditioned': count where κ > 1e12, the failed points included
             - 'n_failed': count where κ = inf (SVD failed or rank=0)
 
         Notes:
-            Condition number κ = σ_max / σ_min measures sensitivity to
-            perturbations. For GFDM stencils:
-            - κ < 1e4: Well-conditioned
-            - 1e4 < κ < 1e8: Acceptable but monitor
-            - 1e8 < κ < 1e12: Poorly conditioned, results may be unreliable
-            - κ > 1e12: Ill-conditioned, results likely unreliable
+            κ = σ_max / σ_min over the singular values the stencil keeps, so a rank-deficient stencil can show a small
+            one. The weights lose about log10(κ) of float64's 16 digits.
         """
         cond_numbers = []
         for taylor_data in self.taylor_matrices:
@@ -1219,11 +1050,7 @@ class TaylorOperator(DifferentialOperator):
         boundary_tolerance: float | None = None,
     ) -> dict:
         """
-        Analyze condition numbers by boundary proximity (Issue #529).
-
-        Near domain boundaries, stencils have asymmetric neighbor distributions
-        which often causes ill-conditioning. This method helps diagnose whether
-        boundary points are the source of conditioning issues.
+        Condition numbers of the points near the boundary, beside those of the others.
 
         Args:
             domain_bounds: Domain bounds, shape (dimension, 2) with [min, max] per axis.
@@ -1251,18 +1078,15 @@ class TaylorOperator(DifferentialOperator):
         if boundary_tolerance is None:
             boundary_tolerance = 1.5 * self.delta
 
-        # Determine domain bounds
         if domain_bounds is None:
-            # Infer from point cloud with small margin
             mins = np.min(self._points, axis=0)
             maxs = np.max(self._points, axis=0)
             domain_bounds = np.column_stack([mins, maxs])
         else:
             domain_bounds = np.asarray(domain_bounds)
             if domain_bounds.shape[1] != 2:
-                domain_bounds = domain_bounds.T  # Handle (2, d) format
+                domain_bounds = domain_bounds.T  # the (2, d) form
 
-        # Classify points as boundary-adjacent or interior
         boundary_mask = np.zeros(self._n_points, dtype=bool)
         for d in range(self._dimension):
             near_min = self._points[:, d] - domain_bounds[d, 0] < boundary_tolerance
@@ -1272,11 +1096,9 @@ class TaylorOperator(DifferentialOperator):
         boundary_indices = np.where(boundary_mask)[0]
         interior_indices = np.where(~boundary_mask)[0]
 
-        # Get condition numbers
         cond_stats = self.get_condition_numbers()
         cond_values = cond_stats["values"]
 
-        # Compute stats for each group
         def compute_group_stats(indices: np.ndarray, values: np.ndarray) -> dict:
             if len(indices) == 0:
                 return {
@@ -1304,7 +1126,6 @@ class TaylorOperator(DifferentialOperator):
         boundary_stats = compute_group_stats(boundary_indices, cond_values)
         interior_stats = compute_group_stats(interior_indices, cond_values)
 
-        # Generate diagnosis
         diagnosis_parts = []
         if boundary_stats["count"] > 0:
             b_rate = boundary_stats["ill_conditioned_rate"]
@@ -1344,20 +1165,21 @@ class TaylorOperator(DifferentialOperator):
 
 
 # =============================================================================
-# UpwindOperator: Flow-Biased Stencils for Advection
+# UpwindOperator: stencils biased against the flow
 # =============================================================================
 
 
 class UpwindOperator(TaylorOperator):
     """
-    GFDM operator with flow-biased stencils for advection-dominated problems.
+    TaylorOperator on stencils biased against the flow, for advection-dominated problems.
 
-    For HJB equations with Hamiltonian H(grad u) or FP equations with drift,
-    standard central stencils cause oscillations. Upwind stencils bias the
-    neighborhood selection toward the upstream direction.
+    A point's stencil is itself, the neighbors within 0.3 delta, and those within 1.5 delta on the side the velocity
+    comes from; a Wendland kernel, the default, gives the ones beyond delta the weight 0. Where those are fewer than
+    k_neighbors it is the k nearest points, whatever the flow, and a warning counts such points.
 
-    Note: This is a STRICT upwind scheme. For smoother solutions, consider
-    a "biased central" variant with downwind neighbors at lower weights.
+    It is upwind in the choice of neighbors only: the weights are the least-squares ones, whose signs no constraint
+    holds, so the scheme is not monotone by construction. It reads neither `geometry` nor `obstacle_sdf` when it
+    chooses neighbors: a periodic axis does not wrap, and a stencil can cross an obstacle.
     """
 
     def __init__(
@@ -1369,7 +1191,7 @@ class UpwindOperator(TaylorOperator):
         **kwargs,
     ):
         """
-        Initialize upwind operator.
+        Build the operator for one velocity field; a new field needs a new operator.
 
         Args:
             points: Collocation points, shape (n_points, dimension)
@@ -1389,39 +1211,32 @@ class UpwindOperator(TaylorOperator):
         self._hybrid_expanded_count = 0
 
         for i in range(self._n_points):
-            # Get candidate neighbors within larger radius
             search_radius = 1.5 * self.delta
             candidate_indices = tree.query_ball_point(self._points[i], search_radius)
 
-            # Filter based on velocity (keep upstream neighbors)
             v = self.velocity_field[i]
             v_norm = np.linalg.norm(v)
 
             valid_neighbors = []
             for j in candidate_indices:
                 dx = self._points[j] - self._points[i]
-                # Keep if:
-                # 1. Same point (center)
-                # 2. Neighbor is "behind" the flow (dot product <= 0)
-                # 3. Very close (within core radius)
                 dist = np.linalg.norm(dx)
                 if j == i:
                     valid_neighbors.append(j)
                 elif dist < 0.3 * self.delta:
-                    # Core region: include regardless of direction
+                    # Whatever the direction
                     valid_neighbors.append(j)
                 elif v_norm < 1e-10:
-                    # No flow: use standard stencil
+                    # No flow: the neighbors within delta
                     if dist < self.delta:
                         valid_neighbors.append(j)
                 else:
-                    # Upwind check: dot(dx, v) <= 0 means upstream
+                    # On the side the flow comes from
                     if np.dot(dx, v) <= 1e-10 * v_norm * dist:
                         valid_neighbors.append(j)
 
             neighbor_indices = np.array(valid_neighbors)
 
-            # Ensure minimum neighbors (fallback to k-NN if needed)
             if len(neighbor_indices) < self.k_neighbors:
                 distances, neighbor_indices = tree.query(self._points[i], k=self.k_neighbors)
                 neighbor_indices = np.array(neighbor_indices)
@@ -1452,22 +1267,17 @@ class UpwindOperator(TaylorOperator):
 
 
 # =============================================================================
-# DirectCollocationHandler: Row Replacement for BC Enforcement
+# DirectCollocationHandler: row replacement
 # =============================================================================
 
 
 class DirectCollocationHandler(BoundaryHandler):
     """
-    Boundary handler using Row Replacement (Direct Collocation) pattern.
-
-    For each boundary point:
-    1. Clear the PDE row in the matrix
-    2. Insert the BC equation:
+    Replaces each boundary point's row by its boundary condition:
        - Dirichlet: A[i, i] = 1, b[i] = g
        - Neumann: A[i, :] = normal derivative weights, b[i] = g
 
-    This is the CORRECT approach for GFDM boundary conditions.
-    Ghost particles should NOT be used for derivative computation.
+    A Neumann point where the operator has no stencil gets the row `u = 0`.
     """
 
     def apply_to_matrix(
@@ -1484,16 +1294,14 @@ class DirectCollocationHandler(BoundaryHandler):
         normals = bc_config.get("normals")
         dimension = operator.dimension
 
-        # Convert to list if set
         if isinstance(boundary_indices, set):
             boundary_indices = np.array(list(boundary_indices))
 
         for local_idx, global_idx in enumerate(boundary_indices):
-            # Clear the row
             A[global_idx, :] = 0.0
 
             if bc_type == "dirichlet":
-                # Dirichlet: u = g
+                # u = g
                 A[global_idx, global_idx] = 1.0
                 if isinstance(bc_values, dict):
                     b[global_idx] = bc_values.get(global_idx, 0.0)
@@ -1501,10 +1309,10 @@ class DirectCollocationHandler(BoundaryHandler):
                     b[global_idx] = bc_values
 
             elif bc_type in ("neumann", "no_flux"):
-                # Neumann: du/dn = g (usually g=0 for no-flux)
+                # du/dn = g
                 weights = operator.get_derivative_weights(global_idx)
                 if weights is None:
-                    # Fallback: simple identity
+                    # No stencil here
                     A[global_idx, global_idx] = 1.0
                     b[global_idx] = 0.0
                     continue
@@ -1512,18 +1320,15 @@ class DirectCollocationHandler(BoundaryHandler):
                 neighbor_indices = weights["neighbor_indices"]
                 grad_weights = weights["grad_weights"]  # Shape: (dim, n_neighbors)
 
-                # Get normal vector
                 if normals is not None:
                     normal = normals[local_idx]
                 else:
-                    # Default: cannot compute without normals
                     raise ValueError(
                         "Neumann BC requires normal vectors. "
                         "Pass normals in bc_config or use BoundaryConditions.get_outward_normal()."
                     )
 
-                # Normal derivative: du/dn = n . grad(u)
-                # Weights: sum over dimensions of n[d] * grad_weights[d, :]
+                # du/dn = n . grad(u): the sum over dimensions of n[d] * grad_weights[d, :]
                 center_weight = 0.0
                 for k, j in enumerate(neighbor_indices):
                     if j >= 0 and j != global_idx:
@@ -1533,7 +1338,6 @@ class DirectCollocationHandler(BoundaryHandler):
 
                 A[global_idx, global_idx] = center_weight
 
-                # RHS: usually 0 for no-flux
                 if isinstance(bc_values, dict):
                     b[global_idx] = bc_values.get(global_idx, 0.0)
                 else:
@@ -1548,7 +1352,7 @@ class DirectCollocationHandler(BoundaryHandler):
         bc_config: dict,
     ) -> None:
         """
-        Apply BC to residual (MUST match apply_to_matrix for Newton consistency).
+        Apply BC to residual, as `apply_to_matrix` does to the matrix.
         """
         bc_type = bc_config.get("type", "neumann")
         bc_values = bc_config.get("values", {})
@@ -1557,13 +1361,12 @@ class DirectCollocationHandler(BoundaryHandler):
         if isinstance(boundary_indices, set):
             boundary_indices = np.array(list(boundary_indices))
 
-        # Compute gradient once if needed for Neumann
         if bc_type in ("neumann", "no_flux"):
             grad_u = operator.gradient(u)
 
         for local_idx, global_idx in enumerate(boundary_indices):
             if bc_type == "dirichlet":
-                # Residual = u - g
+                # u - g
                 if isinstance(bc_values, dict):
                     target = bc_values.get(global_idx, 0.0)
                 else:
@@ -1571,7 +1374,7 @@ class DirectCollocationHandler(BoundaryHandler):
                 residual[global_idx] = u[global_idx] - target
 
             elif bc_type in ("neumann", "no_flux"):
-                # Residual = du/dn - g
+                # du/dn - g
                 if normals is None:
                     raise ValueError("Neumann BC requires normal vectors.")
 
@@ -1587,26 +1390,22 @@ class DirectCollocationHandler(BoundaryHandler):
 
 
 # =============================================================================
-# GhostNodeHandler: Legacy Ghost Particle BC (for backward compatibility)
+# GhostNodeHandler
 # =============================================================================
 
 
 class GhostNodeHandler(BoundaryHandler):
     """
-    Legacy boundary handler using ghost particles.
+    A handler that changes neither the matrix nor the residual.
 
-    WARNING: Ghost particles can corrupt derivative computation at boundary
-    points. Use DirectCollocationHandler instead for new code.
-
-    This handler is provided for backward compatibility only.
+    It enforces no condition: it is for an operator whose function values already carry the condition at ghost points.
+    No operator in this module does that, so with one of them a boundary point keeps its PDE row.
     """
 
     def __init__(self, domain_bounds: list[tuple[float, float]] | None = None):
         """
-        Initialize ghost node handler.
-
         Args:
-            domain_bounds: Domain bounds for ghost particle placement
+            domain_bounds: Stored, and not read
         """
         self.domain_bounds = domain_bounds
 
@@ -1619,14 +1418,8 @@ class GhostNodeHandler(BoundaryHandler):
         bc_config: dict,
     ) -> None:
         """
-        Ghost particle BC: No matrix modification needed.
-
-        Ghost particles are handled during derivative computation by
-        mirroring function values. This method is a no-op.
+        Does nothing.
         """
-        # Ghost particle method doesn't modify matrix - it modifies
-        # how function values are computed during derivative evaluation.
-        # This is handled in get_neighbor_values() of the operator.
 
     def apply_to_residual(
         self,
@@ -1637,44 +1430,32 @@ class GhostNodeHandler(BoundaryHandler):
         bc_config: dict,
     ) -> None:
         """
-        Ghost particle BC: Residual uses mirrored values.
-
-        No explicit residual modification - the BC is enforced implicitly
-        through ghost particle values.
+        Does nothing.
         """
 
 
 # =============================================================================
-# Configuration Dataclass for Clean Parameter Management
+# Configuration
 # =============================================================================
 
 
 @dataclass
 class OperatorConfig:
     """
-    Configuration for differential operator creation.
-
-    This dataclass encapsulates all parameters needed by create_operator(),
-    making it easy to pass configuration through solver initialization.
+    Arguments of create_operator().
 
     Attributes:
         method: Operator type ("direct", "upwind")
         delta: Neighborhood radius
         taylor_order: Order of Taylor expansion
         weight_function: Weight function type
-        k_neighbors: Minimum neighbors (None for auto)
-        neighborhood_mode: "radius", "knn", or "hybrid"
+        k_neighbors: Minimum neighbors (None: 3 times the number of derivatives)
+        neighborhood_mode: "radius", "knn", or "hybrid"; not read by "upwind"
         velocity_field: Required for "upwind" method
 
     Example:
-        # In HJBGFDMSolver
-        config = OperatorConfig(method="direct", delta=0.1)
-        self.operator = config.create_operator(points)
-
-        # Later, switch to upwind when velocity is known
-        config.method = "upwind"
-        config.velocity_field = optimal_velocity
-        self.operator = config.create_operator(points)
+        config = OperatorConfig(method="upwind", delta=0.1, velocity_field=velocity)
+        operator = config.create_operator(points)
     """
 
     method: str = "direct"
@@ -1699,7 +1480,7 @@ class OperatorConfig:
         )
 
     def with_velocity(self, velocity_field: np.ndarray) -> OperatorConfig:
-        """Return a new config with velocity_field set (for upwind)."""
+        """Return a new config with velocity_field set. The method stays as it is."""
         return OperatorConfig(
             method=self.method,
             delta=self.delta,
@@ -1714,14 +1495,14 @@ class OperatorConfig:
 @dataclass
 class BCConfig:
     """
-    Configuration for boundary condition handling.
+    A handler's name and the conditions it applies.
 
     Attributes:
         method: BC handling method ("direct" or "ghost")
         bc_type: BC type at boundary ("dirichlet", "neumann", "no_flux")
         bc_values: BC values (scalar or dict mapping point_idx -> value)
         normals: Outward normal vectors at boundary points
-        domain_bounds: Domain bounds for ghost particles
+        domain_bounds: Not read
 
     Example:
         bc_config = BCConfig(
@@ -1753,7 +1534,7 @@ class BCConfig:
 
 
 # =============================================================================
-# Parameter Recommendation Functions
+# Parameter recommendations
 # =============================================================================
 
 
@@ -1765,29 +1546,27 @@ def compute_adaptive_gfdm_params(
     fill_distance: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    Compute per-point adaptive (k, delta) for GFDM with unified design.
+    Per-point (k, delta) for `TaylorOperator(adaptive_params=)`.
 
-    Uses the same overdetermination ratio ρ as compute_gfdm_parameters().
-    For each point, ensures at least k = ρ × n_monomials neighbors by
-    expanding δ at boundary/corner points where the base δ is insufficient.
+    A point with at least k_target other points within delta_base takes delta_base. Another, beside a boundary or a
+    corner, takes 1.1 times the distance to its k_target-th neighbor.
+
+        k_target   = overdetermination × (C(d+p, p) - 1)
+        delta_base = fill_distance × (k_target / V_d)^(1/d) × safety_factor
+
+    with p the Taylor order and V_d the volume of the unit ball. The kernel's decay is not taken into account, as
+    `compute_gfdm_parameters` does.
 
     Args:
         points: Collocation points, shape (n_points, dimension)
         taylor_order: Order of Taylor expansion (default 2)
-        overdetermination: Target ratio ρ = n_neighbors / n_monomials.
-            Default 3.0.
-        safety_factor: Multiplier for δ_base. Default 1.2.
-        fill_distance: Pre-computed h. If None, estimated from points.
+        overdetermination: Target ratio of neighbors to derivatives. Default 3.0.
+        safety_factor: Multiplier for delta_base. Default 1.2.
+        fill_distance: The spacing h. If None, (bounding box volume / n_points)^(1/d).
 
     Returns:
         k_arr: Per-point k_neighbors, shape (n_points,)
         delta_arr: Per-point support radius, shape (n_points,)
-
-    Mathematical Basis (Unified Design):
-        - k_target = ρ × n_monomials (same for all points)
-        - δ_base = h × (k / V_d)^(1/d) × safety_factor
-        - Interior: δ = δ_base, k = actual neighbors in δ
-        - Boundary/corner: δ expands until k_target neighbors
 
     Example:
         >>> k_arr, delta_arr = compute_adaptive_gfdm_params(points)
@@ -1800,44 +1579,36 @@ def compute_adaptive_gfdm_params(
     points = np.asarray(points)
     n_points, dimension = points.shape
 
-    # Estimate fill distance
     if fill_distance is None:
         ranges = np.ptp(points, axis=0)
         domain_volume = np.prod(ranges)
         fill_distance = (domain_volume / n_points) ** (1.0 / dimension)
 
-    # Compute parameters from unified design
-    # n_derivatives = unknowns to solve (excludes constant term)
     n_monomials = comb(dimension + taylor_order, taylor_order)
     n_derivatives = n_monomials - 1
     k_target = int(overdetermination * n_derivatives)
 
-    # Compute δ_base from k_target (same formula as compute_gfdm_parameters)
-    # V_d = π^(d/2) / Γ(d/2 + 1) is unit ball volume in d dimensions
+    # V_d = π^(d/2) / Γ(d/2 + 1) is the unit ball's volume
     from math import gamma
 
     v_d = (pi ** (dimension / 2)) / gamma(dimension / 2 + 1)
     delta_base = fill_distance * (k_target / v_d) ** (1.0 / dimension) * safety_factor
 
-    # Build KD-tree
     tree = cKDTree(points)
 
-    # Per-point adaptive parameters
     k_arr = np.zeros(n_points, dtype=int)
     delta_arr = np.zeros(n_points)
 
     for i in range(n_points):
-        # Count neighbors in delta_base
         neighbors_in_delta = len(tree.query_ball_point(points[i], delta_base)) - 1
 
         if neighbors_in_delta >= k_target:
-            # Sufficient neighbors: use delta_base and all neighbors within
             k_arr[i] = neighbors_in_delta
             delta_arr[i] = delta_base
         else:
-            # Insufficient neighbors (boundary/corner): expand delta
+            # Beside a boundary or a corner
             distances, _ = tree.query(points[i], k=k_target + 1)
-            delta_arr[i] = distances[-1] * 1.1  # 10% margin
+            delta_arr[i] = distances[-1] * 1.1
             k_arr[i] = k_target
 
     return k_arr, delta_arr
@@ -1845,31 +1616,21 @@ def compute_adaptive_gfdm_params(
 
 def wendland_c2_effective_ratio(dimension: int) -> float:
     """
-    Compute the effective weight ratio for Wendland C2 kernel in d dimensions.
+    Mean weight of the Wendland C2 kernel over its support in d dimensions.
 
-    In a d-dimensional ball, distances follow PDF p(r) ~ r^(d-1) (shell effect).
-    Most points concentrate near the boundary where Wendland weights are small.
+    For points uniform in the unit ball the distance has density d r^(d-1), so
 
-    This function computes eta(d) = E[w(r)] analytically using Beta functions:
-        eta(d) = d × [B(d,5) + 4×B(d+1,5)]
+        eta(d) = E[(1-r)^4 (4r+1)] = d × [B(d,5) + 4×B(d+1,5)]
 
-    For integer d, this simplifies to:
-        eta(d) = d × 24 × [1/prod(d..d+4) + 4/prod(d+1..d+5)]
+    which is 1/3 in 1D, 1/7 in 2D and 1/14 in 3D: in a higher dimension more of the points lie near the edge, where
+    the weight is small. The kernel "wendland" of `TaylorOperator` is the C4 one, which this is not.
 
     Args:
         dimension: Spatial dimension d (1, 2, 3, ...)
 
     Returns:
-        Effective weight ratio eta(d):
-        - 1D: 0.333 (1/3)
-        - 2D: 0.143 (1/7)
-        - 3D: 0.071 (1/14)
-
-    Usage:
-        To achieve rho_effective overdetermination, set:
-        k_nominal = ceil(rho_effective × n_derivatives / eta(d))
+        eta(d)
     """
-    # For integer dimensions, use factorial form (exact, avoids gamma function)
     # B(d,5) = 4! / [d(d+1)(d+2)(d+3)(d+4)]
     # B(d+1,5) = 4! / [(d+1)(d+2)(d+3)(d+4)(d+5)]
     d = dimension
@@ -1891,88 +1652,64 @@ def compute_gfdm_parameters(
     fill_distance: float | None = None,
 ) -> dict:
     """
-    Compute recommended GFDM parameters based on point cloud geometry.
+    A delta and a number of neighbors for a point cloud, from its spacing and its dimension.
 
-    Uses a DIMENSION-AWARE design that accounts for the Wendland weight decay
-    in high dimensions (hypersphere shell effect). The key insight is that
-    in d dimensions, most neighbors lie near the delta boundary where weights
-    are small, so we need more nominal neighbors to achieve the same effective
-    overdetermination.
+        n_derivatives = C(d+p, p) - 1
+        k_neighbors   = ceil(effective_overdetermination × n_derivatives / eta(d))
+        delta         = base_length × (k_neighbors / V_d)^(1/d) × safety_factor
+
+    with p the Taylor order, V_d the volume of the unit ball, base_length the larger of fill_distance and cell_size,
+    and eta(d) the mean weight of the Wendland C2 kernel (`wendland_c2_effective_ratio`). Dividing by eta(d) counts a
+    neighbor by its weight: in a higher dimension most neighbors lie near the edge of the ball, where the weight is
+    small. A point beside a boundary has fewer neighbors within delta.
 
     Args:
         points: Collocation points, shape (n_points, dimension)
         taylor_order: Order of Taylor expansion (default 2)
-        effective_overdetermination: Target EFFECTIVE overdetermination ratio.
-            This is the ratio of effective weighted neighbors to unknowns.
-            Default 1.5 (validated stable for MFG problems).
-            The function automatically computes the nominal k needed to achieve
-            this effective ratio based on dimension.
-        safety_factor: Multiplier for delta_base to ensure enough neighbors.
-            Default 1.2 (20% margin).
-        fill_distance: Pre-computed fill distance h. If None, estimated from
-            point cloud as h ~ (domain_volume / n_points)^(1/d).
+        effective_overdetermination: Target ratio of the neighbors' summed weight to the number of derivatives.
+            Default 1.5.
+        safety_factor: Multiplier for delta. Default 1.2.
+        fill_distance: The largest gap in the cloud. If None, cell_size.
 
     Returns:
-        Dictionary with recommended parameters:
-        - 'delta': Support radius (derived from k and geometry)
-        - 'k_neighbors': Target number of neighbors (dimension-adjusted)
-        - 'fill_distance': Estimated or provided h
-        - 'n_monomials': Number of monomials C(d+p, p)
-        - 'n_derivatives': Number of unknowns (n_monomials - 1)
-        - 'effective_overdetermination': The target effective ratio
-        - 'nominal_overdetermination': The nominal ratio (k / n_derivatives)
-        - 'wendland_effective_ratio': eta(d), the weight efficiency factor
+        Dictionary with 'delta' and 'k_neighbors', which `TaylorOperator` takes, and what they were computed from:
+        - 'fill_distance', 'cell_size', 'base_length': the lengths; cell_size is (bounding box volume /
+          n_points)^(1/d)
+        - 'n_monomials': C(d+p, p)
+        - 'n_derivatives': n_monomials - 1
+        - 'nominal_overdetermination': k_neighbors / n_derivatives
+        - 'wendland_effective_ratio': eta(d)
+        - 'taylor_order', 'dimension', 'effective_overdetermination', 'safety_factor'
 
     Example:
-        >>> points = np.random.rand(300, 2)  # 300 points in [0,1]^2
         >>> params = compute_gfdm_parameters(points, taylor_order=2)
-        >>> # For 2D: eta=0.143, so k ~ 1.5 * 5 / 0.143 ~ 52
-        >>> operator = TaylorOperator(points, **params)
-
-    Mathematical Basis (Dimension-Aware Design):
-        - n_derivatives = C(d+p, p) - 1 (unknowns, excluding constant)
-        - eta(d) = Wendland C2 effective weight ratio (accounts for shell effect)
-        - k_nominal = ceil(effective_overdetermination × n_derivatives / eta(d))
-        - delta = base_length × (k / V_d)^(1/d) × safety_factor
-
-    Typical values (effective_overdetermination=1.5, taylor_order=2):
-        - 1D: eta=0.333, k~7,  delta ~ 3.8 × base
-        - 2D: eta=0.143, k~52, delta ~ 5.0 × base (validated in run 160942)
-        - 3D: eta=0.071, k~189, delta ~ 5.8 × base
-
-    Note: k-NN fallback provides additional safety for boundary/corner points
-    where the delta-ball extends outside the domain.
+        >>> operator = TaylorOperator(points, delta=params["delta"], k_neighbors=params["k_neighbors"])
     """
     from math import ceil, comb, gamma, pi
 
     points = np.asarray(points)
     n_points, dimension = points.shape
 
-    # Compute cell_size (average spacing) - determines neighbor density in uniform regions
+    # The average spacing
     ranges = np.ptp(points, axis=0)  # max - min per dimension
     domain_volume = np.prod(ranges)
     cell_size = (domain_volume / n_points) ** (1.0 / dimension)
 
-    # fill_distance (if provided) captures maximum gap in sparse regions
     if fill_distance is None:
-        fill_distance = cell_size  # Default: assume quasi-uniform mesh
+        fill_distance = cell_size  # a quasi-uniform cloud
 
-    # Use max(h, cell_size) to ensure coverage in sparse regions
     base_length = max(fill_distance, cell_size)
 
-    # Compute number of monomials and derivatives
     n_monomials = comb(dimension + taylor_order, taylor_order)
     n_derivatives = n_monomials - 1
 
-    # Dimension-aware k computation using Wendland effective weight ratio
     eta = wendland_c2_effective_ratio(dimension)
 
-    # k_nominal = effective_overdetermination × n_derivatives / eta(d)
     k_neighbors = ceil(effective_overdetermination * n_derivatives / eta)
     nominal_overdetermination = k_neighbors / n_derivatives
 
-    # Compute delta so that a ball of radius delta contains ~k neighbors
-    # Volume of unit ball in d dimensions: V_d = pi^(d/2) / Gamma(d/2 + 1)
+    # A ball of this radius holds about k neighbors before the safety factor. V_d = pi^(d/2) / Gamma(d/2 + 1) is the
+    # unit ball's volume
     v_d = (pi ** (dimension / 2)) / gamma(dimension / 2 + 1)
     delta = base_length * (k_neighbors / v_d) ** (1.0 / dimension) * safety_factor
 
@@ -2006,26 +1743,20 @@ def create_operator(
     **kwargs,
 ) -> DifferentialOperator:
     """
-    Factory function for creating differential operators.
-
-    This factory handles the different parameter requirements for each operator type:
-
-    - **TaylorOperator** ("direct"/"taylor"): Standard GFDM, no special parameters
-    - **UpwindOperator** ("upwind"): Requires velocity_field for stencil bias
+    Create a differential operator by name.
 
     Args:
         points: Collocation points, shape (n_points, dimension)
         delta: Neighborhood radius
         method: Operator type:
-            - "direct" or "taylor": Standard GFDM (TaylorOperator)
-            - "upwind": Flow-biased stencils (UpwindOperator)
-        velocity_field: Velocity/drift at each point, shape (n_points, dimension).
-            REQUIRED for "upwind" method. The velocity determines which neighbors
-            are "upstream" and should receive higher weights.
+            - "direct" or "taylor": TaylorOperator
+            - "upwind": UpwindOperator
+        velocity_field: Velocity/drift at each point, shape (n_points, dimension). Required by "upwind", which takes
+            neighbors from the side it comes from, and not read by the others.
         **kwargs: Additional arguments passed to operator constructor:
             - taylor_order: Order of Taylor expansion (1 or 2, default 2)
-            - weight_function: "wendland", "gaussian", or "uniform"
-            - k_neighbors: Min neighbors (auto-computed if None)
+            - weight_function: the least-squares kernel (default "wendland")
+            - k_neighbors: Min neighbors (None: 3 times the number of derivatives)
             - neighborhood_mode: "radius", "knn", or "hybrid"
 
     Returns:
@@ -2035,19 +1766,12 @@ def create_operator(
         ValueError: If method is unknown or required parameters are missing
 
     Example:
-        # Standard GFDM
         op = create_operator(points, delta=0.1, method="direct")
-
-        # Upwind for advection (requires velocity)
-        velocity = compute_optimal_control(u)  # From HJB solve
-        op = create_operator(points, delta=0.1, method="upwind",
-                            velocity_field=velocity)
+        op = create_operator(points, delta=0.1, method="upwind", velocity_field=velocity)
 
     Note:
-        For HJBGFDMSolver integration, the velocity_field typically comes from
-        the optimal control computation: v*(x) = -D_p H(x, Du(x)). The solver
-        should recompute the upwind operator when the velocity field changes
-        significantly during Newton iteration.
+    For an HJB the velocity is the optimal control, v*(x) = -D_p H(x, Du(x)), so it changes with u, and the operator
+    has to be built again with it.
     """
     if method in ("direct", "taylor"):
         return TaylorOperator(points, delta=delta, **kwargs)
@@ -2070,13 +1794,13 @@ def create_bc_handler(
     domain_bounds: list[tuple[float, float]] | None = None,
 ) -> BoundaryHandler:
     """
-    Factory function for creating boundary handlers.
+    Create a boundary handler by name.
 
     Args:
         method: BC handling method:
-            - "direct": Row Replacement (DirectCollocationHandler) - RECOMMENDED
-            - "ghost": Legacy ghost particles (GhostNodeHandler)
-        domain_bounds: Domain bounds for ghost particles (only for "ghost" method)
+            - "direct": DirectCollocationHandler, which replaces rows
+            - "ghost": GhostNodeHandler, which does nothing
+        domain_bounds: Not read
 
     Returns:
         BoundaryHandler instance

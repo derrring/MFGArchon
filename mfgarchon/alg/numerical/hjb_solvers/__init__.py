@@ -1,20 +1,12 @@
 """
-HJB Solvers for Numerical Methods.
+Solvers of the Hamilton-Jacobi-Bellman equation, backward in time.
 
-This module contains Hamilton-Jacobi-Bellman equation solvers using classical
-numerical analysis approaches:
-
-- BaseHJBSolver: Abstract base class for all HJB solvers
-- HJBFDMSolver: Finite difference method (all dimensions: 1D, 2D, 3D, nD)
-- HJBGFDMSolver: Generalized finite difference method (meshfree, nD)
-- HJBHowardSolver: Howard's policy iteration inner solver, peer to GFDM Newton
-  inner (resolves Issue #1118 Newton stiffness; requires SOCP-precomputed
-  stencils on a stencil_provider HJBGFDMSolver)
-- HJBSemiLagrangianSolver: Semi-Lagrangian approach (characteristic-based, nD)
-- HJBWENOSolver: WENO (Weighted Essentially Non-Oscillatory) method (1D/2D/3D)
-- Obstacles go through HJBFDMSolver(constraint=ObstacleConstraint(...)) (#591)
-
-All solvers inherit from BaseNumericalSolver and follow the new paradigm structure.
+- BaseHJBSolver: what every one of them has in common
+- HJBFDMSolver: finite differences on a grid, in any dimension, implicit in time; `constraint=` takes an obstacle
+- HJBGFDMSolver: generalised finite differences on a cloud of points
+- HJBHowardSolver: policy iteration on the stencils of an HJBGFDMSolver
+- HJBSemiLagrangianSolver: semi-Lagrangian steps on a uniform grid
+- HJBWENOSolver: fifth-order WENO derivatives and an explicit step on a uniform grid
 """
 
 from .base_hjb import BaseHJBSolver

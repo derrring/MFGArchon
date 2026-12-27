@@ -1,4 +1,4 @@
-"""The positive-QP Laplacian and the guarded fan: ``HJBGFDMSolver(stencil=PositiveQPFan())`` (#1689).
+"""The positive-QP Laplacian and the guarded fan: ``HJBGFDMSolver(stencil=PositiveQPFan())``.
 
 Both are built once per cloud, for its interior nodes, and each row is admitted by a certificate, never by a
 solver's status:
@@ -16,34 +16,32 @@ solver's status:
   control cost that control is the Euclidean projection of ``alpha* = -g / lambda`` onto the sector's cone, which
   is why the scheme admits ``QuadraticControlCost`` only.
 
-**A reflecting face** (#1689 PR 4) is closed by two rows:
+**A reflecting face** is closed by two rows:
 
 - **The mirror row** (`_mirror_row`) replaces the Laplacian row of every interior node whose nearest reflecting face
   lies within its reach, ``MIRROR_REACH * delta_i``. Over the node's `MIRROR_POOL` nearest nodes (the centre
   included, sampled boundary nodes kept as sources) and their mirror images across that face, it is ``min ||L||^2``
   subject to the P2 moments, ``L >= 0`` off the centre, and the obliqueness certificate of the paper's
-  eq:bc_gamma_main (chap_01:479-482): ``gamma_hat = 2 delta_i sum_j L_ghost_ij s_ij >= MIRROR_GAMMA0``, with
-  ``s_ij`` the source's inward distance to the face and ``delta_i`` the mirror pool's radius, ``max |x_j - x_i|``.
-  Each ghost's weight is then folded onto its source, so the row's off-centre weights stay non-negative and its row
-  sum zero. A layer node no mirror row places is refused by name.
+  eq:bc_gamma_main: ``gamma_hat = 2 delta_i sum_j L_ghost_ij s_ij >= MIRROR_GAMMA0``, with ``s_ij`` the source's
+  inward distance to the face and ``delta_i`` the mirror pool's radius, ``max |x_j - x_i|``. Each ghost's weight is
+  then folded onto its source, so the row's off-centre weights stay non-negative and its row sum zero. A layer node
+  no mirror row places is refused by name.
 - **The value-copy row** ``u_b - u_j = 0`` (`value_copy_rows`) is a sampled boundary node's, ``j`` its nearest
-  interior node: the paper's copy row (eq:copy_row, chap_01:363-366), with the M-matrix sign pattern, annihilating
-  constants.
+  interior node: the paper's copy row (eq:copy_row), with the M-matrix sign pattern, annihilating constants.
 
-Two differences from the paper, which the measurement behind them (#1689 comment 6296766771) made:
+Two differences from the paper:
 
 - **Copied boundary nodes are stencil sources** of the mirror rows, as they are of the interior rows. The paper
-  assumes they are not (chap_01:367, restated at line 493 in def:row_classification and at line 677 in (B)).
-- **A mirror row goes on every layer node.** def:row_classification places one only where the plain row fails,
-  since its (P) comes before its (R) (chap_01:488-490).
+  assumes they are not (def:row_classification, (B)).
+- **A mirror row goes on every layer node.** def:row_classification places one only where the plain row fails, since
+  its (P) comes before its (R).
 
-A construction note, not a difference in the theorem's hypotheses: the mirror row's advection is the node's
-physical fan, a folded fan with zero reflected coefficients, so (B)'s fan clause (chap_01:677) holds where that
-fan is complete. (R) at chap_01:490 builds its fan over the reflected rays as well, which is not ported, so a layer
-node with no complete physical fan is refused by name.
+A construction note, not a difference in the theorem's hypotheses: the mirror row's advection is the node's physical
+fan, a folded fan with zero reflected coefficients, so (B)'s fan clause holds where that fan is complete. (R) builds
+its fan over the reflected rays as well, which this module does not, so a layer node with no complete physical fan is
+refused by name.
 
-Ported from mfg-research's ``alg_beta`` (``two_tier_stencils._posL``, ``guarded_fan``, ``howard_cone_patch``) and
-exp15's widened fan; the research keeps its own copy for the paper. Two-dimensional only: a fan is angular.
+Two-dimensional only: a fan is angular.
 """
 
 from __future__ import annotations
@@ -77,17 +75,18 @@ CERTIFICATE_TOL = 1e-8
 #: -- is degenerate and not emitted.
 _DET_TOL = 1e-10
 
-#: The mirror row's pool: the nearest nodes, the centre included (#1689 PR 4). The certificate was measured with it,
-#: on exp17's clouds at N_int 400 to 2500 (comment 6296766771); a wider pool would move ``delta_i`` and the reach.
+#: The mirror row's pool: the nearest nodes, the centre included. `MIRROR_GAMMA0` was measured with it, and another pool
+#: would move ``delta_i`` and the reach.
 MIRROR_POOL = 21
 
 #: The reach factor kappa: a node is mirrored when its nearest reflecting face lies within ``kappa * delta_i``. The
-#: paper's computations take the pool radius 5 delta / 2 and the reach 3 delta / 2 (def:row_classification,
-#: chap_01:486), so kappa = 3/5.
+#: paper's computations take the pool radius 5 delta / 2 and the reach 3 delta / 2 (def:row_classification), so kappa =
+#: 3/5.
 MIRROR_REACH = 0.6
 
-#: The obliqueness the mirror row certifies, gamma_0 of eq:bc_gamma_main. The theorem needs one gamma_0 > 0 at every
-#: h; on exp17's clouds the largest gamma_hat each layer row can reach stays at or above 1.187 from N_int 400 to 2500.
+#: The obliqueness the mirror row certifies, gamma_0 of eq:bc_gamma_main. The theorem needs one gamma_0 > 0 at every h.
+#: The value lies below the largest gamma_hat that a layer row reached on the clouds it was measured on, 1.187 at the
+#: least.
 MIRROR_GAMMA0 = 0.5
 
 
@@ -104,9 +103,8 @@ class PositiveQPFan:
         pointed cone, and a control in it has non-negative coordinates along them, which is the monotonicity
         argument.
     widened_caps_deg : tuple of float
-        Caps tried in order for a node with no fan at ``theta0_deg``, which happens within about 0.3h of a
-        boundary. Default 125, 130, ..., 175. Supported: increasing, each above ``theta0_deg`` and below 180.
-        Empty: such a node is refused.
+        Caps tried in order for a node with no fan at ``theta0_deg``, which happens close to a boundary. Default 125,
+        130, ..., 175. Supported: increasing, each above ``theta0_deg`` and below 180. Empty: such a node is refused.
     thin_deg : float
         Smallest angular gap between adjacent rays, in degrees. Default 25. Supported: above 0, below
         ``theta0_deg`` and below 120, since a fan has at least three gaps summing to 360. It selects rays: neither
@@ -185,11 +183,11 @@ def select_guarded_rays(
 ) -> np.ndarray | None:
     """Indices into ``rays`` of a fan whose adjacent angular gaps all lie in ``[thin, cap]``, or None.
 
-    The radius grows from ``radius_factor * spacing`` by ``radius_growth``; at each radius every start ray is
-    tried, in both angular directions, and the rays are chained greedily at least ``thin`` apart. Among the
-    admissible fans of the first radius that has one, the pick is by the gap spectrum sorted descending, then
-    the radius spectrum, then the ray count: quantities unchanged under rotation and reflection, so a cloud and
-    its mirror image get mirrored fans (the research's ``tie_break="invariant", bidirectional=True``).
+    The radius grows from ``radius_factor * spacing`` by ``radius_growth``; at each radius every start ray is tried,
+    in both angular directions, and the rays are chained greedily at least ``thin`` apart. Among the admissible fans
+    of the first radius that has one, the pick is by the gap spectrum sorted descending, then the radius spectrum,
+    then the ray count: quantities unchanged under rotation and reflection, so a cloud and its mirror image get
+    mirrored fans.
     """
     radius = np.linalg.norm(rays, axis=1)
     nonzero = np.flatnonzero(radius > 1e-12)
@@ -241,13 +239,12 @@ def _positive_laplacian_row(
 
     The QP is solved on ``displacement / length``, ``length`` the node's ``h6``, and its weights ``w`` returned as
     ``w / length**2``: the row of a cloud scaled by ``s`` is the row scaled by ``1 / s**2``. Unnormalised, CLARABEL
-    reported a node of a unit box scaled by 1e-6 to 0.1 infeasible, which it solves at scale 1 (#2750 review 2).
-    Admitted only by its certificate, never by the solver's status: finite weights, each moment's residual at most
-    `CERTIFICATE_TOL` times its scale ``1 + sum_j |w_j A_jk|``, and every off-centre weight at least
-    ``-CERTIFICATE_TOL * max|w|``, all in units of ``length``. Off-centre weights in that band below 0 are then set to
-    0 and the centre to minus the off-centre sum, so the row's off-centre weights are exactly non-negative, and the
-    residual is measured again. Returns the weights, the largest relative residual, and how many weights were set
-    to 0.
+    can report a row of a small cloud infeasible that it solves at scale 1. Admitted only by its certificate, never
+    by the solver's status: finite weights, each moment's residual at most `CERTIFICATE_TOL` times its scale
+    ``1 + sum_j |w_j A_jk|``, and every off-centre weight at least ``-CERTIFICATE_TOL * max|w|``, all in units of
+    ``length``. Off-centre weights in that band below 0 are then set to 0 and the centre to minus the off-centre sum,
+    so the row's off-centre weights are exactly non-negative, and the residual is measured again. Returns the
+    weights, the largest relative residual, and how many weights were set to 0.
     """
     cp = joint_socp.cp
     A, _ = build_taylor_matrix_2d(displacement / length)
@@ -282,9 +279,9 @@ def _positive_laplacian_row(
 def _mirror_row(
     displacement: np.ndarray, distance: np.ndarray, radius: float, length: float, gamma0: float | None = None
 ) -> tuple[np.ndarray, float, float, int] | None:
-    """A layer node's mirror row (#1689 PR 4), or None: the centre at index 0, then its ``m`` sources, then their
-    ghosts, in ``displacement`` (shape ``(1 + 2m, 2)``); ``distance`` each source's inward distance to the mirrored
-    face, ``radius`` the pool's radius ``delta_i``.
+    """A layer node's mirror row, or None: the centre at index 0, then its ``m`` sources, then their ghosts, in
+    ``displacement`` (shape ``(1 + 2m, 2)``); ``distance`` each source's inward distance to the mirrored face,
+    ``radius`` the pool's radius ``delta_i``.
 
     The QP ``min ||L||^2`` subject to ``A^T L = e_lap``, ``L >= 0`` off the centre and ``2 delta_i distance . L_ghost
     >= gamma0`` (`MIRROR_GAMMA0` where None, read at the call as the refusal and the report read it; 0 where a
@@ -331,8 +328,8 @@ def _mirror_row(
 
 
 def value_copy_rows(points: np.ndarray, interior_indices: np.ndarray, nodes: np.ndarray) -> dict[int, int]:
-    """For each sampled boundary node in ``nodes``, its nearest interior node: the value-copy row ``u_b - u_j = 0``
-    a reflecting face's boundary node takes (#1689 PR 4, the paper's eq:copy_row)."""
+    """For each sampled boundary node in ``nodes``, its nearest interior node: the value-copy row ``u_b - u_j = 0`` a
+    reflecting face's boundary node takes (the paper's eq:copy_row)."""
     interior = np.asarray(interior_indices, dtype=int)
     nodes = np.asarray(nodes, dtype=int)
     if not len(nodes):
@@ -356,8 +353,8 @@ class PositiveQPFanOperator:
         same filter as the GFDM neighbourhoods.
     reflecting_faces : dict
         The reflecting faces of the box, each an outward unit normal ``n`` (a tuple) mapped to the face's offset
-        ``c``, the face being ``n . x = c`` (#1689 PR 4). A node whose nearest of them lies within its reach takes a
-        mirror row across it in place of its Laplacian row. Empty: no mirror row.
+        ``c``, the face being ``n . x = c``. A node whose nearest of them lies within its reach takes a mirror row
+        across it in place of its Laplacian row. Empty: no mirror row.
     reflecting_nodes : np.ndarray
         The sampled boundary nodes on those faces, which take value-copy rows (`copy_rows`).
 
@@ -538,9 +535,9 @@ class PositiveQPFanOperator:
     def _mirror(
         i: int, points: np.ndarray, tree: cKDTree, faces: list[tuple[np.ndarray, float]], length: float
     ) -> tuple[tuple[np.ndarray, float, float, int], np.ndarray] | str | None:
-        """Node ``i``'s mirror row, if it is a layer node (#1689 PR 4): None when its nearest reflecting face lies
-        beyond its reach, ``MIRROR_REACH * delta_i``. Else ``(row, pool)``, the folded row of `_mirror_row` over the
-        pool's nodes, the centre first; or the reason, where no row meets the certificate."""
+        """Node ``i``'s mirror row, if it is a layer node: None when its nearest reflecting face lies beyond its reach,
+        ``MIRROR_REACH * delta_i``. Else ``(row, pool)``, the folded row of `_mirror_row` over the pool's nodes, the
+        centre first; or the reason, where no row meets the certificate."""
         n = len(points)
         _, pool = tree.query(points[i], k=min(MIRROR_POOL, n))
         pool = np.atleast_1d(pool).astype(int)
