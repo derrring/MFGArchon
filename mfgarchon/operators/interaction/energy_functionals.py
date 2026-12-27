@@ -58,7 +58,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 import numpy as np
 
-from mfgarchon.types.held import _RefusesWritesOnceBuilt
+from mfgarchon.types.held import _RefusesWritesOnceBuilt, as_handed
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -579,7 +579,7 @@ class CombinedEnergy(_RefusesWritesOnceBuilt):
         arr = as_single_population(m, self._w, "CombinedEnergy")
         total = np.zeros_like(arr)
         for c in self._components:
-            total = total + np.asarray(c.flat_derivative(arr, t=t), dtype=float).ravel()
+            total = total + np.asarray(c.flat_derivative(as_handed(arr), t=t), dtype=float).ravel()
         return total
 
     def flat_derivative_at(self, m: NDArray, x: NDArray, *, t: float = 0.0) -> NDArray:
@@ -595,9 +595,8 @@ class CombinedEnergy(_RefusesWritesOnceBuilt):
                 )
         total = np.zeros(pts.shape[0])
         for c in self._components:
-            total = total + np.asarray(
-                cast("PointwiseFlatDerivative", c).flat_derivative_at(arr, pts, t=t), dtype=float
-            )
+            part = cast("PointwiseFlatDerivative", c)
+            total = total + np.asarray(part.flat_derivative_at(as_handed(arr), as_handed(pts), t=t), dtype=float)
         return total
 
     def second_variation(self, m: NDArray, *, t: float = 0.0) -> NDArray | None:

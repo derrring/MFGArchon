@@ -20,7 +20,7 @@ from mfgarchon.alg.numerical.fp_solvers.fp_particle import FPParticleSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver, HJBGFDMSolver, HJBSemiLagrangianSolver, HJBWENOSolver
 from mfgarchon.alg.numerical.hjb_solvers.hjb_howard import HJBHowardSolver
 from mfgarchon.alg.numerical.pde_solvers.implicit_heat import ImplicitHeatSolver
-from mfgarchon.core.coupling_costs import PotentialCost
+from mfgarchon.core.coupling_costs import CombinedCost, PotentialCost
 from mfgarchon.core.hamiltonian import (
     CongestionHamiltonian,
     HamiltonianBase,
@@ -275,6 +275,7 @@ def _value_and_gradient(write):
         lambda write: _solved(hamiltonian=_Written(control=write)),
         lambda write: _solved(coupling_cost=_HalfOfM(write)),
         lambda write: _solved(terminal_coupling=_HalfOfM(write)),
+        lambda write: _solved(coupling_cost=CombinedCost([_HalfOfM(write), _HalfOfM(_only_reads)])),
         _moved_particles,
         _value_and_gradient,
     ],
@@ -286,6 +287,7 @@ def _value_and_gradient(write):
         "a control's m",
         "a coupling cost's m",
         "a terminal coupling's m",
+        "a sum of coupling costs",
         "a particle drift's x",
         "one state two methods read",
     ],
