@@ -19,7 +19,8 @@ def _unit_square(gmsh):
 
 def test_a_mesh2d_cuts_every_hole_or_refuses_the_list():
     """A custom domain's hole was left out after a warning, and the mesh had area 1. The area is exact, since every side
-    is straight. Of two holes, the one that no branch read or that lies outside was left out with no word."""
+    is straight. Of two holes, the one that no branch read or that lies outside was left out with no word, and a key
+    that nothing read was ignored."""
     pytest.importorskip("gmsh")
     pytest.importorskip("meshio")
     custom = Mesh2D(domain_type="custom", geometry_func=_unit_square, mesh_size=0.3, holes=[HOLE]).generate_mesh()

@@ -223,7 +223,7 @@ class _MeshGeneratorBase(UnstructuredMesh):
                 or value.dtype.kind not in "iuf"
                 or not np.isfinite(value).all()
             ):
-                return f"its {key!r} is not {count or 'one'} finite number{'s' if count else ''}"
+                return f"its {key!r} is not {f'{count} finite ints or floats' if count else 'a finite int or float'}"
             if key == "bounds" and not (value[::2] < value[1::2]).all():
                 return "its 'bounds' have a minimum that is not below its maximum"
             if key == "radius" and not value > 0:
@@ -265,6 +265,13 @@ class _MeshGeneratorBase(UnstructuredMesh):
         bodies = model.getEntities(top)
         if not set(bodies) <= set(occ.getEntities(top)):
             refuse("Holes are cut from a geometry built with gmsh.model.occ, and geometry_func built another kind.")
+        if top == 2 and any(len(model.getAdjacencies(2, body)[0]) for _, body in bodies):
+            refuse("A Mesh2D cuts holes from a surface that bounds no solid, and this geometry holds a solid's faces.")
+        if top == 2 and self._sides_cross(bodies):
+            refuse(
+                "Two sides of the domain cross, or meet between their ends, so it has no inside to cut a hole from. "
+                "A polygon's vertices go in order around the boundary."
+            )
         tools = []
         for number, hole in enumerate(self.holes):
             tool = self._create_hole_gmsh(hole)
@@ -291,14 +298,11 @@ class _MeshGeneratorBase(UnstructuredMesh):
         if left != {tag for of in became.values() for tag in of}:
             gmsh.finalize()
             raise RuntimeError("gmsh does not say which body each body was before the holes were cut.")
-        new_walls = [(wall, *place(wall)) for _, wall in model.getEntities(top - 1)]
+        new_walls = np.array([wall for _, wall in model.getEntities(top - 1)])
+        centers, sizes = (np.array(of) for of in zip(*(place(wall) for wall in new_walls.tolist()), strict=True))
         for wall, (center, size) in old_walls.items():
-            same = [
-                new
-                for new, c, s in new_walls
-                if np.allclose(c, center, rtol=0, atol=1e-8) and np.isclose(s, size, rtol=1e-8, atol=0)
-            ]
-            became[top - 1, wall] = same if len(same) == 1 else []
+            same = new_walls[(np.abs(centers - center) <= 1e-8).all(axis=1) & (np.abs(sizes - size) <= 1e-8 * size)]
+            became[top - 1, wall] = same.tolist() if len(same) == 1 else []
 
         model.removePhysicalGroups(kept)
         for dim, tag, name, members in groups:
@@ -311,6 +315,22 @@ class _MeshGeneratorBase(UnstructuredMesh):
             if now:
                 model.addPhysicalGroup(dim, now, tag)
                 model.setPhysicalName(dim, tag, name)
+
+    @staticmethod
+    def _sides_cross(surfaces: list[tuple[int, int]]) -> bool:
+        """Whether two of the surfaces' curves cross, or meet away from an end. Joining a copy of the curves then leaves one
+        in several pieces, or two sharing a piece."""
+        import gmsh
+
+        occ = gmsh.model.occ
+        curves = sorted(set(gmsh.model.getBoundary(surfaces, combined=False, oriented=False)))
+        if len(curves) < 2:
+            return False
+        before = set(occ.getEntities())
+        _, became = occ.fragment(occ.copy(curves), [])
+        occ.remove(sorted(set(occ.getEntities()) - before, reverse=True))
+        pieces = [piece for of in became for piece in of if piece[0] == 1]
+        return not len(pieces) == len(set(pieces)) == len(curves)
 
     @staticmethod
     def _overlaps(bodies: list[tuple[int, int]], hole: tuple[int, int]) -> bool:

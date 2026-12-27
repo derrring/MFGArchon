@@ -44,7 +44,9 @@ class Mesh2D(_MeshGeneratorBase):
                 {"type": "rectangle", "bounds": (xmin, xmax, ymin, ymax)}. Each overlaps the domain
             mesh_size: Target mesh element size
             **kwargs: The domain type's own keywords; any other is refused. "circle" reads center and radius, "polygon"
-                vertices, "custom" geometry_func, "cad_import" cad_file.
+                vertices, in order around the boundary, "custom" geometry_func, "cad_import" cad_file. With holes,
+                geometry_func builds with gmsh.model.occ, and a mesh size it sets on a point or a curve does not
+                survive the cut.
         """
         super().__init__(
             dimension=2,
