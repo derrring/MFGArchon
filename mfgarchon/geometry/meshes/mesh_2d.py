@@ -1,8 +1,5 @@
 """
-2D unstructured mesh for FEM/FVM methods in MFGarchon.
-
-This module implements 2D triangular meshes using the Gmsh → Meshio → PyVista pipeline,
-supporting rectangles, circles, complex shapes, holes, and CAD import.
+Triangular meshes of plane domains, built with gmsh.
 """
 
 from __future__ import annotations
@@ -19,7 +16,11 @@ if TYPE_CHECKING:
 
 
 class Mesh2D(_MeshGeneratorBase):
-    """2D unstructured triangular mesh for FEM/FVM methods using Gmsh pipeline."""
+    """A triangular mesh of a rectangle, a disk, a polygon, a domain drawn in gmsh, or a CAD file.
+
+    The mesh carries no boundary regions: the physical groups of curves are not kept, and every entry of
+    ``boundary_tags`` is 0.
+    """
 
     _HOLES: ClassVar = {
         "circle": {"center": ("x", "y"), "radius": ()},
@@ -35,18 +36,19 @@ class Mesh2D(_MeshGeneratorBase):
         **kwargs,
     ):
         """
-        Initialize 2D domain.
-
         Args:
-            domain_type: rectangle, "circle", "polygon", "custom", "cad_import"
+            domain_type: "rectangle", "circle", "polygon", "custom" or "cad_import"
             bounds: (xmin, xmax, ymin, ymax) of a "rectangle", by default the unit square; any other type refuses it
-            holes: The holes of a "rectangle" or a "circle", a list of {"type": "circle", "center": (x, y), "radius": r}
-                and {"type": "rectangle", "bounds": (xmin, xmax, ymin, ymax)}. Each overlaps the domain. Another domain
-                type refuses them: draw such a domain with its holes in a geometry_func, with gmsh.model.occ.cut and
-                then gmsh.model.occ.synchronize()
-            mesh_size: Target mesh element size
-            **kwargs: The domain type's own keywords; any other is refused. "circle" reads center and radius, "polygon"
-                vertices, in order around the boundary, "custom" geometry_func, "cad_import" cad_file.
+            holes: The holes of a "rectangle" or a "circle", a list of {"type": "circle", "center": (x, y), "radius":
+                r} and {"type": "rectangle", "bounds": (xmin, xmax, ymin, ymax)}. Each overlaps the domain. Another
+                domain type refuses them: draw such a domain with its holes in a geometry_func, with
+                gmsh.model.occ.cut and then gmsh.model.occ.synchronize()
+            mesh_size: Cap on the element size asked of gmsh. gmsh's own default is a tenth of the diagonal of the
+                domain's bounding box, and a ``mesh_size`` above that changes nothing
+            **kwargs: The domain type's own keywords; any other is refused. "circle" reads center and radius,
+                "polygon" vertices, in order around the boundary, "custom" geometry_func, "cad_import" cad_file.
+                geometry_func is called with the gmsh module, draws the domain in the current model and synchronizes
+                it
         """
         super().__init__(
             dimension=2,
@@ -82,7 +84,7 @@ class Mesh2D(_MeshGeneratorBase):
                 raise ValueError("CAD import requires 'cad_file' parameter")
 
     def _get_domain_type_dispatch(self) -> dict[str, Callable[[], None]]:
-        """Map domain_type to Gmsh geometry creator method."""
+        """The method that draws each domain type."""
         return {
             "rectangle": self._create_rectangle_gmsh,
             "circle": self._create_circle_gmsh,
@@ -101,93 +103,80 @@ class Mesh2D(_MeshGeneratorBase):
         return gmsh.model.occ if self.holes else gmsh.model.geo
 
     def _create_rectangle_gmsh(self):
-        """Create rectangular domain in Gmsh."""
+        """Draw the rectangle, its sides in physical groups 1 to 4: bottom, right, top, left."""
         import gmsh
 
         draw = self._kernel()
 
-        # Create corner points
         p1 = draw.addPoint(self.xmin, self.ymin, 0.0)
         p2 = draw.addPoint(self.xmax, self.ymin, 0.0)
         p3 = draw.addPoint(self.xmax, self.ymax, 0.0)
         p4 = draw.addPoint(self.xmin, self.ymax, 0.0)
 
-        # Create edges
         l1 = draw.addLine(p1, p2)
         l2 = draw.addLine(p2, p3)
         l3 = draw.addLine(p3, p4)
         l4 = draw.addLine(p4, p1)
 
-        # Create curve loop and surface
         curve_loop = draw.addCurveLoop([l1, l2, l3, l4])
         surface = draw.addPlaneSurface([curve_loop])
 
-        # Add physical groups for boundary conditions
         draw.synchronize()
-        gmsh.model.addPhysicalGroup(1, [l1], 1)  # Bottom boundary
-        gmsh.model.addPhysicalGroup(1, [l2], 2)  # Right boundary
-        gmsh.model.addPhysicalGroup(1, [l3], 3)  # Top boundary
-        gmsh.model.addPhysicalGroup(1, [l4], 4)  # Left boundary
-        gmsh.model.addPhysicalGroup(2, [surface], 1)  # Domain
+        gmsh.model.addPhysicalGroup(1, [l1], 1)
+        gmsh.model.addPhysicalGroup(1, [l2], 2)
+        gmsh.model.addPhysicalGroup(1, [l3], 3)
+        gmsh.model.addPhysicalGroup(1, [l4], 4)
+        gmsh.model.addPhysicalGroup(2, [surface], 1)
 
     def _create_circle_gmsh(self):
-        """Create circular domain in Gmsh."""
+        """Draw the disk from four quarter arcs."""
         import gmsh
 
         draw = self._kernel()
 
         center_x, center_y = self.center
 
-        # Create center point
         center_point = draw.addPoint(center_x, center_y, 0.0)
 
-        # Create points on circumference
         p1 = draw.addPoint(center_x + self.radius, center_y, 0.0)
         p2 = draw.addPoint(center_x, center_y + self.radius, 0.0)
         p3 = draw.addPoint(center_x - self.radius, center_y, 0.0)
         p4 = draw.addPoint(center_x, center_y - self.radius, 0.0)
 
-        # Create circular arcs
         c1 = draw.addCircleArc(p1, center_point, p2)
         c2 = draw.addCircleArc(p2, center_point, p3)
         c3 = draw.addCircleArc(p3, center_point, p4)
         c4 = draw.addCircleArc(p4, center_point, p1)
 
-        # Create curve loop and surface
         curve_loop = draw.addCurveLoop([c1, c2, c3, c4])
         surface = draw.addPlaneSurface([curve_loop])
 
-        # Add physical groups
         draw.synchronize()
-        gmsh.model.addPhysicalGroup(1, [c1, c2, c3, c4], 1)  # Circular boundary
-        gmsh.model.addPhysicalGroup(2, [surface], 1)  # Domain
+        gmsh.model.addPhysicalGroup(1, [c1, c2, c3, c4], 1)
+        gmsh.model.addPhysicalGroup(2, [surface], 1)
 
     def _create_polygon_gmsh(self):
-        """Create polygonal domain in Gmsh."""
+        """Draw the polygon, its vertices joined in order and the last to the first."""
         import gmsh
 
-        # Create points
         points = []
         for x, y in self.vertices:
             points.append(gmsh.model.geo.addPoint(x, y, 0.0))
 
-        # Create lines
         lines = []
         for i in range(len(points)):
             next_i = (i + 1) % len(points)
             lines.append(gmsh.model.geo.addLine(points[i], points[next_i]))
 
-        # Create curve loop and surface
         curve_loop = gmsh.model.geo.addCurveLoop(lines)
         surface = gmsh.model.geo.addPlaneSurface([curve_loop])
 
-        # Add physical groups
         gmsh.model.geo.synchronize()
-        gmsh.model.addPhysicalGroup(1, lines, 1)  # Boundary
-        gmsh.model.addPhysicalGroup(2, [surface], 1)  # Domain
+        gmsh.model.addPhysicalGroup(1, lines, 1)
+        gmsh.model.addPhysicalGroup(2, [surface], 1)
 
     def _create_custom_gmsh(self):
-        """Create custom domain using user-provided function."""
+        """Let the user's function draw the domain, and refuse bodies that touch without sharing a side."""
         try:
             import gmsh
         except ImportError:
@@ -200,13 +189,12 @@ class Mesh2D(_MeshGeneratorBase):
         self._refuse_unjoined_bodies()
 
     def _import_cad_gmsh(self):
-        """Import CAD geometry into Gmsh."""
+        """Read the surfaces of the CAD file."""
         import gmsh
 
-        # Import CAD file
         gmsh.model.occ.importShapes(self.cad_file)
         bodies = gmsh.model.occ.getEntities(2)
-        if len(bodies) > 1:  # those that touch or overlap would be meshed as unconnected pieces (#3154)
+        if len(bodies) > 1:  # Joined: those that touch or overlap would otherwise be meshed as unconnected pieces
             gmsh.model.occ.fragment(bodies, [])
         gmsh.model.occ.synchronize()
 
@@ -232,17 +220,11 @@ class Mesh2D(_MeshGeneratorBase):
         return 2, occ.addRectangle(xmin, ymin, 0.0, xmax - xmin, ymax - ymin)
 
     def generate_mesh(self) -> MeshData:
-        """Generate 2D triangular mesh using Gmsh → Meshio pipeline.
+        """The triangular mesh. It is built once: a mesh that is already in ``mesh_data`` is returned as it is.
 
-        If ``self.mesh_data`` is already populated (e.g. injected from a pre-built mesh via
-        ``mfgarchon.alg.numerical.fem.mesh_adapter.skfem_to_meshdata``), it is returned as-is —
-        a gmsh-free path for callers that supply their own mesh, and idempotent memoization
-        otherwise.
-
-        Note: gmsh generation here emits **triangular (simplex)** elements only. The FEM solve
-        path also supports **quadrilateral** meshes (Issue #470), but quad generation is not
-        implemented — inject a pre-built quad mesh instead, e.g. ``skfem.MeshQuad.init_tensor``
-        → ``skfem_to_meshdata`` (gmsh-free)."""
+        So a mesh made elsewhere can be put there, without gmsh, for example a quadrilateral mesh, which this class
+        does not build: ``skfem.MeshQuad.init_tensor`` and
+        ``mfgarchon.alg.numerical.fem.mesh_adapter.skfem_to_meshdata``."""
         if self.mesh_data is not None:
             return self.mesh_data
         try:
@@ -251,19 +233,15 @@ class Mesh2D(_MeshGeneratorBase):
         except ImportError:
             raise ImportError("gmsh and meshio are required for mesh generation") from None
 
-        # Create geometry
         self.create_gmsh_geometry()
 
-        # Generate mesh
-        gmsh.model.mesh.generate(2)  # 2D mesh
+        gmsh.model.mesh.generate(2)
 
-        # Extract mesh data
         element_types, _element_tags, element_connectivity = gmsh.model.mesh.getElements()
 
-        # Process elements (triangles)
         triangles = None
         for i, elem_type in enumerate(element_types):
-            if elem_type == 2:  # Triangle element type in Gmsh
+            if elem_type == 2:
                 connectivity = element_connectivity[i]
                 triangles = connectivity.reshape(-1, 3)
                 break
@@ -272,19 +250,16 @@ class Mesh2D(_MeshGeneratorBase):
             raise RuntimeError("No triangular elements found in generated mesh")
 
         node_tags, coordinates = nodes_of_elements(triangles)
-        vertices = coordinates[:, :2]  # Remove z-coordinate for 2D
+        vertices = coordinates[:, :2]
         triangles = np.searchsorted(node_tags, triangles)
 
-        # Get boundary information
-        boundary_tags = np.zeros(len(vertices), dtype=int)  # Placeholder
-        element_tags_array = np.ones(len(triangles), dtype=int)  # All elements in same region
+        boundary_tags = np.zeros(len(vertices), dtype=int)  # No boundary region is kept
+        element_tags_array = np.ones(len(triangles), dtype=int)  # One region
 
-        # Create boundary faces (edges for 2D)
         boundary_faces = faces_of_one_element(triangles)
 
         gmsh.finalize()
 
-        # Create MeshData object
         self.mesh_data = MeshData(
             vertices=vertices,
             elements=triangles,
@@ -303,7 +278,9 @@ class Mesh2D(_MeshGeneratorBase):
 
     @property
     def bounds(self) -> tuple[np.ndarray, np.ndarray]:
-        """Get 2D domain bounding box."""
+        """The least and the greatest coordinates of the domain, as (min, max). For "custom" and "cad_import" they are
+        the mesh's, which is built if need be.
+        """
         if self.domain_type == "rectangle":
             min_coords = np.array([self.xmin, self.ymin])
             max_coords = np.array([self.xmax, self.ymax])
@@ -322,7 +299,6 @@ class Mesh2D(_MeshGeneratorBase):
             return min_coords, max_coords
 
         else:
-            # For custom domains, generate mesh first to get bounds
             if self.mesh_data is None:
                 self.generate_mesh()
             if self.mesh_data is None:
@@ -330,7 +306,7 @@ class Mesh2D(_MeshGeneratorBase):
             return self.mesh_data.bounds
 
     def export_mesh(self, file_format: str, filename: str) -> None:
-        """Export mesh in specified format using meshio."""
+        """Write the mesh to ``filename`` with meshio, in one of meshio's formats."""
         if self.mesh_data is None:
             self.generate_mesh()
 
@@ -346,22 +322,22 @@ class Mesh2D(_MeshGeneratorBase):
         adaptive: bool = False,
         indicator_function: Callable | None = None,
     ) -> MeshData:
-        """Refine mesh uniformly or adaptively."""
+        """Multiply ``mesh_size`` by ``refinement_factor`` and return the mesh. A mesh that is already built is
+        returned unchanged (#3142).
+
+        ``adaptive=True`` is not implemented, and raises.
+        """
         if adaptive and indicator_function is None:
             raise ValueError("Adaptive refinement requires indicator_function")
 
         if adaptive:
-            # Adaptive refinement based on indicator function
             if indicator_function is None:
                 raise RuntimeError("indicator_function is None")
             return self._refine_adaptive(indicator_function)
         else:
-            # Uniform refinement
             self.mesh_size *= refinement_factor
             return self.generate_mesh()
 
     def _refine_adaptive(self, indicator_function: Callable) -> MeshData:
-        """Adaptive mesh refinement using indicator function."""
-        # This is a placeholder for adaptive refinement
-        # Full implementation would involve error estimation and local refinement
+        """Not implemented: raises."""
         raise NotImplementedError("Adaptive refinement not yet implemented")

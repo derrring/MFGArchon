@@ -388,7 +388,7 @@ class ZeroFluxCalculator:
         Initialize FP no-flux calculator.
 
         Args:
-            drift_velocity: Normal component of drift (positive = outward)
+            drift_velocity: The drift along the axis; `compute` takes its outward part from ``side``
             diffusion_coeff: Diffusion coefficient D = sigma^2/2
             grid_type: Grid type
         """
@@ -411,7 +411,7 @@ class ZeroFluxCalculator:
             interior_value: Density at interior point(s)
             dx: Grid spacing
             side: Boundary side ('min' or 'max')
-            drift_velocity: Override drift velocity (optional)
+            drift_velocity: The drift along the axis for this call, in place of the constructor's
 
         Returns:
             Ghost value(s) ensuring zero total flux J*n = 0

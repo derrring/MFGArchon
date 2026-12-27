@@ -1,18 +1,10 @@
 """
-Fundamental Nonlinear System Solvers.
+Solvers of a nonlinear system in an array of any shape: `FixedPointSolver` for x = G(x), `NewtonSolver` for F(x) = 0.
 
-This module provides generic, reusable solvers for nonlinear systems that
-appear throughout MFG algorithms. These are the building blocks for value
-iteration and Newton-based methods.
-
-Control Theory Context:
-    - FixedPointSolver: Value iteration
-    - NewtonSolver: Newton-Raphson dynamic programming
-
-All solvers are dimension-agnostic and preserve array shapes.
+The caller gives the norm that the stop reads: a residual that lives on a measure is not bounded by the Euclidean norm
+of its entries.
 
 References:
-    - Bertsekas (2012): Dynamic Programming and Optimal Control
     - Nocedal & Wright (2006): Numerical Optimization
 """
 
@@ -36,7 +28,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 logger = get_logger(__name__)
-# JAX autodiff utilities: importable without JAX, which HAS_JAX reports
+# Importable without JAX, which HAS_JAX reports
 from mfgarchon.utils.acceleration import HAS_JAX  # noqa: E402
 from mfgarchon.utils.acceleration.jax_utils import compute_jacobian  # noqa: E402
 
@@ -45,17 +37,18 @@ _JAX_AVAILABLE = HAS_JAX
 
 class SolverInfo:
     """
-    Container for solver convergence information.
+    How a solve ended.
 
     Attributes:
-        converged: Whether solver converged within tolerance
-        iterations: The length of ``residual_history``. A Newton solve that converges at the last of its B steps has
-            B + 1; one that takes B steps without converging has B, and ``residual`` is then that of the iterate the
+        converged: Whether the stop test was met
+        iterations: The length of ``residual_history``. A Newton solve that converges at the last of its B steps has B
+            + 1; one that takes B steps without converging has B, and ``residual`` is then that of the iterate the
             last step reached, which the history does not hold
-        residual: Final residual norm
-        residual_history: Residual at each iteration
-        solver_time: Total time in seconds (if tracked)
-        extra: Additional solver-specific information
+        residual: The last residual, in the norm of the solver's stop test
+        residual_history: The residual of each iteration
+        solver_time: The solve's time in seconds
+        extra: What the solver adds by name: ``jacobian_evals`` for Newton, and ``reason`` and ``detail`` when Newton
+            stops early
     """
 
     def __init__(
@@ -81,16 +74,10 @@ class SolverInfo:
 
 class NonlinearSolver(ABC):
     """
-    Abstract base class for nonlinear system solvers.
+    The interface: ``x, info = solver.solve(func, x0)``, with x of the shape of x0.
 
-    All solvers follow the same interface:
-        x_solution, info = solver.solve(F_or_G, x0)
-
-    where F_or_G is either:
-        - F: x → residual (for Newton: solve F(x) = 0)
-        - G: x → next_x (for fixed-point: solve x = G(x))
-
-    Shape preservation: Output x has same shape as input x0.
+    ``func`` is the map G for `FixedPointSolver`, which solves x = G(x), and the residual F for `NewtonSolver`, which
+    solves F(x) = 0.
     """
 
     @abstractmethod
@@ -101,22 +88,22 @@ class NonlinearSolver(ABC):
         **kwargs: Any,
     ) -> tuple[NDArray, SolverInfo]:
         """
-        Solve nonlinear system.
+        Solve the system that ``func`` defines, from ``x0``.
 
         Args:
-            func: Function defining the system
-            x0: Initial guess (any shape)
-            **kwargs: Solver-specific options
+            func: The map or the residual
+            x0: The start, an array of any shape or a scalar
+            **kwargs: The solver's own arguments
 
         Returns:
-            x: Solution (same shape as x0)
-            info: Convergence information
+            x: The last iterate, of the shape of x0
+            info: How the solve ended
         """
 
 
 def _solve_bound(tolerance: float | None, own: float | None, solver: str) -> float:
     """The bound one solve's norm test reads: the one it is handed, else the solver's own; a solver built with
-    ``tolerance=None`` and handed none is refused (#1885)."""
+    ``tolerance=None`` and handed none is refused."""
     if tolerance is not None:
         return tolerance
     if own is None:
@@ -126,26 +113,19 @@ def _solve_bound(tolerance: float | None, own: float | None, solver: str) -> flo
 
 class FixedPointSolver(NonlinearSolver):
     """
-    Damped fixed-point iteration solver.
+    Damped fixed-point iteration for x = G(x):
 
-    Solves: x = G(x) via iteration
-        x^{k+1} = (1-ω)x^k + ω·G(x^k)
+        x^{k+1} = (1-ω) x^k + ω G(x^k),    ω in (0, 1]
 
-    where ω ∈ (0,1] is the damping factor:
-        - ω = 1.0: Full update (no damping)
-        - ω < 1.0: Damped update (more stable, slower)
-
-    Control theory: This is value iteration with relaxation.
+    ω = 1 is the undamped iteration. A smaller ω converges for some maps on which the undamped iteration does not; it
+    is slower where both converge to the same point monotonically.
 
     Example:
-        >>> G = lambda x: np.cos(x)  # Solve x = cos(x)
+        >>> import numpy as np
         >>> solver = FixedPointSolver(relaxation=0.8, tolerance=1e-6, norm=np.linalg.norm)
-        >>> x, info = solver.solve(G, x0=0.5)
-        >>> print(f"Solution: {x}, converged: {info.converged}")
-
-    Notes:
-        - Works for any array shape (scalars, vectors, matrices, tensors)
-        - Damping recommended for stability (ω ≈ 0.5-0.8)
+        >>> x, info = solver.solve(np.cos, x0=0.5)
+        >>> info.converged, round(x, 4)
+        (True, 0.7391)
     """
 
     def __init__(
@@ -158,15 +138,13 @@ class FixedPointSolver(NonlinearSolver):
         norm: Callable[[NDArray], float],
     ):
         """
-        Initialize fixed-point solver.
-
         Args:
-            relaxation: Under-relaxation factor ω ∈ (0, 1].
-                ω = 1.0 applies the full update; ω < 1 averages new and old iterates.
-            max_iterations: Maximum iterations
-            tolerance: Convergence tolerance, or None for a solver that is handed its bound per solve
-            norm_type: 'relative' or 'absolute' residual norm
-            norm: The norm of ``G(x) - x``, shaped like ``x0`` (#1885). It is required: a caller whose residual lives
+            relaxation: The damping factor ω
+            max_iterations: The largest number of iterations
+            tolerance: The bound on the residual ||G(x) - x||, or None for a solver that is handed its bound at each
+                solve
+            norm_type: 'relative' divides the residual by ||x||; 'absolute' does not
+            norm: The norm of ``G(x) - x``, an array shaped like ``x0``. It is required: a caller whose residual lives
                 on a measure, or is a scaled copy of the quantity its tolerance bounds, says so here.
         """
         if not 0 < relaxation <= 1.0:
@@ -190,27 +168,23 @@ class FixedPointSolver(NonlinearSolver):
         tolerance: float | None = None,
     ) -> tuple[NDArray, SolverInfo]:
         """
-        Solve fixed-point problem x = G(x).
+        Iterate from ``x0`` until the residual is at most the tolerance.
 
         Args:
-            G: Fixed-point map G: x → x
-            x0: Initial guess (any shape)
-            tolerance: This solve's bound on the residual, in place of the solver's own (#1885). A solver built with
+            G: The map, from an array shaped like ``x0`` to another
+            x0: The start, an array of any shape or a scalar
+            tolerance: This solve's bound on the residual, in place of the solver's own. A solver built with
                 ``tolerance=None`` refuses a solve that hands it none.
 
         Returns:
-            x: Solution (same shape as x0)
-            info: Convergence information
-
-        Note:
-            Parameter name 'G' intentionally differs from base class 'func'
-            for better API clarity in fixed-point context.
+            x: The last iterate, of the shape of x0
+            info: How the solve ended
         """
         import time
 
         bound = _solve_bound(tolerance, self.tolerance, "FixedPointSolver")
         start_time = time.time()
-        # Convert to numpy array to handle scalars
+        # An array, also for a scalar x0
         x_current = np.asarray(x0, dtype=float).copy()
         original_shape = np.asarray(x0).shape
         is_scalar = original_shape == ()
@@ -218,30 +192,23 @@ class FixedPointSolver(NonlinearSolver):
         residual_history = []
 
         for iteration in range(self.max_iterations):
-            # Evaluate fixed-point map
             x_new = G(x_current)
 
-            # Apply under-relaxation
             x_updated = (1 - self.relaxation) * x_current + self.relaxation * x_new
 
-            # The residual of `x = G(x)` is ||G(x) - x||, and it does not depend on how far
-            # along that direction the iterate is moved. Measuring ||x_updated - x_current||
-            # instead multiplies it by `relaxation` (Issue #1684 item 6), so turning damping down
-            # made anything converge. Measured on G(x) = 0.9x + 1 (fixed point 10) from x0 = 0 at
-            # tolerance 1e-2: relaxation 0.001 reported CONVERGED after one iteration at
-            # x = 0.001, while relaxation 0.1 reported FAILURE at x = 8.66 -- success at the
-            # worse answer, on the same problem.
+            # The residual of x = G(x) is ||G(x) - x||, whatever the damping. The change of the iterate, ||x_updated -
+            # x_current||, is the residual times ω: bounding that would call any iterate converged once ω is small
+            # enough.
             diff = x_new - x_current
             residual_abs = self.norm_of(diff)
 
             if self.norm_type == "relative":
                 residual = residual_abs / (self.norm_of(x_current) + 1e-10)
-            else:  # absolute
+            else:
                 residual = residual_abs
 
             residual_history.append(float(residual))
 
-            # Check convergence
             if residual <= bound:
                 solver_time = time.time() - start_time
                 result = x_updated.item() if is_scalar else x_updated
@@ -255,7 +222,6 @@ class FixedPointSolver(NonlinearSolver):
 
             x_current = x_updated
 
-        # Maximum iterations reached
         solver_time = time.time() - start_time
         result = x_current.item() if is_scalar else x_current
         return result, SolverInfo(
@@ -269,34 +235,23 @@ class FixedPointSolver(NonlinearSolver):
 
 class NewtonSolver(NonlinearSolver):
     """
-    Newton's method for nonlinear systems.
+    Newton's method for F(x) = 0, with a backtracking line search:
 
-    Solves: F(x) = 0 via Newton iteration
-        J(x^k) δx = -F(x^k)
-        x^{k+1} = x^k + α·δx
+        J(x^k) δx = -F(x^k),    x^{k+1} = x^k + α δx,    J = ∂F/∂x
 
-    where:
-        - J = ∂F/∂x is the Jacobian
-        - α is the line search parameter (optional)
+    The Jacobian is the caller's, or JAX's where F can be traced, or a central finite difference, which evaluates F
+    twice for each unknown.
 
-    Control theory: Newton-Raphson dynamic programming.
-
-    Features:
-        - Automatic Jacobian via finite differences
-        - User-provided Jacobian (faster if available)
-        - Sparse matrix support for large systems
-        - Optional line search for robustness
+    The convergence is local: quadratic from a start near a root where F is smooth and J regular. From further away
+    the line search keeps ||F|| from growing, and the solve can still stop where ||F|| has a local minimum that is not
+    a root.
 
     Example:
-        >>> F = lambda x: x**2 - 4  # Solve x^2 = 4
-        >>> solver = NewtonSolver(tolerance=1e-8, norm=np.linalg.norm)
-        >>> x, info = solver.solve(F, x0=1.0)
-        >>> print(f"Solution: {x}, iterations: {info.iterations}")
-
-    Notes:
-        - Quadratic convergence near solution
-        - Requires good initial guess
-        - May fail for poor x0 (use line search)
+        >>> import numpy as np
+        >>> solver = NewtonSolver(tolerance=1e-8, norm=np.linalg.norm, use_jax_autodiff=False)
+        >>> x, info = solver.solve(lambda x: x**2 - 4, x0=1.0)
+        >>> info.converged, round(x, 6)
+        (True, 2.0)
     """
 
     def __init__(
@@ -313,32 +268,26 @@ class NewtonSolver(NonlinearSolver):
         norm: Callable[[NDArray], float],
     ):
         """
-        Initialize Newton solver.
-
         Args:
-            max_iterations: Maximum Newton steps; the iterate the last one reaches is tested too
-            tolerance: Convergence tolerance on ||F(x)||, or None for a solver that is handed its bound per solve
-            norm: ||F(x)||, for F shaped like x0 (#1885). The stop, the line search's merit and the reported residuals
-                all read it, so the merit decreases the quantity the stop bounds. It is required: a caller whose
-                residual lives on a measure says so here.
-            jacobian: Optional Jacobian function J: x → ∂F/∂x
-                     If None, uses autodiff (if JAX available) or finite differences
-            sparse: Use sparse linear solver (for large systems)
-            line_search: Backtracking line search. **On by default (Issue #1745)** -- a
-                Newton that accepts a step increasing the residual can walk away from a root
-                it had almost reached. Measured on a 2-D HJB solve: the residual converged to
-                1.57e-03 in five iterations, then diverged geometrically to 2.42e-01 because
-                the full step increased it (1.63e-03) where a half step would have quartered
-                it (3.95e-04). No surveyed library -- PETSc, KINSOL, SciPy, Optimistix,
-                Trilinos NOX -- ships an unchecked full step as what a caller gets by
-                omission. Pass False only with a reason.
-            divergence_tolerance: stop when the residual exceeds this multiple of the initial
-                one. Always applied, line search or not (PETSc default, 1e4).
-            finite_diff_epsilon: Step size for finite differences
-            use_jax_autodiff: Whether to use JAX automatic differentiation:
-                - True: Use JAX autodiff (raises error if JAX not available)
-                - False: Use finite differences
-                - "auto" (default): Use JAX if available, else finite differences
+            max_iterations: The largest number of steps; the iterate that the last one reaches is tested too
+            tolerance: The bound on ||F(x)||, or None for a solver that is handed its bound at each solve
+            norm: The norm of F, an array shaped like x0. The stop, the line search and the reported residuals all
+                read it, so that the line search decreases the quantity the stop bounds. It is required: a caller
+                whose residual lives on a measure says so here.
+            jacobian: A function x -> ∂F/∂x. None takes JAX or finite differences, by ``use_jax_autodiff``
+            sparse: Whether the finite-difference Jacobian is stored as a sparse matrix. The linear solver follows the
+                matrix it is given
+            line_search: Whether a step is halved until it decreases ||F||. Without it a full step can increase the
+                residual and leave a root that the iterate had almost reached
+            divergence_tolerance: Stop when the residual is above this multiple of the first one, with the line search
+                or without. The default is PETSc's
+            finite_diff_epsilon: The step of the finite differences
+            use_jax_autodiff: Whether JAX computes the Jacobian:
+                - True: yes; ImportError where JAX is not installed
+                - False: finite differences
+                - "auto" (default): JAX where it is installed
+
+                If JAX cannot trace F, the solve warns and goes on with finite differences.
         """
         if max_iterations < 1:
             raise ValueError(f"max_iterations must be >= 1, got {max_iterations}")
@@ -353,11 +302,9 @@ class NewtonSolver(NonlinearSolver):
         self.jacobian_func = jacobian
         self.use_sparse = sparse
         self.line_search = line_search
-        # PETSc's SNESSetDivergenceTolerance default, and always on there for the same reason.
         self.divergence_tolerance = divergence_tolerance
         self.epsilon = finite_diff_epsilon
 
-        # Configure JAX autodiff
         if use_jax_autodiff is True and not _JAX_AVAILABLE:
             raise ImportError("JAX is required for autodiff Jacobian but not installed")
         if use_jax_autodiff == "auto":
@@ -365,7 +312,6 @@ class NewtonSolver(NonlinearSolver):
         else:
             self.use_jax = bool(use_jax_autodiff) and _JAX_AVAILABLE
 
-        # Cache for JIT-compiled Jacobian function
         self._jax_jacobian_fn: Any = None
 
     def solve(  # type: ignore[override]
@@ -378,25 +324,20 @@ class NewtonSolver(NonlinearSolver):
         tolerance: float | None = None,
     ) -> tuple[NDArray, SolverInfo]:
         """
-        Solve F(x) = 0 using Newton's method.
+        Take Newton steps from ``x0`` until the stop test is met.
 
         Args:
-            F: Residual function F: x → ℝ^n (same shape as x)
-            x0: Initial guess (any shape)
-            jacobian: Optional Jacobian (overrides self.jacobian_func)
-            converged: Optional stopping verdict ``(x, F(x)) -> (stop, reason)``, which replaces
-                ``||F(x)|| <= tolerance``. Only the verdict moves: F, and so the Jacobian, are untouched.
-                ``None`` keeps the norm test.
-            tolerance: This solve's bound on ``||F(x)||``, in place of the solver's own (#1885). A solver built with
+            F: The residual, from an array shaped like ``x0`` to another
+            x0: The start, an array of any shape or a scalar
+            jacobian: This solve's Jacobian, in place of the solver's own
+            converged: A stop test ``(x, F(x)) -> (stop, reason)`` in place of ``||F(x)|| <= tolerance``. F and the
+                Jacobian do not depend on it.
+            tolerance: This solve's bound on ``||F(x)||``, in place of the solver's own. A solver built with
                 ``tolerance=None`` refuses a norm test that hands it none.
 
         Returns:
-            x: Solution (same shape as x0)
-            info: Convergence information
-
-        Note:
-            Parameter names 'F' and 'jacobian' intentionally differ from
-            base class 'func' for better API clarity in Newton context.
+            x: The last iterate, of the shape of x0
+            info: How the solve ended
         """
         bound = _solve_bound(tolerance, self.tolerance, "NewtonSolver") if converged is None else None
         run = self.run(F, x0, jacobian)
@@ -416,8 +357,8 @@ class NewtonSolver(NonlinearSolver):
     def run(
         self, F: Callable[[NDArray], NDArray], x0: NDArray, jacobian: Callable[[NDArray], Any] | None = None
     ) -> NewtonRun:
-        """One solve's state, whose `NewtonRun.step` is the one implementation of a Newton step: `solve`'s loop is made
-        of it, and so is the Newton phase of a coupled solve (#3002, stage 2a)."""
+        """One solve's state. `NewtonRun.step` is the one implementation of a Newton step: `solve`'s loop is made of
+        it, and so is the Newton phase of a coupled solve."""
         return NewtonRun(self, F, x0, jacobian)
 
     def _finite_difference_jacobian(
@@ -426,39 +367,24 @@ class NewtonSolver(NonlinearSolver):
         x: NDArray,
     ) -> NDArray | sparse.spmatrix:
         """
-        Compute Jacobian via central finite differences.
+        The Jacobian by central differences:
 
-        J[i,j] ≈ (F(x + ε·e_j)[i] - F(x - ε·e_j)[i]) / (2ε)
+            J[i,j] ≈ (F(x + ε·e_j)[i] - F(x - ε·e_j)[i]) / (2ε)
 
-        Central, not one-sided, because the residuals this solver is handed are only
-        piecewise smooth, and the iterate can sit exactly on a kink (Issue #1745). An
-        upwind HJB residual selects between two one-sided differences, so it is
-        non-differentiable wherever they tie -- and symmetric initial data puts nodes
-        exactly there rather than near there. Measured on the 2-D smoke problem at the
-        stalled iterate: at the grid centre the two neighbours agree to 9e-11 (both
-        -1.32946871 to eight decimals), and dF[60]/dU[59] is +13.395 approached from
-        one side and -7.9998 from the other -- both read at eps 1e-5; at this solver's own
-        default of 1e-7 the second side reads -7.98. A one-sided quotient reports whichever
-        branch lies on the +eps side; that branch governs half a neighbourhood, and the
-        step built from it is one the line search then has to cut to ~0.03. The symmetric
-        quotient reports the mean of the two branch slopes. Same inner solve, same x0:
-        forward reaches 1.17e-05 in 30 iterations and needs 67 to reach tolerance,
-        central reaches 3.14e-09 in 5.
-
-        The cost is two evaluations of F per column rather than one. On the case that motivated this the one-sided
-        quotient bought 13.4x the iterations.
+        Central and not one-sided, because an upwind residual is only piecewise smooth, and symmetric data puts an
+        iterate exactly on a kink. A one-sided quotient there gives the slope of one branch, and the step built from
+        it is one that the line search has to cut short; the central quotient gives the mean of the two slopes. It
+        costs two evaluations of F per unknown.
         """
         x_flat = x.flatten()
         n = len(x_flat)
 
         if self.use_sparse:
-            # Build sparse Jacobian (assumes sparsity pattern)
             J = sparse.lil_matrix((n, n), dtype=np.float64)
         else:
             J = np.zeros((n, n), dtype=np.float64)
 
         for j in range(n):
-            # Perturb j-th component either side
             x_plus = x_flat.copy()
             x_minus = x_flat.copy()
             x_plus[j] += self.epsilon
@@ -477,7 +403,7 @@ class NewtonSolver(NonlinearSolver):
         rhs: NDArray,
         original_shape: tuple,
     ) -> NDArray:
-        """Solve J·δx = rhs and reshape to original_shape."""
+        """Solve J·δx = rhs, and give δx the shape of the iterate."""
         if sparse.issparse(J):
             delta_x_flat = spsolve(J, rhs)
         else:
@@ -499,32 +425,23 @@ class NewtonSolver(NonlinearSolver):
         detail: str,
         stacklevel: int = 3,
     ):
-        """Stop with a NAMED outcome rather than exhausting the iteration budget.
+        """Stop early under a name, with a warning.
 
-        Issue #1745: "no acceptable step" and "diverged" are different from "ran out of
-        iterations", and a caller that cannot tell them apart cannot act on any of them. Every
-        surveyed library types these separately -- PETSc SNES_DIVERGED_LINE_SEARCH /
-        SNES_DIVERGED_DTOL, KINSOL KIN_LINESEARCH_NONCONV. The reason travels in `extra` so the
-        SolverInfo signature is unchanged.
+        A step that cannot be found and a residual that has diverged are not a spent budget, and a caller acts on
+        them differently. ``reason`` and ``detail`` go to ``info.extra``.
         """
         warnings.warn(f"Newton stopped: {reason}. {detail}", RuntimeWarning, stacklevel=stacklevel)
         return (
             x_current.item() if is_scalar else x_current,
             SolverInfo(
                 converged=False,
-                # `iteration + 1`, matching the converged and budget-exhausted paths: the
-                # invariant across all three is `iterations == len(residual_history)`. Passing
-                # the raw 0-based index produced "failed to converge after 0 iterations", which
-                # reads as though the solver never ran.
+                # iterations == len(residual_history), as on every other way out
                 iterations=iteration + 1,
                 residual=float(residual),
                 residual_history=residual_history,
                 solver_time=time.time() - start_time,
-                # Splatted, NOT `extra={...}`. `SolverInfo.__init__` takes `**extra`, so a
-                # keyword literally named `extra` nests one level: callers found
-                # `info.extra["extra"]["reason"]` while every doc said `info.extra["reason"]`.
-                # It also shadowed `jacobian_evals`, so `newton_mfg_solver.py`'s
-                # `extra.get("jacobian_evals", 0)` reported 0 on every stop path.
+                # By name and not as extra={...}: `SolverInfo` takes **extra, so a keyword named `extra` would nest one
+                # level deeper
                 reason=reason,
                 detail=detail,
                 jacobian_evals=jacobian_evals,
@@ -544,32 +461,27 @@ class NewtonSolver(NonlinearSolver):
         norm_of: Callable[[NDArray], float],
     ) -> float:
         """
-        Backtracking line search (Armijo rule), on ``norm_of``, the norm the solve's stop reads (#1885).
+        The step length α of the first of 1, 1/2, 1/4, ... that decreases the residual enough (Armijo's rule):
 
-        Finds α such that: ||F(x + α·δx)|| <= (1 - c·α)·||F(x)||
+            ||F(x + α·δx)|| <= (1 - c·α)·||F(x)||
+
+        in ``norm_of``, the norm that the solve's stop reads. 0.0 when 20 halvings find none.
         """
         alpha = alpha_init
         norm_F_x = norm_of(F_x)
 
-        for _ in range(20):  # Max 20 backtracking steps
+        for _ in range(20):
             x_trial = x + alpha * delta_x
             F_trial = F(x_trial)
             norm_F_trial = norm_of(F_trial)
 
-            # Armijo sufficient decrease, in the standard form for a residual norm:
-            #   ||F(x + a*d)|| <= (1 - c*a) * ||F(x)||
-            # The previous form subtracted `c * alpha * ||delta_x||^2` from ||F(x)||, which
-            # compares a residual norm against a STEP norm -- different units, and the term is
-            # so small near a solution that it accepted essentially any decrease.
             if norm_F_trial <= (1.0 - c * alpha) * norm_F_x:
                 return alpha
 
             alpha *= rho
 
-        # No acceptable step. Return 0.0 rather than the last tiny alpha: a step that does not
-        # reduce the residual is not worth taking, and reporting the failure is the caller's
-        # only chance to act on it. PETSc types this as SNES_DIVERGED_LINE_SEARCH rather than
-        # continuing; the previous code returned ~1e-6 and burned the remaining iterations.
+        # 0.0 and not the last tiny α: a step that does not reduce the residual is not taken, and the caller stops the
+        # solve.
         return 0.0
 
 
@@ -577,8 +489,8 @@ class NewtonRun:
     """One Newton solve's state: the iterate, its residual history, the Jacobian evaluations, and whether JAX is still
     used for the Jacobian (a tracing failure turns it off for the rest of the solve). Built by `NewtonSolver.run`.
 
-    Each iteration is `evaluate`, then the caller's stop test, then `step`. ``stacklevel`` places a warning `step`
-    raises at the caller of the method that calls it, as `NewtonSolver.solve`'s own warnings were placed at its caller.
+    Each iteration is `evaluate`, then the caller's stop test, then `step`. ``stacklevel`` places a warning that
+    `step` raises at the caller of the method that calls it.
     """
 
     def __init__(
@@ -592,17 +504,16 @@ class NewtonRun:
         self.solver = solver
         self.F = F
         self.start_time = time.time()
-        # Convert to numpy array to handle scalars
+        # An array, also for a scalar x0
         self.x = np.asarray(x0, dtype=float).copy()
         self.original_shape = np.asarray(x0).shape
         self.is_scalar = self.original_shape == ()
         self.residual_history: list[float] = []
-        # The steps that moved the iterate: until one has, the iterate is where the solve began (#1717)
+        # The steps that moved the iterate: until one has, the iterate is where the solve began
         self.steps_taken = 0
         self.jacobian_evals = 0
-        # Use provided jacobian or default
         self.jac_func = jacobian or solver.jacobian_func
-        # Local flag for JAX usage (can be disabled if tracing fails)
+        # Turned off if JAX cannot trace F
         self.use_jax_autodiff = solver.use_jax
         self.stacklevel = stacklevel
 
@@ -634,19 +545,15 @@ class NewtonRun:
         """One Newton step from the iterate, whose residual is ``F_current``: the Jacobian, the linear solve, the line
         search and the divergence guard. Returns a named stop, or None after moving the iterate."""
         solver = self.solver
-        # Compute Jacobian
         if self.jac_func is not None:
             J = self.jac_func(self.x)
             self.jacobian_evals += 1
         elif self.use_jax_autodiff:
-            # Use JAX automatic differentiation (O(1) Jacobian)
             try:
                 J = compute_jacobian(self.F, self.x, self.original_shape, mode="reverse")
                 self.jacobian_evals += 1
             except Exception as e:
-                # JAX tracing failed (e.g., function uses numpy operations)
-                # Fall back to finite differences for this iteration
-                # and disable JAX for remaining iterations
+                # JAX cannot trace F, as when F calls NumPy: finite differences now and for the rest of the solve
                 self.use_jax_autodiff = False
                 warnings.warn(
                     f"JAX autodiff failed: {e!r}. "
@@ -658,14 +565,11 @@ class NewtonRun:
                 J = solver._finite_difference_jacobian(self.F, self.x)
                 self.jacobian_evals += 1
         else:
-            # Fallback: finite difference Jacobian (O(N) complexity)
             J = solver._finite_difference_jacobian(self.F, self.x)
             self.jacobian_evals += 1
 
-        # Solve linear system: J δx = -F
         delta_x = solver._solve_linear_system(J, -F_current.flatten(), self.original_shape)
 
-        # Line search (on by default; Issue #1745)
         if solver.line_search:
             alpha = solver._backtracking_line_search(self.F, self.x, delta_x, F_current, norm_of=solver.norm_of)
             if alpha == 0.0:
@@ -688,10 +592,8 @@ class NewtonRun:
         else:
             alpha = 1.0
 
-        # Divergence guard, always on. PETSc keeps SNESSetDivergenceTolerance active
-        # regardless of line search for the same reason: a run that has grown this far past
-        # its starting residual is not going to recover, and the remaining iterations only
-        # delay the diagnosis.
+        # With the line search or without: a residual this far above its start does not come back, and more steps only
+        # delay the stop.
         if residual_norm > solver.divergence_tolerance * self.residual_history[0]:
             return solver._stop(
                 self.x,
@@ -709,7 +611,6 @@ class NewtonRun:
                 stacklevel=self.stacklevel + 1,
             )
 
-        # Update
         self.x = self.x + alpha * delta_x
         self.steps_taken += 1
         return None

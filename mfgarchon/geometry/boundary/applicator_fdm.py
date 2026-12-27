@@ -1,71 +1,44 @@
 """
-Boundary Condition Applicator for PDE Solvers.
+Ghost cells and wall values of a boundary condition, for finite differences on a grid whose walls are grid nodes.
 
-This module provides utilities for applying mixed boundary conditions to grid-based
-fields. Supports:
+- `pad_array_with_ghosts`: one padded copy of an array. The finite-difference operators use it.
+- `PreallocatedGhostBuffer`: the same ghosts in a buffer that is kept between calls, and the high-order fill of
+  HJB-WENO.
+- `FDMApplicator`: both of the above behind the applicators' common interface, and the values a condition prescribes
+  on the wall nodes.
+- `GhostBuffer`: ghosts from a topology and a calculator, whose formulas are for another grid (see its docstring).
 
-1. Uniform BCs (same type on all boundaries)
-2. Mixed BCs (different types on different boundary segments)
-3. Multiple BC types: Dirichlet, Neumann, Robin, Periodic
-4. Time-dependent boundary values
-5. Node-centred grids: the wall is a grid node (#1935)
+A condition is the same type on every face, or one segment per face. A periodic axis is declared on the grid, not by a
+condition, and is wrapped.
 
-The ghost cell formulas are derived for standard 3-point FD stencils.
+Ghost cell formulas
+-------------------
+`TensorProductGrid` puts x_0 on the wall, h = span/(N-1). Ghost layer k (k = 0 nearest) sits (k+1) h outside the wall
+node u_b, and its mirror u_m the same distance inside. One formula serves the four derivative conditions
+(`_write_wall_ghosts`):
 
-Ghost Cell Formulas (node-centred grid, the wall is a node):
------------------------------------------------------------
-`TensorProductGrid` puts x_0 on the wall, h = span/(N-1). Ghost layer k (k = 0 nearest) sits (k+1) h
-outside the wall node u_b, and its mirror u_m the same distance inside. One formula serves the four
-derivative conditions, in both ghost paths (`_write_wall_ghosts`):
-
-Robin (alpha*u + beta*du/dn = g, du/dn outward), by central difference about the wall node:
+Robin (alpha*u + beta*du/dn = g, du/dn outward), by the central difference about the wall node:
     beta * (u_g - u_m) / (2 (k+1) h) = g - alpha*u_b
     => u_g = u_m + 2 (k+1) h (g - alpha*u_b) / beta
 Neumann (du/dn = g), no-flux and reflecting (g = 0): alpha = 0, beta = 1.
 
-Until #1935 these were the cell-centred forms -- the ghost dx from the wall node, u_g = u_b + dx*g --
-which on this grid return u''/2 in the 3-point Laplacian's wall row at every h: order 0.00 on
-u = cos(pi x), against 2.00 now, and the sparse assembly, node-centred already, disagreed with the matvec
-by 4.9 at the wall; it now agrees to 1e-11. Their derivations, with the corrections #2057 and #1350 made
-to them, are in `git show acb13627:mfgarchon/geometry/boundary/applicator_fdm.py`.
+Dirichlet (u = g at the wall), and Robin with beta = 0, which is Dirichlet with g/alpha, take the odd reflection about
+the wall node, u_g = 2*g - u_m.
 
-Dirichlet (u = g at the wall), and Robin with beta = 0, which is Dirichlet with g/alpha, take the odd
-reflection about the wall node, u_g = 2*g - u_m (#1968). Until #1968 they kept the cell-centred
-u_g = 2*g - u_b, outside #1935's scope of derivative conditions. That ghost is not inert: HJB-FDM's Newton
-solves the wall row with it before overwriting u_0, and against a manufactured solution its 1-D centred
-scheme stalled at 4.2e-2 for 17 / 33 / 65 points (Nt = 400), where the node form gives 1.3e-2 / 3.7e-3 / 1.5e-3.
+The formulas of a grid whose wall lies half a cell outside the last node, u_g = u_b + h*g and u_g = 2*g - u_b, are not
+consistent on this grid: with the first, the 3-point Laplacian's wall row is u''/2 at every h.
 
-Corner Handling (Issue #521):
------------------------------
-FDM uses **sequential dimension updates** which implicitly handle corners without
-needing the geometry's `corner_strategy` configuration. The ghost cell values at
-corners are filled by applying face BCs for each dimension in sequence:
+Corners
+-------
+The axes are filled in order, and a later axis reads the ghosts that an earlier one wrote. So a corner ghost holds the
+last axis's value. A stencil along one axis does not read it; a cross derivative does. The geometry's
+``corner_strategy`` is not read here for a ghost.
 
-    1. Apply BC for dimension 0 (fills x-face ghosts including corner columns)
-    2. Apply BC for dimension 1 (fills y-face ghosts including corner rows)
-    3. ...and so on for higher dimensions
-
-At corner ghost cells, the last dimension's BC "wins" and writes the final value.
-This is equivalent to a 'priority' corner strategy via dimension ordering.
-
-This approach works correctly for FDM because:
-- Finite difference stencils at corners use face ghost values, not corner ghosts
-- Corner ghost values only need to be finite (not NaN) for numerical stability
-- The sequential update is deterministic and consistent
-
-Other methods (particles, meshfree) use `geometry.get_boundary_normal(corner_strategy=)`
-to get proper diagonal normals at corners. FDM opts out of this mechanism entirely.
-
-Reference: See Issue #521 for corner strategy design and implementation details.
-
-Usage:
-    from mfgarchon.geometry.boundary import apply_boundary_conditions_2d
-
-    # With uniform BCs
-    m_padded = apply_boundary_conditions_2d(m, uniform_bc, domain_bounds)
-
-    # With mixed BCs and time
-    m_padded = apply_boundary_conditions_2d(m, mixed_bc, domain_bounds, time=0.5)
+Example:
+    >>> import numpy as np
+    >>> from mfgarchon.geometry.boundary import no_flux_bc, pad_array_with_ghosts
+    >>> pad_array_with_ghosts(np.array([1.0, 2.0, 3.0]), no_flux_bc(dimension=1), spacing=0.5)
+    array([2., 1., 2., 3., 2.])
 """
 
 from __future__ import annotations
@@ -117,35 +90,20 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 
-# =============================================================================
-# Class-Based FDM Applicator
-# =============================================================================
-
-
 class FDMApplicator(BaseStructuredApplicator):
     """
-    Finite Difference Method boundary condition applicator.
+    A boundary condition on a grid of any dimension, for finite differences: ghosts by `apply`, wall values by
+    `enforce_values`.
 
-    Provides a class-based interface for applying ghost cell boundary conditions
-    to structured grids. Supports 1D, 2D, 3D, and higher dimensions with
-    dimension-specific optimizations.
-
-    Inherits from BaseStructuredApplicator for consistent interface across
-    all BC applicators.
-
-    Usage:
-        # Create applicator for 2D problems
-        applicator = FDMApplicator(dimension=2)
-
-        # Apply BCs to a field
-        padded = applicator.apply(field, bc, dx)
-
+    Example:
+        >>> import numpy as np
+        >>> from mfgarchon.geometry.boundary import neumann_bc
+        >>> applicator = FDMApplicator(dimension=1)
+        >>> applicator.apply(np.array([1.0, 2.0, 3.0]), neumann_bc(dimension=1), grid_spacing=0.5)
+        array([2., 1., 2., 3., 2.])
     """
 
-    #: All eight. Measured over the (applicator x BCType) product: every type produces a result
-    #: that differs from the input on both the uniform and the mixed ghost path. Declaring a type
-    #: asserts a branch exists, not that it is correct -- `EXTRAPOLATION_*` on the uniform path
-    #: writes unset memory (#1946), which this gate cannot see and is not meant to. #1948
+    #: The types that both ghost paths, one condition for every face and one segment per face, have a branch for.
     _SUPPORTED_BC_TYPES: frozenset[BCType] = frozenset(
         {
             BCType.DIRICHLET,
@@ -164,13 +122,12 @@ class FDMApplicator(BaseStructuredApplicator):
         grid_type: GridType | str = GridType.CELL_CENTERED,
     ):
         """
-        Initialize FDM applicator.
-
         Args:
-            dimension: Spatial dimension (1, 2, 3, or higher)
-            grid_type: Grid type (GridType enum or string for backward compat)
+            dimension: The number of space dimensions
+            grid_type: A `GridType`, or a string: "vertex_centered" is ``VERTEX_CENTERED`` and any other is
+                ``CELL_CENTERED``. It is kept for the ``grid_type`` property; `apply` and `enforce_values` do not read
+                it, and take the walls to be nodes
         """
-        # Handle both enum and string for backward compatibility
         if isinstance(grid_type, str):
             grid_type_enum = GridType.VERTEX_CENTERED if grid_type == "vertex_centered" else GridType.CELL_CENTERED
         else:
@@ -181,12 +138,12 @@ class FDMApplicator(BaseStructuredApplicator):
 
     @property
     def grid_type(self) -> GridType:
-        """Grid type enum."""
+        """The `GridType` given."""
         return self._config.grid_type
 
     @property
     def grid_type_str(self) -> str:
-        """Grid type as string (for backward compatibility)."""
+        """The same as a string, "vertex_centered" or "cell_centered"."""
         return "vertex_centered" if self._config.is_vertex_centered else "cell_centered"
 
     def apply(
@@ -196,43 +153,24 @@ class FDMApplicator(BaseStructuredApplicator):
         grid_spacing: float | tuple[float, ...] | None = None,
         domain_bounds: NDArray[np.floating] | None = None,
         time: float | None = None,
-        geometry=None,  # Type: SupportsRegionMarking | None (Issue #596 Phase 2.5)
+        geometry=None,  # SupportsRegionMarking | None
     ) -> NDArray[np.floating]:
         """
-        Apply boundary conditions to a field, in any dimension.
-
-        ~~Automatically dispatches to dimension-specific implementation.~~ [CORRECTED 2026-08-17]
-        There was nothing to dispatch to. `apply_1d`, `apply_2d`, `apply_3d` and `apply_nd` were
-        four names over one body -- the same single line, `pad_array_with_ghosts(field,
-        boundary_conditions, ghost_depth=1, time=time)`, none of them reading the dimension,
-        `domain_bounds` or `config`. All four are deleted; their only appearance outside their own
-        definitions was this class's usage example.
-
-        A boundary condition is a statement about the normal derivative at a face: the dimension
-        selects which axis and which side and changes nothing else. Splitting the ENTRY POINT by
-        dimension is what made #1912 expressible -- a 2-D Robin that dropped `alpha` and `value`
-        and returned the Neumann mirror while the 1-D path computed it correctly. One entry point
-        cannot hold that defect.
+        The field padded with one layer of ghosts, in any dimension (`pad_array_with_ghosts`).
 
         Args:
-            field: Interior field values
-            boundary_conditions: BC specification
-            grid_spacing: Forwarded to `pad_array_with_ghosts` as `spacing=` (#2140). Until #2140
-                     this method discarded it, so an inhomogeneous Neumann or Robin condition applied
-                     through here ran at dx = 1.0.
-            domain_bounds: Used for the spacing when ``grid_spacing`` is not given: n - 1 intervals
-                     per axis over the field's n nodes, a node-centred grid (#2140). ``grid_spacing``
-                     wins when both are given.
-            time: Current time for time-dependent BCs
-            geometry: Geometry object with marked regions (Issue #596 Phase 2.5).
-                     Required if boundary_conditions uses region_name.
+            field: The values on the grid's nodes
+            boundary_conditions: The condition
+            grid_spacing: The grid spacing, a scalar or one value per axis
+            domain_bounds: Gives the spacing when ``grid_spacing`` is not given: n - 1 intervals per axis over the
+                field's n nodes, a grid with nodes on its walls
+            time: The time at which a time-dependent condition is read
+            geometry: The grid, needed when a segment names a region
 
         Returns:
-            Padded field with ghost cells
+            A new array, one node longer at each end of each axis
         """
-        self._validate_bc_support(boundary_conditions)  # #1948
-        # Issue #577 Phase 3: Use pad_array_with_ghosts() for all BCs
-        # Geometry parameter enables region_name resolution for mixed BCs
+        self._validate_bc_support(boundary_conditions)
         spacing = grid_spacing
         if spacing is None and domain_bounds is not None:
             bounds = np.atleast_2d(np.asarray(domain_bounds, dtype=float))
@@ -250,29 +188,25 @@ class FDMApplicator(BaseStructuredApplicator):
         geometry: Any = None,
     ) -> NDArray[np.floating]:
         """
-        Enforce boundary condition values on solution array (Issue #542).
+        Write the values that the condition prescribes on the wall nodes into ``field``.
 
-        This method sets boundary values to satisfy Dirichlet/Neumann BC specifications.
-        Complements ghost cell application (which enables derivative computation).
-
-        **Distinction**:
-        - `apply()`: Returns padded array with ghost cells for computing ∇u
-        - `enforce_values()`: Sets boundary values to satisfy BC (u(boundary) = g)
+        `apply` returns ghosts, from which derivatives are taken. This sets the wall nodes themselves: a Dirichlet
+        face to g, and a Neumann face to the value that gives the one-sided difference the slope g. A face of any
+        other type is left as it is.
 
         Args:
-            field: Solution array to enforce BC on (shape: (N1, N2, ..., Nd))
-            boundary_conditions: BC specification (must be BoundaryConditions, not legacy)
-            spacing: Grid spacing for each dimension (needed for Neumann BC)
-            time: Current time for time-dependent BC values
-            geometry: The grid the field lives on, on which the face owner reads a ``region``, ``sdf_region``
-                or ``region_name`` placement (#2512 row B1)
+            field: The values on the grid's nodes, shape (N1, ..., Nd). Changed in place
+            boundary_conditions: The condition, a `BoundaryConditions`
+            spacing: The grid spacing, one value per axis
+            time: The time at which a time-dependent condition is read
+            geometry: The grid the field lives on, on which a ``region``, ``sdf_region`` or ``region_name`` placement
+                is read
 
         Returns:
-            Solution array with BC enforced at boundaries (modified in-place, also returned)
+            ``field``
 
         Example:
             >>> applicator = FDMApplicator(dimension=2)
-            >>> U = solver.solve_timestep(...)
             >>> U = applicator.enforce_values(U, bc, grid.spacing, time=0.5)
         """
         if not isinstance(boundary_conditions, BoundaryConditions):
@@ -281,7 +215,6 @@ class FDMApplicator(BaseStructuredApplicator):
                 f"Legacy BC types should be converted first."
             )
 
-        # Convert spacing to tuple if needed
         if isinstance(spacing, np.ndarray):
             spacing_tuple = tuple(spacing)
         else:
@@ -291,11 +224,9 @@ class FDMApplicator(BaseStructuredApplicator):
                 f"spacing has {len(spacing_tuple)} entries for a {field.ndim}-D field; pass one per axis (#1936)."
             )
 
-        # Import BC types
         from mfgarchon.geometry.boundary.types import BCType
 
-        # One segment per face, from the face owner (#2512 row B1). This wrote every segment in turn, in priority
-        # order, so where two segments reached one face the LOWEST priority was written last and won.
+        # One segment per face, from the face owner (`BoundaryConditions.segment_for_face`).
         def write(target: NDArray[np.floating], face: BoundaryFace, segment: Any) -> None:
             if segment.bc_type not in (BCType.DIRICHLET, BCType.NEUMANN):
                 return  # imposed elsewhere (the ghosts); nothing is written here
@@ -303,10 +234,8 @@ class FDMApplicator(BaseStructuredApplicator):
                 segment, t=time, time_keyword="time", x=None, where=f"FDM enforce_values on face {face.to_string()}"
             )
             if segment.bc_type == BCType.DIRICHLET:
-                # Dirichlet: Set boundary values directly u(boundary) = g
                 self._apply_dirichlet_enforcement(target, face.axis, face.side, bc_value)
             else:
-                # Neumann: Set boundary value to satisfy gradient constraint du/dn = g
                 self._apply_neumann_enforcement(target, face.axis, face.side, bc_value, spacing_tuple[face.axis])
 
         corners = boundary_conditions.corner_nodes(field.shape, geometry)
@@ -324,15 +253,13 @@ class FDMApplicator(BaseStructuredApplicator):
 
     def _apply_dirichlet_enforcement(self, field: NDArray[np.floating], dim: int, side: str, value: float) -> None:
         """
-        Apply Dirichlet BC enforcement to nD array along specified dimension and side.
-
-        Delegates to shared enforcement utilities (Issue #636).
+        Set one face of ``field`` to ``value``, in place.
 
         Args:
-            field: Solution array (modified in-place)
-            dim: Dimension index (0=x, 1=y, 2=z)
+            field: The array
+            dim: The axis
             side: 'min' or 'max'
-            value: Dirichlet boundary value
+            value: The Dirichlet value
         """
         enforce_dirichlet_value_nd(field, dim, side, value)
 
@@ -340,25 +267,17 @@ class FDMApplicator(BaseStructuredApplicator):
         self, field: NDArray[np.floating], dim: int, side: str, grad_value: float, h: float
     ) -> None:
         """
-        Apply Neumann BC enforcement to nD array along specified dimension and side.
-
-        Delegates to shared enforcement utilities (Issue #636).
-        FDM uses order=1 (first-order) since ghost cell scheme is already O(h²) accurate.
+        Set one face of ``field`` so that the first-order one-sided difference at the wall has outward slope
+        ``grad_value``, in place.
 
         Args:
-            field: Solution array (modified in-place)
-            dim: Dimension index (0=x, 1=y, 2=z)
+            field: The array
+            dim: The axis
             side: 'min' or 'max'
-            grad_value: Neumann BC gradient value
-            h: Grid spacing in this dimension
+            grad_value: The outward normal derivative
+            h: The spacing of the axis
         """
-        # FDM uses order=1 for Neumann enforcement (sufficient accuracy)
         enforce_neumann_value_nd(field, dim, side, grad_value=grad_value, spacing=h, order=1)
-
-
-# =============================================================================
-# Ghost Buffer with Topology/Calculator Composition (Issue #516)
-# =============================================================================
 
 
 def bc_to_topology_calculator(
@@ -370,30 +289,26 @@ def bc_to_topology_calculator(
     diffusion_coeff: float = 1.0,
 ) -> tuple[Topology, BoundaryCalculator]:
     """
-    Convert BoundaryConditions to Topology + Calculator pair.
+    The topology and the calculator of a condition that is the same on every face, for `GhostBuffer`.
 
-    This is the bridge between the BoundaryConditions API and the
-    Topology/Calculator composition architecture (Issue #516).
-
-    **For NO_FLUX BC type, two physics-based options:**
-    - `use_zero_flux=False` (default): ZeroGradientCalculator (du/dn = 0)
-    - `use_zero_flux=True`: ZeroFluxCalculator (J·n = 0, mass conservation)
+    A condition with more than one segment is refused, and so is one bound to a grid with a periodic axis: this route
+    has no periodic topology.
 
     Args:
-        bc: Boundary condition specification
-        shape: Grid shape (interior points)
-        grid_type: Grid type for ghost cell formulas
-        use_zero_flux: If True, NO_FLUX BC uses ZeroFluxCalculator (J·n=0)
-                      for mass conservation. Default False uses ZeroGradientCalculator.
-        drift_velocity: For ZeroFluxCalculator, the normal drift component
-        diffusion_coeff: For ZeroFluxCalculator, the diffusion coefficient D = σ²/2
+        bc: The condition
+        shape: The grid's shape, without ghosts
+        grid_type: Handed to the calculator. It changes the Dirichlet, Robin and zero-flux formulas
+        use_zero_flux: For NO_FLUX: False takes `ZeroGradientCalculator`, du/dn = 0; True takes `ZeroFluxCalculator`,
+            J.n = 0
+        drift_velocity: For `ZeroFluxCalculator`, the drift along the axis
+        diffusion_coeff: For `ZeroFluxCalculator`, D = σ²/2
 
     Returns:
-        Tuple of (Topology, Calculator). A periodic axis is the geometry's, not a BC's, and this route has no periodic
-        topology: a ``bc`` bound to a grid that declares a periodic axis is refused (`wrapped_axes`, #3125).
+        The pair (topology, calculator)
 
     Raises:
-        NotImplementedError: ``bc`` is bound to a grid that declares a periodic axis.
+        NotImplementedError: For a condition of more than one segment, a type with no calculator, or a grid with a
+            periodic axis
 
     Examples:
         >>> from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
@@ -416,13 +331,12 @@ def bc_to_topology_calculator(
     dimension = len(shape)
 
     def _get_no_flux_calculator() -> BoundaryCalculator:
-        """Select calculator based on physics requirement."""
+        """The calculator for NO_FLUX, by ``use_zero_flux``."""
         if use_zero_flux:
             return ZeroFluxCalculator(drift_velocity, diffusion_coeff, grid_type)
         else:
             return ZeroGradientCalculator(grid_type)
 
-    # Handle unified BoundaryConditions
     if not isinstance(bc, BoundaryConditions):
         raise TypeError(f"Unsupported BC type: {type(bc)}")
     wrapped = wrapped_axes(bc, dimension=dimension)
@@ -432,7 +346,6 @@ def bc_to_topology_calculator(
             "this route has no periodic topology (#3125)."
         )
 
-    # Only uniform BCs supported for now (mixed BC requires per-point dispatch)
     seg = bc.uniform_segment
     if seg is None:
         raise NotImplementedError(
@@ -459,10 +372,8 @@ def bc_to_topology_calculator(
     elif bc_type == BCType.EXTRAPOLATION_QUADRATIC:
         return BoundedTopology(dimension, shape), QuadraticExtrapolationCalculator()
     elif bc_type == BCType.REFLECTING:
-        # Reflecting BC for particles - use zero gradient for field solvers
         return BoundedTopology(dimension, shape), _get_no_flux_calculator()
     else:
-        # A type with no calculator here was once given the zero-gradient one, another condition (#2581).
         _refuse_a_type_with_no_ghost(bc_type, "The FDM calculator route (bc_to_topology_calculator)")
 
 
@@ -478,28 +389,25 @@ def create_ghost_buffer_from_bc(
     diffusion_coeff: float = 1.0,
 ) -> GhostBuffer:
     """
-    Factory function to create GhostBuffer from BoundaryConditions.
-
-    This is the primary entry point for using the new Topology/Calculator
-    architecture with existing BoundaryConditions specifications.
+    A `GhostBuffer` for a condition that is the same on every face (`bc_to_topology_calculator`).
 
     Args:
-        bc: Boundary condition specification
-        shape: Interior grid shape
-        dx: Grid spacing (scalar or per-dimension tuple)
-        ghost_depth: Number of ghost cell layers
-        grid_type: Grid type for ghost cell formulas
-        dtype: Data type for buffer
-        use_zero_flux: If True, NO_FLUX BC uses ZeroFluxCalculator (J·n=0)
-                      for mass conservation. Default False uses ZeroGradientCalculator.
-        drift_velocity: For ZeroFluxCalculator, the normal drift component
-        diffusion_coeff: For ZeroFluxCalculator, the diffusion coefficient D = σ²/2
+        bc: The condition
+        shape: The grid's shape, without ghosts
+        dx: The grid spacing, a scalar or one value per axis
+        ghost_depth: The number of ghost layers
+        grid_type: Handed to the calculator. It changes the Dirichlet, Robin and zero-flux formulas
+        dtype: The buffer's data type
+        use_zero_flux: For NO_FLUX: False takes `ZeroGradientCalculator`, du/dn = 0; True takes `ZeroFluxCalculator`,
+            J.n = 0
+        drift_velocity: For `ZeroFluxCalculator`, the drift along the axis
+        diffusion_coeff: For `ZeroFluxCalculator`, D = σ²/2
 
     Returns:
-        GhostBuffer configured with appropriate Topology and Calculator
+        The buffer, with its interior at zero
 
     Raises:
-        NotImplementedError: ``bc`` is bound to a grid that declares a periodic axis (`bc_to_topology_calculator`).
+        NotImplementedError: What `bc_to_topology_calculator` refuses
 
     Examples:
         >>> from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
@@ -522,36 +430,24 @@ def create_ghost_buffer_from_bc(
 
 class GhostBuffer:
     """
-    Ghost cell buffer using Topology/Calculator composition.
+    A padded buffer whose ghosts come from a topology, the grid's shape, and a calculator, the formula of one
+    condition.
 
-    This is the structural foundation for the 2-layer BC architecture:
-    - Layer 1: Topology (Memory/Indexing) - the grid's shape and connectivity
-    - Layer 2: Calculator (Physics Strategy) - ghost value computation
-
-    The separation enables:
-    - Same Calculator works with different grid topologies
-    - Same Topology works with different physics (Dirichlet, Neumann, etc.)
-    - Clean interface for FVM/FEM/Graph extensions
+    **Its ghosts are those of `pad_array_with_ghosts` for the extrapolation types only.** For any other condition a
+    calculator forms the first ghost from the wall node itself, where that function reflects about it, whatever the
+    calculator's ``grid_type``. On a `TensorProductGrid`, whose walls are nodes, use `pad_array_with_ghosts` or
+    `PreallocatedGhostBuffer` (#1919).
 
     Usage:
         >>> from mfgarchon.geometry.boundary.applicator_base import (
         ...     BoundedTopology, DirichletCalculator
         ... )
-
-        >>> # Bounded domain with Dirichlet BC
         >>> topology = BoundedTopology(dimension=2, shape=(100, 100))
         >>> calculator = DirichletCalculator(boundary_value=0.0)
         >>> buffer = GhostBuffer(topology, calculator, dx=0.1)
 
-        >>> # Set interior values
         >>> buffer.interior[:] = initial_condition
-
-        >>> # Update ghosts (in-place, zero allocation)
-        >>> buffer.update()
-
-    See Also:
-        - PreallocatedGhostBuffer: Legacy interface with BoundaryConditions
-        - Issue #516: Topology/Calculator composition design
+        >>> buffer.update()  # writes the ghosts in place
     """
 
     def __init__(
@@ -563,16 +459,13 @@ class GhostBuffer:
         dtype: type = np.float64,
     ):
         """
-        Initialize ghost buffer with topology and calculator.
-
         Args:
-            topology: Grid topology (BoundedTopology). A periodic axis is the geometry's (#3125): a periodic
-                ghost fill is `PreallocatedGhostBuffer`'s, with ``periods=``.
-            calculator: Ghost value calculator
-            dx: Grid spacing (scalar or tuple for each dimension), which the calculator receives
-            ghost_depth: Number of ghost cells per boundary
-            dtype: Data type for the buffer
-
+            topology: The grid's shape, a `BoundedTopology`. There is no periodic one: `PreallocatedGhostBuffer` fills
+                a periodic axis
+            calculator: The formula of the ghosts
+            dx: The grid spacing, a scalar or one value per axis, handed to the calculator
+            ghost_depth: The number of ghost layers
+            dtype: The buffer's data type
         """
 
         self._topology = topology
@@ -580,7 +473,6 @@ class GhostBuffer:
         self._ghost_depth = ghost_depth
         self._dtype = dtype
 
-        # Parse grid spacing
         if isinstance(dx, (int, float)):
             self._dx: tuple[float, ...] = tuple([float(dx)] * topology.dimension)
         else:
@@ -591,71 +483,66 @@ class GhostBuffer:
                 f"Grid spacing dimension {len(self._dx)} must match topology dimension {topology.dimension}"
             )
 
-        # Compute shapes
         self._interior_shape = topology.shape
         self._dimension = topology.dimension
         self._padded_shape = tuple(s + 2 * ghost_depth for s in self._interior_shape)
 
-        # Allocate buffer
         self._buffer = np.zeros(self._padded_shape, dtype=dtype)
 
-        # Create interior slice (view, not copy)
+        # A view, not a copy
         self._interior_slices = tuple(slice(ghost_depth, -ghost_depth) for _ in range(self._dimension))
 
     @property
     def topology(self) -> Topology:
-        """Grid topology."""
+        """The grid's topology."""
         return self._topology
 
     @property
     def calculator(self) -> BoundaryCalculator:
-        """Ghost value calculator."""
+        """The calculator of the ghosts."""
         return self._calculator
 
     @property
     def padded(self) -> NDArray[np.floating]:
-        """Full padded buffer including ghost cells."""
+        """The whole buffer, with its ghosts."""
         return self._buffer
 
     @property
     def interior(self) -> NDArray[np.floating]:
-        """View of interior region (no copy)."""
+        """The grid's nodes, a view into the buffer."""
         return self._buffer[self._interior_slices]
 
     @property
     def shape(self) -> tuple[int, ...]:
-        """Interior shape."""
+        """The grid's shape, without ghosts."""
         return self._interior_shape
 
     @property
     def padded_shape(self) -> tuple[int, ...]:
-        """Padded shape including ghosts."""
+        """The buffer's shape, with ghosts."""
         return self._padded_shape
 
     @property
     def ghost_depth(self) -> int:
-        """Number of ghost cells per side."""
+        """The number of ghost layers on each side."""
         return self._ghost_depth
 
     @property
     def dx(self) -> tuple[float, ...]:
-        """Grid spacing for each dimension."""
+        """The grid spacing of each axis."""
         return self._dx
 
     def update(self, **kwargs) -> None:
         """
-        Update ghost cells in-place based on current interior values.
-
-        This is the core zero-allocation operation: ghost = calculator.compute(interior, dx, side).
+        Write the ghosts from the interior's present values, in place.
 
         Args:
-            **kwargs: Additional arguments passed to calculator.compute()
-                     (e.g., time for time-dependent BCs, drift for FP no-flux)
+            **kwargs: Handed to the calculator's ``compute``, as a time or a drift
         """
         self._update_bounded(**kwargs)
 
     def _update_bounded(self, **kwargs) -> None:
-        """Update ghost cells for bounded topology using calculator (vectorized)."""
+        """Write both ghost slabs of each axis, in the order of the axes."""
         if self._calculator is None:
             raise RuntimeError("Calculator is None for bounded topology")
 
@@ -666,41 +553,25 @@ class GhostBuffer:
         for axis in range(d):
             dx = self._dx[axis]
 
-            # Get interior and ghost slices
             lo_ghost = [slice(None)] * d
             lo_ghost[axis] = slice(0, g)
             lo_interior = [slice(None)] * d
-            # #1971: the ghost slice [0:g] runs OUTERMOST-first (index g-1 is the one adjacent to
-            # the wall) while [g:2g] runs nearest-first, and the assignment pairs them
-            # element-wise -- so ghost layer 1 received the value computed for the FARTHEST
-            # interior cell. Stepping the interior slice backwards makes both run wall-outward,
-            # which is the pairing a mirror means. Reversing the calculator's OUTPUT instead
-            # would have to be done along `axis`, and the obvious `[::-1]` reverses axis 0.
+            # Ghost layer k is formed from interior layer k, both counted from the wall. The ghost slice [0:g] runs from
+            # the outermost layer in, so the interior slice runs backwards.
             lo_interior[axis] = slice(2 * g - 1, g - 1, -1)
 
             hi_ghost = [slice(None)] * d
             hi_ghost[axis] = slice(-g, None)
             hi_interior = [slice(None)] * d
-            # Mirror problem on this side: the ghost slice runs nearest-first, the interior
-            # [-2g:-g] runs farthest-first.
+            # Here the ghost slice runs from the wall out, and so does the interior slice, backwards from the wall.
             hi_interior[axis] = slice(-g - 1, -2 * g - 1, -1)
 
-            # Get interior arrays (views, not copies)
+            # Views, not copies
             interior_lo = buf[tuple(lo_interior)]
             interior_hi = buf[tuple(hi_interior)]
 
-            # #2059: the extrapolation calculators need cells the mirror pairing above does not
-            # supply. `LinearExtrapolationCalculator` wants (u_0, u_1) and the quadratic one
-            # (u_0, u_1, u_2), all measured INWARD FROM THE WALL -- not the per-layer mirror
-            # partner. Called without them, both fell back to `return interior_value`, which is
-            # the zero-GRADIENT ghost: a different boundary condition, silently substituted for
-            # the one the caller asked for, on every extrapolation request served through this
-            # class.
-            #
-            # The indices are the ones `pad_array_with_ghosts` already uses for the same BC types
-            # (`buf[g + j]` low, `buf[-g - 1 - j]` high), so the two public paths now compute the
-            # same ghost from the same cells rather than one of them quietly answering a different
-            # question.
+            # An extrapolation needs the 2 or 3 layers nearest the wall, counted inward from it, and not the one layer
+            # that a ghost layer is paired with.
             extra: dict = {}
             if self._calculator.__class__.__name__ in (
                 "LinearExtrapolationCalculator",
@@ -716,13 +587,8 @@ class GhostBuffer:
                     )
 
                 def _at(idx: int, ax: int = axis) -> object:
-                    """One interior layer, KEEPING the axis.
-
-                    An integer index would drop `ax`, and the dropped-axis array then broadcasts
-                    against the kept-axis `interior_value` along the wrong axis: in 2D on a (7, 7)
-                    buffer with ax=1, `interior_value` is (7, 1) and an integer-indexed layer is
-                    (7,), which broadcast to (7, 7) and failed on assignment back into the (7, 1)
-                    ghost slot. 1D hid it because there is no other axis to broadcast against.
+                    """One interior layer, with its axis kept at length 1, so that it broadcasts against
+                    ``interior_value``, which keeps it too.
                     """
                     sl = [slice(None)] * d
                     sl[ax] = slice(idx, idx + 1) if idx != -1 else slice(idx, None)
@@ -734,25 +600,12 @@ class GhostBuffer:
                     extra["lo"]["third_interior_value"] = _at(g + 2)
                     extra["hi"]["third_interior_value"] = _at(-g - 3)
 
-                # At g > 1 the mirror slices above carry g interior layers, so the calculator
-                # returned g DIFFERENT ghosts -- one per layer -- while `pad_array_with_ghosts`
-                # evaluates the one-sided stencil ONCE and writes that single value to every ghost
-                # layer (`for k in range(g): buf[...] = lo_value`). Measured disagreement between
-                # the two public paths at g=2, 2D (7, 6), EXTRAPOLATION_LINEAR: 2.200e+01.
-                #
-                # The stencil is anchored at the WALL, not at the ghost layer, so there is only
-                # one value to have; feeding the wall-adjacent layer alone reproduces that and the
-                # length-1 axis broadcasts across the g ghost slots on assignment.
-                #
-                # This makes the two paths agree. It does NOT make the shared semantics right:
-                # a constant ghost REGION is what Issue #1966 tracks ("ghost_depth >= 2: Robin and
-                # both extrapolations collapse to a constant"). Agreement first, and the collapse
-                # stays where it is already recorded rather than being half-fixed on one path.
+                # The extrapolation is evaluated once, from the wall's own layers, and every ghost layer takes that
+                # value, as in `pad_array_with_ghosts`. At two layers or more the ghosts are then constant and not a
+                # continuation of the line or the parabola (#1966).
                 interior_lo = _at(g)
                 interior_hi = _at(-g - 1)
 
-            # VECTORIZED: Apply calculator to entire boundary array at once
-            # All Calculator implementations support NDArray via NumPy broadcasting
             ghost_lo = self._calculator.compute(
                 interior_value=interior_lo,
                 dx=dx,
@@ -768,19 +621,15 @@ class GhostBuffer:
                 **kwargs,
             )
 
-            # At g=1 a one-element slice is its own reverse, which is why every caller saw the
-            # right answer. Measured at g=2 and g=3 on u = cos(2*pi*x), even about both walls so
-            # Neumann(0) is exact there: 5.4e-01 and 1.3e+00 at BOTH walls, with
-            # reversed(got) == want -- every value correct, every slot wrong. (#1971)
             buf[tuple(lo_ghost)] = ghost_lo
             buf[tuple(hi_ghost)] = ghost_hi
 
     def reset(self, fill_value: float = 0.0) -> None:
-        """Reset buffer to a constant value."""
+        """Set the whole buffer to ``fill_value``."""
         self._buffer.fill(fill_value)
 
     def copy_to_interior(self, data: NDArray[np.floating]) -> None:
-        """Copy data to interior region."""
+        """Copy ``data`` into the interior."""
         self.interior[:] = data
 
     def __repr__(self) -> str:
@@ -791,7 +640,6 @@ class GhostBuffer:
         )
 
 
-# Type hint imports for forward references
 if TYPE_CHECKING:
     from .applicator_base import BoundaryCalculator, Topology
 
@@ -799,27 +647,21 @@ if TYPE_CHECKING:
 def _periodic_ghost_slices(
     axis: int, side: str, d: int, g: int, convention: PeriodicGridConvention
 ) -> tuple[tuple[slice, ...], tuple[slice, ...]]:
-    """Where a periodic ghost cell reads from. Issue #1822.
+    """Where a periodic ghost cell reads from.
 
-    The two conventions differ by exactly one node, and which one applies is a property of the
-    grid that nothing here can see -- see ``PeriodicGridConvention`` for the measurements. Hence
-    the required argument: there is no reading of ``buf`` that distinguishes them.
-
-    Both ghost paths in this module previously carried their own copy of the exclusive arithmetic,
-    so an inclusive grid got every periodic stencil shifted one cell. #1829 fixed the same
-    confusion in ``enforce_periodic_value_nd`` and called itself one owner for the convention;
-    this module was a second owner, twice over. Both copies now route here.
+    The two conventions differ by one node, and nothing in ``buf`` tells which one applies: it is a property of the
+    grid (`PeriodicGridConvention`), so the argument has no default.
 
     Args:
-        axis: Axis being filled.
-        side: ``"min"`` fills the low ghosts, ``"max"`` the high ones.
-        d: Number of dimensions of the padded buffer.
-        g: Ghost depth.
-        convention: Which grid this is. No default -- see the class docstring.
+        axis: The axis being filled
+        side: ``"min"`` fills the low ghosts, ``"max"`` the high ones
+        d: The number of dimensions of the padded buffer
+        g: The number of ghost layers
+        convention: Whether the last node repeats the first
 
     Returns:
-        ``(ghost, source)``, both indexable into the PADDED buffer, whose layout along ``axis`` is
-        ``[ghost_lo (g) | interior (N) | ghost_hi (g)]``.
+        ``(ghost, source)``, both indexing the padded buffer, whose layout along ``axis`` is
+        ``[ghost_lo (g) | interior (N) | ghost_hi (g)]``
     """
     ghost: list[slice] = [slice(None)] * d
     source: list[slice] = [slice(None)] * d
@@ -837,10 +679,9 @@ def _periodic_ghost_slices(
 
 @functools.lru_cache(maxsize=256)
 def _wall_layer_indices(axis: int, side: str, g: int) -> tuple[tuple, tuple[tuple[tuple, tuple], ...]]:
-    """The wall node's index and each ghost layer's (ghost, mirror) indices along ``axis``. #1935.
+    """The wall node's index and each ghost layer's (ghost, mirror) indices along ``axis``.
 
-    Cached: they depend only on these three, and building them on every call was a measurable part of a
-    2-D HJB-FDM solve, which pads its arrays some 10^5 times.
+    Cached, since an HJB-FDM solve pads its arrays at every residual, with the same few arguments.
     """
     head = (slice(None),) * axis
     wall = (*head, g if side == "min" else -(g + 1))
@@ -859,7 +700,7 @@ _UNCONSTRAINED_WALL = (
 
 
 def _spacing_for_wall(dx: float | None, axis: int, side: str) -> float:
-    """The spacing a wall formula multiplies by, or a refusal when the caller does not have it (#1936)."""
+    """The spacing that a wall formula multiplies by, or a refusal when the caller did not give one."""
     if dx is None:
         raise ValueError(
             f"the ghost layers beyond the {side} wall of axis {axis} carry a non-zero flux or a Robin "
@@ -879,27 +720,25 @@ def _write_wall_ghosts(
     alpha: float | np.ndarray = 0.0,
     beta: float | np.ndarray = 1.0,
 ) -> None:
-    """Fill the ``g`` ghost layers beyond one wall from ``alpha*u + beta*du/dn = value``, du/dn outward. #1935.
+    """Fill the ``g`` ghost layers beyond one wall from ``alpha*u + beta*du/dn = value``, du/dn outward.
 
-    The grid is node-centred -- ``TensorProductGrid`` puts a node on the wall, h = span/(N-1). Ghost layer k
-    (k = 0 nearest) sits (k+1) h outside the wall node and its mirror (k+1) h inside, so the central
-    difference about the wall node reads du/dn = (ghost - mirror) / (2 (k+1) h) at both walls, outward being
-    from the mirror toward the ghost, and the condition gives
+    The grid has a node on the wall, as `TensorProductGrid` puts one, with h = span/(N-1). Ghost layer k (k = 0
+    nearest) sits (k+1) h outside the wall node and its mirror (k+1) h inside, so the central difference about the
+    wall node reads du/dn = (ghost - mirror) / (2 (k+1) h) at both walls, outward being from the mirror toward the
+    ghost, and the condition gives
 
         ghost = mirror + 2 (k+1) h (value - alpha * wall) / beta.
 
-    Neumann, no-flux and reflecting are alpha = 0, beta = 1. The cell-centred mirror this replaced, ghost =
-    wall + h value, returned u''/2 in the 3-point Laplacian's wall row at every h on this grid: order 0.00 on
-    u = cos(pi x), where this gives 2.00 and agrees with the sparse assembly, which was node-centred already.
+    Neumann, no-flux and reflecting are alpha = 0, beta = 1.
 
-    beta = 0 is the Dirichlet condition u = value/alpha on the wall node, for which the condition gives no
-    ghost; it takes the odd reflection about that value, ghost = 2 value/alpha - mirror, which is the Dirichlet
-    branch's (#1968). alpha = beta = 0 constrains nothing, and raises.
+    beta = 0 is the Dirichlet condition u = value/alpha on the wall node, for which the condition gives no ghost;
+    it takes the odd reflection about that value, ghost = 2 value/alpha - mirror, as the Dirichlet type does. alpha
+    = beta = 0 constrains nothing, and raises.
 
     Layout along ``axis``: [ghost_lo (g) | interior (N) | ghost_hi (g)].
 
-    ``dx = None`` means the caller does not know the spacing. The pure mirror (alpha = 0, value = 0) and beta = 0
-    do not read it; every other condition refuses rather than assume one (#1904, #1936).
+    ``dx = None`` means that the caller does not know the spacing. The pure mirror (alpha = 0, value = 0) and beta
+    = 0 do not read it; every other condition is refused.
     """
     nodes = buf.shape[axis] - 2 * g
     if nodes < g + 1:
@@ -909,9 +748,9 @@ def _write_wall_ghosts(
         )
     wall, layers = _wall_layer_indices(axis, side, g)
 
-    # Scalar coefficients, the common case: one step for the face, and a pure mirror is a copy. The field path
-    # below costs a few array operations per call, which made a 2-D HJB-FDM solve 1.7x slower (#2473 review).
-    # `np.float64` is a `float`, so a value evaluated from a callable takes this path too.
+    # Scalar coefficients, the common case: one step for the face, and a pure mirror is a copy. The field path below
+    # costs several array operations a call. `np.float64` is a `float`, so a value evaluated from a callable takes this
+    # path too.
     if isinstance(alpha, (int, float)) and isinstance(beta, (int, float)) and isinstance(value, (int, float)):
         if beta == 0:
             if alpha == 0:
@@ -951,18 +790,13 @@ def _write_wall_ghosts(
         buf[ghost_index] = node if odd is None else np.where(dirichlet, odd, node)
 
 
-# =============================================================================
-# Pre-allocated Ghost Cell Buffer (Legacy Interface - Zero-Copy Design)
-# =============================================================================
-
-
 def face_segment(bc: BoundaryConditions, target_face: BoundaryFace, geometry: Any = None) -> BCSegment:
-    """The segment whose condition the FDM ghosts impose on ``target_face``: the owner's answer.
+    """The segment whose condition the FDM ghosts impose on ``target_face``.
 
-    The ghost path (`PreallocatedGhostBuffer._update_ghosts_mixed`) and the rows that must agree with it
-    (`dirichlet_wall_rows`) ask :meth:`BoundaryConditions.segment_for_face`, the one face-level placement
-    rule (#2512 row B1): aliases, ``"all"``, priority, whole-face covers, ``default_bc``, and the refusal
-    of a sub-face segment, of an unset default and of a ROBIN default all live there.
+    The ghosts (`PreallocatedGhostBuffer._update_ghosts_mixed`) and the rows that must agree with them
+    (`dirichlet_wall_rows`) both ask :meth:`BoundaryConditions.segment_for_face`, which owns the placement:
+    aliases, ``"all"``, priority, whole-face covers, ``default_bc``, and the refusal of a sub-face segment, of an
+    unset default and of a ROBIN default.
     """
     return bc.segment_for_face(target_face, geometry)
 
@@ -981,13 +815,12 @@ def dirichlet_wall_rows(
     """The nodes whose equation is ``u - g = 0``, and their ``g``: every node of a face whose ghost is Dirichlet.
 
     A prescribed node has no PDE row. A residual that keeps one there solves it with the Dirichlet ghost, and
-    writing ``g`` afterwards returns an array that is not the root the solve certified (#2474). Read through
-    `face_segment`, so a face is Dirichlet here exactly when its ghost is. The FDM operators pad without a geometry
-    (`pad_array_with_ghosts`); the owner then decides on the grid the BC is bound to (`bind_geometry`).
+    writing ``g`` afterwards returns an array that is not the root the solve found. Read through `face_segment`, so
+    a face is Dirichlet here exactly when its ghost is. The FDM operators pad without a geometry
+    (`pad_array_with_ghosts`); the placement is then decided on the grid the BC is bound to (`bind_geometry`).
 
     A node shared by several faces (a corner, or an edge in 3-D) takes the segment
-    :meth:`BoundaryConditions.corner_nodes` gives it: the faces are written first, then each such node from the
-    owner's corner choice among those faces' segments (#2512 row B1).
+    :meth:`BoundaryConditions.corner_nodes` gives it.
     """
     mask = np.zeros(shape, dtype=bool)
     values = np.zeros(shape, dtype=np.float64)
@@ -1015,11 +848,11 @@ def dirichlet_wall_rows(
 
 
 def _refuse_a_type_with_no_ghost(bc_type: BCType, reader: str = "The FDM ghost layer") -> NoReturn:
-    """A type this module's readers have no arm for is refused, not written as some other condition (#1456, #2581).
+    """A type that a reader here has no branch for is refused, not written as some other condition.
 
-    FLUX (``J.n = q``) is the one today: a condition on the total flux, which needs the drift, so a ghost layer, a
-    calculator or a value written on the field cannot impose it. It is a Fokker-Planck solver's own BC, read by
-    FP-FDM's implicit step and by FP-FEM.
+    FLUX (``J.n = q``) is one: a condition on the total flux needs the drift, so a ghost layer, a calculator or a
+    value written on the field cannot impose it. It is a Fokker-Planck solver's own condition, read by FP-FDM's
+    implicit step and by FP-FEM.
     """
     raise NotImplementedError(
         f"{reader} has no reading of BCType.{bc_type.name}. A prescribed total flux J.n = q (FLUX) "
@@ -1030,38 +863,20 @@ def _refuse_a_type_with_no_ghost(bc_type: BCType, reader: str = "The FDM ghost l
 
 class PreallocatedGhostBuffer:
     """
-    Pre-allocated buffer for zero-copy ghost cell boundary conditions.
+    A padded buffer whose ghosts a boundary condition gives, kept between calls and updated in place.
 
-    This class avoids repeated memory allocation when applying BCs in tight loops
-    (e.g., time-stepping). It pre-allocates a padded buffer and provides a view
-    into the interior region for solvers to work with directly.
+    The layout is [ghosts | nodes | ghosts] along each axis, and `interior` is a view of the nodes.
+    `pad_array_with_ghosts` gives the same ghosts for one array.
 
-    Memory Layout:
-        padded[ghost, interior..., ghost] where interior is a view (no copy)
+    **Limits.** With ``order`` above 2, one condition for every face is extrapolated by a polynomial, and a condition
+    with one segment per face still takes the reflection of order 2 (#3063). With two or more ghost layers, an
+    extrapolation type gives every layer one value (#1966).
 
     Usage:
-        # Create buffer once
-        buffer = PreallocatedGhostBuffer(
-            interior_shape=(100, 100),
-            boundary_conditions=bc,
-            domain_bounds=bounds,
-        )
-
-        # In time loop - zero allocation:
-        for t in range(num_steps):
-            # Work directly on interior view
-            buffer.interior[:] = solve_step(buffer.interior)
-
-            # Update ghost cells in-place
-            buffer.update_ghosts(time=t * dt)
-
-            # Access full padded array if needed
-            laplacian = compute_laplacian(buffer.padded)
-
-    Performance:
-        - Initial allocation: O(N) once
-        - update_ghosts(): O(boundary) per call, no allocation
-        - Interior access: O(1), view only
+        buffer = PreallocatedGhostBuffer(interior_shape=(100, 100), boundary_conditions=bc, spacing=(dx, dy))
+        for n in range(num_steps):
+            buffer.interior[:] = step(buffer.padded)
+            buffer.update_ghosts(time=n * dt)
     """
 
     def __init__(
@@ -1077,38 +892,30 @@ class PreallocatedGhostBuffer:
         periods: dict[int, float] | None = None,
     ):
         """
-        Initialize pre-allocated ghost buffer.
-
         Args:
-            interior_shape: Shape of the interior domain, (Nx, Ny) for 2D, etc. -- the
-                library's `indexing="ij"` order, axis 0 is x (#2235). The code here names
-                no axis (it uses only `len()` and per-element arithmetic), so this docstring
-                was the only thing asserting an order, and it asserted the reverse one.
-            boundary_conditions: BC specification
-            domain_bounds: Domain bounds for mixed BCs
-            dtype: Data type for the buffer
-            ghost_depth: Number of ghost cells per side (default: 1)
-            order: Accuracy order for ghost cell reconstruction (default: 2)
-                - order = 2: Linear reflection (simple mirror for Neumann)
-                - order > 2: Polynomial extrapolation (high-order schemes like WENO)
-            geometry: Geometry object for region_name resolution (Issue #577 Phase 3).
-                     Required if BC segments use region_name. Its periodic axes are wrapped
-                     (`wrapped_axes`, #3125), with its spacing when ``spacing`` is not given.
-            spacing: Grid spacing, a scalar or one value per axis.
+            interior_shape: The grid's shape, without ghosts, one entry per axis: (Nx, Ny) in 2-D, axis 0 being x
+            boundary_conditions: The condition, or None where every axis is periodic
+            domain_bounds: Gives the spacing when ``spacing`` is not given, with nodes on both walls
+            dtype: The buffer's data type
+            ghost_depth: The number of ghost layers on each side
+            order: 1 and 2 take the reflection about the wall node. Above 2, a polynomial through ``order`` nodes and
+                the condition, for a high-order scheme such as WENO
+            geometry: The grid, needed when a segment names a region. Its periodic axes are wrapped, with its spacing
+                when ``spacing`` is not given
+            spacing: The grid spacing, a scalar or one value per axis
             periods: For an array with no ``geometry``: its periodic axes, each with its period L, as
-                ``periodic_axes(geometry)`` gives them for the grid it lives on (#3125); with ``geometry``, periods that
-                differ from its own are refused. Such an axis is wrapped, not given a wall, and where its last node sits
-                is decided from L, its node count and the spacing (``periodic_layout``). `wrapped_axes` states what
-                None and ``{}`` mean.
+                ``periodic_axes(geometry)`` gives them for the grid it lives on; with ``geometry``, periods that
+                differ from its own are refused. Such an axis is wrapped, not given a wall, and where its last node
+                sits is decided from L, its node count and the spacing (``periodic_layout``). `wrapped_axes` states
+                what None and ``{}`` mean.
 
         Raises:
-            ValueError: If order < 1, if a periodic axis is out of range, if an axis wraps and no
-                ``spacing`` is known, if a periodic axis's L, node count and spacing fit neither layout, or if
+            ValueError: If order < 1, if a periodic axis is out of range, if an axis wraps and no ``spacing`` is
+                known, if a periodic axis's L, node count and spacing fit neither layout, or if
                 ``boundary_conditions`` is None and an axis has no period; from `wrapped_axes`, if
                 ``boundary_conditions`` names a face of a wrapped axis, or carries any condition where every axis
-                wraps (#3125)
+                wraps
         """
-        # Validate order parameter
         if order < 1:
             raise ValueError(f"order must be >= 1, got {order}")
 
@@ -1117,9 +924,9 @@ class PreallocatedGhostBuffer:
         self._ghost_depth = ghost_depth
         self._order = order
         self._domain_bounds = domain_bounds
-        self._geometry = geometry  # For region_name resolution (Issue #577 Phase 3)
+        self._geometry = geometry  # resolves a segment's region_name
         periods = wrapped_axes(boundary_conditions, geometry, periods, dimension=self._dimension)
-        # None governs no face, so every axis must wrap (#3125).
+        # None governs no face, so every axis must wrap.
         unwrapped = [axis for axis in range(self._dimension) if axis not in (periods or {})]
         if boundary_conditions is None and unwrapped:
             axis = unwrapped[0]
@@ -1135,22 +942,15 @@ class PreallocatedGhostBuffer:
             get_spacing = getattr(geometry, "get_grid_spacing", None)
             spacing = get_spacing() if get_spacing is not None else None
 
-        # Compute padded shape
         self._padded_shape = tuple(s + 2 * ghost_depth for s in interior_shape)
 
-        # Allocate the padded buffer
         self._buffer = np.zeros(self._padded_shape, dtype=dtype)
 
-        # Create interior slice (view, not copy)
+        # A view, not a copy
         self._interior_slices = tuple(slice(ghost_depth, -ghost_depth) for _ in range(self._dimension))
 
-        # Pre-compute grid spacing if domain_bounds provided
-        # Explicit spacing wins, because most callers have it and no `domain_bounds`. Without it
-        # `_grid_spacing` stayed None and every consumer below silently used dx = 1.0 -- so an
-        # inhomogeneous Neumann condition was applied as g/h instead of g. Reading the flux back off
-        # the ghost, -(padded[1] - padded[0])/dx, returned exactly g/h -- 40 / 80 / 160 / 320 at
-        # Nx = 21 / 41 / 81 / 161 for a requested g = 2, independent of the state -- and returns
-        # exactly g once the spacing is threaded. #1904
+        # An explicit spacing wins. With neither spacing nor bounds it stays None, and a condition whose ghost needs it
+        # is refused (`_spacing_for_wall`): a Neumann value g with a wrong dx is applied as another flux.
         self._grid_spacing: tuple[float, ...] | None = None
         if spacing is not None:
             values = (float(spacing),) * self._dimension if np.isscalar(spacing) else tuple(float(v) for v in spacing)
@@ -1168,8 +968,8 @@ class PreallocatedGhostBuffer:
                 spacing.append(extent / (n_points - 1) if n_points > 1 else extent)
             self._grid_spacing = tuple(spacing)
 
-        # Each periodic axis's layout, decided once from its period, node count and spacing (#3125). The spacing must be
-        # the caller's: the one derived from domain_bounds above divides by n - 1, which assumes the inclusive layout and
+        # Each periodic axis's layout, decided once from its period, node count and spacing. The spacing must be the
+        # caller's: the one derived from domain_bounds above divides by n - 1, which assumes the inclusive layout and
         # would decide it.
         self._layouts: dict[int, PeriodicGridConvention] = {}
         if periods:
@@ -1185,31 +985,31 @@ class PreallocatedGhostBuffer:
 
     @property
     def padded(self) -> NDArray[np.floating]:
-        """Full padded buffer including ghost cells."""
+        """The whole buffer, with its ghosts."""
         return self._buffer
 
     @property
     def interior(self) -> NDArray[np.floating]:
-        """View of interior region (no copy)."""
+        """The grid's nodes, a view into the buffer."""
         return self._buffer[self._interior_slices]
 
     @property
     def shape(self) -> tuple[int, ...]:
-        """Interior shape."""
+        """The grid's shape, without ghosts."""
         return self._interior_shape
 
     @property
     def padded_shape(self) -> tuple[int, ...]:
-        """Padded shape including ghosts."""
+        """The buffer's shape, with ghosts."""
         return self._padded_shape
 
     @property
     def ghost_depth(self) -> int:
-        """Number of ghost cells per side."""
+        """The number of ghost layers on each side."""
         return self._ghost_depth
 
     def _wall_axes(self):
-        """Each axis in order, the periodic ones wrapped here and not yielded (#3125).
+        """Each axis in order, the periodic ones wrapped here and not yielded.
 
         A fill writes whole slabs, so a later axis reads at its corners the ghosts an earlier axis wrote; wrapping a
         periodic axis at its own place in the order keeps that order whatever the BC fills the other axes with."""
@@ -1225,13 +1025,10 @@ class PreallocatedGhostBuffer:
 
     def update_ghosts(self, time: float | None = None) -> None:
         """
-        Update ghost cells in-place based on current interior values.
-
-        This is the core zero-allocation operation. Ghost cells are computed
-        from the interior values according to the boundary conditions.
+        Write the ghosts from the interior's present values, in place.
 
         Args:
-            time: Current time for time-dependent BCs
+            time: The time at which a time-dependent condition is read
         """
         bc = self._boundary_conditions
 
@@ -1240,16 +1037,13 @@ class PreallocatedGhostBuffer:
 
         seg = bc.uniform_segment
         if seg is not None:
-            # Issue #1255 (C), 2026-06-10 audit: pass seg.alpha/seg.beta so that
-            # uniform Robin(alpha, beta, value) is not silently treated as
-            # Robin(0, 1, value) (pure-Neumann special case).
+            # A Robin segment's alpha and beta go with its value; without them it would be the Neumann condition.
             where = "the FDM ghost layer of every face"
             value = segment_value(seg, t=time, time_keyword="time", x=None, where=where)
             # Only a Robin segment's coefficients are read: `_update_ghosts_uniform` uses them in its Robin arm alone.
             alpha, beta = segment_robin_coefficients(seg, where=where) if seg.bc_type == BCType.ROBIN else (1.0, 0.0)
             self._update_ghosts_uniform(seg.bc_type, value, time, alpha, beta)
         else:
-            # Mixed BC requires more complex per-point updates
             self._update_ghosts_mixed(bc, time)
 
     def _update_ghosts_uniform(
@@ -1261,21 +1055,13 @@ class PreallocatedGhostBuffer:
         beta: float = 1.0,
     ) -> None:
         """
-        Update ghost cells for uniform BC (same type on all boundaries).
-
-        Dispatches to appropriate reconstruction method based on self._order:
-        - order <= 2: Linear reflection (simple mirror)
-        - order > 2: Polynomial extrapolation (high-order schemes)
+        Write the ghosts of one condition on every wall: the reflection for ``order`` up to 2, the polynomial above.
 
         Args:
-            alpha: Robin coefficient on u  (alpha*u + beta*du/dn = value).
-                   Defaults to 0 (pure Neumann convention).  Issue #1255 (C).
-            beta:  Robin coefficient on du/dn. Defaults to 1. Issue #1255 (C).
+            alpha: The Robin coefficient of u, in alpha*u + beta*du/dn = value
+            beta: The Robin coefficient of du/dn
         """
-        # Dispatch based on order
         if self._order <= 2:
-            # Issue #1255 (C), 2026-06-10 audit: forward alpha/beta so the Robin
-            # branch in _apply_linear_reflection uses the full general formula.
             self._apply_linear_reflection(bc_type, value, time, alpha, beta)
         else:
             self._apply_poly_extrapolation(bc_type, value, time)
@@ -1289,34 +1075,27 @@ class PreallocatedGhostBuffer:
         beta: float = 1.0,
     ) -> None:
         """
-        Apply linear reflection for order <= 2 ghost cell reconstruction.
-
-        This is the original implementation that works for FDM and simple
-        Semi-Lagrangian schemes. Provides O(h^2) accuracy.
+        The ghosts of order 2: the reflection about the wall node, or for an extrapolation type its one-sided formula.
 
         Args:
-            alpha: Robin coefficient on u  (alpha*u + beta*du/dn = value).
-                   Used only when bc_type == BCType.ROBIN. Defaults to 0.
-                   Issue #1255 (C), 2026-06-10 audit.
-            beta:  Robin coefficient on du/dn. Defaults to 1. Issue #1255 (C).
+            alpha: The Robin coefficient of u, in alpha*u + beta*du/dn = value; read for ROBIN only
+            beta: The Robin coefficient of du/dn; read for ROBIN only
         """
         d = self._dimension
         g = self._ghost_depth
         buf = self._buffer
 
-        v = value  # read by `segment_value` in `update_ghosts` (#2512 row B2)
+        v = value  # read by `segment_value` in `update_ghosts`
 
         if bc_type == BCType.DIRICHLET:
-            # u = v on the wall node: the odd reflection about it, ghost = 2 v - mirror (#1968). The wall is a node,
-            # as for the Neumann branch below (#1935).
+            # u = v on the wall node: the odd reflection about it, ghost = 2 v - mirror
             for axis in self._wall_axes():
                 for side in ("min", "max"):
                     _write_wall_ghosts(buf, axis, side, g, None, v, alpha=1.0, beta=0.0)
 
         elif bc_type in [BCType.NO_FLUX, BCType.NEUMANN, BCType.REFLECTING]:
-            # du/dn = v for NEUMANN, 0 for NO_FLUX and REFLECTING, about the wall node (#1935). The outward sign
-            # (#1262), the layer order and the separation growing with the layer (#1967) live in
-            # `_write_wall_ghosts`, shared with the per-face path and with ROBIN.
+            # du/dn = v for NEUMANN, 0 for NO_FLUX and REFLECTING, about the wall node. `_write_wall_ghosts` owns the
+            # outward sign and the order of the layers, for this path, the per-face one and ROBIN.
             flux = v if bc_type == BCType.NEUMANN else 0.0
             for axis in self._wall_axes():
                 dx = None if self._grid_spacing is None else self._grid_spacing[axis]
@@ -1324,23 +1103,16 @@ class PreallocatedGhostBuffer:
                     _write_wall_ghosts(buf, axis, side, g, dx, flux)
 
         elif bc_type == BCType.ROBIN:
-            # alpha*u + beta*du/dn = v with du/dn the OUTWARD normal derivative, which is what
-            # `BCSegment.beta` and `BCType.ROBIN` declare (#1262, #2063), about the wall node (#1935).
+            # alpha*u + beta*du/dn = v with du/dn the OUTWARD normal derivative, as `BCSegment.beta` and `BCType.ROBIN`
+            # declare
             for axis in self._wall_axes():
                 dx = None if self._grid_spacing is None else self._grid_spacing[axis]
                 for side in ("min", "max"):
                     _write_wall_ghosts(buf, axis, side, g, dx, v, alpha, beta)
 
         elif bc_type in (BCType.EXTRAPOLATION_LINEAR, BCType.EXTRAPOLATION_QUADRATIC):
-            # #1958: this chain had no branch for either member AND no terminal `else`, so the
-            # ghost cells kept the buffer's zero-initialised contents -- not a wrong condition,
-            # no condition. Measured on u = [2.5, 3.1, 4.0, 5.2, 6.6]: ghosts 0.0 / 0.0 where
-            # linear wants 1.9 / 8.0 and quadratic 2.2 / 8.2.
-            #
-            # The formulas were already written and directly tested; nothing reached them from
-            # here. Both are one-sided stencils reading INWARD from the wall, so the low side
-            # walks forward from the first interior cell and the high side walks backward from
-            # the last.
+            # Both formulas are one-sided and read INWARD from the wall: forward from the first node on the low side,
+            # backward from the last on the high side. Every ghost layer takes the one value (#1966).
             n_pts = 2 if bc_type == BCType.EXTRAPOLATION_LINEAR else 3
             formula = (
                 ghost_cell_linear_extrapolation
@@ -1370,7 +1142,6 @@ class PreallocatedGhostBuffer:
                     buf[_slice(-(g - k))] = hi_value
 
         else:
-            # With no arm, the ghosts kept the buffer's zeros (#1958's class): refused instead (#2581).
             _refuse_a_type_with_no_ghost(bc_type)
 
     def _apply_poly_extrapolation(
@@ -1380,31 +1151,22 @@ class PreallocatedGhostBuffer:
         time: float | None,
     ) -> None:
         """
-        Apply polynomial extrapolation for order > 2 ghost cell reconstruction.
+        The ghosts of ``order`` above 2, by a polynomial of degree ``order`` along the axis.
 
-        Uses Vandermonde systems to compute high-order accurate ghost values
-        that satisfy boundary conditions. Provides O(h^order) accuracy.
-
-        For Neumann BC (∂u/∂n = 0):
-            Constructs polynomial p(x) that:
-            1. Passes through n interior points: p(x_j) = u_j
-            2. Satisfies BC: p'(0) = 0
-            Then evaluates p(x_{-k}) for ghost points.
-
-        For Dirichlet BC (u = g):
-            Similar but with constraint p(0) = g.
+        It passes through the ``order`` nodes nearest the wall, without the wall node itself, whose value is not read,
+        and satisfies the condition at the wall: p'(0) = the prescribed slope, or p(0) = the Dirichlet value.
 
         Args:
-            bc_type: Boundary condition type
-            value: BC value (or None for Neumann)
-            time: Current time for time-dependent BCs
+            bc_type: The condition's type
+            value: The condition's value
+            time: Not read; `update_ghosts` evaluated ``value`` at its time
 
         Raises:
-            NotImplementedError: For a type other than NEUMANN, NO_FLUX, REFLECTING and DIRICHLET.
+            NotImplementedError: For a type other than NEUMANN, NO_FLUX, REFLECTING and DIRICHLET
         """
         buf = self._buffer
 
-        v = value  # read by `segment_value` in `update_ghosts` (#2512 row B2)
+        v = value  # read by `segment_value` in `update_ghosts`
 
         if bc_type not in [BCType.NEUMANN, BCType.NO_FLUX, BCType.REFLECTING, BCType.DIRICHLET]:
             raise NotImplementedError(
@@ -1412,16 +1174,12 @@ class PreallocatedGhostBuffer:
                 f"Currently supports: NEUMANN, NO_FLUX, REFLECTING, DIRICHLET."
             )
 
-        # Number of stencil points needed for order n polynomial
-        # For order n: need n points + 1 BC constraint = n+1 equations
+        # ``order`` nodes and the condition: order + 1 equations for a polynomial of degree ``order``
         n_stencil = self._order
 
-        # Apply extrapolation to each axis
         for axis in self._wall_axes():
-            # Low boundary extrapolation
             self._extrapolate_boundary_1d(buf, axis, is_low=True, bc_type=bc_type, bc_value=v, n_stencil=n_stencil)
 
-            # High boundary extrapolation
             self._extrapolate_boundary_1d(buf, axis, is_low=False, bc_type=bc_type, bc_value=v, n_stencil=n_stencil)
 
     def _extrapolate_boundary_1d(
@@ -1434,19 +1192,15 @@ class PreallocatedGhostBuffer:
         n_stencil: int,
     ) -> None:
         """
-        Extrapolate ghost cells for one boundary using polynomial fitting.
-
-        Solves Vandermonde system:
-            V @ coeffs = rhs
-        where V includes polynomial basis and BC constraint.
+        Extrapolate the ghosts beyond one wall by a polynomial, one line of nodes at a time.
 
         Args:
-            buf: Padded buffer to update in-place
-            axis: Axis index (0 for x, 1 for y, etc.)
-            is_low: True for low boundary, False for high
-            bc_type: Boundary condition type
-            bc_value: Boundary condition value
-            n_stencil: Number of interior stencil points to use
+            buf: The padded buffer, written in place
+            axis: The axis
+            is_low: True for the low wall, False for the high one
+            bc_type: The condition's type
+            bc_value: The condition's value
+            n_stencil: The number of nodes the polynomial passes through
         """
         g = self._ghost_depth
         d = self._dimension
@@ -1463,135 +1217,95 @@ class PreallocatedGhostBuffer:
             # polynomial. Only a non-zero flux du/dn = g carries a length.
             dx = 1.0
 
-        # Extract all points along this axis (iterating over other axes)
-        # We'll process each 1D slice independently
         shape = list(buf.shape)
         n_total = shape[axis]
 
-        # Build index slicing for this axis
-        # For low boundary: interior starts at index g (boundary), but we skip it for stencil
-        # For high boundary: interior ends at index -g-1 (boundary), but we skip it for stencil
         if is_low:
-            # Ghost points: indices 0 to g-1
-            # Interior stencil: indices g+1 to g+n_stencil (skip boundary at g)
+            # The wall node is index g, and is not in the stencil
             ghost_indices = list(range(g))
             interior_indices = list(range(g + 1, g + 1 + n_stencil))
         else:
-            # Ghost points: indices -g to -1 (i.e., -g, -g+1, ..., -1)
-            # Interior stencil: indices -g-n_stencil-1 to -g-1 (skip boundary at -g-1).
-            # Order nearest-boundary first so the pairing matches ``x_interior`` below
-            # ([-dx, -2dx, ...], also nearest-first). Without the reversal the Vandermonde
-            # rows pair x=-dx with the farthest interior value, fitting a garbage polynomial
-            # -> badly wrong high-boundary ghosts (Issue #1200: latent until HJ-WENO5 became
-            # the first high-order scheme to consume the high-boundary ghost derivative).
+            # The wall node is index -g-1, and is not in the stencil. Nearest the wall first, the order of
+            # ``x_interior`` below: the two are paired row by row.
             ghost_indices = list(range(n_total - g, n_total))
             interior_indices = list(range(n_total - g - n_stencil - 1, n_total - g - 1))[::-1]
 
-        # Compute polynomial coefficients once, then apply to all slices
-        # Build Vandermonde matrix and solve for extrapolation weights
-
-        # Grid points relative to boundary (x=0 at boundary)
+        # Positions relative to the wall, x = 0 there
         if is_low:
-            # Low boundary at x=0, interior at x = dx, 2*dx, ...
             x_interior = np.arange(1, n_stencil + 1, dtype=np.float64) * dx
-            x_ghost = np.arange(-g, 0, dtype=np.float64) * dx  # Negative x for ghosts
+            x_ghost = np.arange(-g, 0, dtype=np.float64) * dx
         else:
-            # High boundary at x=0, interior at x = -dx, -2*dx, ... (going inward)
             x_interior = -np.arange(1, n_stencil + 1, dtype=np.float64) * dx
-            x_ghost = np.arange(1, g + 1, dtype=np.float64) * dx  # Positive x for ghosts
+            x_ghost = np.arange(1, g + 1, dtype=np.float64) * dx
 
-        # Build Vandermonde matrix: [n_stencil+1] x [n_stencil+1]
-        # Rows: n_stencil interior constraints + 1 BC constraint
-        # Columns: polynomial coefficients [a_0, a_1, ..., a_{n_stencil}]
-        n_poly = n_stencil  # Polynomial degree (n_stencil points determine degree n_stencil-1)
+        # One row per node, p(x_i) = u_i, and one for the condition at x = 0; the columns are the coefficients a_0, ...,
+        # a_{n_stencil}
+        n_poly = n_stencil  # the degree
         V = np.zeros((n_poly + 1, n_poly + 1))
         rhs = np.zeros(n_poly + 1)
 
-        # First n_stencil rows: polynomial passes through interior points
-        # p(x_i) = u_i: sum_j a_j * x_i^j = u_i
         for i in range(n_stencil):
             for j in range(n_poly + 1):
                 V[i, j] = x_interior[i] ** j
-            # RHS will be filled with actual u values during application
 
-        # Last row: BC constraint at x=0
         if bc_type in [BCType.NEUMANN, BCType.NO_FLUX, BCType.REFLECTING]:
-            # Derivative constraint p'(0) = a_1 (only the linear term survives at x=0).
-            V[n_stencil, 0] = 0.0  # a_0 doesn't contribute to derivative
-            V[n_stencil, 1] = 1.0  # a_1 coefficient
+            # p'(0) = a_1
+            V[n_stencil, 0] = 0.0
+            V[n_stencil, 1] = 1.0
             for j in range(2, n_poly + 1):
-                V[n_stencil, j] = 0.0  # Higher terms vanish at x=0
-            # Issue #1186: encode the prescribed flux du/dn = bc_value, not a hardcoded 0.
-            # The local poly coordinate has x>0 pointing INTO the domain at the low boundary
-            # (outward normal = -x_local -> p'(0) = -g) and OUT of the domain at the high
-            # boundary (outward normal = +x_local -> p'(0) = +g); g = du/dn (outward), matching
-            # the Robin branch's sign convention above. NO_FLUX / REFLECTING are definitionally
-            # zero-flux and keep p'(0) = 0 regardless of any stray value.
+                V[n_stencil, j] = 0.0
+            # bc_value is du/dn, outward. x points into the domain at the low wall, so p'(0) = -bc_value there, and out
+            # of it at the high wall, where p'(0) = +bc_value. NO_FLUX and REFLECTING are zero whatever the value given.
             if bc_type == BCType.NEUMANN:
                 rhs[n_stencil] = -bc_value if is_low else bc_value
             else:
                 rhs[n_stencil] = 0.0
 
         elif bc_type == BCType.DIRICHLET:
-            # Dirichlet: p(0) = bc_value
             # p(0) = a_0
-            V[n_stencil, 0] = 1.0  # a_0 coefficient
+            V[n_stencil, 0] = 1.0
             for j in range(1, n_poly + 1):
-                V[n_stencil, j] = 0.0  # Higher terms vanish at x=0
+                V[n_stencil, j] = 0.0
             rhs[n_stencil] = bc_value
 
-        # Iterate over all slices perpendicular to this axis
-        # Build multi-dimensional slice iterator
         other_axes = [i for i in range(d) if i != axis]
         if d == 1:
-            # 1D case: single slice
             slices_to_process = [()]
         else:
-            # Multi-D: iterate over all combinations of other axes
             from itertools import product
 
             other_shapes = [buf.shape[i] for i in other_axes]
             slices_to_process = list(product(*[range(s) for s in other_shapes]))
 
         for slice_indices in slices_to_process:
-            # Build full index with slice_indices inserted at other_axes positions
             full_index = [slice(None)] * d
 
-            # Insert slice indices for other axes
             for other_idx, other_axis in enumerate(other_axes):
                 full_index[other_axis] = slice_indices[other_idx]
 
-            # Extract interior stencil values
             u_interior = np.zeros(n_stencil)
             for i, int_idx in enumerate(interior_indices):
                 full_index[axis] = int_idx
                 u_interior[i] = buf[tuple(full_index)]
 
-            # Set RHS with interior values
             rhs[:n_stencil] = u_interior
 
-            # Solve Vandermonde system for polynomial coefficients
             try:
                 coeffs = np.linalg.solve(V, rhs)
             except np.linalg.LinAlgError:
-                # Fallback to least squares if singular
+                # Least squares if the matrix is singular
                 coeffs, _, _, _ = np.linalg.lstsq(V, rhs, rcond=None)
 
-            # Evaluate polynomial at ghost points
             for i, ghost_idx in enumerate(ghost_indices):
                 x = x_ghost[i]
-                # p(x) = sum_j a_j * x^j
-                ghost_value = np.polyval(coeffs[::-1], x)  # polyval expects highest degree first
+                ghost_value = np.polyval(coeffs[::-1], x)  # polyval takes the highest degree first
 
                 full_index[axis] = ghost_idx
                 buf[tuple(full_index)] = ghost_value
 
     def _update_ghosts_mixed(self, bc: BoundaryConditions, time: float | None) -> None:
         """
-        Update ghost cells for mixed BCs (different types on different boundaries).
-
-        Issue #577 Phase 3: Rewritten to not use deprecated apply_boundary_conditions_nd.
-        Iterates over (axis, side) pairs and applies the matching BC segment's ghost formula.
+        Write the ghosts of a condition with one segment per face, each face by its segment's formula of order 2.
         """
         g = self._ghost_depth
         buf = self._buffer
@@ -1602,7 +1316,6 @@ class PreallocatedGhostBuffer:
 
                 segment = face_segment(bc, target_face, self._geometry)
 
-                # Apply ghost cell formula for this face
                 self._apply_ghost_for_face(buf, axis, side, segment, time, g)
 
     def _apply_ghost_for_face(
@@ -1615,15 +1328,15 @@ class PreallocatedGhostBuffer:
         g: int,
     ) -> None:
         """
-        Apply ghost cell formula for a single face based on BC segment.
+        Write the ghosts beyond one face from its segment.
 
         Args:
-            buf: Padded buffer array
-            axis: Axis index (0=x, 1=y, ...)
+            buf: The padded buffer
+            axis: The axis
             side: "min" or "max"
-            segment: BC segment defining the condition
-            time: Current time for time-dependent BCs
-            g: Ghost depth
+            segment: The segment that governs the face
+            time: The time at which a time-dependent condition is read
+            g: The number of ghost layers
         """
         d = self._dimension
         bc_type = segment.bc_type
@@ -1636,7 +1349,6 @@ class PreallocatedGhostBuffer:
             where=f"the FDM ghost layer of face {BoundaryFace(axis, side).to_string()}",
         )
 
-        # Get slices for this face
         if side == "min":
             ghost_slices = [slice(None)] * d
             ghost_slices[axis] = slice(0, g)
@@ -1644,7 +1356,7 @@ class PreallocatedGhostBuffer:
             interior_slices[axis] = slice(g, 2 * g)
             interior_next = [slice(None)] * d
             interior_next[axis] = slice(2 * g, 3 * g) if 3 * g <= buf.shape[axis] else slice(g, 2 * g)
-        else:  # side == "max"
+        else:
             ghost_slices = [slice(None)] * d
             ghost_slices[axis] = slice(-g, None)
             interior_slices = [slice(None)] * d
@@ -1652,21 +1364,17 @@ class PreallocatedGhostBuffer:
             interior_next = [slice(None)] * d
             interior_next[axis] = slice(-3 * g, -2 * g) if 3 * g <= buf.shape[axis] else slice(-2 * g, -g)
 
-        # Apply ghost cell formula based on BC type
         if bc_type == BCType.DIRICHLET:
-            # u = v on the wall node: the odd reflection about it, as the uniform branch (#1968).
+            # u = v on the wall node: the odd reflection about it
             _write_wall_ghosts(buf, axis, side, g, None, v, alpha=1.0, beta=0.0)
 
         elif bc_type in [BCType.NO_FLUX, BCType.NEUMANN, BCType.REFLECTING]:
-            # The uniform path's arithmetic, through the same `_write_wall_ghosts`: a per-face Neumann flux was
-            # once dropped here while the uniform path carried it (#1937), and the layers were reversed in both
-            # (#1967) -- one copy each time.
             flux = v if bc_type == BCType.NEUMANN else 0.0
             dx = None if self._grid_spacing is None else self._grid_spacing[axis]
             _write_wall_ghosts(buf, axis, side, g, dx, flux)
 
         elif bc_type == BCType.ROBIN:
-            # alpha*u + beta*du/dn = g, du/dn outward (#625, #2063), about the wall node (#1935).
+            # alpha*u + beta*du/dn = v, du/dn outward, about the wall node
             alpha, beta = segment_robin_coefficients(
                 segment, where=f"the FDM ghost layer of face {BoundaryFace(axis, side).to_string()}"
             )
@@ -1674,14 +1382,6 @@ class PreallocatedGhostBuffer:
             _write_wall_ghosts(buf, axis, side, g, dx, v, alpha, beta)
 
         elif bc_type in (BCType.EXTRAPOLATION_LINEAR, BCType.EXTRAPOLATION_QUADRATIC):
-            # #1958: this chain had no branch for either member, so both fell to the reflection
-            # fallback below. `fp_semi_lagrangian` (removed in #1756) built an EXTRAPOLATION_QUADRATIC
-            # BC every timestep and got a boundary Laplacian 2000% wrong -- measured on U = 0.5x^2, where
-            # the true Laplacian is 1 everywhere, the wall row came back -19.
-            #
-            # Only the high wall showed it. The parabola is symmetric about x = 0, so the
-            # reflection ghost and the quadratic ghost coincide at the low wall -- which is why
-            # a symmetric fixture cannot see this and why the defect survived.
             n_pts = 2 if bc_type == BCType.EXTRAPOLATION_LINEAR else 3
             formula = (
                 ghost_cell_linear_extrapolation
@@ -1700,27 +1400,26 @@ class PreallocatedGhostBuffer:
                 sl[axis] = idx
                 return tuple(sl)
 
-            # The stencil reads INWARD from this wall: forward from the first interior cell at a
-            # min face, backward from the last at a max face.
+            # The formula reads INWARD from this wall: forward from the first node at a min face, backward from the last
+            # at a max face. Every ghost layer takes the one value (#1966).
             stencil = tuple(buf[_slice(g + j if side == "min" else -g - 1 - j)] for j in range(n_pts))
             ghost_value = formula(stencil)
             for k in range(g):
                 buf[_slice(g - 1 - k if side == "min" else -(g - k))] = ghost_value
 
         else:
-            # A type with no arm here was once written as a reflection, which is another condition (#2581).
             _refuse_a_type_with_no_ghost(bc_type)
 
     def reset(self, fill_value: float = 0.0) -> None:
-        """Reset buffer to a constant value."""
+        """Set the whole buffer to ``fill_value``."""
         self._buffer.fill(fill_value)
 
     def copy_to_interior(self, data: NDArray[np.floating]) -> None:
-        """Copy data to interior region."""
+        """Copy ``data`` into the interior."""
         self.interior[:] = data
 
     def copy_from_padded(self, data: NDArray[np.floating]) -> None:
-        """Copy full padded data to buffer."""
+        """Copy a padded array into the whole buffer."""
         self._buffer[:] = data
 
     def get_padded_coordinates(
@@ -1728,27 +1427,13 @@ class PreallocatedGhostBuffer:
         coordinates: tuple[NDArray[np.floating], ...],
     ) -> tuple[NDArray[np.floating], ...]:
         """
-        Extend grid coordinates to include ghost cell regions.
-
-        For Semi-Lagrangian interpolation, we need not just padded values but also
-        extended coordinate arrays so that interpolation works properly at boundaries.
+        The coordinates of the buffer's cells: each axis's array, with ``ghost_depth`` positions added at each end.
 
         Args:
-            coordinates: Tuple of 1D coordinate arrays for each dimension.
-                Example: (x_array, y_array) for 2D where x_array has shape (Nx,)
-                and y_array has shape (Ny,).
+            coordinates: One 1-D array per axis, equally spaced
 
         Returns:
-            Tuple of extended coordinate arrays with ghost cell positions.
-            Each array is extended by ghost_depth points on each side.
-
-        Example:
-            For ghost_depth=1, x=[0, 0.1, 0.2, ..., 1.0] with dx=0.1 becomes:
-            x_ext=[-0.1, 0, 0.1, 0.2, ..., 1.0, 1.1]
-
-        Note:
-            This assumes uniform grid spacing per dimension. The spacing is
-            computed from consecutive coordinate differences.
+            The extended arrays. With one ghost layer, [0, 0.1, ..., 1.0] becomes [-0.1, 0, 0.1, ..., 1.0, 1.1]
         """
         if len(coordinates) != self._dimension:
             raise ValueError(f"Expected {self._dimension} coordinate arrays, got {len(coordinates)}")
@@ -1757,7 +1442,6 @@ class PreallocatedGhostBuffer:
         extended_coords = []
 
         for dim, coord in enumerate(coordinates):
-            # Compute grid spacing from coordinates (assumes uniform grid)
             if len(coord) > 1:
                 h = coord[1] - coord[0]
             elif self._grid_spacing is not None:
@@ -1768,9 +1452,8 @@ class PreallocatedGhostBuffer:
                     "given: build the buffer with spacing= or domain_bounds= (#1936)."
                 )
 
-            # Extend coordinates: add g points on each side
-            lo_ghost_coords = coord[0] - h * np.arange(g, 0, -1)  # [x_min - g*h, ..., x_min - h]
-            hi_ghost_coords = coord[-1] + h * np.arange(1, g + 1)  # [x_max + h, ..., x_max + g*h]
+            lo_ghost_coords = coord[0] - h * np.arange(g, 0, -1)
+            hi_ghost_coords = coord[-1] + h * np.arange(1, g + 1)
 
             extended = np.concatenate([lo_ghost_coords, coord, hi_ghost_coords])
             extended_coords.append(extended)
@@ -1788,37 +1471,33 @@ def pad_array_with_ghosts(
     periods: dict[int, float] | None = None,
 ) -> NDArray[np.floating]:
     """
-    Pad array with ghost cells based on boundary conditions.
+    A copy of ``array`` with ghost layers that a boundary condition gives, on a grid whose walls are nodes.
 
-    This is a simple convenience function for one-time use. For time-stepping
-    loops where performance matters, use PreallocatedGhostBuffer instead.
+    A time loop can keep a `PreallocatedGhostBuffer` instead, which gives the same ghosts in one buffer.
 
     Args:
-        array: Interior field array (any dimension)
-        bc: Boundary conditions specification. None governs no face, so every axis must be periodic.
-        ghost_depth: Number of ghost layers (default 1)
-        time: Current time for time-dependent BC values
-        geometry: Geometry object for region_name resolution (Issue #577 Phase 3).
-                 Required if BC segments use region_name. Its periodic axes are wrapped
-                 (`wrapped_axes`, #3125).
-        spacing: Grid spacing, a scalar or one value per axis. Required unless ``geometry`` gives it
-                 through ``get_grid_spacing()``: the Neumann and Robin ghost formulas use it, and the
-                 former fallback, dx = 1.0, applied a Neumann value g as g/h (#2140, #1904).
+        array: The values on the grid's nodes, in any dimension
+        bc: The condition. None governs no face, so every axis must be periodic
+        ghost_depth: The number of ghost layers
+        time: The time at which a time-dependent condition is read
+        geometry: The grid, needed when a segment names a region. Its periodic axes are wrapped (`wrapped_axes`)
+        spacing: The grid spacing, a scalar or one value per axis. Required unless ``geometry`` gives it through
+            ``get_grid_spacing()``
         periods: For an array with no ``geometry``: its periodic axes, each with its period L, as
-                 ``periodic_axes(geometry)`` gives them for the grid it lives on (#3125). With ``geometry``,
-                 the geometry gives them, and ``periods`` that differ are refused.
+            ``periodic_axes(geometry)`` gives them for the grid it lives on. With ``geometry``, the geometry gives
+            them, and ``periods`` that differ are refused.
 
     Returns:
-        New array with ghost cells added on all boundaries
+        A new array, ``ghost_depth`` longer at each end of each axis
 
     Raises:
-        TypeError: If neither ``spacing`` nor ``geometry.get_grid_spacing()`` gives the spacing.
-        ValueError: From ``geometry.get_grid_spacing()`` on a non-uniform grid, when no ``spacing`` is
-            passed; the ghost formulas assume one spacing per axis. From `wrapped_axes`, when ``bc`` names a face of
-            a wrapped axis, or carries any condition where every axis wraps (#3125).
+        TypeError: If neither ``spacing`` nor ``geometry.get_grid_spacing()`` gives the spacing
+        ValueError: From ``geometry.get_grid_spacing()`` on a non-uniform grid, when no ``spacing`` is passed; the
+            ghost formulas take one spacing per axis. From `wrapped_axes`, when ``bc`` names a face of a wrapped axis,
+            or carries any condition where every axis wraps
 
     Example:
-        The zero-gradient ghost mirrors the node beside the wall, because the wall is a node (#1935):
+        The zero-gradient ghost mirrors the node beside the wall, because the wall is a node:
 
         >>> import numpy as np
         >>> from mfgarchon.geometry.boundary import neumann_bc, pad_array_with_ghosts
@@ -1834,7 +1513,6 @@ def pad_array_with_ghosts(
             "or a geometry whose get_grid_spacing() returns it. The former fallback, dx = 1.0, applied a "
             "Neumann value g as g/h (#2140)."
         )
-    # Extract domain_bounds from geometry if available (needed for Robin BC)
     domain_bounds = None
     if geometry is not None:
         domain_bounds = getattr(geometry, "domain_bounds", None)
@@ -1848,18 +1526,16 @@ def pad_array_with_ghosts(
         spacing=spacing,
         periods=periods,
     )
-    # Copy array into interior view and update ghosts
     buffer.interior[:] = array
     buffer.update_ghosts(time=time)
     return buffer.padded.copy()
 
 
 __all__ = [
-    # Configuration
     "GhostCellConfig",
-    # Concrete function API (Issue #577 - preferred)
+    # Ghost cells of one array
     "pad_array_with_ghosts",
-    # Class-based API (Topology/Calculator composition - Issue #516)
+    # Classes
     "GhostBuffer",
     "FDMApplicator",
     "PreallocatedGhostBuffer",

@@ -1,29 +1,11 @@
 """
-Graph-specific trait protocols for discrete geometry capabilities.
+Protocols for what a graph geometry can provide: its Laplacian, its adjacency matrix, node positions, distances.
 
-This module defines Protocol classes for graph geometry capabilities that parallel
-the continuous geometry traits but reflect the discrete nature of graphs:
+A solver asks for the protocol it needs:
 
-- Graph Laplacian (L = D - A) for discrete diffusion
-- Adjacency matrix for connectivity
-- Spatial embedding for positioned graphs
-- Graph-theoretic distances
-
-These protocols enable trait-based solver design for MFG on networks while
-maintaining consistency with the continuous geometry trait system.
-
-Example:
-    def solve_network_mfg(geometry: SupportsGraphLaplacian):
+    def diffuse(geometry: SupportsGraphLaplacian, m, sigma, dt):
         L = geometry.get_graph_laplacian()
-        # Discrete diffusion: dm/dt = -Lm
-        m_new = m - dt * (L @ m)
-
-Design Principle:
-    Graph traits use the same naming pattern (Supports*) as continuous traits,
-    but with semantics appropriate for discrete topology.
-
-Created: 2026-01-17 (Issue #590 - Phase 1.3)
-Part of: Geometry & BC Architecture Implementation (Issue #589)
+        return m - dt * 0.5 * sigma**2 * (L @ m)
 """
 
 from __future__ import annotations
@@ -39,37 +21,16 @@ if TYPE_CHECKING:
 @runtime_checkable
 class SupportsGraphLaplacian(Protocol):
     """
-    Geometry can provide discrete graph Laplacian operator.
+    The geometry gives a graph Laplacian L = D - A, with A the adjacency matrix and D the diagonal matrix of its row
+    sums.
 
-    Graph Laplacian encodes network connectivity and diffusion structure.
-    Unlike continuous Laplacian Δ which operates on fields, graph Laplacian L
-    operates on node values via matrix multiplication.
-
-    Mathematical Definition:
-        L = D - A  (unnormalized Laplacian)
-        L_norm = I - D^(-1/2) A D^(-1/2)  (normalized Laplacian)
-
-    where:
-        - D = diag(∑ⱼ Aᵢⱼ) is the degree matrix
-        - A is the adjacency matrix
-        - I is the identity matrix
-
-    Properties:
-        - L is symmetric and positive semi-definite
-        - Smallest eigenvalue is 0 (constant eigenvector)
-        - Spectrum encodes graph structure (spectral clustering)
-
-    Used For:
-        - Discrete diffusion: ∂m/∂t = -σ²Lm
-        - Random walks on graphs
-        - Spectral graph theory
-        - Graph-based PDEs
+    L 1 = 0. On an undirected graph with nonnegative weights L is symmetric and positive semi-definite, the sign
+    opposite to that of the Laplace operator: the diffusion equation on the graph is dm/dt = -(σ²/2) L m.
 
     Example:
-        >>> network = NetworkGeometry(adjacency_matrix=A)
-        >>> L = network.get_graph_laplacian(normalized=False)
-        >>> # Discrete heat equation on graph
-        >>> m_new = m - dt * sigma**2 * (L @ m)
+        >>> from mfgarchon.geometry.graph.network_geometry import GridNetwork
+        >>> GridNetwork(width=3, height=1).get_graph_laplacian().tolist()
+        [[1, -1, 0], [-1, 2, -1], [0, -1, 1]]
     """
 
     def get_graph_laplacian(
@@ -77,24 +38,11 @@ class SupportsGraphLaplacian(Protocol):
         normalized: bool = False,
     ) -> NDArray | Callable[[NDArray], NDArray]:
         """
-        Return discrete graph Laplacian.
+        The graph Laplacian as an (N, N) matrix, or a linear operator.
 
         Args:
-            normalized: If True, return normalized Laplacian L_norm = I - D^(-1/2) A D^(-1/2)
-                       If False, return unnormalized L = D - A (default)
-
-        Returns:
-            Laplacian matrix L of shape (N, N) or LinearOperator wrapping it
-
-        Note:
-            - Normalized Laplacian has eigenvalues in [0, 2]
-            - Unnormalized Laplacian eigenvalues depend on graph degree
-            - For solvers: use unnormalized for diffusion, normalized for spectral analysis
-
-        Example:
-            >>> L = network.get_graph_laplacian(normalized=False)
-            >>> eigenvalues = np.linalg.eigvalsh(L)
-            >>> # Second smallest eigenvalue (Fiedler value) measures connectivity
+            normalized: False gives L = D - A, the one to diffuse with. True gives I - D^(-1/2) A D^(-1/2), whose
+                eigenvalues lie in [0, 2] on an undirected graph with nonnegative weights
         """
         ...
 
@@ -102,64 +50,23 @@ class SupportsGraphLaplacian(Protocol):
 @runtime_checkable
 class SupportsAdjacency(Protocol):
     """
-    Geometry can provide graph adjacency information.
+    The geometry gives an adjacency matrix A: A[i, j] is the weight of the edge from i to j, 0 for no edge.
 
-    Adjacency matrix A encodes the edge structure of the graph:
-        - A[i,j] > 0: Edge exists from node i to node j with weight A[i,j]
-        - A[i,j] = 0: No edge between nodes i and j
-
-    For unweighted graphs, use A[i,j] ∈ {0, 1}.
-    For directed graphs, A may be asymmetric.
-
-    Used For:
-        - Agent movement constraints (can only move along edges)
-        - Pathfinding and routing
-        - Network flow problems
-        - Graph traversal algorithms
-
-    Example:
-        >>> network = NetworkGeometry(...)
-        >>> A = network.get_adjacency_matrix()
-        >>> # Check if node 5 connects to node 8
-        >>> if A[5, 8] > 0:
-        ...     print(f"Edge exists with weight {A[5, 8]}")
+    A is symmetric when the graph is undirected, and its entries are 0 and 1 when it is unweighted.
     """
 
     def get_adjacency_matrix(self) -> NDArray:
         """
-        Return adjacency matrix for the graph.
-
-        Returns:
-            Adjacency matrix A of shape (N, N) where N is number of nodes
-                - A[i,j] = weight of edge from node i to node j
-                - A[i,j] = 0 if no edge exists
-                - For unweighted graphs: A[i,j] ∈ {0, 1}
-                - For undirected graphs: A = A^T (symmetric)
-
-        Example:
-            >>> A = network.get_adjacency_matrix()
-            >>> # Find all neighbors of node 5
-            >>> neighbors = np.nonzero(A[5])[0]
-            >>> edge_weights = A[5, neighbors]
+        The (N, N) adjacency matrix, dense or sparse.
         """
         ...
 
     def get_neighbors(self, node_idx: int) -> list[int]:
         """
-        Get neighbor indices for a node.
-
-        Args:
-            node_idx: Node index (0 ≤ node_idx < N)
-
-        Returns:
-            List of neighbor node indices (nodes connected by edges)
+        The nodes that an edge from ``node_idx`` reaches.
 
         Raises:
-            IndexError: If node_idx out of range
-
-        Example:
-            >>> neighbors = network.get_neighbors(node_idx=5)
-            >>> # [3, 7, 12] - nodes connected to node 5 by edges
+            IndexError: If ``node_idx`` is out of range
         """
         ...
 
@@ -167,54 +74,15 @@ class SupportsAdjacency(Protocol):
 @runtime_checkable
 class SupportsSpatialEmbedding(Protocol):
     """
-    Geometry can provide spatial coordinates for graph nodes.
+    The geometry places its nodes in R^d.
 
-    Spatially-embedded graphs have nodes positioned in Euclidean space ℝ^d.
-    This enables geometric computations while preserving graph topology.
-
-    Examples of Spatially-Embedded Graphs:
-        - Road networks (nodes at geographic coordinates)
-        - Grid graphs / mazes (nodes at (x,y) grid positions)
-        - Sensor networks (nodes at physical sensor locations)
-        - Neural networks (neurons with spatial positions)
-
-    Abstract graphs (social networks, dependency graphs) have NO spatial
-    embedding and should not implement this protocol.
-
-    Used For:
-        - Euclidean distance computations
-        - Visualization and rendering
-        - Spatial locality (prefer nearby nodes in routing)
-        - Hybrid discrete-continuous models
-
-    Example:
-        >>> maze = MazeGeometry(grid=walls_array)
-        >>> positions = maze.get_node_positions()
-        >>> # array([[0, 0], [0, 1], [1, 0], ...])  # (x, y) coordinates
-        >>> dist = maze.get_euclidean_distance(node_i=0, node_j=5)
-        >>> # 2.236... (Euclidean distance, not graph distance)
+    `isinstance` looks only at the method names, so a geometry can pass and have no positions: a `NetworkGeometry`
+    without them returns None from ``get_node_positions``.
     """
 
     def get_node_positions(self) -> NDArray:
         """
-        Get physical coordinates for nodes in embedding space.
-
-        Returns:
-            Node positions of shape (N, d) where:
-                - N is number of nodes
-                - d is embedding dimension (typically 2 or 3)
-                - positions[i] = coordinates of node i in ℝ^d
-
-        Raises:
-            NotImplementedError: If graph has no spatial embedding
-
-        Example:
-            >>> positions = maze.get_node_positions()
-            >>> # array([[0.0, 0.0],
-            >>> #        [0.0, 1.0],
-            >>> #        [1.0, 0.0],
-            >>> #        ...])
-            >>> x, y = positions[node_idx]
+        The (N, d) node positions, row i for node i.
         """
         ...
 
@@ -224,27 +92,9 @@ class SupportsSpatialEmbedding(Protocol):
         node_j: int,
     ) -> float:
         """
-        Compute Euclidean distance between nodes in embedding space.
+        Euclidean distance |x_i - x_j| between the positions of two nodes.
 
-        Args:
-            node_i: First node index
-            node_j: Second node index
-
-        Returns:
-            Euclidean distance |xᵢ - xⱼ| in embedding space
-
-        Note:
-            This is DIFFERENT from graph distance (shortest path length).
-            For grid graphs: Euclidean distance ≤ graph distance (Manhattan/diagonal)
-
-        Example:
-            >>> # Nodes at (0,0) and (3,4)
-            >>> dist = network.get_euclidean_distance(node_i=0, node_j=5)
-            >>> # 5.0 (Euclidean distance √(3² + 4²))
-            >>>
-            >>> # But graph distance might be 7 (Manhattan path on grid)
-            >>> graph_dist = network.get_graph_distance(0, 5)
-            >>> # 7 hops
+        It is not the graph distance, which follows the edges.
         """
         ...
 
@@ -252,25 +102,8 @@ class SupportsSpatialEmbedding(Protocol):
 @runtime_checkable
 class SupportsGraphDistance(Protocol):
     """
-    Geometry can compute graph-theoretic distances (shortest paths).
-
-    Graph distance is the length of the shortest path between two nodes. The geometry states how long its edges are.
-
-    This is fundamentally different from Euclidean distance for spatially-
-    embedded graphs. Graph distance respects topology (can only travel along
-    edges), while Euclidean distance is "as the crow flies".
-
-    Used For:
-        - Shortest path routing (Dijkstra, A*)
-        - Network diameter (max distance between any two nodes)
-        - Graph metrics and features
-        - Distance-based kernels on graphs
-
-    Example:
-        >>> # Maze with obstacles
-        >>> maze = MazeGeometry(...)
-        >>> euclidean = maze.get_euclidean_distance(start, goal)  # 10.0 (straight line)
-        >>> graph = maze.get_graph_distance(start, goal)  # 25.0 (path around walls)
+    The geometry gives distances along its edges: the length of the shortest path between two nodes. The geometry
+    states how long an edge is.
     """
 
     def get_graph_distance(
@@ -279,37 +112,13 @@ class SupportsGraphDistance(Protocol):
         node_j: int,
     ) -> float:
         """
-        Compute graph distance (shortest path length) between nodes.
-
-        Args:
-            node_i: Source node index
-            node_j: Target node index
-
-        Returns:
-            Shortest path length from node_i to node_j
-                - Returns inf if no path exists
-
-        Note:
-            - For all-pairs distances, use Floyd-Warshall or precompute
-            - Graph distance is a metric: d(i,j) ≥ 0, d(i,i) = 0, triangle inequality
+        Length of the shortest path from ``node_i`` to ``node_j``; inf if there is none.
         """
         ...
 
     def compute_all_pairs_distance(self) -> NDArray:
         """
-        Compute distance matrix for all node pairs.
-
-        Returns:
-            Distance matrix D of shape (N, N) where D[i, j] = distance from i to j
-
-        Example:
-            >>> D = network.compute_all_pairs_distance()
-            >>> diameter = np.max(D[D < np.inf])  # Graph diameter
-            >>> avg_path_length = np.mean(D[D < np.inf])  # Average path length
-
-        Note:
-            - This can be expensive: O(N³) for Floyd-Warshall
-            - Consider caching if used repeatedly
-            - D[i, j] = inf if no path exists (disconnected graph)
+        Distances between all pairs of nodes, (N, N), with entry [i, j] the distance from i to j and inf where there
+        is no path.
         """
         ...
