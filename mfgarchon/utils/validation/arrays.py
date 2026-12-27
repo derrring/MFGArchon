@@ -114,6 +114,8 @@ def validate_field_shape(
     - Spatial only: shape matches spatial_shape
     - Spatiotemporal: shape is (Nt + 1, *spatial_shape), one row per time level t_0, ..., t_Nt
 
+    A path in time alone has ``spatial_shape=()``: only (Nt + 1,) is accepted, not a scalar.
+
     Args:
         field: Field array to validate
         spatial_shape: Expected spatial shape
@@ -127,7 +129,7 @@ def validate_field_shape(
     result = ValidationResult()
 
     # Check spatial shape
-    if field.shape == spatial_shape:
+    if spatial_shape and field.shape == spatial_shape:
         result.context["is_temporal"] = False
         return result
 
@@ -147,12 +149,12 @@ def validate_field_shape(
             return result
 
     # Shape doesn't match
-    expected = f"{spatial_shape}"
+    shapes = [f"{spatial_shape}"] if spatial_shape else []
     if allow_temporal:
-        expected += f" or (Nt + 1, {', '.join(map(str, spatial_shape))})"
+        shapes.append(f"(Nt + 1, {', '.join(map(str, spatial_shape))})" if spatial_shape else "(Nt + 1,)")
 
     result.add_error(
-        f"{name} has shape {field.shape}, expected {expected}",
+        f"{name} has shape {field.shape}, expected {' or '.join(shapes)}",
         location=name,
     )
 

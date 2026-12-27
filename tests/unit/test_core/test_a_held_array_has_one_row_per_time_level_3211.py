@@ -71,17 +71,22 @@ def _conditional(values):
 
 
 DOORS = {
-    "the constructor": (17, 9, lambda: _problem(volatility=_field(17), volatility_kind="field")),
-    "solve(Nt=)": (17, 9, lambda: _problem(16, volatility=_field(17), volatility_kind="field").solve(Nt=NT)),
-    "an HJB override": (17, 9, lambda: _override(HJBFDMSolver)),
-    "an FP override": (17, 9, lambda: _override(FPFDMSolver)),
-    "a noise path too long": (21, 11, lambda: _conditional(21)),
-    "a noise path too short": (6, 11, lambda: _conditional(6)),
+    "the constructor": ("volatility", 17, 9, lambda: _problem(volatility=_field(17), volatility_kind="field")),
+    "solve(Nt=)": (
+        "volatility",
+        17,
+        9,
+        lambda: _problem(16, volatility=_field(17), volatility_kind="field").solve(Nt=NT),
+    ),
+    "an HJB override": ("volatility", 17, 9, lambda: _override(HJBFDMSolver)),
+    "an FP override": ("volatility", 17, 9, lambda: _override(FPFDMSolver)),
+    "a noise path too long": ("noise_path", 21, 11, lambda: _conditional(21)),
+    "a noise path too short": ("noise_path", 6, 11, lambda: _conditional(6)),
 }
 
 
 @pytest.mark.parametrize("door", list(DOORS))
 def test_an_array_with_another_number_of_time_levels_is_refused(door):
-    given, levels, read = DOORS[door]
-    with pytest.raises(ValidationError, match=f"has {given} time levels, and the problem has {levels}"):
+    name, given, levels, read = DOORS[door]
+    with pytest.raises(ValidationError, match=rf"\b{name}\b.*\b{given}\b.*\b{levels}\b"):
         read()
