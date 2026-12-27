@@ -10,7 +10,7 @@ Part of: Issue #802 Phase 3 - Mesh class consolidation
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
@@ -70,14 +70,19 @@ class _MeshGeneratorBase(UnstructuredMesh):
         _setup_domain_parameters  - take the shape's keywords, leaving the others
         _get_domain_type_dispatch - map domain_type -> creator method
         _get_model_name           - Gmsh model name string
-        _add_holes_gmsh           - boolean-cut holes (primitives differ)
+        _HOLES                    - the hole types, and each one's keys with the names of their entries
+        _create_hole_gmsh         - the gmsh body of one hole
         generate_mesh             - element extraction (triangles vs tetrahedra)
         export_mesh               - format-specific export
 
     Subclasses **may** override::
 
+        _HOLE_DEFAULTS            - the keys of a hole that may be left out (default: none)
         _post_gmsh_options        - extra Gmsh options (default: no-op)
     """
+
+    _HOLES: ClassVar[dict[str, dict[str, tuple[str, ...]]]]
+    _HOLE_DEFAULTS: ClassVar[dict[str, Any]] = {}
 
     def __init__(
         self,
@@ -100,7 +105,7 @@ class _MeshGeneratorBase(UnstructuredMesh):
         """
         super().__init__(dimension=dimension)
         self.domain_type = domain_type
-        self.holes = holes or []
+        self.holes = [] if holes is None else list(holes)
         self.mesh_size = mesh_size
 
         if bounds is not None:
@@ -129,8 +134,8 @@ class _MeshGeneratorBase(UnstructuredMesh):
         ...
 
     @abstractmethod
-    def _add_holes_gmsh(self) -> None:
-        """Add holes to domain via Gmsh boolean operations."""
+    def _create_hole_gmsh(self, hole: dict[str, Any]) -> tuple[int, int]:
+        """The gmsh body of one hole that `_refuse_an_unknown_hole` let through."""
         ...
 
     def _post_gmsh_options(self) -> None:
@@ -183,6 +188,138 @@ class _MeshGeneratorBase(UnstructuredMesh):
                 "making groups or setting mesh sizes."
             )
 
+    def _refuse_an_unknown_hole(self) -> None:
+        """Refuse by its place the first hole that is not one of `_HOLES`, with each of its keys and no other (#3220)."""
+        for number, hole in enumerate(self.holes):
+            fault = self._fault_of(hole)
+            if fault is not None:
+                raise ValueError(f"holes[{number}] = {hole!r} is not a known hole: {fault}. {self._the_known_holes()}")
+
+    def _fault_of(self, hole: Any) -> str | None:
+        if not isinstance(hole, dict):
+            return "a hole is a dict"
+        if hole.get("type") not in tuple(self._HOLES):
+            return f"its type is {hole['type']!r}" if "type" in hole else "it has no 'type'"
+        keys = self._HOLES[hole["type"]]
+        for key in keys:
+            if key not in hole and key not in self._HOLE_DEFAULTS:
+                return f"it has no {key!r}"
+        for key, given in hole.items():
+            if key == "type":
+                continue
+            if key not in keys:
+                return f"{key!r} is no key of a {hole['type']}"
+            if key == "axis":
+                if given not in ("x", "y", "z"):
+                    return f"its axis is {given!r}, not 'x', 'y' or 'z'"
+                continue
+            count = len(keys[key])
+            try:
+                value = np.asarray(given)
+            except ValueError:  # entries of different lengths
+                value = np.asarray(None)
+            if (
+                value.shape != ((count,) if count else ())
+                or value.dtype.kind not in "iuf"
+                or not np.isfinite(value).all()
+            ):
+                return f"its {key!r} is not {f'{count} finite ints or floats' if count else 'a finite int or float'}"
+            if key == "bounds" and not (value[::2] < value[1::2]).all():
+                return "its 'bounds' have a minimum that is not below its maximum"
+            if key == "radius" and not value > 0:
+                return "its 'radius' is not positive"
+            if key == "height" and value == 0:
+                return "its 'height' is 0"
+        return None
+
+    def _the_known_holes(self) -> str:
+        def form(key: str, entries: tuple[str, ...]) -> str:
+            if key in self._HOLE_DEFAULTS:
+                return f"{key}={self._HOLE_DEFAULTS[key]!r}"
+            return f"{key} ({', '.join(entries)})" if entries else key
+
+        known = "; ".join(
+            f"{name}: {', '.join(form(*key) for key in keys.items())}" for name, keys in self._HOLES.items()
+        )
+        return f"The holes of a {type(self).__name__}, each of which overlaps the domain, are {known}."
+
+    def _add_holes_gmsh(self) -> None:
+        """Cut every hole from every body, in one cut, and carry the physical groups over (#3149). Bodies are volumes and
+        walls are faces in 3-D, surfaces and curves in 2-D.
+
+        gmsh gives a cut body and its walls new tags. A body is followed by gmsh's own map. A wall is not: the map can
+        be empty for one, or name another. It is found by its center and size, so a wall that a hole cuts is not found,
+        and `_groups_cut` names its groups.
+        """
+        import gmsh
+
+        self._groups_cut: list[str] = []
+        if not self.holes:
+            return
+        model, occ, top = gmsh.model, gmsh.model.occ, self.dimension
+
+        def refuse(why: str) -> None:
+            gmsh.finalize()  # an open session keeps this model's options for the next mesh
+            raise ValueError(why)
+
+        bodies = model.getEntities(top)
+        if not set(bodies) <= set(occ.getEntities(top)):
+            refuse("Holes are cut from a geometry built with gmsh.model.occ, and geometry_func built another kind.")
+        tools = []
+        for number, hole in enumerate(self.holes):
+            tool = self._create_hole_gmsh(hole)
+            if not self._overlaps(bodies, tool):
+                refuse(f"holes[{number}] = {hole!r} removes nothing from the domain. {self._the_known_holes()}")
+            tools.append(tool)
+
+        box = np.array(model.getBoundingBox(-1, -1))
+        length = (box[3:] - box[:3]).max()
+
+        def place(wall):
+            return np.array([*occ.getCenterOfMass(top - 1, wall)]) / length, occ.getMass(top - 1, wall)
+
+        kept = [(dim, tag) for dim, tag in model.getPhysicalGroups() if dim >= top - 1]
+        groups = [(*group, model.getPhysicalName(*group), model.getEntitiesForPhysicalGroup(*group)) for group in kept]
+        old_walls = {wall: place(wall) for dim, _, _, walls in groups if dim == top - 1 for wall in walls}
+
+        _, pieces = occ.cut(bodies, tools)
+        occ.synchronize()
+        left = {tag for _, tag in model.getEntities(top)}
+        if not left:
+            refuse("The holes remove the whole domain.")
+        became = {(top, body): [tag for _, tag in of] for (_, body), of in zip(bodies, pieces, strict=False)}
+        if left != {tag for of in became.values() for tag in of}:
+            gmsh.finalize()
+            raise RuntimeError("gmsh does not say which body each body was before the holes were cut.")
+        new_walls = np.array([wall for _, wall in model.getEntities(top - 1)])
+        centers, sizes = (np.array(of) for of in zip(*(place(wall) for wall in new_walls.tolist()), strict=True))
+        for wall, (center, size) in old_walls.items():
+            same = new_walls[(np.abs(centers - center) <= 1e-8).all(axis=1) & (np.abs(sizes - size) <= 1e-8 * size)]
+            became[top - 1, wall] = same.tolist() if len(same) == 1 else []
+
+        model.removePhysicalGroups(kept)
+        for dim, tag, name, members in groups:
+            lost = sum(not became[dim, member] for member in members)
+            if dim == top - 1 and lost:
+                label = f"region_{tag}{f' ({name})' if name else ''}"
+                self._groups_cut.append(f"{label}: of {len(members)} surfaces, {lost} changed by cutting the holes")
+                continue
+            now = sorted({new for member in members for new in became[dim, member]})
+            if now:
+                model.addPhysicalGroup(dim, now, tag)
+                model.setPhysicalName(dim, tag, name)
+
+    @staticmethod
+    def _overlaps(bodies: list[tuple[int, int]], hole: tuple[int, int]) -> bool:
+        """Whether the hole shares a volume, in 2-D an area, with one of the bodies. Touching from outside is not sharing."""
+        import gmsh
+
+        occ = gmsh.model.occ
+        common, _ = occ.intersect(occ.copy(bodies), occ.copy([hole]))
+        shared = sum(occ.getMass(*part) for part in common if part[0] == hole[0])
+        occ.remove(common, recursive=True)
+        return shared > 1e-9 * min(occ.getMass(*body) for body in [hole, *bodies])
+
     def create_gmsh_geometry(self) -> Any:
         """Create geometry using Gmsh API (template method).
 
@@ -194,6 +331,7 @@ class _MeshGeneratorBase(UnstructuredMesh):
         except ImportError:
             raise ImportError("gmsh is required for mesh generation") from None
 
+        self._refuse_an_unknown_hole()
         gmsh.initialize()
         gmsh.clear()
         gmsh.model.add(self._get_model_name())

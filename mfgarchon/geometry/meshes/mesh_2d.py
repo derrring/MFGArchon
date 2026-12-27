@@ -7,7 +7,7 @@ supporting rectangles, circles, complex shapes, holes, and CAD import.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
@@ -20,6 +20,11 @@ if TYPE_CHECKING:
 
 class Mesh2D(_MeshGeneratorBase):
     """2D unstructured triangular mesh for FEM/FVM methods using Gmsh pipeline."""
+
+    _HOLES: ClassVar = {
+        "circle": {"center": ("x", "y"), "radius": ()},
+        "rectangle": {"bounds": ("xmin", "xmax", "ymin", "ymax")},
+    }
 
     def __init__(
         self,
@@ -35,10 +40,13 @@ class Mesh2D(_MeshGeneratorBase):
         Args:
             domain_type: rectangle, "circle", "polygon", "custom", "cad_import"
             bounds: (xmin, xmax, ymin, ymax) of a "rectangle", by default the unit square; any other type refuses it
-            holes: List of hole specifications [{"type": circle, "center": (x,y), "radius": r}, ...]
+            holes: The holes of a "rectangle" or a "circle", a list of {"type": "circle", "center": (x, y), "radius": r}
+                and {"type": "rectangle", "bounds": (xmin, xmax, ymin, ymax)}. Each overlaps the domain. Another domain
+                type refuses them: draw such a domain with its holes in a geometry_func, with gmsh.model.occ.cut and
+                then gmsh.model.occ.synchronize()
             mesh_size: Target mesh element size
             **kwargs: The domain type's own keywords; any other is refused. "circle" reads center and radius, "polygon"
-                vertices, "custom" geometry_func, "cad_import" cad_file.
+                vertices, in order around the boundary, "custom" geometry_func, "cad_import" cad_file.
         """
         super().__init__(
             dimension=2,
@@ -86,63 +94,73 @@ class Mesh2D(_MeshGeneratorBase):
     def _get_model_name(self) -> str:
         return "domain_2d"
 
+    def _kernel(self) -> Any:
+        """The gmsh kernel that draws the domain. Only OpenCASCADE cuts holes; a domain without one is drawn by gmsh's own."""
+        import gmsh
+
+        return gmsh.model.occ if self.holes else gmsh.model.geo
+
     def _create_rectangle_gmsh(self):
         """Create rectangular domain in Gmsh."""
         import gmsh
 
+        draw = self._kernel()
+
         # Create corner points
-        p1 = gmsh.model.geo.addPoint(self.xmin, self.ymin, 0.0)
-        p2 = gmsh.model.geo.addPoint(self.xmax, self.ymin, 0.0)
-        p3 = gmsh.model.geo.addPoint(self.xmax, self.ymax, 0.0)
-        p4 = gmsh.model.geo.addPoint(self.xmin, self.ymax, 0.0)
+        p1 = draw.addPoint(self.xmin, self.ymin, 0.0)
+        p2 = draw.addPoint(self.xmax, self.ymin, 0.0)
+        p3 = draw.addPoint(self.xmax, self.ymax, 0.0)
+        p4 = draw.addPoint(self.xmin, self.ymax, 0.0)
 
         # Create edges
-        l1 = gmsh.model.geo.addLine(p1, p2)
-        l2 = gmsh.model.geo.addLine(p2, p3)
-        l3 = gmsh.model.geo.addLine(p3, p4)
-        l4 = gmsh.model.geo.addLine(p4, p1)
+        l1 = draw.addLine(p1, p2)
+        l2 = draw.addLine(p2, p3)
+        l3 = draw.addLine(p3, p4)
+        l4 = draw.addLine(p4, p1)
 
         # Create curve loop and surface
-        curve_loop = gmsh.model.geo.addCurveLoop([l1, l2, l3, l4])
-        self.main_surface = gmsh.model.geo.addPlaneSurface([curve_loop])
+        curve_loop = draw.addCurveLoop([l1, l2, l3, l4])
+        surface = draw.addPlaneSurface([curve_loop])
 
         # Add physical groups for boundary conditions
-        gmsh.model.geo.synchronize()
+        draw.synchronize()
         gmsh.model.addPhysicalGroup(1, [l1], 1)  # Bottom boundary
         gmsh.model.addPhysicalGroup(1, [l2], 2)  # Right boundary
         gmsh.model.addPhysicalGroup(1, [l3], 3)  # Top boundary
         gmsh.model.addPhysicalGroup(1, [l4], 4)  # Left boundary
-        gmsh.model.addPhysicalGroup(2, [self.main_surface], 1)  # Domain
+        gmsh.model.addPhysicalGroup(2, [surface], 1)  # Domain
 
     def _create_circle_gmsh(self):
         """Create circular domain in Gmsh."""
         import gmsh
 
+        draw = self._kernel()
+
         center_x, center_y = self.center
 
         # Create center point
-        center_point = gmsh.model.geo.addPoint(center_x, center_y, 0.0)
+        center_point = draw.addPoint(center_x, center_y, 0.0)
 
         # Create points on circumference
-        p1 = gmsh.model.geo.addPoint(center_x + self.radius, center_y, 0.0)
-        p2 = gmsh.model.geo.addPoint(center_x, center_y + self.radius, 0.0)
-        p3 = gmsh.model.geo.addPoint(center_x - self.radius, center_y, 0.0)
-        p4 = gmsh.model.geo.addPoint(center_x, center_y - self.radius, 0.0)
+        p1 = draw.addPoint(center_x + self.radius, center_y, 0.0)
+        p2 = draw.addPoint(center_x, center_y + self.radius, 0.0)
+        p3 = draw.addPoint(center_x - self.radius, center_y, 0.0)
+        p4 = draw.addPoint(center_x, center_y - self.radius, 0.0)
 
         # Create circular arcs
-        c1 = gmsh.model.geo.addCircleArc(p1, center_point, p2)
-        c2 = gmsh.model.geo.addCircleArc(p2, center_point, p3)
-        c3 = gmsh.model.geo.addCircleArc(p3, center_point, p4)
-        c4 = gmsh.model.geo.addCircleArc(p4, center_point, p1)
+        c1 = draw.addCircleArc(p1, center_point, p2)
+        c2 = draw.addCircleArc(p2, center_point, p3)
+        c3 = draw.addCircleArc(p3, center_point, p4)
+        c4 = draw.addCircleArc(p4, center_point, p1)
 
         # Create curve loop and surface
-        curve_loop = gmsh.model.geo.addCurveLoop([c1, c2, c3, c4])
-        self.main_surface = gmsh.model.geo.addPlaneSurface([curve_loop])
+        curve_loop = draw.addCurveLoop([c1, c2, c3, c4])
+        surface = draw.addPlaneSurface([curve_loop])
 
         # Add physical groups
-        gmsh.model.geo.synchronize()
+        draw.synchronize()
         gmsh.model.addPhysicalGroup(1, [c1, c2, c3, c4], 1)  # Circular boundary
-        gmsh.model.addPhysicalGroup(2, [self.main_surface], 1)  # Domain
+        gmsh.model.addPhysicalGroup(2, [surface], 1)  # Domain
 
     def _create_polygon_gmsh(self):
         """Create polygonal domain in Gmsh."""
@@ -161,12 +179,12 @@ class Mesh2D(_MeshGeneratorBase):
 
         # Create curve loop and surface
         curve_loop = gmsh.model.geo.addCurveLoop(lines)
-        self.main_surface = gmsh.model.geo.addPlaneSurface([curve_loop])
+        surface = gmsh.model.geo.addPlaneSurface([curve_loop])
 
         # Add physical groups
         gmsh.model.geo.synchronize()
         gmsh.model.addPhysicalGroup(1, lines, 1)  # Boundary
-        gmsh.model.addPhysicalGroup(2, [self.main_surface], 1)  # Domain
+        gmsh.model.addPhysicalGroup(2, [surface], 1)  # Domain
 
     def _create_custom_gmsh(self):
         """Create custom domain using user-provided function."""
@@ -178,9 +196,7 @@ class Mesh2D(_MeshGeneratorBase):
         if self.geometry_func is None:
             raise RuntimeError("geometry_func is None")
 
-        # User-provided geometry function should create Gmsh geometry
-        # and set self.main_surface
-        self.main_surface = self.geometry_func(gmsh)
+        self.geometry_func(gmsh)
         self._refuse_unjoined_bodies()
 
     def _import_cad_gmsh(self):
@@ -194,96 +210,26 @@ class Mesh2D(_MeshGeneratorBase):
             gmsh.model.occ.fragment(bodies, [])
         gmsh.model.occ.synchronize()
 
-        # Get surfaces (assuming single surface for now)
-        surfaces = gmsh.model.getEntities(2)
-        if len(surfaces) == 0:
+        if not gmsh.model.getEntities(2):
             raise ValueError("No surfaces found in CAD file")
-        self.main_surface = surfaces[0][1]
 
-    def _add_holes_gmsh(self):
-        """Add holes to the domain using OCC kernel for proper boolean operations."""
-        if not self.holes:
-            return
+    def _refuse_an_unknown_hole(self) -> None:
+        if self.holes and self.domain_type not in ("rectangle", "circle"):
+            raise ValueError(
+                f"Mesh2D cuts holes from a 'rectangle' or a 'circle', and this domain is a {self.domain_type!r}. Draw it "
+                f"with its holes in a geometry_func (domain_type='custom'), with gmsh.model.occ.cut and then "
+                f"gmsh.model.occ.synchronize()."
+            )
+        super()._refuse_an_unknown_hole()
 
+    def _create_hole_gmsh(self, hole: dict[str, Any]) -> tuple[int, int]:
         import gmsh
 
-        # Convert existing geo entities to OCC for boolean operations
-        # This is necessary because geo kernel doesn't support cut() operation
-        try:
-            gmsh.model.geo.synchronize()
-
-            # Remove the geo-based main surface
-            # We'll recreate everything in OCC kernel
-            gmsh.model.geo.remove([(2, self.main_surface)])
-            gmsh.model.geo.synchronize()
-
-            # Recreate main domain in OCC kernel
-            if self.domain_type == "rectangle":
-                xmin, xmax, ymin, ymax = self.xmin, self.xmax, self.ymin, self.ymax
-                main_rect = gmsh.model.occ.addRectangle(xmin, ymin, 0.0, xmax - xmin, ymax - ymin)
-                main_entities = [(2, main_rect)]
-
-            elif self.domain_type == "circle":
-                center_x, center_y = self.center
-                main_disk = gmsh.model.occ.addDisk(center_x, center_y, 0.0, self.radius, self.radius)
-                main_entities = [(2, main_disk)]
-
-            else:
-                # For other types, holes are not supported yet
-                import warnings
-
-                warnings.warn(
-                    f"Holes not yet supported for domain_type='{self.domain_type}'. "
-                    "Only 'rectangle' and 'circle' domains support holes currently.",
-                    stacklevel=2,
-                )
-                return
-
-            # Create hole entities in OCC kernel
-            hole_entities = []
-            for hole in self.holes:
-                if hole["type"] == "circle":
-                    center = hole["center"]
-                    radius = hole["radius"]
-                    hole_disk = gmsh.model.occ.addDisk(center[0], center[1], 0.0, radius, radius)
-                    hole_entities.append((2, hole_disk))
-
-                elif hole["type"] == "rectangle":
-                    bounds = hole["bounds"]  # (xmin, xmax, ymin, ymax)
-                    xmin, xmax, ymin, ymax = bounds
-                    hole_rect = gmsh.model.occ.addRectangle(xmin, ymin, 0.0, xmax - xmin, ymax - ymin)
-                    hole_entities.append((2, hole_rect))
-
-            # Perform boolean cut: main - holes
-            if hole_entities:
-                import contextlib
-
-                gmsh.model.occ.synchronize()
-                result, _result_map = gmsh.model.occ.cut(main_entities, hole_entities, removeTool=True)
-                gmsh.model.occ.synchronize()
-
-                # Update main surface to the result
-                if result:
-                    self.main_surface = result[0][1]
-
-                    # Add physical groups for the result
-                    # Get boundary curves
-                    boundary_curves = gmsh.model.getBoundary(result, oriented=False)
-                    curve_tags = [abs(c[1]) for c in boundary_curves]
-                    if curve_tags:
-                        with contextlib.suppress(Exception):
-                            # Physical group might already exist, that's okay
-                            gmsh.model.addPhysicalGroup(1, curve_tags, 1)  # Boundary
-
-                    with contextlib.suppress(Exception):
-                        # Physical group might already exist, that's okay
-                        gmsh.model.addPhysicalGroup(2, [self.main_surface], 1)  # Domain
-
-        except Exception as e:
-            # If hole creation fails at boolean operation stage, emit warning
-            import warnings
-
-            warnings.warn(f"Hole creation failed: {e}. Continuing with domain without holes.", stacklevel=2)
+        occ = gmsh.model.occ
+        if hole["type"] == "circle":
+            return 2, occ.addDisk(*hole["center"], 0.0, hole["radius"], hole["radius"])
+        xmin, xmax, ymin, ymax = hole["bounds"]
+        return 2, occ.addRectangle(xmin, ymin, 0.0, xmax - xmin, ymax - ymin)
 
     def generate_mesh(self) -> MeshData:
         """Generate 2D triangular mesh using Gmsh → Meshio pipeline.

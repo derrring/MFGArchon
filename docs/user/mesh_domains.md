@@ -33,16 +33,16 @@ assert data.vertices.shape == (N, 2)  # one row per vertex: its coordinates
 assert data.elements.shape[1] == 3  # one row per triangle: the indices of its three vertices
 ```
 
-- **`generate_mesh()` is a step of its own.** A problem built on a mesh that was not generated is refused. With a hole,
-  Gmsh prints `Physical curve 1 already exists`; the mesh is complete all the same.
+- **`generate_mesh()` is a step of its own.** A problem built on a mesh that was not generated is refused.
 - **`bounds` is `(xmin, xmax, ymin, ymax)`**, not the grid's list of one `(min, max)` per axis.
 - **A hole** is `{"type": "circle", "center": (x, y), "radius": r}` or
-  `{"type": "rectangle", "bounds": (xmin, xmax, ymin, ymax)}`. Spell the type: one that is neither is dropped with no
-  error when a valid hole stands beside it (#3220).
+  `{"type": "rectangle", "bounds": (xmin, xmax, ymin, ymax)}`. It may cross a wall or another hole. One that is written
+  otherwise, or that removes nothing from the domain, is refused by its place in the list.
 - **A disc** is `Mesh2D(domain_type="circle", center=(x, y), radius=r, mesh_size=h)`. The mesh is a polygon inscribed
   in the circle, so its area is below $\pi r^2$ and tends to it as `mesh_size` falls.
 - **A polygon**, convex or not, is `Mesh2D(domain_type="polygon", vertices=[(x0, y0), (x1, y1), ...], mesh_size=h)`, its
-  corners in order around the boundary. It takes no holes.
+  corners in order around the boundary. It takes no holes: draw it with them in a `geometry_func`
+  (`domain_type="custom"`), with `gmsh.model.occ.cut` and then `gmsh.model.occ.synchronize()`.
 - **In three dimensions** `Mesh3D(domain_type="box", bounds=(xmin, xmax, ymin, ymax, zmin, zmax), mesh_size=h)` is used
   the same way, with `no_flux_bc(dimension=3)`.
 
