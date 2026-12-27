@@ -110,8 +110,9 @@ library does not check the condition either way.
 - **`Model(coupling_cost=...)` is that source, bound by the library.** It takes `InteractionCost(kernel)`,
   `PotentialCost(V)` or their sum, and is added to the Hamiltonian's own $f$ and to `source_term_hjb`.
 - **The coupled solve adds these, and a solver called on its own does not.** `solve_hjb_system` and `solve_fp_system` read
-  none of the problem's `source_term_hjb`, `source_term_fp` and `coupling_cost`, and do not say so: pass the source as
-  `source_term=`. The problem's `state_penalty` is in the Hamiltonian, so an HJB solver called on its own reads it.
+  none of the problem's `source_term_hjb`, `source_term_fp` and `coupling_cost`, and most do not say so. Pass the source to the
+  solver, as `source_term=` where it takes one. `HJBHowardSolver` reads no `state_penalty` either: put the wall in its
+  `running_cost`.
 - **`Model(terminal_coupling=...)` is its terminal counterpart $G$**, with the same specifications. The terminal condition
   is then $u(T, x) = g(x) + \delta G/\delta m$ at $m(T, \cdot)$, and `problem.terminal_value(m_T, binding=...)` is its
   owner.
@@ -375,9 +376,8 @@ A `LagrangianBase` subclass gives the library its $H$ in one of two ways:
   `proximal` then run a local search over $\alpha$, in `control_bounds()`, or in the box $(-10, 10)$ per component where
   that returns `None`.
 
-**Neither is enough for a solve on a grid.** The solvers read batches, and the numerical step reads one point. So also
-override `evaluate_hamiltonian(t, x, p, m)` with the closed $H$, one value per row. Without it every grid solver refuses the
-problem.
+**A solve on a grid needs two closed forms, each for a batch:** `conjugate_argmax`, and `evaluate_hamiltonian(t, x, p, m)`, which
+returns $H$ with one value per row. The declaration does not serve such a solve, since its search reads one point.
 
 For an $L$ convex in $\alpha$ every local maximum of $-p\cdot\alpha - L$ is the supremum. For another $L$ the search can
 stop at a lower one, so without the declaration it is refused, with a `TypeError` that names both ways. **The library does
@@ -406,11 +406,10 @@ run time is not supported.
 | `__call__`, `dm` | $()$ | $(N,)$ |
 
 A return of `optimal_control` or `dp` in any other shape is refused at every read, naming the reader, the method and the
-shapes (`checked_control` in `core/hamiltonian.py`). One of `__call__` or `dm` is refused when the problem is built, at the
-few points of the next section.
+shapes (`checked_control` in `core/hamiltonian.py`). `__call__` and `dm` are checked when the problem is built, at a few points.
 
 *Not yet met (#2573):* a solver does not check the shape that `__call__` returns, and may broadcast a single value over the
-whole field. A `__call__` that returns one number on a large batch only is not caught.
+whole field.
 
 ### What construction compares
 
@@ -418,11 +417,11 @@ The HJB solvers read a Hamiltonian's `__call__` and `dp`, and the FP solvers its
 describe one Hamiltonian is the responsibility of whoever writes the class**, and so is that a read of a batch gives each
 row what that row's own read gives.
 
-- **In a direct subclass of `HamiltonianBase`,** a `dp`, `dm` or `optimal_control` that is not overridden comes from
-  `__call__` and agrees with it.
-- **A subclass of `SeparableHamiltonian` inherits `dp` and `optimal_control` from its control cost.** If it redefines
-  `__call__` it must redefine both. A cap written in `__call__` alone solves another problem, with no error where the cap
-  binds at large $\lvert p\rvert$ only.
+- **In a direct subclass of `HamiltonianBase`,** a `dp` or a `dm` that is not overridden is a difference of `__call__`, and an
+  `optimal_control` that is not overridden is $-$`dp`, your own `dp` where you wrote one.
+- **A subclass of `SeparableHamiltonian`, `CongestionHamiltonian` or `DualHamiltonian` inherits `dp` and `optimal_control`** from
+  its control cost or its Lagrangian. If it redefines `__call__` it must redefine both, and `dm` where the density term changes.
+  A cap written in `__call__` alone solves another problem, with no error where the cap binds at large $\lvert p\rvert$ only.
 
 The same holds for a control cost: its `evaluate`, `dp`, `optimal_control`, `lagrangian` and `proximal`
 describe one cost, and `regularize` reads `proximal`.
@@ -496,10 +495,9 @@ there, or leave `dp` out, and the library differences $H$.
 **Limits.** A Hamiltonian that is finite at a Newton step's start and not at a later iterate is reported as a failed step
 and not named. So is a read that a naming cannot repeat, such as a callable that raises on it.
 
-*Not yet met (#2573, #2993):* beyond the first row of the table, FP semi-Lagrangian, the particle FP, the weak-form family,
-GFDM, Howard, the network HJB solvers, and HJB semi-Lagrangian for anything but `U_terminal` and `dp`, do not name a
-non-finite value. It comes back in the solution, or the solve raises something else, such as a failed CFL condition. WENO
-names the Hamiltonian, whichever input was non-finite.
+*Not yet met (#2573, #2993):* beyond what the table gives them, FP semi-Lagrangian, the particle FP, the weak-form family,
+GFDM, Howard, the network HJB solvers, WENO and HJB semi-Lagrangian do not name the input that was non-finite. The value comes
+back in the solution, or the solve raises something else, such as a failed CFL condition.
 
 ### What the Fokker–Planck solver receives
 
@@ -570,10 +568,9 @@ that reads the others declares a parameter named `cross_density`:
   whose body gives one of them a `cross_density` is refused when it is created.
 
 At two or more populations the iterator refuses by name an HJB solver other than `HJBFDMSolver`, a grid of two or more
-dimensions, populations whose nodes, `T` or
-`Nt` differ, and a term with `cross_density` on a Hamiltonian that is not a `SeparableHamiltonian` or a
-`CongestionHamiltonian` as the library ships it. A term that takes the stack of densities from `m` gets its own population's
-values, and may give a wrong coupling with no error: declare `cross_density`.
+dimensions, populations whose nodes, `T` or `Nt` differ, and a term with `cross_density` on a Hamiltonian that is not a
+`SeparableHamiltonian` or a `CongestionHamiltonian` as the library ships it. A term that takes the stack of densities from
+`m` gets its own population's values, and may give a wrong coupling with no error: declare `cross_density`.
 
 ---
 
@@ -761,8 +758,8 @@ or of every point. The library hands either, so write a body that reads both the
 | | `np.asarray(x)[:, 0]`, `float(x[0])`, `np.linalg.norm(x)`, `np.sum(x)`, `x[0][0]`, `np.max(x[0])`: refused by the check below |
 
 - **The arrays have the shape that the door holds:** `(N,)` at a problem's conditions and potential and at a solver's own
-  `source_term`; the grid's shape at a drift, a volatility and the problem's `source_term_hjb` and `source_term_fp`. One point
-  is a tuple of scalars, in one dimension too.
+  `source_term`; the grid's shape at a drift, a volatility and the problem's `source_term_hjb` and `source_term_fp`; one entry per
+  particle at the drift and the volatility of the particle solver. One point is a tuple of scalars, in one dimension too.
 - **On a network `x` is a node, an `int`.** `m_initial` and `u_terminal` are read node by node and return one number each. A
   method of a `NetworkHamiltonian` that you call yourself takes an `int`, a numpy integer or a one-entry integer array.
 - **A region that you call yourself takes points of shape `(N, d)`,** as in `sdf_region(sdf)(points)`. For $N$ points on a line
@@ -809,8 +806,8 @@ compares where it can, and refuses a difference.
 
 A difference raises `ReadsDisagreeError`, which names the rows and the size of the difference. A return with no entry per
 point raises its subtype `NoEntryPerPointError`. Both derive from `CallableRefusedError`
-(`mfgarchon.types.callable_protocols`), which is not a `ValueError`. An error raised by the body itself comes back naming the
-read, in most places as a `ValueError`. At `u_terminal` and `m_initial` on a grid it is a `ValidationError`, which is not one.
+(`mfgarchon.types.callable_protocols`), which is not a `ValueError`. An error raised by the body itself comes back as a
+`ValueError` or a `ValidationError` that names the read, or as it is.
 
 **What a return may be.** A scalar, which holds at every point, or an array with one entry per point, the batch's shape
 first. Three doors differ:
@@ -877,9 +874,8 @@ in `_coupling_prev` is state of the outer iteration.
 **Three nested loops.** The **outer** loop is the coupling iteration, the **middle** one the time steps, the **inner** one
 Newton's or Howard's within a time step. `max_iterations` and `tolerance` are the outer loop's on `MFGProblem.solve`, the
 coupling iterators and `PicardConfig`. HJB-FDM and HJB-GFDM name Newton's `max_newton_iterations` and `newton_tolerance`.
-§ *What a tolerance bounds* covers these two tolerances. On three solvers the bare name is something else:
-`HJBSemiLagrangianSolver(tolerance=)` is that of the minimisation at each node, `NetworkHJBSolver(tolerance=)` the relative
-tolerance of its ODE integrator, `HJBHowardSolver(tol=)` the relative change of Howard's iterate.
+§ *What a tolerance bounds* covers the outer tolerance and Newton's. On another solver `tolerance=` or `tol=` bounds what that
+solver's docstring says.
 
 **The damping of the outer loop is `damping=`, a `DampingPolicy`** (`mfgarchon.config.damping`), of one of two kinds:
 
@@ -985,7 +981,8 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
   that do not meet this yet.
   - **FP-FDM, FP-FVM, the semi-Lagrangian FP and the network FP set a step's negative values to 0** where that adds at most
     `MAX_CLIP_MASS_FABRICATION` = $10^{-8}$ of the mass ($10^{-4}$ on a network), and stop the solve with a `ValueError` where it
-    would add more.
+    would add more. *Not yet met (#2573):* the semi-Lagrangian FP adds a source after that check, so with a sink it can return
+    negative values.
   - **FP-FEM and the meshless FP keep a step's negative values.** They are reported in a logged warning, one per FP solver, and
     in `result.metadata["fp_negative_density"]`: per time level, `fraction`, the negative part against the positive, and
     `minimum`, with their summaries. A list on several FP solvers. A solver called alone holds it as `last_negative_density`.
@@ -1011,8 +1008,8 @@ read as two axes and refused. `Nx` and `Nx_points` exclude each other.
   periodic domain the divergence-form schemes, FVM and the semi-Lagrangian solver conserve mass to rounding, that clip aside.
   With an exit, the mass lost equals the accumulated flux through it. Discrete adjointness is another property.
 - **`FPParticleSolver` rescales its density estimate.** Under `kde_normalization="all"` every level holds the initial mass times
-  the share of the particles still inside. By default one factor, fixed at the first level, applies to all. `FPSLSolver`
-  rescales nothing. So comparing $\int m$ between solvers also measures the solver.
+  the share of the particles still inside. By default a level is multiplied by that share and by one factor, fixed at the first
+  level. `FPSLSolver` rescales nothing. So comparing $\int m$ between solvers also measures the solver.
 - **A density converges in a named norm.** For the semi-Lagrangian `FPSLSolver`:
   - at $\sigma = 0$, for a given Lipschitz drift, in $W_1$ (Carlini and Silva, *On the discretization of some nonlinear
     Fokker-Planck-Kolmogorov equations and applications*, arXiv:1708.02042, Theorem 4.1, on $\mathbb{R}^d$ with
@@ -1061,7 +1058,7 @@ where
 
 - rtol is `newton_tolerance`, a finite number greater than 0;
 - $F_n(u) = (u - U^{n+1})/\Delta t + H - S - \operatorname{tr}(A D^2 u)$ is the residual on the rows $P$ that hold the PDE. On a
-  row that a boundary condition replaces it is $u - g$, and the norm on the left covers every row;
+  row that a boundary condition replaces it is that condition's residual, and the norm on the left covers every row;
 - $\operatorname{osc} v = \lVert v - \bar v\rVert$ with $\bar v$ the mean, and $\operatorname{osc}_P$ the same over $P$;
 - $\rho_n = 100\,\varepsilon\,(\lVert U^{n+1} - c\rVert + \Delta t\,\lVert F_n(U^{n+1})\rVert)/\Delta t$ keeps the bound above
   rounding, with $\varepsilon$ that of double precision and $c$ the constant that the step subtracts.
@@ -1187,7 +1184,7 @@ finite-difference gradients of one coexist.
 ### A shared Dirichlet condition
 
 On a shared condition `DIRICHLET(g)` is $u = g$ for the HJB and an exit, $m = 0$, for the FP, which does not read $g$. To
-prescribe a density $m = g$ at a wall, give the FP solver its own `boundary_conditions`.
+prescribe a density $m = g$ at a wall, give FP-FDM or FP-FEM its own `boundary_conditions`. The other FP solvers refuse it.
 
 ### A shared Neumann condition
 
@@ -1223,8 +1220,8 @@ FP-FDM and FP-FEM take it, and every other solver refuses it (#2581). A step cha
 $-\Delta t \int_\Gamma q(t_{k+1})\,dS$, on the scheme's own quadrature of the face, where no face is Dirichlet, no source is
 given and no value is clipped.
 
-**A flux that takes out more mass than the nodes at the wall hold is refused** at the step where it makes the density
-negative by more than the fraction `MAX_CLIP_MASS_FABRICATION` of the mass (`refuse_what_a_flux_takes_negative`). Negative
+**A flux that takes the density negative is refused** at the step where the negative part passes the fraction
+`MAX_CLIP_MASS_FABRICATION` of the mass (`refuse_what_a_flux_takes_negative`). Negative
 values that the scheme makes without the flux are the scheme's (§ *The measure*).
 
 ### A capacity-limited exit at the FP
@@ -1234,8 +1231,9 @@ $m\,(c - J \cdot n) = 0$ at each node of the exit, so what exceeds the cap queue
 
 - **It is for an FP solve on its own.** A coupled solver refuses an FP solver whose boundary condition carries one: with an HJB
   that reads $u = g$ at the exit the pair is not an equilibrium, since as $c \to 0$ the exit becomes a wall for the FP and stays
-  an exit for the HJB. An object of yours that wraps such a solver and hides its boundary condition is not seen. A
-  wrapper of any FP solver defines `prescribed_density`, or forwards it, since a coupled solve that starts cold asks for it.
+  an exit for the HJB. An object of yours that wraps such a solver and hides its boundary condition is not seen. The
+  class of a wrapper of any FP solver defines `prescribed_density`, if only to forward it, since a coupled solve that starts cold
+  asks for it.
 - **FP-FDM alone takes it,** on a `DIRICHLET` exit with value 0 of its own `boundary_conditions`, with `divergence_upwind`, where
   every face that meets the capped one is `NO_FLUX`. Within each implicit step a node whose outflow would exceed the cap takes
   the flux $c$, and the step is solved again until none does. Everything else is refused by name (#2581, #2575).
@@ -1277,8 +1275,8 @@ decides a solve:
   `H`, `hamiltonian_class`, `running_cost`, `get_m_initial`, `get_u_terminal`, `get_boundary_conditions`, `volatility` and the
   others of `INPUTS` in `core/route_inputs.py`. So are the names it once read, such as `hamiltonian`, `terminal_cost`, `rho0` or
   `sigma`.
-- **A method of any other name is your own, and no solve reads it**, `m_initial`, `u_terminal`, `coupling_cost` and `potential`
-  included. Give those to `Model` or `Conditions`.
+- **No solve reads a method that you name `m_initial`, `u_terminal`, `coupling_cost` or `potential`**, and none says so. Give
+  those to `Model` or `Conditions`. A name with a leading underscore can be the library's own.
 - **What the problem derives is its own.** It builds the Hamiltonian that the routes read once, with the soft wall in it, and
   leaves the components as you gave them, so a second problem can start from them. A Hamiltonian taken from a built problem's
   `hamiltonian_class` that has a soft wall in it is refused as an input: use `problem.components.hamiltonian` and give the
