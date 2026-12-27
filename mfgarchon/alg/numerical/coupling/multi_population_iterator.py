@@ -362,8 +362,8 @@ class MultiPopulationIterator:
             # The K FP equations. `resolve_fp_drift_kwargs` hands each value function over as the potential or the
             # velocity that the FP solver declares it reads, as for one population. A velocity is computed from the
             # population's own Hamiltonian, which reads its own density as ``m`` and, at two or more populations, every
-            # population's as ``cross_density``, at the faces. A smooth separable H takes the potential, and the
-            # coupling then enters through the HJB alone. A network solver takes U and computes its own rates.
+            # population's as ``cross_density``, at the faces. Where the potential is handed over, the coupling enters
+            # through the HJB alone. A network solver takes U and computes its own rates.
             from .fixed_point_utils import resolve_fp_drift_kwargs
 
             # One slot per population for the FP solver's output, before damping

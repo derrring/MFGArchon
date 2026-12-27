@@ -57,9 +57,8 @@ if TYPE_CHECKING:
     from mfgarchon.utils.solver_result import SolverResult
 
 
-# Largest q_k T for which the integrating factor of the outflow is accurate in float64. exp(50) is about 5e21: the
-# source spans 21 orders across the horizon, which still leaves the early time steps most of the mantissa. float64
-# overflows at about 709, so this bounds the precision and not the range.
+# Largest q_k T taken. The integrating factor of the outflow, exp(q_k t), overflows float64 at about q_k t = 709; the
+# limit stays far below that.
 _MAX_OUTFLOW_HORIZON = 50.0
 
 # What composed the source a regime's solver is handed, for resolve_source_kwarg's refusal: it always has one, so
@@ -97,7 +96,8 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
     Parameters
     ----------
     problems : list[MFGProblem]
-        One per regime, on one grid and one time grid, which the solve refuses otherwise.
+        One per regime, all on one grid and one time grid. The solve refuses time grids and grid shapes that differ. It
+        does not compare where the grids lie, and couples grid point i of one problem to grid point i of the others.
     regime_config : RegimeSwitchingConfig
         The generator Q and the regimes' names. A regime with q_k > 0 needs an FP solver whose boundary data is
         zero, and q_k T at most 50; anything else is refused.
@@ -233,16 +233,15 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
                 raise ValueError(msg)
 
     def _assert_outflow_horizon_representable(self, K: int, Q: NDArray) -> None:
-        """Refuse a horizon on which the integrating factor loses the density.
+        """Refuse a horizon with q_k T above `_MAX_OUTFLOW_HORIZON`.
 
         ``_make_fp_source`` scales the inflow by ``exp(q_k t)``, and ``solve`` divides it back out. In real
-        arithmetic that is exact for any ``q_k T``. In float64 the source spans ``exp(q_k T)`` across the horizon,
-        so past a few tens of e-folds the early time steps are computed against a source many orders below the late
-        ones, and the density recovered loses its leading digits.
+        arithmetic that is exact for any ``q_k T``; in float64 the factor overflows at about ``q_k t = 709``.
         """
         for k in range(K):
             q_k = self._outflow_rate(k, K, Q)
-            # Nt dt, the last time of the grid on which `_undo_integrating_factor` evaluates the factor
+            # Nt dt, the last time of the grid on which `_undo_integrating_factor` evaluates the factor, and not T,
+            # which can be assigned after dt was computed
             p = self._problems[k]
             span = q_k * p.Nt * p.dt
             if span > _MAX_OUTFLOW_HORIZON:

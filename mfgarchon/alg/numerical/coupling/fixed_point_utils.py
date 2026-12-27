@@ -367,8 +367,8 @@ def diverged_value_function(
 ) -> np.ndarray | None:
     """What to publish for a non-finite value function, or ``None`` when it is finite.
 
-    Every coupled route asks this between its HJB and its FP solve. An FP solver that composed a drift from NaN
-    would report a CFL condition, for a failure of the HJB.
+    Each sweep of a coupled route asks this after its HJB solve, before another solve reads the value function: an FP
+    solver would refuse its own input, for a failure of the HJB.
 
     It returns a copy of ``U_new`` with the terminal row restored: the bad values, not the last finite iterate,
     which would look like a valid result to a caller that does not read the convergence reason. The terminal row is
@@ -809,7 +809,8 @@ def resolve_fp_drift_kwargs(
     """How the value function enters ``solve_fp_system``: as a potential, from which the solver forms its drift, or as
     a velocity.
 
-    - **An explicit ``drift_field``** is handed over as it is, as a velocity.
+    - **An explicit ``drift_field``** is handed over as it is, whatever the solver reads that name as. A solver whose
+      signature does not have it gets no drift at all (#3082).
     - **A smooth separable H**: U as ``potential_field``. The solver forms $\\alpha = -c\\,\\nabla U$, or reads
       ``optimal_control`` itself (FVM, particle and the weak-form solvers).
     - **A smooth separable H whose drift is not its control cost's** (``drift_is_the_control_costs``), with a

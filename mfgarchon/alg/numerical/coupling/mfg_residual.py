@@ -127,7 +127,8 @@ class MFGResidual:
 
         Args:
             M: The density, shape (Nt+1, *spatial_shape)
-            U_prev: The value function from which the solver starts and the problem's source is composed
+            U_prev: The value function that the problem's source is composed from, and that the solver is handed as its
+                previous iterate
 
         Returns:
             The value function, of the same shape

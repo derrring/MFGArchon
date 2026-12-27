@@ -77,7 +77,8 @@ class GraphMFGSolver(BaseCouplingIterator):
     Parameters
     ----------
     problems : list[MFGProblem]
-        One per node, on one grid and one time grid, which the solve refuses otherwise.
+        One per node, all on one grid and one time grid. The solve refuses time grids and grid shapes that differ. It
+        does not compare where the grids lie, and couples grid point i of one problem to grid point i of the others.
     coupling : GraphCouplingOperator
         `AdjacencyCoupling`, `LaplacianCoupling` or your own.
     hjb_solvers : list[BaseHJBSolver]
@@ -364,7 +365,8 @@ class GraphMFGSolver(BaseCouplingIterator):
         (`source_term_hjb`, a `coupling_cost`, `nonlocal_operator`).
 
         An obstacle v >= Psi is not a source, which cannot carry the value function. A node's own
-        ``HJBFDMSolver(constraint=)`` takes one, with the limits of #2046.
+        ``HJBFDMSolver(constraint=)`` takes one: it projects the solution of each time step, and does not solve the
+        variational inequality (#2046).
         """
         p = self._problems[k]
         if not hjb_source_is_active(p):

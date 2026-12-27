@@ -1,9 +1,9 @@
 """The sources that a problem declares, composed for its solvers.
 
-`compose_hjb_source` and `compose_fp_source` read the problem's source fields and return a closure of (t, x) for
-``solve_hjb_system(source_term=...)`` and ``solve_fp_system(source_term=...)``, or None when the problem declares
-none. Every coupled solver composes here, or, for `GraphMFGSolver`, from this module's parts, so that they read a
-problem's sources alike.
+`compose_hjb_source` and `compose_fp_source` read the problem's source fields and return a closure of (t, x), the HJB
+one with the keyword ``hjb_step``, for ``solve_hjb_system(source_term=...)`` and
+``solve_fp_system(source_term=...)``, or None when the problem declares none. The coupled solvers compose here, except
+`GraphMFGSolver`, which adds the problem's sources to its coupling's.
 
 - **HJB source.** The sum of ``source_term_hjb(t, x, v, m)``, the first variation of ``coupling_cost`` and
   ``nonlocal_operator @ v``. ``m`` is the density that the HJB step reads (`density_the_hjb_step_reads`), and ``v``
@@ -11,7 +11,8 @@ problem's sources alike.
 - **FP source.** ``source_term_fp(t, x, v, m)``, with both at the level whose time is nearest to t.
 
 An obstacle is not among them. A soft wall is a potential, ``problem.state_penalty``, which the Hamiltonian
-carries, and a constraint on u is the HJB solver's, ``HJBFDMSolver(constraint=...)``.
+carries. A constraint on u is the HJB solver's: ``HJBFDMSolver(constraint=...)`` projects the solution of each time
+step, which does not solve the variational inequality, and no other solver takes one (#2046).
 """
 
 from __future__ import annotations
@@ -111,8 +112,9 @@ def _problem_hjb_source_terms(
     They are inserted in this order, and every consumer sums them in it, so that two routes agree to the bit.
 
     ``m`` is the density that HJB step ``hjb_step`` reads (`density_the_hjb_step_reads`), whatever time the solver
-    evaluates the source at. ``v_t`` is the value function at the level whose time is nearest to ``t``: the level
-    of t_n in HJB-FDM, HJB-GFDM and the weak form, of t_{n+1} in HJB-SL, and of the stage time in HJB-WENO.
+    evaluates the source at. ``v_t`` is the value function at the level whose time is nearest to ``t``: t_n in HJB-FDM,
+    HJB-GFDM and the weak form, the later end of each substep in HJB-SL, t_{n+1} where there is one, and the stage time
+    in HJB-WENO.
 
     ``dt`` is an argument because `GraphMFGSolver` carries its own. ``binding`` is the coupling cost's, from the
     HJB solver the source is for, and ``reader`` the name a refusal gives (`coupling_binding_for`).

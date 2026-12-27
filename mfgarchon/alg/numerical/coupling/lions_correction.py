@@ -241,7 +241,7 @@ def create_nonlocal_source(
 
     It is the first variation of (1/2) int int W(x,y) m(x) m(y) dx dy for a symmetric W. W need not be
     translation-invariant; for a kernel K(x - y), `ConvolutionCouplingOperator`, as ``InteractionCost`` builds it
-    on a problem's grid, computes the same integral by FFT.
+    on a problem's grid, computes the same integral, by FFT where the grid is uniform.
 
     Args:
         interaction_kernel: The unweighted kernel W(x_i, x_j), shape (N, N), N the number of nodes in the grid's C

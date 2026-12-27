@@ -55,8 +55,8 @@ class FixedPointIterator(BaseCouplingIterator):
             There is no proof that it converges for a nonlinear map, and a solve that does not converge says
             ``converged=False``. A solve's config that sets ``PicardConfig.damping`` decides it instead; a damping
             given both here and in that config is refused at the solve.
-        backend: A backend's name, or a backend object, or None. One whose arrays the loop cannot write into, as jax
-            and torch, is refused at the solve (#1922)
+        backend: A backend's name, or a backend object, or None: what a cold start allocates the iterate with. One
+            whose arrays the loop cannot write into, as jax and torch, is refused there (#1922)
         volatility: The SDE volatility Σ, not the diffusion, for both solvers:
             - None: the problem's, with the problem's kind (default)
             - float: a constant
@@ -66,7 +66,9 @@ class FixedPointIterator(BaseCouplingIterator):
         volatility_kind: 'field' or 'tensor' for an array override
         drift_field: The drift for the FP solver, instead of the one that U gives:
             - None: the one that U gives (default)
-            - ndarray: the drift's values
+            - ndarray: the drift's values, for an FP solver that reads ``drift_field`` as a velocity, as `FPFDMSolver`
+              does. `FPParticleSolver` reads the array as the value function, and a solver without the parameter gets no
+              drift at all (#3082)
             - Callable: α(t, x, m) -> ndarray
     """
 
@@ -86,7 +88,7 @@ class FixedPointIterator(BaseCouplingIterator):
         The class docstring describes the arguments.
         """
         super().__init__(problem)
-        # Resolved here to refuse a bad value early, and again at the start of each solve, since the attribute is
+        # Resolved here to refuse a bad value early, and again when a cold start allocates, since the attribute is
         # public.
         self.backend = resolve_backend(backend, "FixedPointIterator")
         self.hjb_solver = hjb_solver
@@ -165,7 +167,8 @@ class FixedPointIterator(BaseCouplingIterator):
                 ``picard.verbose``, set, states it instead
 
         Returns:
-            The `SolverResult`. ``converged`` says whether the stop was the tolerance's
+            The `SolverResult`. ``converged`` is True when the last sweep met the tolerances and every time step of its
+            HJB solve converged
 
         Example:
             >>> def monitor(i, U, M, err_U, err_M):

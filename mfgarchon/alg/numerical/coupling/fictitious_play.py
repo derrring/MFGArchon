@@ -75,11 +75,12 @@ class FictitiousPlayIterator(BaseCouplingIterator):
             damping is constant, and the iteration can stall above the tolerance. A solve's config that sets
             ``PicardConfig.damping`` decides it instead; a damping given both here and in that config is refused at
             the solve.
-        backend: A backend's name, or a backend object, or None. One whose arrays the loop cannot write into, as jax
-            and torch, is refused at the solve (#1922)
+        backend: A backend's name, or a backend object, or None: what a cold start allocates the iterate with. One
+            whose arrays the loop cannot write into, as jax and torch, is refused there (#1922)
         volatility: The SDE volatility for both solvers, instead of the problem's
         volatility_kind: 'field' or 'tensor' for an array override
-        drift_field: The drift for the FP solver, instead of the one that U gives
+        drift_field: The drift for the FP solver, instead of the one that U gives; see `FixedPointIterator` for how an
+            FP solver reads it
 
     Example:
         >>> from mfgarchon.alg.numerical.coupling import FictitiousPlayIterator
@@ -105,7 +106,7 @@ class FictitiousPlayIterator(BaseCouplingIterator):
         volatility_kind: str | None = None,
     ):
         super().__init__(problem)
-        # Resolved here to refuse a bad value early, and again at the start of each solve, since the attribute is
+        # Resolved here to refuse a bad value early, and again when a cold start allocates, since the attribute is
         # public.
         self.backend = resolve_backend(backend, "FictitiousPlayIterator")
         self.hjb_solver = hjb_solver
@@ -180,7 +181,8 @@ class FictitiousPlayIterator(BaseCouplingIterator):
             verbose: Show progress; unstated, True. A config's ``picard.verbose``, set, states it instead
 
         Returns:
-            The `SolverResult`. ``converged`` says whether the stop was the tolerance's
+            The `SolverResult`. ``converged`` is True when the last sweep met the tolerances and every time step of its
+            HJB solve converged
         """
         refuse_a_capped_exit_in_a_coupled_solve([self.fp_solver], "FictitiousPlayIterator.solve")
         # Each setting from its one statement: an explicit argument, or a field set in the config held since

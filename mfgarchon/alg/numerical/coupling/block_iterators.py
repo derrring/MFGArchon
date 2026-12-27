@@ -79,7 +79,8 @@ class BlockIterator(BaseCouplingIterator):
             and ``DampingPolicy.constant(0.5)`` in the two subclasses
         volatility: The SDE volatility for both solvers, instead of the problem's
         volatility_kind: 'field' or 'tensor' for an array override
-        drift_field: The drift for the FP solver, instead of the one that U gives
+        drift_field: The drift for the FP solver, instead of the one that U gives; see `FixedPointIterator` for how an
+            FP solver reads it. ``adjoint_mode="jacobian_transpose"`` does not read it: that step keeps the drift of U
         adjoint_mode: What the FP step advects with
             - "off": the FP solver's own operator (default)
             - "jacobian_transpose": the transpose of the HJB's operator, linearised at U and at the density the HJB
@@ -372,7 +373,7 @@ class BlockIterator(BaseCouplingIterator):
     def _generate_adjoint_report(self):
         """
         The diagnosis of the last solve's adjoint relation, at its first time step from the end; None before a solve
-        or when the diagnosis fails.
+        or when the diagnosis fails. A refusal and a non-finite read are raised.
         """
         from mfgarchon.alg.numerical.adjoint import diagnose_adjoint_error
 
@@ -430,7 +431,8 @@ class BlockIterator(BaseCouplingIterator):
             track_rate_history: True keeps each update's damping factor of M in ``metadata["learning_rate_history"]``
 
         Returns:
-            The `SolverResult`. ``converged`` says whether the stop was the tolerance's
+            The `SolverResult`. ``converged`` is True when the last sweep met the tolerances and every time step of its
+            HJB solve converged
         """
         refuse_a_capped_exit_in_a_coupled_solve([self.fp_solver], "BlockIterator.solve")
 

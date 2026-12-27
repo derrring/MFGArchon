@@ -35,8 +35,7 @@ def refuse_a_capped_exit_in_a_coupled_solve(fp_solvers: Any, where: str) -> None
 
     **Limit.** This reads the object it is handed, not what that delegates to. A user's object that wraps a capped
     FP-FDM and does not expose its ``boundary_conditions`` is not seen, and the cap is honoured inside the coupled
-    solve. Where such a solve starts cold, the wrapper needs a ``prescribed_density`` that names no capped node, or
-    the cold start refuses it; a warm start and `NewtonMFGSolver` do not ask for it.
+    solve. A cold start asks the wrapper for a ``prescribed_density``; a warm start does not.
     """
     for fp_solver in fp_solvers:
         bc = getattr(fp_solver, "boundary_conditions", None)
@@ -282,7 +281,7 @@ def resolve_volatility_kwarg(
     """The ``volatility`` and ``volatility_kind`` keywords for ``method``, or ``{}`` when there is nothing to hand
     over.
 
-    Every coupled route asks here, for both halves:
+    The coupled routes that take an override ask here:
 
     - **The solver names the parameter:** hand it over with its kind, also when it equals the problem's own. A
       solver that names ``volatility`` and not ``volatility_kind`` is refused an override with a kind, rather than
@@ -323,8 +322,9 @@ def resolve_source_kwarg(
 ) -> dict[str, Any]:
     """The ``source_term`` keyword for ``method``, or ``{}`` when there is no source.
 
-    Every coupled route asks here, for both halves. A solver that names the parameter is handed the source; one
-    that does not is refused, also when it takes ``**kwargs``, which does not show that it reads the source.
+    The coupled routes ask here, except `GraphMFGSolver`, which passes ``source_term`` itself. A solver that names the
+    parameter is handed the source; one that does not is refused, also when it takes ``**kwargs``, which does not show
+    that it reads the source.
 
     A source is ``source_term(t, x) -> NDArray`` of N values at the solver's own evaluation points:
     ``geometry.get_spatial_grid()`` for a grid solver, the collocation points for GFDM. A function the user wrote
@@ -433,8 +433,8 @@ def hjb_solve_kwargs(
 ) -> dict[str, Any]:
     """The keywords an HJB solve receives from ``problem``: its composed source and any volatility override.
 
-    Every loop that hands the problem's source to the solver unchanged uses this, `MultiPopulationIterator` once
-    per population. A loop that adds a term of its own, as `RegimeSwitchingIterator` does, composes with
+    For a loop that hands the problem's source to the solver unchanged; `MultiPopulationIterator` uses it once per
+    population. A loop that adds a term of its own, as `RegimeSwitchingIterator` does, composes with
     ``compose_hjb_source`` and hands the sum through ``resolve_source_kwarg``.
 
     ``params`` is the parameter names of the solver's ``solve_hjb_system`` (`solver_signature`). ``binding`` is the
@@ -479,8 +479,8 @@ class BaseCouplingIterator(ABC):
     The base of the solvers that iterate between an HJB and an FP solver.
 
     A subclass that holds one pair calls ``_init_solver_signatures(hjb_solver, fp_solver)`` in ``__init__``, which
-    ``_build_hjb_kwargs`` and ``_build_fp_kwargs`` need. The base of every MFG solver of the library is
-    ``alg.base_solver.BaseMFGSolver``.
+    ``_build_hjb_kwargs`` and ``_build_fp_kwargs`` need. It is no subclass of ``alg.base_solver.BaseMFGSolver``, which
+    is the base of the HJB and FP solvers.
     """
 
     #: The parameter names of the HJB and FP solvers' solve methods, read when the route is built (`solver_signature`).
@@ -652,5 +652,5 @@ class BaseCouplingIterator(ABC):
 
     @property
     def is_solved(self) -> bool:
-        """Whether ``solve`` has returned a solution."""
+        """Whether a solve has ended, on `BlockIterator` and `NewtonMFGSolver`; the other iterators do not record it."""
         return self._solution_computed

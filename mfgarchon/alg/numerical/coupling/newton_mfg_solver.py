@@ -5,7 +5,8 @@ The unknown is the pair (U, M) and the residual
 
     F(U, M) = (HJB_solve(M) - U, FP_solve(U) - M),
 
-which `MFGResidual` computes. A step solves J dx = -F and takes x + s dx, with s from a backtracking line search.
+which `MFGResidual` computes. A step solves J dx = -F and takes x + s dx, with s from a backtracking line search, or
+s = 1 with ``line_search=False``.
 
 References:
     - Achdou & Capuzzo-Dolcetta (2010): Mean field games: Numerical methods
@@ -72,7 +73,8 @@ class NewtonMFGSolver(BaseCouplingIterator):
 
     **Sources.** ``source_term_hjb``, ``coupling_cost``, ``nonlocal_operator`` and ``source_term_fp`` are evaluated
     inside F at its arguments, so the Jacobian contains their derivatives. An obstacle is no source: a soft wall is
-    the problem's ``state_penalty``, and v >= Psi is ``HJBFDMSolver(constraint=)``, with the limits of #2046.
+    the problem's ``state_penalty``, and v >= Psi is ``HJBFDMSolver(constraint=)``, which projects the solution of each
+    time step and does not solve the variational inequality (#2046).
 
     Args:
         problem: The problem
@@ -85,11 +87,13 @@ class NewtonMFGSolver(BaseCouplingIterator):
             is not damped; its line search sets the step.
         newton_max_iterations: The largest number of Newton iterations
         line_search: Whether a step is shortened until it decreases the norm of F
-        use_jax_autodiff: Whether to try JAX for the Jacobian. It cannot trace the library's HJB and FP solvers: the
-            solve warns and goes on with finite differences.
+        use_jax_autodiff: True or 'auto' tries JAX for the Jacobian. It cannot trace the library's HJB and FP solvers:
+            the solve warns and goes on with finite differences. Without JAX installed, 'auto' takes finite differences
+            and True raises ImportError.
         volatility: The SDE volatility for both solvers, instead of the problem's
         volatility_kind: 'field' or 'tensor' for an array override
-        drift_field: The drift for the FP solver, instead of the one that U gives
+        drift_field: The drift for the FP solver, instead of the one that U gives; see `FixedPointIterator` for how an
+            FP solver reads it
 
     Example:
         >>> solver = NewtonMFGSolver(problem, hjb_solver, fp_solver)
