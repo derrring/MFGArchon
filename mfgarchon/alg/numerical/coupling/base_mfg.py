@@ -7,9 +7,6 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-# Issue #2207: the builders below COMPOSE the problem's source rather than receiving one,
-# so this module is the single consumer of the #1361 composition owner for every
-# BaseCouplingIterator subclass. Runtime, not TYPE_CHECKING -- it is called, not annotated.
 from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
 
 from .source_composition import compose_fp_source, compose_hjb_source
@@ -27,21 +24,19 @@ else:
 
 
 def refuse_a_capped_exit_in_a_coupled_solve(fp_solvers: Any, where: str) -> None:
-    """A capped exit (``flux_capacity``, #2581) is offered for a standalone FP solve only, so a coupled solve refuses
-    it (user ruling, 2026-10-31): paired with an HJB that reads u = g at the exit it is not an equilibrium, since as
-    c -> 0 the FP side becomes a wall while the HJB side stays an exit (user ruling, 2026-10-10).
+    """Refuse a capped exit (``flux_capacity``) in a coupled solve; a cap is offered for a standalone FP solve only.
 
-    Read when the coupled solve runs, on the ``boundary_conditions`` of each FP solver the coupled solver was handed:
-    FP-FDM, the one FP family that honours a cap, keeps there the BC it imposes, a BC set after it was handed over
-    included, and every other FP family refuses a cap itself (#2575). Every coupled solver that holds an FP solver
-    calls this.
+    Paired with an HJB that reads u = g at the exit it is not an equilibrium: as c -> 0 the FP side becomes a wall
+    while the HJB side stays an exit.
 
-    The limit: this reads the object handed over, not what it delegates to. A user's object that wraps a capped
+    Every coupled solver calls this when it runs, on the ``boundary_conditions`` of each FP solver it holds.
+    FP-FDM, the one FP family that honours a cap, keeps there the condition it imposes, one set after the solver
+    was built included; every other family refuses a cap itself.
+
+    **Limit.** This reads the object it is handed, not what that delegates to. A user's object that wraps a capped
     FP-FDM and does not expose its ``boundary_conditions`` is not seen, and the cap is honoured inside the coupled
-    solve, as in a user's own loop around ``solve_fp_system`` (user ruling, 2026-11-01). [AMENDED 2026-11-24, user
-    ruling, #2991] Where the coupled solve starts cold, such a wrapper defines ``prescribed_density`` or forwards it to
-    the FP-FDM it wraps, which names no capped node, or the cold start refuses it by name; a warm start and
-    ``NewtonMFGSolver`` do not ask it.
+    solve. Where such a solve starts cold, the wrapper needs a ``prescribed_density`` that names no capped node, or
+    the cold start refuses it; a warm start and `NewtonMFGSolver` do not ask for it.
     """
     for fp_solver in fp_solvers:
         bc = getattr(fp_solver, "boundary_conditions", None)
@@ -60,7 +55,7 @@ def refuse_a_capped_exit_in_a_coupled_solve(fp_solvers: Any, where: str) -> None
 
 def _declared_points(solver: Any) -> Any:
     """``solver.dof_points``, or None for a solver that declares none. An AttributeError raised while a declared
-    ``dof_points`` is read propagates, where ``getattr`` with a default would read it as no declaration (#2775)."""
+    ``dof_points`` is read propagates, where ``getattr`` with a default would read it as no declaration."""
     try:
         return solver.dof_points
     except AttributeError:
@@ -70,35 +65,25 @@ def _declared_points(solver: Any) -> Any:
 
 
 def assert_paired_solver_geometry(hjb_solver: Any, fp_solver: Any, context: str, *, problem: Any) -> None:
-    """Fail loud if a coupled HJB / FP pair does not hold its values at the points of the problem the loop solves (#2775).
+    """Refuse an HJB and FP pair that does not hold its values at the points of the problem that the loop solves.
 
-    The loop hands each half the problem's data, its initial density and terminal value, and the other half's arrays,
-    point for point. Before this check, a pair whose halves held their values at other points coupled with nothing
-    raised whenever the number of points agreed: a solver built for a mesh with its interior moved, or a grid over
-    another interval, or a meshless pair on one cloud that is not the problem's points, or on two clouds of one size.
-    The only check was #1489's DOF count, in ``FixedPointIterator`` alone. This is the one owner, read by every loop that
-    pairs an HJB and an FP solver; a list-based loop calls it once per pair, with that pair's problem.
+    The loop hands each half the problem's initial density and terminal value, and the other half's arrays, point
+    for point. Every loop that pairs an HJB and an FP solver calls this, once per pair.
 
-    The contract, on each side:
+    On each side:
 
-    - The solver carries ``problem``, the problem it was built for; one without is refused by name.
-    - Its problem's geometry has the solved problem's points, by `how_points_differ`: two separately built equal grids or
-      meshes are one geometry, and an `ImplicitDomain` is one only with itself, as one object: an equal one built
-      separately, or another geometry in its place, is refused.
-    - A solver whose DOFs are its own points declares them as ``dof_points`` (the weak-form solvers: HJB-FEM, FP-FEM and
-      the meshless Galerkin pair), an (N, d) array in the DOFs' order. One whose values come back at its geometry's
-      points declares none: HJB-GFDM maps its collocation points onto a tensor grid's nodes (#2756), and a particle FP
-      deposits its particles on a grid's nodes (on a mesh it cannot sample, #2757). Each side's points --
-      ``dof_points`` where declared, its geometry's points otherwise -- are the solved problem's points, bit for bit;
-      for a side that declares none, the geometry's check above holds it. A user's solver with DOFs of its own that does
-      not declare them is its implementer's responsibility.
-    - On an implicit domain the problem's own data have no fixed points: its initial density and terminal value are
-      evaluated on other samples than the points it stores (#2778). A declared side cannot be checked against them, so
-      it is refused by name until #2778 settles; the test reads the declaration and the domain's class, not its points,
-      so numpy's global random state, which the domain samples from, does not move. A pair that declares nothing is
-      compared by identity only.
+    - The solver carries ``problem``, the problem it was built for.
+    - That problem's geometry has the solved problem's points, by `how_points_differ`: two equal grids or meshes
+      built apart are one geometry. An `ImplicitDomain` is one only with itself, as one object.
+    - A solver whose DOFs are its own points declares them as ``dof_points``, an (N, d) array in the DOFs' order
+      (HJB-FEM, FP-FEM and the meshless Galerkin pair), and they are the solved problem's points, bit for bit. A
+      solver whose values come back at its geometry's points declares none, and the check above holds it. A user's
+      solver that has DOFs of its own and does not declare them is not seen.
+    - On an implicit domain a side that declares ``dof_points`` is refused: the domain samples new points on every
+      read, so the problem's initial density and terminal value sit at other points than the ones it stores
+      (#2778).
 
-    A pair that declares ``n_dof`` on both sides without ``dof_points`` is checked by #1489's count.
+    A pair that declares ``n_dof`` on both sides is also checked by that count.
 
     Not checked here: the boundary conditions, T and Nt (#2446), and the volatility (`assert_paired_solver_sigma`).
     """
@@ -175,13 +160,9 @@ def assert_paired_solver_geometry(hjb_solver: Any, fp_solver: Any, context: str,
 def _volatilities_differ(a: Any, b: Any, kind_a: Any = None, kind_b: Any = None) -> bool:
     """Whether two volatilities are shown to differ: by value, by content, and by volatility_kind.
 
-    Two callables are never shown to differ, identical or not: nothing short of evaluating them
-    could compare them, and Mock test doubles are callable by construction (#1489). So two problems
-    with distinct callable volatilities pass; build both solvers from one problem. Exactly one
-    callable against a scalar or an array differs: no evaluation can show them equal, and refusing
-    is the #1316 rule. An array is read by its kind, so the same entries under two kinds are two
-    diffusions, and a scalar equals only a constant FIELD of its value -- never an all-equal
-    tensor, whose A = 1/2 Sigma Sigma^T is not sigma^2/2 I.
+    Two callables are never shown to differ, since only evaluating them could compare them; a callable differs from
+    a scalar or an array. An array is read by its kind, so the same entries under two kinds are two diffusions, and
+    a scalar equals only a constant field of its value, never a tensor.
     """
     if a is b:
         return False
@@ -202,30 +183,18 @@ def _volatilities_differ(a: Any, b: Any, kind_a: Any = None, kind_b: Any = None)
 def assert_paired_solver_sigma(
     hjb_solver: Any, fp_solver: Any, context: str, *, problem: Any = None, override: Any = None
 ) -> None:
-    """Fail loud if a coupled HJB / FP solver pair was built from problems with different volatility.
+    """Refuse an HJB and FP pair whose volatilities differ, or differ from that of the problem being solved.
 
-    Issue #1603 / #1081 / RFC #1574 (C14): each paired solver reads the volatility from its OWN
-    embedded problem (``hjb_solver.problem.volatility``, ``fp_solver.problem.volatility``). A coupled
-    HJB-FP pair is an adjoint pair and must share it; if the two disagree, HJB and FP diffuse at
-    different rates with no warning and the fixed point is neither problem's MFG.
+    Each solver reads the volatility from the problem it was built from. If the two differ, the two halves diffuse
+    at different rates and the fixed point is neither problem's. Scalars are compared by value, and arrays by
+    content and volatility_kind. Two callables are not compared with each other (`_volatilities_differ`).
 
-    Extracted from ``FixedPointIterator`` (Issue #1603) to a single owner so EVERY coupling loop --
-    FixedPoint, Block, FictitiousPlay, Newton, and the regime / multi-population / graph lists (which
-    had no guard) -- shares one check. For a list-based iterator, call once per sub-problem pair
-    (naming the sub-problem in ``context``). Scalars compare by value, and arrays by content and
-    volatility_kind; before #2376 each problem's array was compared through its mean, so two fields
-    with one mean passed. Two callables are not compared (see ``_volatilities_differ``).
+    With ``problem``, the one the loop solves, and no ``override``, each solver's volatility must also be that
+    problem's. A solver built from ``problem`` itself is skipped, and here two callables are compared by identity,
+    so that a solver built for another problem's callable is refused. An override is handed to both solvers and
+    needs no such check.
 
-    With ``problem`` -- the one the coupling loop solves -- and no ``override``, the pair's volatility
-    must also be that problem's. Each solver reads its own problem's volatility, so a pair built
-    from another problem would solve at that problem's volatility, not the one of the problem the
-    loop solves. Until #2378 part 2a, ``MFGProblem.solve`` forwarded its volatility as an override
-    and so papered over that case in Expert Mode; it now raises here instead. An override is
-    forwarded to both solvers, so it needs no such check. Each solver's problem is compared, and a solver built from
-    ``problem`` itself is skipped. Here, unlike between the pair, two callables are compared -- by
-    identity, the only comparison an opaque callable admits: a pair built for another problem's
-    callable volatility is refused (#2420 review, round 2), and one built from this problem, or
-    sharing its callable, is not.
+    Every loop that pairs an HJB and an FP solver calls this, once per pair, naming the pair in ``context``.
     """
     hjb_problem, fp_problem = getattr(hjb_solver, "problem", None), getattr(fp_solver, "problem", None)
     hjb_volatility = getattr(hjb_problem, "volatility", None)
@@ -264,29 +233,11 @@ def assert_paired_solver_sigma(
 
 
 def resolve_backend(backend: Any, iterator_name: str) -> Any:
-    """Turn a backend NAME into a backend OBJECT; pass an object through (Issue #2250).
+    """A backend from its name; a backend object, or None, as it is.
 
-    Both coupling iterators annotated ``backend`` as ``str | None`` and documented it as a
-    name, then used it as an object in the cold-start allocation
-    ``self.U = self.backend.zeros(...)``. So every non-``None`` STRING raised
-    ``AttributeError: 'str' object has no attribute 'zeros'``, including ``"numpy"``, the
-    backend already in use. The ``is not None`` guard hid it: the default is ``None``, which
-    takes the ``np.zeros`` branch, so the whole suite and every example ran the working path.
-    It became reachable when ``config.backend.type`` started arriving through
-    ``config/translator.py`` (``5610e1af``, fixing #1284's dropped fields).
-
-    An OBJECT is passed through untouched, and that matters: a ``NumPyBackend`` object took
-    the allocation branch and solved correctly, so refusing it would be a capability
-    regression rather than a fix.
-
-    Called twice, deliberately: once at construction (fail fast on an obviously bad value)
-    and again inside ``iteration_state.allocate_iterate`` (catch a NAME or a bad type assigned to
-    ``self.backend`` after construction, since a plain public attribute admits that and a
-    constructor check cannot see it). Idempotent on an already-resolved backend, so the
-    second call is not a second decision.
-
-    Whether the allocated array can actually be WRITTEN is a separate question, checked at
-    the allocation site by ``iteration_state.allocate_iterate``.
+    It is called when the iterator is built, so that a bad value is refused early, and again by
+    ``iteration_state.allocate_iterate``, since ``self.backend`` is an attribute that can be assigned afterwards.
+    That function also checks that the array the backend allocates can be written.
     """
     if backend is None:
         return None
@@ -305,13 +256,11 @@ def resolve_backend(backend: Any, iterator_name: str) -> Any:
 
 
 def matches_problem_sigma(problem: Any, volatility: Any, volatility_kind: str | None = None) -> bool:
-    """Whether this override is indistinguishable from the problem's own volatility.
+    """Whether dropping this override would change nothing: it is ``problem.volatility`` itself with the problem's
+    kind, or both are scalars equal to 1e-12.
 
-    Two ways to be indistinguishable: the override IS ``problem.volatility`` and declares the
-    problem's kind, or both are scalars equal to 1e-12. An array or callable that is a different
-    object cannot be shown equivalent without evaluating it, and guessing there is what #1316 was
-    about. ``numbers.Real`` rather than ``(int, float)``: ``np.float32(0.3)`` is neither, and
-    rejecting it would refuse a solve that is byte-identical to one it accepts.
+    Another array or callable cannot be shown equal without evaluating it. ``numbers.Real`` includes
+    ``np.float32``, which ``(int, float)`` does not.
     """
     own = getattr(problem, "volatility", None)
     if volatility is own:
@@ -330,37 +279,18 @@ def resolve_volatility_kwarg(
     method: str,
     side: str,
 ) -> dict[str, Any]:
-    """The ``volatility`` and ``volatility_kind`` kwargs for ``method``, or ``{}`` when there is
-    nothing to forward.
+    """The ``volatility`` and ``volatility_kind`` keywords for ``method``, or ``{}`` when there is nothing to hand
+    over.
 
-    One owner for all four coupling call sites -- both Picard sides (:class:`BaseCouplingIterator`)
-    and both Newton sides (:class:`~.mfg_residual.MFGResidual`). Issue #1783 was filed against two
-    of them, and a review of the first fix found the same silent drop still live on the other two.
-    The four sites each restated the same three-way decision, and the restatement is what let them
-    disagree; a fifth site restating it is the next instance, so the decision lives here only.
+    Every coupled route asks here, for both halves:
 
-    Three outcomes, in this order:
-
-    - **The solver names the parameter: forward it, unconditionally, with its kind** (#2378 part
-      2a: an array override declares one, and a solver that cannot receive it is refused rather than
-      left to read the kind from the shape). Including when the override
-      is indistinguishable from the problem's volatility -- it is still the caller's explicit value.
-      Before #2376 the problem carried a collapsed scalar ``sigma`` beside the full field, and
-      declining to forward an "equivalent" scalar handed the solver the field instead of the value
-      asked for; the first fix of #1783 put the forward inside the hazard branch and did exactly that.
-    - **The solver does not name it, and the field is a hazard: raise.** Signature introspection
-      answers "does this callable name the parameter", not "can this solver consume it", and a
-      ``**kwargs`` override makes those two diverge. Measured on the meshless pair, whose HJB
-      wrapper then delegated through ``(*args, use_newton=None, **kwargs)`` (deleted in #2419): with a problem volatility of
-      0.3 and an override field of mean 0.7, the HJB side ran at D = 0.045 while the paired FP side -- which does
-      name the parameter -- ran at D = 0.245. A 5.4x mismatch, no warning, and a converged density
-      for a problem nobody posed. Treating ``VAR_KEYWORD`` as accept-anything was the other
-      candidate; it assumes a solver consumes what it swallows, the assumption that produced #1316.
-    - **The solver does not name it, and the override is indistinguishable: drop it silently**,
-      because dropping it changes nothing. Until #2378 part 2a ``MFGProblem.solve`` forwarded
-      ``problem.volatility`` itself, so this branch ran on every ordinary solve; it no longer does
-      (a solver reads its own problem's volatility), and the branch now serves a caller who passes the
-      problem's own volatility explicitly.
+    - **The solver names the parameter:** hand it over with its kind, also when it equals the problem's own. A
+      solver that names ``volatility`` and not ``volatility_kind`` is refused an override with a kind, rather than
+      left to read the kind from the shape.
+    - **It does not, and dropping the override would change the equation:** raise. Taking ``**kwargs`` is not
+      naming it: a signature that accepts a keyword does not show that the solver reads it, and one half would run
+      at another diffusion than the other.
+    - **It does not, and dropping it changes nothing** (`matches_problem_sigma`): drop it.
     """
     if volatility is None:
         return {}
@@ -391,72 +321,19 @@ def resolve_volatility_kwarg(
 def resolve_source_kwarg(
     params: Any, source_term: Any, solver_name: str, method: str, side: str, *, origin: str | None = None
 ) -> dict[str, Any]:
-    """The ``source_term`` kwarg for ``method``, or ``{}`` when there is nothing to forward.
+    """The ``source_term`` keyword for ``method``, or ``{}`` when there is no source.
 
-    ``origin`` says what composed the source when the problem is not its only author: a loop that always
-    hands its solver one, as ``RegimeSwitchingIterator`` does with its cross-regime term (#2666). The
-    refusal then names that, and drops the advice to remove the term from the problem, which a caller
-    could not follow.
+    Every coupled route asks here, for both halves. A solver that names the parameter is handed the source; one
+    that does not is refused, also when it takes ``**kwargs``, which does not show that it reads the source.
 
-    Third of the ``resolve_*`` family, beside :func:`resolve_volatility_kwarg` and
-    ``resolve_fp_drift_kwargs``. One owner for the forwarding decision, which until #2200 was
-    restated at **all four** coupling call sites -- both Picard sides
-    (:class:`BaseCouplingIterator`) and both Newton sides (``MFGResidual``) -- with a separate
-    message each. The restatement is what let them drift apart, and it is the same mechanism #1783
-    produced on the volatility side.
+    A source is ``source_term(t, x) -> NDArray`` of N values at the solver's own evaluation points:
+    ``geometry.get_spatial_grid()`` for a grid solver, the collocation points for GFDM. A function the user wrote
+    reads them as a coordinate tuple, and a closure the library composed as an array of shape (N, d)
+    (`evaluate_solver_source`).
 
-    ~~restated at both call sites below~~ [CORRECTED 2026-09-04] The first version of this
-    docstring said "both", twice, and routed two. The sibling four lines up has said "all four"
-    since #1783. Undercounting its own call sites, in the function whose subject is that a restated
-    claim drifts, is the joke the reviewer had to point out.
-
-    What this owns, and what it does not. It owns **whether the solver can take a source at all**,
-    the **callable convention at the boundary**, and the **refusal message**. It does not own the
-    consumption: the HJB half subtracts from a Newton residual (``base_hjb.py``, ``Phi_U -=
-    source_term``) and the FP half adds to a timestep (``fp_fdm_time_stepping.py``,
-    ``M_next += dt * source_term``). Those are genuinely different and belong to the schemes.
-
-    The convention, which is uniform by construction from here rather than by habit:
-    ``source_term(t, x) -> NDArray[(N,)]``, with ``x`` the solver's own evaluation points --
-    ``geometry.get_spatial_grid()`` for grid solvers, the collocation points for GFDM, which is where
-    that scheme discretises. A function the user wrote reads them as a coordinate tuple, and a closure
-    the library composed as an array of shape ``(N, d)`` (`evaluate_solver_source`).
-
-    Two outcomes, not the three ``resolve_volatility_kwarg`` has, and the reason is a default
-    rather than the nature of the quantity. ``MFGProblem.solve`` forwarded ``problem.volatility``
-    **by default** until #2378 part 2a, so the coupling loop handed a non-None override on every
-    ordinary solve and refusing those would have been a refusal to run at all -- hence the third
-    outcome, drop-when-indistinguishable, which now serves a caller who passes the problem's own
-    volatility explicitly. ``compose_hjb_source`` returns ``None`` unless the user set a field, so a
-    non-None source is always something the caller asked for.
-
-    ~~a composed source has no such case~~ [CORRECTED 2026-09-04] It does: a ``source_term_hjb``
-    returning identically zero is indistinguishable from none. What rules the third outcome out is
-    that the comparison is not available here -- ``matches_problem_sigma`` compares a value against
-    a scalar, while a source is a closure that would have to be evaluated over the whole grid and
-    every time level to answer the same question.
-
-    - **The solver names the parameter: forward it.**
-    - **It does not: raise.** A ``**kwargs`` override does not count. Signature introspection
-      answers "does this callable name the parameter", not "can this solver consume it", and
-      treating ``VAR_KEYWORD`` as accept-anything assumes a solver consumes what it swallows --
-      the assumption that produced #1316, and the reason
-      ``tests/unit/test_alg/test_source_term_channel_2020.py``'s ``_SWALLOWERS`` ratchet exists.
-
-    ~~"Use an FDM solver"~~ [CORRECTED 2026-09-04] All four messages replaced here said that. It
-    was true when written and is no longer: after #1991, #2198 and #2020 the HJB side has six
-    solvers that accept a source and the FP side seven. A live error message naming one of them is
-    advice that has stopped being executable.
-
-    ~~points at the census that owns the list~~ [CORRECTED again, same day] Pointing at
-    ``tests/unit/test_alg/...`` was worse than the list it replaced. ``pyproject.toml``'s
-    ``exclude = [... "tests*" ...]`` keeps that directory out of the wheel, so a ``pip install``
-    user hitting this is sent to a file that is not on their machine -- and this was the only
-    runtime-raised string in the package citing a ``tests/`` path.
-    ``geometry/boundary/invariants.py`` had already decided the same question the other way: *"It
-    lives in the library rather than in tests/ because tests are not the only consumer."* The
-    message now gives the reader a one-liner they can run against any candidate solver, which
-    ships with nothing and cannot rot because it IS this function's own predicate.
+    ``origin`` says what composed the source when the problem is not its only author, as for
+    `RegimeSwitchingIterator`'s cross-regime term. The refusal then names it, and does not advise removing the term
+    from the problem.
     """
     if source_term is None:
         return {}
@@ -484,29 +361,28 @@ def resolve_source_kwarg(
 
 
 def hjb_coupling_binding(hjb_solver: Any) -> CouplingBinding | None:
-    """The coupling cost's binding from ``hjb_solver``, ``BaseHJBSolver.coupling_binding``, for `hjb_solve_kwargs`
-    (#1642 stage 1b-2). None for a solver that is not a ``BaseHJBSolver``: its source takes the problem's own binding,
-    which off a grid is none, and a declared cost is then refused by name."""
+    """The coupling cost's binding from ``hjb_solver`` (``BaseHJBSolver.coupling_binding``), for `hjb_solve_kwargs`.
+    None for a solver that is not a ``BaseHJBSolver``: its source takes the problem's own binding, which off a grid
+    is none, and a declared cost is then refused by name."""
     from mfgarchon.alg.numerical.hjb_solvers.base_hjb import BaseHJBSolver
 
     return hjb_solver.coupling_binding() if isinstance(hjb_solver, BaseHJBSolver) else None
 
 
 def hjb_terminal_binding(hjb_solver: Any) -> CouplingBinding | None:
-    """The terminal coupling's binding from ``hjb_solver``, ``BaseHJBSolver.terminal_binding``, for
-    ``problem.terminal_value`` (#1642, stage 1b's G line). None for a solver that is not a ``BaseHJBSolver``, as in
-    `hjb_coupling_binding`: off a grid a declared G is then refused by name."""
+    """The terminal coupling's binding from ``hjb_solver`` (``BaseHJBSolver.terminal_binding``), for
+    ``problem.terminal_value``. None for a solver that is not a ``BaseHJBSolver``, as in `hjb_coupling_binding`:
+    off a grid a declared terminal coupling is then refused by name."""
     from mfgarchon.alg.numerical.hjb_solvers.base_hjb import BaseHJBSolver
 
     return hjb_solver.terminal_binding() if isinstance(hjb_solver, BaseHJBSolver) else None
 
 
 def call_handed[**P, R](solver_method: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs) -> R:
-    """Call a solver's method as a coupled route does: each array argument copied, every other argument as it is (#3002
-    class line 7, the approver's ruling of 2026-11-27). The route reads its own arrays after the call (the guard, the
-    measure, the update, the write-back, Newton's iterate, the next sweep's m(0)), and a caller-supplied solver may write
-    into what it is handed. Every solver call of a coupled route that passes an array goes through this, whatever the
-    method. It is typed by the method's own signature, so a type checker reads each call against it."""
+    """Call a solver's method with a copy of each array argument and every other argument as it is. A coupled route
+    reads its own arrays after the call, and a caller's solver may write into what it is handed, so every call that
+    hands a solver an array goes through this. It is typed by the method's own signature, so that a type checker
+    reads each call against it."""
 
     def own(value: Any) -> Any:
         return value.copy() if isinstance(value, np.ndarray) else value
@@ -516,18 +392,14 @@ def call_handed[**P, R](solver_method: Callable[P, R], /, *args: P.args, **kwarg
 
 
 def solver_signature(solver: Any, half: str) -> set[str]:
-    """The parameter names of ``solver``'s solve method for its ``half`` of a coupled solve: ``"HJB"`` reads
-    ``solve_hjb_system``, ``"FP"`` reads ``solve_fp_system``. The one reader every coupled route builds with (#2209;
-    #3002 class line 5, the user's ruling of 2026-11-26).
+    """The parameter names of the solve method of ``solver`` for its ``half`` of a coupled solve: ``"HJB"`` reads
+    ``solve_hjb_system``, ``"FP"`` reads ``solve_fp_system``.
 
-    A signature `inspect` cannot read is refused here, when the route is built. A route hands the value function, the
-    problem's composed source and a volatility override by the keywords these names show. Before the refusal, an FP solver
-    whose signature could not be read was handed U positionally, into its second parameter, which `FPFDMSolver` reads as a
-    drift, and neither the source nor a volatility override; an HJB solver was handed neither of the two.
-
-    An FP signature that names neither ``potential_field`` nor ``drift_field`` is refused too, a ``(*args, **kwargs)``
-    wrapper's included: the route has no keyword to hand the value function by, and handing it positionally put it
-    where `FPFDMSolver` reads a drift (the user's ruling of 2026-11-27).
+    A route hands the value function, the problem's source and a volatility override by the keywords that these
+    names show. So a signature that `inspect` cannot read is refused here, when the route is built, and so is an FP
+    signature that names neither ``potential_field`` nor ``drift_field``, a ``(*args, **kwargs)`` wrapper's
+    included: the route would have no keyword for the value function, and by position it would arrive where
+    `FPFDMSolver` reads a drift.
     """
     method = {"HJB": "solve_hjb_system", "FP": "solve_fp_system"}[half]
     try:
@@ -559,18 +431,14 @@ def hjb_solve_kwargs(
     volatility_kind: str | None = None,
     binding: CouplingBinding | None = None,
 ) -> dict[str, Any]:
-    """The kwargs an HJB solve receives from ``problem``: its composed source and any volatility override.
+    """The keywords an HJB solve receives from ``problem``: its composed source and any volatility override.
 
-    The one owner for every loop that hands the problem's source to the solver unchanged: the
-    :class:`BaseCouplingIterator` family through :meth:`BaseCouplingIterator._build_hjb_kwargs`, and
-    ``MultiPopulationIterator`` once per population. It was a method until #2666, so a loop that is not a
-    ``BaseCouplingIterator``, or holds one solver per population, could not call it -- and two such loops
-    dropped the problem's source in silence. A loop that must ADD a term of its own to the problem's source
-    (``RegimeSwitchingIterator``'s cross-regime term) composes it with ``compose_hjb_source`` and forwards the
-    sum through ``resolve_source_kwarg``; neither decision is restated there.
+    Every loop that hands the problem's source to the solver unchanged uses this, `MultiPopulationIterator` once
+    per population. A loop that adds a term of its own, as `RegimeSwitchingIterator` does, composes with
+    ``compose_hjb_source`` and hands the sum through ``resolve_source_kwarg``.
 
-    ``params`` is the solver's ``solve_hjb_system`` parameter names (`solver_signature`). ``binding`` is
-    the solver's binding of the coupling cost (`hjb_coupling_binding`); off a grid the source has no other.
+    ``params`` is the parameter names of the solver's ``solve_hjb_system`` (`solver_signature`). ``binding`` is the
+    solver's binding of the coupling cost (`hjb_coupling_binding`); off a grid the source has no other.
     """
     kwargs: dict[str, Any] = {}
     source_term = compose_hjb_source(problem, M, U, binding=binding, reader=solver_name)
@@ -592,9 +460,9 @@ def fp_solve_kwargs(
     volatility: float | np.ndarray | Any | None = None,
     volatility_kind: str | None = None,
 ) -> dict[str, Any]:
-    """The kwargs an FP solve receives from ``problem``: its composed source, a ``drift_field`` the caller
-    passes, and any volatility override. :func:`hjb_solve_kwargs`'s twin, with the same callers and the same
-    history (#2666). ``params`` is the solver's ``solve_fp_system`` parameter names (`solver_signature`)."""
+    """The keywords an FP solve receives from ``problem``: its composed source, a ``drift_field`` the caller passes,
+    and any volatility override. The twin of `hjb_solve_kwargs`; ``params`` is the parameter names of the solver's
+    ``solve_fp_system``."""
     kwargs: dict[str, Any] = {}
     source_term = compose_fp_source(problem, M, U)
     if "drift_field" in params and drift_field is not None:
@@ -608,14 +476,11 @@ def fp_solve_kwargs(
 
 class BaseCouplingIterator(ABC):
     """
-    Abstract base class for iterative coupling solvers (Picard, block, fictitious play).
+    The base of the solvers that iterate between an HJB and an FP solver.
 
-    Provides the interface for MFG solvers that iterate between HJB and FP
-    sub-solvers to solve the coupled system. Distinguished from
-    ``alg.base_solver.BaseMFGSolver`` which is the cross-paradigm base.
-
-    Subclasses should call ``_init_solver_signatures(hjb_solver, fp_solver)``
-    in ``__init__`` to enable ``_build_hjb_kwargs`` / ``_build_fp_kwargs``.
+    A subclass that holds one pair calls ``_init_solver_signatures(hjb_solver, fp_solver)`` in ``__init__``, which
+    ``_build_hjb_kwargs`` and ``_build_fp_kwargs`` need. The base of every MFG solver of the library is
+    ``alg.base_solver.BaseMFGSolver``.
     """
 
     #: The parameter names of the HJB and FP solvers' solve methods, read when the route is built (`solver_signature`).
@@ -632,22 +497,20 @@ class BaseCouplingIterator(ABC):
 
     def __init__(self, problem: MFGProblem) -> None:
         """
-        Initialize the MFG solver with a problem definition.
+        Keep the problem, and refuse one that declares an input this route does not read.
 
         Args:
             problem: The MFG problem to solve
         """
-        refuse_what_this_route_does_not_read(problem, type(self))  # #3018
+        refuse_what_this_route_does_not_read(problem, type(self))
         self.problem = problem
         self.warm_start_data: dict[str, Any] | None = None
         self._solution_computed: bool = False
-        # Issue #1489 (S1): the FP solver's declared drift-input convention, cached beside its
-        # signature so resolve_fp_drift_kwargs can route by convention rather than param presence.
+        # The FP solver's declared reading of its drift input, for resolve_fp_drift_kwargs
         self._fp_drift_convention: DriftConvention | None = None
         self._hjb_solver_name: str = "<hjb solver>"
         self._fp_solver_name: str = "<fp solver>"
-        # #1642 stage 1b-2: the HJB solver's bindings of the coupling cost and the terminal coupling, cached beside its
-        # signature.
+        # The HJB solver's bindings of the coupling cost and the terminal coupling
         self._hjb_coupling_binding: CouplingBinding | None = None
         self._hjb_terminal_binding: CouplingBinding | None = None
 
@@ -656,10 +519,8 @@ class BaseCouplingIterator(ABC):
         return arr.reshape(shape) if arr.shape != shape else arr
 
     def _init_solver_signatures(self, hjb_solver: Any, fp_solver: Any) -> None:
-        """Cache solver method signatures for conditional parameter passing.
-
-        Call this in subclass ``__init__`` after storing solver references.
-        Replaces per-iterator ``_cache_solver_signatures`` methods.
+        """Read the pair's signatures, bindings and drift convention; call it in ``__init__`` once the solvers are
+        stored.
         """
         self._hjb_solver_name = type(hjb_solver).__name__
         self._fp_solver_name = type(fp_solver).__name__
@@ -667,7 +528,6 @@ class BaseCouplingIterator(ABC):
         self._hjb_terminal_binding = hjb_terminal_binding(hjb_solver)
         self._hjb_sig_params = solver_signature(hjb_solver, "HJB")
         self._fp_sig_params = solver_signature(fp_solver, "FP")
-        # Issue #1489 (S1): cache the FP solver's drift-input convention for resolve_fp_drift_kwargs.
         self._fp_drift_convention = getattr(fp_solver, "_drift_convention", None)
 
     def _build_hjb_kwargs(
@@ -678,20 +538,10 @@ class BaseCouplingIterator(ABC):
         volatility: float | np.ndarray | Any | None = None,
         volatility_kind: str | None = None,
     ) -> dict[str, Any]:
-        """Build kwargs for solve_hjb_system, respecting solver capabilities.
+        """The keywords for ``solve_hjb_system``, by what the solver's signature takes.
 
-        ``M`` and ``U`` are the iterates the problem's source is composed FROM, and they are
-        REQUIRED. They replace a ``source_term=`` callable the caller had to compose itself, which
-        is the whole of Issue #2207: the guard in :func:`hjb_solve_kwargs` fires on a source *handed over*, so a
-        loop that never composed one never reached it. Measured before this change, on one problem
-        and one solver pair with ``source_term_hjb`` a constant 50.0 --
-        ``FixedPointIterator`` moved ``max|U|`` by 8.75 and called the source 15 times, while
-        ``FictitiousPlayIterator`` and ``BlockGaussSeidelIterator`` both returned a bit-identical
-        ``U`` and called it 0 times. Making the iterates required rather than the source optional is
-        what removes the omission: a loop that does not pass them does not compile a call.
-
-        Progress is handled automatically via context routing (Issue #934) —
-        solver's ``create_progress_bar`` detects the parent ``HierarchicalProgress``.
+        ``M`` and ``U`` are the iterates from which the problem's source is composed. They are required, so that a
+        loop cannot leave the source out unnoticed.
         """
         return hjb_solve_kwargs(
             self.problem,
@@ -713,43 +563,11 @@ class BaseCouplingIterator(ABC):
         volatility: float | np.ndarray | Any | None = None,
         volatility_kind: str | None = None,
     ) -> dict[str, Any]:
-        """Build kwargs for solve_fp_system, respecting solver capabilities.
+        """The keywords for ``solve_fp_system``, by what the solver's signature takes.
 
-        ``M`` and ``U`` are required and are the iterates the FP source is composed from; see
-        :meth:`_build_hjb_kwargs` for why they are not optional (Issue #2207).
-
-        **Which value iterate to hand over is the CALLER's, and this docstring must not universalise
-        it.** The HJB source binds the previous iterate, so the nonlocal term reads ``J[v_old]``
-        (#1259). The FP source binds whichever iterate the FP solve itself consumes, which the coupled
-        driver's sweep map decides by its order between the fields (`FixedPointStep`, #3002): ``U_new``
-        under Gauss-Seidel -- ``FixedPointIterator``, ``FictitiousPlayIterator``,
-        ``BlockGaussSeidelIterator`` and Newton's warm-up -- and ``U_old`` under Jacobi, for
-        ``BlockJacobiIterator``, which updates both fields from the same old state by construction.
-
-        Two corrections are recorded here rather than silently applied, because both were introduced
-        while fixing this same class of defect. An earlier draft said "the FP source binds the NEW
-        one", false of an exported public class; the draft that replaced it cited
-        ``BlockJacobiIterator._iterate``, **a method that does not exist** -- the real one was
-        ``BlockIterator._jacobi_step``, since replaced by the driver's sweep map -- which is the hallucinated-symbol
-        defect this branch also
-        fixed in ``core/mfg_problem.py``, reintroduced in the line asserting the correction.
-
-        This method is where every BUILDER-ROUTED loop composes, which is not the same as the only
-        site: ``compose_fp_source`` has two other callers besides :func:`fp_solve_kwargs`, which this
-        delegates to and ``MultiPopulationIterator`` calls per population (#2666) --
-        ``mfg_residual.py`` (the Newton path) and ``RegimeSwitchingIterator``, which adds its own
-        terms to the problem's source. The single owner is ``source_composition``, the module,
-        exactly as its own docstring says.
-
-        Third correction, recorded for the same reason as the two above: the draft that replaced
-        "the single site" named ``block_iterators.py``'s strict-adjoint guard as a third caller --
-        and the commit that wrote that sentence had, in the same diff, replaced that call with a
-        direct field read. A correcting sentence is a new claim and gets no credit from the
-        correction it makes. Three drafts of this one paragraph were wrong in three different ways:
-        the first was false when written, the second cited a method that has never existed, and only
-        the third was falsified by its own diff.
-
-        Progress is handled automatically via context routing (Issue #934).
+        ``M`` and ``U`` are the iterates from which the FP source is composed, required as in `_build_hjb_kwargs`.
+        ``U`` is the one that the FP solve itself reads, which the order of the sweep decides (`FixedPointStep`):
+        the new one under Gauss-Seidel, the old one under Jacobi.
         """
         return fp_solve_kwargs(
             self.problem,
@@ -764,25 +582,21 @@ class BaseCouplingIterator(ABC):
 
     @abstractmethod
     def solve(self) -> object:
-        """Solve the coupled MFG system and return the route's result.
+        """Solve the coupled system and return the route's result.
 
-        Each route's solve adds its own parameters, every one of them optional, and takes no ``**kwargs``: a keyword
-        outside its signature is Python's own ``TypeError`` (#2997).
+        Each route adds its own parameters, every one of them optional, and takes no ``**kwargs``: a keyword
+        outside its signature is Python's own ``TypeError``.
         """
 
     @abstractmethod
     def get_results(self) -> tuple[np.ndarray, np.ndarray]:
         """
-        Get the computed solution arrays.
-
-        Returns:
-            Tuple of (U, M) solution arrays
+        The computed ``(U, M)``.
         """
 
     def _iteration_state(self) -> IterationState | None:
-        """The route's one iterate owner (#2997), or None: a route with a component axis, which holds one
-        `IterationState` per component (GraphMFGSolver, RegimeSwitchingIterator), or a subclass that returns none. A
-        route that returns None takes no warm start (the user's rulings of 2026-11-25)."""
+        """The route's one iterate owner, or None for a route that holds one `IterationState` per component
+        (GraphMFGSolver, RegimeSwitchingIterator). A route that returns None takes no warm start."""
         return None
 
     def set_warm_start_data(
@@ -791,18 +605,18 @@ class BaseCouplingIterator(ABC):
         metadata: dict[str, Any] | None = None,
     ) -> None:
         """
-        Set warm start data from a previous solution.
+        Start the next solve from a previous solution.
 
         Args:
-            previous_solution: Tuple of (U, M) arrays from previous solve, each of the iterate's shape
-                ``(Nt + 1, *shape)``; copied.
-            metadata: Optional metadata about the previous solution
+            previous_solution: ``(U, M)`` of a previous solve, each of the iterate's shape ``(Nt + 1, *shape)``;
+                copied
+            metadata: Kept beside it, and not read
 
         Raises:
-            NotImplementedError: on a route with no single iterate owner, whose `_iteration_state` returns None:
-                GraphMFGSolver and RegimeSwitchingIterator, and any subclass that does not return one.
-            ValueError: from `IterationState.set_warm_start`, when U or M is not of the iterate's shape, naming the
-                field and both shapes, or holds a non-finite value, naming the field and how many (#3002 class line 1).
+            NotImplementedError: On a route with no single iterate owner, whose `_iteration_state` returns None:
+                GraphMFGSolver, RegimeSwitchingIterator, and any subclass that does not return one
+            ValueError: When U or M is not of the iterate's shape or holds a non-finite value, naming the field
+                (`IterationState.set_warm_start`)
         """
         U_prev, M_prev = previous_solution
         state = self._iteration_state()
@@ -819,16 +633,13 @@ class BaseCouplingIterator(ABC):
 
     def get_warm_start_data(self) -> tuple[np.ndarray, np.ndarray] | None:
         """
-        Get warm start data if available.
-
-        Returns:
-            Tuple of (U, M) arrays if warm start data exists, None otherwise
+        The stored ``(U, M)``, or None without a warm start.
         """
         state = self._iteration_state()
         return None if state is None else state.warm_start()
 
     def clear_warm_start_data(self) -> None:
-        """Clear any stored warm start data."""
+        """Forget the warm start."""
         state = self._iteration_state()
         if state is not None:
             state.clear_warm_start()
@@ -836,10 +647,10 @@ class BaseCouplingIterator(ABC):
 
     @property
     def has_warm_start_data(self) -> bool:
-        """Check if warm start data is available."""
+        """Whether a warm start is stored."""
         return self.get_warm_start_data() is not None
 
     @property
     def is_solved(self) -> bool:
-        """Check if the solver has computed a solution."""
+        """Whether ``solve`` has returned a solution."""
         return self._solution_computed

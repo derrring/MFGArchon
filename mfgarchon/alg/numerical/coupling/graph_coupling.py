@@ -1,21 +1,14 @@
 """
-Graph coupling operators for network MFG systems.
+Coupling between the nodes of a graph, each of which has its own HJB-FP system.
 
-Defines the GraphCouplingOperator Protocol and concrete implementations
-for inter-node coupling in graph-structured Mean Field Games.
+The coupling enters node k through the source terms of its two solvers, on the right-hand side:
 
-Three types of network MFG share the same coupling structure:
-- Type 1 (finite-state ODE): NetworkHJBSolver handles internally
-- Type 2 (PDE at each node, graph-coupled): uses GraphCouplingOperator
-- Type 3 (hybrid PDE-ODE): Type 2 + RegimeSwitchingIterator
+    -dv^k/dt + H^k(x, Dv^k, m^k) = diffusion of v^k + S_hjb^k
+     dm^k/dt - L^k[m^k]          = S_fp^k
 
-The coupling enters each node's HJB/FP equations via source_term injection:
-    HJB_k: -dv^k/dt + H^k(x, Dv^k, m^k) + S_hjb^k = 0
-    FP_k:  dm^k/dt - L^k[m^k] + S_fp^k = 0
-
-where S_hjb^k, S_fp^k encode the inter-node interaction.
-
-Issue #961: GraphCouplingOperator Protocol for inter-node coupling.
+so a positive S_hjb raises v^k and a positive S_fp adds mass to node k. `GraphMFGSolver` solves such a system, and
+`RegimeSwitchingIterator` the one whose coupling is a Markov chain's generator. A game with finitely many states and
+no space at a node is `NetworkHJBSolver`'s.
 """
 
 from __future__ import annotations
@@ -35,20 +28,16 @@ if TYPE_CHECKING:
 
 @runtime_checkable
 class GraphCouplingOperator(Protocol):
-    """Protocol for inter-node coupling in graph MFG systems.
+    """What `GraphMFGSolver` asks of a coupling: a source for each node's HJB and FP solver, given the state of all
+    nodes.
 
-    Given the current state of all N nodes (value functions and densities),
-    produces source_term callables for each node's HJB and FP equations.
+    A source is ``(t, x) -> NDArray``, the ``source_term`` of `BaseHJBSolver.solve_hjb_system` and
+    `BaseFPSolver.solve_fp_system`. A closure that the library's couplings return takes x as the solver's array of
+    points, and the HJB one also ``hjb_step``, the step that reads it, from which it takes the densities
+    (`density_the_hjb_step_reads`). A closure of your own reads x as a coordinate tuple and is not handed the step
+    (`evaluate_solver_source`).
 
-    The source terms are (t, x) -> NDArray, for BaseHJBSolver.solve_hjb_system(source_term=...) and
-    BaseFPSolver.solve_fp_system(source_term=...). A closure the library's couplings return takes x
-    as the solver's array of points, and the HJB one also the step that reads it, ``hjb_step``, from which it takes
-    the densities (`density_the_hjb_step_reads`); one a subclass returns is a function you wrote, which reads x as
-    a coordinate tuple and is not handed the step (`evaluate_solver_source`).
-
-    Implementations:
-        AdjacencyCoupling: sum_j A_{ij} g(v_j, m_j)
-        LaplacianCoupling: L_{ij} v_j (diffusive coupling)
+    `AdjacencyCoupling` and `LaplacianCoupling` implement it.
     """
 
     def compute_hjb_source(
@@ -58,20 +47,19 @@ class GraphCouplingOperator(Protocol):
         densities: list[NDArray],
         dt: float,
     ) -> Callable[..., NDArray]:
-        """Build HJB source term for node_idx given all nodes' state.
+        """The HJB source of one node, given the state of all nodes.
 
         Args:
-            node_idx: Index of the node being solved.
-            values: Value functions v^k for all nodes, each of the node's iterate shape (Nt+1, *shape): the grid's
-                shape, or the DOF count on a mesh.
-            densities: Densities m^k for all nodes, each of the same iterate shape.
-            dt: Time step of the (shared) time grid, used to index into
-                values/densities at the physical time the solver requests.
+            node_idx: The node being solved
+            values: Every node's value function, each of its node's iterate shape (Nt+1, *shape): the grid's shape,
+                or the DOF count on a mesh
+            densities: Every node's density, of the same shapes
+            dt: The time step that all nodes share, to find the level at the time the solver asks for
 
         Returns:
             source_term(t, x) -> the source's N values at the solver's N points x, a 1-D array in the geometry's
-            order of its points (`IterationState.level_at_points`). One of the library's couplings takes the step as
-            well, ``hjb_step=n``.
+            order of its points (`IterationState.level_at_points`). The library's couplings return one that takes
+            ``hjb_step`` as well
         """
         ...
 
@@ -82,58 +70,54 @@ class GraphCouplingOperator(Protocol):
         densities: list[NDArray],
         dt: float,
     ) -> Callable[[float, NDArray], NDArray]:
-        """Build FP source term for node_idx given all nodes' state.
+        """The FP source of one node, given the state of all nodes.
 
         Args:
-            node_idx: Index of the node being solved.
-            values: Value functions v^k for all nodes.
-            densities: Densities m^k for all nodes.
-            dt: Time step of the (shared) time grid.
+            node_idx: The node being solved
+            values: Every node's value function
+            densities: Every node's density
+            dt: The time step that all nodes share
 
         Returns:
-            source_term(t, x) -> the source's N values at the solver's N points x, as for `compute_hjb_source`.
+            source_term(t, x) -> the source's N values at the solver's N points x, as for `compute_hjb_source`
         """
         ...
 
     @property
     def n_nodes(self) -> int:
-        """Number of nodes in the graph."""
+        """The number of nodes."""
         ...
 
 
 class AdjacencyCoupling:
-    """Inter-node coupling via adjacency matrix.
+    """Coupling through the edges of a weighted graph.
 
-    HJB source for node i: S_i(t, x) = sum_j A_{ij} * g_hjb(v_j(t, x), m_j(t, x))
-    FP source for node i:  S_i(t, x) = sum_j A_{ij} * g_fp(v_j(t, x), m_j(t, x))
+        S_hjb of node i: sum over j != i of A_ij * g_hjb,    by default alpha * (v_i - v_j)
+        S_fp of node i:  sum over j != i of A_ij * g_fp,     by default beta * (m_j - m_i)
 
-    The coupling functions g_hjb, g_fp define how neighbor states affect
-    each node. Common choices:
-    - Value difference: g_hjb(v_j, m_j) = alpha * (v_i - v_j)  (migration incentive)
-    - Density interaction: g_fp(v_j, m_j) = beta * m_j  (population inflow)
+    The default FP source moves mass along an edge from the denser node to the other, and conserves the total for a
+    symmetric A. The default HJB source is a cost in proportion to how far v_i is above v_j, so it widens the
+    difference between two joined nodes going back from T (#3001).
 
     Parameters
     ----------
     adjacency : NDArray
-        Adjacency matrix A, shape (N, N). A_{ij} > 0 if node j affects node i.
-        Can be weighted (interaction strength) or binary.
+        A, shape (N, N). A_ij is the weight with which node j acts on node i. The diagonal is not read.
     coupling_hjb : Callable[..., NDArray] | None
-        Custom HJB coupling function, read by the names it declares of t, i, j, v_j and m_j. ``v_j`` and ``m_j`` are
-        node j's levels at time t as the iterate holds them, of the grid's shape, or the DOF count on a mesh (#2997). It
-        returns the term's N values at the solver's points, a 1-D array in the geometry's order
+        g_hjb, read by the names it declares of t, i, j, v_j and m_j. ``v_j`` and ``m_j`` are node j's levels, of
+        the grid's shape, or the DOF count on a mesh: ``v_j`` the one at time t, ``m_j`` the one the HJB step
+        reads. It returns N values at the solver's points, a 1-D array in the geometry's order
         (`IterationState.level_at_points`), or one value for all of them.
-        Default: alpha * (v_i_at_t - v_j_at_t) (value difference).
     coupling_fp : Callable[..., NDArray] | None
-        Custom FP coupling function, read by the same names, handed and returning what ``coupling_hjb`` is.
-        Default: beta * (m_j_at_t - m_i_at_t) (mass transfer).
+        g_fp, read by the same names, with both levels at time t, and returning the same.
     alpha : float
-        Default HJB coupling strength (default 0.1).
+        The strength of the default g_hjb.
     beta : float
-        Default FP coupling strength (default 0.1).
+        The strength of the default g_fp.
 
     Example
     -------
-    >>> # 3-node ring graph
+    >>> # A ring of 3 nodes
     >>> A = np.array([[0, 1, 1], [1, 0, 1], [1, 1, 0]], dtype=float)
     >>> coupling = AdjacencyCoupling(A, alpha=0.1, beta=0.05)
     """
@@ -190,7 +174,6 @@ class AdjacencyCoupling:
                 if custom is not None:
                     s += A_row[j] * custom(t=t_eval, i=i, j=j, v_j=v_j, m_j=m_j)
                 else:
-                    # Default: value difference (migration incentive)
                     v_i, v_j = _at_points(v_i), _at_points(v_j)
                     n = min(len(v_i), len(v_j), Nx)
                     s[:n] += A_row[j] * alpha * (v_i[:n] - v_j[:n])
@@ -222,7 +205,6 @@ class AdjacencyCoupling:
                 if custom is not None:
                     s += A_row[j] * custom(t=t_eval, i=i, j=j, v_j=v_j, m_j=m_j)
                 else:
-                    # Default: mass transfer (inflow from j, outflow to j)
                     m_i, m_j = _at_points(m_i), _at_points(m_j)
                     n = min(len(m_i), len(m_j), Nx)
                     s[:n] += A_row[j] * beta * (m_j[:n] - m_i[:n])
@@ -232,20 +214,20 @@ class AdjacencyCoupling:
 
 
 class LaplacianCoupling:
-    """Diffusive coupling via graph Laplacian.
+    """Coupling through the graph Laplacian L = D - A, with D the diagonal matrix of A's row sums.
 
-    HJB source for node i: S_i(t, x) = kappa * sum_j L_{ij} * v_j(t, x)
-    FP source for node i:  S_i(t, x) = kappa * sum_j L_{ij} * m_j(t, x)
+        S_hjb of node i: kappa * sum over j of L_ij v_j
+        S_fp of node i:  kappa * sum over j of L_ij m_j
 
-    where L = D - A is the graph Laplacian (D = degree matrix).
-    This models diffusion of value/density across the network.
+    On the right-hand side of the two equations, +kappa L with kappa > 0 widens the differences between joined
+    nodes: it moves mass from the lighter node to the heavier. A diffusion across the graph is -kappa L (#3001).
 
     Parameters
     ----------
     adjacency : NDArray
-        Adjacency matrix A, shape (N, N).
+        A, shape (N, N).
     kappa : float
-        Diffusion strength (default 0.1).
+        The strength.
     """
 
     def __init__(self, adjacency: NDArray, kappa: float = 0.1):
@@ -253,7 +235,6 @@ class LaplacianCoupling:
         N = A.shape[0]
         if A.shape != (N, N):
             raise ValueError(f"Adjacency must be square, got {A.shape}")
-        # Graph Laplacian: L = D - A
         D = np.diag(A.sum(axis=1))
         self._L = D - A
         self._N = N
@@ -313,20 +294,17 @@ class LaplacianCoupling:
 
 
 def _at_points(level: NDArray) -> NDArray:
-    """A level of a node's iterate as its values at the source's points, in the geometry's order: the iterate owner's
-    `IterationState.level_at_points` (#2997). Imported here, not at the top: this module is imported while
-    ``base_mfg`` is, which `iteration_state` imports."""
+    """A level of a node's iterate as its values at the source's points, in the geometry's order
+    (`IterationState.level_at_points`). Imported here because `iteration_state` imports ``base_mfg``, which imports
+    this module."""
     from .iteration_state import IterationState
 
     return IterationState.level_at_points(level)
 
 
 def _get_time_slice(arr: NDArray, t: float, dt: float) -> NDArray:
-    """One level of a node's iterate, of shape (Nt+1, *shape), at time t; an array of one dimension is returned as
-    it is.
-
-    Uses `dt` to convert physical time to array index (round-to-nearest).
-    Clamped to valid range [0, Nt].
+    """The level of a node's iterate, of shape (Nt+1, *shape), whose time is nearest to t, within [0, Nt]. An array of
+    one dimension is returned as it is.
     """
     if arr.ndim == 1:
         return arr

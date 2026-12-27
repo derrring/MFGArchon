@@ -1,66 +1,17 @@
-"""Single-source composition of problem-level source/nonlocal/obstacle terms.
+"""The sources that a problem declares, composed for its solvers.
 
-Issue #1361: lift ``_compose_hjb_source`` / ``_compose_fp_source`` out of
-``FixedPointIterator`` so the Picard coupler (``FixedPointIterator``) and the
-coupled-Newton path (``MFGResidual`` behind ``NewtonMFGSolver``) consume **one**
-copy of the convention. [The consumer set above is #1361's and is no longer current.
-``base_mfg.hjb_solve_kwargs`` / ``fp_solve_kwargs`` compose from the iterates rather than
-receiving a composed source (#2207); ``FixedPointIterator``, ``FictitiousPlayIterator`` and
-``BlockIterator`` reach them through ``_build_hjb_kwargs`` / ``_build_fp_kwargs``, and
-``MultiPopulationIterator`` calls them per population (#2666). ``MFGResidual`` (behind
-``NewtonMFGSolver``) and ``RegimeSwitchingIterator``, which adds its own terms to the problem's
-source, call this module directly; ``BaseHJBSolver.solve`` asks only whether it would compose
-anything, and refuses. ``GraphMFGSolver`` composes in its own ``_compose_hjb_source`` /
-``_compose_fp_source`` from this module's primitives. The reason for one copy is unchanged.] A second private copy is the "parallel physics paths
-with private convention copies" bug class that already produced two silent
-divergences in the Picard copy alone:
+`compose_hjb_source` and `compose_fp_source` read the problem's source fields and return a closure of (t, x) for
+``solve_hjb_system(source_term=...)`` and ``solve_fp_system(source_term=...)``, or None when the problem declares
+none. Every coupled solver composes here, or, for `GraphMFGSolver`, from this module's parts, so that they read a
+problem's sources alike.
 
-- #1259 — ``nonlocal_operator`` ``J[v]`` computed but never applied.
-- #1285 — time-dependent source used the terminal density slice ``m[-1]`` for
-  every backward time step instead of the time-``t`` slice.
+- **HJB source.** The sum of ``source_term_hjb(t, x, v, m)``, the first variation of ``coupling_cost`` and
+  ``nonlocal_operator @ v``. ``m`` is the density that the HJB step reads (`density_the_hjb_step_reads`), and ``v``
+  the value function at the level whose time is nearest to t.
+- **FP source.** ``source_term_fp(t, x, v, m)``, with both at the level whose time is nearest to t.
 
-Both functions read the extended PDE fields off ``MFGProblem`` and return a
-solver-level ``(t, x) -> array`` closure compatible with
-``BaseHJBSolver.solve_hjb_system(source_term=...)`` /
-``BaseFPSolver.solve_fp_system(source_term=...)``, or ``None`` when no relevant
-field is active.
-
-Conventions (mirrored verbatim from the prior ``FixedPointIterator`` copy):
-
-- **One level** of the bound density and value iterates, not the full ``(Nt+1, Nx)`` array (Issue #1285). The HJB
-  source reads the density of the step the solver names (`density_the_hjb_step_reads`), and ``v`` at the level its
-  ``t`` rounds to (:func:`graph_coupling._get_time_slice`). The FP source reads both at the level ``t`` rounds to.
-- **Nonlocal term** applied as ``s += nonlocal_operator @ v_t`` with ``v_t`` the
-  time-``t`` slice of the value function (Issue #1259), matching
-  ``graph_mfg_solver``'s sign convention.
-- **Obstacle** — the branch and its whole account are GONE (#2002 resolved, 2026-08-21). It
-  computed ``(1/eps) * max(0, psi)``, a term with no ``v`` in it: positive wherever ``Psi > 0``
-  whether or not ``v >= Psi`` held, and byte-identical at a node satisfying the constraint and
-  one violating it. It penalised POSITION, not VIOLATION, so it was never an approximation to
-  the variational inequality it was documented as — it was a different term.
-
-  It resolved as a **soft wall**, which is what that term always was. A cost that is ``alpha``-free
-  and ``u``-free is a POTENTIAL, so it now lives where potentials live: ``problem.state_penalty``,
-  composed into the Hamiltonian's ``V`` at problem construction. It never reaches this closure and
-  there is nothing here to compose. ``problem.obstacle`` raises and names both successors.
-
-  Deleted rather than left beside the replacement: this module exists to stop parallel physics
-  paths keeping private copies of a convention, and a composition that only ADDS an owner has
-  consolidated nothing.
-
-  The **variational inequality** is a separate, reserved slot — ``ObstacleConstraint`` with
-  ``HJBFDMSolver(constraint=...)`` (#591), deliberately unfinished: it projects rather than
-  solving the VI, and only that one solver carries it (#2046). It was never this channel's
-  to provide, since a constraint penalty needs ``v`` and ``source_term`` is ``(t, x) -> array``.
-
-- The HJB source passes the **value-function slice** ``v_t`` to
-  ``source_term_hjb`` (Issue #1382), matching the documented
-  ``Callable(t, x, v, m)`` contract (``mfg_problem.py``: "source_term_hjb/fp"),
-  the FP source (which already binds ``v_t``), and ``graph_mfg_solver``. The
-  prior copy passed ``v = 0`` here — a latent divergence from the graph coupler
-  for any ``v``-dependent HJB source. Both couplers now build these terms through
-  the single :func:`_problem_hjb_source_terms` primitive so the fork cannot
-  re-open silently.
+An obstacle is not among them. A soft wall is a potential, ``problem.state_penalty``, which the Hamiltonian
+carries, and a constraint on u is the HJB solver's, ``HJBFDMSolver(constraint=...)``.
 """
 
 from __future__ import annotations
@@ -88,14 +39,12 @@ if TYPE_CHECKING:
 
 
 def hjb_source_fields(problem: MFGProblem) -> list[str]:
-    """The fields that declare a problem-level HJB source, of those this problem sets: the one owner of that
-    predicate (#2666, #1642 stage 1).
+    """The fields that declare an HJB source, of those this problem sets, by name: ``"source_term_hjb"``,
+    ``"nonlocal_operator"`` and ``"coupling_cost"``.
 
-    ``"source_term_hjb"``, ``"nonlocal_operator"``, and ``"coupling_cost"`` wherever the model declares a
-    ``coupling_cost``, bound by the problem on its grid (``problem.coupling_energy``) or left to the HJB solver off a
-    grid (stage 1b-2). Every consumer reads this rather than the fields, so a part added here is composed, and refused
-    where it cannot be, everywhere at once: the grid couplers (`compose_hjb_source`), ``GraphMFGSolver``, and
-    ``BaseHJBSolver.solve``'s refusal.
+    ``"coupling_cost"`` is listed wherever the model declares one, bound by the problem on its grid
+    (``problem.coupling_energy``) or left to the HJB solver off a grid. Every consumer asks this function rather
+    than the fields, so that a new kind of source is composed, or refused where it cannot be, everywhere at once.
     """
     fields = []
     if problem.source_term_hjb is not None:
@@ -115,14 +64,13 @@ def hjb_source_is_active(problem: MFGProblem) -> bool:
 def coupling_binding_for(
     problem: MFGProblem, binding: CouplingBinding | None = None, reader: str | None = None
 ) -> CouplingBinding:
-    """The binding a declared ``Model.coupling_cost`` is read through (#1642 stage 1b-2).
+    """The binding through which a declared ``Model.coupling_cost`` is read.
 
-    A binding handed in is judged first by the one check, `MFGProblem._refuse_a_binding_not_this_problems` (#3028): one
-    that is not this problem's is refused by name, naming ``reader``, on a grid as off it. On a grid the problem's own
-    is read (`problem_coupling_binding`), whatever HJB solver evaluates it; `compose_hjb_source` hands it back here at
-    each evaluation. Off a grid the problem binds none, and the binding is ``binding``, the HJB solver's
-    (``BaseHJBSolver.coupling_binding``): a solver binds the cost of the problem it was built from, and a coupler may
-    pair it with another problem.
+    On a grid it is the problem's own (`problem_coupling_binding`), whatever HJB solver evaluates it. Off a grid
+    the problem binds none, and it is ``binding``, the HJB solver's (``BaseHJBSolver.coupling_binding``). A binding
+    handed in is checked first, on a grid as off it: a solver binds the cost of the problem it was built from, and
+    a coupler may pair it with another problem, whose binding is refused by name, naming ``reader``
+    (`MFGProblem._refuse_a_binding_not_this_problems`).
     """
     who = reader or "compose_hjb_source"
     if binding is not None:
@@ -154,27 +102,20 @@ def _problem_hjb_source_terms(
     *,
     hjb_step: int,
 ) -> dict[str, NDArray]:
-    """The convention-bearing HJB source terms shared by every coupler (Issue #1382).
+    """The parts of a problem's HJB source, those it declares, by name.
 
-    Returns a dict with the present problem-level HJB source contributions: ``"source"`` =
-    ``source_term_hjb(t, x, v_t, m)`` with ``v_t`` the value-function slice (NOT zero), ``"nonlocal"`` =
-    ``nonlocal_operator @ v_t``, and ``"coupling"`` = the bound coupling cost's ``delta F / delta m`` at ``m``
-    (`_coupling_part`). ``m`` is the density HJB step ``hjb_step`` reads (`density_the_hjb_step_reads`), whatever
-    time the solver evaluates the source at. ``v_t`` is the value function at the level ``t`` rounds to: the level of
-    t_n in HJB-FDM, HJB-GFDM and the weak form, of t_{n+1} in HJB-SL, and of the stage time in HJB-WENO. This is the
-    single source of both conventions for the grid couplers (``compose_hjb_source``) and ``graph_mfg_solver``, so a
-    source cannot silently diverge between paths.
+    - ``"source"``: ``source_term_hjb(t, x, v_t, m)``
+    - ``"coupling"``: the bound coupling cost's delta F / delta m at ``m`` (`_coupling_part`)
+    - ``"nonlocal"``: ``nonlocal_operator @ v_t``
 
-    Named (dict) so a consumer can tell the parts apart; their insertion order, source then coupling then
-    nonlocal, is the one order every consumer sums them in (``compose_hjb_source``, ``GraphMFGSolver``).
+    They are inserted in this order, and every consumer sums them in it, so that two routes agree to the bit.
 
-    ``dt`` is passed explicitly (rather than read from ``problem.dt``) so the graph
-    coupler — which carries its own ``self._dt`` — slices identically.
+    ``m`` is the density that HJB step ``hjb_step`` reads (`density_the_hjb_step_reads`), whatever time the solver
+    evaluates the source at. ``v_t`` is the value function at the level whose time is nearest to ``t``: the level
+    of t_n in HJB-FDM, HJB-GFDM and the weak form, of t_{n+1} in HJB-SL, and of the stage time in HJB-WENO.
 
-    ``binding`` is the coupling cost's, from the HJB solver the source is for (`CouplingBinding`). On a grid the
-    problem's own binding is read instead; off a grid ``binding`` is read when it was bound from this problem's cost. A
-    declared cost with neither, or with another problem's, is refused by name, naming ``reader``
-    (`coupling_binding_for`).
+    ``dt`` is an argument because `GraphMFGSolver` carries its own. ``binding`` is the coupling cost's, from the
+    HJB solver the source is for, and ``reader`` the name a refusal gives (`coupling_binding_for`).
     """
     out: dict[str, NDArray] = {}
     fields = hjb_source_fields(problem)
@@ -199,33 +140,22 @@ def compose_hjb_source(
     binding: CouplingBinding | None = None,
     reader: str | None = None,
 ) -> ComposedHJBSource | None:
-    """Compose problem-level HJB source terms into a solver-level callable.
-
-    Composes the parts `hjb_source_fields` names -- ``source_term_hjb``, the bound
-    coupling cost, ``nonlocal_operator`` -- binds the current density ``m_current``
-    and value function ``u_current``, and returns a callable an HJB solver reads at ``(t, x)`` in the step it
-    names (`ComposedHJBSource`).
+    """A problem's HJB source, composed for its solver.
 
     Args:
-        problem: MFG problem definition carrying the extended PDE fields.
-        m_current: Density iterate ``(Nt+1, Nx)``, read at the level of the step (`density_the_hjb_step_reads`).
-        u_current: Value-function iterate ``(Nt+1, Nx)`` bound for the nonlocal
-            term's time-``t`` slicing.
-        binding: The coupling cost's binding from the HJB solver the source is for (`CouplingBinding`). On a grid
-            the problem's own binding is read instead. Off a grid it is read when it was bound from this problem's
-            cost; a declared cost with no such binding is refused by name here, before any evaluation
-            (`coupling_binding_for`).
-        reader: Who reads the source, for that refusal's message.
+        problem: The problem
+        m_current: The density iterate, shape (Nt+1, *shape), read at the level that the HJB step reads
+            (`density_the_hjb_step_reads`)
+        u_current: The value function's iterate, of the same shape, read at the level whose time is nearest to t
+        binding: The coupling cost's binding from the HJB solver the source is for. On a grid the problem's own is
+            read instead. Off a grid, a declared cost with no binding of this problem's is refused here, before any
+            evaluation (`coupling_binding_for`)
+        reader: Who reads the source, for that refusal's message
 
     Returns:
-        Callable, or ``None`` if the problem declares no HJB source (`hjb_source_is_active`).
+        A `ComposedHJBSource`, or None if the problem declares no HJB source
     """
 
-    # The obstacle branch that stood here is GONE (#2002), not moved. `problem.obstacle` is
-    # retired and raises; a soft wall is `problem.state_penalty`, composed into the Hamiltonian's
-    # potential at problem construction, because a term that is `alpha`-free and `u`-free is a
-    # potential and belongs where V lives. Deleted in the same change that added the replacement:
-    # a composition that only ADDS an owner has not consolidated anything.
     if not hjb_source_is_active(problem):
         return None
     if "coupling_cost" in hjb_source_fields(problem):
@@ -236,10 +166,11 @@ def compose_hjb_source(
 class ComposedHJBSource:
     """The HJB source a problem declares, composed for a solver (`compose_hjb_source`).
 
-    Called at ``(t, x)`` in HJB step ``hjb_step`` it is the sum of its parts, in the one order every consumer sums them
-    in. The step is required: a time does not say which step reads the source, and the density is the step's
+    Called at ``(t, x)`` in HJB step ``hjb_step`` it is the sum of its parts, in the one order every consumer sums
+    them in. The step is required: a time does not say which step reads the source, and the density is the step's
     (`density_the_hjb_step_reads`). `parts` is the same parts by the problem's field names, read through the same
-    function (`_problem_hjb_source_terms`), so a reader that meets a non-finite sum names the part that made it (#2975).
+    function (`_problem_hjb_source_terms`), so that a reader which meets a non-finite sum can name the part that made
+    it.
     """
 
     _FIELDS: ClassVar[dict[str, str]] = {
@@ -268,15 +199,6 @@ class ComposedHJBSource:
         return {self._FIELDS[key]: value for key, value in raw.items()}
 
     def __call__(self, t: float, x: NDArray, *, hjb_step: int) -> NDArray:
-        # Source + nonlocal via the shared single-source primitive (Issue #1382). Order
-        # [source, nonlocal] preserves byte-for-byte float-sum associativity with the pre-#1382
-        # closure; the obstacle term that used to sit between them contributed
-        # `(1/eps) * max(0, psi)` with `eps = 1e6`, i.e. 5e-07 at psi = 0.5, so its removal is
-        # visible in the last bits of any problem that set it -- and every such problem now
-        # raises at construction instead.
-        # The parts in the primitive's own order, source -> coupling -> nonlocal, the one order every consumer sums
-        # in: the coupling part (#1642) sits after the source, so a problem without it sums the other two in their
-        # pre-#1642 order, bit for bit.
         parts = _problem_hjb_source_terms(
             self._problem, self._m, self._u, t, x, self._problem.dt, self._binding, self._reader, hjb_step=hjb_step
         )
@@ -285,19 +207,7 @@ class ComposedHJBSource:
 
 
 def fp_source_is_active(problem: MFGProblem) -> bool:
-    """Whether this problem has an FP source at all, without composing one.
-
-    Exists so a caller that only needs the PREDICATE does not restate it. The strict-adjoint FP
-    path in ``block_iterators.py`` needs exactly that -- it refuses a source it has no route for
-    (#2207) -- and its first version restated ``problem.source_term_fp is not None`` inline, which
-    put a second owner on the predicate inside the change whose whole thesis is that composition
-    has one. The risk is not hypothetical: the sibling :func:`compose_hjb_source` read
-    ``obstacle`` until #2002 and reads ``coupling_cost`` since #1642, so a second copy drifts the
-    day this one grows a field.
-
-    Calling :func:`compose_fp_source` instead would work and says the wrong thing: it reads as an
-    evaluation, and it would bind an ``M_initial`` that ``_get_time_slice`` freezes in time.
-    """
+    """Whether this problem declares an FP source, without composing one."""
     return problem.source_term_fp is not None
 
 
@@ -306,20 +216,16 @@ def compose_fp_source(
     m_current: NDArray,
     v_current: NDArray,
 ) -> Callable[[float, NDArray], NDArray] | None:
-    """Compose problem-level FP source terms into a solver-level callable.
-
-    Reads ``source_term_fp`` from the problem, binds the current density and
-    value-function iterates, and returns a ``(t, x) -> array`` closure that
-    evaluates the source at the time-``t`` slices of ``m`` and ``v``.
+    """A problem's FP source, composed for its solver.
 
     Args:
-        problem: MFG problem definition carrying the extended PDE fields.
-        m_current: Density iterate ``(Nt+1, Nx)`` bound for time-``t`` slicing.
-        v_current: Value-function iterate ``(Nt+1, Nx)`` bound for time-``t``
-            slicing.
+        problem: The problem
+        m_current: The density iterate, shape (Nt+1, *shape)
+        v_current: The value function's iterate, of the same shape
 
     Returns:
-        Callable, or ``None`` if ``source_term_fp`` is not set.
+        A closure (t, x) -> array that evaluates ``source_term_fp`` with both iterates at the level whose time is
+        nearest to t, or None if the problem declares none
     """
     has_source = problem.source_term_fp is not None
 

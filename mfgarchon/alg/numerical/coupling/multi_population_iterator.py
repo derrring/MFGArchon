@@ -1,14 +1,8 @@
 """
-Multi-population Picard iterator for K-population MFG.
+Picard iteration for K populations that read one another's densities.
 
-Issue #910 Phase 2: Coordinates K single-population solves in the
-Picard fixed-point loop. Each iteration:
-  1. Solve K HJB equations (each sees all current densities)
-  2. Extract K drift fields via H_k.optimal_control()
-  3. Solve K FP equations
-  4. Damp each population's U and M (its `DampingPolicy`, #2997)
-
-Reuses standard HJB/FP solvers — this class only coordinates.
+A sweep solves the K HJB equations at the densities of the sweep's start, then the K FP equations, each at the control
+its own value function gives, and then damps each population's U and M.
 """
 
 from __future__ import annotations
@@ -56,15 +50,15 @@ logger = get_logger(__name__)
 
 
 def refuse_what_the_doors_cannot_pair(multi_problem: MultiPopulationProblem) -> None:
-    """Refuse, before the first sweep, what the doors cannot read row for row (#2335).
+    """Refuse, before the first sweep, what the doors cannot read row for row.
 
-    The iterator stacks one row of nodes per population and step, and its doors (the 1-D HJB residual and Jacobian, and
-    the 1-D FP velocity) hand a density term that declares ``cross_density`` every population's row at the same points
-    and step. So at two or more populations it refuses a grid of two or more dimensions; nodes that differ, compared
-    exactly; and a Hamiltonian with a term that declares the slot which is not a
-    ``SeparableHamiltonian`` or ``CongestionHamiltonian`` as the library ships it (`_why_not_as_it_ships`): the
-    library bodies of those two hand a declaring term the rows (`_takes_the_rows_path`). A time grid that differs is
-    refused by the solve, as on every route with a component axis (`refuse_components_off_one_grid`, #2997).
+    The iterator stacks one row of nodes per population and step, and its doors (the 1-D HJB residual and Jacobian,
+    and the 1-D FP velocity) hand a density term that declares ``cross_density`` every population's row at the same
+    points and step. So at two or more populations it refuses a grid of two or more dimensions; nodes that differ,
+    compared exactly; and a Hamiltonian with a term that declares the slot which is not a ``SeparableHamiltonian``
+    or ``CongestionHamiltonian`` as the library ships it (`_why_not_as_it_ships`): the library bodies of those two
+    hand a declaring term the rows (`_takes_the_rows_path`). A time grid that differs is refused by the solve, as
+    on every route with a component axis (`refuse_components_off_one_grid`).
     """
     K = multi_problem.K
     if K < 2:
@@ -115,20 +109,23 @@ def refuse_what_the_doors_cannot_pair(multi_problem: MultiPopulationProblem) -> 
 
 
 class MultiPopulationIterator:
-    """Picard iteration for K-population MFG.
+    """Picard sweeps over K populations, each with its own problem, HJB solver and FP solver.
+
+    With two or more populations every HJB solver is an ``HJBFDMSolver``, and the populations share one 1-D grid
+    and one time grid; the solve refuses anything else. A term of a population's Hamiltonian reads the others'
+    densities by declaring ``cross_density``.
 
     Parameters
     ----------
     multi_problem : MultiPopulationProblem
-        Container holding K single-population problems.
+        The K problems.
     hjb_solvers : list[BaseHJBSolver]
-        One HJB solver per population.
+        One per population.
     fp_solvers : list[BaseFPSolver]
-        One FP solver per population.
+        One per population.
     damping : DampingPolicy | None
-        Each population's damping of U and M, a `DampingPolicy` (#2997), applied per population: under
-        Aitken relaxation every population has its own factor. None is ``DampingPolicy.constant(0.5)``: both fields
-        damped from the first sweep.
+        Each population's damping of U and M, applied per population: under Aitken relaxation every population has
+        its own factor. None is ``DampingPolicy.constant(0.5)``: both fields damped from the first sweep.
 
     Examples
     --------
@@ -142,8 +139,8 @@ class MultiPopulationIterator:
     >>> result.M  # K densities, of the same shape
     """
 
-    #: The mass this route's model conserves, the populations exchange none: what its result's `mass_conservation_error` and its FP-output
-    #: rule's magnitude both read (`MassInvariant`; #3002 class line 1, review 3's B1)
+    #: The mass this route's model conserves, the populations exchange none: what its result's `mass_conservation_error`
+    #: and its FP-output rule's magnitude both read (`MassInvariant`)
     MASS_INVARIANT: ClassVar[MassInvariant] = MassInvariant.EACH
 
     def __init__(
@@ -153,7 +150,7 @@ class MultiPopulationIterator:
         fp_solvers: list[BaseFPSolver],
         damping: DampingPolicy | None = None,
     ):
-        for population in multi_problem.populations:  # it reaches no base (#3018)
+        for population in multi_problem.populations:  # It reaches no base
             refuse_what_this_route_does_not_read(population, type(self))
         self.multi_problem = multi_problem
         self.hjb_solvers = hjb_solvers
@@ -166,8 +163,7 @@ class MultiPopulationIterator:
             raise ValueError(f"Need {K} HJB solvers, got {len(hjb_solvers)}")
         if len(fp_solvers) != K:
             raise ValueError(f"Need {K} FP solvers, got {len(fp_solvers)}")
-        # RFC #1574 C14 / Issue #1603: each population HJB-FP pair is an adjoint pair; guard every
-        # pair, not just population 0, against silent sigma desync.
+        # Each population's pair is checked: one volatility, one geometry, and a pair a coupled solve accepts
         for _k in range(K):
             assert_paired_solver_sigma(hjb_solvers[_k], fp_solvers[_k], f"MultiPopulationIterator[population {_k}]")
             assert_paired_solver_geometry(
@@ -180,14 +176,12 @@ class MultiPopulationIterator:
                 hjb_solvers[_k], fp_solvers[_k], f"MultiPopulationIterator[population {_k}]"
             )
 
-        # Issue #1043: each FP solver's solve_fp_system signature, so the drift/potential convention is resolved via the
-        # shared resolve_fp_drift_kwargs (same as single-pop); and #2666's HJB twin, for the population's source. Both
-        # through the one reader every coupled route builds with, which refuses one it cannot read (#2209).
+        # The solvers' signatures: the FP's, by which `resolve_fp_drift_kwargs` hands it the value function, and the
+        # HJB's, for the population's source. One that cannot be read is refused
         self._fp_sig_params: list[set[str]] = [solver_signature(fp, "FP") for fp in fp_solvers]
         self._hjb_sig_params: list[set[str]] = [solver_signature(h, "HJB") for h in hjb_solvers]
 
-        # Issue #1489 (S1): per-population FP drift-input convention, parallel to _fp_sig_params, so
-        # resolve_fp_drift_kwargs routes each population by convention rather than param presence.
+        # Each population's FP solver's declared reading of its drift input, a velocity or a potential
         self._fp_drift_convention: list[DriftConvention | None] = [
             getattr(fp, "_drift_convention", None) for fp in fp_solvers
         ]
@@ -199,25 +193,25 @@ class MultiPopulationIterator:
         tolerance: float = 1e-6,
         absolute_tolerance: float | None = None,
     ) -> SolverResult:
-        """Run Picard iteration over K populations.
+        """Run the sweeps.
 
         ``tolerance`` bounds the largest relative L2 change of a sweep, over populations and fields, each
-        population's in its own problem's measure (docs/user/CONVENTIONS.md § 9). ``absolute_tolerance``,
-        if given, must also bound the largest absolute change (#2555).
+        population's in its own problem's measure (docs/user/CONVENTIONS.md § 9). ``absolute_tolerance``, if given,
+        must also bound the largest absolute change.
 
         Returns
         -------
         SolverResult
-            U and M of shape (K, Nt+1, *shape), population k's at ``U[k]`` and ``M[k]``, and ``components`` K (#2997).
-            Its ``mass_conservation_error`` is the worst population's drift, since the populations exchange no mass; each
-            population's own is in ``metadata["per_component"]``. On a diverged HJB, each population the sweep solved
-            holds that HJB output as its U, the diverged population's with its NaN kept (#1718); the later populations'
-            U, and every M, are the iterate after the last finite sweep.
+            U and M of shape (K, Nt+1, *shape), population k's at ``U[k]`` and ``M[k]``, and ``components`` K. Its
+            ``mass_conservation_error`` is the worst population's drift, since the populations exchange no mass;
+            each population's own is in ``metadata["per_component"]``. On a diverged HJB, each population the sweep
+            solved holds that HJB output as its U, the diverged population's with its NaN kept; the later
+            populations' U, and every M, are the iterate after the last finite sweep.
         """
         refuse_a_capped_exit_in_a_coupled_solve(self.fp_solvers, "MultiPopulationIterator.solve")
         K = self.multi_problem.K
-        # The terminal coupling is single-population (#1642, the user's ruling 5): with more than one population this
-        # loop couples them through the stacked densities it hands each HJB as its cross-density.
+        # The terminal coupling is single-population: with more than one population this loop couples them through the
+        # stacked densities it hands each HJB as its cross-density.
         coupled = [k for k in range(K) if self.multi_problem.get_population(k).declared_terminal_coupling is not None]
         if coupled:
             raise NotImplementedError(
@@ -229,10 +223,9 @@ class MultiPopulationIterator:
             )
         refuse_what_the_doors_cannot_pair(self.multi_problem)
 
-        # Each population's iterate from its one owner (#2997): its layout, the grid's shape or, for one population on a
-        # mesh, the pair's DOF count, and its cold start, u(T) at m(0) in every row of U and m(0) with the FP's
-        # prescribed values in M (#2991). Its u(T) is the terminal datum's one owner, read through the population's HJB
-        # solver's binding (#1642); no population carries a terminal coupling (refused above).
+        # Each population's iterate from its one owner: its layout, the grid's shape or, for one population on a mesh,
+        # the pair's DOF count, and its cold start, u(T) at m(0) in every row of U and m(0) with the FP's prescribed
+        # values in M. Its u(T) is read through the population's HJB solver's binding.
         states = [
             IterationState(
                 self.multi_problem.get_population(k),
@@ -255,7 +248,7 @@ class MultiPopulationIterator:
             U_k, M_k = state.start()
             U.append(U_k)
             M.append(M_k)
-        # One damping run per population: Aitken relaxation reads its own corrections (#2997 rulings 5 and 9).
+        # One damping run per population: Aitken relaxation reads its own corrections.
         runs = [DampingRun(self.damping) for state in states]
 
         from mfgarchon.utils.convergence import sweep_change, worst_sweep_change
@@ -266,33 +259,28 @@ class MultiPopulationIterator:
         measures = [p.spatial_measure() for p in populations]
         dts = [p.dt for p in populations]
 
-        # Picard iteration. Every sweep run is recorded, a diverged one as NaN, so a diverged solve's final change is not
-        # the last finite sweep's: the #1672 shape, the best-looking number attached to the worst solve (#2997).
+        # Every sweep run is recorded, a diverged one as NaN, so that a diverged solve's final change is not the last
+        # finite sweep's.
         converged = False
         record = SweepRecord(K)
         density = DensityRecord()
-        # The reason a spent budget reports, on every route (#3002, ruling 2)
+        # The reason a spent budget reports, on every route
         reason = BUDGET_SPENT
-        # The FP-output rule every coupled route reads, on the mass the route conserves (#2997; #3002 class line 1, the
-        # user's ruling of 2026-11-27 and review 3's B1). Stage 2b moves it into the coupled driver.
+        # The FP-output rule every coupled route reads, on the mass this route conserves
         fp_output_rule = FPOutputRule([measure.l1 for measure in measures], self.MASS_INVARIANT)
-        # The tolerances' one rule (#2922), read before the first sweep
+        # The tolerances' one rule, read before the first sweep
         tolerance = validate_tolerance(tolerance, type(self).__name__)
         absolute_tolerance = validate_tolerance(
             absolute_tolerance, type(self).__name__, "absolute_tolerance", optional=True
         )
-        for iteration in range(validate_budget(max_iterations, type(self).__name__)):  # #3002 class line 2
-            # The owner's refusals answer at every sweep, so a BC changed during the solve is refused at the next one
-            # (#3005; #3002 stage 2a, ruling A). Stage 2b moves this call into the coupled driver.
+        for iteration in range(validate_budget(max_iterations, type(self).__name__)):
+            # The owner's refusals answer at every sweep, so a BC changed during the solve is refused at the next one.
             for state in states:
                 state.read_owner()
             M_old = [m.copy() for m in M]
-            # The value function is half of the coupled unknown and was never captured, so the
-            # convergence test below could not see it (#1684 item 5). A Picard sweep can settle m
-            # while u is still moving -- #1914 records exactly that shape.
+            # The value function is half of the unknown: a sweep can settle m while u is still moving.
             U_old = [u.copy() for u in U]
 
-            # Validate all populations have hamiltonian_class
             for k in range(K):
                 if self.multi_problem.get_population(k).hamiltonian_class is None:
                     raise ValueError(
@@ -300,31 +288,24 @@ class MultiPopulationIterator:
                         "has no hamiltonian_class. Cannot compute drift velocity."
                     )
 
-            # Build per-timestep stacked density for cross-coupling.
-            # m_all_per_t[n] = concat(M[0][n], M[1][n], ..., M[K-1][n])
+            # Every population's density in one array, level by level: m_all[n] = (M[0][n], ..., M[K-1][n])
             m_all = np.concatenate(M, axis=-1)  # (Nt+1, K*Nx)
 
-            # Step 1: Solve K HJB equations, each population's into its own slot: the map's output, before damping.
-            # `break` inside the loop below leaves only the population loop; this carries the stop
-            # out to the Picard loop (#1718).
+            # The K HJB equations, each output into its own slot, before damping. `break` leaves only the loop over the
+            # populations; ``diverged_population`` carries the stop out to the sweeps' loop.
             diverged_population = None
             U_map: list = [None] * K
             terminals: list = [None] * K
             for k in range(K):
                 solver_k = self.hjb_solvers[k]
-                # u(T) at the density this population's HJB solve uses, g, since a terminal coupling is refused above:
-                # the solve and the write-back after the update both read it.
+                # u(T) at the density this population's HJB solve uses: the solve and the write-back after the update
+                # both read it.
                 U_terminal_k = terminals[k] = states[k].terminal_at(M[k][-1])
 
-                # Issue #1071 (lock-faithful): pass the stacked cross-density trajectory ``m_all``
-                # directly. The HJB solver indexes it at each integer timestep and hands it to the
-                # population's own Hamiltonian beside ``M[k]``, its own density, which is what ``m``
-                # holds there (#2335); a term reads the stack by declaring ``cross_density``. No
-                # BoundHamiltonian wrapper and no round(t/dt). Only
-                # HJBFDMSolver threads this today (Issue #1157); other backends would silently
-                # decouple (their solve reads the uncoupled ``problem.hamiltonian_class``), so fail
-                # loud for K>1. K==1 has no cross-coupling: a standalone solve is byte-identical,
-                # so no cross-density is sent regardless of backend.
+                # The HJB solver indexes ``m_all`` at each time step and hands the level to the population's own
+                # Hamiltonian as ``cross_density``, beside its own density, which is ``m`` there. Only HJBFDMSolver
+                # does. Another solver would leave the populations uncoupled with no error, so it is refused for K >
+                # 1. With K = 1 there is no other density, and none is handed over.
                 honors_cross_density = getattr(solver_k, "_honors_multipop_cross_density", False)
                 if K > 1 and not honors_cross_density:
                     raise NotImplementedError(
@@ -333,8 +314,8 @@ class MultiPopulationIterator:
                         "not thread the cross-density trajectory into solve_hjb_system and "
                         "would silently decouple. Use HJBFDMSolver for multi-population MFG."
                     )
-                # Issue #2666: the population's own source, composed from the iterates this sweep starts
-                # from -- the previous U, as every single-population loop binds it (#1259).
+                # The population's own source, composed from the iterates this sweep starts from, the previous U among
+                # them
                 hjb_kwargs = hjb_solve_kwargs(
                     populations[k],
                     self._hjb_sig_params[k],
@@ -343,7 +324,7 @@ class MultiPopulationIterator:
                     U=U[k],
                     binding=hjb_coupling_binding(solver_k),
                 )
-                # Every array handed to a solver is copied (`call_handed`, #3002 class line 7)
+                # Every array handed to a solver is copied (`call_handed`)
                 if honors_cross_density:
                     U_map[k] = call_handed(
                         solver_k.solve_hjb_system,
@@ -356,11 +337,9 @@ class MultiPopulationIterator:
                 else:
                     U_map[k] = call_handed(solver_k.solve_hjb_system, M[k], U_terminal_k, U[k], **hjb_kwargs)
 
-                # Issue #1718: check before the NEXT population is solved, not after the loop. Every
-                # population's HJB is solved before any FP runs, so one population's NaN would reach
-                # every other population's coupling source through `m_all` before anything noticed.
-                # This sweep's map output is published for the populations solved so far, the diverged one's as the
-                # guard returns it; the later populations keep the previous iterate.
+                # Checked before the next population is solved, so that the stop names the HJB solve that diverged, and
+                # no other solve reads its output. This sweep's output is published for the populations solved so far,
+                # the diverged one's as the guard returns it; the later populations keep the previous iterate.
                 diverged = diverged_value_function(
                     U_map[k],
                     U_terminal_k,
@@ -380,19 +359,14 @@ class MultiPopulationIterator:
                 record.diverged()
                 break
 
-            # Step 2: Solve K FP equations. The FP drift/potential convention is single-sourced
-            # through resolve_fp_drift_kwargs (Issue #1043), identical to the single-population
-            # FixedPointIterator — so a K=1 multi-population solve matches single-pop. Issue #1071
-            # (lock-faithful): the population's OWN (unbound) Hamiltonian is passed as h_class plus,
-            # at two or more populations, the stacked cross-density trajectory m_all, as at the HJB
-            # step; the velocity (non-smooth H) reads its own density as m and every population's as
-            # cross_density, at the faces (#2335) — no
-            # BoundHamiltonian wrapper, no round(t/dt). Smooth-separable H takes the potential_field=U
-            # path (cross-coupling enters via the HJB only). Network problems keep the U-as-drift
-            # path (FPNetworkSolver extracts rates internally).
+            # The K FP equations. `resolve_fp_drift_kwargs` hands each value function over as the potential or the
+            # velocity that the FP solver declares it reads, as for one population. A velocity is computed from the
+            # population's own Hamiltonian, which reads its own density as ``m`` and, at two or more populations, every
+            # population's as ``cross_density``, at the faces. A smooth separable H takes the potential, and the
+            # coupling then enters through the HJB alone. A network solver takes U and computes its own rates.
             from .fixed_point_utils import resolve_fp_drift_kwargs
 
-            # One slot per population for the FP solver's own output, before damping (#1684 item 6/7).
+            # One slot per population for the FP solver's output, before damping
             M_map: list = [None] * K
 
             for k in range(K):
@@ -400,8 +374,7 @@ class MultiPopulationIterator:
                 m0_k = states[k].m0
                 H_k = prob_k.hamiltonian_class
                 fp_k = self.fp_solvers[k]
-                # Issue #2666: the population's FP source, composed from the density this solve replaces
-                # and the value function it consumes -- the new U, as FixedPointIterator binds it.
+                # The population's FP source, composed from the density this solve replaces and the new U
                 fp_kwargs = fp_solve_kwargs(prob_k, self._fp_sig_params[k], type(fp_k).__name__, M=M[k], U=U_map[k])
 
                 if prob_k.is_network:
@@ -422,24 +395,14 @@ class MultiPopulationIterator:
                     )
                     M_new_k = call_handed(fp_k.solve_fp_system, m0_k, show_progress=False, **drift_kwargs, **fp_kwargs)
 
-                # The UNDAMPED map output is what the convergence test needs; see the block below.
                 M_map[k] = M_new_k
 
-            # Check convergence on BOTH fields, and on the MAP's residual rather than the damped
-            # step.
+            # The sweep's output against its input, before damping: after damping the change is theta times this one, so
+            # the damping factor would buy the verdict. Both fields are judged, each population's by its relative L2
+            # change in its own problem's measure, and the criterion takes the largest.
             #
-            # The map's output against the sweep's input, `U_map[k] - U_old[k]` and `M_map[k] - M_old[k]`, NOT the
-            # damped step: the damped update is `theta * map + (1 - theta) * old`, so the damped step is identically
-            # `theta` times the map's and the reported error would scale with the damping. That is #1684 items 6 and
-            # 7 -- "turning damping down makes anything converge". An earlier version of this block measured the damped
-            # step and so reintroduced it here: measured on the cross-coupled 2-population fixture at relaxation 0.01,
-            # it reported converged=True at sweep 2 with a true residual 45-61x the tolerance.
-            #
-            # #2555: each population's change is its relative L2 change in its OWN problem's measure,
-            # and the criterion is the single-population one, fed the max over populations -- so u and
-            # m no longer meet one tolerance in their own units.
-            # The FP-output rule, before the change is measured, which refuses a non-finite one (#2578). A stop publishes
-            # the sweep's HJB and FP outputs (ruling E).
+            # The FP-output rule, before the change is measured, which refuses a non-finite one. A stop publishes the
+            # sweep's HJB and FP outputs.
             stop = fp_output_rule.stop(M_map, M_old, site="MultiPopulationIterator", iteration=iteration)
             if stop is not None:
                 U[:], M[:] = U_map, M_map
@@ -463,13 +426,13 @@ class MultiPopulationIterator:
             )
             # A met criterion ends the solve at the pair it judged; the update of that pair is judged by no sweep.
             if not met:
-                # Damping, per population and field (the policy, #2997), then the write-back: level 0 to m(0), and U's
-                # terminal row to the u(T) this sweep's HJB solve was given.
+                # Damping, per population and field, then the write-back: level 0 to m(0), and U's terminal row to the
+                # u(T) this sweep's HJB solve was given
                 for k in range(K):
                     U_k, M_k = runs[k].update(iteration, U_old[k], U_map[k], M_old[k], M_map[k])
                     U[k], M[k] = states[k].write_back(U_k, M_k, terminals[k])
                 density.updates += 1
-                # The post-update rule every coupled route reads (#3002 class line 1); a stop publishes the iterate it judged
+                # The post-update rule every coupled route reads; a stop publishes the iterate it judged
                 stop = updated_iterate_stop(
                     U, M, producer="by the sweep's update", site="MultiPopulationIterator", iteration=iteration
                 )
