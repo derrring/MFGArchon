@@ -265,13 +265,6 @@ class _MeshGeneratorBase(UnstructuredMesh):
         bodies = model.getEntities(top)
         if not set(bodies) <= set(occ.getEntities(top)):
             refuse("Holes are cut from a geometry built with gmsh.model.occ, and geometry_func built another kind.")
-        if top == 2 and any(len(model.getAdjacencies(2, body)[0]) for _, body in bodies):
-            refuse("A Mesh2D cuts holes from a surface that bounds no solid, and this geometry holds a solid's faces.")
-        if top == 2 and self._sides_cross(bodies):
-            refuse(
-                "Two sides of the domain cross, or meet between their ends, so it has no inside to cut a hole from. "
-                "A polygon's vertices go in order around the boundary."
-            )
         tools = []
         for number, hole in enumerate(self.holes):
             tool = self._create_hole_gmsh(hole)
@@ -315,22 +308,6 @@ class _MeshGeneratorBase(UnstructuredMesh):
             if now:
                 model.addPhysicalGroup(dim, now, tag)
                 model.setPhysicalName(dim, tag, name)
-
-    @staticmethod
-    def _sides_cross(surfaces: list[tuple[int, int]]) -> bool:
-        """Whether two of the surfaces' curves cross, or meet away from an end. Joining a copy of the curves then leaves one
-        in several pieces, or two sharing a piece."""
-        import gmsh
-
-        occ = gmsh.model.occ
-        curves = sorted(set(gmsh.model.getBoundary(surfaces, combined=False, oriented=False)))
-        if len(curves) < 2:
-            return False
-        before = set(occ.getEntities())
-        _, became = occ.fragment(occ.copy(curves), [])
-        occ.remove(sorted(set(occ.getEntities()) - before, reverse=True))
-        pieces = [piece for of in became for piece in of if piece[0] == 1]
-        return not len(pieces) == len(set(pieces)) == len(curves)
 
     @staticmethod
     def _overlaps(bodies: list[tuple[int, int]], hole: tuple[int, int]) -> bool:

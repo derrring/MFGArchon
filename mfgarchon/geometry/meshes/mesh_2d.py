@@ -40,13 +40,12 @@ class Mesh2D(_MeshGeneratorBase):
         Args:
             domain_type: rectangle, "circle", "polygon", "custom", "cad_import"
             bounds: (xmin, xmax, ymin, ymax) of a "rectangle", by default the unit square; any other type refuses it
-            holes: The holes, a list of {"type": "circle", "center": (x, y), "radius": r} and
-                {"type": "rectangle", "bounds": (xmin, xmax, ymin, ymax)}. Each overlaps the domain
+            holes: The holes of a "rectangle" or a "circle", a list of {"type": "circle", "center": (x, y), "radius": r}
+                and {"type": "rectangle", "bounds": (xmin, xmax, ymin, ymax)}. Each overlaps the domain. Another domain
+                type refuses them: draw such a domain with its holes in a geometry_func, with gmsh.model.occ.cut
             mesh_size: Target mesh element size
             **kwargs: The domain type's own keywords; any other is refused. "circle" reads center and radius, "polygon"
-                vertices, in order around the boundary, "custom" geometry_func, "cad_import" cad_file. With holes,
-                geometry_func builds with gmsh.model.occ, and a mesh size it sets on a point or a curve does not
-                survive the cut.
+                vertices, in order around the boundary, "custom" geometry_func, "cad_import" cad_file.
         """
         super().__init__(
             dimension=2,
@@ -166,25 +165,23 @@ class Mesh2D(_MeshGeneratorBase):
         """Create polygonal domain in Gmsh."""
         import gmsh
 
-        draw = self._kernel()
-
         # Create points
         points = []
         for x, y in self.vertices:
-            points.append(draw.addPoint(x, y, 0.0))
+            points.append(gmsh.model.geo.addPoint(x, y, 0.0))
 
         # Create lines
         lines = []
         for i in range(len(points)):
             next_i = (i + 1) % len(points)
-            lines.append(draw.addLine(points[i], points[next_i]))
+            lines.append(gmsh.model.geo.addLine(points[i], points[next_i]))
 
         # Create curve loop and surface
-        curve_loop = draw.addCurveLoop(lines)
-        surface = draw.addPlaneSurface([curve_loop])
+        curve_loop = gmsh.model.geo.addCurveLoop(lines)
+        surface = gmsh.model.geo.addPlaneSurface([curve_loop])
 
         # Add physical groups
-        draw.synchronize()
+        gmsh.model.geo.synchronize()
         gmsh.model.addPhysicalGroup(1, lines, 1)  # Boundary
         gmsh.model.addPhysicalGroup(2, [surface], 1)  # Domain
 
@@ -214,6 +211,14 @@ class Mesh2D(_MeshGeneratorBase):
 
         if not gmsh.model.getEntities(2):
             raise ValueError("No surfaces found in CAD file")
+
+    def _refuse_an_unknown_hole(self) -> None:
+        if self.holes and self.domain_type not in ("rectangle", "circle"):
+            raise ValueError(
+                f"Mesh2D cuts holes from a 'rectangle' or a 'circle', and this domain is a {self.domain_type!r}. Draw it "
+                f"with its holes in a geometry_func (domain_type='custom'), with gmsh.model.occ.cut."
+            )
+        super()._refuse_an_unknown_hole()
 
     def _create_hole_gmsh(self, hole: dict[str, Any]) -> tuple[int, int]:
         import gmsh

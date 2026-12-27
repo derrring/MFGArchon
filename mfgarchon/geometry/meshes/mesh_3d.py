@@ -55,7 +55,7 @@ class Mesh3D(_MeshGeneratorBase):
                 center, radius, height and axis, "polyhedron" vertices and faces, "custom" geometry_func, "cad_import"
                 cad_file. For "custom", geometry_func builds the geometry in gmsh, and bodies in it that touch or
                 overlap must be joined there, with gmsh.model.occ.fragment. With holes, geometry_func builds with
-                gmsh.model.occ, and a mesh size it sets on a point, a curve or a face does not survive the cut.
+                gmsh.model.occ, and a size that gmsh.model.mesh sets on a point, a curve or a face does not survive the cut.
         """
         super().__init__(
             dimension=3,
