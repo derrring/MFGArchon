@@ -148,7 +148,7 @@ OWNER_ARGUMENTS = {
     "alg/numerical/hjb_solvers/base_hjb.py": {"_refuse_a_non_finite_hjb_term": {"points[bad]"}},
     "alg/numerical/hjb_solvers/hjb_gfdm.py": {"HJBGFDMSolver._solve_backward_howard": {"_pts"}},
     "alg/numerical/hjb_solvers/hjb_howard.py": {"HJBHowardSolver._howard_step": {"pts"}},
-    "core/hamiltonian.py": {"_state_x": {"state.x"}},
+    "core/hamiltonian.py": {"_state_x": {"x"}},
     "core/mfg_components.py": {"ConditionsMixin._condition_on_grid": {"grid"}},
     "core/mfg_problem.py": {"_call_problem_source": {"coordinates"}},
     "core/stochastic/stochastic_problem.py": {"StochasticMFGProblem.g_conditional": {"x"}},

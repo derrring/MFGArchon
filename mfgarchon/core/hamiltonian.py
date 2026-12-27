@@ -1130,7 +1130,8 @@ class HEvalState:
         ``SeparableHamiltonian`` or ``CongestionHamiltonian`` as the library ships it (`_takes_the_rows_path`), never a
         family method (#2335).
 
-    Each array is held as a read-only view of the one given (`as_handed`), since a method the user wrote reads it.
+    A method the user wrote reads it, so each read of an array gives a read-only copy of its own (`as_handed`): what one
+    method writes reaches neither the solver's array nor the next method that reads the state.
     """
 
     t: float
@@ -1139,9 +1140,8 @@ class HEvalState:
     m: float | NDArray
     cross_density: NDArray | None = None
 
-    def __post_init__(self) -> None:
-        for name in ("x", "p", "m", "cross_density"):
-            object.__setattr__(self, name, as_handed(getattr(self, name)))
+    def __getattribute__(self, name: str) -> Any:
+        return as_handed(super().__getattribute__(name))
 
     @property
     def grad_u(self) -> NDArray:
@@ -1249,11 +1249,13 @@ def _state_x(state: HEvalState) -> tuple[Any, ...]:
     """``state.x`` as a body reads it. Where ``p`` is one point's, of shape ``(d,)``, ``x`` is that one point, a tuple of
     scalars at ``d = 1`` too; otherwise a coordinate tuple, with ``d`` the last axis of ``p`` (#2875). A coordinate tuple
     is taken as it is."""
-    if isinstance(state.x, tuple):
-        return state.x
-    if np.ndim(state.p) == 1 and np.ndim(state.x) <= 1:
-        return point_tuple(state.x)
-    return coordinate_tuple(state.x, np.shape(state.p)[-1])
+    x = state.x
+    if isinstance(x, tuple):
+        return x
+    p_shape = np.shape(state.p)
+    if len(p_shape) == 1 and np.ndim(x) <= 1:
+        return point_tuple(x)
+    return coordinate_tuple(x, p_shape[-1])
 
 
 @dataclass(frozen=True)

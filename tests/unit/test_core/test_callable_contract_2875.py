@@ -24,6 +24,7 @@ from mfgarchon.core.coupling_costs import PotentialCost
 from mfgarchon.core.hamiltonian import (
     CongestionHamiltonian,
     HamiltonianBase,
+    HEvalState,
     QuadraticControlCost,
     SeparableHamiltonian,
     refuse_a_hamiltonian_whose_reads_disagree,
@@ -190,35 +191,49 @@ def _halves(array, value):
     return value
 
 
-class _WritingControl(SeparableHamiltonian):
-    """The library's Hamiltonian with a control the user wrote, which writes into the density it is handed."""
+def _halves_unchecked(array, value):
+    """The same write by a route on which numpy does not ask the array's flag."""
+    if np.ndim(array):
+        np.multiply.at(array, np.indices(array.shape, sparse=True), 0.5)
+    return value
+
+
+def _only_reads(array, value):
+    return value
+
+
+class _Written(SeparableHamiltonian):
+    """The library's Hamiltonian with two methods the user wrote: the control writes into the density it is handed, and
+    the value into the momentum, which ``dp`` reads next."""
+
+    def __init__(self, *, control=_only_reads, value=_only_reads):
+        super().__init__(QuadraticControlCost(1.0))
+        self._write = {"control": control, "value": value}
 
     def optimal_control(self, t, x, p, m):
-        return _halves(m, super().optimal_control(t=t, x=x, p=p, m=m))
+        return self._write["control"](m, super().optimal_control(t=t, x=x, p=p, m=m))
+
+    def __call__(self, t, x, p, m):
+        return self._write["value"](p, super().__call__(t=t, x=x, p=p, m=m))
 
 
-class _WritingCost:
-    """F[m] = int m^2 / 4, whose energy halves the density it is handed to return its derivative."""
+class _HalfOfM:
+    """F[m] = int m^2 / 4, whose derivative is read through ``write``."""
 
-    def __init__(self, weights=None):
-        self.weights = weights
+    def __init__(self, write, weights=None):
+        self.write, self.weights = write, weights
 
     def bind(self, problem):
-        return _WritingCost(np.asarray(problem.spatial_measure().weights, dtype=float).ravel())
+        return _HalfOfM(self.write, np.asarray(problem.spatial_measure().weights, dtype=float).ravel())
 
     def energy(self, m, *, t=0.0):
         return 0.25 * float(np.sum(self.weights * m**2))
 
     def flat_derivative(self, m, *, t=0.0):
-        return _halves(m, m)
+        return self.write(m, 0.5 * m)
 
     def second_variation(self, m, *, t=0.0):
         return None
-
-
-def _halving_coupling(m):
-    m *= 0.5
-    return m
 
 
 def _solved(*, hamiltonian=None, volatility=0.3, coupling_cost=None, terminal_coupling=None, **sources):
@@ -226,29 +241,42 @@ def _solved(*, hamiltonian=None, volatility=0.3, coupling_cost=None, terminal_co
     costs = {"coupling_cost": coupling_cost, "terminal_coupling": terminal_coupling}
     model = Model(hamiltonian=H, volatility=volatility, **costs)
     conditions = Conditions(u_terminal=lambda x: 0.1 * x[0], m_initial=lambda x: 1.0, T=0.2)
-    return MFGProblem(model=model, domain=_grid(), conditions=conditions, Nt=4, **sources).solve(verbose=False)
+    result = MFGProblem(model=model, domain=_grid(), conditions=conditions, Nt=4, **sources).solve(verbose=False)
+    return np.stack([result.U, result.M])
 
 
-def _moved_particles():
-    drift = lambda t, x, m: _halves(x[0], 0.0 * x[0])  # noqa: E731
+def _coupled(write):
+    H = SeparableHamiltonian(
+        QuadraticControlCost(1.0), coupling=lambda m: write(m, 0.5 * m), coupling_dm=lambda m: 0.5 * np.ones_like(m)
+    )
+    return _solved(hamiltonian=H)
+
+
+def _moved_particles(write):
+    drift = lambda t, x, m: write(x[0], 0.0 * x[0])  # noqa: E731
     return FPParticleSolver(_problem(), num_particles=50, seed=0).solve_fp_system(np.ones(11), drift_field=drift)
+
+
+def _value_and_gradient(write):
+    p = np.linspace(-1.0, 1.0, 5)[:, None]
+    both = _Written(value=write).evaluate(
+        HEvalState(t=0.0, x=np.linspace(0.0, 1.0, 5)[:, None], p=p, m=np.ones(5)), 0.3
+    )
+    return np.stack([both.H, both.dH_dp.ravel(), p.ravel()])
 
 
 @pytest.mark.parametrize(
     "run",
     [
-        lambda: _solved(
-            hamiltonian=SeparableHamiltonian(
-                QuadraticControlCost(1.0), coupling=_halving_coupling, coupling_dm=lambda m: 0.5 * np.ones_like(m)
-            )
-        ),
-        lambda: _solved(volatility=lambda t, x, m: _halves(m, 0.3 + 0.0 * x[0])),
-        lambda: _solved(source_term_hjb=lambda t, x, v, m: _halves(v, 0.1 * x[0])),
-        lambda: _solved(source_term_fp=lambda t, x, v, m: _halves(m, 0.0 * x[0])),
-        lambda: _solved(hamiltonian=_WritingControl(QuadraticControlCost(1.0))),
-        lambda: _solved(coupling_cost=_WritingCost()),
-        lambda: _solved(terminal_coupling=_WritingCost()),
+        _coupled,
+        lambda write: _solved(volatility=lambda t, x, m: write(m, 0.3 + 0.0 * x[0])),
+        lambda write: _solved(source_term_hjb=lambda t, x, v, m: write(v, 0.1 * x[0])),
+        lambda write: _solved(source_term_fp=lambda t, x, v, m: write(m, 0.0 * x[0])),
+        lambda write: _solved(hamiltonian=_Written(control=write)),
+        lambda write: _solved(coupling_cost=_HalfOfM(write)),
+        lambda write: _solved(terminal_coupling=_HalfOfM(write)),
         _moved_particles,
+        _value_and_gradient,
     ],
     ids=[
         "a coupling's m",
@@ -259,13 +287,16 @@ def _moved_particles():
         "a coupling cost's m",
         "a terminal coupling's m",
         "a particle drift's x",
+        "one state two methods read",
     ],
 )
-def test_a_body_that_writes_into_an_array_it_is_handed_is_refused(run):
-    """The solve goes on with the array it hands, so a write that went through would give another problem's answer, with
-    ``converged`` True for the coupling. Each row is one way a solve reaches a body the user wrote."""
+def test_a_body_that_writes_into_an_array_it_is_handed_moves_no_answer(run):
+    """The solve goes on with the array it hands, so a write that reached it would give another problem's answer, with
+    ``converged`` True for the coupling. An ordinary write is refused; one numpy does not check stays in the body's copy.
+    Each row is one way a body the user wrote is reached."""
     with pytest.raises(ValueError, match="read-only"):
-        run()
+        run(_halves)
+    np.testing.assert_array_equal(run(_halves_unchecked), run(_only_reads))
 
 
 def test_a_body_that_reads_an_attribute_the_tuple_does_not_have_is_refused_by_name():
@@ -1131,7 +1162,7 @@ def test_a_batch_that_differs_at_one_row_of_many_is_refused_at_that_row():
 
 
 def test_a_masked_array_is_handed_as_a_masked_array():
-    """A body that reads a masked ``mu`` by its mask is handed a masked array: the read-only view keeps the array's type."""
+    """A body that reads a masked ``mu`` by its mask is handed a masked array: the copy keeps the array's type."""
     held = np.ma.masked_array([1.0, 2.0, 3.0], mask=[False, True, False])
 
     def masked_count(t, x, mu):

@@ -33,10 +33,10 @@ _HELD = "held by a built problem"
 
 
 def as_handed(value: Any) -> Any:
-    """``value`` as a body the user wrote is handed it: an array as a view that refuses a write, a tuple's entries too, so
-    a body that writes into one raises at its own line instead of changing an array the solve goes on with. The view
-    shares the array's memory: nothing is copied, and the library goes on writing into its own. A write that does not ask
-    numpy's flag, as ``np.add.at``'s, still goes through."""
+    """``value`` as a body the user wrote is handed it: an array as a read-only copy, a tuple's entries too. A body that
+    writes into one raises at its own line, and a write that does not ask numpy's flag, as ``np.add.at``'s, stays in the
+    copy, so no body changes an array the solve goes on with. An array that is read-only already is copied too, since
+    two bodies may read it."""
     if isinstance(value, tuple):
         entries = tuple(map(as_handed, value))
         return (
@@ -44,8 +44,8 @@ def as_handed(value: Any) -> Any:
             if all(new is old for new, old in zip(entries, value, strict=True))
             else tuple.__new__(type(value), entries)
         )
-    if isinstance(value, np.ndarray) and value.flags.writeable:
-        value = value.view()
+    if isinstance(value, np.ndarray):
+        value = value.copy(order="K")
         value.flags.writeable = False
     return value
 
