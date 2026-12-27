@@ -693,7 +693,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             volatility: The SDE volatility Sigma in dX = alpha dt + Sigma dW (#2375 ruling 6).
                 Held as supplied on ``problem.volatility``; the PDE diffusion
                 A = 1/2 Sigma Sigma^T is derived from it on ``problem.diffusion``.
-                - None (and no diffusion=): deterministic, Sigma = 0
+                - None (and no diffusion=): deterministic, Sigma = 0. Not with model=, where the `Model` holds the
+                  volatility and its default
                 - float: constant isotropic sigma
                 - ndarray: needs ``volatility_kind`` -- there is no default
                 - Callable: state-dependent Sigma(t, x, m)
@@ -945,8 +946,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # After this block `vola_value` is the SDE volatility Sigma, as supplied or as implied by D.
         if volatility is not None:
             # Issue #1077 (case 3): reject a NEGATIVE scalar volatility (fail-fast). A scalar 0 is
-            # the legitimate deterministic value, identical to passing nothing, so
-            # MFGProblem(volatility=other.volatility) from a deterministic `other` does not raise.
+            # the legitimate deterministic value, so MFGProblem(volatility=other.volatility) from a
+            # deterministic `other` does not raise.
             # Callable / array volatility (Issue #1248) is validated where it is evaluated.
             if isinstance(volatility, float) and volatility < 0:
                 raise ValueError(
