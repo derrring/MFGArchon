@@ -147,7 +147,7 @@ def test_a_bare_basename_resolves_and_an_ambiguous_one_does_not(tmp_path):
 
 def test_changelog_is_exempt_and_archive_is_skipped(tmp_path):
     """`CHANGELOG.md` describes released versions: an entry citing a v0.16 line is correct as of
-    then. Same reasoning `scripts/check_doc_api.py` uses to exempt it."""
+    then."""
     cite = "`far_from_the_citation` at pkg/target.py:30.\n"
     root = _git_tree(
         tmp_path,

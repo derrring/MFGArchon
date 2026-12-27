@@ -53,8 +53,7 @@
   line — this changelog. Not in `.pre-commit-config.yaml`, not in a workflow, not in
   `scripts/local_ci.sh`, no unit test. Every sibling instrument is in the gate's self-test loop *and*
   has a step of its own; this one had neither, so the PR's central claim — "make the disagreement
-  fail" — was delivered by nothing. The loop's own comment says why it exists: *"check_doc_api and
-  capability_matrix have had one since they were written and this gate never invoked either."* It is
+  fail" — was delivered by nothing. The loop exists because two instruments had a self-test that this gate never invoked. It is
   in both now, plus `tests/unit/test_check_manifests.py`.
 - **Only UNGUARDED module-level imports are gated, and that is the whole check.** `pyyaml` broke a
   fresh install because it was imported bare; a module-level `try: import cvxpy / except ImportError`

@@ -13,7 +13,7 @@ Our codebase follows a strict organizational pattern:
   - `advanced/` - Complex multi-feature demonstrations
   - `notebooks/` - Jupyter notebook examples
   - `tutorials/` - Step-by-step learning materials
-- **`benchmarks/`** - Performance comparisons and method analysis
+- **`benchmarks/`** - Scripts that time one part of the library each
 - **`docs/`** - Documentation organized by category
 
 ## Code Style and Standards
