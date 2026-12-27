@@ -53,8 +53,8 @@ with its own message.
 - a conditional import that is not a `try` or a `with`, such as `if sys.platform == "linux": import psutil`: by design,
   since it does not decide what happens without the package;
 - psutil reached through a computed name, such as `importlib.import_module("ps" + "util")`;
-- code that is not a `.py` file, such as the Python inline in `.github/workflows/ci.yml`, and documents, such as
-  `benchmarks/README.md`'s "requires psutil"; and `benchmarks/` and `examples/`, which #2930's stage C covers.
+- code that is not a `.py` file, such as the Python inline in `.github/workflows/ci.yml`, and documents; and
+  `benchmarks/` and `examples/`, which #2930's stage C covers.
 """
 
 from __future__ import annotations

@@ -9,7 +9,8 @@
 # Usage:  ./scripts/local_ci.sh            # full gate
 #         ./scripts/local_ci.sh --fast     # skip the test suite (lint/format/ratchet only)
 #         ./scripts/local_ci.sh --release  # the full gate with @slow, needing cvxpy and gmsh (#3057)
-# The full gate counts every test, so it also needs each test module to import: cvxpy, today.
+# The full gate counts every test, so it also needs each test module to import: cvxpy, today. It runs the user pages,
+# and docs/user/mesh_domains.md generates a mesh: gmsh.
 set -uo pipefail
 
 FAST=0
@@ -592,13 +593,6 @@ step "Fail-fast ratchet"
 "${PYS[@]}" scripts/check_fail_fast.py --path mfgarchon --check-baseline scripts/fail_fast_baseline.json
 check $? "no new silent fallbacks vs baseline"
 
-# A page's python blocks run in page order, as a reader would run them (#3024). Most docstring examples are still run
-# by nothing: test_tensor_grid_docstring_examples.py (#1638) and test_docstring_examples_2346.py (#2346) run some, and
-# the docstring-keyword ratchet below sees a keyword an example passes that its callee does not accept.
-step "The user pages run"
-"${PYS[@]}" scripts/check_doc_pages.py
-check $? "every python block of the user pages runs, in page order"
-
 # CLAUDE.md names three quantities that must have exactly one owner (diffusion_from_volatility,
 # fp_drift_coefficient, hjb_residual_norm) and nothing measured whether the restatements were
 # growing. Bidirectional, like the capability matrix: a consolidation fails until the baseline
@@ -676,8 +670,16 @@ step "MyPy scope ratchet (the subpackages the gate step does not check)"
 check $? "no package's type-error count moved, and none left the scan"
 
 if [[ $FAST -eq 0 ]]; then
-  # ~40 s. Not in --fast: every cell is a real coupled solve, so this is the one check
-  # here that measures the product rather than the source. Counts of tests, issues or
+  # A page's python blocks run in page order, as a reader would run them (#3024). Most docstring examples are still run
+  # by nothing: test_tensor_grid_docstring_examples.py (#1638) and test_docstring_examples_2346.py (#2346) run some, and
+  # the docstring-keyword ratchet above sees a keyword an example passes that its callee does not accept.
+  step "The user pages run"
+  "$PY" -P -c 'import gmsh' 2>/dev/null || cannot_run "the user pages need gmsh to import in $PY: docs/user/mesh_domains.md generates a mesh"
+  "${PYS[@]}" scripts/check_doc_pages.py
+  check $? "every python block of the user pages runs, in page order"
+
+  # ~40 s. Not in --fast: every cell is a real coupled solve, so this check
+  # measures the product rather than the source. Counts of tests, issues or
   # fail-fast violations all move for reasons unrelated to whether anything solves;
   # this is the quantity that does not. Bidirectional -- a recovered cell fails until
   # the baseline records it, so a fix cannot land without saying so.
