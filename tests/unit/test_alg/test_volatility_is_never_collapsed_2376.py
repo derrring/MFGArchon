@@ -314,7 +314,7 @@ def _fp_fdm_callable_drift_reads_the_problems_tensor(route):
     """
     from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
 
-    problem = _problem_2d(volatility=np.diag([0.3, 0.2]), volatility_kind="tensor")
+    problem = _problem_2d(volatility=np.array([[0.3, 0.1], [0.1, 0.2]]), volatility_kind="tensor")
     x, y = np.meshgrid(np.linspace(0.0, 1.0, 6), np.linspace(0.0, 1.0, 5), indexing="ij")
     m0 = np.exp(-10 * ((x - 0.5) ** 2 + (y - 0.3) ** 2))
 
@@ -322,6 +322,42 @@ def _fp_fdm_callable_drift_reads_the_problems_tensor(route):
         FPFDMSolver(problem).solve_fp_system(m0, drift_field=lambda t, x, m: 0.0, **_route(problem, route)),
         FPFDMSolver(problem).solve_fp_system(m0),
     )
+
+
+def test_a_constant_diagonal_tensor_follows_the_heat_equation_past_the_forward_euler_limit():
+    """The density under ``diag(1, 0.5)`` and no drift is the closed form of ``m_t = D1 m_xx + D2 m_yy``.
+
+    The time step is 1.3 times ``1 / (2 (D1 + D2) / h^2)``, and ``m_0`` holds the grid's checkerboard, which the equation
+    damps and a forward Euler step amplifies there. The bound is the scheme's error: backward Euler's leading term is
+    ``0.3 exp(-r T) r T r dt / 2 = 1.4e-3``, with ``r = pi^2 (D1 + 4 D2)`` the smooth mode's rate. Exchanging the two
+    axes' diffusions moves the closed form by 6.6e-2.
+    """
+    n, steps, sigma = 17, 8, np.array([1.0, 0.5])
+    D = sigma**2 / 2
+    dt = 1.3 / (2 * D.sum() * (n - 1) ** 2)
+
+    def exact(x, t):
+        smooth = np.exp(-(np.pi**2) * (D[0] + 4 * D[1]) * t) * np.cos(np.pi * x[0]) * np.cos(2 * np.pi * x[1])
+        checkerboard = (
+            np.exp(-((16 * np.pi) ** 2) * D.sum() * t) * np.cos(16 * np.pi * x[0]) * np.cos(16 * np.pi * x[1])
+        )
+        return 1.0 + 0.3 * smooth + 0.01 * checkerboard
+
+    grid = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=[n, n], boundary_conditions=no_flux_bc(dimension=2))
+    problem = MFGProblem(
+        model=Model(
+            hamiltonian=SeparableHamiltonian(QuadraticControlCost(1.0)),
+            volatility=np.diag(sigma),
+            volatility_kind="tensor",
+        ),
+        domain=grid,
+        Nt=steps,
+        conditions=Conditions(
+            m_initial=lambda x: exact(x, 0.0), u_terminal=lambda x: np.zeros_like(x[0]), T=steps * dt
+        ),
+    )
+    density = problem.solve(verbose=False).M[-1]
+    np.testing.assert_allclose(density, exact(grid.meshgrid(), steps * dt), rtol=0, atol=5e-3)
 
 
 def test_fp_fdm_callable_drift_reads_the_problems_tensor():

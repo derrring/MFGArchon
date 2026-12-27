@@ -79,8 +79,7 @@ A scheme picks both halves, the value function's and the density's, so that they
 
 - "Walls" are no-flux and zero-Neumann conditions. No scheme takes a Robin condition.
 - What a scheme does not take is refused with an error, not approximated.
-- A constant diagonal tensor is stepped by a density scheme of its own, explicit and upwind, the same for both members.
-  It needs a small time step, and refuses a Dirichlet exit (#3209). Where the diagonal entries are equal, give the scalar.
+- "Diagonal tensor" is a constant one, one volatility per axis. Each member steps it as it steps a scalar.
 - Three members have no working route here: `GFDM` and `MESHLESS_GALERKIN` are refused, and are built by hand
   ([below](#a-pair-built-by-hand)); `FEM_P2` needs a mesh with nodes at the edge midpoints, which `Mesh2D` does not
   build.

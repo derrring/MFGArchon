@@ -32,9 +32,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from mfgarchon.geometry.grids.tensor_grid import periodic_axis_spans
-from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     import numpy as np
 
 
@@ -47,7 +48,7 @@ def add_interior_entries_divergence_upwind(
     shape: tuple[int, ...],
     ndim: int,
     dt: float,
-    volatility: float,
+    diffusion: Sequence[float],
     coupling_coefficient: float,
     spacing: tuple[float, ...],
     u_flat: np.ndarray,
@@ -82,12 +83,10 @@ def add_interior_entries_divergence_upwind(
     # Diagonal term (time derivative)
     diagonal_value = 1.0 / dt
 
-    # Diffusion coefficient D = sigma^2/2
-    D = diffusion_from_volatility(volatility)
-
     # For each dimension, add flux-based advection + diffusion contributions
     for d in range(ndim):
         dx = spacing[d]
+        D = diffusion[d]
         dx_sq = dx * dx
 
         # Get neighbor indices in dimension d

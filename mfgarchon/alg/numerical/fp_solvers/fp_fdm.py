@@ -72,7 +72,8 @@ class FPFDMSolver(BaseFPSolver):
             telescoping. Stable, first-order.
 
     Numerical Scheme:
-        - Implicit timestepping for stability
+        - Implicit time step. Two cases are explicit, and take no Dirichlet wall: the advection of a callable drift, and
+          the whole step of a volatility tensor that is not constant and diagonal or is beside a callable drift
         - Central differences for diffusion terms
         - Supports periodic, Dirichlet, and no-flux boundary conditions
 
@@ -265,7 +266,7 @@ class FPFDMSolver(BaseFPSolver):
                 continue
             handler(
                 rows, cols, values, flat_idx, multi_idx, shape, ndim,
-                _NO_TIME_DERIVATIVE, 0.0, coupling_coefficient, spacing, u_flat, geometry, boundary_conditions,
+                _NO_TIME_DERIVATIVE, (0.0,) * ndim, coupling_coefficient, spacing, u_flat, geometry, boundary_conditions,
             )  # fmt: skip
         return sparse.coo_matrix((values, (rows, cols)), shape=(total, total)).tocsr()
 
@@ -318,7 +319,8 @@ class FPFDMSolver(BaseFPSolver):
             - None: Zero drift (pure diffusion)
             - np.ndarray: Drift velocity α*(t,x), shape (Nt+1, Nx) for 1D or (Nt+1, d, N1, N2, ...) for nD.
               Entry i along axis d is the velocity through the face between nodes i and i+1. Read by
-              "divergence_upwind" where the volatility is no tensor; refused otherwise unless it is 0.
+              "divergence_upwind" where the volatility is no tensor or a constant diagonal one; refused
+              otherwise unless it is 0.
               Caller computes α* = -∂_p H(x, ∇U, m) for their Hamiltonian:
                 * Quadratic H = (1/2)|p|²: α* = -∇U
                 * L1 control H = |p|: α* = -sign(∇U)
@@ -332,7 +334,9 @@ class FPFDMSolver(BaseFPSolver):
             - None: Use problem.volatility, with the problem's kind
             - float: Constant isotropic volatility σ → D = σ²/2
             - array, volatility_kind="field": one σ per point, spatial or (Nt+1, *grid)
-            - array, volatility_kind="tensor": a (d, k) Σ → D = ΣΣᵀ/2, constant or (*grid, d, k)
+            - array, volatility_kind="tensor": a (d, k) Σ → D = ΣΣᵀ/2, constant or (*grid, d, k). A constant
+              diagonal one is stepped implicitly as a float is, unless the drift is a callable. Any other is stepped by
+              forward Euler, which refuses a time step past its stability limit.
             - Callable: σ(t, x, m) read per point; with volatility_kind="tensor", Σ(t, x, m)
             An array without a kind is refused; a per-axis (σ₀, σ₁) is np.diag of it, as a tensor.
             Default: None

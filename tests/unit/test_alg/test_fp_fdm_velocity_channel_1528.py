@@ -207,7 +207,7 @@ def test_the_accept_list_does_not_apply_on_the_tensor_diffusion_path():
     let the whitelisted scheme walk into the exact silent zero-drift solve the guard exists to
     stop, reachable through the public API with a tensor volatility.
     """
-    tensor = np.eye(2) * 0.2
+    tensor = np.array([[0.2, 0.05], [0.05, 0.2]])  # off-diagonal: a diagonal one takes the implicit step
     with pytest.raises(NotImplementedError, match="tensor-diffusion path"):
         solve_fp_nd_full_system(
             _uniform_density(),

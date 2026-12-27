@@ -39,7 +39,7 @@ from mfgarchon.utils.exceptions import ConvergenceError  # the one class; export
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import NonFiniteReadError, refuse_a_non_finite_read, run_a_naming_read
 from mfgarchon.utils.numerical import FixedPointSolver, NewtonSolver
-from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
+from mfgarchon.utils.numerical.volatility import diffusion_from_volatility, is_diagonal_tensor
 from mfgarchon.utils.pde_coefficients import fp_drift_coefficient, resolve_volatility_override
 
 from . import base_hjb
@@ -65,35 +65,6 @@ _UNASSEMBLED_TENSOR_REFUSAL = (
 
 # Type alias for HJB advection schemes (gradient form only - HJB is not a conservation law)
 HJBAdvectionScheme = Literal["gradient_centered", "gradient_upwind"]
-
-
-def is_diagonal_tensor(Sigma: NDArray, rtol: float = 1e-10) -> bool:
-    """
-    Check if tensor is diagonal (off-diagonal elements near zero).
-
-    Args:
-        Sigma: Tensor array, either (d, d) or (*shape, d, d)
-        rtol: Relative tolerance for off-diagonal elements
-
-    Returns:
-        True if diagonal, False otherwise
-    """
-    # Handle both single tensor and spatially-varying tensors
-    if Sigma.ndim == 2:
-        # Single (d, d) tensor
-        d = Sigma.shape[0]
-        off_diag_sum = np.sum(np.abs(Sigma)) - np.sum(np.abs(np.diag(Sigma)))
-        diag_sum = np.sum(np.abs(np.diag(Sigma)))
-        return off_diag_sum < rtol * diag_sum if diag_sum > 0 else off_diag_sum < rtol
-    else:
-        # Spatially-varying (*shape, d, d)
-        d = Sigma.shape[-1]
-        diag_mask = np.eye(d, dtype=bool)
-        off_diag_elements = Sigma[..., ~diag_mask]
-        diag_elements = Sigma[..., diag_mask]
-        off_diag_norm = np.linalg.norm(off_diag_elements)
-        diag_norm = np.linalg.norm(diag_elements)
-        return off_diag_norm < rtol * diag_norm if diag_norm > 0 else off_diag_norm < rtol
 
 
 if TYPE_CHECKING:

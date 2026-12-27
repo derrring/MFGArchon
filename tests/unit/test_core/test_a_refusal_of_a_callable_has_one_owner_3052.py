@@ -154,9 +154,10 @@ _STAGE_1_LEFT = {
 
 #: Stage 2 (#3052): plan v3's 474 members of stage 2 (its member list at 0bc02ab3f), one row per function and type:
 #: ``members`` of the function's ``raises`` raises of ``type`` are members. A row fails when that number of raises
-#: changes, so a member retyped or gone fails it, and so does a raise of the type added beside them. One member has
-#: moved since: `HJBFDMSolver.__init__`'s refusal of its ``newton_tolerance`` is `base_hjb.checked_inner_tolerance`'s,
-#: still a ``ValueError`` (#1885, ruling 7575160952). And one has been added: `HJBFDMSolver.__init__`'s refusal of an
+#: changes, so a member retyped or gone fails it, and so does a raise of the type added beside them. Two members
+#: have moved since: `HJBFDMSolver.__init__`'s refusal of its ``newton_tolerance`` is
+#: `base_hjb.checked_inner_tolerance`'s, still a ``ValueError`` (#1885, ruling 7575160952), and the refusal of a drift's
+#: shape in `fp_fdm_advection` is `_velocity_field`'s (#3209). And one has been added: `HJBFDMSolver.__init__`'s refusal of an
 #: unnamed ``solver_type``, a member as its refusal of ``relaxation`` is (#1885; ruling 7594630314). Two have been
 #: deleted with `load_config_file` (#3025). Five left with the periodic boundary condition (#3125): `wrapping_axes`'s,
 #: `bind_periodic_convention`'s two, `get_topology_per_dimension`'s ``TypeError`` (it reads the geometry) and one of
