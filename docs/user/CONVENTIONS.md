@@ -1890,10 +1890,12 @@ This convention does not govern them (#2573).
 
 **A converged solve returns the pair the tolerance judged.** A sweep measures the change of the pair it starts from. A
 change that meets the criterion ends the solve at that pair; the damped update of it, whose own change no sweep has
-measured, is taken only when the criterion is not met. Each iterator named above does so. A solve whose budget runs out
-returns its last update. So a start whose first sweep meets the criterion comes back as it was given:
+measured, is taken only when the criterion is not met. The six coupling iterators and `NewtonMFGSolver` do so. A solve
+whose budget runs out returns its last update. So a start whose first sweep meets the criterion comes back as it was
+given:
 
-- a warm start's first level and its terminal row are then within the tolerance of $m_0$ and $u(T)$, not equal to them;
+- a warm start's first level and terminal row are then the caller's, not $m_0$ and $u(T)$; the change that met the
+  criterion includes their difference;
 - `mass_conservation_error` is then None, since no FP step of that solve produced the density.
 
 **The norm of a convergence quantity has one owner**: `SpatialMeasure`'s `l1`, `l2` and `linf`, on the
