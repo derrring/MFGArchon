@@ -1693,7 +1693,8 @@ cells under a comment naming its issue, or the cell it awaits.
 
 **`Nx` counts intervals; `Nx_points` counts points**, and `Nx_points = Nx + 1` per axis. The spacing
 is $L/N_x$. The same split holds in time: `Nt` counts steps, `Nt_points = Nt + 1`, `dt = T / Nt`, and
-the time grid is `tSpace`, of length `Nt_points`.
+the time grid is `tSpace`, of length `Nt_points`. `Nt` is an integer of at least 1, and a problem's constructor and
+`solve(Nt=...)` refuse anything else by name.
 
 **The two halves live on different objects.** Time is the problem's: `problem.Nt`, `.Nt_points`,
 `.dt`, `.tSpace`, and `problem.T`, supplied through `Conditions(T=...)`. Space is the domain's:

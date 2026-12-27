@@ -463,11 +463,7 @@ class FPParticleSolver(BaseFPSolver):
         # n_time_points = problem.Nt + 1 (number of time knots including t=0 and t=T)
         # problem.Nt = number of time intervals
         n_time_points = self.problem.Nt + 1
-        Dt = (
-            self.problem.dt
-            if self.problem.dt is not None
-            else (self.problem.T / self.problem.Nt if self.problem.Nt > 0 else 0.0)
-        )
+        Dt = self.problem.dt if self.problem.dt is not None else self.problem.T / self.problem.Nt
         # The volatility solve_fp_system installed for this solve. Without one, a scalar problem volatility is used as
         # is, and a field or a callable gives None: params["volatility"] is read by the grid-drift solves alone, which
         # run after a scalar is installed.
@@ -1883,9 +1879,6 @@ class FPParticleSolver(BaseFPSolver):
         xmin = params["xmin"]
         Lx = params["Lx"]
 
-        if Nt == 0:
-            return np.zeros((0, Nx))
-
         # Check if segment-aware BC is needed
         use_segment_aware_bc = self._needs_segment_aware_bc()
 
@@ -1948,15 +1941,6 @@ class FPParticleSolver(BaseFPSolver):
         preserved = (
             _IndexPreservingTrajectory(init_particles, Nt) if use_segment_aware_bc and self._preserve_indices else None
         )
-
-        if Nt == 1:
-            if preserved is not None:
-                self.M_particles_trajectory = preserved.slices
-            elif use_segment_aware_bc:
-                self.M_particles_trajectory = particles_list
-            else:
-                self.M_particles_trajectory = current_M_particles_t
-            return M_density_on_grid
 
         # Progress bar for forward particle timesteps (n_time_points - 1 steps)
         timestep_range = self._create_timestep_range(Nt - 1, desc="FP (forward)")
@@ -2072,9 +2056,6 @@ class FPParticleSolver(BaseFPSolver):
         Dt = params["Dt"]
         sigma = params["volatility"]
 
-        if Nt == 0:
-            return np.zeros((0, *tuple(grid_shape)))
-
         # SDE: dX = alpha*dt + sigma*dW
         # Convention: params["volatility"] is the SDE volatility, used directly
         sigma_sde = sigma
@@ -2124,15 +2105,6 @@ class FPParticleSolver(BaseFPSolver):
         preserved = (
             _IndexPreservingTrajectory(init_particles, Nt) if use_segment_aware_bc and self._preserve_indices else None
         )
-
-        if Nt == 1:
-            if preserved is not None:
-                self.M_particles_trajectory = preserved.slices
-            elif use_segment_aware_bc:
-                self.M_particles_trajectory = particles_list  # List of arrays
-            else:
-                self.M_particles_trajectory = current_particles
-            return M_density_on_grid
 
         # Progress bar for forward particle timesteps (n_time_points - 1 steps)
         timestep_range = self._create_timestep_range(Nt - 1, desc=f"FP {dimension}D (forward)")
@@ -2323,9 +2295,6 @@ class FPParticleSolver(BaseFPSolver):
         xmax = params["xmax"]
         Lx = params["Lx"]
 
-        if Nt == 0:
-            return np.zeros((0, Nx))
-
         # Convert inputs to GPU ONCE at start
         x_grid_gpu = self.backend.from_numpy(x_grid)
         U_drift_gpu = self.backend.from_numpy(U_solution_for_drift)
@@ -2351,10 +2320,6 @@ class FPParticleSolver(BaseFPSolver):
         M_density_gpu[0, :] = self._normalize_density(
             M_density_gpu[0, :], Dx, use_backend=True, deposited=0 in self.deposited_levels
         )
-
-        if Nt == 1:
-            self.M_particles_trajectory = self.backend.to_numpy(X_particles_gpu)
-            return self.backend.to_numpy(M_density_gpu)
 
         # Main evolution loop - ALL GPU
         for t in range(Nt - 1):

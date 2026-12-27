@@ -154,20 +154,6 @@ class TestFPFDMSolverBasicSolution:
         # Initial condition should be preserved (approximately, after non-negativity enforcement)
         assert np.allclose(m_result[0, :], m_initial, rtol=0.1)
 
-    def test_solve_fp_system_zero_timesteps(self, standard_problem):
-        """Test behavior with zero time steps (Nt=0)."""
-        solver = FPFDMSolver(standard_problem)
-
-        (Nx_points,) = standard_problem.geometry.get_grid_shape()
-        _Nt_points = standard_problem.Nt + 1
-
-        m_initial = np.ones(Nx_points) / Nx_points
-        U_solution = np.zeros((0, Nx_points))
-
-        m_result = solver.solve_fp_system(m_initial, U_solution)
-
-        assert m_result.shape == (0, Nx_points)
-
     def test_solve_fp_system_one_timestep(self, standard_problem):
         """Test behavior with single time step (Nt=1)."""
         solver = FPFDMSolver(standard_problem)

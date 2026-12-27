@@ -19,7 +19,7 @@ import pytest
 import numpy as np
 
 from mfgarchon.core.mfg_problem import MFGComponents, MFGProblem
-from mfgarchon.core.model import Model, derive_the_hamiltonian_and_lagrangian
+from mfgarchon.core.model import Conditions, Model, derive_the_hamiltonian_and_lagrangian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BoundaryConditions, dirichlet_bc, no_flux_bc
 
@@ -511,18 +511,27 @@ def test_get_problem_info():
 
 
 @pytest.mark.unit
-def test_mfg_problem_zero_nt():
-    """Test MFGProblem handles Nt=0 gracefully."""
-    problem = create_test_problem(Nt=0)
+def test_a_number_of_time_steps_that_is_no_positive_integer_is_refused():
+    """The contract of `docs/user/CONVENTIONS.md` § Counts (#3212), at each door that is given an Nt. Class 1: 0 was
+    solved, converged, with the terminal condition for U and the initial density for M, and True was solved as one step."""
+    model = Model(hamiltonian=default_hamiltonian(), volatility=0.3)
+    conditions = Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: x[0] ** 2, T=1.0)
 
-    assert problem.Nt == 0
+    def in_the_model_form(Nt):
+        return MFGProblem(model=model, domain=default_geometry(), conditions=conditions, Nt=Nt)
+
+    problem = in_the_model_form(1)
+    doors = (in_the_model_form, lambda Nt: create_test_problem(Nt=Nt), lambda Nt: problem.solve(Nt=Nt, verbose=False))
+    for door in doors:
+        for Nt, refusal in ((0, ValueError), (-1, ValueError), (True, TypeError), (1.0, TypeError)):
+            with pytest.raises(refusal, match=rf"\bNt\b.*{re.escape(repr(Nt))}"):
+                door(Nt)
 
 
 @pytest.mark.unit
 def test_mfg_problem_rejects_nonpositive_T():
     """Issue #1077: T <= 0 is a degenerate time horizon (dt = T/Nt = 0 -> all-zero
-    integration) and must fail fast, consistent with MFGGridConfig's T-positive validation.
-    (Nt=0 stays intentionally graceful, above.)"""
+    integration) and must fail fast, consistent with MFGGridConfig's T-positive validation."""
     for bad_T in (0.0, -1.0):
         with pytest.raises(ValueError, match=rf"\bT\b.*{re.escape(str(bad_T))}"):
             create_test_problem(T=bad_T)

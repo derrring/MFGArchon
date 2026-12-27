@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
 
 import numpy as np
 
+from mfgarchon.core.base_problem import checked_time_steps
 from mfgarchon.core.build_walk import hold_what_it_holds
 
 # Import MFGComponents and mixins from the dedicated module
@@ -689,7 +690,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             hjb_geometry: Geometry for HJB solver (dual geometry mode, Issue #257)
             fp_geometry: Geometry for FP solver (dual geometry mode, Issue #257)
                         Note: Both hjb_geometry and fp_geometry must be specified together
-            T, Nt, time_domain: Time domain parameters (T, Nt) or tuple (T, Nt)
+            T, Nt, time_domain: Time domain parameters (T, Nt) or tuple (T, Nt). Nt, the number of time steps, is an
+                integer of at least 1
             volatility: The SDE volatility Sigma in dX = alpha dt + Sigma dW (#2375 ruling 6).
                 Held as supplied on ``problem.volatility``; the PDE diffusion
                 A = 1/2 Sigma Sigma^T is derived from it on ``problem.diffusion``.
@@ -974,15 +976,14 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
         # Issue #1077: T <= 0 is a degenerate (zero/inverted) time horizon — dt = T/Nt = 0
         # silently produces all-zero integration. Fail fast, consistent with MFGGridConfig's
-        # T-positive validation. (Nt=0 is intentionally graceful — see test_mfg_problem_zero_nt.)
+        # T-positive validation.
         if T is not None and T <= 0:
             raise ValueError(f"T (time horizon) must be > 0, got {T}.")
 
         # Set defaults for T, Nt if not provided
         if T is None:
             T = 1.0
-        if Nt is None:
-            Nt = 51
+        Nt = 51 if Nt is None else checked_time_steps(Nt, "MFGProblem")
 
         # The volatility is held as supplied -- scalar, array or callable -- and never collapsed to
         # a representative scalar (#2376). A consumer that can only use a scalar asks
@@ -1319,7 +1320,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # Time domain
         self._hold("T", T)
         self._hold("Nt", Nt)
-        self._hold("dt", T / Nt if Nt > 0 else 0.0)
+        self._hold("dt", T / Nt)
         self._hold("tSpace", np.linspace(0, T, Nt + 1, endpoint=True))
 
         # Check computational feasibility and warn if needed
@@ -1497,7 +1498,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # Time domain
         self._hold("T", T)
         self._hold("Nt", Nt)
-        self._hold("dt", T / Nt if Nt > 0 else 0.0)  # Lowercase (official naming convention)
+        self._hold("dt", T / Nt)  # Lowercase (official naming convention)
         self._hold("tSpace", np.linspace(0, T, Nt + 1, endpoint=True))
 
         # Initialize spatial discretization based on geometry type
@@ -2988,7 +2989,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             Analyzes geometry and selects appropriate scheme automatically.
 
         Args:
-            Nt: Time discretization steps (Issue #875). If provided, overrides
+            Nt: Time discretization steps, an integer of at least 1 (Issue #875). If provided, overrides
                 the Nt stored at construction time. This separates physics (T)
                 from numerics (Nt) — different solvers may want different Nt
                 for the same physical problem.
@@ -3039,7 +3040,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         from mfgarchon.utils.adjoint_validation import check_solver_duality
 
         # Issue #875: Nt override at solve() time
-        if Nt is not None and Nt != self.Nt:
+        if Nt is not None and checked_time_steps(Nt, "problem.solve()") != self.Nt:
             # Nt deeply affects solver setup. For the model/domain/conditions form, reconstruct
             # with the correct Nt and delegate solve to the new problem.
             if self._v1_model is not None:

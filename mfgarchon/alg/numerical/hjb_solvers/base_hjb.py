@@ -2052,13 +2052,7 @@ def solve_hjb_system_backward(
     )
 
     U_solution_this_picard_iter = np.zeros((Nt, Nx))  # U_new in notebook
-    if Nt == 0:
-        return U_solution_this_picard_iter
-
     U_solution_this_picard_iter[Nt - 1, :] = U_final_condition_at_T
-
-    if Nt == 1:
-        return U_solution_this_picard_iter
 
     for n_idx_hjb in range(Nt - 2, -1, -1):  # Solves for U_solution_this_picard_iter at t_idx_n = n_idx_hjb
         U_n_plus_1_current_picard = U_solution_this_picard_iter[n_idx_hjb + 1, :]

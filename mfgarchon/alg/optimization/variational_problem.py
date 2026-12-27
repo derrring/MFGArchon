@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from mfgarchon.core.base_problem import checked_time_steps
 from mfgarchon.types.callable_protocols import (
     REGION_SLOTS,
     VARIATIONAL_LAGRANGIAN_SLOTS,
@@ -143,9 +144,9 @@ class VariationalMFGProblem:
         self.dx = self.Lx / Nx
 
         self.T = T
-        self.Nt = Nt  # Number of time intervals (NOT points)
+        self.Nt = Nt = checked_time_steps(Nt, type(self).__name__)  # Number of time intervals (NOT points)
         # dt = T / Nt: Nt intervals means Nt+1 points from t=0 to t=T
-        self.dt = T / Nt if Nt > 0 else T
+        self.dt = T / Nt
 
         # Grid points: Nt+1 time points, Nx+1 space points
         self.x = np.linspace(xmin, xmax, Nx + 1)
