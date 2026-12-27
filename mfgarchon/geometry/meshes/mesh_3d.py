@@ -8,7 +8,7 @@ supporting boxes, spheres, cylinders, complex shapes, and CAD import.
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
@@ -25,6 +25,13 @@ logger = get_logger(__name__)
 class Mesh3D(_MeshGeneratorBase):
     """3D unstructured tetrahedral mesh for FEM/FVM methods using Gmsh pipeline."""
 
+    _HOLES: ClassVar = {
+        "sphere": {"center": ("x", "y", "z"), "radius": ()},
+        "box": {"bounds": ("xmin", "xmax", "ymin", "ymax", "zmin", "zmax")},
+        "cylinder": {"center": ("x", "y"), "radius": (), "height": (), "axis": ()},
+    }
+    _HOLE_DEFAULTS: ClassVar = {"height": 1.0, "axis": "z"}
+
     def __init__(
         self,
         domain_type: str = "box",
@@ -39,7 +46,10 @@ class Mesh3D(_MeshGeneratorBase):
         Args:
             domain_type: box, "sphere", "cylinder", "polyhedron", "custom", "cad_import"
             bounds: (xmin, xmax, ymin, ymax, zmin, zmax) of a "box", by default the unit cube; any other type refuses it
-            holes: List of hole specifications [{"type": sphere, "center": (x,y,z), "radius": r}, ...]
+            holes: The holes, a list of {"type": "sphere", "center": (x, y, z), "radius": r},
+                {"type": "box", "bounds": (xmin, xmax, ymin, ymax, zmin, zmax)} and {"type": "cylinder", "center": (x, y),
+                "radius": r, "height": h, "axis": "z"}. Each overlaps the domain. A cylinder goes from 0 to h on its axis,
+                by default 1 and "z", and down for a negative h; its center is on the other two axes, in their order
             mesh_size: Target mesh element size
             **kwargs: The domain type's own keywords; any other is refused. "sphere" reads center and radius, "cylinder"
                 center, radius, height and axis, "polyhedron" vertices and faces, "custom" geometry_func, "cad_import"
@@ -320,77 +330,7 @@ class Mesh3D(_MeshGeneratorBase):
                 gmsh.model.addPhysicalGroup(2, [surf_tag], i + 1)
                 gmsh.model.setPhysicalName(2, i + 1, f"imported_surface_{i + 1}")
 
-    def _add_holes_gmsh(self):
-        """Cut every hole from every volume, in one cut, and carry the physical groups over (#3149).
-
-        gmsh gives a cut volume and its walls new tags. A volume is followed by gmsh's own map. A wall is not: the map can
-        be empty for one, or name another. It is found by its center and area, so a wall that a hole cuts is not found,
-        and `generate_mesh` reports its groups as not kept.
-        """
-        import gmsh
-
-        self._groups_cut = []
-        if not self.holes:
-            return
-        model, occ = gmsh.model, gmsh.model.occ
-
-        volumes = model.getEntities(3)
-        tools = []
-        for number, hole in enumerate(self.holes):
-            tool = self._create_hole_gmsh(hole)
-            if tool is None or not self._overlaps(volumes, tool):
-                why = "is not a known hole" if tool is None else "removes nothing from the domain"
-                gmsh.finalize()  # an open session keeps this model's options for the next mesh
-                raise ValueError(
-                    f"holes[{number}] = {hole} {why}. A hole is a sphere (center, radius), a box (bounds) or a cylinder "
-                    f"(center, radius, height, axis x, y or z), and overlaps the domain."
-                )
-            tools.append(tool)
-
-        box = np.array(model.getBoundingBox(-1, -1))
-        size = (box[3:] - box[:3]).max()
-
-        def place(surface):
-            return np.array([*occ.getCenterOfMass(2, surface)]) / size, occ.getMass(2, surface)
-
-        kept = [(dim, tag) for dim, tag in model.getPhysicalGroups() if dim >= 2]
-        groups = [(*group, model.getPhysicalName(*group), model.getEntitiesForPhysicalGroup(*group)) for group in kept]
-        old_walls = {wall: place(wall) for dim, _, _, walls in groups if dim == 2 for wall in walls}
-
-        _, pieces = occ.cut(volumes, tools)
-        occ.synchronize()
-        left = {tag for _, tag in model.getEntities(3)}
-        if not left:
-            gmsh.finalize()
-            raise ValueError("The holes remove the whole domain.")
-        became = {(3, volume): [tag for _, tag in of] for (_, volume), of in zip(volumes, pieces, strict=False)}
-        if left != {tag for of in became.values() for tag in of}:
-            gmsh.finalize()
-            raise RuntimeError("gmsh does not say which volume each volume was before the holes were cut.")
-        new_walls = [(wall, *place(wall)) for _, wall in model.getEntities(2)]
-        for wall, (center, area) in old_walls.items():
-            same = [
-                new
-                for new, c, a in new_walls
-                if np.allclose(c, center, rtol=0, atol=1e-8) and np.isclose(a, area, rtol=1e-8, atol=0)
-            ]
-            became[2, wall] = same if len(same) == 1 else []
-
-        model.removePhysicalGroups(kept)
-        for dim, tag, name, members in groups:
-            lost = sum(not became[dim, member] for member in members)
-            if dim == 2 and lost:
-                label = f"region_{tag}{f' ({name})' if name else ''}"
-                self._groups_cut.append(f"{label}: of {len(members)} surfaces, {lost} changed by cutting the holes")
-                continue
-            now = sorted({new for member in members for new in became[dim, member]})
-            if now:
-                model.addPhysicalGroup(dim, now, tag)
-                model.setPhysicalName(dim, tag, name)
-
-    @staticmethod
-    def _create_hole_gmsh(hole: dict) -> tuple[int, int] | None:
-        """The gmsh volume of one hole, or None if its type or its axis is unknown."""
+    def _create_hole_gmsh(self, hole: dict[str, Any]) -> tuple[int, int]:
         import gmsh
 
         occ = gmsh.model.occ
@@ -399,23 +339,11 @@ class Mesh3D(_MeshGeneratorBase):
         if hole["type"] == "box":
             xmin, xmax, ymin, ymax, zmin, zmax = hole["bounds"]
             return 3, occ.addBox(xmin, ymin, zmin, xmax - xmin, ymax - ymin, zmax - zmin)
-        if hole["type"] == "cylinder" and hole.get("axis", "z") in ("x", "y", "z"):
-            along = "xyz".index(hole.get("axis", "z"))
-            start = np.insert(np.asarray(hole["center"][:2], dtype=float), along, 0.0)
-            axis = hole.get("height", 1.0) * np.eye(3)[along]
-            return 3, occ.addCylinder(*start, *axis, hole["radius"])
-        return None
-
-    @staticmethod
-    def _overlaps(volumes: list[tuple[int, int]], hole: tuple[int, int]) -> bool:
-        """Whether the hole shares a volume with one of the volumes. Touching from outside is not sharing."""
-        import gmsh
-
-        occ = gmsh.model.occ
-        common, _ = occ.intersect(occ.copy(volumes), occ.copy([hole]))
-        shared = sum(occ.getMass(*part) for part in common if part[0] == 3)
-        occ.remove(common, recursive=True)
-        return shared > 1e-9 * min(occ.getMass(*body) for body in [hole, *volumes])
+        hole = {**self._HOLE_DEFAULTS, **hole}
+        along = "xyz".index(hole["axis"])
+        start = np.insert(np.asarray(hole["center"], dtype=float), along, 0.0)
+        axis = hole["height"] * np.eye(3)[along]
+        return 3, occ.addCylinder(*start, *axis, hole["radius"])
 
     def generate_mesh(self) -> MeshData:
         """Generate 3D tetrahedral mesh.
