@@ -1036,9 +1036,10 @@ $A = 0.045\,I,\ 0.005\,I,\ 0.005\,I,\ 0.02\,I$.
 the kind from the shape: a rule that works on a $50 \times 50$ grid and guesses on a $2 \times 2$ one
 produces a silently wrong diffusion exactly where fixtures and quick tests live.
 
-- A **field** may vary in time, with the time axis leading. A meshfree solver's per-solve override is
-  indexed like its density, by collocation point. *(The leading time-axis length is not validated:
-  #2429.)*
+- A **field** may vary in time, with the time axis leading: one row per time level $t_0, \dots, t_{N_t}$, so $N_t + 1$
+  rows. Another number is refused by name, at construction and in a per-solve override. A field is read by level and
+  never resampled, so a problem that holds one refuses `solve(Nt=...)` with another $N_t$. A meshfree solver's
+  per-solve override is indexed like its density, by collocation point.
 - A **tensor** is square. A non-square $(d, k)$ noise matrix is refused: no solver reads one, and its
   symmetric $(d, d)$ square root, `volatility_from_diffusion(A, kind="tensor")`, has the same $A$. Grid
   axes lead and matrix axes trail. A tensor on a 1-D problem is refused; there it is the scalar

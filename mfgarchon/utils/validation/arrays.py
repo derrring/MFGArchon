@@ -105,21 +105,21 @@ def validate_field_shape(
     name: str,
     *,
     allow_temporal: bool = True,
-    n_timesteps: int | None = None,
+    n_time_levels: int | None = None,
 ) -> ValidationResult:
     """
     Validate a field array (spatial or spatiotemporal).
 
     A field can be:
     - Spatial only: shape matches spatial_shape
-    - Spatiotemporal: shape is (Nt, *spatial_shape)
+    - Spatiotemporal: shape is (Nt + 1, *spatial_shape), one row per time level t_0, ..., t_Nt
 
     Args:
         field: Field array to validate
         spatial_shape: Expected spatial shape
         name: Name for error messages
         allow_temporal: Whether to allow spatiotemporal shape
-        n_timesteps: Expected number of timesteps (if known)
+        n_time_levels: The number of time levels the field must have, Nt + 1 for a problem of Nt steps (if known)
 
     Returns:
         ValidationResult
@@ -135,12 +135,13 @@ def validate_field_shape(
     if allow_temporal and len(field.shape) == len(spatial_shape) + 1:
         if field.shape[1:] == spatial_shape:
             result.context["is_temporal"] = True
-            result.context["n_timesteps"] = field.shape[0]
+            result.context["n_time_levels"] = field.shape[0]
 
-            # Verify timestep count if known
-            if n_timesteps is not None and field.shape[0] != n_timesteps:
+            if n_time_levels is not None and field.shape[0] != n_time_levels:
                 result.add_error(
-                    f"{name} has {field.shape[0]} timesteps, expected {n_timesteps}",
+                    f"{name} has {field.shape[0]} time levels, and the problem has {n_time_levels}: Nt + 1, one row per "
+                    f"level t_0, ..., t_Nt. A field is read by level and never resampled, so sample it at this problem's "
+                    "Nt",
                     location=name,
                 )
             return result
@@ -148,7 +149,7 @@ def validate_field_shape(
     # Shape doesn't match
     expected = f"{spatial_shape}"
     if allow_temporal:
-        expected += f" or (Nt, {', '.join(map(str, spatial_shape))})"
+        expected += f" or (Nt + 1, {', '.join(map(str, spatial_shape))})"
 
     result.add_error(
         f"{name} has shape {field.shape}, expected {expected}",
