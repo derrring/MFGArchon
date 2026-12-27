@@ -25,6 +25,7 @@ from mfgarchon.core.hamiltonian import (
     CongestionHamiltonian,
     HamiltonianBase,
     HEvalState,
+    L1ControlCost,
     QuadraticControlCost,
     SeparableHamiltonian,
     refuse_a_hamiltonian_whose_reads_disagree,
@@ -265,6 +266,41 @@ def _value_and_gradient(write):
     return np.stack([both.H, both.dH_dp.ravel(), p.ravel()])
 
 
+class _WrittenL1(L1ControlCost):
+    """The library's L1 cost with two methods that read their argument through ``write``."""
+
+    def __init__(self, write):
+        super().__init__()
+        self.write = write
+
+    def evaluate(self, p):
+        return self.write(p, super().evaluate(p))
+
+    def lagrangian(self, alpha):
+        return self.write(alpha, super().lagrangian(alpha))
+
+
+def _regularized(write):
+    cost, unit = _WrittenL1(write).regularize(0.5), np.linspace(-1.0, 1.0, 5)[:, None]
+    return np.stack([cost.evaluate(3.0 * unit), cost.lagrangian(1.0 * unit)])
+
+
+class _OnlyAValue(HamiltonianBase):
+    """|p|^2 / 2 - m, its derivative the library's numerical one, which calls the value twice."""
+
+    def __init__(self, write):
+        super().__init__()
+        self.write = write
+
+    def __call__(self, t, x, p, m):
+        return self.write(p, 0.5 * np.sum(p**2, axis=-1) - m)
+
+
+def _numerical_derivative(write):
+    x = np.linspace(0.0, 1.0, 5)
+    return _OnlyAValue(write).dm(t=0.0, x=(x,), p=(1.0 - x)[:, None], m=1.0 + x)
+
+
 @pytest.mark.parametrize(
     "run",
     [
@@ -278,6 +314,8 @@ def _value_and_gradient(write):
         lambda write: _solved(coupling_cost=CombinedCost([_HalfOfM(write), _HalfOfM(_only_reads)])),
         _moved_particles,
         _value_and_gradient,
+        _regularized,
+        _numerical_derivative,
     ],
     ids=[
         "a coupling's m",
@@ -290,6 +328,8 @@ def _value_and_gradient(write):
         "a sum of coupling costs",
         "a particle drift's x",
         "one state two methods read",
+        "a regularized control cost",
+        "a numerical derivative's p",
     ],
 )
 def test_a_body_that_writes_into_an_array_it_is_handed_moves_no_answer(run):

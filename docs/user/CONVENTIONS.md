@@ -1378,15 +1378,18 @@ Each door states it, in `callable_protocols.py`'s `Slots`, and the check below r
 
 **An array you are handed is a read-only copy.** So it is, alone or in a tuple, in every slot of a callable that is read
 by name (§ *A callable is read by the names it declares*), in `x`, `p` and `m` of a method of a Hamiltonian you write
-wherever a solve reads it, and in the density a coupling cost's or a terminal coupling's energy reads. A body that writes
-into it, such as `m *= 0.5`, is refused, and the message says `read-only`. Write into a copy of your own,
-`m = m.copy()`, or into a new array, `0.5 * m`.
+wherever a solve reads it, in what a control cost's methods are handed, and in the density a coupling cost's or a
+terminal coupling's energy reads. A write that numpy checks, such as `m *= 0.5`, is refused, and the message says
+`read-only`; one that it does not check, such as `np.add.at` with integer indices, stays in the copy. Write into a copy
+of your own, `m = m.copy()`, or into a new array, `0.5 * m`.
 
 - **A function that numba compiled for a stated signature**, such as `"float64[:](float64[:])"`, takes writeable arrays
   only and refuses this one, whether it writes or not; the message says `No matching definition`. Leave the signature
-  out, so that numba reads it at the call, or hand it a copy.
+  out, so that numba reads it at the call, or hand it a copy. Without a signature, numba refuses a body that writes, in
+  its own words.
 - **No guard** on what a geometry's `signed_distance`, an iterator's `iteration_callback`, a `nonlocal_operator`, a
-  graph's coupling operator and a constraint's `project` are handed, the solve's own arrays: do not write into those.
+  jump measure's `density`, a graphon kernel's `evaluate`, a graph's coupling operator and a constraint's `project` are
+  handed, the library's own arrays: do not write into those.
 
 ### A body must read a batch and a point the same
 

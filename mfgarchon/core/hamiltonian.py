@@ -88,7 +88,7 @@ from mfgarchon.types.callable_protocols import (
     point_tuple,
     refuse_overridden,
 )
-from mfgarchon.types.held import _RefusesWritesOnceBuilt, as_handed
+from mfgarchon.types.held import _RefusesWritesOnceBuilt, as_handed, call_handed
 from mfgarchon.utils.exceptions import report_inner_failure
 
 if TYPE_CHECKING:
@@ -726,7 +726,7 @@ class _MoreauYosidaControlCost(ControlCostBase):
         """
         p_arr = np.atleast_1d(p)
         q = self._prox_h(p_arr)
-        base_total = self.base.evaluate(q)
+        base_total = self.base.evaluate(as_handed(q))
         return base_total + np.sum((p_arr - q) ** 2, axis=-1) / (2 * self.epsilon)
 
     def dp(self, p: np.ndarray) -> np.ndarray:
@@ -740,7 +740,7 @@ class _MoreauYosidaControlCost(ControlCostBase):
 
     def lagrangian(self, alpha: np.ndarray) -> np.ndarray:
         """L_eps(alpha) = L(alpha) + epsilon/2 * |alpha|^2."""
-        return self.base.lagrangian(alpha) + self.epsilon / 2 * np.sum(alpha**2, axis=-1)
+        return self.base.lagrangian(as_handed(alpha)) + self.epsilon / 2 * np.sum(alpha**2, axis=-1)
 
     def effective_domain(self) -> tuple[float, float] | None:
         """Same domain as the wrapped cost.
@@ -1620,8 +1620,8 @@ class HamiltonianBase(MFGOperatorBase):
                     p_plus[:, i] += eps
                     p_minus = p_arr.copy()
                     p_minus[:, i] -= eps
-                    H_plus = np.asarray(self(x=x, m=m, p=p_plus, t=t), dtype=float).ravel()
-                    H_minus = np.asarray(self(x=x, m=m, p=p_minus, t=t), dtype=float).ravel()
+                    H_plus = np.asarray(call_handed(self, x=x, m=m, p=p_plus, t=t), dtype=float).ravel()
+                    H_minus = np.asarray(call_handed(self, x=x, m=m, p=p_minus, t=t), dtype=float).ravel()
                     grad[:, i] = _central_difference(H_plus, H_minus, eps)
                 return grad
             except (TypeError, ValueError) as batch_error:
@@ -1672,8 +1672,8 @@ class HamiltonianBase(MFGOperatorBase):
             m_arr = np.asarray(m)
             eps = self.finite_diff_eps
             try:
-                H_plus = np.asarray(self(x=x, m=m_arr + eps, p=p_arr, t=t), dtype=float).ravel()
-                H_minus = np.asarray(self(x=x, m=m_arr - eps, p=p_arr, t=t), dtype=float).ravel()
+                H_plus = np.asarray(call_handed(self, x=x, m=m_arr + eps, p=p_arr, t=t), dtype=float).ravel()
+                H_minus = np.asarray(call_handed(self, x=x, m=m_arr - eps, p=p_arr, t=t), dtype=float).ravel()
                 return _central_difference(H_plus, H_minus, eps)
             except (TypeError, ValueError) as batch_error:
                 m_points = _density_at_points(m, p_arr.shape[0], f"{type(self).__name__}.dm", after=batch_error)
@@ -1871,8 +1871,8 @@ class HamiltonianBase(MFGOperatorBase):
             p_plus[i] += eps
             p_minus[i] -= eps
 
-            H_plus = self(x=x, m=m, p=p_plus, t=t)
-            H_minus = self(x=x, m=m, p=p_minus, t=t)
+            H_plus = call_handed(self, x=x, m=m, p=p_plus, t=t)
+            H_minus = call_handed(self, x=x, m=m, p=p_minus, t=t)
             grad[i] = _central_difference(H_plus, H_minus, eps)
 
         return grad
@@ -1888,8 +1888,8 @@ class HamiltonianBase(MFGOperatorBase):
         eps = self.finite_diff_eps
         m_scalar = float(m) if np.isscalar(m) else float(np.mean(m))
 
-        H_plus = self(x=x, m=m_scalar + eps, p=p, t=t)
-        H_minus = self(x=x, m=m_scalar - eps, p=p, t=t)
+        H_plus = call_handed(self, x=x, m=m_scalar + eps, p=p, t=t)
+        H_minus = call_handed(self, x=x, m=m_scalar - eps, p=p, t=t)
 
         return float(_central_difference(H_plus, H_minus, eps))
 
@@ -1909,8 +1909,8 @@ class HamiltonianBase(MFGOperatorBase):
             x_plus = (*x[:i], x[i] + eps, *x[i + 1 :])
             x_minus = (*x[:i], x[i] - eps, *x[i + 1 :])
 
-            H_plus = self(x=x_plus, m=m, p=p, t=t)
-            H_minus = self(x=x_minus, m=m, p=p, t=t)
+            H_plus = call_handed(self, x=x_plus, m=m, p=p, t=t)
+            H_minus = call_handed(self, x=x_minus, m=m, p=p, t=t)
             grad[i] = _central_difference(H_plus, H_minus, eps)
 
         return grad
@@ -2205,7 +2205,7 @@ class LagrangianBase(MFGOperatorBase):
 
             def neg_objective(a):
                 alpha = np.array([a])
-                return -(-p_val * a - float(self(x=x, alpha=alpha, m=m, t=t)))
+                return -(-p_val * a - float(call_handed(self, x=x, alpha=alpha, m=m, t=t)))
 
             res = minimize_scalar(neg_objective, bounds=bounds, method="bounded")
             _check_minimiser(
@@ -2219,7 +2219,7 @@ class LagrangianBase(MFGOperatorBase):
         from scipy.optimize import minimize as scipy_minimize
 
         def neg_objective_nd(alpha):
-            return -(-np.dot(p_arr.ravel(), alpha) - float(self(x=x, alpha=alpha, m=m, t=t)))
+            return -(-np.dot(p_arr.ravel(), alpha) - float(call_handed(self, x=x, alpha=alpha, m=m, t=t)))
 
         x0 = np.clip(-p_arr.ravel(), bounds[0], bounds[1])
         res = scipy_minimize(neg_objective_nd, x0, bounds=[bounds] * d, method="L-BFGS-B")
@@ -2282,7 +2282,7 @@ class LagrangianBase(MFGOperatorBase):
         that reads a batch (#3092).
         """
         _refuse_a_batch(self, "evaluate_hamiltonian", "p", np.asarray(p))
-        dH_dp = self.conjugate_argmax(x=x, m=m, p=p, t=t)
+        dH_dp = call_handed(self.conjugate_argmax, x=x, m=m, p=p, t=t)
         # THE MAXIMISER IS -dH_dp, NOT dH_dp (#2375 ruling 5). H = sup{-p.a - L} is attained at
         # alpha* = -dH/dp, so L must be evaluated THERE. The pairing term is unaffected --
         # -p.alpha* = -p.(-dH_dp) = +p.dH_dp -- which is why only the second term moves and why a
@@ -2291,7 +2291,7 @@ class LagrangianBase(MFGOperatorBase):
         # caught the half-done version, returning 1.265 where L*(-p) is 2.645.
         alpha_star = -dH_dp
         p_dot_alpha = float(np.sum(np.atleast_1d(p) * dH_dp))
-        return p_dot_alpha - float(self(x=x, alpha=alpha_star, m=m, t=t))
+        return p_dot_alpha - float(call_handed(self, x=x, alpha=alpha_star, m=m, t=t))
 
     # === ADMM / variational interface ===
 
@@ -2337,7 +2337,7 @@ class LagrangianBase(MFGOperatorBase):
 
             def objective(a):
                 alpha = np.array([a])
-                return float(self(x=x, alpha=alpha, m=m, t=t)) + (a - z_val) ** 2 / (2 * tau)
+                return float(call_handed(self, x=x, alpha=alpha, m=m, t=t)) + (a - z_val) ** 2 / (2 * tau)
 
             res = minimize_scalar(objective, bounds=bounds, method="bounded")
             _check_minimiser(
@@ -2350,7 +2350,7 @@ class LagrangianBase(MFGOperatorBase):
         from scipy.optimize import minimize as scipy_minimize
 
         def objective_nd(alpha):
-            return float(self(x=x, alpha=alpha, m=m, t=t)) + np.sum((alpha - z_arr) ** 2) / (2 * tau)
+            return float(call_handed(self, x=x, alpha=alpha, m=m, t=t)) + np.sum((alpha - z_arr) ** 2) / (2 * tau)
 
         x0 = np.clip(z_arr, bounds[0], bounds[1])
         res = scipy_minimize(objective_nd, x0, bounds=[bounds] * d, method="L-BFGS-B")
@@ -2632,7 +2632,8 @@ class DualLagrangian(LagrangianBase):
             p_grid = np.linspace(self.p_bounds[0], self.p_bounds[1], self.n_search)
             values = np.array(
                 [
-                    -float(p) * float(alpha_flat[0]) - float(self.hamiltonian(x=x, m=m, p=np.array([p]), t=t))
+                    -float(p) * float(alpha_flat[0])
+                    - float(call_handed(self.hamiltonian, x=x, m=m, p=np.array([p]), t=t))
                     for p in p_grid
                 ]
             )
@@ -2647,7 +2648,7 @@ class DualLagrangian(LagrangianBase):
             from scipy.optimize import minimize as scipy_minimize
 
             def neg_objective(p):
-                return -(-np.dot(p, alpha_flat) - float(self.hamiltonian(x=x, m=m, p=p, t=t)))
+                return -(-np.dot(p, alpha_flat) - float(call_handed(self.hamiltonian, x=x, m=m, p=p, t=t)))
 
             x0 = np.clip(-alpha_flat, self.p_bounds[0], self.p_bounds[1])
             bounds = [self.p_bounds] * d
@@ -2665,7 +2666,7 @@ class DualLagrangian(LagrangianBase):
 
             for p_tuple in product(p_1d, repeat=d):
                 p = np.array(p_tuple)
-                val = -np.dot(p, alpha_flat) - float(self.hamiltonian(x=x, m=m, p=p, t=t))
+                val = -np.dot(p, alpha_flat) - float(call_handed(self.hamiltonian, x=x, m=m, p=p, t=t))
                 best_val = max(best_val, val)
 
             return float(best_val)
@@ -2696,8 +2697,8 @@ class DualLagrangian(LagrangianBase):
         eps = self.finite_diff_eps
         m_scalar = float(m) if np.isscalar(m) else float(np.mean(m))
 
-        L_plus = self(x=x, alpha=alpha, m=m_scalar + eps, t=t)
-        L_minus = self(x=x, alpha=alpha, m=m_scalar - eps, t=t)
+        L_plus = call_handed(self, x=x, alpha=alpha, m=m_scalar + eps, t=t)
+        L_minus = call_handed(self, x=x, alpha=alpha, m=m_scalar - eps, t=t)
 
         return float(_central_difference(L_plus, L_minus, eps))
 
@@ -2716,7 +2717,8 @@ class DualLagrangian(LagrangianBase):
             p_grid = np.linspace(self.p_bounds[0], self.p_bounds[1], self.n_search)
             values = np.array(
                 [
-                    -float(p) * float(alpha_flat[0]) - float(self.hamiltonian(x=x, m=m, p=np.array([p]), t=t))
+                    -float(p) * float(alpha_flat[0])
+                    - float(call_handed(self.hamiltonian, x=x, m=m, p=np.array([p]), t=t))
                     for p in p_grid
                 ]
             )
@@ -2729,7 +2731,7 @@ class DualLagrangian(LagrangianBase):
             from scipy.optimize import minimize as scipy_minimize
 
             def neg_objective(p):
-                return -(-np.dot(p, alpha_flat) - float(self.hamiltonian(x=x, m=m, p=p, t=t)))
+                return -(-np.dot(p, alpha_flat) - float(call_handed(self.hamiltonian, x=x, m=m, p=p, t=t)))
 
             x0 = np.clip(-alpha_flat, self.p_bounds[0], self.p_bounds[1])
             bounds = [self.p_bounds] * d
@@ -2748,7 +2750,7 @@ class DualLagrangian(LagrangianBase):
 
             for p_tuple in product(p_1d, repeat=d):
                 p = np.array(p_tuple)
-                val = -np.dot(p, alpha_flat) - float(self.hamiltonian(x=x, m=m, p=p, t=t))
+                val = -np.dot(p, alpha_flat) - float(call_handed(self.hamiltonian, x=x, m=m, p=p, t=t))
                 if val > best_val:
                     best_val = val
                     best_p = p

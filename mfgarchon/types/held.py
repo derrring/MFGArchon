@@ -20,9 +20,12 @@ the slot ``_writes_refused`` of a class that declares it.
 from __future__ import annotations
 
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 #: The mark: the attribute a marked instance holds, with the reason its writes are refused as its value.
 _WRITES_REFUSED = "_writes_refused"
@@ -48,6 +51,12 @@ def as_handed(value: Any) -> Any:
         value = value.copy(order="K")
         value.flags.writeable = False
     return value
+
+
+def call_handed(body: Callable[..., Any], /, **arguments: Any) -> Any:
+    """``body(**arguments)``, each argument as `as_handed` gives it. A library method that goes on with an array after a
+    body that may be the user's, or gives it to a second one, calls the body through this."""
+    return body(**{name: as_handed(value) for name, value in arguments.items()})
 
 
 def _mark(obj: Any) -> str | None:
