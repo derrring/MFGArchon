@@ -924,7 +924,7 @@ their limits. This section has those of `MeshlessGalerkinHJBSolver`, `MeshlessGa
 - **Spatial axes follow `indexing="ij"`**, so axis 1 is $x$ and axis 2 is $y$. Nothing checks the pairing of a tensor's row or
   a grid spacing with its axis.
 - $u$ is solved **backward** from $u(T,\cdot) = g$ and $m$ **forward** from $m(0,\cdot) = m_0$. Both are stored in forward
-  time, index 0 being $t = 0$. *Not yet met (#2573):* `FPParticleSolver` with a callable drift returns `Nt + 2` levels, the last
+  time, index 0 being $t = 0$. *Not yet met (#2412):* `FPParticleSolver` with a callable drift returns `Nt + 2` levels, the last
   one at $T + \Delta t$. Read $m(T)$ at index `Nt`.
 - **A spatial field has no time axis.** A volatility tensor per point is `(*grid_shape, d, d)`, grid axes first.
 
