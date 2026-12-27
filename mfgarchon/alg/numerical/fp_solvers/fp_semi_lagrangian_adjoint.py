@@ -650,8 +650,8 @@ class FPSLSolver(BaseFPSolver):
                 f"{edge:.3g}, beyond which a theta-step at diffusion_theta={theta} can turn a non-negative "
                 "density negative. diffusion_theta=1.0 (backward Euler) keeps it at every step but is first "
                 "order in time; a smaller dt keeps this theta's order (#2463). Set it with "
-                "HJBSemiLagrangianSolver(diffusion_theta=...) or SLConfig(diffusion_theta=...); the pair "
-                "factory hands it to this half"
+                "HJBSemiLagrangianSolver(diffusion_theta=...), or with create_paired_solvers(..., "
+                "hjb_config={'diffusion_theta': ...}); the pair factory hands it to this half"
             )
         causes.append(
             "cubic/quintic splatting is not monotone: use linear interpolation, reduce dt, or coarsen the "

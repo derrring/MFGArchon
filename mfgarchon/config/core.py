@@ -1,14 +1,11 @@
 """
 Core solver configuration classes.
 
-This module provides the unified solver configuration system for MFGarchon.
-Configurations specify HOW to solve problems (algorithmic choices), not WHAT
-problems to solve (mathematical definitions - those are MFGProblem instances).
-
-Key Principle
--------------
-- MFGProblem (Python code): Mathematical definition (g, H, ρ₀, geometry)
-- SolverConfig (YAML/Python): Algorithmic choices (method, tolerance, backend)
+A configuration states how a coupled solve iterates, not which problem it solves: ``MFGSolverConfig`` holds ``picard``,
+``backend`` and ``logging``. A solver's own settings are its constructor's keywords, which
+``create_paired_solvers(problem, scheme, hjb_config={...}, fp_config={...})`` takes. The models are pydantic's, and
+``mfgarchon.config`` reads no file: the caller reads one, with ``tomllib`` for TOML, and hands the mapping to
+``MFGSolverConfig.model_validate``.
 """
 
 from __future__ import annotations
@@ -16,7 +13,7 @@ from __future__ import annotations
 import functools
 import math
 import numbers
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 from pydantic import (
     BaseModel,
@@ -36,7 +33,6 @@ from .damping import DampingPolicy, damping_argument
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
-    from pathlib import Path
 
 
 def validate_budget(budget: object, route: str, name: str = "max_iterations") -> int:
@@ -153,31 +149,49 @@ class BaseConfig(BaseModel):
     Inherit from this, not from ``BaseModel``. Pydantic ignores extras by default, so a config
     class that inherited ``BaseModel`` would let ``PicardConfig(relaxation=0.2)``
     construct cleanly, drop the field, and leave ``damping`` unset -- the default damping while
-    the caller just asked for another, nothing raised. Under ``BaseConfig`` it raises, which is what
-    ``test_unknown_fields_are_rejected_1766.py`` pins. Same fail-fast rule as dead solver knobs
-    (#1426, #1766).
+    the caller just asked for another, nothing raised. Under ``BaseConfig`` it raises. Same fail-fast rule as dead
+    solver knobs (#1426, #1766).
+
+    ``model_dump(exclude_unset=True)`` and ``model_dump_json(exclude_unset=True)`` are the record of what was set: a
+    section that holds a set field is written as if it had been given at construction.
     """
 
-    def _forget_derived(self, *fields: str) -> None:
-        """Un-record a field this model's own validator just assigned (#2266).
-
-        ``model_fields_set`` means "supplied by the caller", and ``config/translator.py``
-        reads it to decide which fields to thread to a solver. Pydantic records a
-        ``model_validator(mode="after")`` assignment there exactly as it records a caller's
-        value, so a validator that fills in a default makes the model lie about its own
-        provenance: measured, a FRESH ``FEMConfig()`` reported ``{'quadrature_order'}``, a
-        fresh ``HJBConfig()`` reported ``{'fdm'}``, and a fresh ``FPConfig()`` reported
-        ``{'particle'}`` -- so the translator refused configurations nobody had configured,
-        and FEM was unreachable through Safe and Auto mode.
-
-        Call this immediately after such an assignment, naming only the fields the validator
-        itself set. A field the caller supplied never reaches those branches (they are all
-        guarded by ``is None``), so this cannot erase a real one.
-        """
-        for field in fields:
-            self.__pydantic_fields_set__.discard(field)
-
     model_config = ConfigDict(extra="forbid")
+
+    def _with_each_set_section_marked(self) -> Self:
+        """A shallow copy in which a section that holds a set field is itself set, at every depth.
+
+        Pydantic decides ``exclude_unset`` per model from that model's own ``model_fields_set``. A field assigned into
+        a section the constructor was not given (``config.picard.max_iterations = 4``) is set in the section and not in
+        its parent, so pydantic leaves the whole section out, and the reloaded record would read the default where the
+        solve read 4. On the copy the parent has the section set, and pydantic writes it as one given at construction.
+        """
+        marked = self.model_copy()
+        for name in type(self).model_fields:
+            section = marked.__dict__.get(name)
+            if isinstance(section, BaseConfig):
+                inner = section._with_each_set_section_marked()
+                marked.__dict__[name] = inner
+                if inner.model_fields_set:
+                    marked.__pydantic_fields_set__.add(name)
+        return marked
+
+    def model_dump(self, **kwargs: Any) -> dict[str, Any]:
+        """Pydantic's ``model_dump``; under ``exclude_unset``, of the copy `_with_each_set_section_marked` makes.
+
+        Only this method and `model_dump_json` mark. Where pydantic itself writes a config, as a field of a plain
+        ``BaseModel``, an item of a list or a dict, or through a ``TypeAdapter``, its rule alone applies, which leaves
+        out a section assigned into.
+        """
+        if kwargs.get("exclude_unset"):
+            return BaseModel.model_dump(self._with_each_set_section_marked(), **kwargs)
+        return super().model_dump(**kwargs)
+
+    def model_dump_json(self, **kwargs: Any) -> str:
+        """Pydantic's ``model_dump_json``; under ``exclude_unset``, of the same copy as `model_dump`, with its limit."""
+        if kwargs.get("exclude_unset"):
+            return BaseModel.model_dump_json(self._with_each_set_section_marked(), **kwargs)
+        return super().model_dump_json(**kwargs)
 
 
 class LoggingConfig(BaseConfig):
@@ -275,9 +289,8 @@ class PicardConfig(BaseConfig):
     @field_validator("max_iterations", "tolerance", "absolute_tolerance", mode="before")
     @classmethod
     def _not_a_bool(cls, value: object, info: ValidationInfo) -> object:
-        """A bool, Python's or numpy's, which pydantic would convert to 0, 1 or 1.0 and YAML's ``off``, ``no`` and ``on``
-        load as, is refused before conversion by the setting's validation owner, as an argument is (#2922 plan v4,
-        review 2's M-a)."""
+        """A bool, Python's or numpy's, which pydantic would convert to 0, 1 or 1.0, is refused before conversion by the
+        setting's validation owner, as an argument is (#2922)."""
         if isinstance(value, (bool, np.bool_)):
             name = str(info.field_name)
             _VALIDATION_OWNERS[name](value, "PicardConfig", name)
@@ -286,15 +299,14 @@ class PicardConfig(BaseConfig):
     @field_validator("max_iterations", mode="after")
     @classmethod
     def _a_budget(cls, value: object) -> int:
-        """`validate_budget`, applied to the value pydantic converted, such as YAML's ``1.0e+3``: an int >= 0, and 0
-        runs none (#3002, #2922)."""
+        """`validate_budget`, applied to the value pydantic converted, such as ``1000.0``: an int >= 0, and 0 runs none
+        (#3002, #2922)."""
         return validate_budget(value, "PicardConfig", "max_iterations")
 
     @field_validator("tolerance", mode="after")
     @classmethod
     def _a_tolerance(cls, value: object) -> float:
-        """`validate_tolerance`, applied to the value pydantic converted, such as YAML's ``1e-8``, which PyYAML reads as a
-        string (#2922)."""
+        """`validate_tolerance`, applied to the value pydantic converted, such as the string ``"1e-8"`` (#2922)."""
         return validate_tolerance(value, "PicardConfig", "tolerance")
 
     @field_validator("absolute_tolerance", mode="after")
@@ -306,26 +318,20 @@ class PicardConfig(BaseConfig):
     @field_validator("damping", mode="before")
     @classmethod
     def _damping_from_a_mapping(cls, value: object) -> object:
-        """A YAML or dict config states the policy as the mapping ``to_yaml`` writes (#2997)."""
+        """A mapping, such as a TOML table, states the policy (`DampingPolicy.from_mapping`, #2997)."""
         return DampingPolicy.from_mapping(value) if isinstance(value, dict) else value
 
 
 class MFGSolverConfig(BaseConfig):
     """
-    Unified MFG solver configuration.
+    How a coupled solve iterates: ``picard``, ``backend`` and ``logging``.
 
-    This class specifies HOW to solve an MFG problem (algorithmic choices),
-    not WHAT problem to solve (mathematical definition).
-
-    The problem definition (terminal cost g, Hamiltonian H, initial density ρ₀)
-    is specified via MFGProblem instances.
+    It holds no solver's settings. Those are the solver's constructor keywords:
+    ``create_paired_solvers(problem, scheme, hjb_config={"newton_tolerance": 1e-9})`` builds the pair, and
+    ``problem.solve(hjb_solver=hjb, fp_solver=fp, config=config)`` runs it. A key this model does not have is refused.
 
     Attributes
     ----------
-    hjb : HJBConfig
-        HJB solver configuration
-    fp : FPConfig
-        Fokker-Planck solver configuration
     picard : PicardConfig
         Picard iteration configuration
     backend : BackendConfig
@@ -335,91 +341,17 @@ class MFGSolverConfig(BaseConfig):
 
     Examples
     --------
-    >>> from mfgarchon.config import (
-    ...     FPConfig, HJBConfig, MFGSolverConfig, ParticleConfig, PicardConfig,
-    ... )
+    >>> from mfgarchon.config import MFGSolverConfig, PicardConfig
+    >>> config = MFGSolverConfig(picard=PicardConfig(max_iterations=50, tolerance=1e-6))
 
-    >>> # From YAML file
-    >>> config = MFGSolverConfig.from_yaml("config.yaml")
-
-    >>> # Programmatically. Every field you name is honoured (#2266), so `hjb.method` and
-    >>> # `fp.method` must agree with the scheme the solve uses -- in Safe and Auto mode the
-    >>> # scheme selects the solver class, and naming a different method is a contradiction,
-    >>> # not a preference. Auto mode picks an FDM pair for a plain grid.
-    >>> config = MFGSolverConfig(
-    ...     hjb=HJBConfig(method="fdm"),
-    ...     fp=FPConfig(method="fdm"),
-    ...     picard=PicardConfig(max_iterations=50, tolerance=1e-6)
-    ... )
-
+    >>> # From a mapping, such as the table ``tomllib.load`` returns for a TOML file
+    >>> config = MFGSolverConfig.model_validate({"picard": {"max_iterations": 50, "tolerance": 1e-6}})
     """
 
-    hjb: HJBConfig = Field(default_factory=lambda: HJBConfig())
-    fp: FPConfig = Field(default_factory=lambda: FPConfig())
     picard: PicardConfig = Field(default_factory=PicardConfig)
     backend: BackendConfig = Field(default_factory=BackendConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
-    def to_yaml(self, path: str | Path) -> None:
-        """
-        Save configuration to YAML file.
-
-        Parameters
-        ----------
-        path : str | Path
-            Output file path
-
-        Examples
-        --------
-        >>> config = MFGSolverConfig(...)
-        >>> config.to_yaml("experiments/baseline.yaml")
-        """
-        from .io import save_solver_config
-
-        save_solver_config(self, path)
-
-    @classmethod
-    def from_yaml(cls, path: str | Path) -> MFGSolverConfig:
-        """
-        Load configuration from YAML file.
-
-        Parameters
-        ----------
-        path : str | Path
-            Path to YAML configuration file
-
-        Returns
-        -------
-        MFGSolverConfig
-            Validated solver configuration
-
-        Examples
-        --------
-        >>> config = MFGSolverConfig.from_yaml("experiments/baseline.yaml")
-        """
-        from .io import load_solver_config
-
-        return load_solver_config(path)
-
-    def model_dump_yaml(self) -> dict:
-        """
-        Dump configuration as dictionary suitable for YAML serialization.
-
-        Returns
-        -------
-        dict
-            Configuration as nested dictionary
-        """
-        # exclude_unset, not exclude_none: see save_solver_config (#2266). This dumps what the
-        # caller supplied, so a to_yaml/from_yaml round trip preserves `model_fields_set`.
-        return self.model_dump(exclude_unset=True, mode="json")
-
 
 # Backward compatibility alias
 SolverConfig = MFGSolverConfig
-
-# Forward references will be resolved after HJBConfig and FPConfig are imported
-from .mfg_methods import FPConfig, HJBConfig  # noqa: E402
-
-# Update forward references
-MFGSolverConfig.model_rebuild()

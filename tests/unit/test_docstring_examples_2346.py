@@ -12,9 +12,9 @@ red under a simulated `Nx` removal. That file is one class; this one is a list.
 **1348 of them fail**, and **1153 of those failures are `NameError`** — examples written as narrative fragments that
 use names defined in a neighbouring docstring. `doctest`'s unit of isolation is the docstring, so those can never pass
 under any runner, and turning execution on package-wide is a documentation rewrite rather than a check. The 21 modules
-below are the ones whose examples already pass, all 161 of them.
+below are the ones whose examples already pass.
 
-**So this covers 21 of 161 modules with examples, and nothing else.** The number is in `test_the_allowlist_states_its_own_coverage`
+**So this covers 21 of 160 modules with examples, and nothing else.** The number is in `test_the_allowlist_states_its_own_coverage`
 so that it cannot quietly be read as "the package's examples are checked". The complement is covered differently and
 statically, by `scripts/check_docstring_kwargs.py`, which needs no executability and analyses every docstring
 block that parses as Python; running it prints how many.
@@ -170,7 +170,7 @@ def test_every_example_in_this_module_still_runs(module_name):
 
 
 def test_the_allowlist_states_its_own_coverage():
-    """A list of 21 modules must not read as a claim about the package's 161.
+    """A list of 21 modules must not read as a claim about the package's 160.
 
     This is the positive control on the file's honesty rather than on the code: it fails if the package grows modules
     with examples and the list stays put without the docstring above being updated to say so. The ratio is the thing a
@@ -197,25 +197,8 @@ def test_the_allowlist_states_its_own_coverage():
     # `len(EXECUTABLE) <= with_examples` was the first version of this and is vacuous -- 21 <= 163 holds
     # however few of the listed modules carry examples, and the property it names is actually tested above by
     # `assert tests` per module (review of #2351). The ratio is what this test is for, and it is asserted
-    # EXACTLY: a docstring that says "21 of 163" stops being true at any other count, so any other count fires.
-    # #2422 took it from 182 to 181 by deleting a module that carried examples, #2583 to 180 by withdrawing
-    # FP-GFDM's, #2648 to 179 by deleting `core.mfg_components_nested`, and #2648's ruling 6 to 178 by deleting
-    # `geometry.graph.maze_config`. The retirement docstrings of #2002 took it to 177 by withdrawing the
-    # example of `PenaltyHJBSolver`, whose constructor raises, and #1689's PR 1 to 175 by deleting
-    # `utils.numerical.qp_utils` and `MonotonicityEnforcer`, whose module keeps two functions without examples, and
-    # its PR 2 to 174 by deleting `gfdm_components.precomputed_stencils`, joint_socp's boundary buffer.
-    # #2550's second stage took it to 173 by withdrawing the examples of `utils.numerical.particle.boundary`, deprecated.
-    # The removal before 1.0 took it from 171 to 167 by deleting `geometry.boundary._compat`, `utils.deprecation` and
-    # `utils.numerical._compat.gfdm_operators`, and `factory.solver_factory`'s only examples, `create_solver`'s.
-    # #2938's stage 2c took it to 166 by deleting `estimate_density_from_particles`, whose docstring held
-    # `density_estimation`'s only examples. #2997's stage 1a took it to 165 by deleting `utils.iteration.schedules`, the
-    # old schedule registry, which the damping policy's schedules replace. #2424 took it to 163 by deleting
-    # `geometry.boundary.providers`, and `using_resolved_bc`, whose example was `core.mfg_components`' only one.
-    # #1472's stage 2 took it to 162 by deleting `alg.numerical.coupling.network_mfg_solver`. #2922 took it to 161 by
-    # deleting `enhanced_solver_method`, whose docstring held `utils.solver_decorators`' only examples. #1919 took it
-    # to 160 by deleting `extensions.multi_population`. #3128 took it to 161 by splitting
-    # `operators.differential.function_gradient`, both of whose halves carry examples.
-    assert with_examples == 161, (
-        f"modules carrying examples moved {161} -> {with_examples}. This file's docstring states the ratio "
-        f"21 of 161; update it and this number together, or the coverage claim overstates itself silently."
+    # EXACTLY: a docstring that states the ratio stops being true at any other count, so any other count fires.
+    assert with_examples == 160, (
+        f"modules carrying examples moved {160} -> {with_examples}. This file's docstring states the ratio "
+        f"21 of 160; update it and this number together, or the coverage claim overstates itself silently."
     )

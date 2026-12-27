@@ -2,9 +2,9 @@
 
 Two properties, both learned the hard way.
 
-**Guarded is not undeclared.** `pyyaml` was imported at module level by `config/io.py`, declared
-nowhere, arriving transitively; dropping the packages that carried it would have raised ImportError
-at import on a fresh install (#1687). A module-level `try: import cvxpy / except ImportError` cannot
+**Guarded is not undeclared.** A package imported at module level, declared nowhere and arriving
+transitively raises ImportError at import on a fresh install once the dependency that carried it is
+dropped. A module-level `try: import cvxpy / except ImportError` cannot
 do that — the module sets a flag and carries on. Gating those produces false findings, and a check
 with false findings is one people learn to ignore.
 

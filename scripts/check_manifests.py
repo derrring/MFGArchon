@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Every unguarded third-party import must be declared in `pyproject.toml`.
 
-`pyyaml` was imported at module level by `config/io.py` and declared nowhere. It arrived
-transitively -- from omegaconf and from jupyterlab's dependency chain -- so removing those in one
-change would have broken `load_solver_config` on a fresh install (#1687). Nothing detected that; it
-was found by reading.
+A package imported at module level and declared nowhere arrives transitively, with some other
+dependency, until that dependency is dropped: then `import mfgarchon` raises ImportError on a fresh
+install.
 
 **Unguarded only, and that is the whole check.** A module-level
 `try: import cvxpy / except ImportError: HAVE_CVXPY = False` cannot break an install: the module
@@ -37,7 +36,6 @@ PACKAGE = ROOT / "mfgarchon"
 IMPORT_TO_DISTRIBUTION = {
     "skfem": "scikit-fem",
     "ot": "POT",
-    "yaml": "pyyaml",
     "PIL": "pillow",
 }
 
@@ -63,17 +61,15 @@ def _imports_of(tree: Path) -> tuple[set[str], set[str]]:
 
     Only the unguarded ones are gated, and the distinction is the whole check.
 
-    `pyyaml` was imported at module level by `config/io.py`, declared nowhere, and arriving
-    transitively; dropping the packages that carried it would have raised ImportError at
-    `import mfgarchon.config.io` on a fresh install (#1687). **That is what an undeclared dependency
-    costs, and it costs it only when the import is unguarded.** A module-level
+    An undeclared package that arrives transitively raises ImportError at import on a fresh install
+    once the dependency that carried it is dropped. **That is what an undeclared dependency costs,
+    and it costs it only when the import is unguarded.** A module-level
     `try: import cvxpy / except ImportError: HAVE_CVXPY = False` cannot break an install: the module
     sets a flag and carries on. Gating those is how a check acquires false findings that teach
     people to ignore it.
 
-    Measured on this tree: `yaml`, `numpy` and `rich` have unguarded module-level imports; `cvxpy`,
-    `torch`, `networkx`, `colorlog`, `optax` and `ot` are guarded at every module-level site. The
-    first group must be declared. The second is reported, never gated.
+    `numpy` and `rich` have unguarded module-level imports and must be declared. An import guarded at
+    every module-level site, as `torch`'s and `networkx`'s are, is reported, never gated.
 
     Imports inside a function body are excluded from both: those are deliberate lazy loads (#1930)
     and there are hundreds of them.
@@ -127,12 +123,12 @@ def _imports_of(tree: Path) -> tuple[set[str], set[str]]:
 
 
 def _declared(pyproject: dict) -> set[str]:
+    """What an install of the package can bring: `[project].dependencies` and the extras. A dependency group is not
+    part of any install of the package, so it declares nothing here."""
     project = pyproject["project"]
     declared = {_normalise(x) for x in project.get("dependencies", [])}
     for group in project.get("optional-dependencies", {}).values():
         declared |= {_normalise(x) for x in group}
-    for group in pyproject.get("dependency-groups", {}).values():
-        declared |= {_normalise(x) for x in group if isinstance(x, str)}
     return declared
 
 

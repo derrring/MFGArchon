@@ -17,5 +17,4 @@
 
   - The default no longer warns. Its stencils are not monotone, and the docstring of `stencil` says so.
   - `solver.hjb_method_name` is `"GFDM-JointSOCP"` where it was `"GFDM-JointSOCP-precompute"`.
-  - `GFDMConfig.monotonicity_scheme` is removed. `HJBGFDMSolver.from_config` read it, and takes `stencil=` beside the
-    config instead.
+  - `GFDMConfig.monotonicity_scheme` is removed. `HJBGFDMSolver.from_config` read it; the constructor takes `stencil=`.

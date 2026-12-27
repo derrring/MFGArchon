@@ -11,7 +11,6 @@ import numpy as np
 import scipy.sparse as sparse
 
 from mfgarchon.alg.base_solver import BaseNumericalSolver, SchemeFamily
-from mfgarchon.config.mfg_methods import NewtonConfig
 from mfgarchon.core.hamiltonian import HEvalState, _population_rows, checked_control
 from mfgarchon.types.callable_protocols import CallableRefusedError, coordinate_tuple, evaluate_solver_source
 from mfgarchon.utils.mfg_logging import get_logger
@@ -58,8 +57,8 @@ if TYPE_CHECKING:
 
 # Default Newton solver parameters shared across HJB solvers (Issue #966)
 DEFAULT_NEWTON_MAX_ITERATIONS: int = 30
-#: The inner stop's default rtol, stated once, as `NewtonConfig.tolerance`'s default (#1885).
-DEFAULT_NEWTON_TOLERANCE: float = NewtonConfig.model_fields["tolerance"].default
+#: The inner stop's default rtol, stated once (#1885).
+DEFAULT_NEWTON_TOLERANCE: float = 1e-6
 #: kappa in the inner stop's arithmetic floor, kappa * eps * (||U^{n+1}|| + dt ||F_n(U^{n+1})||) / dt (#1885).
 ARITHMETIC_FLOOR_FACTOR: float = 100.0
 

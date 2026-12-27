@@ -54,17 +54,6 @@ dependencies = [
     # WRITES notebooks; the application you read them in is not a library dependency.
     "plotly>=5.17",            # Interactive plots in notebooks
 
-    # YAML config loading (`config/io.py` imports it at module level)
-    # Declared explicitly since #1687. It was never declared and arrived transitively -- from
-    # omegaconf and from jupyterlab's dependency chain -- so removing those in one change would
-    # have broken `load_solver_config` and the gate's workflow-integrity step on a fresh install.
-    #
-    # The floor is CHOSEN, not derived: the package uses only `safe_load`, `safe_dump`, `dump` and
-    # `YAMLError`, all of which predate 5.x. 6.0 is the modern baseline and the first release where
-    # bare `load()` requires a Loader, so it is the floor worth having rather than the lowest one
-    # that would work.
-    "pyyaml>=6.0",
-
     # FEM support (used by HJBFEMSolver, FPFEMSolver)
     "scikit-fem>=9.0",         # FEM assembly
     "meshio>=5.3",             # Mesh I/O (Gmsh, VTK)
@@ -152,6 +141,10 @@ dev = [
     "pytest-benchmark",
     "pytest-xdist>=3.5",
     "pytest-timeout>=2.1",
+    # The gate's workflow-integrity step (`scripts/local_ci.sh`) and two test files parse
+    # `.github/workflows/*.yml` with it; the package imports no YAML. 6.0 is the first release where
+    # a bare `load()` requires a Loader; only `safe_load` is used.
+    "pyyaml>=6.0",
     # ruff is deliberately NOT here. Its version has one owner, `.pre-commit-config.yaml`, and one
     # writer, `scripts/update_ruff_version.py`; consumers READ it at runtime rather than restating
     # it -- `ci.yml` does exactly that at its quick-checks job, `pip install "ruff==$(python
@@ -263,7 +256,6 @@ module = [
     "psutil.*",
     "texttable.*",
     "cvxpy.*",
-    "yaml.*",
 ]
 ignore_missing_imports = true
 

@@ -6,7 +6,7 @@
   progress. #1687 did this reconciliation on the criterion "zero imports in the package, the tests,
   the examples and the benchmarks", and did it for one manifest only.
 - Added, each because the package imports it: `cvxpy`, `scikit-fem`, `meshio`, `networkx`, `osqp`,
-  `nbformat`, `pyyaml`, `rich`. Added because the gate needs them: `pytest-xdist` (`-n auto`),
+  `nbformat`, `rich`. Added because the gate needs them: `pytest-xdist` (`-n auto`),
   `pytest-timeout` (`pytest.ini` sets `timeout = 900` under `--strict-config`, so without it
   collection fails with "Unknown config option"), `pytest-cov`.
 - Removed, on #1687's own criterion and evidence: `jupyter`, `jupyterlab`, `seaborn` (already gone

@@ -60,7 +60,6 @@ CVXPY_AVAILABLE = importlib.util.find_spec("cvxpy") is not None
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from mfgarchon.config.mfg_methods import GFDMConfig
     from mfgarchon.core.derivatives import DerivativeTensors
     from mfgarchon.core.mfg_problem import MFGProblem, SpatialMeasure
 
@@ -244,45 +243,6 @@ class HJBGFDMSolver(BaseHJBSolver):
             self._neighborhood_builder.adaptive_stats = value
         else:
             self._adaptive_stats = value
-
-    @classmethod
-    def from_config(
-        cls,
-        problem: MFGProblem,
-        collocation_points: np.ndarray,
-        config: GFDMConfig,
-        **extra: Any,
-    ) -> HJBGFDMSolver:
-        """Create solver from GFDMConfig object (Issue #634).
-
-        Converts structured config into constructor kwargs. Additional keyword
-        arguments in ``extra`` override config values.
-
-        Args:
-            problem: MFG problem instance
-            collocation_points: (N_points, d) array of collocation points
-            config: Structured GFDM configuration
-            **extra: Additional kwargs passed to __init__ (override config)
-
-        Returns:
-            Configured HJBGFDMSolver instance
-        """
-        kwargs: dict[str, Any] = {
-            "delta": config.delta,
-            "taylor_order": config.taylor_order,
-            "weight_function": config.weight_function,
-            "weight_scale": config.weight_scale,
-            "neighborhood_mode": config.neighborhood.mode,
-            "k_neighbors": config.neighborhood.k_neighbors,
-            "adaptive_neighborhoods": config.neighborhood.adaptive,
-            "k_min": config.neighborhood.k_min,
-            "max_delta_multiplier": config.neighborhood.max_delta_multiplier,
-            "use_local_coordinate_rotation": config.boundary_accuracy.local_coordinate_rotation,
-            "use_ghost_nodes": config.boundary_accuracy.ghost_nodes,
-            "use_wind_dependent_bc": config.boundary_accuracy.wind_dependent_bc,
-        }
-        kwargs.update(extra)
-        return cls(problem, collocation_points, **kwargs)
 
     def __init__(
         self,

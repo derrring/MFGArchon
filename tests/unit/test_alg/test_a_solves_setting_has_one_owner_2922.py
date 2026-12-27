@@ -6,8 +6,7 @@ caller's config. Plan v3 is #2922 comment 7309861395, approved in 7310079375.
 
 **Structural**, each shown to fail on a planted case:
 - over every module under ``mfgarchon/``, no assignment writes a setting into a config (an attribute chain through
-  ``picard``, ``hjb``, ``fp`` or ``newton``), and no function reads a ``picard`` field by attribute: the owner reads
-  the sections it is handed;
+  ``picard``), and no function reads a ``picard`` field by attribute: the owner reads the sections it is handed;
 - over the modules that hold a coupled solve's settings (``SOLVE_MODULES``), no setting is read with ``or``
   (``tolerance or 1e-6``, ``config or self.config``, ``damping_argument(...) or ...``, ``given or DampingPolicy...``). Outside them the same shape
   reads another object's own config (the optimal-transport solvers', the mesh manager's, the recorder's, MCMC's), or
@@ -26,6 +25,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import json
 import logging
 import math
 import warnings
@@ -50,8 +50,7 @@ from mfgarchon.alg.numerical.coupling.regime_switching_iterator import RegimeSwi
 from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver, FPParticleSolver
 from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 from mfgarchon.config import DampingPolicy, MFGSolverConfig, PicardConfig
-from mfgarchon.config.io import load_solver_config
-from mfgarchon.config.mfg_methods import HJBConfig, NewtonConfig
+from mfgarchon.config.array_validation import ArrayValidationConfig
 from mfgarchon.core.hamiltonian import QuadraticControlCost, SeparableHamiltonian
 from mfgarchon.core.multi_population import MultiPopulationProblem
 from mfgarchon.core.regime_switching import RegimeSwitchingConfig
@@ -62,7 +61,7 @@ from mfgarchon.utils.progress import should_show_progress
 from tests.structural_guard import REPO
 
 SETTINGS = frozenset({"max_iterations", "tolerance", "absolute_tolerance", "verbose", "damping"})
-SECTIONS = frozenset({"picard", "hjb", "fp", "newton"})
+SECTIONS = frozenset({"picard"})
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -341,29 +340,101 @@ def test_a_field_set_to_none_states_nothing_only_where_its_type_admits_none(driv
         ROUTES[route](config)
 
 
-def test_picardconfig_takes_the_spellings_its_loader_and_guide_promise(tmp_path):
-    """`PicardConfig` validates after pydantic's coercion, so the YAML spellings `docs/user/configuration_system.md`
-    promises load: PyYAML reads ``1e-8`` as a string and ``1.0e+3`` as a float. Review 1's B1: validated before the
-    coercion, both were refused."""
-    path = tmp_path / "solver.yaml"
-    path.write_text("picard:\n  tolerance: 1e-8\n  max_iterations: 1.0e+3\n  absolute_tolerance: 1e-10\n")
-    picard = load_solver_config(path).picard
+def test_picardconfig_takes_a_string_tolerance_and_a_float_budget():
+    """`PicardConfig` validates after pydantic's coercion, so a tolerance given as the string ``"1e-8"`` and a budget
+    given as the float ``1000.0`` are read as their values. Validated before the coercion, both are refused."""
+    picard = MFGSolverConfig.model_validate(
+        {"picard": {"tolerance": "1e-8", "max_iterations": 1000.0, "absolute_tolerance": "1e-10"}}
+    ).picard
     assert (picard.tolerance, picard.max_iterations, picard.absolute_tolerance) == (1e-8, 1000, 1e-10)
 
 
+def test_a_record_holds_every_field_that_was_set_whichever_way_it_was_set():
+    """``model_dump(exclude_unset=True)`` is the record of a config, and the record validated again is the config: equal
+    field by field, and with the same fields set in each section, which is what a solve reads (#2922). Pydantic alone
+    leaves out a section the constructor was not given, whatever was assigned into it afterwards, and the record of
+    ``c.picard.max_iterations = 4`` then solves at the default budget (#3118). A section assigned into is written as one
+    given at construction, and every other dump is pydantic's."""
+
+    def assigned_into_default_sections() -> MFGSolverConfig:
+        config = MFGSolverConfig()
+        config.picard.max_iterations = 4
+        config.backend.type = "numpy"
+        config.logging.level = "DEBUG"
+        return config
+
+    def a_section_assigned_whole() -> MFGSolverConfig:
+        config = MFGSolverConfig()
+        config.picard = PicardConfig(max_iterations=4)
+        return config
+
+    def one_field_given_and_others_assigned() -> MFGSolverConfig:
+        config = MFGSolverConfig(picard=PicardConfig(max_iterations=4))
+        config.picard.tolerance = 1e-7
+        config.backend.type = "numpy"
+        return config
+
+    expected = {
+        "nothing set": (MFGSolverConfig(), {}),
+        "assigned into default sections": (
+            assigned_into_default_sections(),
+            {"picard": {"max_iterations": 4}, "backend": {"type": "numpy"}, "logging": {"level": "DEBUG"}},
+        ),
+        "given at construction": (
+            MFGSolverConfig(picard=PicardConfig(max_iterations=4)),
+            {"picard": {"max_iterations": 4}},
+        ),
+        "a section assigned whole": (a_section_assigned_whole(), {"picard": {"max_iterations": 4}}),
+        "one field given and others assigned": (
+            one_field_given_and_others_assigned(),
+            {"picard": {"max_iterations": 4, "tolerance": 1e-7}, "backend": {"type": "numpy"}},
+        ),
+    }
+    sections = list(MFGSolverConfig.model_fields)
+    for case, (config, record) in expected.items():
+        assert config.model_dump(exclude_unset=True) == record, case
+        for reloaded in (
+            MFGSolverConfig.model_validate(config.model_dump(exclude_unset=True, mode="json")),
+            MFGSolverConfig.model_validate_json(config.model_dump_json(exclude_unset=True)),
+        ):
+            assert reloaded.model_dump() == config.model_dump(), case
+            assert [getattr(reloaded, name).model_fields_set for name in sections] == [
+                getattr(config, name).model_fields_set for name in sections
+            ], case
+    # The caller's include and exclude narrow a section assigned into as they narrow one given at construction.
+    config = assigned_into_default_sections()
+    config.picard.tolerance = 1e-7
+    assert config.model_dump(exclude_unset=True, exclude={"picard": {"max_iterations"}, "backend": True}) == {
+        "picard": {"tolerance": 1e-7},
+        "logging": {"level": "DEBUG"},
+    }
+    assert config.model_dump(exclude_unset=True, include={"logging"}) == {"logging": {"level": "DEBUG"}}
+    # A dump without exclude_unset holds every field of every section.
+    assert {name: len(fields) for name, fields in MFGSolverConfig().model_dump().items()} == {
+        name: len(type(getattr(config, name)).model_fields) for name in sections
+    }
+    # Each value is written by its field's type, with exclude_unset and without. A numpy budget, which the solve reads
+    # as 4, is written 4 (pydantic warns that it is not an int); an infinite threshold stays infinite in a JSON-mode
+    # mapping, and loads.
+    config = MFGSolverConfig(picard=PicardConfig(tolerance=1e-7))
+    config.picard.max_iterations = np.int64(4)
+    assert json.loads(config.model_dump_json(exclude_unset=True, warnings=False)) == {
+        "picard": {"max_iterations": 4, "tolerance": 1e-7}
+    }
+    assert json.loads(config.model_dump_json(warnings=False))["picard"]["max_iterations"] == 4
+    unbounded = ArrayValidationConfig(smoothness_threshold=math.inf)
+    assert unbounded.model_dump(mode="json")["smoothness_threshold"] == math.inf
+    assert ArrayValidationConfig.model_validate(unbounded.model_dump(mode="json")) == unbounded
+
+
 @pytest.mark.parametrize("budget", [False, True])
-def test_a_bool_is_not_a_budget_on_any_route(tmp_path, budget):
-    """A bool is not a count of sweeps: `PicardConfig` refuses it before pydantic would convert it to 0 or 1, and so a
-    YAML ``off`` or ``on``. At 50c54240 each was accepted, as a budget of 0 or 1. numpy's bool is refused as
-    Python's."""
+def test_a_bool_is_not_a_budget_on_any_route(budget):
+    """A bool is not a count of sweeps: `PicardConfig` refuses it before pydantic would convert it to 0 or 1. numpy's
+    bool is refused as Python's."""
     with pytest.raises(ValueError, match=r"max_iterations is a count of sweeps, an int >= 0, not (False|True)"):
         PicardConfig(max_iterations=budget)
     with pytest.raises(ValueError, match=r"max_iterations is a count of sweeps, an int >= 0, not np\.(False|True)_"):
         PicardConfig(max_iterations=np.bool_(budget))
-    path = tmp_path / "solver.yaml"
-    path.write_text(f"picard:\n  max_iterations: {'on' if budget else 'off'}\n")
-    with pytest.raises(ValueError, match=r"max_iterations is a count of sweeps, an int >= 0, not (False|True)"):
-        load_solver_config(path)
 
 
 def test_a_config_that_sets_no_field_yields_to_the_arguments_and_is_not_written(driver):
@@ -514,40 +585,6 @@ def test_the_tolerance_has_one_rule_on_every_route(driver, route, tol):
         return
     with pytest.raises(ValueError, match=r"tolerance(=\))? is a bound on the change one sweep makes"):
         run(tol)
-
-
-def test_the_expert_route_refuses_a_set_hjb_field_and_the_auto_route_reads_it(driver):
-    """A hand-built solver states every setting of its side, so a field the caller set in `config.hjb` beside it is
-    refused by name (the user's ruling of 2026-12-01). The same config on the Auto route builds its HJB solver at the
-    set value, the control. At ba5186a8 the Expert route dropped the field with no error."""
-    config = MFGSolverConfig(hjb=HJBConfig(newton=NewtonConfig(tolerance=1e-3)))
-    problem = _problem()
-    # The set sub-model `newton` is met first, then its set `tolerance`
-    with pytest.raises(ValueError, match=r"newton is given more than once, as problem\.solve\(hjb_solver=\)"):
-        problem.solve(config=config, hjb_solver=HJBFDMSolver(problem), fp_solver=FPFDMSolver(problem))
-    # A sub-model the caller set is a statement too, and so is an assigned None, which NewtonConfig's tolerance does not
-    # admit (review 1's M3 and B3)
-    with pytest.raises(ValueError, match=r"newton is given more than once, as problem\.solve\(hjb_solver=\)"):
-        problem.solve(
-            config=MFGSolverConfig(hjb=HJBConfig(newton=NewtonConfig())),
-            hjb_solver=HJBFDMSolver(problem),
-            fp_solver=FPFDMSolver(problem),
-        )
-    assigned = MFGSolverConfig()
-    assigned.hjb.newton.tolerance = None
-    with pytest.raises(ValueError, match=r"tolerance is given more than once, as problem\.solve\(hjb_solver=\)"):
-        problem.solve(config=assigned, hjb_solver=HJBFDMSolver(problem), fp_solver=FPFDMSolver(problem))
-    # None in a field typed Any, whose own "none given" it is, states nothing; at 787cf8f6 it was refused as a second
-    # statement (review 2's R1)
-    assigned = MFGSolverConfig()
-    assigned.fp.particle.external_particles = None
-    _run(
-        lambda: problem.solve(
-            config=assigned, hjb_solver=HJBFDMSolver(problem), fp_solver=FPFDMSolver(problem), verbose=False
-        )
-    )
-    _run(lambda: _problem().solve(config=config, verbose=False))
-    assert driver["hjb_solver"].newton_tolerance == 1e-3
 
 
 def test_the_convergence_wrapper_forwards_the_callers_settings_as_given(driver):

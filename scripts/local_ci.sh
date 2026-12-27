@@ -96,11 +96,9 @@ cannot_run() {  # environment failure: say what was measured, and exit distingui
 # interpreter that step exits with ModuleNotFoundError. The sentence claimed otherwise, and so did
 # its first correction, which fixed the tooling clause and preserved the package one -- the same
 # shape as the defect it was written to fix.
-# `yaml` is listed because the workflow-integrity step needs it. It used to arrive transitively
-# and was declared nowhere -- from omegaconf, and from jupyterlab's dependency chain -- so an
-# environment could look complete and still fail that step with a bare ModuleNotFoundError under a
-# GATE RED. #1687 removed both suppliers and declared `pyyaml` directly, which is what keeps this
-# probe honest: it now names a dependency the project actually asks for.
+# `yaml` is listed because the workflow-integrity step needs it. The package does not import it:
+# `pyyaml` is declared in the `dev` dependency group, so an environment built for the package alone
+# lacks it, and the probe says so before that step fails with a bare ModuleNotFoundError.
 probe_modules() {
   if [[ $FAST -eq 1 ]]; then printf 'yaml'; else printf 'yaml, numpy, pytest, xdist'; fi
 }
@@ -619,11 +617,10 @@ check $? "docs teach no more missing API than the baseline records"
 # records it. Exit 2 is distinct from exit 1 on purpose -- a search pattern that stops matching
 # returns 0 hits, which reads exactly like clean code, so the checker refuses to report a verdict
 # when its own sentinels do not fire.
-# `pyyaml` was imported at module level by `config/io.py` and declared nowhere, arriving
-# transitively; dropping the packages that carried it would have raised ImportError on a fresh
-# install (#1687). Nothing detected that -- it was found by reading. Only UNGUARDED module-level
-# imports are gated: a `try: import x / except ImportError` cannot break an install, and gating
-# those is how a check acquires false findings that teach people to ignore it.
+# A package imported at module level and declared nowhere arrives transitively until the dependency
+# that carried it is dropped, and then raises ImportError on a fresh install. Only UNGUARDED
+# module-level imports are gated: a `try: import x / except ImportError` cannot break an install, and
+# gating those is how a check acquires false findings that teach people to ignore it.
 step "Manifest ratchet"
 "${PYS[@]}" scripts/check_manifests.py
 check $? "every unguarded import is declared in pyproject.toml"

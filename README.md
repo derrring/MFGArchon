@@ -117,7 +117,7 @@ pip install mfgarchon[nn]      # + PyTorch
 pip install mfgarchon[all]     # + PyTorch, JAX, Numba, CVXPY, plotting and profiling tools
 ```
 
-**Default install** includes: NumPy, SciPy, Matplotlib, Rich, Pydantic, PyYAML, scikit-fem, meshio, igraph, Plotly, pandas, h5py, nbformat, psutil.
+**Default install** includes: NumPy, SciPy, Matplotlib, Rich, Pydantic, scikit-fem, meshio, igraph, Plotly, pandas, h5py, nbformat, psutil.
 
 **Requires**: Python 3.12+
 

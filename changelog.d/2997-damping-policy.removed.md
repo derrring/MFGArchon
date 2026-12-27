@@ -34,7 +34,7 @@
 - **The helpers the policy and the iterate's owner replace** (#2997): `apply_damping`, `compute_scheduled_damping`,
   `adapt_damping` (by `DampingRun`); `initialize_cold_start`, `allocate_state_arrays`, `MFGResidual.get_initial_guess`
   (by `IterationState.start`, its allocation `allocate_iterate`); `construct_solver_result`, which nothing called;
-  `picard_config_to_iterator_kwargs`, so `translate_solver_config` returns three dicts; the
+  `picard_config_to_iterator_kwargs`; the
   schedule registry `mfgarchon.utils.iteration` (the policy's schedules).
 - **`FixedPointIterator.set_warm_start_data(U, M)` and `FictitiousPlayIterator.set_warm_start_data(U, M)`** (#2997),
   with their `get` and `clear` overrides: the base class's `set_warm_start_data((U, M), metadata=None)` replaces them,
