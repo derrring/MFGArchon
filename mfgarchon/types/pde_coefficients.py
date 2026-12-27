@@ -1,19 +1,6 @@
 """
-Type protocols for PDE coefficient functions.
-
-This module defines precise callable signatures for drift and diffusion
-coefficients in PDEs, supporting both precomputed arrays and state-dependent
-(nonlinear) formulations.
-
-Usage:
-    >>> from mfgarchon.types.pde_coefficients import DriftCallable, DiffusionCallable
-    >>>
-    >>> # Define state-dependent drift
-    >>> def my_drift(t: float, x: tuple, m: np.ndarray) -> np.ndarray:
-    ...     return -0.5 * x[0]  # Linear drift, in 1-D
-    >>>
-    >>> # Type checking
-    >>> assert isinstance(my_drift, DriftCallable)
+Protocols of a drift and a diffusion given as callables. ``isinstance`` against one is true of any callable: neither
+its parameters nor its return is checked.
 """
 
 from __future__ import annotations
@@ -27,51 +14,17 @@ from numpy.typing import NDArray
 @runtime_checkable
 class DriftCallable(Protocol):
     """
-    Protocol for state-dependent drift field α(t, x, m).
+    A drift α(t, x, m), the velocity in dX = α dt + σ dW and in the Fokker-Planck equation
+    ∂m/∂t + ∇·(α m) = ∂ᵢ∂ⱼ(Dᵢⱼ m).
 
-    The drift field represents the deterministic part of the dynamics:
-        dx_t = α(t, x_t, m_t) dt + σ dW_t
-
-    Mathematical formulation:
-        - FP equation: ∂m/∂t + ∇·(α m) = ∂ᵢ∂ⱼ(Dᵢⱼ m)   (Itô, the adjoint of the HJB's D:∇∇u; #2841)
-        - HJB equation: -∂u/∂t + H(∇u, α) - D:∇∇u = 0
-
-    Args:
-        t: Current time (scalar in [0, T])
-        x: A coordinate tuple: one entry per coordinate, each a scalar or an array of one shape
-           - On a grid: (*spatial_shape,)
-           - Particles: (N_particles,)
-        m: Current density field
-           Shape conventions:
-           - FDM: (*spatial_shape,) - grid density
-           - Particles: (N_particles,) - pointwise density
-
-    Returns:
-        Drift vector field α(t,x,m):
-        - 1D: (Nx,) - scalar drift
-        - 2D: (Nx, Ny, 2) - vector drift [α_x, α_y]
-        - 3D: (Nx, Ny, Nz, 3) - vector drift [α_x, α_y, α_z]
-        - Particles: (N_particles, d) - per-particle drift
+    `mfgarchon.types.callable_protocols.DriftFieldCallable` states its arguments and the layout each FP solver reads.
+    ``FPParticleSolver`` checks a drift against this protocol, and hands it the particles' positions.
 
     Examples:
-        >>> # 1D: Linear drift
-        >>> def linear_drift(t, x, m):
-        ...     return -0.5 * x[0]  # x[0]: (Nx,), returns: (Nx,)
-
-        >>> # 2D: Rotation field
-        >>> def rotation_drift(t, x, m):
-        ...     return np.stack([-x[1], x[0]], axis=-1)  # α_x = -y, α_y = x, of shape (Nx, Ny, 2)
-
-        >>> # State-dependent: Crowd avoidance
-        >>> def crowd_avoidance(t, x, m):
-        ...     grad_m = np.gradient(m)  # Density gradient
-        ...     return -np.stack(grad_m, axis=-1)  # Move down gradient
-
-    Phase 2 Implementation Notes:
-        - Solvers should call this function at each time step
-        - Vectorized evaluation: pass entire spatial grid at once
-        - Pointwise evaluation: call for each grid point (slower but flexible)
-        - State-dependence enables nonlinear PDEs (porous medium, etc.)
+        >>> def linear_drift(t, x, m):  # in 1-D
+        ...     return -0.5 * x[0]
+        >>> isinstance(linear_drift, DriftCallable)
+        True
     """
 
     def __call__(
@@ -80,70 +33,23 @@ class DriftCallable(Protocol):
         x: tuple[Any, ...],
         m: NDArray[np.floating],
     ) -> NDArray[np.floating]:
-        """Evaluate drift at given state."""
+        """α(t, x, m)."""
         ...
 
 
 @runtime_checkable
 class DiffusionCallable(Protocol):
     """
-    Protocol for state-dependent diffusion coefficient D(t, x, m).
+    A diffusion coefficient D(t, x, m) of ∂m/∂t + ∇·(α m) = ∂ᵢ∂ⱼ(Dᵢⱼ m): D = ½ σ², or ½ Σ Σᵀ for a volatility matrix.
 
-    Convention (Issue #811, physics/PDE standard):
-        PDE:  dm/dt + div(alpha m) = d_i d_j(D_ij m)    (D appears directly; Ito, #2841)
-              Laplacian(D m) for an isotropic D
-        SDE:  dX = alpha dt + sigma dW,  where sigma = sqrt(2D)
-
-    The callable returns the PDE diffusion coefficient D = sigma^2/2,
-    NOT the SDE volatility sigma. This is the physics convention where
-    D appears directly in the PDE without extra factors.
-
-    Three forms supported:
-    1. Isotropic: D = sigma^2/2 (scalar, same in all directions)
-    2. Anisotropic: D = diag(sigma_1^2/2, ...) (diagonal, per direction)
-    3. Full tensor: D = (1/2) Sigma Sigma^T (general SPD matrix)
-
-    Args:
-        t: Current time (scalar)
-        x: Spatial coordinate(s) - same format as DriftCallable
-        m: Current density field - same format as DriftCallable
+    No solver reads one. Every door that takes a callable, ``volatility=`` among them, reads the volatility σ: see
+    `mfgarchon.types.callable_protocols.DiffusionFieldCallable`.
 
     Returns:
-        Diffusion coefficient/tensor D(t,x,m):
-        - Scalar: float (isotropic, same everywhere)
-        - Spatially varying scalar: (*spatial_shape,) (isotropic, varies in space)
-        - Diagonal: (*spatial_shape, d) (anisotropic, d diagonal entries)
-        - Full tensor: (*spatial_shape, d, d) (general elliptic operator)
-
-    Examples:
-        >>> # Isotropic constant: D = 0.05 (i.e. sigma = sqrt(2*0.05) ~ 0.316)
-        >>> def constant_diffusion(t, x, m):
-        ...     return 0.05  # PDE coefficient D
-
-        >>> # State-dependent isotropic
-        >>> def density_diffusion(t, x, m):
-        ...     return 0.05 * (1.0 + m)  # D increases with density
-
-        >>> # Anisotropic (2D): different D per direction
-        >>> def anisotropic_2d(t, x, m):
-        ...     D = np.zeros((*m.shape, 2))
-        ...     D[..., 0] = 0.05  # D_x
-        ...     D[..., 1] = 0.25  # D_y (faster diffusion in y)
-        ...     return D
-
-        >>> # Full tensor (2D, with cross-diffusion)
-        >>> def full_tensor_2d(t, x, m):
-        ...     D = np.zeros((*m.shape, 2, 2))
-        ...     D[..., 0, 0] = 0.05
-        ...     D[..., 1, 1] = 0.25
-        ...     D[..., 0, 1] = D[..., 1, 0] = 0.02  # Cross-diffusion
-        ...     return D
-
-    Phase 2 Implementation Notes:
-        - Return type determines form (scalar/diagonal/full)
-        - Solvers must handle degenerate cases (D → 0 requires special numerics)
-        - Anisotropic/full tensors require tensor-aware discretizations
-        - State-dependence: porous medium equation, fast diffusion, etc.
+        - Scalar: isotropic, one value for every point
+        - (*spatial_shape,): isotropic, one value per point
+        - (*spatial_shape, d): diagonal, one entry per axis
+        - (*spatial_shape, d, d): the full tensor
     """
 
     def __call__(
@@ -152,10 +58,9 @@ class DiffusionCallable(Protocol):
         x: NDArray[np.floating],
         m: NDArray[np.floating],
     ) -> NDArray[np.floating] | float:
-        """Evaluate diffusion at given state."""
+        """D(t, x, m)."""
         ...
 
 
-# Type aliases for clarity in solver signatures
-DriftField = float | NDArray[np.floating] | DriftCallable | None  # None → 0 (no drift)
-DiffusionField = float | NDArray[np.floating] | DiffusionCallable | None  # None → 0 (deterministic)
+DriftField = float | NDArray[np.floating] | DriftCallable | None  # None means no drift
+DiffusionField = float | NDArray[np.floating] | DiffusionCallable | None  # None means no diffusion

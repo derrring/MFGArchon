@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 
 class ConvergenceInfo(NamedTuple):
-    """Information about solver convergence."""
+    """How a solve converged."""
 
     converged: bool
     iterations: int
@@ -15,11 +15,9 @@ class ConvergenceInfo(NamedTuple):
     convergence_reason: str
 
     def plot_convergence(self) -> None:
-        """Plot convergence history."""
-        # The except covers the IMPORT only. Wrapping the body reported any ImportError raised
-        # from inside matplotlib -- `plt.figure()` on a backend whose own dependency is missing
-        # raises one -- as "Matplotlib not available", which is both wrong and unactionable: it
-        # names the one package that IS installed. #2090.
+        """Show the residual history on a logarithmic scale."""
+        # The except covers the import only: an ImportError raised inside matplotlib, such as a backend's missing
+        # dependency, is not "Matplotlib not available".
         try:
             import matplotlib.pyplot as plt
         except ImportError:
@@ -36,7 +34,7 @@ class ConvergenceInfo(NamedTuple):
 
 
 class SolverStatistics(NamedTuple):
-    """Statistics collected during solving."""
+    """What a solve cost."""
 
     total_time: float
     average_iteration_time: float
@@ -47,5 +45,4 @@ class SolverStatistics(NamedTuple):
         return f"SolverStatistics(total_time={self.total_time:.2f}s, avg_iter_time={self.average_iteration_time:.3f}s)"
 
 
-# Additional type aliases for internal use
 ResidualHistory = list[float]

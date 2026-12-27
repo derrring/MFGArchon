@@ -1,8 +1,8 @@
 """
-Advanced array and tensor validation for MFGarchon using Pydantic.
+Pydantic models that check the arrays and settings of a 1-D space-time grid.
 
-This module provides Pydantic models for validating complex array shapes,
-numerical properties, and physical constraints specific to MFG problems.
+No solver reads them, and nothing in the library builds one: a caller hands them arrays to check. `MFGArrays` takes U
+and M of shape (Nt+1, Nx+1) on the uniform grid that `MFGGridConfig` describes.
 """
 
 from __future__ import annotations
@@ -14,12 +14,8 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 
 import numpy as np
 
-# NDArray must be imported at runtime (not TYPE_CHECKING) because Pydantic 2.12.5+
-# resolves annotation strings at model build time. Under `from __future__ import
-# annotations`, the `NDArray[np.floating]` field annotation on `MFGArrays` becomes
-# a forward reference that pydantic cannot resolve from a TYPE_CHECKING-only import,
-# raising `PydanticUserError: class-not-fully-defined` at instance construction.
-# See Issue #1010 (B5).
+# Imported at runtime, not under TYPE_CHECKING: pydantic resolves the annotations of `MFGArrays` when it builds the
+# model, and a name it cannot resolve raises ``class-not-fully-defined`` at the first instance.
 from numpy.typing import NDArray  # noqa: TC002  (pydantic 2.12.5 needs runtime resolution)
 
 from mfgarchon.config.core import BaseConfig
@@ -30,7 +26,7 @@ logger = get_logger(__name__)
 
 
 class ArrayValidationConfig(BaseConfig):
-    """Configuration for array validation tolerances and checks."""
+    """The tolerances of `MFGArrays`' checks. ``cfl_max`` is read by none of them: `MFGGridConfig` warns above 0.5."""
 
     mass_conservation_rtol: float = Field(1e-3, gt=0.0, description="Relative tolerance for mass conservation")
     smoothness_threshold: float = Field(1e3, gt=0.0, description="Threshold for smoothness checking")
@@ -41,10 +37,10 @@ class ArrayValidationConfig(BaseConfig):
 
 class MFGGridConfig(BaseConfig):
     """
-    MFG grid configuration with automatic validation.
+    A uniform grid of ``Nx`` intervals on [xmin, xmax] and ``Nt`` steps on [0, T], with a scalar volatility.
 
-    Validates grid dimensions and computes derived quantities with
-    stability checks for numerical methods.
+    It warns where the diffusive CFL number passes 0.5, the limit of an explicit step, when it is built and when
+    ``volatility`` is assigned. The library's FDM steps are implicit, and that limit is not theirs.
     """
 
     Nx: int = Field(..., ge=10, le=2000, description="Number of spatial grid points")
@@ -57,7 +53,7 @@ class MFGGridConfig(BaseConfig):
     @field_validator("xmax")
     @classmethod
     def validate_domain(cls, v: float, info: Any) -> float:
-        """Validate spatial domain is well-defined."""
+        """Refuse xmax <= xmin."""
         if info.data and "xmin" in info.data:
             xmin = info.data["xmin"]
             if v <= xmin:
@@ -66,31 +62,28 @@ class MFGGridConfig(BaseConfig):
 
     @property
     def dx(self) -> float:
-        """Spatial grid spacing."""
+        """The spatial step, (xmax - xmin) / Nx."""
         return (self.xmax - self.xmin) / self.Nx
 
     @property
     def dt(self) -> float:
-        """Time grid spacing."""
+        """The time step, T / Nt."""
         return self.T / self.Nt
 
     @property
     def cfl_number(self) -> float:
-        """Diffusive CFL number D*dt/dx^2 for stability analysis, with the PDE coefficient
-        D = sigma^2/2 (Issue #1550 / #1426-S0-14). `volatility` is the SDE volatility, so the diffusive
-        CFL uses 0.5*sigma^2, matching the corrected solver diagnostics (hjb_fdm/fp_fdm) — not the
-        bare sigma^2 (= 2D) this used to report."""
+        """The diffusive CFL number D dt / dx^2, with D = sigma^2 / 2: ``volatility`` is the SDE's sigma."""
         return 0.5 * self.volatility**2 * self.dt / (self.dx**2)
 
     @property
     def grid_shape(self) -> tuple[int, int]:
-        """Expected shape for solution arrays (Nt+1, Nx+1)."""
+        """The shape of U and of M: (Nt+1, Nx+1)."""
         return (self.Nt + 1, self.Nx + 1)
 
     @field_validator("volatility")
     @classmethod
     def validate_cfl_stability(cls, v: float, info: Any) -> float:
-        """Validate CFL condition for numerical stability."""
+        """Warn where the diffusive CFL number passes 0.5."""
         if info.data:
             Nx = info.data.get("Nx")
             Nt = info.data.get("Nt")
@@ -101,8 +94,7 @@ class MFGGridConfig(BaseConfig):
             if Nx and Nt and xmax > xmin and T > 0:
                 dx = (xmax - xmin) / Nx
                 dt = T / Nt
-                # Diffusive CFL uses the PDE coefficient D = sigma^2/2 (v is the SDE volatility),
-                # not bare sigma^2 (= 2D) — Issue #1550 / #1426-S0-14. Matches hjb_fdm/fp_fdm.
+                # D = sigma^2 / 2: v is the SDE's volatility.
                 cfl = 0.5 * v**2 * dt / (dx**2)
 
                 if cfl > 0.5:
@@ -115,10 +107,11 @@ class MFGGridConfig(BaseConfig):
 
 class MFGArrays(BaseConfig):
     """
-    MFG solution arrays with comprehensive shape and property validation.
+    U and M on the grid of ``grid_config``, checked when the model is built and when a field is assigned.
 
-    Validates U (HJB solution) and M (FP density) arrays for correct shapes,
-    physical constraints, and numerical properties.
+    Refused: a shape other than (Nt+1, Nx+1), a dtype that is not floating point, NaN or inf, and a negative entry of
+    M, at round-off size too. Warned of: a trapezoid mass of M away from 1 by more than ``mass_conservation_rtol``, at
+    the first and the last time level only, and a second difference of U above ``smoothness_threshold``.
     """
 
     U_solution: NDArray[np.floating] = Field(..., description="HJB solution array")
@@ -131,30 +124,27 @@ class MFGArrays(BaseConfig):
     @field_validator("U_solution")
     @classmethod
     def validate_U_solution(cls, v: NDArray[np.floating], info: Any) -> NDArray[np.floating]:
-        """Validate HJB solution array properties."""
+        """Runs its checks on an assignment only. At construction ``info.data`` holds the fields declared before this
+        one, and ``grid_config`` is declared after it: `validate_all_arrays` checks there.
+        """
         grid_config = info.data.get("grid_config") if info.data else None
 
         if grid_config:
             expected_shape = grid_config.grid_shape
 
-            # Shape validation
             if v.shape != expected_shape:
                 raise ValueError(f"U solution shape {v.shape} != expected {expected_shape}")
 
-            # Data type validation
             if not np.issubdtype(v.dtype, np.floating):
                 raise ValueError("U solution must be floating point array")
 
-            # NaN/Inf validation
             if np.any(np.isnan(v)):
                 raise ValueError("U solution contains NaN values")
             if np.any(np.isinf(v)):
                 raise ValueError("U solution contains infinite values")
 
-            # Smoothness check (optional warning)
-            if v.size > 4:  # Need at least 2x2 for second differences
+            if v.size > 4:  # 2x2 at least, for second differences
                 try:
-                    # Check for large second differences indicating non-smoothness
                     if v.ndim == 2 and min(v.shape) >= 3:
                         second_diff_x = np.diff(v, n=2, axis=1)
                         second_diff_t = np.diff(v, n=2, axis=0)
@@ -168,7 +158,6 @@ class MFGArrays(BaseConfig):
                                 UserWarning,
                             )
                 except Exception as e:
-                    # Skip smoothness check if it fails, but log it
                     logger.warning(f"Smoothness check failed: {e}")
 
         return v
@@ -176,7 +165,7 @@ class MFGArrays(BaseConfig):
     @field_validator("M_solution")
     @classmethod
     def validate_M_solution(cls, v: NDArray[np.floating], info: Any) -> NDArray[np.floating]:
-        """Validate FP density array properties."""
+        """Runs its checks on an assignment only, as `validate_U_solution`."""
         if info.data:
             grid_config = info.data.get("grid_config")
             validation_config = info.data.get(
@@ -192,21 +181,17 @@ class MFGArrays(BaseConfig):
         if grid_config:
             expected_shape = grid_config.grid_shape
 
-            # Shape validation
             if v.shape != expected_shape:
                 raise ValueError(f"M solution shape {v.shape} != expected {expected_shape}")
 
-            # Data type validation
             if not np.issubdtype(v.dtype, np.floating):
                 raise ValueError("M solution must be floating point array")
 
-            # NaN/Inf validation
             if np.any(np.isnan(v)):
                 raise ValueError("M solution contains NaN values")
             if np.any(np.isinf(v)):
                 raise ValueError("M solution contains infinite values")
 
-            # Physical constraint: non-negativity
             if np.any(v < 0):
                 negative_count = np.sum(v < 0)
                 min_value = np.min(v)
@@ -215,19 +200,16 @@ class MFGArrays(BaseConfig):
                     f"Found {negative_count} negative values (min: {min_value:.2e})"
                 )
 
-            # Mass conservation check
             dx = grid_config.dx
             for t_idx in range(v.shape[0]):
                 mass_at_t = trapezoid(v[t_idx], dx=dx)
                 if not np.isclose(mass_at_t, 1.0, rtol=validation_config.mass_conservation_rtol):
                     if t_idx == 0:
-                        # Initial condition
                         warnings.warn(
                             f"Initial mass not normalized: {mass_at_t:.6f} (should be 1.0)",
                             UserWarning,
                         )
                     elif t_idx == v.shape[0] - 1:
-                        # Final condition - more strict
                         warnings.warn(
                             f"Final mass not conserved: {mass_at_t:.6f} (should be 1.0)",
                             UserWarning,
@@ -238,35 +220,28 @@ class MFGArrays(BaseConfig):
     @model_validator(mode="after")
     def validate_all_arrays(self) -> MFGArrays:
         """
-        Validate all NumPy array properties after model construction.
-
-        Note: Must use @model_validator instead of @field_validator for NumPy arrays
-        because Pydantic skips field validation when arbitrary_types_allowed=True.
+        The checks the class states. They run after the fields are set: at construction a field's own validator sees
+        only the fields declared before it, and ``grid_config`` is declared after the arrays.
         """
         U_solution = self.U_solution
         M_solution = self.M_solution
         grid_config = self.grid_config
         validation_config = self.validation_config
 
-        # === Validate U_solution ===
         if U_solution is not None and grid_config is not None:
             expected_shape = grid_config.grid_shape
 
-            # Shape validation
             if U_solution.shape != expected_shape:
                 raise ValueError(f"U solution shape {U_solution.shape} != expected {expected_shape}")
 
-            # Data type validation
             if not np.issubdtype(U_solution.dtype, np.floating):
                 raise ValueError("U solution must be floating point array")
 
-            # NaN/Inf validation
             if np.any(np.isnan(U_solution)):
                 raise ValueError("U solution contains NaN values")
             if np.any(np.isinf(U_solution)):
                 raise ValueError("U solution contains infinite values")
 
-            # Smoothness check (optional warning)
             if U_solution.size > 4 and U_solution.ndim == 2 and min(U_solution.shape) >= 3:
                 second_diff_x = np.diff(U_solution, n=2, axis=1)
                 second_diff_t = np.diff(U_solution, n=2, axis=0)
@@ -283,25 +258,20 @@ class MFGArrays(BaseConfig):
                         UserWarning,
                     )
 
-        # === Validate M_solution ===
         if M_solution is not None and grid_config is not None:
             expected_shape = grid_config.grid_shape
 
-            # Shape validation
             if M_solution.shape != expected_shape:
                 raise ValueError(f"M solution shape {M_solution.shape} != expected {expected_shape}")
 
-            # Data type validation
             if not np.issubdtype(M_solution.dtype, np.floating):
                 raise ValueError("M solution must be floating point array")
 
-            # NaN/Inf validation
             if np.any(np.isnan(M_solution)):
                 raise ValueError("M solution contains NaN values")
             if np.any(np.isinf(M_solution)):
                 raise ValueError("M solution contains infinite values")
 
-            # Physical constraint: non-negativity
             if np.any(M_solution < 0):
                 negative_count = np.sum(M_solution < 0)
                 min_value = np.min(M_solution)
@@ -310,7 +280,6 @@ class MFGArrays(BaseConfig):
                     f"Found {negative_count} negative values (min: {min_value:.2e})"
                 )
 
-            # Mass conservation check (warnings only)
             dx = grid_config.dx
             for t_idx in range(M_solution.shape[0]):
                 mass_at_t = trapezoid(M_solution[t_idx], dx=dx)
@@ -326,7 +295,6 @@ class MFGArrays(BaseConfig):
                             UserWarning,
                         )
 
-        # === Validate consistency between U and M ===
         if U_solution is not None and M_solution is not None:
             if U_solution.shape != M_solution.shape:
                 raise ValueError(f"U and M shape mismatch: {U_solution.shape} vs {M_solution.shape}")
@@ -334,10 +302,11 @@ class MFGArrays(BaseConfig):
         return self
 
     def get_solution_statistics(self) -> dict[str, Any]:
-        """Get comprehensive statistics for both solutions."""
+        """Extrema and means of U and M, M's mass over time (trapezoid), and the grid's spacings and diffusive CFL
+        number.
+        """
         stats = {}
 
-        # U solution statistics
         stats["U"] = {
             "shape": self.U_solution.shape,
             "dtype": str(self.U_solution.dtype),
@@ -347,7 +316,6 @@ class MFGArrays(BaseConfig):
             "std": float(np.std(self.U_solution)),
         }
 
-        # M solution statistics
         stats["M"] = {
             "shape": self.M_solution.shape,
             "dtype": str(self.M_solution.dtype),
@@ -357,7 +325,6 @@ class MFGArrays(BaseConfig):
             "std": float(np.std(self.M_solution)),
         }
 
-        # Mass conservation analysis
         dx = self.grid_config.dx
         mass_history = []
         for t_idx in range(self.M_solution.shape[0]):
@@ -372,7 +339,6 @@ class MFGArrays(BaseConfig):
             "min_mass": min(mass_history),
         }
 
-        # CFL analysis
         stats["numerical_stability"] = {
             "cfl_number": self.grid_config.cfl_number,
             "dx": self.grid_config.dx,
@@ -387,10 +353,10 @@ class MFGArrays(BaseConfig):
 
 class CollocationConfig(BaseConfig):
     """
-    Collocation points configuration with advanced validation.
+    Collocation points of a 1-D problem, shape (N, 1), checked against ``grid_config``'s interval.
 
-    Validates collocation points for shape, domain constraints,
-    and compatibility with grid configuration.
+    A point outside [xmin, xmax] is refused. Warned of: fewer than max(5, Nx // 20) points or more than Nx, a repeated
+    point, and spacings whose ratio passes 10.
     """
 
     points: NDArray[np.floating] = Field(..., description="Collocation points array")
@@ -399,25 +365,19 @@ class CollocationConfig(BaseConfig):
     @model_validator(mode="after")
     def validate_collocation_points(self) -> CollocationConfig:
         """
-        Validate collocation points properties after model construction.
-
-        Note: Must use @model_validator instead of @field_validator for NumPy arrays
-        because Pydantic skips field validation when arbitrary_types_allowed=True.
+        The checks the class states, run after the model is built.
         """
         v = self.points
         grid_config = self.grid_config
 
-        # Shape validation
         if v.ndim != 2 or v.shape[1] != 1:
             raise ValueError(f"Collocation points must be Nx1 array, got shape {v.shape}")
 
-        # Domain validation
         if grid_config:
             xmin, xmax = grid_config.xmin, grid_config.xmax
             if np.any(v < xmin) or np.any(v > xmax):
                 raise ValueError(f"Collocation points must be in [{xmin}, {xmax}]")
 
-            # Count validation relative to grid
             num_points = len(v)
             min_points = max(5, grid_config.Nx // 20)
             max_points = grid_config.Nx
@@ -434,11 +394,9 @@ class CollocationConfig(BaseConfig):
                     UserWarning,
                 )
 
-        # Uniqueness check
         if len(np.unique(v)) != len(v):
             warnings.warn("Duplicate collocation points detected", UserWarning)
 
-        # Distribution check
         if len(v) > 1:
             spacing = np.diff(np.sort(v.flatten()))
             min_spacing = np.min(spacing)
@@ -457,24 +415,20 @@ class CollocationConfig(BaseConfig):
 
 class ExperimentConfig(BaseConfig):
     """
-    Complete experiment configuration with array validation.
+    A record of one experiment: its grid, its arrays and its metadata.
 
-    Combines solver configuration with validated arrays and metadata
-    for comprehensive experiment tracking and validation.
+    It saves nothing: ``output_dir``, ``save_arrays`` and ``save_plots`` are recorded for the caller to act on.
     """
 
-    # Core configurations
     grid_config: MFGGridConfig = Field(..., description="Grid configuration")
     arrays: MFGArrays | None = Field(None, description="Solution arrays (if available)")
     collocation: CollocationConfig | None = Field(None, description="Collocation configuration")
 
-    # Experiment metadata
     experiment_name: str = Field(..., min_length=1, description="Experiment name")
     description: str | None = Field(None, description="Experiment description")
     researcher: str = Field("", description="Researcher name")
     tags: list = Field(default_factory=list, description="Experiment tags")
 
-    # Output configuration
     output_dir: str = Field("./results", description="Output directory")
     save_arrays: bool = Field(True, description="Whether to save solution arrays")
     save_plots: bool = Field(True, description="Whether to save visualization plots")
@@ -482,7 +436,7 @@ class ExperimentConfig(BaseConfig):
     @field_validator("experiment_name")
     @classmethod
     def validate_experiment_name(cls, v: str) -> str:
-        """Validate experiment name is filesystem-safe."""
+        """A name holds letters, digits, ``_``, ``-`` and ``.`` only, so that it can name a file."""
         import re
 
         if not re.match(r"^[a-zA-Z0-9_\-\.]+$", v):
@@ -491,19 +445,17 @@ class ExperimentConfig(BaseConfig):
 
     @model_validator(mode="after")
     def validate_experiment_consistency(self) -> ExperimentConfig:
-        """Validate consistency between all configurations."""
+        """Warn where the arrays or the collocation points were checked against another grid."""
         grid_config = self.grid_config
         arrays = self.arrays
         collocation = self.collocation
 
-        # Ensure array configuration matches grid configuration
         if arrays and arrays.grid_config != grid_config:
             warnings.warn(
                 "Array grid configuration differs from experiment grid configuration",
                 UserWarning,
             )
 
-        # Ensure collocation configuration matches grid configuration
         if collocation and collocation.grid_config != grid_config:
             warnings.warn(
                 "Collocation grid configuration differs from experiment grid configuration",
@@ -513,7 +465,7 @@ class ExperimentConfig(BaseConfig):
         return self
 
     def to_notebook_metadata(self) -> dict[str, Any]:
-        """Convert to metadata suitable for notebook reporting."""
+        """The metadata, the grid and the arrays' statistics, without the arrays."""
         metadata: dict[str, Any] = {
             "experiment_name": self.experiment_name,
             "description": self.description,

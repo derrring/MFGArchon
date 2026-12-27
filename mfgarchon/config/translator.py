@@ -16,11 +16,8 @@ if TYPE_CHECKING:
 
 
 def backend_config_to_kwargs(backend_cfg: BackendConfig) -> dict[str, Any]:
-    """Map BackendConfig to solver constructor kwargs.
-
-    BackendConfig.type is threaded to FixedPointIterator, the route `problem.solve()` builds.
-    BackendConfig.device and .precision are not yet mapped; non-default values
-    raise NotImplementedError (Refs #1155).
+    """The keyword arguments of ``FixedPointIterator`` that ``BackendConfig`` sets. A ``device`` or a ``precision``
+    other than the default raises NotImplementedError: neither reaches a solver.
 
     Parameters
     ----------
@@ -30,7 +27,7 @@ def backend_config_to_kwargs(backend_cfg: BackendConfig) -> dict[str, Any]:
     Returns
     -------
     dict
-        ``backend`` entry if type is non-default; otherwise empty.
+        ``backend``, when ``type`` was set, to the default or not; otherwise empty.
     """
 
     from mfgarchon.config.core import BackendConfig as _BackendDef
@@ -55,11 +52,8 @@ def backend_config_to_kwargs(backend_cfg: BackendConfig) -> dict[str, Any]:
 
 
 def check_logging_config(logging_cfg: LoggingConfig) -> None:
-    """Raise NotImplementedError for non-default LoggingConfig fields.
-
-    LoggingConfig is validated by Pydantic but its fields have no mapping in
-    the current solver infrastructure (Refs #1155).  Calling this function
-    ensures users get a clear error rather than silent discard.
+    """Raise NotImplementedError naming each field of ``LoggingConfig`` that is not at its default: none of them
+    reaches a solver, and a setting is not dropped in silence.
     """
 
     from mfgarchon.config.core import LoggingConfig as _LogDef

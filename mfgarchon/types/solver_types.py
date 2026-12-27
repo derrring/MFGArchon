@@ -1,11 +1,5 @@
 """
-Solver Type Definitions
-
-This module consolidates all solver-related type definitions including
-return types, state representations, and solver-specific type aliases.
-
-Usage:
-    from mfgarchon.types.solver_types import SolverReturnTuple, JAXSolverReturn
+Type aliases of what solvers take, keep and return, the Hamiltonian's Jacobian terms, and a network solve's result.
 """
 
 from __future__ import annotations
@@ -17,33 +11,15 @@ from typing import TYPE_CHECKING, Any, Protocol
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
-# === Standard Solver Return Types ===
 
 type SolverReturnTuple = tuple[NDArray, NDArray, dict[str, Any]]
 """
-Standard solver return type: (U, M, convergence_info)
-
-This is the legacy return format used by most numerical solvers.
-
-Args:
-    U: Value function array, shape (Nt+1, Nx) -- Nx is the POINT count (#2235)
-    M: Density function array, shape (Nt+1, Nx)
-    convergence_info: Dict with keys like 'converged', 'iterations', 'residual'
+(U, M, convergence_info), with U and M of shape (Nt+1, *grid shape)
 """
 
 type JAXSolverReturn = tuple[Any, Any, bool, int, float]
-"""
-JAX-accelerated solver return type.
+"""(U_jax, M_jax, converged, iterations, residual)"""
 
-Returns:
-    U_jax: JAX array for value function
-    M_jax: JAX array for density function
-    converged: Boolean convergence flag
-    iterations: Number of iterations performed
-    residual: Final residual value
-"""
-
-# === Solver State Types ===
 
 type SolverState = tuple[NDArray, NDArray] | dict[str, Any]
 """
@@ -54,30 +30,20 @@ Either:
 - dict: Complex state with metadata
 """
 
-type ComplexSolverState = (
-    tuple[NDArray, NDArray]  # Simple (u, m) state
-    | dict[str, NDArray | float | int]  # Complex state with metadata
-    | object  # Completely custom state objects
-)
+type ComplexSolverState = tuple[NDArray, NDArray] | dict[str, NDArray | float | int] | object
 """
 Internal solver state - can be simple arrays or complex objects.
 
 Used by iterative solvers to maintain state between iterations.
 """
 
-type IntermediateResult = (
-    NDArray  # Simple array result
-    | tuple[NDArray, ...]  # Multiple arrays
-    | dict[str, NDArray]  # Named array collection
-    | Any  # Completely flexible
-)
+type IntermediateResult = NDArray | tuple[NDArray, ...] | dict[str, NDArray] | Any
 """
 Intermediate computation results during solving.
 
 Solvers may return various formats during computation.
 """
 
-# === Solver Configuration Types ===
 
 type ParameterDict = dict[str, float | int | str | bool]
 """Dictionary of solver parameters."""
@@ -88,7 +54,6 @@ type SolverOptions = dict[str, float | int | str | bool | None]
 type ConfigValue = float | int | str | bool | list[float | int | str] | dict[str, Any] | Callable | Any | None
 """Flexible configuration value type."""
 
-# === Callback Types ===
 
 type ErrorCallback = Callable[[Exception], None] | None
 """Optional error handling callback function."""
@@ -107,7 +72,6 @@ Convergence callback: (converged, iterations, final_residual) -> None
 Called when solver terminates.
 """
 
-# === GFDM-Specific Types ===
 
 type MultiIndexTuple = tuple[int, ...]
 """Multi-index for GFDM operations, e.g., (2, 1) for ∂²/∂x²∂y."""
@@ -121,7 +85,6 @@ type GradientDict = dict[str, float]
 type StencilResult = list[tuple[NDArray, bool]]
 """Stencil computation result: list of (stencil_array, success_flag)."""
 
-# === Metadata Types ===
 
 type MetadataDict = dict[str, float | int | str | bool | NDArray | None]
 """Flexible metadata dictionary for solver state and results."""
@@ -133,23 +96,21 @@ Convergence information metadata.
 Typical keys: 'converged', 'iterations', 'residual', 'reason'
 """
 
-# === JAX-Specific Types ===
 
 try:
     if TYPE_CHECKING:
         from jax import Array as JAXArray
     else:
-        JAXArray = Any  # Runtime fallback
+        JAXArray = Any
 except ImportError:
-    JAXArray = Any  # JAX not available
+    JAXArray = Any
 
 type JAXStateArray = JAXArray | NDArray
 """Array type that can be either JAX or NumPy."""
 
-# === Mathematical Function Types ===
 
 type HamiltonianFunction = Callable[[float, float, float, float], float]
-"""Hamiltonian function H(t, x, p, m) -> float (#2375 ruling 8)"""
+"""Hamiltonian function H(t, x, p, m) -> float"""
 
 type LagrangianFunction = Callable[[float, float, float, float], float]
 """Lagrangian function L(x, v, m, t) -> float"""
@@ -161,122 +122,59 @@ type ValueFunction = Callable[[float], float]
 """Value function g(x) -> float"""
 
 
-# === Hamiltonian Jacobian Types ===
-
-
 @dataclass
 class HamiltonianJacobians:
     """
-    Jacobian components of Hamiltonian H(x,p,m) with respect to momentum p = ∇U.
-
-    In finite difference discretizations of the HJB equation, the Hamiltonian's
-    Jacobian forms a tridiagonal coefficient matrix for Newton/policy iteration.
-
-    Mathematical Context:
-        For HJB equation: ∂U/∂t + H(x, ∇U, m) = 0
-
-        The Jacobian ∂H/∂p (where p = ∇U) gives linearization:
-        H(x, p + δp, m) ≈ H(x, p, m) + ∂H/∂p · δp
-
-        In 1D finite differences with central/upwind schemes:
-        - diagonal: coefficient for p_i (current point)
-        - lower: coefficient for p_{i-1} (left neighbor)
-        - upper: coefficient for p_{i+1} (right neighbor)
-
-    Usage:
-        >>> jacobians = problem.compute_hjb_jacobian_terms(U, M, t)
-        >>> # Access components with clear names
-        >>> A_diag = jacobians.diagonal
-        >>> A_lower = jacobians.lower
-        >>> A_upper = jacobians.upper
-
-    Attributes:
-        diagonal: Diagonal Jacobian coefficients J_D_H, shape (Nx,)
-        lower: Lower-diagonal Jacobian coefficients J_L_H, shape (Nx,)
-        upper: Upper-diagonal Jacobian coefficients J_U_H, shape (Nx,)
-
-    See Also:
-        mfgarchon.core.mfg_problem.MFGProblem.compute_hjb_jacobian_terms
+    The derivatives of a finite-difference Hamiltonian on a line, H at node i, with respect to U at nodes i - 1, i and
+    i + 1: the entries of row i of its tridiagonal Jacobian. `HamiltonianBase.jacobian_fd` returns them for one node.
     """
 
-    diagonal: NDArray  # J_D_H
-    lower: NDArray  # J_L_H
-    upper: NDArray  # J_U_H
-
-
-# === Solver Component Protocols ===
+    diagonal: NDArray  # ∂H_i/∂U_i
+    lower: NDArray  # ∂H_i/∂U_{i-1}
+    upper: NDArray  # ∂H_i/∂U_{i+1}
 
 
 class LinearSolver(Protocol):
-    """Protocol for linear system solvers."""
+    """A solver of the linear system A x = b."""
 
     def solve(self, A: NDArray, b: NDArray) -> NDArray: ...
 
 
-# === Flexible Input Types ===
-
-type FlexibleInput = (
-    HamiltonianFunction
-    | str  # String identifier for preset Hamiltonians
-    | dict[str, float | Callable]  # Configuration dictionary
-    | object  # Custom problem objects
-)
+type FlexibleInput = HamiltonianFunction | str | dict[str, float | Callable] | object
 """Flexible input type that accepts multiple input formats"""
-
-# === Structured Result Types ===
 
 
 @dataclass
 class NetworkSolveResult:
     """
-    Result from network MFG equilibrium computation.
+    The value function and the density on a network's nodes, U[t, i] and M[t, i], each of shape (Nt+1, num_nodes). It
+    unpacks as the pair:
 
-    This lightweight dataclass is used for network-based MFG problems where
-    solution is computed directly from trajectory measures or other network-specific
-    methods (not iterative solvers with convergence info).
-
-    Attributes:
-        U: Value function on network nodes, shape (Nt+1, num_nodes)
-        M: Density function on network nodes, shape (Nt+1, num_nodes)
-        metadata: Optional metadata about the computation
-
-    Usage:
-        >>> result = NetworkSolveResult(U=u_array, M=m_array)
-        >>> # Backward compatible unpacking
-        >>> u, m = result
-
-    Mathematical Context:
-        For network MFG problems, the state space is discrete (network nodes)
-        rather than continuous. The value function U[t, i] represents the value
-        at node i and time t, while M[t, i] represents the population density.
-
-    See Also:
-        - SolverResult: Full solver result with convergence information
+        >>> u, m = NetworkSolveResult(U=u_array, M=m_array)
     """
 
-    U: NDArray  # Value function u(t, node)
-    M: NDArray  # Density function m(t, node)
+    U: NDArray
+    M: NDArray
     metadata: dict[str, Any] | None = None
 
     def __post_init__(self):
-        """Validate result data after initialization."""
+        """Refuse two arrays of different shapes."""
         if self.U.shape != self.M.shape:
             raise ValueError(f"U and M shapes must match: U{self.U.shape} vs M{self.M.shape}")
 
         if self.metadata is None:
             self.metadata = {}
 
-    # Backward compatibility: allow tuple-like unpacking
     def __iter__(self):
-        """Enable tuple-like unpacking: u, m = result"""
+        """U, then M."""
         yield self.U
         yield self.M
 
     def __len__(self):
-        """Return tuple length for compatibility."""
+        """2, as the pair (U, M)."""
         return 2
 
     def __getitem__(self, index):
-        """Enable indexing like a tuple for backward compatibility."""
+        """As the pair (U, M)."""
         tuple_representation = (self.U, self.M)
         return tuple_representation[index]

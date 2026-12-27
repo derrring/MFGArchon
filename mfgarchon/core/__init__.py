@@ -1,8 +1,6 @@
 """
-Minimal core infrastructure for MFG problems.
-
-This module provides only the essential base classes and protocols.
-Framework extensions (network) are in mfgarchon.extensions.
+The description of an MFG problem: the problem and its components, the Hamiltonians and Lagrangians, and what the
+solvers read of them.
 """
 
 from mfgarchon.geometry import BoundaryConditions
@@ -14,25 +12,18 @@ from .derivatives import (
     to_multi_index_dict,
 )
 from .hamiltonian import (
-    # Control cost base classes (original)
     BoundedControlCost,
     BoundedHamiltonian,
-    # Non-separable Hamiltonian with density-dependent kinetic cost (Issue #782)
     CongestionHamiltonian,
     ControlCostBase,
-    # Dual classes (Legendre transform)
     DualHamiltonian,
     DualLagrangian,
-    # Full MFG Hamiltonian classes (Issue #673)
     HamiltonianBase,
-    # Single-source contract (Issue #1071)
     HamiltonianValues,
     HEvalState,
     L1ControlCost,
     L1Hamiltonian,
-    # Lagrangian classes (Issue #651)
     LagrangianBase,
-    # Common base (Issue #651)
     MFGOperatorBase,
     QuadraticControlCost,
     QuadraticHamiltonian,
@@ -50,28 +41,19 @@ from .mfg_problem import MFGProblem
 from .model import Conditions, Model
 
 __all__ = [
-    # Geometry
     "BoundaryConditions",
-    # Core protocols
     "MFGProblemProtocol",
     "CartesianGridMFGProtocol",
-    # Derivative tensors
     "DerivativeTensors",
     "from_multi_index_dict",
     "to_multi_index_dict",
-    # Base MFG problem
     "MFGProblem",
     "MFGComponents",
-    # The model/domain/conditions form (Issue #875)
     "Model",
     "Conditions",
-    # Mixins
     "HamiltonianMixin",
     "ConditionsMixin",
-    # Hamiltonian/Lagrangian (Issues #623, #651, #667, #673)
-    # Common base for H and L (Issue #651)
     "MFGOperatorBase",
-    # Control cost classes (original, H(p) only)
     "ControlCostBase",
     "QuadraticControlCost",
     "QuadraticHamiltonian",
@@ -79,9 +61,7 @@ __all__ = [
     "L1Hamiltonian",
     "BoundedControlCost",
     "BoundedHamiltonian",
-    # Full MFG Hamiltonian classes (Issue #673, #782)
     "HamiltonianBase",
-    # Single-source contract (Issue #1071)
     "HEvalState",
     "HamiltonianValues",
     "Regularizer",
@@ -89,9 +69,7 @@ __all__ = [
     "CongestionHamiltonian",
     "QuadraticMFGHamiltonian",
     "create_hamiltonian",
-    # Lagrangian classes (Issue #651)
     "LagrangianBase",
-    # Dual classes (Legendre transform)
     "DualHamiltonian",
     "DualLagrangian",
 ]

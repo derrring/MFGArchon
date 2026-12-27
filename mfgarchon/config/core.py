@@ -37,21 +37,20 @@ if TYPE_CHECKING:
 
 def validate_budget(budget: object, route: str, name: str = "max_iterations") -> int:
     """``budget`` as a count of sweeps a coupled solve may run, or a refusal naming ``route``, the route's class, and
-    ``name``, the keyword that set it: the rule each coupled route applies to the budget it reads (#3002 class line 2).
-    Every evaluation that is a sweep of the solve counts, every phase's, and 0 runs none. Newton's
-    ``newton_max_iterations``, which bounds its phase within the budget, is read through it too (review 3's B2).
-    `PicardConfig` applies it to the value pydantic converted, so it lives in the config layer, below every route
-    (#2922)."""
+    ``name``, the keyword that set it: the rule each coupled route applies to the budget it reads. Every evaluation
+    that is a sweep of the solve counts, every phase's, and 0 runs none. Newton's ``newton_max_iterations``, which
+    bounds its phase within the budget, is read through it too. `PicardConfig` applies it to the value pydantic
+    converted, so it lives in the config layer, below every route."""
     if not isinstance(budget, (int, np.integer)) or isinstance(budget, bool) or budget < 0:
         raise ValueError(f"{route}: {name} is a count of sweeps, an int >= 0, not {budget!r}")
     return int(budget)
 
 
 def validate_tolerance(value: object, route: str, name: str = "tolerance", *, optional: bool = False) -> Any:
-    """``value`` as a bound on the change one sweep makes, or a refusal naming ``route`` and ``name``, where it was given:
-    a finite number greater than 0, on every coupled route and in `PicardConfig` (#2922). 0, a negative bound and NaN
+    """``value`` as a bound on the change one sweep makes, or a refusal naming ``route`` and ``name``, where it was
+    given: a finite number greater than 0, on every coupled route and in `PicardConfig`. 0, a negative bound and NaN
     never let a sweep stop on it, and inf stops the first. ``optional`` admits None, an absolute tolerance's "compare
-    no absolute change" (#2555)."""
+    no absolute change"."""
     if optional and value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, numbers.Real) or not math.isfinite(value) or value <= 0:
@@ -62,21 +61,21 @@ def validate_tolerance(value: object, route: str, name: str = "tolerance", *, op
 
 
 def validate_verbose(value: object, route: str, name: str = "verbose") -> object:
-    """``value`` as whether a solve shows its progress, or a refusal naming ``route`` and ``name``: None is refused, the
-    user's ruling of 2026-12-01 (#2922, 7313451735), since in ``PicardConfig.verbose``, whose type does not admit None, an
-    assigned None was read as False with no word."""
+    """``value`` as whether a solve shows its progress, or a refusal naming ``route`` and ``name``. None is refused:
+    it would be read as False with no word, and an assignment to ``PicardConfig.verbose``, which pydantic does not
+    validate, can put one there."""
     if value is None:
         raise ValueError(f"{route}: {name} is whether the solve shows its progress, True or False, not None (#2922)")
     return value
 
 
 def _validate_absolute_tolerance(value: object, route: str, name: str) -> float | None:
-    """``absolute_tolerance``: None compares no absolute change (#2555), any other value as `validate_tolerance`."""
+    """``absolute_tolerance``: None compares no absolute change, any other value as `validate_tolerance`."""
     return validate_tolerance(value, route, name, optional=True)
 
 
-#: Each setting's one validation owner, which `setting_given_once` applies to the value it returns (#2922). A setting
-#: not listed has none.
+#: Each setting's one validation owner, which `setting_given_once` applies to the value it returns. A setting not listed
+#: has none.
 _VALIDATION_OWNERS: dict[str, Callable[[Any, str, str], Any]] = {
     "max_iterations": validate_budget,
     "tolerance": validate_tolerance,
@@ -88,8 +87,8 @@ _VALIDATION_OWNERS: dict[str, Callable[[Any, str, str], Any]] = {
 
 def _admits_none(section: BaseModel, name: str) -> bool:
     """Whether ``name``'s type in ``section`` admits None: there None is the field's own "none given", such as
-    ``PicardConfig.damping``'s, which leaves the route's own damping (#2997). Pydantic's validator for the field's
-    annotation answers, so ``Optional[X]``, ``X | None`` and ``Any`` admit None (#2922 plan v4, review 2's R1)."""
+    ``PicardConfig.damping``'s, which leaves the route's own damping. Pydantic's validator for the field's
+    annotation answers, so ``Optional[X]``, ``X | None`` and ``Any`` admit None."""
     return _a_type_that_admits_none(type(section), name)
 
 
@@ -111,8 +110,7 @@ def setting_given_once(
     given_as: str | None = None,
     sections: Sequence[tuple[str, BaseModel | None]] = (),
 ) -> Any:
-    """The value one solve reads for the setting ``name``: its one statement, or ``default`` when there is none (the
-    user's ruling of 2026-12-01, #2922).
+    """The value one solve reads for the setting ``name``: its one statement, or ``default`` when there is none.
 
     A statement is ``given``, an explicit argument, when it is not None, named ``given_as``; and a field ``name`` of a
     config section the caller set (``model_fields_set``). None states nothing in an argument, and in a field whose type
@@ -146,14 +144,12 @@ def setting_given_once(
 class BaseConfig(BaseModel):
     """Base for every configuration model in this package: unknown fields are an error.
 
-    Inherit from this, not from ``BaseModel``. Pydantic ignores extras by default, so a config
-    class that inherited ``BaseModel`` would let ``PicardConfig(relaxation=0.2)``
-    construct cleanly, drop the field, and leave ``damping`` unset -- the default damping while
-    the caller just asked for another, nothing raised. Under ``BaseConfig`` it raises. Same fail-fast rule as dead
-    solver knobs (#1426, #1766).
+    Inherit from this, not from ``BaseModel``. Pydantic ignores extras by default, so a config class that inherited
+    ``BaseModel`` would let ``PicardConfig(relaxation=0.2)`` construct cleanly, drop the field, and leave
+    ``damping`` unset: the default damping while the caller asked for another, nothing raised.
 
-    ``model_dump(exclude_unset=True)`` and ``model_dump_json(exclude_unset=True)`` are the record of what was set: a
-    section that holds a set field is written as if it had been given at construction.
+    ``model_dump(exclude_unset=True)`` and ``model_dump_json(exclude_unset=True)`` are the record of what was set:
+    a section that holds a set field is written as if it had been given at construction.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -196,7 +192,8 @@ class BaseConfig(BaseModel):
 
 class LoggingConfig(BaseConfig):
     """
-    Configuration for logging and progress reporting.
+    Logging and progress reporting. No solver reads it: ``problem.solve()`` refuses a value other than the default
+    (`check_logging_config`), and a route built directly ignores it. A solve's progress is ``PicardConfig.verbose``.
 
     Attributes
     ----------
@@ -205,7 +202,7 @@ class LoggingConfig(BaseConfig):
     progress_bar : bool
         Show progress bar during solving (default: True)
     save_intermediate : bool
-        Save intermediate results during iteration (default: False)
+        Save intermediate results during iteration (default: False). It takes an ``output_dir``.
     output_dir : str | None
         Directory for saving intermediate results (default: None)
     """
@@ -225,14 +222,16 @@ class LoggingConfig(BaseConfig):
 
 class BackendConfig(BaseConfig):
     """
-    Configuration for computational backend.
+    The computational backend. ``problem.solve()`` reads ``type``, and refuses a ``device`` or a ``precision`` other
+    than the default (`backend_config_to_kwargs`); a route built directly takes its backend as an argument and does
+    not read this section.
 
     Attributes
     ----------
     type : Literal["numpy", "jax", "pytorch"]
         Backend type (default: numpy)
     device : Literal["cpu", "gpu", "auto"]
-        Compute device (default: cpu)
+        Compute device (default: cpu). ``type="numpy"`` with ``device="gpu"`` is refused.
     precision : Literal["float32", "float64"]
         Floating point precision (default: float64)
     """
@@ -253,29 +252,28 @@ class PicardConfig(BaseConfig):
     """
     Configuration for Picard (fixed-point) iteration with under-relaxation.
 
-    **A field the caller does not set is not read** (the user's ruling of 2026-12-01, #2922). A solve reads each field
-    through `setting_given_once`: a field set here decides; an unset one yields to the solve's explicit argument, or else
-    to the route's own default, whatever this model's default reads; a setting given both here and as an argument, or in
-    two configs, is refused by name. The defaults below are pydantic's, for a model built without the field.
+    **A field the caller does not set is not read.** A solve reads each field through `setting_given_once`: a field
+    set here decides; an unset one yields to the solve's explicit argument, or else to the route's own default,
+    whatever this model's default reads; a setting given both here and as an argument, or in two configs, is refused
+    by name. The defaults below are pydantic's, for a model built without the field.
 
     Attributes
     ----------
     max_iterations : int
         Maximum number of sweeps, an int >= 0, and 0 runs none (default: 100; `validate_budget`)
     tolerance : float
-        Bound on the relative discrete L2 change one sweep makes, in the problem's spatial measure, a finite number > 0
-        (default: 1e-6; docs/user/CONVENTIONS.md § 9; `validate_tolerance`).
+        Bound on the relative discrete L2 change one sweep makes, in the problem's spatial measure, a finite number >
+        0 (default: 1e-6; docs/user/CONVENTIONS.md § 9; `validate_tolerance`).
     absolute_tolerance : float | None
-        If set, the absolute L2 change must also fall below it. None (default) compares no absolute
-        quantity (#2555).
+        If set, the absolute L2 change must also fall below it. None (default) compares no absolute quantity.
     damping : DampingPolicy | None
-        How U and M are damped (#2997): by a schedule for each, or by Aitken relaxation, one factor for both.
+        How U and M are damped: by a schedule for each, or by Aitken relaxation, one factor for both.
         ``mfgarchon.config.damping`` states the rules. It is read by the routes whose solve takes a config,
-        ``FixedPointIterator`` and ``FictitiousPlayIterator``, and by ``problem.solve()``: unset, it leaves the route's
-        own damping, its constructor's ``damping=`` or its default, which is Aitken relaxation for ``problem.solve()``
-        and ``FixedPointIterator`` and the harmonic average for ``FictitiousPlayIterator``; a policy set here
-        decides instead, and a damping given both here and at the constructor refuses the solve (the user's ruling of
-        2026-11-24). The Block iterators and ``NewtonMFGSolver`` take no config; their damping is the constructor's alone.
+        ``FixedPointIterator`` and ``FictitiousPlayIterator``, and by ``problem.solve()``: unset, it leaves the
+        route's own damping, its constructor's ``damping=`` or its default, which is Aitken relaxation for
+        ``problem.solve()`` and ``FixedPointIterator`` and the harmonic average for ``FictitiousPlayIterator``; a
+        policy set here decides instead, and a damping given both here and at the constructor refuses the solve. The
+        Block iterators and ``NewtonMFGSolver`` take no config; their damping is the constructor's alone.
     verbose : bool
         Print iteration progress (default: True)
     """
@@ -290,7 +288,7 @@ class PicardConfig(BaseConfig):
     @classmethod
     def _not_a_bool(cls, value: object, info: ValidationInfo) -> object:
         """A bool, Python's or numpy's, which pydantic would convert to 0, 1 or 1.0, is refused before conversion by the
-        setting's validation owner, as an argument is (#2922)."""
+        setting's validation owner, as an argument is."""
         if isinstance(value, (bool, np.bool_)):
             name = str(info.field_name)
             _VALIDATION_OWNERS[name](value, "PicardConfig", name)
@@ -300,19 +298,19 @@ class PicardConfig(BaseConfig):
     @classmethod
     def _a_budget(cls, value: object) -> int:
         """`validate_budget`, applied to the value pydantic converted, such as ``1000.0``: an int >= 0, and 0 runs none
-        (#3002, #2922)."""
+        (#3002)."""
         return validate_budget(value, "PicardConfig", "max_iterations")
 
     @field_validator("tolerance", mode="after")
     @classmethod
     def _a_tolerance(cls, value: object) -> float:
-        """`validate_tolerance`, applied to the value pydantic converted, such as the string ``"1e-8"`` (#2922)."""
+        """`validate_tolerance`, applied to the value pydantic converted, such as the string ``"1e-8"``."""
         return validate_tolerance(value, "PicardConfig", "tolerance")
 
     @field_validator("absolute_tolerance", mode="after")
     @classmethod
     def _an_absolute_tolerance(cls, value: object) -> float | None:
-        """None, or `validate_tolerance` applied to the value pydantic converted (#2555, #2922)."""
+        """None, or `validate_tolerance` applied to the value pydantic converted."""
         return _validate_absolute_tolerance(value, "PicardConfig", "absolute_tolerance")
 
     @field_validator("damping", mode="before")
@@ -353,5 +351,5 @@ class MFGSolverConfig(BaseConfig):
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
 
-# Backward compatibility alias
+# MFGSolverConfig under another name.
 SolverConfig = MFGSolverConfig

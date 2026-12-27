@@ -1,4 +1,4 @@
-"""How a coupling route damps its iterate: one policy per field, set by the user on every route (#2997, stage 1).
+"""How a coupling route damps its iterate: one policy per field, set by the user on every route.
 
 The policy is data and lives here, in the configuration layer, so that ``PicardConfig.damping`` can hold it; the
 coupling package applies it to a solve (`mfgarchon.alg.numerical.coupling.damping_run.DampingRun`).
@@ -56,8 +56,8 @@ def scheduled_theta(schedule: str | Callable[[int], float], theta: float, k: int
         return 1.0
     if schedule == "constant":
         return theta
-    # theta times the schedule's factor, each written as the factor itself is, so the arithmetic is the rounding the
-    # routes had: FixedPoint's base * schedule(k) and FictitiousPlay's alpha0 * schedule(k).
+    # theta times the schedule's factor, with the factor computed first: written otherwise, the last digit of a damped
+    # iterate changes.
     if schedule == "harmonic":
         value = theta * (1.0 / (k + 1))
     elif schedule == "sqrt":
@@ -160,8 +160,8 @@ class DampingPolicy:
 
 def damping_argument(damping: Any, route: str, name: str = "damping=") -> DampingPolicy | None:
     """A damping as given: a `DampingPolicy`, or None for the route's own default; anything else refused, naming
-    ``route`` and ``name``, where it was given (#2997). The validation owner of the damping, read by every route's
-    constructor and by the owner of a solve's settings (#2922)."""
+    ``route`` and ``name``, where it was given. The validation owner of the damping, read by every route's
+    constructor and by `setting_given_once`."""
     if damping is not None and not isinstance(damping, DampingPolicy):
         raise TypeError(
             f"{route}: {name} takes a DampingPolicy (mfgarchon.config), such as DampingPolicy.constant(0.5), "

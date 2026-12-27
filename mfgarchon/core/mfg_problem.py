@@ -10,8 +10,6 @@ import numpy as np
 
 from mfgarchon.core.base_problem import checked_time_steps
 from mfgarchon.core.build_walk import hold_what_it_holds
-
-# Import MFGComponents and mixins from the dedicated module
 from mfgarchon.core.mfg_components import (
     ConditionsMixin,
     HamiltonianMixin,
@@ -32,8 +30,6 @@ from mfgarchon.core.route_inputs import (
     advice_for,
     refuse_what_this_route_does_not_read,
 )
-
-# Issue #543: Runtime import for isinstance() checks
 from mfgarchon.geometry.grids.tensor_grid import points_are_grid_nodes
 from mfgarchon.geometry.protocol import GeometryProtocol, how_points_differ
 from mfgarchon.operators.interaction.energy_functionals import (
@@ -42,8 +38,6 @@ from mfgarchon.operators.interaction.energy_functionals import (
     is_built_at_points,
     nodes_an_energy_was_bound_on,
 )
-
-# Deprecation utilities (Issue #616, #666)
 from mfgarchon.types.callable_protocols import (
     SOURCE_TERM_SLOTS,
     VOLATILITY_SLOTS,
@@ -53,8 +47,6 @@ from mfgarchon.types.callable_protocols import (
 )
 from mfgarchon.types.held import _RefusesWritesOnceBuilt, as_handed, writes_refused
 from mfgarchon.utils.numerical.quadrature import integrate_on_weights, trailing_axes
-
-# Use unified nD-capable BoundaryConditions from conditions.py
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -71,9 +63,8 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class CouplingBinding:
-    """A coupling cost bound for one HJB evaluation: its energy, the points it was bound on, in the order of the
-    density the energy reads, and the cost it was bound from, the problem's ``declared_coupling_cost`` (#1642 stage
-    1b-2). The model's type, which `MFGProblem.terminal_value` reads, so it lives with the problem (#2938, stage 2c).
+    """A coupling cost bound for one HJB evaluation: its energy, the points it was bound on, in the order of the density
+    the energy reads, and the cost it was bound from, the problem's ``declared_coupling_cost``.
 
     On a grid it is the problem's, ``problem_coupling_binding`` (below). Off a
     grid the problem binds nothing, since the cost is bound where it is put to use: by the HJB solver that evaluates
@@ -88,10 +79,7 @@ class CouplingBinding:
 
 
 def _call_problem_source(problem: MFGProblem, name: str, *, t: float, x: NDArray, m: NDArray, v: NDArray) -> NDArray:
-    """``problem.<name>`` at one time slice, through its binding (#2375 ruling 8).
-
-    The one place a problem's ``source_term_hjb`` or ``source_term_fp`` is invoked.
-    """
+    """``problem.<name>``, ``source_term_hjb`` or ``source_term_fp``, at one time slice, through its binding."""
     coordinates = coordinate_tuple(x, problem.dimension)
     if np.ndim(m) > 1 and np.size(coordinates[0]) == np.size(m):  # one entry per coordinate, of the density's shape
         coordinates = coordinate_tuple(coordinates, problem.dimension, shape=np.shape(m))
@@ -100,8 +88,8 @@ def _call_problem_source(problem: MFGProblem, name: str, *, t: float, x: NDArray
 
 def problem_coupling_binding(problem: MFGProblem) -> CouplingBinding | None:
     """The problem's own binding of ``Model.coupling_cost``: ``problem.coupling_energy`` on the grid's nodes, the rows
-    of ``geometry.get_spatial_grid()``; None where the problem binds none, on a geometry that is not a grid, or with no
-    cost (#1642)."""
+    of ``geometry.get_spatial_grid()``; None where the problem binds none, on a geometry that is not a grid, or with
+    no cost."""
     energy = problem.coupling_energy
     if energy is None:
         return None
@@ -111,21 +99,21 @@ def problem_coupling_binding(problem: MFGProblem) -> CouplingBinding | None:
 
 
 def wall_values(penalty: Any, x: Any) -> NDArray:
-    """The soft wall's values at ``x``, as the Hamiltonian's composed potential reads them: the bound ``state_penalty``'s
-    return as floats, so a return that holds no number is NaN there. The one read of the wall, which the composition
-    and `_refuse_a_non_finite_source` both make (#2974)."""
+    """The soft wall's values at ``x``, as the Hamiltonian's composed potential reads them: the bound
+    ``state_penalty``'s return as floats, so a return that holds no number is NaN there. The one read of the wall,
+    which the composition and `_refuse_a_non_finite_source` both make."""
     return np.asarray(penalty(x=x), dtype=float)
 
 
 def _coupling_part(energy: EnergyFunctional, nodes: NDArray, m_t: NDArray, x: NDArray, t: float) -> NDArray:
     """The coupling cost's part of the HJB source: ``delta F / delta m`` at the density slice ``m_t``, evaluated at
-    ``x`` (#1642).
+    ``x``.
 
-    ``nodes`` are the points F was bound on (`CouplingBinding`): on a grid, the rows of ``geometry.get_spatial_grid()``
-    in the grid's C order; for HJB-FEM, its dofs. ``m_t`` is flattened in that order. At those points, in that order,
-    the part is ``flat_derivative``. At other points -- a solver's own, such as HJB-GFDM's collocation points, or the
-    nodes in another order -- it is ``flat_derivative_at``, which the bound energy has when it is a
-    `PointwiseFlatDerivative` and is refused by name when it is not (stage 1b-1).
+    ``nodes`` are the points F was bound on (`CouplingBinding`): on a grid, the rows of
+    ``geometry.get_spatial_grid()`` in the grid's C order; for HJB-FEM, its dofs. ``m_t`` is flattened in that order.
+    At those points, in that order, the part is ``flat_derivative``. At other points -- a solver's own, such as
+    HJB-GFDM's collocation points, or the nodes in another order -- it is ``flat_derivative_at``, which the bound
+    energy has when it is a `PointwiseFlatDerivative` and is refused by name when it is not.
     """
     from mfgarchon.operators.interaction.energy_functionals import PointwiseFlatDerivative
 
@@ -179,18 +167,16 @@ _MODE_NAMES = {
 
 
 class SpatialMeasure(NamedTuple):
-    """How a problem integrates a field over space: its per-node weights, and the name of the measure (#2555).
+    """How a problem integrates a field over space: its per-node weights, and the name of the measure.
 
     ``weights`` is shaped like the spatial field. :meth:`integrate` is ``sum(f * weights)`` over the TRAILING axes,
-    so a ``(time, *spatial)`` history integrates to one value per time row. It is the measure's only expression,
-    and a consumer that needs the weights themselves reads ``weights`` rather than rebuilding them (#1642).
-    Returned by :meth:`MFGProblem.spatial_measure`.
+    so a ``(time, *spatial)`` history integrates to one value per time row. A consumer that needs the weights
+    themselves reads ``weights`` rather than rebuilding them. Returned by :meth:`MFGProblem.spatial_measure`.
 
-    The norms of a field under this measure have one owner, these methods (#2566): :meth:`l1`, :meth:`l2` and
-    :meth:`linf`. Each reduces the trailing axes as :meth:`integrate` does. Code below ``core`` cannot import the
-    measure, so it takes the norm as a capability from its caller, as `sweep_change` takes ``l2``. :meth:`mean` and
-    :meth:`osc` take ``rows``, a boolean mask of the weights' shape, and are then the measure restricted to those
-    rows (#1885).
+    The norms of a field under this measure have one owner, these methods: :meth:`l1`, :meth:`l2` and :meth:`linf`.
+    Each reduces the trailing axes as :meth:`integrate` does. Code below ``core`` cannot import the measure, so it
+    takes the norm as a capability from its caller, as `sweep_change` takes ``l2``. :meth:`mean` and :meth:`osc` take
+    ``rows``, a boolean mask of the weights' shape, and are then the measure restricted to those rows.
     """
 
     weights: NDArray
@@ -199,7 +185,7 @@ class SpatialMeasure(NamedTuple):
     @property
     def is_an_average(self) -> bool:
         """Whether :meth:`integrate` gives a field's average over the points, not its integral, so that a density's mass
-        is not known (#3065)."""
+        is not known."""
         return self.name == "point-average"
 
     def integrate(self, field: NDArray) -> Any:
@@ -219,8 +205,8 @@ class SpatialMeasure(NamedTuple):
         return np.max(np.abs(arr), axis=trailing_axes(arr, self.weights, f"the {self.name} measure's weights"))
 
     def mean(self, field: NDArray, rows: NDArray | None = None) -> Any:
-        """The mean under this measure, ``integrate(f) / integrate(1)``; with ``rows``, over those rows in the
-        measure restricted to them (#1885). An empty ``rows`` has no mean and is refused."""
+        """The mean under this measure, ``integrate(f) / integrate(1)``; with ``rows``, over those rows in the measure
+        restricted to them. An empty ``rows`` has no mean and is refused."""
         weights = self._restricted_weights(rows)
         if not np.any(weights):
             raise ValueError(f"the {self.name} measure restricted to rows {rows!r} has no mass, so no mean (#1885)")
@@ -229,7 +215,7 @@ class SpatialMeasure(NamedTuple):
 
     def osc(self, field: NDArray, rows: NDArray | None = None) -> Any:
         """The oscillation under this measure, ``l2(f - mean(f))``, which no constant changes; with ``rows``, in the
-        measure restricted to them (#1885). Over an empty ``rows`` it is 0, the norm in the zero measure."""
+        measure restricted to them. Over an empty ``rows`` it is 0, the norm in the zero measure."""
         weights = self._restricted_weights(rows)
         arr = np.asarray(field, dtype=float)
         what = f"the {self.name} measure's weights"
@@ -260,26 +246,12 @@ class SpatialMeasure(NamedTuple):
 
 
 def _same_geometry(a: object, b: object) -> bool:
-    """Whether the two geometry arguments are the same geometry (Issue #1765).
+    """Whether the two geometry arguments are the same object.
 
-    Identity, not equality. Three attempts at proving two separately-constructed geometries
-    describe the same discretisation each shipped a defect that a review had to find:
-
-    - comparing a fixed list of attribute names accepted a pair as soon as ANY ONE matched, so
-      two ``Mesh2D`` differing tenfold in ``mesh_size`` compared equal;
-    - comparing ``get_collocation_points()`` assumed a uniform accessor, but that method is a
-      deterministic accessor on grids, raises on an ungenerated ``Mesh2D``, is a *sampler* with a
-      required argument on ``Hyperrectangle``, and a fresh random draw on ``ImplicitDomain``;
-    - comparing instance state via ``vars()`` conflated the discretisation with the object's
-      lifecycle, so a grid that had merely been USED (a populated ``_flattened_cache``) stopped
-      equalling an identical fresh one, and two identically-built ``Mesh1D`` were refused because
-      ``MeshData.__eq__`` returns an array.
-
-    Each attempt was a cleverer structural comparison and each had a case it did not anticipate.
-    Identity has none: it cannot be fooled, it costs nothing, and its only failure direction is
-    refusing something that would have been fine -- which is loud, and which the error message
-    tells the caller how to resolve in one edit. A silent wrong answer is the thing being
-    prevented; over-refusing is not that.
+    Identity, and not a comparison of what they hold: the geometries share no accessor that states a discretization
+    (`get_collocation_points` draws at random on some), and their state changes with use, so a structural
+    comparison can call two different discretizations equal. Identity can only refuse a pair that would have been
+    fine, and the refusal says how to resolve it.
     """
     return a is b
 
@@ -305,11 +277,11 @@ def _evaluation_shape(x: Any, m: Any) -> tuple[int, ...] | None:
 def _callable_output_kind(value: Any, declared: str | None, dimension: Any, points: tuple[int, ...] | None) -> str:
     """How a callable volatility's (or diffusion's) output is read: as declared, else per point.
 
-    Per point is how every solver that evaluates a callable volatility reads its array output. The
-    exception is an output whose trailing axes are (d, d) and which is not simply one value per
-    evaluation point: a constant (d, d) tensor, a per-point tensor, or -- on a d x d grid, where the
-    two readings coincide -- either. There the library does not guess (#2375 ruling 6). A 3-D grid
-    shaped (Nx, 3, 3) returns one value per point with trailing (3, 3) axes, and is read per point.
+    Per point is how every solver that evaluates a callable volatility reads its array output. The exception is an
+    output whose trailing axes are (d, d) and which is not simply one value per evaluation point: a constant (d, d)
+    tensor, a per-point tensor, or -- on a d x d grid, where the two readings coincide -- either. There the library
+    does not guess. A 3-D grid shaped (Nx, 3, 3) returns one value per point with trailing (3, 3) axes, and is read
+    per point.
     """
     if declared is not None:
         return declared
@@ -331,8 +303,7 @@ def _callable_output_kind(value: Any, declared: str | None, dimension: Any, poin
 _BOUNDARY_CONDITIONS_AS_BUILT = "_boundary_conditions_as_built"
 _ABSENT = object()
 
-# Where each parameter of MFGProblem.__init__ is given, in each form, as the refusal of an assignment of it advises (#3018
-# stage 2, lines 66 and 68)
+# Where each parameter of MFGProblem.__init__ is given, in each form, as the refusal of an assignment of it advises
 _PARAMETER_ADVICE: dict[str, str] = {
     "model": "Give it as model= in the model/domain/conditions form; in the components= form, the Hamiltonian goes in "
     "components= and the volatility in volatility=",
@@ -371,7 +342,6 @@ _PARAMETER_ADVICE: dict[str, str] = {
     "state_penalty_scale": "Give it as state_penalty_scale=, with state_penalty=, in either form",
 }
 # The public values MFGProblem.__init__ derives from its parameters, on any path, each with the inputs it derives from
-# (#3018 stage 2, lines 66 and 68)
 _DERIVED_ADVICE: dict[str, str] = {
     "dt": "It is T / Nt: give T= and Nt= (Conditions(T=) and Nt= in the model/domain/conditions form)",
     "tSpace": "It is the time grid of T and Nt: give T= and Nt= (Conditions(T=) and Nt= in the model/domain/conditions "
@@ -395,9 +365,8 @@ _DERIVED_ADVICE: dict[str, str] = {
     "solver_compatible": "It is read from the geometry and the components: give them to the constructor",
     "solver_recommendations": "It is read from the geometry and the components: give them to the constructor",
 }
-# The private names MFGProblem.__init__ and the methods it calls assign, each with the input that gives it (#3018 stage 2,
-# lines 66 and 68). The caches `bound_attribute` writes, `_<name>_binding`, are not among them: the library writes them
-# after construction (#3018, 7281022398, part 2).
+# The private names MFGProblem.__init__ and the methods it calls assign, each with the input that gives it. The caches
+# `bound_attribute` writes, `_<name>_binding`, are not among them: the library writes them after construction.
 _PRIVATE_ADVICE: dict[str, str] = {
     "_components_inputs": "It is what the components= form was given: give those inputs to the constructor",
     "_v1_inputs": "It is what the model/domain/conditions form was given beside its three: give those to the constructor",
@@ -420,7 +389,7 @@ _NEW_NAME_ADVICE = (
     "Set it before super().__init__(), or keep it in the components' parameters: MFGComponents(parameters=) in the "
     "components= form"
 )
-# The read-only properties among the accessors, each with what it derives from (#3018 stage 2, line 68)
+# The read-only properties among the accessors, each with what it derives from
 _READ_ONLY_ADVICE: dict[str, str] = {
     "Nt_points": "It is read-only, derived from Nt: give Nt=",
     "is_cartesian": "It is read-only, derived from the geometry: give the geometry as geometry= or domain=",
@@ -429,9 +398,8 @@ _READ_ONLY_ADVICE: dict[str, str] = {
 
 
 def _assigned_by_its_constructor(cls: type) -> dict[str, tuple[str, str]]:
-    """Each name a constructor of ``cls``'s MRO writes through `MFGProblem._hold`, with the class whose constructor it is
-    and its advice: the tables `_assigned_by_the_constructor` on each class, merged along the MRO (#3018 stage 2, line
-    66)."""
+    """Each name a constructor of ``cls``'s MRO writes through `MFGProblem._hold`, with the class whose constructor it
+    is and its advice: the tables `_assigned_by_the_constructor` on each class, merged along the MRO."""
     table: dict[str, tuple[str, str]] = {}
     for base in reversed(cls.__mro__):
         for name, advice in vars(base).get("_assigned_by_the_constructor", {}).items():
@@ -440,17 +408,17 @@ def _assigned_by_its_constructor(cls: type) -> dict[str, tuple[str, str]]:
 
 
 def _assignment_refused(problem: MFGProblem, name: str) -> str | None:
-    """Why ``problem.<name> = ...`` is refused at its own line, or None where it is not (#3018 stage 2, line 66).
+    """Why ``problem.<name> = ...`` is refused at its own line, or None where it is not.
 
     - A name of the constructor tables (`_assigned_by_its_constructor`) is written only by its constructor, through
       `MFGProblem._hold`: an assignment of one is refused at any time, a dataclass field's and a ``__setstate__``'s
-      with advice of their own (rulings 4 and 6 of 7282101610).
+      with advice of their own.
     - Any other name, private names and ``__dict__`` included, is assigned before the build marks the problem
-      (`hold_what_it_holds`, #3092), and refused after, with the advice for what the class defines it as, or for a name
+      (`hold_what_it_holds`), and refused after, with the advice for what the class defines it as, or for a name
       nothing defines. Where the class defines it as a data descriptor, a property with a setter among them, the
       descriptor runs, and each assignment it makes is judged here in turn.
-    A write that does not pass ``__setattr__`` is not judged: ``object.__setattr__`` and the instance's ``__dict__``. An
-    array or a record the problem holds is read-only, and ``__setstate__`` on a marked problem is refused (#3092).
+    A write that does not pass ``__setattr__`` is not judged: ``object.__setattr__`` and the instance's ``__dict__``.
+    An array or a record the problem holds is read-only, and ``__setstate__`` on a marked problem is refused.
     """
     holder = type(problem).__name__
     owner, advice = _assigned_by_its_constructor(type(problem)).get(name, (None, None))
@@ -492,14 +460,14 @@ def _assignment_refused(problem: MFGProblem, name: str) -> str | None:
     )
 
 
-#: Within this relative tolerance of the largest magnitude, an energy's weights and nodes, and a binding's nodes, count as
-#: this problem's (#3028 plan v4). A grid's weights built from its spacing differ from ``spatial_measure().weights`` by
-#: rounding alone; distinct grids differ by their spacing or their nodes.
+#: Within this relative tolerance of the largest magnitude, an energy's weights and nodes, and a binding's nodes, count
+#: as this problem's. A grid's weights built from its spacing differ from ``spatial_measure().weights`` by rounding
+#: alone; distinct grids differ by their spacing or their nodes.
 SAME_MEASURE_RTOL = 1e-12
 
 
 def _apart(given: Any, own: Any) -> str | None:
-    """How ``given`` differs from ``own`` beyond ``SAME_MEASURE_RTOL`` of own's largest magnitude, or None (#3028)."""
+    """How ``given`` differs from ``own`` beyond ``SAME_MEASURE_RTOL`` of own's largest magnitude, or None."""
     given, own = np.asarray(given, dtype=float), np.asarray(own, dtype=float)
     if given.shape != own.shape:
         return f"{np.shape(given)[0]} against {np.shape(own)[0]}"
@@ -512,51 +480,39 @@ def _apart(given: Any, own: Any) -> str | None:
 
 def _as_pairs(bounds: Any) -> Any:
     """``bounds`` as the problem holds them: a tuple of ``(min, max)`` pairs where the caller or a geometry gave a list,
-    so that they compare equal to a tuple (#3092); ``None`` and an array as given."""
+    so that they compare equal to a tuple; ``None`` and an array as given."""
     return tuple(bounds) if isinstance(bounds, list) else bounds
 
 
 class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     """
-    Unified MFG problem class that can handle both predefined and custom formulations.
+    A mean-field game on a domain: the Hamiltonian, the volatility and the initial and terminal conditions, on a
+    geometry and a time grid.
 
-    This class serves as the single constructor for all MFG problems:
-    - Default usage: Uses built-in Hamiltonian (standard MFG formulation)
-    - Custom usage: Accepts MFGComponents for full mathematical control
+    It is built in one of two forms: ``MFGProblem(model=, domain=, conditions=, Nt=)``, or
+    ``MFGProblem(geometry=, components=, ...)`` with an ``MFGComponents``. ``solve`` solves it.
 
-    Inherits from two mixins:
-
-    HamiltonianMixin (mathematical Hamiltonian):
-    - H(): Hamiltonian function
-    - dH_dm(): Hamiltonian derivative w.r.t. density
-
-    ConditionsMixin (problem setup):
-    - get_boundary_conditions(): Boundary condition accessor
-    - _setup_custom_initial_density(): Initial density setup
-    - _setup_custom_final_value(): Final value setup
-
-    Sign conventions (#2375 ruling 3)
-    ---------------------------------
-    Every scalar field that enters the HJB equation is **cost-signed**: a positive value raises
-    the value function ``u`` and repels agents. Written with all of them on the right-hand side,
+    Sign conventions
+    ----------------
+    Every scalar field that enters the HJB equation is a cost: a positive value raises the value function ``u`` and
+    repels agents. Written with all of them on the right-hand side,
 
         -u_t + H_control(Du) - (sigma^2/2) Lap u = V + f(m) + S
 
-    - ``SeparableHamiltonian(potential=V, coupling=f)``: ``V`` and ``f`` live inside ``H``, which
-      carries them as ``H = H_control - V - f``. An attractive well at ``x_c`` is a bowl,
-      ``V = +0.5 * C * (x - x_c)**2``.
-    - ``MFGProblem(source_term_hjb=S)``: ``S`` stays on the right-hand side, because it may depend
-      on ``u``. The residual subtracts it (``Phi_U -= source_term`` in base_hjb.py).
+    - ``SeparableHamiltonian(potential=V, coupling=f)``: ``V`` and ``f`` live inside ``H``, which carries them as
+      ``H = H_control - V - f``. An attractive well at ``x_c`` is a bowl, ``V = +0.5 * C * (x - x_c)**2``.
+    - ``MFGProblem(source_term_hjb=S)``: ``S`` stays on the right-hand side, because it may depend on ``u``, and the
+      residual subtracts it.
 
-    So the same effect through either channel takes an input of the SAME sign.
+    So one effect, through either channel, takes an input of the same sign.
     """
 
-    # The names MFGProblem.__init__ writes, and only there, through `_hold`, each with its advice (#3018 stage 2, line 66).
-    # A subclass whose constructor writes names of its own declares them here too; the tables are merged along the MRO.
+    # The names MFGProblem.__init__ writes, and only there, through `_hold`, each with its advice. A subclass whose
+    # constructor writes names of its own declares them here too; the tables are merged along the MRO.
     _assigned_by_the_constructor: ClassVar[dict[str, str]] = {**_PARAMETER_ADVICE, **_DERIVED_ADVICE, **_PRIVATE_ADVICE}
 
     def __setattr__(self, name: str, value: Any) -> None:
-        """Assign ``name``, refused at this line where `_assignment_refused` refuses it (#3018 stage 2, line 66)."""
+        """Assign ``name``, refused at this line where `_assignment_refused` refuses it."""
         refused = _assignment_refused(self, name)
         if refused is not None:
             raise NotImplementedError(refused)
@@ -564,10 +520,10 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
     def _hold(self, name: str, value: Any) -> None:
         """Write ``name``, a name of a constructor table, as its constructor does: the one writer of a table name, a
-        deliberate write that ``__setattr__`` does not judge (#3018 stage 2, line 66). A structural test confines its
-        calls to the constructors and the functions MFGProblem.__init__ calls. A class that defines the name as a data
-        descriptor, a property among them, is refused: its getter would stand in for what was written (ruling 5 of
-        7282101610). Refused once the build has marked the problem (#3092)."""
+        deliberate write that ``__setattr__`` does not judge. A structural test confines its calls to the
+        constructors and the functions MFGProblem.__init__ calls. A class that defines the name as a data descriptor,
+        a property among them, is refused: its getter would stand in for what was written. Refused once the build has
+        marked the problem."""
         if writes_refused(self):
             raise NotImplementedError(
                 f"{type(self).__name__}.{name} written after MFGProblem.__init__ returned: the build has marked the "
@@ -581,14 +537,11 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             )
         object.__setattr__(self, name, value)
 
-    # Type annotations for geometry attributes (Phase 6 of Issue #435)
-    # These are always non-None after __init__ completes
+    # Never None once __init__ has returned
     geometry: GeometryProtocol
     hjb_geometry: GeometryProtocol | None
     fp_geometry: GeometryProtocol | None
-    # What the constructor writes through `_hold`, which a type checker does not read as an assignment (#3018 stage 2,
-    # line 66): each declared with the type it was inferred to have from its assignment at 6d7ac116, but
-    # `solver_compatible`, declared there as a dict and written as the list `_detect_solver_compatibility` builds
+    # What the constructor writes through `_hold`, which a type checker does not read as an assignment
     T: float
     Nt: int
     dt: float
@@ -627,35 +580,32 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     _hamiltonian: Any
     _lagrangian: Any
 
-    # The volatility is the read-only property `volatility`, and the diffusion `A = 1/2 Sigma Sigma^T` is derived from
-    # it (#2375 ruling 6).
-
     def __init__(
         self,
-        # === The model/domain/conditions form (Issue #875) ===
+        # === The model/domain/conditions form ===
         model: Any | None = None,  # Model instance (game rules)
         domain: GeometryProtocol | None = None,  # Spatial geometry
         conditions: Any | None = None,  # Conditions instance (time + IC/TC)
-        constraints: list | None = None,  # Refused when given: no solve reads it (#2678)
-        # === The components= form (planned to be replaced by model/domain/conditions; #2184) ===
-        # N-D grid parameters
+        constraints: list | None = None,  # Refused when given: no solve reads it
+        # === The components= form ===
+        # A grid the constructor builds
         spatial_bounds: list[tuple[float, float]] | None = None,
         spatial_discretization: list[int] | None = None,
-        # Complex geometry parameters (NEW)
+        # A geometry
         geometry: GeometryProtocol | None = None,
-        # Dual geometry parameters (Issue #257)
+        # The same geometry, once for each solver
         hjb_geometry: GeometryProtocol | None = None,
         fp_geometry: GeometryProtocol | None = None,
-        # Time domain parameters
+        # Time domain
         T: float | None = None,
         Nt: int | None = None,
         time_domain: tuple[float, int] | None = None,  # Alternative to T/Nt
-        # Physical parameters (#2375 ruling 6): volatility= is Sigma, diffusion= is A = 1/2 Sigma Sigma^T
+        # volatility= is Sigma, diffusion= is A = 1/2 Sigma Sigma^T
         diffusion: float | NDArray[np.floating] | Callable | None = None,  # PDE diffusion A
         volatility: float | NDArray[np.floating] | Callable | None = None,  # SDE volatility Sigma
         volatility_kind: str | None = None,  # "field" | "tensor"; required for an array
-        drift: float | NDArray[np.floating] | Callable | None = None,  # Refused when given (#2678)
-        # Advanced
+        drift: float | NDArray[np.floating] | Callable | None = None,  # Refused when given
+        # The rest
         components: MFGComponents | None = None,
         suppress_warnings: bool = False,
         *,
@@ -666,122 +616,90 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         state_penalty_scale: float = 1.0,
     ) -> None:
         """
-        Initialize MFG problem with support for all spatial dimensions and domain types.
+        Two forms, which do not mix:
 
-        Supports three initialization modes:
-        1. N-D grid mode: Specify spatial_bounds, spatial_discretization
-        2. Geometry mode: Specify geometry object, a network geometry among them
-        3. Custom components: Full mathematical control via MFGComponents
+        - ``MFGProblem(model=, domain=, conditions=, Nt=)``: a ``Model`` (the Hamiltonian, the volatility), a geometry
+          and a ``Conditions`` (T, the initial and terminal conditions). All three are required, and Nt.
+        - ``MFGProblem(components=, ...)``: an ``MFGComponents`` (the Hamiltonian or a Lagrangian, the initial and
+          terminal conditions), with ``geometry=`` or ``spatial_bounds=``, the volatility and the time domain as
+          arguments. The components are required.
 
-        For a 1D grid, use the geometry-first API:
-            geometry=TensorProductGrid(bounds=[(xmin, xmax)], Nx_points=[Nx + 1])
+        Either form takes source_term_hjb, source_term_fp, nonlocal_operator, state_penalty and state_penalty_scale.
 
         Args:
-            spatial_bounds: List of (min, max) tuples for each dimension
-                           Example: [(0, 1), (0, 1)] for 2D unit square
-            spatial_discretization: Interval count per dimension (Nx); the grid has Nx + 1
-                                   points per axis. Example: [50, 50] for a 51×51 grid
-            geometry: BaseGeometry object for complex domains (unified mode)
-            hjb_geometry / fp_geometry: Must be specified together AND must be the SAME OBJECT.
-                Two separately-constructed geometries raise NotImplementedError even when they are
-                built identically (Issue #1765) -- the check is identity, not equality, because
-                three attempts at deciding whether two objects describe the same discretisation
-                each shipped a wrong answer. Nothing downstream resamples between two geometries,
-                so bind one object to both names, or drive GeometryProjector yourself.
-            hjb_geometry: Geometry for HJB solver (dual geometry mode, Issue #257)
-            fp_geometry: Geometry for FP solver (dual geometry mode, Issue #257)
-                        Note: Both hjb_geometry and fp_geometry must be specified together
-            T, Nt, time_domain: Time domain parameters (T, Nt) or tuple (T, Nt). Nt, the number of time steps, is an
-                integer of at least 1
-            volatility: The SDE volatility Sigma in dX = alpha dt + Sigma dW (#2375 ruling 6).
-                Held as supplied on ``problem.volatility``; the PDE diffusion
-                A = 1/2 Sigma Sigma^T is derived from it on ``problem.diffusion``.
+            model: A ``Model``
+            domain: The geometry
+            conditions: A ``Conditions``
+            spatial_bounds: One (min, max) pair per dimension of a grid the constructor builds.
+                Example: [(0, 1), (0, 1)]
+            spatial_discretization: Interval count per dimension of that grid (Nx); it has Nx + 1 points per axis.
+                Default 51 per dimension. Example: [50, 50] for a 51×51 grid
+            geometry: The geometry, a grid, a mesh, an implicit domain or a network. With neither it nor
+                spatial_bounds, the domain is [0, 1] with 51 intervals, with a warning
+            hjb_geometry, fp_geometry: In place of geometry=, and only as the same object for both. Two geometries
+                raise NotImplementedError, even two built alike: no solver reads the second one, or resamples between
+                the two. To resample between two grids, use ``GeometryProjector``
+            T, Nt, time_domain: The horizon and the number of time steps, an integer of at least 1, or both as the
+                tuple (T, Nt). In the components= form the defaults are 1.0 and 51
+            volatility: The SDE volatility Sigma in dX = alpha dt + Sigma dW, in the Ito sense. Held as supplied on
+                ``problem.volatility``; the PDE diffusion A = 1/2 Sigma Sigma^T is derived from it on
+                ``problem.diffusion``.
                 - None (and no diffusion=): deterministic, Sigma = 0. Not with model=, where the `Model` holds the
                   volatility and its default
                 - float: constant isotropic sigma
                 - ndarray: needs ``volatility_kind`` -- there is no default
                 - Callable: state-dependent Sigma(t, x, m)
-                Mutually exclusive with diffusion=. ``sigma=`` is retired and raises.
+                Mutually exclusive with diffusion=
             volatility_kind: How an array volatility (or an array diffusion=) is read:
-                ``"field"`` -- isotropic per-point sigma, shape ``spatial_shape``, or
-                ``(Nt + 1, *spatial_shape)`` with one row per time level;
-                ``"tensor"`` -- trailing ``(d, k)`` axes are the noise matrix, constant
-                ``(d, k)`` or ``(*spatial_shape, d, k)``. Required for an array, refused for
-                a scalar. A ``(d, d)`` tensor and a d x d field have the same shape, which is
-                why the library does not guess.
-            diffusion: The PDE diffusion A (D = sigma^2/2 in the scalar case). Converted to the
-                volatility it implies -- sqrt(2D), or for a tensor the symmetric square root of
-                2A -- so ``problem.volatility`` is always Sigma. Same types as volatility=, with
-                the same ``volatility_kind`` rule for an array. Mutually exclusive with volatility=.
-            constraints: Refused when given: no solve reads it (#2678).
-            drift: Refused when given: no solver reads a problem-level drift (#2678). The refusal names the routes.
-            components: Optional MFGComponents for custom problem definition
+                ``"field"`` -- isotropic per-point sigma, shape ``spatial_shape``, or ``(Nt + 1, *spatial_shape)``
+                with one row per time level;
+                ``"tensor"`` -- trailing ``(d, k)`` axes are the noise matrix, constant ``(d, k)`` or
+                ``(*spatial_shape, d, k)``. Required for an array, refused for a scalar. A ``(d, d)`` tensor and a d x
+                d field have the same shape, which is why the library does not guess
+            diffusion: The PDE diffusion A (D = sigma^2/2 in the scalar case). Converted to the volatility it implies
+                -- sqrt(2D), or for a tensor the symmetric square root of 2A -- so ``problem.volatility`` is always
+                Sigma. Same types as volatility=, with the same ``volatility_kind`` rule for an array. Mutually
+                exclusive with volatility=
+            constraints: Refused when given: no solve reads it
+            drift: Refused when given: no solver reads a problem-level drift. The refusal names the routes that take
+                one
+            components: An ``MFGComponents``
             suppress_warnings: Skip the computational-feasibility check, which runs only when the library builds the
                 grid itself, from spatial_bounds= or the default domain. True is refused on a geometry or a network,
-                where nothing reads it (#2678).
-            source_term_hjb, source_term_fp: Source terms on the HJB and FP right-hand sides (sign convention below).
-            nonlocal_operator: LinearOperator for integro-differential terms J[v].
-            state_penalty, state_penalty_scale: A cost-signed soft wall and its amplitude, composed into H's potential.
+                where nothing reads it
+            source_term_hjb, source_term_fp: Source terms ``S(t, x, v, m)`` on the right-hand sides of the HJB and FP
+                equations. A positive source_term_hjb is a cost: it raises u, and repels
+            nonlocal_operator: LinearOperator for integro-differential terms J[v]
+            state_penalty, state_penalty_scale: A soft wall ``state_penalty(x)``, a cost, positive where the region is
+                expensive, and the factor that multiplies it. It is composed into H's potential when the problem is
+                built
 
         Examples:
-            # Mode 1: 1D grid via geometry-first API
-            geometry = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[101])
-            problem = MFGProblem(geometry=geometry, T=1.0, Nt=100)
-
-            # Mode 2: N-D grid
+            # The model/domain/conditions form
+            H = SeparableHamiltonian(control_cost=QuadraticControlCost(lambda_=1.0), coupling=lambda m: m)
+            grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[51], boundary_conditions=no_flux_bc(dimension=1))
             problem = MFGProblem(
-                spatial_bounds=[(0, 1), (0, 1)],
-                spatial_discretization=[50, 50],
-                Nt=50
-            )
-
-            # Mode 3: Custom components
-            components = MFGComponents(hamiltonian=SeparableHamiltonian(...), m_initial=..., u_terminal=...)
-            problem = MFGProblem(
-                spatial_bounds=[(0, 1)],
-                spatial_discretization=[100],
+                model=Model(hamiltonian=H, volatility=0.3),
+                domain=grid,
+                conditions=Conditions(m_initial=lambda x: 1.0 + 0 * x[0], u_terminal=lambda x: x[0] ** 2, T=1.0),
                 Nt=50,
-                components=components
             )
 
-            # Mode 5: Dual geometry (Issue #257) - REFUSED when the two geometries differ.
-            # Nothing downstream honours the difference: the FP geometry was accepted and then
-            # discarded, so the FP equation silently solved on the HJB grid (Issue #1765).
-            # Differing geometries now raise NotImplementedError. To resample between two
-            # resolutions, drive GeometryProjector explicitly:
-            from mfgarchon.geometry import TensorProductGrid
-            from mfgarchon.operators import GeometryProjector
-            from mfgarchon.geometry.boundary import no_flux_bc
-            hjb_grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[41], boundary_conditions=no_flux_bc(1))
-            fp_grid = TensorProductGrid(bounds=[(0, 1)], Nx_points=[11], boundary_conditions=no_flux_bc(1))
-            projector = GeometryProjector(hjb_geometry=hjb_grid, fp_geometry=fp_grid)
-            m_on_fp = projector.project_hjb_to_fp(np.zeros(41))
-
-            # Advanced: State-dependent volatility (callable)
-            def density_dependent_volatility(t, x, m):
-                return 0.1 * (1 + m)  # More noise in dense regions
-            problem = MFGProblem(
-                geometry=domain,
-                volatility=density_dependent_volatility,
-                time_domain=(1.0, 50)
+            # The components= form
+            components = MFGComponents(
+                hamiltonian=H, m_initial=lambda x: 1.0 + 0 * x[0], u_terminal=lambda x: x[0] ** 2
             )
+            problem = MFGProblem(geometry=grid, components=components, volatility=0.3, T=1.0, Nt=50)
+            problem = MFGProblem(spatial_bounds=[(0, 1)], spatial_discretization=[50], components=components, Nt=50)
 
-            # Advanced: Spatially varying volatility (array, isotropic per point)
-            sigma_array = np.ones((51, 51)) * 0.1
-            sigma_array[20:30, 20:30] = 0.5  # More noise in the center region
-            problem = MFGProblem(
-                geometry=domain,
-                volatility=sigma_array,
-                volatility_kind="field",
-                time_domain=(1.0, 50)
-            )
-
+            # A volatility that depends on the state, and one with a value per point
+            problem = MFGProblem(geometry=grid, components=components, volatility=lambda t, x, m: 0.1 * (1 + m))
+            sigma = np.where(np.linspace(0, 1, 51) < 0.5, 0.1, 0.5)
+            problem = MFGProblem(geometry=grid, components=components, volatility=sigma, volatility_kind="field")
         """
         import warnings
 
-        # =====================================================================
-        # The model/domain/conditions form (Issue #875): Model + Domain + Conditions
-        # =====================================================================
+        # === The model/domain/conditions form ===
         from mfgarchon.core.model import Conditions as _Conditions
         from mfgarchon.core.model import Model as _Model
 
@@ -800,9 +718,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             if not isinstance(conditions, _Conditions):
                 raise TypeError(f"conditions must be a Conditions instance, got {type(conditions).__name__}")
 
-            # Check for conflicting legacy parameters
-            # Note: Nt is allowed in the model/domain/conditions form — sets construction default
-            # (can be overridden at solve() time)
+            # Nt is allowed beside the three: ``solve(Nt=)`` can override it
             _legacy_params = {
                 n: v
                 for n, v in [
@@ -825,7 +741,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 )
 
             # Every input this form was given beside model, domain, conditions and Nt, as given: the one record the
-            # rebuilds read (`_rebuilt`), so solve(Nt=) and with_* do not drop what the constructor accepted (#2667).
+            # rebuilds read (`_rebuilt`), so solve(Nt=) and with_* do not drop what the constructor accepted.
             self._hold(
                 "_v1_inputs",
                 {
@@ -837,34 +753,33 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 },
             )
 
-            # Translate to legacy parameters
+            # From here on the two forms are one
             geometry = domain
             volatility = model.volatility
             volatility_kind = model.volatility_kind
             T = conditions.T
-            # Nt must be provided — fail fast (no silent defaults)
             if Nt is None:
                 raise ValueError(
                     "Nt (time discretization) is required. "
                     "Pass Nt= to MFGProblem() or use problem.solve(Nt=...).\n"
                     "  MFGProblem(model=..., domain=..., conditions=..., Nt=50)"
                 )
-            # A Model given a Lagrangian is not assembled in this form (#2429). The components form derives a Hamiltonian
-            # from a SeparableLagrangian through the one derivation every problem's construction calls (#3028, M7).
+            # A Model given a Lagrangian is not assembled in this form (#2429). The components= form derives a
+            # Hamiltonian from one.
             if model.lagrangian is not None:
                 raise NotImplementedError(
                     "Automatic Legendre transform from Lagrangian to Hamiltonian is not yet implemented in the "
                     "model/domain/conditions form (#2429): give Model(hamiltonian=...), or give a SeparableLagrangian "
                     "to MFGComponents(lagrangian=...), which derives H from it."
                 )
-            # Build MFGComponents from Model + Conditions: built here, so they are the problem's own. The one deriver marks
-            # them as built from a Model, whose coupling costs and volatility they hold no field for (#3028 plan v3 § 4.7)
+            # Built here, so they are the problem's own. The one deriver marks them as built from a Model, whose
+            # coupling costs and volatility they hold no field for
             components = MFGComponents(
                 hamiltonian=model.hamiltonian,
                 u_terminal=conditions.u_terminal,
                 m_initial=conditions.m_initial,
             )
-            # Store the model/domain/conditions objects for solve() and with_*() methods
+            # For solve() and the with_* methods
             self._hold("_v1_model", model)
             self._hold("_v1_conditions", conditions)
         else:
@@ -872,12 +787,10 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             self._hold("_v1_conditions", None)
             self._hold("_v1_inputs", {})
             # This form's twin of `_v1_inputs`: every input it was given, held by reference before the normalisation
-            # below. `_rebuilt` reads it, so a rebuild of a components-form problem carries its source, nonlocal
-            # operator, ... -- StochasticMFGProblem.create_conditional_problem built its conditional problem by hand
-            # from five fields and dropped them all (#2666). By reference is "as given" for `components` too: the
-            # constructor writes into its own copy of them, never the caller's object, so a replay of this record
-            # composes a soft wall once (#2702). It holds the problem's own copy, so a later change to the caller's object
-            # does not reach a rebuild (#3028, M4).
+            # below. `_rebuilt` reads it, so a rebuild of a components-form problem carries its source, its nonlocal
+            # operator and the rest. The components are the problem's own copy: the constructor writes into it and never
+            # into the caller's object, so a replay composes a soft wall once, and a later change to the caller's object
+            # does not reach a rebuild.
             if isinstance(components, _ComponentsBuiltFromAModel):
                 raise ValueError(
                     "MFGProblem(components=...) was given the components a model/domain/conditions problem's construction "
@@ -911,16 +824,15 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 },
             )
 
-        # Normalize parameter aliases
         if time_domain is not None:
             if T is not None or Nt is not None:
                 raise ValueError("Specify EITHER (T, Nt) OR time_domain, not both")
             T, Nt = time_domain
 
-        # --- volatility= / diffusion=: mutually exclusive (#811, #2375 ruling 6) ---
+        # --- volatility= / diffusion=: mutually exclusive ---
         if diffusion is not None and volatility is not None:
             raise ValueError("Specify at most one of: diffusion=, volatility=. Got both.")
-        # Which of the two the problem was given, so advice names the one it can take (#1472)
+        # Which of the two the problem was given, so advice names the one it can take
         self._hold("_given_diffusion", diffusion is not None)
         # An array-like volatility becomes a float array, and a 0-d one a float, before any check reads
         # it: a list would otherwise skip the array validation, and a 0-d array the sign check. A
@@ -948,10 +860,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
         # After this block `vola_value` is the SDE volatility Sigma, as supplied or as implied by D.
         if volatility is not None:
-            # Issue #1077 (case 3): reject a NEGATIVE scalar volatility (fail-fast). A scalar 0 is
-            # the legitimate deterministic value, so MFGProblem(volatility=other.volatility) from a
-            # deterministic `other` does not raise.
-            # Callable / array volatility (Issue #1248) is validated where it is evaluated.
+            # A scalar 0 is deterministic, and accepted; a negative one is refused. An array or a callable is checked
+            # where it is evaluated.
             if isinstance(volatility, float) and volatility < 0:
                 raise ValueError(
                     f"volatility (the SDE volatility) must be >= 0, got {volatility}. "
@@ -959,7 +869,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 )
             vola_value = volatility
         elif diffusion is not None:
-            # D -> Sigma by the one reverse converter (a negative D is refused there, #811).
+            # D -> Sigma by the one reverse converter, which refuses a negative D
             from mfgarchon.utils.numerical.volatility import volatility_from_diffusion
 
             if callable(diffusion):
@@ -975,9 +885,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             # No physical parameter specified -- deterministic (Sigma = 0)
             vola_value = 0.0
 
-        # Issue #1077: T <= 0 is a degenerate (zero/inverted) time horizon — dt = T/Nt = 0
-        # silently produces all-zero integration. Fail fast, consistent with MFGGridConfig's
-        # T-positive validation.
         if T is not None and T <= 0:
             raise ValueError(f"T (time horizon) must be > 0, got {T}.")
 
@@ -986,97 +893,53 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             T = 1.0
         Nt = 51 if Nt is None else checked_time_steps(Nt, type(self).__name__)
 
-        # The volatility is held as supplied -- scalar, array or callable -- and never collapsed to
-        # a representative scalar (#2376). A consumer that can only use a scalar asks
-        # `scalar_volatility(problem.volatility, consumer=...)`, which refuses anything else.
-        # Note (Issue #1085): mfgarchon SDE convention is **Itô**, not Stratonovich.
-        # For constant sigma, the two coincide. For callable sigma(t, x, m) with
-        # spatial dependence, users with Stratonovich-derived drift must apply
-        # the correction `alpha_Ito = alpha_Strat - (1/2) sigma * d_x sigma`
-        # before passing the drift. mfgarchon does NOT add this correction.
+        # Held as supplied, a scalar, an array or a callable, and never collapsed to a representative scalar. A consumer
+        # that can only use a scalar asks `scalar_volatility(problem.volatility, consumer=...)`, which refuses anything
+        # else.
+        #
+        # The SDE is in the Ito sense. For a drift derived in the Stratonovich sense with a sigma that depends on x,
+        # pass alpha_Ito = alpha_Strat + (1/2) sigma * d_x sigma: the library adds no correction.
         self._hold("_volatility", vola_value)
-        if callable(vola_value):  # bound at acceptance, by the one writer of the caches (#2375 ruling 8; #3018 stage 2)
+        if callable(vola_value):  # bound at acceptance, by the one writer of the caches
             bound_attribute(self, "_volatility", VOLATILITY_SLOTS, role="volatility")
         self._hold("_volatility_kind", volatility_kind)
 
-        # Extended PDE form fields (Issue #921).
-        # These enable generalized MFG equations beyond the classical form:
-        #   HJB: -du/dt + H(x,m,Du) - S_hjb = 0
-        #   FP:  dm/dt - (sigma^2/2)Dm - div(m*alpha*) - S_fp = 0
-        # source_term_hjb/fp: Callable(t, x, v, m) -> array (problem-level signature, #2375 ruling 8)
-        # nonlocal_operator: LinearOperator for integro-differential terms J[v]
-        # state_penalty: Callable(x) -> array, a COST-signed level-set penalty (soft wall).
-        #   Composed into the Hamiltonian's potential, NOT into source_term -- see below.
-        #
-        # Sign convention (#2375 ruling 3)
-        # --------------------------------
-        # source_term_hjb enters the canonical HJB on the RIGHT-hand side:
-        #     -u_t + H(x, m, Du) - (sigma^2/2) Lap u = S_hjb
-        # The residual assembly SUBTRACTS it from H -- `base_hjb.py`'s
-        # `Phi_U -= source_term`, on both the batch and per-point paths:
-        #     F(u) = (u - u_next)/dt - (sigma^2/2) Lap u + H - S_hjb = 0
-        # Consequence for the sign a user must pass:
-        #   - A POSITIVE source_term_hjb raises the value / cost-to-go u, so it
-        #     acts as a COST: agents are repelled from regions of large S_hjb.
-        #   - A NEGATIVE source_term_hjb acts as a reward (attractive).
-        # This is the SAME sign as `potential` and `coupling` in SeparableHamiltonian, which H
-        # carries as -V - f (#2375 ruling 3).
-        # For a repulsive congestion coupling F[m] (penalize crowding), write
-        #     source_term_hjb = +gamma * dF/dm   (positive where crowded).
-        # The callback receives one level of the density, the one its HJB step reads
-        # (coupling/source_composition.compose_hjb_source), not the full
-        # (Nt+1, Nx) trajectory. See the MFGProblem class docstring
-        # "Sign conventions" note for the unified picture.
+        # The terms beyond the classical system:
+        #   HJB: -du/dt + H(t, x, Du, m) - (sigma^2/2) Lap u = S_hjb(t, x, v, m)
+        #   FP:   dm/dt - (sigma^2/2) Lap m + div(m alpha*) = S_fp(t, x, v, m)
+        # A source is handed one level of the density, the one its HJB step reads (`compose_hjb_source`), not the (Nt+1,
+        # Nx) trajectory. A positive source_term_hjb is a cost, the sign of `potential` and `coupling`: for a repulsive
+        # coupling F[m] write source_term_hjb = +gamma * dF/dm.
         self._hold("source_term_hjb", source_term_hjb)
         self._hold("source_term_fp", source_term_fp)
-        # Bound at acceptance, so a signature that cannot be matched is refused here (#2375 ruling 8)
+        # Bound at acceptance, so a signature that cannot be matched is refused here
         for name in ("source_term_hjb", "source_term_fp"):
             if getattr(self, name) is not None:
                 bound_attribute(self, name, SOURCE_TERM_SLOTS, role=name)
         self._hold("nonlocal_operator", nonlocal_operator)
-        # A soft wall: `state_penalty(x)` is a COST, positive where the region is expensive.
-        # It is `alpha`-free and `u`-free, which is what makes it a potential rather than a
-        # constraint, and it is composed into H's potential V below. `state_penalty_scale`
-        # MULTIPLIES it, where the retired `_penalty_eps` divided: a penalty amplitude is not a
-        # regularisation parameter and `eps -> 0` is not its limit.
-        #
-        # Both are read ONCE, at construction, by the composition below. Assigning either
-        # afterwards does nothing -- the closure has already captured them.
+        # A soft wall: `state_penalty(x)` is a cost, positive where the region is expensive. It depends on neither alpha
+        # nor u, so it is a potential and is composed into H's potential V below, `state_penalty_scale` times.
         self._hold("state_penalty", state_penalty)
         self._hold("state_penalty_scale", float(state_penalty_scale))
 
-        # Initialize geometry-related attributes explicitly (Issue #543 - fail-fast principle)
-        # These may be set by init methods, but should have explicit defaults
+        # None unless a mode below sets it
         self._hold("geometry", None)
         self._hold("hjb_geometry", None)
         self._hold("fp_geometry", None)
         self._hold("spatial_shape", None)
-        self._hold("geometry_projector", None)  # Will be set if dual geometries provided
+        self._hold("geometry_projector", None)  # set below where hjb_geometry= and fp_geometry= are given
         self._hold("solver_compatible", {})
         self._hold("solver_recommendations", {})
 
         if hjb_geometry is not None and fp_geometry is not None:
-            # Dual geometry mode: separate geometries for HJB and FP
+            # One geometry for each solver
             if geometry is not None:
                 raise ValueError(
                     "Specify EITHER 'geometry' (unified) OR ('hjb_geometry', 'fp_geometry') (dual), not both"
                 )
-            # Issue #1765: dual geometry is accepted here and then ignored. This branch builds
-            # `self.geometry_projector`, but NOTHING on the solver side reads it --
-            # `grep -rn "geometry_projector" mfgarchon/` returns hits only inside this file, and
-            # nothing under `mfgarchon/alg/` mentions `hjb_geometry` or `fp_geometry`. Below,
-            # `_init_geometry(final_hjb_geometry, ...)` sets `self.geometry`, which is the single
-            # attribute every solver reads, so the FP solver silently runs on the HJB grid.
-            #
-            # Measured: a 41-point HJB grid with an 11-point FP grid returned a density whose SPATIAL
-            # axis is 41 -- the HJB grid's -- and the FP CFL log reported the HJB grid's dx=0.025.
-            # No error, no warning, and
-            # every downstream number -- mass, convergence rate, timings -- computed on a grid the
-            # caller did not choose.
-            #
-            # Refusing is the honest state until the projector is wired: had the parameter simply
-            # not existed, this call would have raised `TypeError`. `GeometryProjector` itself
-            # works and stays usable directly; it is the MFGProblem plumbing that is missing.
+            # Two different geometries are refused: every solver reads `self.geometry`, which holds the HJB one, and
+            # nothing resamples between the two, so the FP equation would be solved on the HJB grid with no error.
+            # `GeometryProjector` itself works and can be used directly.
             if not _same_geometry(hjb_geometry, fp_geometry):
                 raise NotImplementedError(
                     "MFGProblem(hjb_geometry=..., fp_geometry=...) requires the SAME geometry "
@@ -1095,7 +958,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                     "wrong answer is not."
                 )
 
-            # Identical geometries are equivalent to the unified path and are allowed through.
+            # One object for both is the same as geometry=, and is let through
             final_hjb_geometry = hjb_geometry
             final_fp_geometry = fp_geometry
             from mfgarchon.operators import GeometryProjector
@@ -1105,19 +968,15 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 GeometryProjector(hjb_geometry=hjb_geometry, fp_geometry=fp_geometry, projection_method="auto"),
             )
         elif hjb_geometry is not None or fp_geometry is not None:
-            # Partial dual geometry specification
             raise ValueError("If using dual geometries, both 'hjb_geometry' AND 'fp_geometry' must be specified")
         elif geometry is not None:
-            # Unified geometry mode (backward compatible)
             final_hjb_geometry = geometry
             final_fp_geometry = geometry
         else:
-            # No explicit geometry provided - will be handled by mode detection
+            # Neither: the mode detection decides
             final_hjb_geometry = None
             final_fp_geometry = None
 
-        # Detect initialization mode
-        # For dual geometry, pass the hjb_geometry to mode detection
         geometry_for_detection = final_hjb_geometry if final_hjb_geometry is not None else geometry
         mode = self._detect_init_mode(spatial_bounds=spatial_bounds, geometry=geometry_for_detection)
         self._refuse_unread_inputs(
@@ -1128,9 +987,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             spatial_discretization=spatial_discretization,
         )
 
-        # Dispatch to appropriate initializer
         if mode == "nd_grid":
-            # Mode 1: N-dimensional grid
+            # A grid from spatial_bounds=
             self._init_grid(
                 spatial_bounds,
                 spatial_discretization,
@@ -1141,19 +999,19 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             )
 
         elif mode == "geometry":
-            # Mode 2: Complex geometry
+            # A geometry
             self._init_geometry(
                 final_hjb_geometry,
                 T,
                 Nt,
             )
-            # For dual geometry mode, store both geometries explicitly
+            # Both names hold it
             if self.geometry_projector is not None:
                 self._hold("hjb_geometry", final_hjb_geometry)
                 self._hold("fp_geometry", final_fp_geometry)
 
         elif mode == "default":
-            # Default: 1D unit interval with 51 grid points
+            # The default: [0, 1] with 51 intervals, 52 points
             warnings.warn(
                 "No spatial domain specified. Using default 1D domain: [0, 1] with 51 points.",
                 UserWarning,
@@ -1171,49 +1029,41 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         else:
             raise ValueError(f"Unknown initialization mode: {mode}")
 
-        # Store dual geometries (Issue #257)
-        # For unified mode, both point to self.geometry (set by init methods)
-        # For dual mode, these were already set above (lines 406-407)
-        # Issue #543: Explicit None check instead of hasattr
+        # Both names hold self.geometry where geometry= was given
         if self.hjb_geometry is None:
             self._hold("hjb_geometry", getattr(self, "geometry", None))
             self._hold("fp_geometry", getattr(self, "geometry", None))
 
-        # Store custom components if provided: the problem's own copy, made above in the components= form, and built by
-        # the model/domain/conditions form (#2702, #3028)
+        # The problem's own copy, made above in the components= form, and built by the model/domain/conditions form
         self._hold("components", components)
         self._hold("is_custom", components is not None)
         if self.is_custom and self.components is not None:
             self._refuse_retired_parameter_keys(self.components.parameters)
 
-        # Initialize arrays (Issue #670: unified naming)
         self.u_terminal: NDArray  # Terminal condition u(T, x)
         self.m_initialial: NDArray  # Initial density m(0, x)
 
-        # Every piece of state the construction derives from its inputs, by the one deriver an unpickled or copied problem
-        # calls too (#3028 plan v4): the model form's components' mark, the Hamiltonian and Lagrangian, a network's
-        # binding, before anything reads it, and the soft wall's composition. A components BC on a network, which no
-        # network solver reads, is refused by its owner below rather than dropped (#1472).
+        # Every piece of state the construction derives from its inputs, by the one deriver an unpickled or copied
+        # problem calls too, before anything reads it. A components BC on a network, which no network solver reads, is
+        # refused by its owner below rather than dropped.
         unwalled = self._derive_what_the_routes_read()
         if self.is_network:
             self.get_boundary_conditions()
 
-        # Initialize functions
         self._initialize_functions()
 
-        # The composed H is what the solvers read, so it is checked against the H before the wall (#2901)
+        # The composed H is what the solvers read, so it is checked against the H before the wall
         self._refuse_a_hamiltonian_whose_reads_disagree(unwalled)
 
-        # Off a grid the HJB solver binds F and G as declared (stage 1b-2, stage 1b's G line), read with the binding
-        # (#2745); a Model is frozen (#3018 stage 2, line 67). Held first: the one binding check reads them (#3028).
+        # Off a grid the HJB solver binds F and G as declared. Held before the bindings, since the one binding check
+        # reads them.
         self._hold("_declared_coupling_cost", None if self._v1_model is None else self._v1_model.coupling_cost)
         self._hold("_declared_terminal_coupling", None if self._v1_model is None else self._v1_model.terminal_coupling)
-        # The coupling cost F and the terminal coupling G, each bound once to this problem's nodes and measure (#1642
-        # stages 1 and 2). A rebuild binds them again: `_rebuilt` rebuilds from the Model.
+        # The coupling cost F and the terminal coupling G, each bound once to this problem's nodes and measure
         self._hold("_coupling_energy", self._bind_cost("coupling_cost"))
         self._hold("_terminal_energy", self._bind_cost("terminal_coupling"))
         # An energy handed in as a source, as create_lions_source returns it, is compared with this problem's measure as
-        # a binding is, once the problem holds its geometry (#3028 plan v3.1)
+        # a binding is, once the problem holds its geometry
         for name in ("source_term_hjb", "source_term_fp"):
             energy = energy_a_source_reads(getattr(self, name))
             if energy is not None:
@@ -1225,22 +1075,20 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 )
 
         # The owner's reads that need F and G bound: the costs, and what takes v, at the terminal value the first
-        # iteration hands (#2974).
+        # iteration hands.
         if self.geometry is not None:
             from mfgarchon.utils.validation.functions import _refuse_a_non_finite_source
 
             _refuse_a_non_finite_source(self, after_binding=True)
 
-        # Validate custom components if provided
         if self.is_custom:
             self._validate_hamiltonian_components()
 
-        # Detect solver compatibility
         self._detect_solver_compatibility()
 
-        # Line 51's allowance compares a route's boundary conditions with these (#3018 stage 2, line 66)
+        # `_inputs_read_by_one_route` compares the components' boundary conditions with these
         self._hold(_BOUNDARY_CONDITIONS_AS_BUILT, self._components_boundary_conditions())
-        # What the routes read is what the build made: every object the problem holds is held, and marked (#3092)
+        # What the routes read is what the build made: every object the problem holds is held, and marked
         hold_what_it_holds(self)
 
     def _init_grid(
@@ -1253,33 +1101,26 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         boundary_conditions: BoundaryConditions | None = None,
     ) -> None:
         """
-        Initialize problem on a tensor-product Cartesian grid.
+        Build a ``TensorProductGrid`` and hold its attributes: the ``spatial_bounds=`` and the default-domain paths.
 
-        Builds a ``TensorProductGrid`` from ``spatial_bounds`` and the per-dimension
-        interval counts in ``spatial_discretization`` and stores the derived grid
-        attributes. Used by the ``spatial_bounds=`` (n-D grid) and no-argument
-        (default 1D) paths. The grid carries the components BC when one is given --
-        the problem's BC owner then reads it there, as the grid's stored BC (#2530,
-        row B9) -- and no-flux otherwise.
+        The grid carries the components' boundary conditions when they are given, and the problem's BC owner reads
+        them there; otherwise no-flux.
 
         Args:
-            spatial_bounds: List of (min, max) tuples, one per dimension.
-            spatial_discretization: Interval count per dimension (Nx); the grid
-                allocates Nx + 1 points per axis. Defaults to 51 intervals per
-                dimension when None.
+            spatial_bounds: One (min, max) pair per dimension.
+            spatial_discretization: Interval count per dimension (Nx); the grid has Nx + 1 points per axis. None is 51
+                intervals per dimension.
             T: Terminal time.
             Nt: Number of time intervals.
             suppress_warnings: Skip the computational-feasibility check.
-            boundary_conditions: The components BC, or None.
+            boundary_conditions: The components' boundary conditions, or None.
         """
-        # Validate inputs
         if not spatial_bounds:
             raise ValueError("spatial_bounds must be a non-empty list of (min, max) tuples")
 
         dimension = len(spatial_bounds)
 
         if spatial_discretization is None:
-            # Default: 51 intervals per dimension
             spatial_discretization = [51] * dimension
         elif len(spatial_discretization) != dimension:
             raise ValueError(
@@ -1287,11 +1128,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 f"got {len(spatial_discretization)}"
             )
 
-        # Create TensorProductGrid for all dimensions (unified approach)
         from mfgarchon.geometry import TensorProductGrid
         from mfgarchon.geometry.boundary import no_flux_bc
 
-        # Convert discretization to Nx_points (add 1 for point count vs intervals)
         Nx_points = [n + 1 for n in spatial_discretization]
         geometry = TensorProductGrid(
             bounds=spatial_bounds,
@@ -1301,44 +1140,33 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             else no_flux_bc(dimension=dimension),
         )
 
-        # Store geometry for unified interface
         self._hold("geometry", geometry)
 
-        # Set dimension from geometry
         self._hold("dimension", geometry.dimension)
 
-        # Store n-D parameters
         self._hold("spatial_bounds", _as_pairs(spatial_bounds))
 
-        # The geometry owns the grid shape, as this comment always said. The three branches that
-        # stood here recomputed it: the first two from `spatial_discretization` (agreeing with the
-        # geometry by arithmetic, and identical to each other), the third from
-        # `num_spatial_points`, which is a COUNT and not a shape -- so at d >= 4 this constructor
-        # produced (prod(Nx),) where the `geometry=` constructor produced (Nx, Nx, Nx, Nx). #1888's
-        # fork, one dimension further out, and undetectable until a caller checked the shape.
+        # The geometry owns the grid shape
         self._hold("spatial_shape", tuple(geometry.get_grid_shape()))
 
-        # Time domain
         self._hold("T", T)
         self._hold("Nt", Nt)
         self._hold("dt", T / Nt)
         self._hold("tSpace", np.linspace(0, T, Nt + 1, endpoint=True))
 
-        # Check computational feasibility and warn if needed
         if not suppress_warnings:
             self._check_computational_feasibility()
 
     def _check_computational_feasibility(self) -> None:
-        """Warn about computational limits for high-dimensional problems."""
+        """Warn where the dimension is above 4, or the space-time grid has more than 10 million points."""
         import warnings
 
         MAX_PRACTICAL_DIMENSION = 4
         MAX_TOTAL_GRID_POINTS = 10_000_000  # 10 million
 
-        # Calculate total grid points
         total_spatial_points = int(np.prod(self.spatial_shape))
         total_points = total_spatial_points * (self.Nt + 1)
-        memory_mb = total_points * 8 / (1024**2)  # Assuming float64
+        memory_mb = total_points * 8 / (1024**2)  # float64
 
         if self.dimension > MAX_PRACTICAL_DIMENSION:
             warnings.warn(
@@ -1393,9 +1221,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         suppress_warnings: bool,
         spatial_discretization: list[int] | None,
     ) -> None:
-        """Refuse an input no solve on this construction would read, by name (#2678). Accepted, each changed U and M by
-        0.0 on the default solve, with nothing said. An input read on one route and dropped on another is refused on the
-        route that drops it."""
+        """Refuse an input no solve on this construction would read, by name. An input read on one route and dropped
+        on another is refused on the route that drops it."""
         from mfgarchon.core.model import UNREAD_DRIFT
 
         if drift is not None:
@@ -1425,19 +1252,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         geometry: GeometryProtocol | None,
     ) -> str:
         """
-        Detect which initialization mode to use based on provided parameters.
-
-        Args:
-            spatial_bounds: Spatial bounds (or None)
-            geometry: Geometry object (or None)
-
-        Returns:
-            mode: One of "nd_grid", "geometry", "default"
-
-        Raises:
-            ValueError: If parameters are ambiguous or conflicting
+        Which of the three constructions the arguments ask for: "nd_grid" (spatial_bounds=), "geometry" or, with
+        neither, "default". Both at once raise ValueError.
         """
-        # Count how many modes are specified
         mode_indicators = {
             "nd_grid": spatial_bounds is not None,
             "geometry": geometry is not None,
@@ -1456,12 +1273,10 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 f"  - geometry (for complex geometry mode, a network geometry among them)"
             )
         else:
-            # Exactly one mode specified
             for mode, is_set in mode_indicators.items():
                 if is_set:
                     return mode
 
-        # Should never reach here
         return "default"
 
     def _init_geometry(
@@ -1471,57 +1286,47 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         Nt: int,
     ) -> None:
         """
-        Initialize problem with geometry object implementing GeometryProtocol.
-
-        Accepts any geometry type: TensorProductGrid, BaseGeometry,
-        ImplicitDomain, NetworkGeometry, etc.
+        Hold the geometry and what is read off it: a grid, a mesh, an implicit domain, a network, or any other object
+        implementing GeometryProtocol.
 
         Args:
-            geometry: Any object implementing GeometryProtocol
-            T, Nt: Time domain parameters
+            geometry: An object implementing GeometryProtocol
+            T, Nt: The time domain
         """
         from mfgarchon.geometry import GeometryProtocol, validate_geometry
 
-        # Validate geometry object implements GeometryProtocol
         if not isinstance(geometry, GeometryProtocol):
             raise TypeError(
                 f"geometry must implement GeometryProtocol, got {type(geometry)}. "
                 f"Use TensorProductGrid, BaseGeometry, ImplicitDomain, or NetworkGeometry."
             )
 
-        # Validate geometry is properly implemented
         validate_geometry(geometry)
 
-        # Store geometry
         self._hold("geometry", geometry)
         self._hold("dimension", geometry.dimension)
 
-        # Time domain
         self._hold("T", T)
         self._hold("Nt", Nt)
-        self._hold("dt", T / Nt)  # Lowercase (official naming convention)
+        self._hold("dt", T / Nt)
         self._hold("tSpace", np.linspace(0, T, Nt + 1, endpoint=True))
 
-        # Initialize spatial discretization based on geometry type
         from mfgarchon.geometry import GeometryType
 
         if geometry.geometry_type == GeometryType.CARTESIAN_GRID:
-            # CARTESIAN_GRID: Can be TensorProductGrid or AMR mesh
-            # Use polymorphic method to get configuration
+            # A TensorProductGrid, or another grid the protocol admits: its own configuration
             config = geometry.get_problem_config()
 
-            # Apply configuration from geometry
             self._hold("num_spatial_points", config["num_spatial_points"])
             self._hold("spatial_shape", config["spatial_shape"])
             self._hold("spatial_bounds", _as_pairs(config["spatial_bounds"]))
 
         elif geometry.geometry_type == GeometryType.UNSTRUCTURED_MESH:
-            # BaseGeometry - unstructured mesh via Gmsh. A mesh another problem holds is read, not generated again, so
-            # it is not written (#3092); its parameters cannot change, so its mesh data is theirs. Any other mesh's
-            # `generate_mesh()` runs now: a `Mesh1D` generates from its parameters, so a parameter set after an earlier
-            # `generate_mesh()` is the one built on, while a `Mesh2D` or `Mesh3D` returns the mesh data it holds
-            # (#3114). Its element volumes are filled here, where `MeshData`'s table has a formula, so no read after
-            # the build writes them
+            # An unstructured mesh. One another problem holds is read, not generated again, so it is not written; its
+            # parameters cannot change, so its mesh data is theirs. Any other mesh's `generate_mesh()` runs now: a
+            # `Mesh1D` generates from its parameters, so a parameter set after an earlier `generate_mesh()` is the one
+            # built on, while a `Mesh2D` or `Mesh3D` returns the mesh data it holds (#3114). Its element volumes are
+            # filled here, where `MeshData`'s table has a formula, so no read after the build writes them
             mesh = cast("UnstructuredMesh", geometry)
             mesh_data = mesh.mesh_data if writes_refused(mesh) and mesh.mesh_data is not None else mesh.generate_mesh()
             if mesh_data.element_volumes is None and mesh_data.has_a_volume_formula():
@@ -1530,46 +1335,40 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             self._hold("collocation_points", self.mesh_data.vertices)
             self._hold("num_spatial_points", len(self.collocation_points))
 
-            # Set spatial shape and bounds
-            self._hold("spatial_shape", (self.num_spatial_points,))  # Unstructured
-            self._hold("spatial_bounds", None)  # Not a regular grid
+            self._hold("spatial_shape", (self.num_spatial_points,))
+            self._hold("spatial_bounds", None)
 
         elif geometry.geometry_type == GeometryType.IMPLICIT:
-            # ImplicitDomain - point cloud from SDF
+            # A point cloud from a signed distance function
             self._hold("num_spatial_points", geometry.num_spatial_points)
             self._hold("collocation_points", geometry.get_spatial_grid())
             self._hold("spatial_shape", (self.num_spatial_points,))
             self._hold("spatial_bounds", geometry.get_bounding_box())
 
         elif geometry.geometry_type in (GeometryType.MAZE, GeometryType.NETWORK):
-            # Graph-based geometries (mazes, networks)
+            # A graph
             config = geometry.get_problem_config()
             self._hold("num_spatial_points", config["num_spatial_points"])
             self._hold("collocation_points", geometry.get_spatial_grid())
             self._hold("spatial_shape", config["spatial_shape"])
             self._hold("spatial_bounds", _as_pairs(config.get("spatial_bounds")))
 
-            # Store graph-specific data if available
             if "graph_data" in config:
                 self._hold("graph_data", config["graph_data"])
 
         else:
-            # Generic GeometryProtocol object - extract config
-            # Issue #557 fix: Extract spatial_bounds from get_problem_config()
-            # to support geometries like PointCloudGeometry that provide bounds
+            # Any other GeometryProtocol object: its bounds, where its configuration gives them
             config = geometry.get_problem_config()
             self._hold("num_spatial_points", config["num_spatial_points"])
             self._hold("collocation_points", geometry.get_spatial_grid())
             self._hold("spatial_shape", config["spatial_shape"])
             self._hold("spatial_bounds", _as_pairs(config.get("spatial_bounds")))
 
-    # =========================================================================
-    # Geometry Type Helper Properties (Phase 2 of Issue #435)
-    # =========================================================================
+    # === The geometry's type ===
 
     @property
     def domain_type(self) -> str:
-        """Domain type derived from geometry (Issue #794).
+        """Domain type derived from geometry.
 
         Returns a string classification of the domain:
         - ``"grid"`` for Cartesian tensor-product grids
@@ -1587,23 +1386,23 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         elif gt == GeometryType.IMPLICIT:
             return "implicit"
         else:
-            return str(gt.value)  # "network", "maze", "custom"
+            return str(gt.value)
 
     @property
     def is_network(self) -> bool:
         """
-        Check if this problem is defined on a network/graph domain.
-
-        Returns:
-            True if domain_type is "network", False otherwise.
+        Whether the geometry is a network.
 
         Example:
             >>> from mfgarchon import Conditions, MFGProblem, Model
             >>> from mfgarchon.extensions.topology import NetworkHamiltonian
             >>> from mfgarchon.geometry.graph.network_geometry import GridNetwork
-            >>> problem = MFGProblem(model=Model(hamiltonian=NetworkHamiltonian()), domain=GridNetwork(width=5, height=5),
-            ...                      conditions=Conditions(m_initial=lambda x: 1 / 25, u_terminal=lambda x: 0.0, T=1.0),
-            ...                      Nt=10)
+            >>> problem = MFGProblem(
+            ...     model=Model(hamiltonian=NetworkHamiltonian()),
+            ...     domain=GridNetwork(width=5, height=5),
+            ...     conditions=Conditions(m_initial=lambda x: 1 / 25, u_terminal=lambda x: 0.0, T=1.0),
+            ...     Nt=10,
+            ... )
             >>> problem.is_network
             True
         """
@@ -1612,45 +1411,24 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
     @property
     def is_cartesian(self) -> bool:
         """
-        Check if this problem is defined on a Cartesian grid domain.
-
-        Returns:
-            True if domain_type is "grid", False otherwise.
-
-        Example:
-            >>> grid = TensorProductGrid(bounds=[(0.0, 1.0)], Nx_points=[51])
-            >>> problem = MFGProblem(geometry=grid, T=1.0, Nt=10)
-            >>> problem.is_cartesian
-            True
+        Whether the geometry is a Cartesian grid.
         """
         return self.domain_type == "grid"
 
     @property
     def is_implicit(self) -> bool:
         """
-        Check if this problem uses an implicit/complex geometry.
-
-        Returns:
-            True if domain_type is "implicit", False otherwise.
-
-        Example:
-            >>> from mfgarchon.geometry import ImplicitDomain
-            >>> domain = ImplicitDomain(...)  # Complex geometry
-            >>> problem = MFGProblem(geometry=domain, T=1.0, Nt=10)
-            >>> problem.is_implicit
-            True
+        Whether the geometry is an implicit domain.
         """
         return self.domain_type == "implicit"
 
-    # =========================================================================
-    # Physical Parameter Properties (#811, #2375 ruling 6)
-    # =========================================================================
+    # === The volatility and the diffusion ===
 
     @property
     def volatility(self) -> float | np.ndarray | Callable:
         """The SDE volatility Sigma, as supplied: a float, an array, or a callable Sigma(t, x, m).
 
-        Never collapsed to a scalar (#2376). A consumer that can only use a scalar calls
+        Never collapsed to a scalar. A consumer that can only use a scalar calls
         ``scalar_volatility(problem.volatility, consumer=...)``, which refuses an array or a callable.
         """
         return self._volatility
@@ -1682,72 +1460,40 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             return diffusion
         return diffusion_from_volatility(volatility, kind=kind)
 
-    # =========================================================================
-    # Hamiltonian Properties (Issue #673)
-    # =========================================================================
+    # === The Hamiltonian ===
 
     @property
     def hamiltonian_class(self) -> Any | None:
         """
-        Get the class-based Hamiltonian object if available.
+        The Hamiltonian the solvers read, a ``HamiltonianBase``: the one the problem was given, or derived from its
+        Lagrangian, with the soft wall composed into its potential.
 
-        Returns the HamiltonianBase instance for direct access to:
-        - H(t, x, p, m): Hamiltonian value
-        - dp(t, x, p, m): ∂H/∂p (optimal control)
-        - dm(t, x, p, m): ∂H/∂m (density coupling)
-        - optimal_control(t, x, p, m): α* = ±∂H/∂p
-
-        Returns:
-            HamiltonianBase instance, or None if using function-based API
-
-        Example:
-            >>> from mfgarchon.core.hamiltonian import SeparableHamiltonian
-            >>> H = SeparableHamiltonian(...)
-            >>> problem = MFGProblem(model=Model(hamiltonian=H), ...)
-            >>> problem.hamiltonian_class.dp(t, x, p, m)  # Direct access
+        It is called as ``H(t, x, p, m)``, and so are its derivatives ``dp`` and ``dm`` and its ``optimal_control``.
         """
         return self._hamiltonian
 
     @property
     def lagrangian_class(self) -> Any | None:
         """The Lagrangian a route may price beside the problem's Hamiltonian, as the one derivation decides it
-        (`derive_the_hamiltonian_and_lagrangian`, #3092): for a separable game as the library ships it, the
-        ``SeparableLagrangian`` built on the Hamiltonian's control cost, potential and coupling; the ``LagrangianBase``
-        the problem was given, where its Hamiltonian is the owner's step over its own ``__call__`` and box; otherwise
-        ``None``. It is not, in general, the object the problem was given."""
+        (`derive_the_hamiltonian_and_lagrangian`): for a separable game as the library ships it, the
+        ``SeparableLagrangian`` built on the Hamiltonian's control cost, potential and coupling; the
+        ``LagrangianBase`` the problem was given, where its Hamiltonian is the owner's step over its own ``__call__``
+        and box; otherwise ``None``. It is not, in general, the object the problem was given."""
         return self._lagrangian
 
-    # =========================================================================
-    # Time Grid Properties
-    # =========================================================================
+    # === The time grid ===
 
     @property
     def Nt_points(self) -> int:
         """
-        Number of time grid points (Nt + 1).
-
-        Nt is the number of time intervals, while Nt_points is the number
-        of time grid points including both endpoints.
-
-        Returns:
-            Nt + 1 (number of time points)
-
-        Example:
-            >>> problem = MFGProblem(geometry=domain, T=1.0, Nt=10)
-            >>> problem.Nt         # 10 intervals
-            10
-            >>> problem.Nt_points  # 11 points
-            11
+        Number of time grid points, Nt + 1: Nt counts the intervals.
         """
         return self.Nt + 1
 
-    # =========================================================================
-    # Internal Geometry Helpers (no deprecation warnings)
-    # These are for internal use only - external code should use geometry directly
-    # =========================================================================
+    # === For internal use: external code reads the geometry ===
 
     def _get_domain_length(self) -> float | None:
-        """Get domain length for 1D problems (internal use, no warning)."""
+        """Length of a 1-D problem's domain."""
         if self.geometry is not None and self.dimension == 1:
             bounds = self.geometry.get_bounds()
             if bounds is not None:
@@ -1755,20 +1501,18 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         return None
 
     def _get_num_intervals(self) -> int | None:
-        """Get number of intervals for 1D problems (internal use, no warning)."""
+        """Number of intervals of a 1-D problem's grid."""
         if self.geometry is not None and self.dimension == 1:
             return self.geometry.num_spatial_points - 1
         return None
 
     def _get_spatial_grid_internal(self) -> np.ndarray | None:
-        """Get spatial grid array (internal use, no warning)."""
+        """The geometry's spatial grid."""
         if self.geometry is not None:
             return self.geometry.get_spatial_grid()
         return None
 
-    # =========================================================================
-    # PDE Coefficient Field Helpers
-    # =========================================================================
+    # === PDE coefficients ===
 
     def get_diffusion_coefficient_field(
         self,
@@ -1778,30 +1522,26 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         dimension: int | None = None,
     ) -> Any:
         """
-        Get a CoefficientField wrapper for the diffusion coefficient.
+        Get a CoefficientField that evaluates the volatility, scalar, array or callable.
 
-        Returns a CoefficientField that handles scalar, array, and callable
-        volatilities uniformly (Issue #1412). What it wraps is the VOLATILITY Sigma, not the
-        diffusion; the evaluated value goes through ``diffusion_from_volatility``.
+        What it wraps is the volatility Sigma, not the diffusion, whatever this method's name says: the evaluated
+        value goes through ``diffusion_from_volatility``.
 
-        Precedence -- the single source for the solver-side volatility lookup: a per-solve
-        ``override`` (the volatility a solver receives) wins; otherwise ``self.volatility``, as
-        supplied. There is no scalar fallback (#2376).
+        A per-solve ``override`` (the volatility a solver receives) wins; otherwise ``self.volatility``, as supplied.
 
         Args:
-            override: Per-solve volatility override (a solver's ``volatility`` argument, already
-                resolved to a scalar or a ``field`` kind). ``None`` uses ``self.volatility``.
-            field_name: Name used in CoefficientField diagnostics (default ``"diffusion"``;
-                solvers pass ``"volatility"`` to preserve their error wording).
-            dimension: Spatial dimension for array/spatiotemporal extraction; defaults to
-                ``self.dimension``.
+            override: Per-solve volatility override (a solver's ``volatility`` argument, already resolved to a scalar
+                or a ``field`` kind). ``None`` uses ``self.volatility``.
+            field_name: Name used in CoefficientField diagnostics (default ``"diffusion"``; solvers pass
+                ``"volatility"``).
+            dimension: Spatial dimension for array/spatiotemporal extraction; defaults to ``self.dimension``.
 
         Returns:
             CoefficientField wrapping the resolved volatility
 
         Example:
-            >>> diffusion = problem.get_diffusion_coefficient_field()
-            >>> sigma_at_t = diffusion.evaluate_at(
+            >>> volatility = problem.get_diffusion_coefficient_field()
+            >>> sigma_at_t = volatility.evaluate_at(
             ...     timestep_idx=5,
             ...     grid=x_coords,
             ...     density=m,
@@ -1820,19 +1560,13 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
     def has_state_dependent_coefficients(self) -> bool:
         """
-        Check if problem has state-dependent (callable) PDE coefficients.
-
-        Solvers may need to handle callable coefficients differently from
-        constant/precomputed ones (e.g., re-evaluate at each timestep).
-
-        Returns:
-            True if the volatility is callable
+        Whether the volatility is a callable, which a solver evaluates again at each time step.
         """
         return callable(self._volatility)
 
     def __repr__(self) -> str:
         """
-        Return string representation using geometry-first API.
+        The geometry, the time grid and the volatility, in one line.
         """
         geom_type = type(self.geometry).__name__ if self.geometry else "None"
         dim = self.dimension
@@ -1848,36 +1582,34 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         """
-        Restore state from pickle with legacy migration support.
+        Restore a pickled or copied problem.
 
-        Handles legacy pickle files where geometry=None but legacy
-        attributes (xmin, xmax, Nx) are present. Reconstructs geometry
-        from these attributes for backward compatibility.
+        A pickle of an earlier layout is migrated: one with no geometry and the 1-D attributes xmin, xmax and Nx gets
+        the grid they describe, with no-flux boundary conditions.
 
         Refused on a problem the build has marked. The state ``__getstate__`` returns (`_RefusesWritesOnceBuilt`'s)
-        carries no mark, and a restored problem holds what it holds, and is marked, by the build's walk (#3092).
+        carries no mark, and a restored problem holds what it holds, and is marked, by the build's walk.
         """
         if writes_refused(self):
             raise NotImplementedError(
                 f"{type(self).__name__}.__setstate__ called on a built problem: what its routes read is what its build "
                 "made. Build a new problem, or load the state into a new one (#3092)."
             )
-        # Pickled before #2375 ruling 6: the volatility sat on `volatility_field`, beside a collapsed
-        # scalar `sigma` that is not carried over (#2376).
+        # An earlier layout: the volatility on `volatility_field`, beside a collapsed scalar `sigma` that is not carried
+        # over.
         if "_volatility" not in state and "volatility_field" in state:
             volatility = state.pop("volatility_field")
             state["_volatility"] = volatility
-            # The old constructor admitted only grid-shaped fields, so a legacy array is one.
+            # Every array that layout admitted was a field on the grid
             state["_volatility_kind"] = "field" if isinstance(volatility, np.ndarray) and volatility.ndim > 0 else None
             state.pop("sigma", None)
 
-        # Detect legacy format: geometry=None but has legacy 1D attrs
+        # An earlier layout: no geometry, and the 1-D attributes
         if state.get("geometry") is None and state.get("xmin") is not None:
             from mfgarchon.geometry import TensorProductGrid
             from mfgarchon.geometry.boundary import no_flux_bc
 
             try:
-                # Reconstruct geometry from legacy attributes
                 xmin = state.get("xmin")
                 xmax = state.get("xmax")
                 Nx = state.get("Nx")
@@ -1885,7 +1617,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 if xmin is None or xmax is None or Nx is None:
                     raise KeyError("Missing required legacy fields (xmin, xmax, Nx)")
 
-                # Handle both scalar and list forms
+                # One axis, or a list of them
                 if isinstance(xmin, (int, float)):
                     bounds = [(float(xmin), float(xmax))]
                     Nx_points = [int(Nx) + 1]
@@ -1893,7 +1625,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                     bounds = list(zip(xmin, xmax, strict=True))
                     Nx_points = [n + 1 for n in Nx]
 
-                # Use default no_flux_bc for legacy pickle migration (Issue #674)
                 dimension = len(bounds)
                 state["geometry"] = TensorProductGrid(
                     bounds=bounds,
@@ -1912,89 +1643,76 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 )
 
         # The derived Hamiltonian and Lagrangian are not restored: they are derived again below, from the inputs the
-        # pickle holds, by the construction's own steps (#3028). Pickled before #3028 they sat in the components' private
-        # slots, and in those of the components-form record's components, which are dropped.
+        # pickle holds, by the construction's own steps. An earlier layout held them in the components' private slots,
+        # and in those of the components-form record's components, which are dropped.
         state.pop("_hamiltonian", None)
         state.pop("_lagrangian", None)
         for held in (state.get("components"), (state.get("_components_inputs") or {}).get("components")):
             for slot in ("_hamiltonian_class", "_lagrangian_class"):
                 getattr(held, "__dict__", {}).pop(slot, None)
 
-        # What a problem pickled before #3092 stage 1b holds and nothing reads: its mark, which the build's walk replaces,
-        # and the graph generation its network solvers checked, which a held network no longer needs
+        # What an earlier layout holds and nothing reads
         state.pop("_init_returned", None)
         state.pop("_graph_generation", None)
         self.__dict__.update(state)
         self._derive_what_the_routes_read()
-        # A problem pickled before #3018 stage 2: its boundary conditions are the ones it was built with
+        # An earlier layout does not hold them: its boundary conditions are the ones it was built with
         self.__dict__.setdefault(_BOUNDARY_CONDITIONS_AS_BUILT, self._components_boundary_conditions())
         hold_what_it_holds(self)
 
     def _detect_solver_compatibility(self) -> None:
         """
-        Detect which solver types are compatible with this problem.
+        Set ``solver_compatible``, the names `validate_solver_type` admits, and ``solver_recommendations``, from a
+        table by domain type and dimension.
 
-        Sets:
-            self.solver_compatible: List of compatible solver type strings
-            self.solver_recommendations: Dict mapping use cases to solvers
-
-        Called automatically after initialization.
+        The table reads neither the Hamiltonian nor the volatility, so a name in it does not say that the solver can
+        solve this problem. It lists ``"dgm"`` and ``"pinn"``, which the library has no solver for.
         """
         compatible = []
         recommendations = {}
 
-        # Get problem characteristics
         is_grid = self.domain_type == "grid"
         is_implicit = self.domain_type == "implicit"
         is_network = self.domain_type == "network"
         dim = self.dimension if isinstance(self.dimension, int) else None
 
-        # FDM: Requires regular grid, no complex geometry, works best for dim <= 3
         if is_grid:
             compatible.append("fdm")
             if dim and dim <= 2:
                 recommendations["fast"] = "fdm"
                 recommendations["accurate"] = "fdm"
 
-        # Semi-Lagrangian: Works with grids, especially good for higher dimensions
         if is_grid:
             compatible.append("semi_lagrangian")
             if dim and dim >= 3:
                 recommendations["fast"] = "semi_lagrangian"
 
-        # GFDM: Works with grids and complex geometry (particle collocation)
         if is_grid or is_implicit:
             compatible.append("gfdm")
             if is_implicit:
                 recommendations["obstacles"] = "gfdm"
                 recommendations["complex_geometry"] = "gfdm"
 
-        # Particle methods: Work with everything except pure networks
         if not is_network:
             compatible.append("particle")
             if dim and dim >= 4:
                 recommendations["high_dimensional"] = "particle"
                 recommendations["fast"] = "particle"
 
-        # Network solver: Only for network problems
         if is_network:
             compatible.append("network_solver")
             recommendations["default"] = "network_solver"
 
-        # DGM: Works with grids (experimental)
         if is_grid:
             compatible.append("dgm")
 
-        # PINN: Works with everything (deep learning approach)
         compatible.append("pinn")
         if dim and dim >= 5:
             recommendations["very_high_dimensional"] = "pinn"
 
-        # Set attributes
         self._hold("solver_compatible", compatible)
         self._hold("solver_recommendations", recommendations)
 
-        # Set default recommendation
         if "default" not in recommendations:
             if is_grid and dim and dim <= 2:
                 recommendations["default"] = "fdm"
@@ -2007,25 +1725,16 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
     def validate_solver_type(self, solver_type: str) -> None:
         """
-        Validate that solver type is compatible with this problem.
+        Refuse a solver type that `solver_compatible` does not list for this problem, with ValueError.
 
         Args:
             solver_type: Solver type identifier (e.g., "fdm", "gfdm", "particle")
-
-        Raises:
-            ValueError: If solver type is incompatible with problem configuration
-
-        Note:
-            This method is called by solver constructors to provide early
-            error detection with helpful messages.
         """
-        # Compatibility should already be detected in __init__
-        # If empty, initialization failed - raise explicit error
+        # Empty only where __init__ did not complete
         if not self.solver_compatible:
             raise RuntimeError("Solver compatibility not detected. This indicates __init__ didn't complete properly.")
 
         if solver_type not in self.solver_compatible:
-            # Build helpful error message
             reason = self._get_incompatibility_reason(solver_type)
             suggestion = self._get_solver_suggestion()
 
@@ -2040,7 +1749,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             )
 
     def _get_incompatibility_reason(self, solver_type: str) -> str:
-        """Get human-readable reason why solver is incompatible."""
+        """Why the domain type rules this solver type out."""
         reasons = {
             "fdm": {
                 "implicit": "FDM requires regular grid, not implicit geometry",
@@ -2067,13 +1776,12 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         return domain_reasons.get(self.domain_type, "Solver not compatible with problem configuration")
 
     def _get_solver_suggestion(self) -> str:
-        """Get helpful suggestion for which solver to use."""
+        """A solver type to use instead."""
         if not self.solver_recommendations:
             if self.solver_compatible:
                 return f"Try using: {self.solver_compatible[0]}"
             return "No compatible solvers found for this configuration"
 
-        # Get default recommendation
         default_solver = self.solver_recommendations.get(
             "default", self.solver_compatible[0] if self.solver_compatible else None
         )
@@ -2081,10 +1789,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         if not default_solver:
             return "No solver recommendations available"
 
-        # Build recommendation text
         suggestion = f"Use solver '{default_solver}' (recommended for this problem)"
 
-        # Add context-specific recommendations
         additional_recs = []
         if "obstacles" in self.solver_recommendations:
             additional_recs.append(f"obstacles: {self.solver_recommendations['obstacles']}")
@@ -2100,21 +1806,18 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
     def get_solver_info(self) -> dict[str, Any]:
         """
-        Get comprehensive solver compatibility information.
+        The solver names listed for this problem's domain type and dimension (`_detect_solver_compatibility`, which
+        says what the list does not read).
 
         Returns:
-            Dictionary with solver compatibility details:
-            - compatible: List of compatible solver types
-            - recommendations: Dict of use-case specific recommendations
-            - dimension: Problem dimension
-            - domain_type: Type of spatial domain
-            - complexity: Estimated computational complexity
+            ``compatible``, ``recommendations``, ``dimension``, ``domain_type``, ``complexity`` (the unknown count, as
+            text) and ``default_solver``
         """
-        # Compatibility should already be detected in __init__
+        # Empty only where __init__ did not complete
         if not self.solver_compatible:
             raise RuntimeError("Solver compatibility not detected. This indicates __init__ didn't complete properly.")
 
-        return {  # copies: what the problem holds refuses an in-place change (#3092)
+        return {  # copies: what the problem holds refuses an in-place change
             "compatible": list(self.solver_compatible),
             "recommendations": dict(self.solver_recommendations),
             "dimension": self.dimension,
@@ -2124,7 +1827,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         }
 
     def _estimate_complexity(self) -> str:
-        """Estimate computational complexity category."""
+        """The unknown count of one space-time field, as text."""
         if self.domain_type == "network":
             return "O(N_nodes × N_time)"
 
@@ -2142,21 +1845,20 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
     def get_computational_cost_estimate(self) -> dict:
         """
-        Get estimated computational cost for the problem.
+        The size of one space-time field and an estimate of the memory a solve takes.
 
         Returns:
-            Dictionary with cost estimates:
-            - total_spatial_points: Total spatial grid points
-            - total_points: Total grid points (space × time)
-            - memory_per_array_mb: Memory per solution array (MB)
-            - estimated_memory_mb: Total estimated memory (MB)
-            - is_feasible: Whether problem is computationally feasible
-            - warnings: List of warnings about computational costs
+            - total_spatial_points: Number of spatial points
+            - total_points: Number of space-time points
+            - memory_per_array_mb: Memory of one float64 space-time array (MB)
+            - estimated_memory_mb: Ten such arrays
+            - is_feasible: False where the dimension is above 4 or total_points above 10 million
+            - warnings: Why it is not, and a memory estimate above 1000 MB
         """
         total_spatial_points = int(np.prod(self.spatial_shape))
         total_points = total_spatial_points * (self.Nt + 1)
         memory_per_array_mb = total_points * 8 / (1024**2)
-        estimated_total_mb = memory_per_array_mb * 10  # Rough estimate: ~10 arrays
+        estimated_total_mb = memory_per_array_mb * 10  # ~10 arrays
 
         warnings_list = []
         is_feasible = True
@@ -2183,16 +1885,12 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             "warnings": warnings_list,
         }
 
-    # Issue #670/#671: Legacy default functions removed (Fail Fast principle)
-    # - _potential(): Removed - zero potential is now the explicit default
-    # - _u_final(): Removed - must be provided via MFGComponents.u_terminal
-    # - _m_initial(): Removed - must be provided via MFGComponents.m_initial
-
     def _refuse_a_hamiltonian_whose_reads_disagree(self, unwalled: Any = None) -> None:
         """Check the Hamiltonian the solvers read, after the soft wall is composed, where it first meets this problem's
-        points, at 0, T/2 and T: its doors against its methods (`refuse_a_hamiltonian_whose_reads_disagree`), and, given
-        ``unwalled``, the H before the wall, the wall read back through its ``__call__`` (`validate_composed_wall`)
-        (#2875, #2901). On a network geometry neither is read: no grid probe applies there (`_has_a_grid_probe`)."""
+        points, at 0, T/2 and T: its doors against its methods (`refuse_a_hamiltonian_whose_reads_disagree`), and,
+        given ``unwalled``, the H before the wall, the wall read back through its ``__call__``
+        (`validate_composed_wall`). On a network geometry neither is read: no grid probe applies there
+        (`_has_a_grid_probe`)."""
         import warnings
 
         from mfgarchon.core.hamiltonian import HamiltonianBase, refuse_a_hamiltonian_whose_reads_disagree
@@ -2207,8 +1905,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             return
         T = float(self.tSpace[-1])
         times = (0.0, 0.5 * T, T)
-        # The doors first: their batch reads are the solvers' own, so a potential or a state_penalty that misreads a batch
-        # is refused there, by its own door's comparison, before the wall check would read it on a batch (#2901).
+        # The doors first: their batch reads are the solvers' own, so a potential or a state_penalty that misreads a
+        # batch is refused there, by its own door's comparison, before the wall check would read it on a batch.
         if _has_a_grid_probe(self.geometry):
             refuse_a_hamiltonian_whose_reads_disagree(hamiltonian, grid, times, unwalled)
         if unwalled is not None:
@@ -2219,21 +1917,14 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 warnings.warn(f"{issue.message} (#2901).", UserWarning, stacklevel=3)
 
     def _initialize_functions(self) -> None:
-        """Initialize the initial density and the terminal value function.
-
-        Issue #670: u_terminal/m_initial must be provided via MFGComponents.
-        No silent defaults - Fail Fast principle.
-        """
-        # Initialize arrays with correct shape for both 1D and n-D
+        """Build the initial density and the terminal value on the grid, and check what they and the solvers read."""
         self._hold("u_terminal", np.zeros(self.spatial_shape))
         self._hold("m_initial", np.zeros(self.spatial_shape))
 
-        # Issue #670: u_terminal and m_initial MUST come from MFGComponents
         has_components = self.components is not None
         has_u_terminal = has_components and self.components.u_terminal is not None
         has_m_initial = has_components and self.components.m_initial is not None
 
-        # Issue #681: Validate IC/BC compatibility before setup
         if has_components and self.geometry is not None:
             from mfgarchon.utils.validation import ValidationError, validate_components
 
@@ -2247,7 +1938,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             if not result.is_valid:
                 raise ValidationError(result)
 
-        # Issue #687: Validate an array-type diffusion field
         if self.geometry is not None and self.spatial_shape is not None:
             from mfgarchon.utils.validation import (
                 ValidationResult,
@@ -2255,7 +1945,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 validate_field_shape,
             )
 
-            # Validate an array volatility against the shape its kind promises (#2375 ruling 6)
+            # An array volatility is checked against the shape its kind promises
             vol = self._volatility
             if isinstance(vol, np.ndarray) and vol.ndim > 0:
                 if self._volatility_kind == "tensor":
@@ -2295,7 +1985,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 if not arr_result.is_valid:
                     raise ValidationError(arr_result)
 
-        # === u_terminal: MUST be in MFGComponents (Issue #670: no silent default) ===
         if has_u_terminal:
             self._setup_custom_final_value()
         else:
@@ -2305,7 +1994,6 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 "See examples/tutorials/01_hello_mfg.py for the classic LQ-MFG setup."
             )
 
-        # === m_initial: MUST be in MFGComponents (Issue #670: no silent default) ===
         if has_m_initial:
             self._setup_custom_initial_density()
         else:
@@ -2317,18 +2005,16 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
         # A caller-supplied value or callable that is non-finite where the solvers read it is refused here, where it
         # enters, by name: the arrays just built, the volatility, every source the Hamiltonian holds, the source terms
-        # that do not take v, the soft wall and the boundary values. One owner, before the checks below read any of them
-        # (#2974). The coupling costs and what takes v are read once the costs are bound, below `_initialize_functions`.
+        # that do not take v, the soft wall and the boundary values. One owner, before the checks below read any of
+        # them. The coupling costs and what takes v are read once the costs are bound, below `_initialize_functions`.
         if self.geometry is not None:
             from mfgarchon.utils.validation.functions import _refuse_a_non_finite_source
 
             _refuse_a_non_finite_source(self)
 
-        # Issue #686: Validate custom functions (Hamiltonian, derivatives)
-        # Issue #1642 (C1): the derivative-consistency check runs here (it is on by default) and gates only on an
-        # exhibited witness, or a return the owner of its shape refuses (#2875), so a wrong dH_dm/dH_dp is refused at
-        # construction instead of silently steering every Picard step. The optimal control is compared with -dH/dp,
-        # since the HJB solvers read H and dp and the FP solvers read the control, at 0, T/2 and T (#2901).
+        # The derivatives are compared with H, and the optimal control with -dH/dp, since the HJB solvers read H and dp
+        # and the FP solvers read the control, at 0, T/2 and T: a wrong one is refused here instead of steering every
+        # sweep. It refuses only on an exhibited witness, or on a return the owner of its shape refuses.
         if has_components and self.geometry is not None:
             from mfgarchon.utils.validation import ValidationError, validate_custom_functions
 
@@ -2347,8 +2033,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 if not func_result.is_valid:
                     raise ValidationError(func_result)
 
-        # === Issue #672: Validate m_initial before normalization (Fail Fast) ===
-        # Check 1: Non-negativity (density must be >= 0)
+        # A density is non-negative
         if np.any(self.m_initial < 0):
             min_val = np.min(self.m_initial)
             raise ValueError(
@@ -2357,32 +2042,17 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 f"Check {self._initial_density_source()}."
             )
 
-        # Check 2: Non-zero mass (must have some mass to normalize)
-        # #1887: VALIDATE, DO NOT NORMALISE. This block used to rescale whatever `m_initial`
-        # returned so that a discrete integral came out 1, silently. A user who writes
-        # `m_initial=lambda x: np.exp(-10*(x[0]-0.5)**2)` hands in a function whose integral is about
-        # 0.56 and got back something else with nothing said -- the same shape as silent clipping,
-        # which this repository has already decided against. Normalising is the caller's job; the
-        # library's job is to say what it received.
+        # The initial density is measured and reported, and not rescaled: normalizing is the caller's. The measure is
+        # the geometry's own, the one the FP-FDM solver conserves: on an endpoint-inclusive grid, whose wall nodes own
+        # half a cell each, the trapezoid and not `sum(m) * dx`.
         #
-        # #2145: on the GEOMETRY'S OWN MEASURE. `TensorProductGrid` is endpoint-inclusive, so the
-        # two wall nodes own half a cell each and the integral is the trapezoid. Reporting
-        # `sum(m)*dx` here while the FP wall conserves the trapezoid would put the two ends of every
-        # conservation check on different measures.
-        #
-        # Three tiers, and only the third presumes a target of 1 -- which is why the third is the
-        # one that can be silenced and the one a split-population design may move. `mass = 1` is not
-        # a law of the FP equation; it conserves whatever it starts with, and split populations each
-        # carry a share by design.
+        # A mass that is not positive is refused, any other is logged, and one that is not 1 warns: 1 is not a law of
+        # the FP equation, which conserves what it starts with, and each of several populations carries its share.
         mass, spatial_measure = self._measure_initial_density()
         measure = spatial_measure.name
 
-        # TIER 1 -- refuse. One branch, because the other two already have owners upstream and
-        # restating them here made a dead branch look load-bearing: a negative density is refused
-        # by Check 1 above ("m_initial contains negative values"), and a non-finite one by
-        # `_refuse_a_non_finite_source` (#2974). Measured: of the three cases a duplicated tier 1 claimed to own,
-        # only a non-positive mass ever reached it. Found by independent review of #2174. Its `isfinite` stays: it
-        # reads the mass, a derived state, and finite entries near 1e308 sum to an infinite one (#2974).
+        # A negative density is refused above, and a non-finite one by `_refuse_a_non_finite_source`. `isfinite` reads
+        # the mass, since finite entries near 1e308 sum to an infinite one.
         if not np.isfinite(mass) or mass <= 0.0:
             raise ValueError(
                 f"m_initial has total mass {mass!r} on the {measure} measure. Initial density must "
@@ -2392,16 +2062,13 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         self._hold("initial_mass", float(mass))
         self._hold("initial_mass_measure", measure)
 
-        # TIER 2 -- report, always, WITH THE MEASURE. This is the tier that closes #1887's first
-        # cost: a miscoded `m_initial` never announced itself, and the fix is to report the number
-        # rather than to demand a particular one. Naming the measure is not decoration -- a bare
-        # number would recreate the invisible convention the report exists to remove.
+        # Reported with the measure's name, without which the number does not say what it is
         import warnings
 
         from mfgarchon.utils.mfg_logging import get_logger
 
         if spatial_measure.is_an_average:
-            # No measure, so no mass to report or to compare with 1 (#3065). The user must still see it.
+            # No measure, so no mass to report or to compare with 1. The user must still see it.
             mesh = getattr(self, "mesh_data", None)
             outside = mesh.points_in_no_cell() if mesh is not None else 0
             why = (
@@ -2422,9 +2089,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             "initial density mass %.6g (%s measure); the library does not rescale it", mass, measure
         )
 
-        # TIER 3 -- warn, and only here is a target of 1 assumed. Silence with
-        # `warnings.filterwarnings("ignore", message="initial density mass")` when a sub-probability
-        # density or a per-population share is intended.
+        # `warnings.filterwarnings("ignore", message="initial density mass")` silences this for a sub-probability
+        # density or a population's share.
         if abs(mass - 1.0) > self._INITIAL_MASS_TOLERANCE:
             warnings.warn(
                 f"initial density mass {mass:.6g} on the {measure} measure, not 1. The library no "
@@ -2440,44 +2106,44 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
     @property
     def coupling_energy(self) -> EnergyFunctional | None:
-        """``Model.coupling_cost`` bound to this problem's grid nodes and measure, or None (#1642 stage 1).
+        """``Model.coupling_cost`` bound to this problem's grid nodes and measure, or None.
 
         The HJB carries its flat derivative ``delta F / delta m`` at each time slice of m as a cost-signed source
         (`source_composition`), summed with the Hamiltonian's own coupling ``f``. Read-only: the binding is the
         problem's, and a different F is a different ``Model`` (``with_model``). None off a grid even when the model
         declares a cost (`declared_coupling_cost`): there it is bound by the HJB solver that evaluates it, on its own
-        points and weights (stage 1b-2).
+        points and weights.
         """
         return self._coupling_energy
 
     @property
     def declared_coupling_cost(self) -> Any:
-        """``Model.coupling_cost`` as this problem was built with it, bound or not: the specification, not its binding
-        (#1642 stage 1b-2). Not None wherever ``coupling_energy`` is not None. None for a problem not built from a
-        ``Model``, or with no cost."""
+        """``Model.coupling_cost`` as this problem was built with it, bound or not: the specification, not its binding.
+        Not None wherever ``coupling_energy`` is not None. None for a problem not built from a ``Model``, or with no
+        cost."""
         return self._declared_coupling_cost
 
     @property
     def terminal_energy(self) -> EnergyFunctional | None:
-        """``Model.terminal_coupling`` bound to this problem's nodes and measure, or None (#1642 stage 2).
+        """``Model.terminal_coupling`` bound to this problem's nodes and measure, or None.
 
         The terminal condition carries its flat derivative ``delta G / delta m`` at the density m(T) the HJB solve
         uses (`terminal_value`). Read-only, as ``coupling_energy`` is. None off a grid even when the model declares a
-        terminal coupling (`declared_terminal_coupling`): there it is bound by the HJB solver, beside F and on the same
-        points and weights (stage 1b's G line).
+        terminal coupling (`declared_terminal_coupling`): there it is bound by the HJB solver, beside F and on the
+        same points and weights.
         """
         return self._terminal_energy
 
     @property
     def declared_terminal_coupling(self) -> Any:
         """``Model.terminal_coupling`` as this problem was built with it, bound or not: the specification, not its
-        binding (#1642, stage 1b's G line). Not None wherever ``terminal_energy`` is not None. None for a problem not
-        built from a ``Model``, or with no G."""
+        binding. Not None wherever ``terminal_energy`` is not None. None for a problem not built from a ``Model``, or
+        with no G."""
         return self._declared_terminal_coupling
 
     def _refuse_a_binding_not_this_problems(self, field: str, binding: CouplingBinding, who: str) -> None:
-        """Refuse ``binding`` of ``Model.<field>`` where it is not this problem's: the one decision of whether a binding is
-        this problem's (#3028, M6). `_bind_cost` asks it of the energy a cost's ``bind`` returns, `terminal_value` and
+        """Refuse ``binding`` of ``Model.<field>`` where it is not this problem's: the one decision of whether a binding
+        is this problem's. `_bind_cost` asks it of the energy a cost's ``bind`` returns, `terminal_value` and
         `coupling_binding_for` of a binding a solver hands in.
 
         Compared, each named in the refusal, which names ``who`` and the field:
@@ -2487,11 +2153,11 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         - its energy, and each part of a sum, by `_refuse_an_energy_not_on_this_measure`: the grid nodes a library cost
           built it on, and on a ``TensorProductGrid`` its weights.
 
-        **What it cannot see** (#3035). An energy that carries no nodes, such as one a user's cost builds, whose weights
-        equal this problem's within the tolerance, is accepted on a grid with other nodes. Another problem's energy, on
-        an identical grid with another V, is accepted. Off a grid the weights are not compared,
-        though on a mesh an HJB-FEM P1 binding's are this problem's own (#3065), so a binding from a mesh with the same vertices and the other diagonals is
-        accepted.
+        **What it cannot see** (#3035). An energy that carries no nodes, such as one a user's cost builds, whose
+        weights equal this problem's within the tolerance, is accepted on a grid with other nodes. Another problem's
+        energy, on an identical grid with another V, is accepted. Off a grid the weights are not compared, though on
+        a mesh an HJB-FEM P1 binding's are this problem's own, so a binding from a mesh with the same vertices and
+        the other diagonals is accepted.
         """
 
         declared = self._declared_coupling_cost if field == "coupling_cost" else self._declared_terminal_coupling
@@ -2522,10 +2188,10 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         )
 
     def _refuse_an_energy_not_on_this_measure(self, energy: Any, who: str, what: str, advice: str) -> None:
-        """Refuse ``energy`` where it, or a part of it, is not on this problem's nodes and measure (#3028): the one
-        comparison, read by `_refuse_a_binding_not_this_problems` and by the construction for an energy handed in as a
-        source (`energy_a_source_reads`, plan v3.1). For the energy and, transitively, each energy a `CombinedEnergy`
-        sums (`every_energy_summed_in`, plan v5), each within ``SAME_MEASURE_RTOL`` of the largest magnitude (plan v4):
+        """Refuse ``energy`` where it, or a part of it, is not on this problem's nodes and measure: the one comparison,
+        read by `_refuse_a_binding_not_this_problems` and by the construction for an energy handed in as a source
+        (`energy_a_source_reads`). For the energy and, transitively, each energy a `CombinedEnergy` sums
+        (`every_energy_summed_in`), each within ``SAME_MEASURE_RTOL`` of the largest magnitude:
 
         - the grid nodes a library cost built it on, where it carries them (`nodes_an_energy_was_bound_on`), with this
           problem's points in their order, on any geometry;
@@ -2570,7 +2236,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         self, m_terminal: NDArray | None, binding: CouplingBinding | None = None, reader: str | None = None
     ) -> NDArray:
         """u(T, .) on this problem's points: the terminal cost g, plus ``delta G / delta m`` at ``m_terminal`` when
-        ``Model.terminal_coupling`` is declared (#1642 stage 2, stage 1b's G line).
+        ``Model.terminal_coupling`` is declared.
 
         The one owner of an ``MFGProblem``'s terminal datum. Every coupler, the Newton residual and
         ``BaseHJBSolver.solve`` read it, with the density at t = T of the solve it is the terminal of: an iteration's
@@ -2580,9 +2246,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
         On a grid G is the problem's own binding (``terminal_energy``). Off a grid the problem binds none, and G is
         read through ``binding``, the HJB solver's (``BaseHJBSolver.terminal_binding``), bound from this problem's G
-        on its own points. A binding handed in is judged by the one check, `_refuse_a_binding_not_this_problems`, on a
-        grid as off it, and on a grid the problem's own is read after it (#3028). Refused by name, naming ``reader``:
-        a binding that is not this problem's, and no binding for a G declared off a grid. Where the problem declares no
+        on its own points. A binding handed in is judged by the one check, `_refuse_a_binding_not_this_problems`, on
+        a grid as off it, and on a grid the problem's own is read after it. Refused by name, naming ``reader``: a
+        binding that is not this problem's, and no binding for a G declared off a grid. Where the problem declares no
         G, u(T) is g and a binding is not read, as a coupling cost's binding is not read where the problem declares
         none.
         """
@@ -2617,13 +2283,13 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         return g + np.asarray(energy.flat_derivative(as_handed(flat), t=self.T), dtype=float).reshape(g.shape)
 
     def _derive_what_the_routes_read(self) -> Any:
-        """Every piece of state the construction derives from its inputs, in one place (#3028 plan v4): the model form's
-        components marked as built from its Model, and the Hamiltonian and Lagrangian every route reads, from the fields
-        the problem's own components hold, its network and its soft wall, as the one derivation returns them
-        (`derive_the_hamiltonian_and_lagrangian`, #3092), held once. The construction calls it once, and so does a problem unpickled or copied, from the
-        inputs it holds (`__setstate__`). A soft wall is a potential, so it is composed into H rather than handed to a
-        solver as a source (#2002). Returns the Hamiltonian before the wall, which the construction checks the composed
-        one against (#2901), or None with no wall."""
+        """Every piece of state the construction derives from its inputs, in one place: the model form's components
+        marked as built from its Model, and the Hamiltonian and Lagrangian every route reads, from the fields the
+        problem's own components hold, its network and its soft wall, as the one derivation returns them
+        (`derive_the_hamiltonian_and_lagrangian`), held once. The construction calls it once, and so does a problem
+        unpickled or copied, from the inputs it holds (`__setstate__`). A soft wall is a potential, so it is composed
+        into H rather than handed to a solver as a source. Returns the Hamiltonian before the wall, which the
+        construction checks the composed one against, or None with no wall."""
         if self._v1_model is not None:
             mark_as_built_from_a_model(self.components)
         components = self.components
@@ -2643,12 +2309,10 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         return derived.unwalled
 
     def _bind_cost(self, field: str) -> EnergyFunctional | None:
-        """``model.<field>.bind(self)`` for ``coupling_cost`` and ``terminal_coupling``, where this stage binds one; the
-        reason by name where it does not (#1642).
-
-        On a geometry that is neither a grid nor a network both are left unbound (stage 1b-2, stage 1b's G line): each
-        is bound where it is put to use, by the HJB solver that evaluates it on its own points and weights, and a reader
-        that cannot bind it refuses it by name at solve time. Both fields are refused here on a network."""
+        """``model.<field>.bind(self)`` for ``coupling_cost`` and ``terminal_coupling``, on a ``TensorProductGrid``, or
+        None. On any other geometry but a network both are left unbound: each is bound where it is put to use, by the
+        HJB solver that evaluates it on its own points and weights, and a reader that cannot bind it refuses it by
+        name at solve time. Both fields are refused here on a network."""
         if self._v1_model is None:
             return None
         cost = getattr(self._v1_model, field)
@@ -2672,8 +2336,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         from mfgarchon.core.coupling_costs import bound_energy_functional
 
         energy = bound_energy_functional(cost, self)
-        # The one check decides by the cost, the grid nodes a library cost built the energy and each part of a sum on, and
-        # their weights (#3028 plan v5)
+        # The one check decides by the cost, the grid nodes a library cost built the energy and each part of a sum on,
+        # and their weights
         nodes = np.asarray(self.geometry.get_spatial_grid(), dtype=float)
         self._refuse_a_binding_not_this_problems(
             field, CouplingBinding(energy, nodes, cost), f"{type(cost).__name__}.bind(problem)"
@@ -2681,39 +2345,27 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         return energy
 
     def spatial_measure(self) -> SpatialMeasure:
-        """The measure this problem integrates over space with, and its name: the one owner (#2555).
+        """The measure this problem integrates over space with, and its name: the one owner.
 
-        ``initial_mass`` reads it, and so does the coupling iterators' convergence norm
-        (``sweep_change``), so the mass a problem reports and the change its outer
-        tolerance bounds are measured alike. ``integrate`` reduces the trailing spatial axes.
+        ``initial_mass`` reads it, and so does the coupling iterators' convergence norm (``sweep_change``), so the
+        mass a problem reports and the change its outer tolerance bounds are measured alike. ``integrate`` reduces
+        the trailing spatial axes.
 
-        The name is returned rather than assumed because these branches are genuinely different
-        objects, not fallbacks of one: a network has no cell volume at all, and an unstructured
-        geometry has no quadrature. Reporting a number without saying which of them produced it is
-        what #1887 calls the invisible convention.
+        The name says which of these the measure is:
 
-        The network branch gates on ``self.is_network``, which reads ``geometry.geometry_type``, and not on
-        ``self.dimension`` (#2177): a guard on the dimension read a network problem as two-dimensional during its
-        own construction, and published ``1/N`` as its mass.
+        - ``grid``: the geometry's ``measure_weights()``, or, for a grid without one, each node's part of the
+          domain by the rule `TensorProductGrid` reads (`quadrature_weights_1d`).
+        - ``node-sum``: a network, which has no cell volume: weight 1 at each node, the functional the network FP
+          solver conserves.
+        - ``mesh``: a mesh's own measure at its vertices, `MeshData.nodal_measure`.
+        - ``point-average``: a mesh with vertices in no cell, such as an order-2 one that lists its edge midpoints,
+          a point cloud and an implicit domain in more than one dimension: a field's average, which is not its
+          integral.
+        - ``uniform-cell``: another 1-D geometry, whose nodes are scattered points that own no cell: the average
+          over the points times the length of the bounds, which on a domain with a hole counts the hole.
 
-        ``node-sum`` is also the functional the network FP solver conserves --
-        ``alg/numerical/network_solvers/fp_network.py`` uses ``float(np.sum(M[0, :]))`` as its own
-        total mass -- so this puts ``problem.initial_mass`` on the same measure as the solve.
-
-        Same lesson as #2157: gate on the thing you are about to use. The grid branch reads the geometry's
-        ``measure_weights()``, which its ``integrate`` also reads; a geometry with an ``integrate`` and no weights is
-        refused rather than measured some other way, since its weights cannot be recovered from ``integrate`` short
-        of integrating N indicator fields (#1642).
-
-        A grid without ``measure_weights`` is measured under the same name, ``grid``, by the rule `TensorProductGrid`
-        reads: each node owns its part of the domain (`quadrature_weights_1d`, #2769).
-
-        ``mesh`` is a mesh's own measure at its vertices, `MeshData.nodal_measure` (#3065). A mesh with vertices in no
-        cell, such as an order-2 one that lists its edge midpoints, has no such measure at every node and is measured by
-        ``point-average``, as a point cloud and an implicit domain are: a field's average, which is not its integral.
-
-        ``uniform-cell`` is for another 1-D geometry, whose nodes are scattered points that own no cell: the average
-        over the points times the length of the bounds, which on a domain with a hole counts the hole (#2850).
+        A geometry with an ``integrate`` and no ``measure_weights`` is refused: its weights cannot be recovered
+        from ``integrate`` without integrating one indicator field per node.
         """
         grid_weights = self._grid_measure_weights()
         if grid_weights is not None:
@@ -2768,23 +2420,24 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         return weights if not self.is_network and callable(weights) else None
 
     def _initial_density_source(self) -> str:
-        """The input the problem's initial density came from, as a message names it (#1472)."""
+        """The input the problem's initial density came from, as a message names it."""
         return "Conditions(m_initial=...)" if self._v1_model is not None else "MFGComponents(m_initial=...)"
 
     def _inputs_read_by_one_route(self) -> dict[str, ReadBy]:
-        """The inputs this problem holds that the default routes do not read, each mapped to the one route that reads it,
-        or to None where none does, with the advice a route that does not read it gives, from the problem's state now
-        (#3018). `refuse_what_this_route_does_not_read` reads it at every route's entry.
+        """The inputs this problem holds that the default routes do not read, each mapped to the one route that reads
+        it, or to None where none does, with the advice a route that does not read it gives, from the problem's
+        state now. `refuse_what_this_route_does_not_read` reads it at every route's entry.
 
-        An `MFGProblem` declares, each read by no route (#3018 stage 2, the user's rulings of 2026-11-30):
-        - its own of each name `route_inputs.INPUTS` lists, a subclass's or an instance's (`_holds_its_own`), with the
-          input that gives it as advice (Q-1, Q-2), and its own of each name `route_inputs.RETIRED_NAMES` lists that is
-          not None, which no route reads (amendment line 55);
-        - its components' ``boundary_conditions``, set after construction: line 51's allowance (the approver's ruling of
-          2026-11-30). A route that reads them is not refused them, and the routes
-          `route_inputs.NOT_READING_A_LATE_BOUNDARY_CONDITION` names, which #3018's census found do not, refuse them,
-          until #2684 and the "BC data in Conditions" plan give them an input. Any other assignment of an input, or of
-          a public name after construction, is refused at its own line (`_assignment_refused`).
+        An `MFGProblem` declares, each read by no route:
+
+        - its own of each name `route_inputs.INPUTS` lists, a subclass's or an instance's (`_holds_its_own`), with
+          the input that gives it as advice, and its own of each name `route_inputs.RETIRED_NAMES` lists that is
+          not None, which no route reads;
+        - its components' ``boundary_conditions``, set after construction. A route that reads them is not refused
+          them, and the routes `route_inputs.NOT_READING_A_LATE_BOUNDARY_CONDITION` names, which do not, refuse
+          them (#2684). Any other assignment of an input, or of a public name after construction, is refused at its
+          own line (`_assignment_refused`).
+
         A subclass that adds inputs read by one route, or by none, declares them beside these.
         """
         declared: dict[str, ReadBy] = {}
@@ -2793,29 +2446,29 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 advice = ADVICE_BY_NAME.get(name, INPUT_ADVICE[kind])
                 declared[f"its own {name}"] = ReadBy(None, advice[0].upper() + advice[1:], outside_the_constructor=True)
         for name, kind in RETIRED_NAMES.items():
-            # held where not None, as StochasticMFGProblem's terminal sources are (#3018, MF-2 of review 3 of #3020)
+            # held where not None, as StochasticMFGProblem's terminal sources are
             if getattr(self, name, None) is not None:
                 advice = INPUT_ADVICE[kind]
                 declared[f"its own {name}"] = ReadBy(None, advice[0].upper() + advice[1:], outside_the_constructor=True)
         built = self.__dict__.get(_BOUNDARY_CONDITIONS_AS_BUILT, _ABSENT)
         if built is not _ABSENT and self._components_boundary_conditions() is not built:
-            # The allowance the approver ruled on line 51 (2026-11-30): refused by the routes that do not read it
+            # Admitted, and refused by the routes that do not read it
             declared["components.boundary_conditions set after construction"] = ReadBy(
                 None, LATE_BOUNDARY_CONDITION_ADVICE, NOT_READING_A_LATE_BOUNDARY_CONDITION
             )
         return declared
 
     def _components_boundary_conditions(self) -> Any:
-        """The field ``boundary_conditions`` of this problem's own components, or None where it holds none: what line 51's
-        allowance compares, by identity, with the field as built (#3018 stage 2). It resolves no boundary condition;
-        `get_boundary_conditions` does (#2530)."""
+        """The field ``boundary_conditions`` of this problem's own components, or None where it holds none: what
+        `_inputs_read_by_one_route` compares, by identity, with the field as built. It resolves no boundary
+        condition; `get_boundary_conditions` does."""
         components = self.__dict__.get("components")
         return components.boundary_conditions if components is not None else None
 
     def _library_class(self) -> type:
         """The nearest class of this problem's MRO that is an MFGProblem and that the library defines, decided by its
-        module: what an input resolves to there is the library's own, and anything else is the problem's own (#3018
-        stage 2, line 49). A library mixin or Protocol listed before MFGProblem is not one (review 3's B-1)."""
+        module: what an input resolves to there is the library's own, and anything else is the problem's own. A
+        library mixin or Protocol listed before MFGProblem is not one."""
         return next(
             cls
             for cls in type(self).__mro__
@@ -2823,9 +2476,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         )
 
     def _holds_its_own(self, name: str) -> bool:
-        """Whether this problem holds its own ``name``, a subclass's or an instance's (#3018 stage 2, line 49): where
-        the library class (`_library_class`) defines it, whether it resolves on this problem, through its instance or
-        its class, to something else; where no class of the library defines it, whether the problem has it at all, a
+        """Whether this problem holds its own ``name``, a subclass's or an instance's: where the library class
+        (`_library_class`) defines it, whether it resolves on this problem, through its instance or its class, to
+        something else; where no class of the library defines it, whether the problem has it at all, a
         ``__getattr__`` among the ways, as a route that reads it by getattr finds it."""
         base = inspect.getattr_static(self._library_class(), name, _ABSENT)
         if base is _ABSENT:
@@ -2834,8 +2487,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
     def _how_to_set_the_diffusion(self, diffusion: str) -> str:
         """Advice that sets the problem's diffusion to ``diffusion``, through the input its volatility came from: the
-        Model's volatility, or the ``diffusion=`` or ``volatility=`` of the problem's own class, whose default is that
-        class's: a subclass such as `StochasticMFGProblem` hands its own (#1472)."""
+        Model's volatility, or the ``diffusion=`` or ``volatility=`` of the problem's own class, whose default is
+        that class's: a subclass such as `StochasticMFGProblem` hands its own."""
         if self._v1_model is not None:
             return f"set the Model's volatility, which defaults to 0.1, to sqrt(2 * {diffusion})"
         if self._given_diffusion:
@@ -2853,27 +2506,16 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 f"cannot measure m_initial on this geometry: {exc} ({type(self.geometry).__name__})"
             ) from exc
 
-    # Issue #670: _setup_default_initial_density() removed - m_initial must be explicit
-
-    # Methods inherited from HamiltonianMixin:
-    # - H(), dH_dm()
-    # - _validate_hamiltonian_components()
-    #
-    # Methods inherited from ConditionsMixin:
-    # - get_boundary_conditions()
-    # - _setup_custom_initial_density(), _setup_custom_final_value()
-
     def get_u_terminal(self) -> np.ndarray:
-        """Get terminal condition u(T, x). Issue #670: unified naming."""
+        """A copy of the terminal value u(T, x) on the grid."""
         return self.u_terminal.copy()
 
     def get_m_initial(self) -> np.ndarray:
-        """Get initial density m(0, x). Issue #670: unified naming."""
+        """A copy of the initial density m(0, x) on the grid."""
         return self.m_initial.copy()
 
     def get_problem_info(self) -> dict[str, Any]:
-        """Get information about the problem."""
-        # Get domain info from geometry (modern API)
+        """The components' description and parameters, the domain, the time grid and the volatility, as a dict."""
         bounds = self.geometry.get_bounds() if self.geometry is not None else None
         domain_info = {
             "dimension": self.dimension,
@@ -2892,7 +2534,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 "has_custom_hamiltonian": True,
                 "has_custom_initial": self.components.m_initial is not None,
                 "has_custom_final": self.components.u_terminal is not None,
-                # Issue #673: jacobian_fd() always available on HamiltonianBase
+                # Every HamiltonianBase has jacobian_fd()
                 "has_jacobian": self._hamiltonian is not None,
                 "parameters": self.components.parameters,
                 "domain": domain_info,
@@ -2915,14 +2557,11 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 "coefficients": {"volatility": self._volatility},
             }
 
-    # ============================================================================
-    # components.parameters: the names it no longer carries
-    # ============================================================================
+    # === components.parameters: the names it no longer carries ===
 
     #: Names that ``MFGComponents.parameters`` once carried into this constructor and no longer does, each with what
-    #: replaces it (Issue #666, #670, #2554). The dict is free-form -- its readers are ``get_problem_info`` and
-    #: ``StochasticMFGProblem``'s conditional copy -- so it would accept these in silence; they are refused by name
-    #: instead.
+    #: replaces it. The dict is free-form -- its readers are ``get_problem_info`` and ``StochasticMFGProblem``'s
+    #: conditional copy -- so it would accept these in silence; they are refused by name instead.
     _RETIRED_PARAMETER_KEYS: ClassVar[dict[str, str]] = {
         "hamiltonian": "Model(hamiltonian=...), or MFGComponents(hamiltonian=...) in the components= form, a Hamiltonian "
         "object such as SeparableHamiltonian(...). Beside components=, put the one you mean there: that is the one read "
@@ -2935,11 +2574,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         "potential": "SeparableHamiltonian(potential=...)",
         "running_cost": "the Hamiltonian's potential= (a cost of x) or coupling= (a cost of m)",
         "terminal_cost": "MFGComponents.u_terminal",
-        # Issue #670: initial/terminal conditions now ONLY via MFGComponents
         "m_initial": "MFGComponents.m_initial",
         "u_final": "MFGComponents.u_terminal",
         "initial_density": "MFGComponents.m_initial",
-        # Issue #1363: the legacy 1-D geometry inputs.
         "xmin": "geometry=TensorProductGrid(bounds=[(xmin, xmax)], Nx_points=[Nx + 1])",
         "xmax": "geometry=TensorProductGrid(bounds=[(xmin, xmax)], Nx_points=[Nx + 1])",
         "Nx": "geometry=TensorProductGrid(bounds=[(xmin, xmax)], Nx_points=[Nx + 1])",
@@ -2953,9 +2590,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             lines = "\n".join(f"  - '{name}' -> {self._RETIRED_PARAMETER_KEYS[name]}" for name in retired)
             raise ValueError(f"MFGComponents.parameters holds names that no longer configure MFGProblem:\n{lines}")
 
-    # ============================================================================
-    # Solve Method - Primary API for solving MFG problems
-    # ============================================================================
+    # === Solve ===
 
     def solve(
         self,
@@ -2971,68 +2606,52 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         fp_solver: Any | None = None,
     ) -> Any:
         """
-        Solve this MFG problem using three-mode API (Issue #580).
+        Solve this MFG problem by a fixed-point iteration between its HJB and FP equations.
 
-        **Three Solving Modes:**
+        The pair of solvers is chosen in one of three ways, which do not mix:
 
-        1. **Safe Mode** (Recommended): Specify validated numerical scheme
-            >>> result = problem.solve(scheme=NumericalScheme.FDM_UPWIND)
-            Automatically creates dual HJB-FP solver pair with duality guarantee.
-
-        2. **Expert Mode**: Manual solver injection for advanced users
-            >>> hjb = HJBFDMSolver(problem)
-            >>> fp = FPFDMSolver(problem)
-            >>> result = problem.solve(hjb_solver=hjb, fp_solver=fp)
-            Full control, but duality validation warnings if mismatched.
-
-        3. **Auto Mode**: Intelligent automatic selection (default)
-            >>> result = problem.solve()
-            Analyzes geometry and selects appropriate scheme automatically.
+        - ``solve()``: Auto Mode, FEM_P1 on an unstructured mesh and FDM_UPWIND on any other geometry. FDM_UPWIND
+          refuses a geometry that is not a grid, so an implicit domain needs a pair of its own, and a network its
+          network solver.
+        - ``solve(scheme=)``: Safe Mode, the pair of that scheme.
+        - ``solve(hjb_solver=, fp_solver=)``: Expert Mode, your own pair, both required. A pair from two scheme
+          families is used, with a warning.
 
         Args:
-            Nt: Time discretization steps, an integer of at least 1 (Issue #875). If provided, overrides
-                the Nt stored at construction time. This separates physics (T)
-                from numerics (Nt) — different solvers may want different Nt
-                for the same physical problem.
+            Nt: Number of time steps, an integer of at least 1, in place of the one given at construction. Another Nt
+                builds the problem again, which only the model/domain/conditions form admits; the components= form
+                refuses it. Not with ``hjb_solver`` and ``fp_solver``, which hold the time grid of the problem they
+                were built for.
             max_iterations: Maximum fixed-point iterations (unstated: 100)
             tolerance: Bound on the relative L2 change of one fixed-point sweep (unstated: 1e-6;
                 docs/user/CONVENTIONS.md § 9)
-            absolute_tolerance: If given, the absolute L2 change must also fall below it (unstated:
-                None, no absolute criterion; #2555)
+            absolute_tolerance: If given, the absolute L2 change must also fall below it (unstated: None, no absolute
+                criterion)
             verbose: Show solver progress (unstated: True)
-            config: Optional MFGSolverConfig for advanced configuration. ``config.picard.damping`` is how
-                the fixed-point iterate is damped (unstated: Aitken relaxation, which has no convergence
-                proof for a nonlinear map; ``mfgarchon.config.damping``, #3181). Each of the four settings
-                above, and ``damping``, comes from its one statement: the argument, or the field the
-                caller set in ``config.picard``; one given both ways is refused by name, equal or not,
-                and the config is not written into (#2922). A config states no solver's settings: build
-                the pair with ``create_paired_solvers(problem, scheme, hjb_config={...})`` and pass it as
-                ``hjb_solver`` and ``fp_solver``.
-            scheme: NumericalScheme for Safe Mode (FDM_UPWIND, SL_LINEAR, GFDM, etc.)
-            hjb_solver: Pre-initialized HJB solver for Expert Mode
-            fp_solver: Pre-initialized FP solver for Expert Mode
+            config: Optional MFGSolverConfig. ``config.picard.damping`` is how the fixed-point iterate is damped
+                (unstated: Aitken relaxation, which has no convergence proof for a nonlinear map;
+                ``mfgarchon.config.damping``). Each of the four settings above, and ``damping``, comes from its one
+                statement: the argument, or the field the caller set in ``config.picard``; one given both ways is
+                refused by name, equal or not, and the config is not written into. A config states no solver's
+                settings: build the pair with ``create_paired_solvers(problem, scheme, hjb_config={...})`` and pass it
+                as ``hjb_solver`` and ``fp_solver``.
+            scheme: A NumericalScheme, or its value as a string
+            hjb_solver: An HJB solver built for this problem
+            fp_solver: An FP solver built for this problem
 
         Returns:
             SolverResult with U (value function), M (density), convergence info
 
         Examples:
-            >>> # Safe Mode: Automatic dual pairing
             >>> from mfgarchon.types import NumericalScheme
+            >>> result = problem.solve()
             >>> result = problem.solve(scheme=NumericalScheme.FDM_UPWIND)
 
-            >>> # Auto Mode: Intelligent selection
-            >>> result = problem.solve()
-
-            >>> # Expert Mode: Full control
-            >>> hjb = HJBSemiLagrangianSolver(problem, interpolation_method="cubic")
-            >>> fp = FPSLSolver(problem)
+            >>> hjb = HJBFDMSolver(problem)
+            >>> fp = FPFDMSolver(problem)
             >>> result = problem.solve(hjb_solver=hjb, fp_solver=fp)
-
-        Note:
-            Cannot mix modes: specify either `scheme` OR (`hjb_solver` + `fp_solver`),
-            not both. Omit all to use Auto Mode.
         """
-        # An input only a dedicated route reads, or none, is refused here, naming that route (#3018)
+        # An input only a dedicated route reads, or none, is refused here, naming that route
         refuse_what_this_route_does_not_read(self, "problem.solve()")
         from mfgarchon.alg.numerical.coupling import FixedPointIterator
         from mfgarchon.config import MFGSolverConfig
@@ -3040,12 +2659,10 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         from mfgarchon.factory import create_paired_solvers, get_recommended_scheme
         from mfgarchon.utils.adjoint_validation import check_solver_duality
 
-        # Issue #875: Nt override at solve() time
         if Nt is not None and checked_time_steps(Nt, "problem.solve()") != self.Nt:
-            # Nt deeply affects solver setup. For the model/domain/conditions form, reconstruct
-            # with the correct Nt and delegate solve to the new problem.
+            # The arrays the problem holds are on its time grid, so another Nt builds it again
             if self._v1_model is not None:
-                # The rebuild carries only what the constructor was given (#3018 stage 2)
+                # The rebuild carries only what the constructor was given
                 self._refuse_a_rebuild_that_drops("solve(Nt=)")
                 new_problem = self._rebuilt(Nt=Nt)
                 return new_problem.solve(
@@ -3067,8 +2684,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 )
 
         # Each setting from its one statement, an explicit argument or a field set in the caller's config, which is not
-        # written into (#2922, #3032). Unstated, the budget, the tolerances and the damping reach the iterator as None
-        # and take its defaults; `verbose` takes this route's, True.
+        # written into. Unstated, the budget, the tolerances and the damping reach the iterator as None and take its
+        # defaults; `verbose` takes this route's, True.
         picard = None if config is None else config.picard
 
         def setting(name: str, given: Any, default: Any) -> Any:
@@ -3090,15 +2707,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         if config is None:
             config = MFGSolverConfig()
 
-        # ═══════════════════════════════════════════════════════════════════════
-        # Phase 3: Three-Mode API (Issue #580)
-        # ═══════════════════════════════════════════════════════════════════════
-
-        # Mode Detection
         safe_mode = scheme is not None
         expert_mode = hjb_solver is not None or fp_solver is not None
 
-        # Mode Validation: Cannot mix modes
         if safe_mode and expert_mode:
             raise ValueError(
                 "Cannot mix Safe Mode (scheme parameter) with Expert Mode "
@@ -3108,11 +2719,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 "  • Auto Mode: problem.solve() [no scheme/solver params]"
             )
 
-        # ─────────────────────────────────────────────────────────────────────
-        # Safe Mode: Automatic dual pairing via scheme selection
-        # ─────────────────────────────────────────────────────────────────────
+        # Safe Mode: the pair of a named scheme
         if safe_mode:
-            # Convert string to NumericalScheme if needed
             from mfgarchon.types import NumericalScheme
 
             if isinstance(scheme, str):
@@ -3123,11 +2731,10 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                         f"Unknown scheme string: {scheme!r}. Valid schemes: {[s.value for s in NumericalScheme]}"
                     ) from None
 
-            # Create validated dual pair (Phase 2 factory)
             hjb_solver, fp_solver = create_paired_solvers(
                 problem=self,
                 scheme=scheme,
-                validate_duality=True,  # Guaranteed dual by construction
+                validate_duality=True,
             )
 
             if verbose:
@@ -3136,11 +2743,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 logger = get_logger(__name__)
                 logger.info(f"Safe Mode: Created dual solver pair for {scheme.value}")
 
-        # ─────────────────────────────────────────────────────────────────────
-        # Expert Mode: Manual solver injection with duality validation
-        # ─────────────────────────────────────────────────────────────────────
+        # Expert Mode: the caller's own pair
         elif expert_mode:
-            # Both solvers must be provided
             if hjb_solver is None or fp_solver is None:
                 raise ValueError(
                     "Expert Mode requires BOTH hjb_solver and fp_solver. "
@@ -3150,7 +2754,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                     "  • Use Auto Mode: problem.solve() [omit both]"
                 )
 
-            # Validate duality (educational warnings if mismatched)
+            # It warns where the two are not of one scheme family
             result = check_solver_duality(hjb_solver, fp_solver, warn_on_mismatch=True)
 
             if verbose and not result.is_valid_pairing():
@@ -3167,12 +2771,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                     f"Consider using Safe Mode for guaranteed duality."
                 )
 
-        # ─────────────────────────────────────────────────────────────────────
-        # Auto Mode: Intelligent scheme selection (Phase 3 future work)
-        # ─────────────────────────────────────────────────────────────────────
-        else:  # auto_mode
-            # Phase 3 TODO: Implement geometry introspection
-            # For now, get_recommended_scheme() returns FDM_UPWIND as safe default
+        else:
+            # Auto Mode: the scheme recommended for the geometry
             recommended_scheme = get_recommended_scheme(self)
 
             hjb_solver, fp_solver = create_paired_solvers(
@@ -3187,11 +2787,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 logger = get_logger(__name__)
                 logger.info(f"Auto Mode: Selected {recommended_scheme.value} (geometry-based recommendation)")
 
-        # ─────────────────────────────────────────────────────────────────────
-        # Create fixed-point iterator with selected/validated solvers
-        # ─────────────────────────────────────────────────────────────────────
-        # Issue #1155: thread the backend from config to the iterator. Its damping is the one this
-        # route read above through the settings' owner, handed as damping= (#2997, #2922).
+        # The backend comes from the config; the damping is the one read above
         from mfgarchon.config.translator import (
             backend_config_to_kwargs,
             check_logging_config,
@@ -3205,13 +2801,10 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             hjb_solver=hjb_solver,
             fp_solver=fp_solver,
             # The iterator reads only `picard` from a config, which this route has read: it holds none, and meets one
-            # statement of each setting (#2922)
+            # statement of each setting
             damping=damping,
-            # No volatility= override: each solver reads this problem's own volatility, with its
-            # declared kind, so both the HJB and FP solvers see the full volatility, as supplied
-            # (#1248, #2376). Until #2378 part 2a this forwarded self._volatility without the kind,
-            # and ten sites told it apart from a user override by identity. A pair built from another
-            # problem's volatility is refused by the iterator's pairing guard (#2420 review).
+            # No volatility= override: each solver reads this problem's own volatility, with its declared kind. A pair
+            # built from another problem's volatility is refused by the iterator's pairing guard.
             **_backend_kw,
         )
 
@@ -3219,22 +2812,17 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             max_iterations=max_iterations, tolerance=tolerance, absolute_tolerance=absolute_tolerance, verbose=verbose
         )
 
-    # ==========================================================================
-    # Parameter Variation Helpers for the model/domain/conditions form (Issue #875)
-    # ==========================================================================
+    # === The model/domain/conditions form with one part changed ===
 
     def with_model(self, model: Any) -> MFGProblem:
-        """Return new problem with different model (game rules).
-
-        Requires that this problem was created with model/domain/conditions.
-        """
+        """A new problem with another Model. Only the model/domain/conditions form has it."""
         if self._v1_model is None:
             raise ValueError("with_model() requires a problem created with model/domain/conditions")
         self._refuse_a_rebuild_that_drops("with_model()")
         return self._rebuilt(model=model)
 
     def with_domain(self, domain: Any) -> MFGProblem:
-        """Return new problem with different domain (spatial geometry).
+        """A new problem on another domain. Only the model/domain/conditions form has it.
 
         A problem that holds values at its domain's points refuses a domain with other points, since the values are not
         moved to them: a volatility with one value or one tensor per point, ``nonlocal_operator``, and a source that
@@ -3270,7 +2858,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         return [name for name, held in at_points.items() if held]
 
     def with_conditions(self, conditions: Any) -> MFGProblem:
-        """Return new problem with different conditions (time + IC/TC).
+        """A new problem with other Conditions. Only the model/domain/conditions form has it.
 
         A problem that holds a volatility field with a time axis refuses another ``T``: the rows record no times, so
         they would be read as a field of ``t`` stretched to the new horizon."""
@@ -3299,9 +2887,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         return validate_field_shape(volatility, self.spatial_shape, "volatility").context["is_temporal"] is True
 
     def _refuse_a_rebuild_that_drops(self, method: str) -> None:
-        """Refuse by name what this problem's declaration lists (#3018): ``method``, the call as a message names it,
-        builds an `MFGProblem`, which holds none of it, so each would be dropped from the problem it returns. The
-        advice is each input's own, as a route's refusal gives it."""
+        """Refuse by name what this problem's declaration lists: ``method``, the call as a message names it, builds an
+        `MFGProblem`, which holds none of it, so each would be dropped from the problem it returns. The advice is
+        each input's own, as a route's refusal gives it."""
         declared = self._inputs_read_by_one_route()
         if declared:
             raise NotImplementedError(
@@ -3310,23 +2898,18 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             )
 
     def _rebuilt(self, **changes: Any) -> MFGProblem:
-        """This problem built again from the inputs it was built from, with ``changes`` in their place (#2667).
+        """This problem built again from the inputs it was built from, with ``changes`` in their place.
 
         The one owner of what a rebuild carries: ``solve(Nt=)``, ``with_model``, ``with_domain`` and
-        ``with_conditions`` all read it, so an input the constructor accepted -- ``source_term_hjb``,
-        ``state_penalty``, ``nonlocal_operator``, ... -- is not dropped by one of them. The constructor's own
-        validation runs again on the result. It builds ``MFGProblem``, not ``type(self)``, as the four sites did.
+        ``with_conditions`` all read it, so an input the constructor accepted is not dropped by one of them. The
+        constructor's own validation runs again on the result. It builds ``MFGProblem``, not ``type(self)``.
 
-        A components-form problem is rebuilt from its own record (#2666), which
-        ``StochasticMFGProblem.create_conditional_problem`` reads. ``solve(Nt=)`` and ``with_*`` still refuse
-        that form before they get here.
+        A components-form problem is rebuilt from its own record, which
+        ``StochasticMFGProblem.create_conditional_problem`` reads; ``solve(Nt=)`` and ``with_*`` refuse that form.
         """
         if self._v1_model is None:
             return MFGProblem(**{**self._components_inputs, **changes})
         inputs = {"model": self._v1_model, "domain": self.geometry, "conditions": self._v1_conditions, "Nt": self.Nt}
         return MFGProblem(**{**inputs, **self._v1_inputs, **changes})
 
-    # No with_volatility() or with_T() — these are premature convenience shortcuts
-    # that break orthogonality. The volatility lives in Model, T lives in Conditions.
-    # Use with_model(Model(hamiltonian=H, volatility=0.2)) or
-    # with_conditions(Conditions(u_terminal=..., m_initial=..., T=2.0)) instead.
+    # There is no with_volatility() or with_T(): the volatility is the Model's, and T the Conditions'

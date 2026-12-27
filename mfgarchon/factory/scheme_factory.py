@@ -1,32 +1,16 @@
 """
-Scheme-Based Solver Factory for MFG Problems.
+Build the HJB and FP solvers of one numerical scheme as a pair.
 
-This module provides automatic creation of validated HJB-FP solver pairs based
-on NumericalScheme selection (Issue #580). Both halves come from one scheme family
-(_scheme_family trait matching), except under FVM_UPWIND / FVM_MUSCL, which pair the upwind
-HJB-FDM half with an FVM FP half and skip the duality check (Issue #422). One family is not
-the same as exact discrete adjointness: SL_CUBIC pairs a cubic HJB half with a linear FP
-half. It also provides educational feedback for users.
+Both halves come from one scheme family (their ``_scheme_family``), except under FVM_UPWIND and FVM_MUSCL, which pair
+the upwind HJB-FDM half with a finite-volume FP half. One family is not exact discrete adjointness: each pair's
+builder below says what its two halves share.
 
-Usage (Safe Mode - Phase 3):
     >>> from mfgarchon import MFGProblem, NumericalScheme
     >>> from mfgarchon.factory import create_paired_solvers
     >>>
     >>> problem = MFGProblem(...)
     >>> hjb, fp = create_paired_solvers(problem, NumericalScheme.FDM_UPWIND)
-    >>> # hjb and fp come from one scheme family; create_paired_solvers' Returns and Raises say
-    >>> # which config mismatches are reported or refused
-
-Benefits over Manual Solver Selection:
-    - Automatic duality guarantee (no mixing FDM with GFDM)
-    - Config threading to both solvers
-    - Scheme-appropriate defaults
-    - Educational warnings for advanced users overriding defaults
-
-References:
-    - Issue #580: Adjoint-aware solver pairing
-    - Issue #543: Validator pattern (getattr instead of hasattr)
-    - Issue #706: Adjoint operators mathematical theory
+    >>> result = problem.solve(hjb_solver=hjb, fp_solver=fp)
 """
 
 from __future__ import annotations
@@ -50,49 +34,39 @@ def create_paired_solvers(
     validate_duality: bool = True,
 ) -> tuple[BaseHJBSolver, BaseFPSolver]:
     """
-    Create a validated HJB-FP solver pair for a given numerical scheme.
-
-    This factory function automatically selects the correct solver classes based
-    on the specified NumericalScheme: from one scheme family, except for FVM (see the module docstring).
-    Configuration parameters are threaded to both solvers.
+    Create the HJB-FP solver pair of a numerical scheme.
 
     Args:
         problem: MFG problem instance to solve
-        scheme: Numerical discretization scheme (FDM_UPWIND, SL_LINEAR, GFDM, etc.)
-        hjb_config: Optional configuration dict for HJB solver initialization
-        fp_config: Optional configuration dict for FP solver initialization
-        validate_duality: If True, validate solver duality (recommended)
+        scheme: Numerical discretization scheme (FDM_UPWIND, SL_LINEAR, FEM_P1, etc.)
+        hjb_config: Keyword arguments of the HJB solver's constructor
+        fp_config: Keyword arguments of the FP solver's constructor
+        validate_duality: Whether to compare the two halves (`check_solver_duality`). It has no effect under
+            FVM_UPWIND and FVM_MUSCL, whose halves are of two families by design.
 
     Returns:
-        Tuple of (hjb_solver, fp_solver), from one scheme family except under FVM_UPWIND / FVM_MUSCL,
-        where validate_duality has no effect (#422). With validate_duality on, an SL pair
-        whose halves disagree on sub-stepping is built as asked, with check_solver_duality's warning
-        (#2448; canonical-CS / DPP HJB halves are not compared, #2441). check_solver_duality compares no
-        other config key, so another same-family mismatch -- an FDM_UPWIND FP half given
-        advection_scheme="divergence_centered", for one -- is built without a duality report.
+        (hjb_solver, fp_solver). A pair a config made inconsistent is built as asked. With ``validate_duality``, an SL
+        pair whose halves disagree on sub-stepping is warned of (canonical-CS and DPP HJB halves are not compared); no
+        other config key is compared, so an FDM_UPWIND FP half given advection_scheme="divergence_centered", for one,
+        is built without a report.
 
     Raises:
-        ValueError: If the two MESHLESS_GALERKIN halves built differently, as compared by
-            ``pairing.pair_mismatch`` (#3080)
-        ValueError: If, with validate_duality on, the factory itself built solvers of different
-            families outside FVM, or a pair check_solver_duality cannot classify
-            (VALIDATION_SKIPPED) -- a bug in either case
-        NotImplementedError: For NumericalScheme.GFDM, whose FP half is withdrawn (#2583), before either
-            half is built; for MESHLESS_GALERKIN when neither config holds ``collocation_points`` (#2569);
-            or if the scheme is not implemented in the factory
+        ValueError: If the two MESHLESS_GALERKIN halves built differently, as compared by ``pairing.pair_mismatch``
+        ValueError: If, with ``validate_duality``, the factory itself built solvers of two families outside FVM, or a
+            pair `check_solver_duality` cannot classify: a bug in either case
+        NotImplementedError: For NumericalScheme.GFDM, whose FP half is withdrawn, before either half is built; for
+            MESHLESS_GALERKIN when neither config holds ``collocation_points`` (#2569); or if the factory does not
+            build the scheme
 
     Examples:
-        >>> # Safe Mode: Automatic dual pairing
         >>> hjb, fp = create_paired_solvers(problem, NumericalScheme.FDM_UPWIND)
-        >>> assert hjb._scheme_family == fp._scheme_family  # Guaranteed
+        >>> assert hjb._scheme_family == fp._scheme_family
     """
-    # Initialize configs
-    # Copies: the pair builders fill in defaults with setdefault, and writing them into the caller's
-    # dict made a reused fp_config carry one HJB half's sub-step schedule into the next pair (#2440).
+    # Copies: the pair builders fill in defaults with setdefault, and writing them into the caller's dict would make a
+    # reused fp_config carry one HJB half's sub-step schedule into the next pair.
     hjb_config = dict(hjb_config or {})
     fp_config = dict(fp_config or {})
 
-    # Route to scheme-specific factory
     if scheme in (NumericalScheme.FDM_UPWIND, NumericalScheme.FDM_CENTERED):
         hjb_solver, fp_solver = _create_fdm_pair(problem, scheme, hjb_config, fp_config)
 
@@ -109,8 +83,8 @@ def create_paired_solvers(
         hjb_solver, fp_solver = _create_fvm_pair(problem, scheme, hjb_config, fp_config)
 
     elif scheme == NumericalScheme.GFDM:
-        # Refused before either half is built: building the HJB first cost a stencil assembly, and without
-        # `collocation_points` its TypeError pre-empted the reason (review 1 of #2585).
+        # Refused before either half is built: the HJB half assembles its stencils, and without `collocation_points` its
+        # TypeError would come before the reason.
         raise NotImplementedError(
             "NumericalScheme.GFDM has no FP half: FP-GFDM is withdrawn. It built no wall (no flux or ghost row; its "
             "operator took no boundary-condition argument), so on every bounded domain it accepted the drift's flux "
@@ -129,22 +103,17 @@ def create_paired_solvers(
             f"FEM_P1, FEM_P2, MESHLESS_GALERKIN (experimental), FVM_UPWIND, FVM_MUSCL"
         )
 
-    # FVM is an FP-only conservative scheme with no HJB-FVM partner yet: it is paired with the
-    # upwind HJB-FDM solver (the FVM advection is the higher-order extension of, and continuous-
-    # dual to, the upwind FDM stencil). The strict same-family duality check would flag this
-    # intentional cross-family pairing as NOT_DUAL, so it is skipped for FVM (mass conservation
-    # is structural, not adjoint-renormalization-based). Issue #422.
+    # There is no HJB-FVM, so FVM's FP half is paired with the upwind HJB-FDM solver. The two are of different families,
+    # which the check would report as NOT_DUAL, and mass conservation is the flux form's, not the pairing's.
     if scheme in (NumericalScheme.FVM_UPWIND, NumericalScheme.FVM_MUSCL):
         validate_duality = False
 
-    # Validate duality
     if validate_duality:
         result = check_solver_duality(hjb_solver, fp_solver, warn_on_mismatch=True)
 
-        # A same-family NOT_DUAL means the caller's own hjb_config / fp_config undid the match the
-        # factory hands across (#2440). check_solver_duality has just warned, naming the cost. It is
-        # built as asked: adjointness is reported, not gated (the owner's ruling, recorded in the
-        # time-discretization design note).
+        # A same-family NOT_DUAL means the caller's own hjb_config or fp_config undid the match the factory hands
+        # across. check_solver_duality has just warned, naming the cost. The pair is built as asked: adjointness is
+        # reported, not gated.
         if result.status == DualityStatus.NOT_DUAL and result.hjb_family != result.fp_family:
             raise ValueError(
                 f"Factory created non-dual solver pair (this is a bug!):\n"
@@ -171,16 +140,14 @@ def _create_fdm_pair(
     fp_config: dict[str, Any],
 ) -> tuple[BaseHJBSolver, BaseFPSolver]:
     """
-    Create FDM HJB-FP solver pair.
+    Create the FDM HJB-FP solver pair.
 
-    Discrete duality (Type A): the default pairing (gradient_upwind HJB +
-    divergence_upwind FP) is structure-preserving -- both are mass-conservative
-    and consistent with the continuous adjoint -- but the FP operator is assembled
-    independently and is NOT a bit-exact transpose of the HJB operator in general
-    (the two candidate HJB operators, the velocity advection and the linearized
-    Jacobian, are themselves different). The exact discrete transpose L_FP = L_HJB^T
-    is obtained on demand via the iterator's ``adjoint_mode="jacobian_transpose"``,
-    which assembles the FP step as the transpose of the HJB Jacobian.
+    The HJB half differentiates by ``gradient_upwind`` under both schemes: FDM_CENTERED centres the FP half only
+    (#1866). The FP half is in divergence form, and conserves mass where no mass crosses the boundary.
+
+    The FP operator is assembled on its own and is in general not the transpose of the HJB's. The exact transpose,
+    L_FP = L_HJB^T, is a block iterator's ``adjoint_mode="jacobian_transpose"``, which takes the FP step from the
+    HJB's linearised operator.
 
     Args:
         problem: MFG problem
@@ -194,19 +161,12 @@ def _create_fdm_pair(
     from mfgarchon.alg.numerical.fp_solvers import FPFDMSolver
     from mfgarchon.alg.numerical.hjb_solvers import HJBFDMSolver
 
-    # Map scheme to FP advection scheme
     if scheme == NumericalScheme.FDM_UPWIND:
-        # FDM upwind uses divergence_upwind for FP (mass conservative, handles boundaries correctly).
-        # The FP gradient form was removed in #2007.
         fp_config.setdefault("advection_scheme", "divergence_upwind")
     elif scheme == NumericalScheme.FDM_CENTERED:
-        # FDM centered uses divergence_centered: 2nd-order central and CONSERVATIVE
-        # (telescoping flux, zero boundary flux). The non-conservative gradient_centered
-        # (v.grad(m)) leaked probability mass through no-flux walls (Issue #1149) and was removed
-        # in #2007. divergence_centered is second-order and oscillates for cell-Peclet > 2.
+        # Second order, conservative by its telescoping flux, and oscillating above a cell Peclet number of 2.
         fp_config.setdefault("advection_scheme", "divergence_centered")
 
-    # Create solvers
     hjb_solver = HJBFDMSolver(problem, **hjb_config)
     fp_solver = FPFDMSolver(problem, **fp_config)
 
@@ -219,13 +179,11 @@ def _create_fvm_pair(
     hjb_config: dict[str, Any],
     fp_config: dict[str, Any],
 ) -> tuple[BaseHJBSolver, BaseFPSolver]:
-    """Create the finite-volume FP pair (Issue #422).
+    """Create the pair whose FP half is the finite-volume solver.
 
-    The FVM is a conservative FP-only solver (mass-exact by flux telescoping). It has no
-    HJB-FVM partner yet, so it is paired with the upwind HJB-FDM solver: the FVM advection is
-    the higher-order extension of the divergence-upwind FDM stencil and is continuous-dual to
-    the upwind HJB gradient. ``FVM_UPWIND`` selects 1st-order upwind reconstruction;
-    ``FVM_MUSCL`` selects 2nd-order minmod-limited MUSCL.
+    `FPFVMSolver` conserves mass by its telescoping flux. There is no HJB-FVM, so the HJB half is the upwind
+    HJB-FDM solver: neither operator is built as the other's transpose. ``FVM_UPWIND`` selects first-order upwind
+    reconstruction, ``FVM_MUSCL`` second-order minmod-limited MUSCL.
 
     Args:
         problem: MFG problem
@@ -257,14 +215,13 @@ def _create_sl_pair(
     """
     Create Semi-Lagrangian HJB-FP solver pair.
 
-    Discrete duality (Type A): forward splatting (FP) is the transpose, in the grid's trapezoid inner
-    product, of backward interpolation (HJB) along the same characteristics. On the HJB half's
-    operator-splitting and stochastic paths both halves differentiate U through `value_gradient`: the
-    geometry's central operator, with each non-periodic wall node taken from U's one-sided difference rather
-    than from the ghost (#2439, #2467); the canonical-CS and DPP HJB paths do not differentiate U.
-    They do not trace the same characteristics: the FP half holds the velocity of U at the start of a step
-    over its sub-steps, while the HJB half's sub-steps take theirs from the evolving U (#2439). The FP
-    half is built to sub-step exactly when the HJB half does.
+    Forward splatting (FP) is the transpose, in the grid's trapezoid inner product, of backward interpolation (HJB)
+    along the same characteristics. On the HJB half's operator-splitting and stochastic paths both halves
+    differentiate U through `value_gradient`: the geometry's central operator, with each non-periodic wall node taken
+    from U's one-sided difference rather than from the ghost; the canonical-CS and DPP HJB paths do not differentiate
+    U. They do not trace the same characteristics: the FP half holds the velocity of U at the start of a step over its
+    sub-steps, while the HJB half's sub-steps take theirs from the evolving U. The FP half is built to sub-step
+    exactly when the HJB half does.
 
     Args:
         problem: MFG problem
@@ -274,33 +231,26 @@ def _create_sl_pair(
 
     Returns:
         (HJBSemiLagrangianSolver, FPSLSolver) tuple
-
-    Note:
-        FPSLSolver (forward SL, splatting) is the adjoint of HJB backward SL.
     """
     from mfgarchon.alg.numerical.fp_solvers import FPSLSolver
     from mfgarchon.alg.numerical.hjb_solvers import HJBSemiLagrangianSolver
 
-    # Map scheme to interpolation method
     if scheme == NumericalScheme.SL_LINEAR:
         hjb_config.setdefault("interpolation_method", "linear")
-        # FP adjoint solver currently only supports linear (forward splatting)
-        # Cubic interpolation in FP is future work (Issue #583)
 
     elif scheme == NumericalScheme.SL_CUBIC:
         hjb_config.setdefault("interpolation_method", "cubic")
-        # Note: Cubic FP adjoint not yet implemented
-        # For now, use linear splatting even with cubic HJB interpolation
-        # This breaks exact duality; the FP half's density, for a given drift, converges as SL_LINEAR's
-        # (FPSLSolver, Convergence; #2468)
+        # The FP half keeps its default, linear splatting, which is not the transpose of cubic interpolation: the
+        # duality is not exact, and the density of a given drift converges as SL_LINEAR's. In 1-D fp_config can ask for
+        # "cubic", whose splatting can make a density negative; in n-D `FPSLSolver` refuses it.
 
     hjb_solver = HJBSemiLagrangianSolver(problem, **hjb_config)
-    # The FP half sub-steps exactly when the HJB half does, with its settings: a pair structured
-    # differently on its two sides is unstable either way round (#1880).
+    # The FP half sub-steps exactly when the HJB half does, with its settings: a pair structured differently on its two
+    # sides is unstable either way round.
     fp_config.setdefault("enable_adaptive_substepping", hjb_solver.substeps_characteristics)
     fp_config.setdefault("cfl_target", hjb_solver.cfl_target)
     fp_config.setdefault("max_substeps", hjb_solver.max_substeps)
-    # And with its diffusion theta, so the two halves' diffusion steps stay one scheme (#2463).
+    # And with its diffusion theta, so that the two halves' diffusion steps stay one scheme.
     fp_config.setdefault("diffusion_theta", hjb_solver.diffusion_theta)
     fp_solver = FPSLSolver(problem, **fp_config)
 
@@ -315,10 +265,9 @@ def _create_meshless_galerkin_pair(
     """Create the meshless Galerkin (MLS) HJB-FP solver pair, which is experimental (docs/user/CONVENTIONS.md, "The
     meshless Galerkin pair is experimental").
 
-    The pair is built for discrete duality (Type A), but its two halves' drift blocks are not each other's transpose
-    (#3083). ``collocation_points`` must be in one of the configs, and a key given in one config is threaded to
-    the other. The pair is then compared by its one owner, ``pairing.refuse_a_pair_a_coupled_solve_does_not_accept``
-    (#3080), which compares what the two halves built.
+    Its two halves' drift blocks are not each other's transpose (#3083). ``collocation_points`` must be in one of
+    the configs, and a key given in one config is threaded to the other. The pair is then compared by its one
+    owner, ``pairing.refuse_a_pair_a_coupled_solve_does_not_accept``, which compares what the two halves built.
     """
     from mfgarchon.alg.numerical.meshless_galerkin import (
         MeshlessGalerkinFPSolver,
@@ -364,18 +313,14 @@ def _create_fem_pair(
     fp_config: dict[str, Any],
 ) -> tuple[BaseHJBSolver, BaseFPSolver]:
     """
-    Create FEM HJB-FP solver pair using scikit-fem backend.
+    Create the finite-element HJB-FP solver pair.
 
-    Discrete duality (Type A): Stiffness and mass matrices are symmetric,
-    so L_FP = L_HJB^T exactly.
-
-    Requires:
-        - Unstructured mesh geometry (Mesh2D/Mesh3D with mesh_data)
-        - scikit-fem installed (pip install scikit-fem)
+    The mass and stiffness blocks are symmetric. The two halves' drift blocks are not each other's transpose (#3083).
+    At a wall that no mass crosses the FP step conserves mass whatever its drift, since the basis functions sum to 1.
 
     Args:
-        problem: MFG problem with unstructured mesh geometry
-        scheme: FEM_P1 or FEM_P2
+        problem: MFG problem on a triangle or tetrahedron mesh (Mesh2D or Mesh3D, with its mesh_data)
+        scheme: FEM_P1 or FEM_P2. FEM_P2 needs a mesh with edge midpoints.
         hjb_config: HJB solver config
         fp_config: FP solver config
 
@@ -394,32 +339,25 @@ def _create_fem_pair(
 
 def get_recommended_scheme(problem: MFGProblem) -> NumericalScheme:
     """
-    Recommend a numerical scheme based on problem geometry (Phase 3 integration).
+    The scheme ``problem.solve()`` runs when none is given: FEM_P1 on an unstructured mesh, and FDM_UPWIND on every
+    other geometry.
 
-    This function performs intelligent scheme selection based on:
-    - Grid regularity (structured → FDM, unstructured → GFDM)
-    - Domain complexity (simple → FDM, complex boundaries → GFDM)
-    - Dimension (1D → FDM, 2D+ → consider GFDM for flexibility)
+    It reads the geometry's type and nothing else of the problem. FDM_UPWIND needs a grid: on an implicit domain or a
+    network the pair's own check refuses it.
 
     Args:
-        problem: MFG problem to analyze
+        problem: MFG problem
 
     Returns:
-        Recommended NumericalScheme
-
-    Note:
-        This is a placeholder for Phase 3 auto-selection logic.
-        For now, returns FDM_UPWIND as safe default.
+        NumericalScheme
     """
     from mfgarchon.geometry.protocol import GeometryType
 
     geo_type = getattr(problem.geometry, "geometry_type", None)
 
     if geo_type == GeometryType.UNSTRUCTURED_MESH:
-        # Unstructured mesh -> FEM (Issue #773)
         return NumericalScheme.FEM_P1
     elif geo_type == GeometryType.CARTESIAN_GRID:
         return NumericalScheme.FDM_UPWIND
     else:
-        # Default: FDM upwind (stable, works everywhere)
         return NumericalScheme.FDM_UPWIND

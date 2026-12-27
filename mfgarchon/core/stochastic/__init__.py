@@ -1,8 +1,5 @@
 """
-Stochastic MFG core components.
-
-This module provides the fundamental building blocks for stochastic Mean Field Games,
-including problem definitions and common noise processes.
+Problems with a common noise, and processes for the noise.
 """
 
 from .noise_processes import (
