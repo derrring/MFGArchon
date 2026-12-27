@@ -1,4 +1,4 @@
-"""#1885: the inner HJB stop's invariances, end to end through ``problem.solve``.
+"""#1885: the inner HJB stop's invariances, on whole solves: coupled ones, and for GFDM's gauge the HJB's alone.
 
 #1885 plan v1.3 (approved in 7575160952), section 6, pins 2, 3, 4 and 7; CONVENTIONS.md § *The measure*, *What a
 tolerance bounds*, states the stop. Each inner solve's decisions are read as the number of residual norms it evaluates,
@@ -8,11 +8,13 @@ one inner solve per call of the bound's owner.
   so the density is unchanged), every inner solve evaluates the same number of norms at ``s = 1`` and ``s = 0.01``, on
   1-D FDM, 2-D FDM and GFDM.
 - **The gauge** (pin 2): a constant ``c = 1e4`` in the potential, which enters the HJB as a source does, shifts U by
-  ``c (T - t)`` and leaves the density alone; on GFDM every inner solve both runs make evaluates the same number of
-  norms at ``c = 0`` and ``c = 1e4``. The outer change is relative to ``||U||`` (``l2_change``, #2555), so the larger U
-  can end the coupling sooner. n-D FDM's pin is the density (pin 3).
+  ``c (T - t)`` and leaves the density alone; in two solves of the HJB by one GFDM solver, handed the same two densities,
+  every inner solve evaluates the same number of norms at ``c = 0`` and ``c = 1e4``. Under the default damping a coupled
+  run is no pin of it: Aitken's factor reads U's size, so the run's iterates read the constant, and the coupling's change
+  is relative to ``||U||`` (#2555), so its length does. n-D FDM's pin is the density (pin 3).
 - **The density under a large constant** (pin 3): on 2-D FDM, M at ``c = 1e4`` and at ``c = 0`` is within ``1e-6`` of the
-  ``c = 0`` problem's M at ``newton_tolerance = 1e-11``.
+  ``c = 0`` problem's M at ``newton_tolerance = 1e-11``. The coupling's tolerance is ``1e-8`` in all three, so that its
+  own error is far below the bound.
 - **A large constant converges** (pin 7): at ``c = 1e4`` the coupled solve converges on 2-D FDM and GFDM, which a stop on a
   fixed absolute bound below the arithmetic's floor does not.
 """
@@ -89,9 +91,22 @@ def _shifted(dim: int, n: int, c: float) -> MFGProblem:
     )
 
 
-def _solve(path: str, problem: MFGProblem, monkeypatch, **hjb):
-    """The coupled solve, and the number of norms each inner solve evaluated, in the order they ran. GFDM reads a step's
-    start before it forms the bound, so there the read before each bound is that solve's."""
+def _hjb(path: str, problem: MFGProblem, **hjb):
+    if path == "gfdm_2d":
+        return HJBGFDMSolver(problem, collocation_points=problem.geometry.get_collocation_points(), **hjb)
+    return HJBFDMSolver(problem, **hjb)
+
+
+def _solve(path: str, problem: MFGProblem, monkeypatch, tolerance: float | None = None, **hjb):
+    """The coupled solve, and `_counted`'s counts of it."""
+    pair = {"hjb_solver": _hjb(path, problem, **hjb), "fp_solver": FPFDMSolver(problem)}
+    return _counted(path, lambda: problem.solve(**pair, tolerance=tolerance, verbose=False), monkeypatch)
+
+
+def _counted(path: str, run, monkeypatch):
+    """What ``run`` returns, and the number of norms each inner solve evaluated, in the order they ran. GFDM reads twice
+    before it forms a step's bound: the second read is credited to that solve and the first to the one before it, so a
+    run's last solve counts one less."""
     events: list[str] = []
     bound, norm = base_hjb.hjb_step_threshold, base_hjb.hjb_residual_norm
 
@@ -107,11 +122,7 @@ def _solve(path: str, problem: MFGProblem, monkeypatch, **hjb):
         monkeypatch.setattr(module, "hjb_step_threshold", counted_bound)
         monkeypatch.setattr(module, "hjb_residual_norm", counted_norm)
     try:
-        if path == "gfdm_2d":
-            solver = HJBGFDMSolver(problem, collocation_points=problem.geometry.get_collocation_points(), **hjb)
-        else:
-            solver = HJBFDMSolver(problem, **hjb)
-        result = problem.solve(hjb_solver=solver, fp_solver=FPFDMSolver(problem), verbose=False)
+        result = run()
     finally:
         monkeypatch.undo()
     if path == "gfdm_2d":
@@ -143,14 +154,19 @@ def test_every_inner_solve_decides_alike_at_every_scale_of_u(path, monkeypatch):
 
 
 def test_every_gfdm_inner_solve_decides_alike_under_a_large_constant(monkeypatch):
-    zero, at_zero = _solve("gfdm_2d", _shifted(2, 11, 0.0), monkeypatch)
-    large, at_large = _solve("gfdm_2d", _shifted(2, 11, 1e4), monkeypatch)
-    assert zero.converged
-    assert large.converged
-    both = min(len(at_zero), len(at_large))
-    assert both >= 20 * 10, f"{len(at_zero)} inner solves at c = 0, {len(at_large)} at c = 1e4"
-    differ = [i for i, (a, b) in enumerate(zip(at_zero[:both], at_large[:both], strict=True)) if a != b]
-    assert differ == [], f"{len(differ)} of the {both} inner solves both runs make decided otherwise at c = 1e4"
+    def two_solves(c):
+        problem = _shifted(2, 11, c)
+        solver, m0 = _hjb("gfdm_2d", problem), _density(2)(problem.geometry.meshgrid())
+        still = np.stack([m0] * (problem.Nt + 1))
+        fading = still * np.linspace(1.0, 0.2, len(still))[:, None, None]
+        start = np.zeros_like(still)
+        return _counted(
+            "gfdm_2d", lambda: [solver.solve_hjb_system(M, start[-1], start) for M in (still, fading)], monkeypatch
+        )
+
+    (_, at_zero), (_, at_large) = two_solves(0.0), two_solves(1e4)
+    assert len(at_zero) == 2 * 20, f"{len(at_zero)} inner solves for two solves of 20 steps"
+    assert at_large == at_zero
 
 
 # At most 363.5 s on a normal night, against the suite's 900 s (pytest.ini, and nightly.yml's --timeout=900), and 505 s
@@ -159,10 +175,10 @@ def test_every_gfdm_inner_solve_decides_alike_under_a_large_constant(monkeypatch
 # 300 minutes.
 @pytest.mark.timeout(1800)
 def test_fdm_2d_reaches_the_reference_density_under_a_large_constant(monkeypatch):
-    reference, _ = _solve("fdm_2d", _shifted(2, 11, 0.0), monkeypatch, newton_tolerance=1e-11)
+    reference, _ = _solve("fdm_2d", _shifted(2, 11, 0.0), monkeypatch, tolerance=1e-8, newton_tolerance=1e-11)
     scale = np.abs(reference.M).max()
     for c in (0.0, 1e4):
-        result, _ = _solve("fdm_2d", _shifted(2, 11, c), monkeypatch)
+        result, _ = _solve("fdm_2d", _shifted(2, 11, c), monkeypatch, tolerance=1e-8)
         assert result.converged, f"c = {c:g}: the coupled solve did not converge"
         error = np.abs(result.M - reference.M).max() / scale
         assert error <= 1e-6, f"c = {c:g}: M is {error:.3e} from the reference, relative"
