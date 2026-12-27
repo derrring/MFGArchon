@@ -356,8 +356,8 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
         Continuation-friendly: calling regularize() on an already-regularized
         cost re-regularizes the ORIGINAL base cost with the new epsilon.
 
-        A cost that does not implement ``proximal`` is regularized in 1-D only: the result refuses a momentum of more
-        than one component.
+        A cost that neither defines nor inherits a ``proximal`` is regularized in 1-D only: the result refuses a
+        momentum of more than one component.
 
         Parameters
         ----------
@@ -383,12 +383,14 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
     def proximal(self, tau: float, z: np.ndarray) -> np.ndarray:
         """Proximal of the Lagrangian: prox_{tau * L}(z).
 
-        prox_{tau*L}(z) = argmin_alpha { L(alpha) + |alpha - z|^2 / (2*tau) }, over alpha in ``effective_domain()``
+        prox_{tau*L}(z) = argmin_alpha { L(alpha) + |alpha - z|^2 / (2*tau) }, over alpha in the control set A
+        (docs/user/CONVENTIONS.md § The control set)
 
         This is the prox of L (Lagrangian), not of H (Hamiltonian). A regularized cost reads it, for its H, its dp and
-        its control; it is also what an ADMM or a Chambolle-Pock solver needs. ``lagrangian`` does not enforce the
-        domain, so a formula derived from it alone returns controls outside it, which a regularized cost refuses. L has
-        to be convex, which is not checked.
+        its control; it is also what an ADMM or a Chambolle-Pock solver needs. ``lagrangian`` does not enforce A, so a
+        formula derived from it alone returns controls outside A. A regularized cost refuses a control outside
+        ``effective_domain()``, the box that contains A; one inside that box and outside A is not caught there. L has to
+        be convex, which is not checked.
         Closed-form for standard costs. NotImplementedError for custom.
 
         Parameters
@@ -654,9 +656,9 @@ class _MoreauYosidaControlCost(ControlCostBase):
     The second equality is Moreau's identity, for L convex and closed and H(p) = sup_a { -p.a - L(a) }. The derivative
     is read from it, through the base cost's own ``proximal``: past the layer that the smoothing curves, the first form
     loses about ulp(p) / epsilon; inside the layer the second does where the proximal subtracts a threshold, as the L1
-    cost's does. A cost that does not implement ``proximal`` is minimised numerically over one component, so a momentum
-    of more than one is refused: one component at a time gives the envelope only where H is a sum over components, which
-    the cost does not say (#3208).
+    cost's does. A cost that neither defines nor inherits a ``proximal`` is minimised numerically over one component, so
+    a momentum of more than one is refused: one component at a time gives the envelope only where H is a sum over
+    components, which the cost does not say (#3208).
     """
 
     def __init__(self, base: ControlCostBase, epsilon: float):
@@ -679,7 +681,8 @@ class _MoreauYosidaControlCost(ControlCostBase):
             raise ValueError(
                 f"{type(self.base).__name__}.proximal returned a control in [{np.min(control):.15g}, "
                 f"{np.max(control):.15g}], outside its effective_domain() [{low:.15g}, {high:.15g}]. The proximal is the "
-                "argmin over the domain: for a cost that is a sum over components, clip the result to it."
+                "argmin over the control set: for a cost that is a sum over components, that set is this interval in "
+                "each, so clip the result to it."
             )
 
     def _prox_h(self, p: np.ndarray) -> np.ndarray:
