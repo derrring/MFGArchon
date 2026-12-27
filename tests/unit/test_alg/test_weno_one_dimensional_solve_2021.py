@@ -98,8 +98,8 @@ def test_a_non_finite_or_misshapen_array_is_refused():
             solver.solve_hjb_system(M_density=density, U_terminal=terminal, U_coupling_prev=0 * m)
     with pytest.raises(ValueError, match="m_current has shape"):
         solver.solve_hjb_step(u, m[0].T, 0.01, 0.1)
-    m[2, 3, 3] = np.nan
-    with pytest.raises(NonFiniteReadError, match=r"the Hamiltonian is non-finite.*t=0\.15"):
+    m[2, 3, 3] = np.nan  # level 2 is read by step 1, whose first stage is at t_2 = 0.1
+    with pytest.raises(NonFiniteReadError, match=r"the Hamiltonian is non-finite.*t=0\.1 "):
         solver.solve_hjb_system(M_density=m, U_terminal=u, U_coupling_prev=np.zeros_like(m))
 
 

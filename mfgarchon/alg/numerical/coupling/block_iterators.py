@@ -37,6 +37,7 @@ import numpy as np
 import scipy.sparse as sparse
 
 from mfgarchon.alg.numerical.coupling.fixed_point_utils import verdict_reads_inner_failures
+from mfgarchon.alg.numerical.hjb_solvers.base_hjb import density_the_hjb_step_reads
 from mfgarchon.alg.numerical.meshless_galerkin.pairing import refuse_a_pair_a_coupled_solve_does_not_accept
 from mfgarchon.config.damping import DampingPolicy, damping_argument
 from mfgarchon.utils.mfg_logging import get_logger
@@ -225,13 +226,16 @@ class BlockIterator(BaseCouplingIterator):
             f"`LinearizedOperatorCapable`. Use HJBFDMSolver, or adjoint_mode='off'."
         )
 
-    def _solve_fp_strict_adjoint(self, M_initial: NDArray, U: NDArray) -> NDArray:
+    def _solve_fp_strict_adjoint(self, M_initial: NDArray, U: NDArray, M_handed: NDArray) -> NDArray:
         """
         Solve FP forward using adjoint mode (Issue #622, #704).
 
         Args:
             M_initial: Initial density at t=0
             U: Full value function trajectory, shape (Nt+1, *spatial_shape)
+            M_handed: The density trajectory this sweep's HJB half was handed. Step k transposes the HJB operator
+                linearised at the density HJB step k read from it (`density_the_hjb_step_reads`), so the transpose is
+                that of the operator the HJB step solved with (#2557).
 
         Returns:
             M_solution: Full density trajectory, shape (Nt+1, *spatial_shape)
@@ -279,10 +283,11 @@ class BlockIterator(BaseCouplingIterator):
         for k in range(num_time_steps - 1):
             U_k = U[k]
             M_current = M_solution[k]
+            m_of_step = density_the_hjb_step_reads(M_handed, k)
 
             # Issue #707: True adjoint via linearized HJB Jacobian
             # A_fp = A_Jac^T where A_Jac = dH/dp * dp/dU (correct for any Hamiltonian)
-            A_jac = self._hjb_linearised_operator(U_k, M_current, k * self.problem.dt)
+            A_jac = self._hjb_linearised_operator(U_k, m_of_step, k * self.problem.dt)
             A_fp = A_jac.T.tocsr()
 
             # Issue #704/#2338: verify against the FP solver's OWN operator. In `jacobian_transpose`, the one
@@ -290,7 +295,7 @@ class BlockIterator(BaseCouplingIterator):
             # Jacobian would verify the assignment and nothing else; what the adjoint claim is about is whether
             # the FP solver's own discretisation is that transpose.
             if self.adjoint_verify:
-                self._verify_adjoint_at_step(U_k, M_current, k)
+                self._verify_adjoint_at_step(U_k, m_of_step, k)
 
             M_next = call_handed(
                 self.fp_solver.solve_fp_step_adjoint_mode,
@@ -454,9 +459,9 @@ class BlockIterator(BaseCouplingIterator):
 
         step = len(self.U) - 2
         U_for_diagnosis = self.U[step]
-        M_for_diagnosis = self.M[step] if self.M is not None and len(self.M) > step else None
-        if M_for_diagnosis is None:
+        if self.M is None:
             return None
+        M_for_diagnosis = density_the_hjb_step_reads(self.M, step)
 
         try:
             time = step * self.problem.dt

@@ -8,8 +8,8 @@ iterate ``M_old`` (full ``(Nt+1, Nx)`` array) into a ``(t, x)`` closure handed t
 terminal density slice for every backward time step. The sibling nonlocal branch already sliced
 the value function via ``_get_time_slice`` (Issue #1259); the source branch did not.
 
-These pins assert the source callback receives the time-``t`` slice (``m[k]``, 1-D), not the full
-2-D array — failing against the pre-fix code and passing after.
+These pins assert the source callback receives one level of the density, 1-D, not the full 2-D array: the FP source
+the level its ``t`` rounds to, the HJB source the level of the step it is called in, ``M[n + 1]`` for step ``n``.
 """
 
 from __future__ import annotations
@@ -59,12 +59,12 @@ def test_hjb_source_receives_time_slice_not_full_array():
     x = np.linspace(0.0, 1.0, _NX)
     dt = problem.dt
 
-    for k in (0, 2, _NT):  # t = 0, mid, terminal
+    for n in (0, 2, _NT - 1):  # the first step, one in the middle, the last
         captured.clear()
-        closure(k * dt, x)
+        closure(n * dt, x, hjb_step=n)
         _, m = captured[-1]
-        assert m.ndim == 1, f"source got the full {m.ndim}-D array, not the time-t slice (Issue #1285)"
-        assert np.allclose(m, k), f"t={k * dt}: expected the k={k} density slice, got {m} (terminal-slice bug)"
+        assert m.ndim == 1, f"source got the full {m.ndim}-D array, not one level (Issue #1285)"
+        assert np.array_equal(m, M_full[n + 1]), f"step {n}: expected the density of level {n + 1}, got {m}"
 
 
 def test_fp_source_receives_time_slice_not_full_array():

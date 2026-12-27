@@ -748,7 +748,7 @@ def test_a_solver_binding_on_other_nodes_is_refused_on_both_routes_off_a_grid():
     m_T = np.exp(-4 * np.sum((x - 0.45) ** 2, axis=1))
     M = np.tile(m_T, (problem.Nt + 1, 1))
     problem.terminal_value(m_T, binding=own.terminal_binding())
-    compose_hjb_source(problem, M, np.zeros_like(M), binding=own.coupling_binding())(0.0, x)
+    compose_hjb_source(problem, M, np.zeros_like(M), binding=own.coupling_binding())(0.0, x, hjb_step=0)
     with pytest.raises(ValueError, match=re.escape("Model(terminal_coupling=...)")):
         problem.terminal_value(m_T, binding=other.terminal_binding())
     with pytest.raises(ValueError, match=re.escape("Model(coupling_cost=...)")):
@@ -774,7 +774,9 @@ def test_on_a_grid_a_binding_handed_in_is_judged_and_the_problems_own_is_read():
     own_coupling = CouplingBinding(problem.coupling_energy, x, problem.declared_coupling_cost)
     np.testing.assert_array_equal(problem.terminal_value(m_T, binding=own_terminal), problem.terminal_value(m_T))
     composed = compose_hjb_source(problem, M, np.zeros_like(M), binding=own_coupling)
-    np.testing.assert_array_equal(composed(0.0, x), compose_hjb_source(problem, M, np.zeros_like(M))(0.0, x))
+    np.testing.assert_array_equal(
+        composed(0.0, x, hjb_step=0), compose_hjb_source(problem, M, np.zeros_like(M))(0.0, x, hjb_step=0)
+    )
     foreign = CouplingBinding(another.coupling_energy, x, another.declared_coupling_cost)
     with pytest.raises(NotImplementedError, match=r"\bterminal coupling\b"):
         problem.terminal_value(

@@ -43,7 +43,7 @@ from mfgarchon.utils.numerical.volatility import diffusion_from_volatility, is_d
 from mfgarchon.utils.pde_coefficients import fp_drift_coefficient, resolve_volatility_override
 
 from . import base_hjb
-from .base_hjb import BaseHJBSolver, InnerSolveFailure, _volatility_at_n
+from .base_hjb import BaseHJBSolver, InnerSolveFailure, _volatility_at_n, density_the_hjb_step_reads
 
 logger = get_logger(__name__)
 
@@ -620,11 +620,7 @@ class HJBFDMSolver(BaseHJBSolver):
         # Backward time loop
         for n in timestep_iter:
             U_next = U_solution[n + 1]
-            # Issue #1423: couple U^n to the density at the SAME time level, M[n] — the HJB and FP
-            # are coupled at the same physical time t_n (H(x, ∇u, m(t_n))). The 1D path was fixed
-            # to M[n] ("BUG #7 FIX" in base_hjb.solve_hjb_system_backward); this propagates that to
-            # the nD path, which previously used M[n+1] (a silent O(dt) cross-path off-by-one).
-            M_n = M_density[n]
+            M_n = density_the_hjb_step_reads(M_density, n)
             U_guess = U_prev[n]
 
             d = self.dimension
@@ -649,7 +645,7 @@ class HJBFDMSolver(BaseHJBSolver):
             if source_term is not None:
                 x_grid = self.problem.geometry.get_spatial_grid()  # (N, d)
                 source_at_n = evaluate_solver_source(
-                    source_term, t=t_current, x=x_grid, dimension=self.problem.dimension
+                    source_term, t=t_current, x=x_grid, dimension=self.problem.dimension, hjb_step=n
                 ).reshape(self.shape)
             else:
                 source_at_n = None
@@ -762,6 +758,7 @@ class HJBFDMSolver(BaseHJBSolver):
                 source_callable,
                 solver=solver,
                 volatility=None if volatility_at_n is None else np.asarray(volatility_at_n, dtype=float).ravel(),
+                hjb_step=t_idx if t_idx >= 0 else None,
             )
 
         used_fallback = False

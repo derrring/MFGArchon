@@ -1020,8 +1020,8 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # carries as -V - f (#2375 ruling 3).
         # For a repulsive congestion coupling F[m] (penalize crowding), write
         #     source_term_hjb = +gamma * dF/dm   (positive where crowded).
-        # The callback receives the density SLICE m(t, .) at time t (Issue
-        # #1285; see coupling/source_composition.compose_hjb_source), not the full
+        # The callback receives one level of the density, the one its HJB step reads
+        # (coupling/source_composition.compose_hjb_source), not the full
         # (Nt+1, Nx) trajectory. See the MFGProblem class docstring
         # "Sign conventions" note for the unified picture.
         self._hold("source_term_hjb", source_term_hjb)

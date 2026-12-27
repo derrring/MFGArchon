@@ -200,10 +200,10 @@ class TestRegimeSwitchingCrossTermSign:
         Us_full = [v0 * np.ones((Nt + 1, N)), v1 * np.ones((Nt + 1, N))]
 
         src0 = iterator._make_hjb_source(0, 2, Q, Us_full, [None, None])
-        np.testing.assert_allclose(src0(0.0, x), -Q[0, 1] * (v0 - v1) * np.ones(N))
+        np.testing.assert_allclose(src0(0.0, x, hjb_step=0), -Q[0, 1] * (v0 - v1) * np.ones(N))
 
         src1 = iterator._make_hjb_source(1, 2, Q, Us_full, [None, None])
-        np.testing.assert_allclose(src1(0.0, x), -Q[1, 0] * (v1 - v0) * np.ones(N))
+        np.testing.assert_allclose(src1(0.0, x, hjb_step=0), -Q[1, 0] * (v1 - v0) * np.ones(N))
 
     def test_fp_inflow_enters_the_source_with_a_positive_sign(self):
         iterator, problems, Q = self._iterator()

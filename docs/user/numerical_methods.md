@@ -55,9 +55,9 @@ assert result.converged
 print(result.iterations, result.metadata["convergence_reason"])
 ```
 
-When `converged` is `False`, do not read `U` and `M` as a solution. Raise `max_iterations` (100 unless given), or
-refine `Nt`: at a small volatility a grid refined with `Nt` held can keep the sweeps from converging, with the default
-and with the finite-volume schemes alike.
+When `converged` is `False`, do not read `U` and `M` as a solution. Raise `max_iterations` (100 unless given): a small
+volatility can need several hundred sweeps. `FVM_MUSCL` can also cycle on a coarse grid, where more sweeps do not help:
+refine the grid or `Nt`.
 
 ## Asking for another scheme
 

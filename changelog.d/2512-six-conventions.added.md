@@ -1,5 +1,5 @@
 - **Six conventions are now stated in `docs/user/CONVENTIONS.md`** (ruled 2026-10-08). Each names its owner where one exists or is designated. Where the code does not meet one yet, the file says so and points at #2429, and at the issue that implements it.
-  - **§ 2:** the HJB step at $t_n$ reads the density $m^n$ (#1423's ruling, stated).
+  - **§ 2:** HJB step $n$ reads the density $m^{n+1}$, the level its FP step returns (#2557).
   - **§ 9, the outer coupling tolerance:** it bounds a relative discrete $L^2$ change, measured by the geometry's quadrature. There is no absolute criterion unless the caller asks for one.
   - **§ 9, the Newton tolerance:** it bounds the grid-scaled residual norm, owned by `base_hjb.hjb_residual_norm` on every Newton path.
   - **§ 9, a kernel density `bandwidth`:** it is a factor times the sample standard deviation, as in scipy, and `"scott"` / `"silverman"` mean scipy's rules. An absolute width goes through a separately named keyword. No single owner applies this yet. Several density paths read the bandwidth another way, including the particle solver's default reflection path; #2429 lists the sites.
