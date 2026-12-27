@@ -372,7 +372,8 @@ class CoupledDriver:
     def run_fixed_point(
         self, step: FixedPointStep, U: NDArray, M: NDArray, budget: int, *, reason_prefix: str = ""
     ) -> Outcome:
-        """Up to ``budget`` sweeps of ``step``, from ``(U, M)``. A met criterion stops the phase whether or not its
+        """Up to ``budget`` sweeps of ``step``, from ``(U, M)``. Each sweep's change judges the pair the sweep started from:
+        a met criterion stops the phase at that pair, and only an unmet one takes the update. It stops whether or not its
         verdict is refused over failed inner steps: further sweeps only re-certify the same point (#1878).
         ``reason_prefix`` names the phase in a met criterion's reason."""
         ran = 0
@@ -385,20 +386,22 @@ class CoupledDriver:
             if evaluation.stop is not None:
                 U, M = evaluation.published
                 return Outcome(U, M, "diverged", ran, detail={"sweep": k})
-            U, M = step.advance(k, U, M, evaluation)
-            if self.rates is not None:
-                self.rates.append(step.run.thetas["M"][-1])
-            self.density.updates += 1
-            stop = updated_iterate_stop([U], [M], producer="by the sweep's update", site=step.site, iteration=k)
-            if stop is not None:
-                self.reason = stop
-                self.record.diverged()
-                return Outcome(U, M, "diverged", ran, detail={"sweep": k})
-            self.snapshot(U, M)
+            met, converged, reason = self._verdict(evaluation.metrics, reason_prefix)
+            if not met:
+                U, M = step.advance(k, U, M, evaluation)
+                if self.rates is not None:
+                    self.rates.append(step.run.thetas["M"][-1])
+                self.density.updates += 1
+                stop = updated_iterate_stop([U], [M], producer="by the sweep's update", site=step.site, iteration=k)
+                if stop is not None:
+                    self.reason = stop
+                    self.record.diverged()
+                    return Outcome(U, M, "diverged", ran, detail={"sweep": k})
+                self.snapshot(U, M)
             self._measured(k, evaluation.metrics, started)
             if self._callback_stops(k, U, M, evaluation.metrics):
                 return Outcome(U, M, "callback", ran)
-            met, self.converged, self.reason = self._verdict(evaluation.metrics, reason_prefix)
+            self.converged, self.reason = converged, reason
             if met:
                 return Outcome(U, M, "met", ran)
         if self.reason == "" or not ran:
