@@ -1,7 +1,7 @@
 """An array with a time axis that a problem holds has one row per time level, Nt + 1, of that problem's horizon (#3211,
 #3230), and one over its domain's points is for those points (#3235).
 
-Class 1: each case here returned an answer of another problem without an error. A field of 17 levels on 8 steps was
+Class 1: each case here was taken without an error and read for another problem. A field of 17 levels on 8 steps was
 read as sigma(t/2), and so was one of 9 levels given for T = 1 and rebuilt at T = 2; a noise path of 21 values on 10
 steps was read as theta(t/2), and one of 6 was continued by its last value. A field sampled on [0, 1] and rebuilt on
 [0, 2] was read as sigma(x/2), and a jump operator and a source built from a kernel matrix or an energy at the nodes of

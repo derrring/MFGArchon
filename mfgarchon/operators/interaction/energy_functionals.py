@@ -155,7 +155,7 @@ def a_source_built_at_points(read: Callable[..., NDArray]) -> Callable[..., NDAr
 
 
 def is_built_at_points(source: object) -> bool:
-    """Whether `a_source_built_at_points` marked ``source``; False for any other source, a user's wrapper of one too."""
+    """Whether ``source`` carries the mark of `a_source_built_at_points`."""
     return bool(getattr(source, "__dict__", {}).get(_BUILT_AT_POINTS, False))
 
 
