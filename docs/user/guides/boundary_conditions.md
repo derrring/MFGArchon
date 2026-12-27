@@ -5,6 +5,7 @@ This guide explains how to specify and apply boundary conditions in MFGArchon.
 ## Quick Start
 
 ```python
+import numpy as np
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import (
     dirichlet_bc,
@@ -270,10 +271,16 @@ For finite difference methods, BCs are enforced via ghost cells:
 ```python
 from mfgarchon.geometry.boundary import pad_array_with_ghosts
 
-# field has shape (Ny, Nx) - interior points only.
-# The domain bounds travel on `bc`; they are not a separate argument.
-padded = pad_array_with_ghosts(field, bc, spacing=(dy, dx))
-# padded has shape (Ny+2, Nx+2) - includes ghost cells
+bc = neumann_bc(dimension=2)
+grid = TensorProductGrid(bounds=[(0.0, 2.0), (0.0, 1.0)], Nx_points=[41, 11], boundary_conditions=bc)
+
+# A field holds one value per node, one axis per coordinate: shape (Nx, Ny).
+# The spacing is one value per axis, in the same order.
+x, y = grid.meshgrid()
+field = x**2 + y
+dx, dy = grid.spacing  # 0.05, 0.1
+padded = pad_array_with_ghosts(field, bc, spacing=(dx, dy))
+assert padded.shape == (41 + 2, 11 + 2)  # one ghost layer on each face
 ```
 
 For a time-stepping loop, allocate once with `PreallocatedGhostBuffer` instead;
@@ -334,7 +341,7 @@ def inlet_profile(t):
 bc = dirichlet_bc(dimension=2, value=inlet_profile)
 
 # Apply at specific time
-padded = pad_array_with_ghosts(field, bc, time=0.5, spacing=(dy, dx))
+padded = pad_array_with_ghosts(field, bc, time=0.5, spacing=(dx, dy))
 ```
 
 For spatially-varying BCs, `x` is one boundary point, a coordinate tuple:
@@ -377,9 +384,12 @@ BCs can be created without specifying dimension, then bound when attached to geo
 # Create BC without dimension
 bc = neumann_bc()  # dimension=None
 
-# Dimension auto-detected when used with geometry
-grid = TensorProductGrid(bounds=[[0,1], [0,1]], num_points=[51, 51])
-grid.boundary_conditions = bc  # Automatically binds to dimension=2
+# The grid binds a copy to its own dimension; `bc` itself stays unbound
+grid = TensorProductGrid(bounds=[(0, 1), (0, 1)], Nx_points=[51, 51], boundary_conditions=bc)
+assert grid.boundary_conditions.dimension == 2
+
+# An assignment binds in the same way
+grid.boundary_conditions = dirichlet_bc(value=0.0)
 ```
 
 The assignment is for a grid no problem holds yet. Once a problem is built from the grid, the grid refuses it, as it
@@ -436,6 +446,8 @@ Replace non-periodic functions with their periodic counterparts:
 
 ```python
 import numpy as np
+
+C, L = 1.0, 2.0  # the potential's height, the length of the domain
 
 # WRONG: Quadratic potential on periodic domain
 V_quad = lambda x: C * (x[0] - L/2)**2  # Gradient discontinuity at boundary!

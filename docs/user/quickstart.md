@@ -134,8 +134,9 @@ plt.show()
 
 ## Next Steps
 
-- **[Tutorials](../../examples/tutorials/)** - Step-by-step learning (01-06)
+- **[Tutorials](../../examples/tutorials/)** - Step-by-step learning (01-05)
 - **[Basic Examples](../../examples/basic/)** - Single-concept demonstrations
+- **[Multi-Dimensional Problems](multidimensional_mfg_guide.md)** - Two and three dimensions
 - **[Boundary Conditions Guide](guides/boundary_conditions.md)** - BC types and usage
 - **[Advanced Examples](../../examples/advanced/)** - Research-grade problems
 - **[HJB Solver Selection](HJB_SOLVER_SELECTION_GUIDE.md)** - Choosing the right method
@@ -145,7 +146,7 @@ plt.show()
 ## Common Questions
 
 **Q: Which solver does `problem.solve()` use?**
-A: By default, FDM upwind with Picard fixed-point coupling. Use `problem.solve(scheme=...)` for other methods.
+A: On a grid, finite differences (upwind) for both equations, coupled by a damped fixed-point iteration; on a mesh, order-1 finite elements. Use `problem.solve(scheme=...)` for another method.
 
 **Q: How do I check convergence?**
 ```python

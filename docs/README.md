@@ -1,18 +1,8 @@
 # MFGArchon Documentation
 
-**Version**: v0.17.16
-
-Production-ready infrastructure for Mean Field Games research and applications.
-
-## What is MFGArchon?
-
-MFGArchon provides solvers, geometry primitives and boundary condition frameworks for solving Mean Field Game systems. It supports:
-
-- **HJB solvers**: FDM, GFDM, WENO, Semi-Lagrangian
-- **FP solvers**: FDM, GFDM, Particle, Semi-Lagrangian
-- **Coupling**: Fixed-point iteration, Newton, fictitious play
-- **Geometry**: Tensor product grids, implicit (SDF) domains, meshfree
-- **Boundary conditions**: Dirichlet, Neumann, Robin, periodic, no-flux, mixed
+- **[User documentation](user/README.md)**: the quickstart, the conventions every sign and array layout follows, and
+  the guides.
+- **Examples** are in `examples/` at the repository root.
 
 ## Building the docs
 
@@ -21,6 +11,8 @@ cd docs/
 jupyter-book start .     # Local dev server with hot reload
 jupyter-book build .     # Static HTML build
 ```
+
+`docs/myst.yml` holds the table of contents.
 
 ## Internal development notes
 
