@@ -531,16 +531,6 @@ EXCLUDED = {
                 "max-abs",
             ),
         ),
-        "is_diagonal_tensor": (
-            OPERATOR,
-            (
-                "norm",
-                "norm",
-                "sum of abs",
-                "sum of abs",
-                "sum of abs",
-            ),
-        ),
     },
     "mfgarchon/alg/numerical/hjb_solvers/hjb_gfdm.py": {
         "HJBGFDMSolver._maybe_warn_dmp": (OPERATOR, ("norm",)),
@@ -989,6 +979,16 @@ EXCLUDED = {
         "integrate_gaussian_quadrature_mc": (PRIMITIVE, ("sum of squares",)),
     },
     "mfgarchon/utils/numerical/volatility.py": {
+        "is_diagonal_tensor": (
+            OPERATOR,
+            (
+                "norm",
+                "norm",
+                "sum of abs",
+                "sum of abs",
+                "sum of abs",
+            ),
+        ),
         "validate_symmetric_psd": (OPERATOR, ("max-abs",)),
     },
     "mfgarchon/utils/numpy_compat.py": {

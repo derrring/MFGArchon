@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-"""Issue #1428: the MFG-coupled advection helper compute_advection_term_nd must support the
-discretely-conservative finite-volume divergence (mass_conservative=True), matching the
-direct-drift helper and every other FP path (#1184). Previously it had no such option, so the
-tensor-diffusion MFG-coupled explicit FP branch leaked mass at no-flux walls.
+"""Issue #1428: the advection term of the drift a value function gives supports the discretely-conservative
+finite-volume divergence (mass_conservative=True), as every other FP path does (#1184).
 
 Conservation property: for a conservative FV divergence with zero advective flux through no-flux
 walls, the discrete divergence sums (integrates) to ~0 — interior fluxes telescope and boundary
@@ -13,7 +11,10 @@ import pytest
 
 import numpy as np
 
-from mfgarchon.alg.numerical.fp_solvers.fp_fdm_advection import compute_advection_term_nd
+from mfgarchon.alg.numerical.fp_solvers.fp_fdm_advection import (
+    compute_advection_from_drift_nd,
+    drift_from_value_function,
+)
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import no_flux_bc
 from mfgarchon.utils.numerical.quadrature import quadrature_weights_1d
@@ -42,7 +43,9 @@ class TestCoupledAdvectionConservation:
         M, U, dx = _setup_2d()
         grid = _grid(M.shape)
         bc = grid.get_boundary_conditions()
-        adv = compute_advection_term_nd(M, U, 1.0, grid, bc, mass_conservative=True)
+        adv = compute_advection_from_drift_nd(
+            M, drift_from_value_function(U, 1.0, grid), grid, bc, mass_conservative=True
+        )
         # Against the CONTROL VOLUMES (#2145), not a bare sum. The divergence theorem gives
         # `int div(alpha m) = 0` when the wall flux vanishes, and the discrete integral on an
         # endpoint-inclusive grid is `sum_i w_i (div)_i`, with the wall nodes owning half a cell per
@@ -61,7 +64,9 @@ class TestCoupledAdvectionConservation:
         M, U, _ = _setup_2d()
         grid = _grid(M.shape)
         bc = grid.get_boundary_conditions()
-        adv = compute_advection_term_nd(M, U, 1.0, grid, bc, mass_conservative=False)
+        adv = compute_advection_from_drift_nd(
+            M, drift_from_value_function(U, 1.0, grid), grid, bc, mass_conservative=False
+        )
         total = float(np.sum(adv))
         assert abs(total) > 1e-8, (
             f"node-divergence default expected to leak (nonzero sum); got {total:.3e} — "
@@ -75,7 +80,9 @@ class TestCoupledAdvectionConservation:
         M, U, _ = _setup_2d()
         M, U = (np.pad(field, (0, 1), mode="wrap") for field in (M, U))
         torus = TensorProductGrid(bounds=[(0.0, 1.0)] * 2, Nx_points=list(M.shape), periodic_dims=(0, 1))
-        adv = compute_advection_term_nd(M, U, 1.0, torus, None, mass_conservative=True)
+        adv = compute_advection_from_drift_nd(
+            M, drift_from_value_function(U, 1.0, torus), torus, None, mass_conservative=True
+        )
         total = float(np.sum(adv[:-1, :-1]))
         assert np.abs(adv).max() > 0.1
         assert abs(total) < 1e-10, f"conservative FV advection must integrate to ~0 under periodic, got {total:.3e}"
@@ -85,8 +92,10 @@ class TestCoupledAdvectionConservation:
         M, U, _ = _setup_2d()
         grid = _grid(M.shape)
         bc = grid.get_boundary_conditions()
-        a_default = compute_advection_term_nd(M, U, 1.0, grid, bc)
-        a_false = compute_advection_term_nd(M, U, 1.0, grid, bc, mass_conservative=False)
+        a_default = compute_advection_from_drift_nd(M, drift_from_value_function(U, 1.0, grid), grid, bc)
+        a_false = compute_advection_from_drift_nd(
+            M, drift_from_value_function(U, 1.0, grid), grid, bc, mass_conservative=False
+        )
         assert np.array_equal(a_default, a_false)
 
 

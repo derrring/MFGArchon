@@ -23,6 +23,8 @@ from mfgarchon.utils.aux_func import npart, ppart
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     import numpy as np
 
 
@@ -220,7 +222,7 @@ def add_boundary_no_flux_entries_conservative(
     shape: tuple[int, ...],
     ndim: int,
     dt: float,
-    volatility: float,
+    diffusion: Sequence[float],
     coupling_coefficient: float,
     spacing: tuple[float, ...],
     u_flat: np.ndarray,
@@ -241,12 +243,10 @@ def add_boundary_no_flux_entries_conservative(
     # Diagonal term (time derivative)
     diagonal_value = 1.0 / dt
 
-    # Diffusion coefficient D = sigma^2/2
-    D = diffusion_from_volatility(volatility)
-
     # For each dimension, check if we're at a boundary in that dimension
     for d in range(ndim):
         dx = spacing[d]
+        D = diffusion[d]
 
         at_left_boundary = multi_idx[d] == 0
         at_right_boundary = multi_idx[d] == shape[d] - 1

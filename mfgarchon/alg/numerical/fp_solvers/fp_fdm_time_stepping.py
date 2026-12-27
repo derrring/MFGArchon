@@ -23,6 +23,7 @@ assembles its matrix in the fp_fdm_alg_*.py modules.
 
 from __future__ import annotations
 
+import math
 import numbers
 from typing import TYPE_CHECKING, Any
 
@@ -42,7 +43,7 @@ from mfgarchon.geometry.protocols.topology import periodic_axes
 from mfgarchon.types.callable_protocols import VOLATILITY_SLOTS, _remembered, evaluate_solver_source, point_tuple
 from mfgarchon.utils.numerical import clip_nonnegative_or_raise, mass_fabricated_by_clip
 from mfgarchon.utils.numerical.mass_fabrication_gate import MAX_CLIP_MASS_FABRICATION, refuse_what_a_flux_takes_negative
-from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
+from mfgarchon.utils.numerical.volatility import diffusion_from_volatility, is_diagonal_tensor
 from mfgarchon.utils.pde_coefficients import (
     CoefficientField,
     _DriftDispatcher,
@@ -56,7 +57,7 @@ if TYPE_CHECKING:
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_the_first_read_that_entered
 
-from .fp_fdm_advection import compute_advection_from_drift_nd, compute_advection_term_nd
+from .fp_fdm_advection import compute_advection_from_drift_nd, drift_from_value_function, outflow_rate_nd
 from .fp_fdm_alg_divergence_centered import (
     add_boundary_no_flux_entries_divergence_centered,
     add_interior_entries_divergence_centered,
@@ -99,9 +100,9 @@ def _why_a_velocity_is_not_consumed(advection_scheme: str, use_tensor_diffusion:
     """Why FP-FDM's step leaves a velocity unread, or None where it reads one: the one decider.
 
     A velocity is consumed only where the assembly it reaches has an ``interface_velocity`` parameter.
-    `solve_timestep_tensor_explicit` has none, so on the tensor-diffusion path no scheme reads it, including
-    ``divergence_upwind``; elsewhere the scheme must be in `_INTERFACE_VELOCITY_SCHEMES`. Its one reader is the guard
-    in `solve_fp_nd_full_system`, on the scheme and volatility kind the solve resolved.
+    `solve_timestep_tensor_explicit` has none, so where a tensor volatility takes that step no scheme reads it,
+    ``divergence_upwind`` included; elsewhere the scheme must be in `_INTERFACE_VELOCITY_SCHEMES`. Its one reader is the
+    guard in `solve_fp_nd_full_system`, on the scheme and volatility kind the solve resolved.
     """
     if use_tensor_diffusion:
         return (
@@ -926,7 +927,20 @@ def solve_fp_nd_full_system(
     volatility, volatility_kind = resolve_volatility_override(
         volatility, volatility_kind, problem=problem, consumer="solve_fp_nd_full_system"
     )
-    use_tensor_diffusion = volatility_kind == "tensor"
+    # Is the drift a callable?
+    use_callable_drift = drift_field is not None and callable(drift_field)
+    # A constant diagonal tensor is one diffusion per axis, which the implicit step's stencils take; any other tensor, and
+    # every tensor beside a callable drift, is the explicit step's.
+    is_per_axis = (
+        volatility_kind == "tensor"
+        and not use_callable_drift
+        and not callable(volatility)
+        and np.ndim(volatility) == 2
+        and is_diagonal_tensor(np.asarray(volatility))
+    )
+    if is_per_axis:
+        CoefficientField(volatility, None, "volatility", dimension=ndim).validate_tensor_psd(np.asarray(volatility))
+    use_tensor_diffusion = volatility_kind == "tensor" and not is_per_axis
     # `drift_free` is the caller's word that U forms no drift, so a U that would form one is refused, not dropped.
     if drift_free and U_solution_for_drift is not None and np.any(np.asarray(U_solution_for_drift, dtype=float) != 0.0):
         raise ValueError(
@@ -965,9 +979,6 @@ def solve_fp_nd_full_system(
     # Get grid spacing and geometry
     spacing = problem.geometry.get_grid_spacing()
     grid = problem.geometry  # Geometry IS the grid
-
-    # Is the drift a callable?
-    use_callable_drift = drift_field is not None and callable(drift_field)
 
     # A velocity goes to the implicit step as interface_velocity
     _velocity_array = velocity_field  # Store for per-timestep slicing
@@ -1048,8 +1059,10 @@ def solve_fp_nd_full_system(
         tensor_base = volatility
         sigma_base = None  # Not used for tensor diffusion
     else:
-        # Scalar diffusion: a scalar, a field, or a callable read per point.
-        if isinstance(volatility, numbers.Real):
+        # Scalar diffusion: a scalar, a field, or a callable read per point; or one diffusion per axis.
+        if is_per_axis:
+            sigma_base = np.asarray(volatility, dtype=float)
+        elif isinstance(volatility, numbers.Real):
             sigma_base = float(volatility)
         elif callable(volatility) or isinstance(volatility, np.ndarray):
             # Callable: evaluated per timestep. Array: spatially or spatiotemporally varying.
@@ -1153,6 +1166,8 @@ def solve_fp_nd_full_system(
             reads["drift_field"] = _velocity_array[min(k, _velocity_array.shape[0] - 1)]
         if use_tensor_diffusion:
             reads["the volatility tensor"] = _tensor_at_step(tensor_base, k, dt, M_current, grid, shape, ndim)
+        elif is_per_axis:
+            reads["volatility"] = sigma_base
         else:
             diffusion = problem.get_diffusion_coefficient_field(
                 override=sigma_base, field_name="volatility", dimension=ndim
@@ -1239,6 +1254,7 @@ def solve_fp_nd_full_system(
                 time=(k + 1) * dt,
                 outflow=out,
                 judge=judge,
+                volatility_kind="tensor" if is_per_axis else None,
             )
 
         M_next = step(reads, step_out)
@@ -1346,6 +1362,32 @@ def _where_in_a_read(read: Any, i: int, shape: tuple) -> str:
     return f"entry {tuple(int(j) for j in np.unravel_index(i, array.shape))} of its {array.shape}"
 
 
+def _refuse_a_step_past_the_explicit_limit(
+    A: np.ndarray, drift: np.ndarray, dt: float, grid: Any, shape: tuple[int, ...], n_steps: int
+) -> None:
+    """Refuse a forward Euler step longer than ``1 / max(2 sum_i A_ii / h_i^2 + outflow)``, with `outflow_rate_nd`.
+
+    For constant coefficients that is the step's stability limit: the grid's checkerboard, on which the mixed derivative
+    vanishes, grows past it. For coefficients that vary it is the same limit frozen at the worst node. It does not make
+    the density non-negative, at a wall or where ``A`` has off-diagonal entries (#2413).
+
+    A rate that is not finite is not judged: the read behind it is named where the density comes out non-finite.
+    """
+    h = np.asarray(grid.get_grid_spacing(), dtype=float)
+    rate = np.sum(2.0 * np.diagonal(A, axis1=-2, axis2=-1) / h**2, axis=-1) + outflow_rate_nd(drift, grid, shape)
+    worst = float(np.max(rate))
+    if not math.isfinite(worst) or dt * worst <= 1.0 + 1e-12:
+        return
+    node = tuple(int(i) for i in np.unravel_index(int(np.argmax(rate)), shape))
+    raise ValueError(
+        f"FPFDMSolver steps this volatility tensor by forward Euler, and dt={dt:.3g} is past the step's limit "
+        f"{1.0 / worst:.3g} at node {node}: 1 / (2 sum_i A_ii / h_i^2 + the upwind outflow, sum_i |b_i| / h_i), with "
+        f"A = 1/2 Sigma Sigma^T and b the drift. Past it the density can oscillate from node to node with a growing "
+        f"amplitude. At this drift Nt >= {math.ceil(n_steps * dt * worst)} meets it. A constant diagonal tensor whose "
+        f"drift is no callable is stepped implicitly and has no such limit."
+    )
+
+
 def solve_timestep_tensor_explicit(
     M_current: np.ndarray,
     U_current: np.ndarray | None,
@@ -1440,6 +1482,10 @@ def solve_timestep_tensor_explicit(
     D_tensor = np.asarray(diffusion_from_volatility(Sigma, kind="tensor"))
     if D_tensor.ndim > 2:
         D_tensor = shared_at_repeated_endpoints(D_tensor, periodic_axis_spans(grid), shape)
+    if drift is None:
+        drift = drift_from_value_function(U_current, coupling_coefficient, grid)
+    if judge:
+        _refuse_a_step_past_the_explicit_limit(D_tensor, drift, dt, grid, shape, problem.Nt)
     if D_tensor.ndim == 2:
         # a constant A: d_i d_j(A_ij m) is div(A grad m), the kernel's own form
         diffusion_term = apply_diffusion(M_current, D_tensor, list(spacing), bc=boundary_conditions, geometry=grid)
@@ -1458,28 +1504,11 @@ def solve_timestep_tensor_explicit(
             {pair: unit_operator(*pair) for pair in pairs}, {(i, j): D_tensor[..., i, j] for i, j in pairs}
         )(M_current)
 
-    # Compute advection term: div(alpha * m)
-    # Use upwind scheme from fp_fdm_advection module
-    if drift is not None:
-        # Direct drift provided (standalone FP mode). The boundary conditions are passed, since none reads as periodic,
-        # and the divergence is the conservative one, with no advective flux through a no-flux wall.
-        advection_term = compute_advection_from_drift_nd(
-            M_current,
-            drift,
-            grid,
-            bc=boundary_conditions,
-            mass_conservative=True,
-        )
-    else:
-        # MFG coupled mode: derive drift from U. The divergence is the conservative one, as above.
-        advection_term = compute_advection_term_nd(
-            M_current,
-            U_current,
-            coupling_coefficient,
-            grid,
-            boundary_conditions,
-            mass_conservative=True,
-        )
+    # Advection term div(alpha * m), upwind. The boundary conditions are passed, since none reads as periodic, and the
+    # divergence is the conservative one, with no advective flux through a no-flux wall.
+    advection_term = compute_advection_from_drift_nd(
+        M_current, drift, grid, bc=boundary_conditions, mass_conservative=True
+    )
 
     # Explicit Forward Euler update
     M_next = M_current + dt * (diffusion_term - advection_term)
@@ -1509,6 +1538,7 @@ def solve_timestep_full_nd(
     time: float | None = None,
     outflow: dict[str, float] | None = None,
     judge: bool = True,
+    volatility_kind: str | None = None,
 ) -> np.ndarray:
     """
     Solve one timestep of the full nD FP equation, for the level at ``time``: the time at which a Dirichlet value is
@@ -1526,8 +1556,9 @@ def solve_timestep_full_nd(
         Problem definition
     dt : float
         Time step
-    volatility : float
-        SDE volatility σ (the diffusion is D = σ²/2)
+    volatility : float or np.ndarray
+        SDE volatility σ (the diffusion is D = σ²/2): one number, one per node, or with ``volatility_kind="tensor"`` a
+        constant diagonal Σ, whose entry i gives the diffusion along axis i
     coupling_coefficient : float
         Coupling coefficient for drift term
     spacing : tuple[float, ...]
@@ -1634,13 +1665,18 @@ def solve_timestep_full_nd(
     # same rows are the Ito branch's. The scalar path assembles none, and neither does an array that does not vary over
     # every node: it does not vary over the nodes the step reads either.
     unit_rows: tuple[list[int], list[int], list[float]] = ([], [], [])
-    if isinstance(volatility, np.ndarray) and volatility_varies(volatility, np.arange(volatility.size)):
+    unit_diffusion = (0.5,) * ndim
+    if (
+        volatility_kind != "tensor"
+        and isinstance(volatility, np.ndarray)
+        and volatility_varies(volatility, np.arange(volatility.size))
+    ):
         unit_u = np.zeros_like(u_flat)
         for flat_idx, (kind, _) in enumerate(kinds):
             multi_idx = multi_indices[flat_idx]
             if kind == "wall":
                 _BOUNDARY_HANDLERS[advection_scheme](
-                    *unit_rows, flat_idx, multi_idx, shape, ndim, np.inf, 1.0, 0.0, spacing, unit_u, grid
+                    *unit_rows, flat_idx, multi_idx, shape, ndim, np.inf, unit_diffusion, 0.0, spacing, unit_u, grid
                 )
             elif kind == "interior":
                 _INTERIOR_HANDLERS[advection_scheme](
@@ -1650,7 +1686,7 @@ def solve_timestep_full_nd(
                     shape,
                     ndim,
                     np.inf,
-                    1.0,
+                    unit_diffusion,
                     0.0,
                     spacing,
                     unit_u,
@@ -1662,12 +1698,18 @@ def solve_timestep_full_nd(
         varying_sigma = False
     zero_u = np.zeros_like(u_flat) if varying_sigma else u_flat
 
-    def local_sigma(multi_idx: tuple[int, ...]) -> float:
-        if varying_sigma:
-            return 0.0
-        if isinstance(volatility, np.ndarray):
-            return float(volatility[multi_idx])
-        return volatility
+    one_diffusion: tuple[float, ...] | None = None  # D per axis, where it is one for every node
+    if varying_sigma:
+        one_diffusion = (0.0,) * ndim
+    elif volatility_kind == "tensor":
+        one_diffusion = tuple(float(diffusion_from_volatility(s)) for s in np.diag(volatility))
+    elif not isinstance(volatility, np.ndarray):
+        one_diffusion = (float(diffusion_from_volatility(volatility)),) * ndim
+
+    def local_diffusion(multi_idx: tuple[int, ...]) -> tuple[float, ...]:
+        if one_diffusion is not None:
+            return one_diffusion
+        return (float(diffusion_from_volatility(float(np.asarray(volatility)[multi_idx]))),) * ndim
 
     def add_wall_rows(
         rows: tuple[list, list, list], unit: tuple[list, list, list], flat_idx: int, multi_idx: tuple[int, ...]
@@ -1681,7 +1723,7 @@ def solve_timestep_full_nd(
             shape,
             ndim,
             dt,
-            local_sigma(multi_idx),
+            local_diffusion(multi_idx),
             coupling_coefficient,
             spacing,
             u_flat,
@@ -1690,7 +1732,7 @@ def solve_timestep_full_nd(
         )
         if varying_sigma and unit is not unit_rows:  # the kept rows' unit stencil is assembled once, above
             _BOUNDARY_HANDLERS[advection_scheme](
-                *unit, flat_idx, multi_idx, shape, ndim, np.inf, 1.0, 0.0, spacing, zero_u, grid
+                *unit, flat_idx, multi_idx, shape, ndim, np.inf, unit_diffusion, 0.0, spacing, zero_u, grid
             )
 
     def with_ito(matrix: sparse.csr_matrix, unit: tuple[list, list, list]) -> sparse.csr_matrix:
@@ -1733,7 +1775,7 @@ def solve_timestep_full_nd(
                 shape,
                 ndim,
                 dt,
-                local_sigma(multi_idx),
+                local_diffusion(multi_idx),
                 coupling_coefficient,
                 spacing,
                 u_flat,

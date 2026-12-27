@@ -1049,7 +1049,7 @@ def test_the_fp_fdm_tensor_route_refuses_an_explicit_placed_exit_for_its_own_rea
                 solver.solve_fp_system(
                     np.ones((N, N)),
                     potential_field=np.zeros((3, N, N)),
-                    volatility=np.diag([0.04, 0.02]),
+                    volatility=np.broadcast_to(np.diag([0.04, 0.02]), (N, N, 2, 2)),
                     volatility_kind="tensor",
                 )
 

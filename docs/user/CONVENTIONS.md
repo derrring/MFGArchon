@@ -815,8 +815,8 @@ Two channels, and each FP solver declares which one it reads (`_drift_convention
   any separable $H$. A solver that forms $-c\,\nabla u$ gets it as a velocity only on a closed
   set: a tensor grid periodic on every axis or on none, whose every face is `NO_FLUX`, `DIRICHLET` or
   `FLUX`, handed the density trajectory of shape `(Nt + 1, *grid shape)`, one
-  population above 1-D. Where FP-FDM's step reads no velocity (the tensor-diffusion path of a
-  tensor volatility, or a scheme other than `divergence_upwind`), its #1632 guard refuses the
+  population above 1-D. Where FP-FDM's step reads no velocity (a tensor volatility that is not
+  a constant diagonal, or a scheme other than `divergence_upwind`), its #1632 guard refuses the
   velocity at the first FP solve, after one HJB solve, naming why. In 1-D a multi-population solve
   reads each population at its own density (#2335). #2904's and #2915's censuses measure FP-FDM's velocity route equal to its value-function
   route on each of those wall kinds (#2908, #2915).
@@ -1055,7 +1055,7 @@ construction; an override's shape is checked by the solver that reads it.
 
 | solver | accepts |
 |---|---|
-| FP-FDM | every kind, except a tensor that is not symmetric |
+| FP-FDM | every kind, except a tensor that is not symmetric. With a Dirichlet wall: a scalar, a field, a scalar-valued callable or a constant diagonal tensor, and no callable drift |
 | FP-particle | a scalar on the grid-drift path; on the callable-drift path also a field, a constant or per-point tensor and a per-point callable, but not a callable tensor |
 | HJB-FDM | a scalar, a field, a scalar-valued callable, or a tensor only as a constant diagonal $\Sigma$ (none in 1-D) |
 | HJB semi-Lagrangian | a scalar, or a constant $(d, d)$ tensor; a per-solve override only if it equals the problem's |

@@ -23,7 +23,7 @@
 {"path": "alg/numerical/fp_solvers/fp_fdm.py", "qualname": "FPFDMSolver.build_advection_operator", "type": "TypeError", "members": 1, "raises": 1},
 {"path": "alg/numerical/fp_solvers/fp_fdm.py", "qualname": "FPFDMSolver.solve_fp_step_adjoint_mode", "type": "NotImplementedError", "members": 3, "raises": 3},
 {"path": "alg/numerical/fp_solvers/fp_fdm.py", "qualname": "FPFDMSolver.solve_fp_system", "type": "NotImplementedError", "members": 1, "raises": 1},
-{"path": "alg/numerical/fp_solvers/fp_fdm_advection.py", "qualname": "compute_advection_from_drift_nd", "type": "ValueError", "members": 1, "raises": 1},
+{"path": "alg/numerical/fp_solvers/fp_fdm_advection.py", "qualname": "_velocity_field", "type": "ValueError", "members": 1, "raises": 1},
 {"path": "alg/numerical/fp_solvers/fp_fdm_time_stepping.py", "qualname": "_refuse_flux_off_the_implicit_step", "type": "NotImplementedError", "members": 1, "raises": 1},
 {"path": "alg/numerical/fp_solvers/fp_fdm_time_stepping.py", "qualname": "_refuse_partial_periodic", "type": "NotImplementedError", "members": 1, "raises": 1},
 {"path": "alg/numerical/fp_solvers/fp_fdm_time_stepping.py", "qualname": "solve_fp_nd_full_system", "type": "TypeError", "members": 1, "raises": 1},
