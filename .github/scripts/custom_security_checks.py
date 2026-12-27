@@ -39,7 +39,6 @@ class CustomSecurityChecker:
         self.check_pickle_security()
         self.check_file_operations()
         self.check_configuration_security()
-        self.check_plugin_security()
         self.check_test_security_patterns()
 
         # Generate report
@@ -300,51 +299,6 @@ class CustomSecurityChecker:
             except Exception as e:
                 print(f"Warning: Could not read {config_file}: {e}")
 
-    def check_plugin_security(self):
-        """Check for plugin system security issues."""
-        print("🔌 Checking plugin security...")
-
-        plugin_files = list(self.package_root.rglob("*plugin*.py"))
-
-        for plugin_file in plugin_files:
-            try:
-                content = self._read(plugin_file)
-
-                # Check for dynamic imports without validation
-                dynamic_import_patterns = [
-                    (r"importlib\.import_module\([^)]*\)", "Dynamic import without validation"),
-                    (r"__import__\([^)]*\)", "Dynamic __import__ usage"),
-                    (r"exec\([^)]*\)", "exec() usage in plugin system"),
-                    (r"eval\([^)]*\)", "eval() usage in plugin system"),
-                ]
-
-                for pattern, message in dynamic_import_patterns:
-                    matches = re.finditer(pattern, content)
-                    for match in matches:
-                        line_num = content[: match.start()].count("\n") + 1
-
-                        # Check for validation nearby
-                        surrounding_context = self._get_surrounding_context(content, line_num, 10)
-                        has_validation = any(
-                            keyword in surrounding_context.lower()
-                            for keyword in ["validate", "check", "verify", "whitelist", "allowlist"]
-                        )
-
-                        severity = "medium" if has_validation else "high"
-                        self.findings.append(
-                            {
-                                "type": "plugin_security",
-                                "severity": severity,
-                                "file": str(plugin_file),
-                                "line": line_num,
-                                "pattern": pattern,
-                                "message": f"{message} - ensure proper validation",
-                            }
-                        )
-
-            except Exception as e:
-                print(f"Warning: Could not read {plugin_file}: {e}")
-
     def check_test_security_patterns(self):
         """Check for security anti-patterns in test files."""
         print("🧪 Checking test security patterns...")
@@ -496,10 +450,6 @@ class CustomSecurityChecker:
         if "pickle_security" in types_found:
             recommendations.append("🥒 Validate pickle sources and consider safer serialization formats")
             recommendations.append("🔐 Implement signature verification for serialized data")
-
-        if "plugin_security" in types_found:
-            recommendations.append("🔌 Add plugin validation and sandboxing")
-            recommendations.append("📋 Implement plugin allowlist/blocklist mechanisms")
 
         if "input_validation" in types_found:
             recommendations.append("🛡️ Add comprehensive input validation to public functions")

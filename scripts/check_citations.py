@@ -75,8 +75,7 @@ THE RATCHET IS ON WHICH CLAIMS DRIFTED, AND ON TWO COUNTS BESIDE THEM
 The baseline records WHICH citations are drifted, keyed on the resolved target and the symbols the
 prose names beside it. Counts alone were satisfied by a compensating pair -- two rows hidden, two
 fresh ones added, gate green. `check_single_source` and `capability_matrix` pin identities for the
-same reason; `check_doc_api` is bidirectional on counts, and `check_fail_fast` is warn-only rather
-than a gate.
+same reason; `check_fail_fast` is warn-only rather than a gate.
 
 The counts stay beside the identities because neither subsumes the other. Two sentences in one file
 citing the same target line collapse to one key, so a second drifted citation does not enlarge the
@@ -113,8 +112,7 @@ a PASSING baseline. `test_this_file_contributes_no_adjudicable_citation` is that
 circular: it is the instrument judging one ordinary input file, the same shape as the
 shipped-baseline test.
 
-`CHANGELOG.md` is exempt, on the same reasoning `check_doc_api.py` uses: an entry describing a
-v0.16 line is correct as of then. `archive/` likewise.
+`CHANGELOG.md` is exempt: an entry describing a v0.16 line is correct as of then. `archive/` likewise.
 
 `changelog.d/` fragments are NOT exempt, and the asymmetry is deliberate rather than an oversight:
 a citation is judged while it can still be fixed, and a fragment is editable where a released entry
@@ -454,8 +452,7 @@ def self_test(root: Path) -> int:
     """Build a tree whose every category MUST be reported, and require each to fire.
 
     Several distinct shapes per category, not one: a narrowing that still fires once on a
-    single-shape control passes it while having gone half blind (#1761, quoted in
-    `scripts/check_doc_api.py`). The negative control is the two `anchored` shapes -- a checker that
+    single-shape control passes it while having gone half blind (#1761). The negative control is the two `anchored` shapes -- a checker that
     reports everything as drifted is as useless as one that reports nothing.
     """
     import tempfile

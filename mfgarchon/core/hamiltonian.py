@@ -325,7 +325,9 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
         Returns
         -------
         tuple[float, float] | None
-            ``(a_min, a_max)`` when A is a box, ``None`` when A = R^d.
+            ``(a_min, a_max)`` when A is the box [a_min, a_max]^d, one interval for every component; ``None`` when
+            A = R^d. For another set, the interval of the smallest such box that contains it
+            (docs/user/CONVENTIONS.md § The control set); that box is larger than A, and a search over it overshoots H.
 
         Notes
         -----
@@ -456,17 +458,18 @@ class QuadraticControlCost(ControlCostBase):
 
 class L1ControlCost(ControlCostBase):
     """
-    Bounded bang-bang control: L(alpha) = lambda * |alpha| + I_{|alpha|<=1}.
+    Bounded bang-bang control: L(alpha) = lambda * sum_i |alpha_i| on the box |alpha_i| <= 1.
 
-    Models minimum fuel/effort with bounded control magnitude.
-    The control is bang-bang: alpha* in {-1, 0, +1}.
+    Models minimum fuel/effort with each component of the control bounded on its own, so in d dimensions the
+    Euclidean speed reaches sqrt(d) (docs/user/CONVENTIONS.md § The control set).
+    Each component of the control is bang-bang: alpha*_i in {-1, 0, +1}.
 
-    - Lagrangian: L(alpha) = lambda * |alpha| for |alpha| <= 1
-    - Hamiltonian: H(p) = max(|p| - lambda, 0)  -- finite for all p
-    - Optimal control: alpha* = -sign(p) if |p| > lambda, else 0
+    - Lagrangian: L(alpha) = lambda * sum_i |alpha_i| where every |alpha_i| <= 1, else +inf
+    - Hamiltonian: H(p) = sum_i max(|p_i| - lambda, 0)  -- finite for all p
+    - Optimal control: alpha*_i = -sign(p_i) if |p_i| > lambda, else 0
 
     NOTE: This models bounded bang-bang, not unbounded L1. The unbounded
-    case (L = lambda*|alpha|, alpha in R) gives H = indicator (0 or +inf),
+    case (alpha in R^d) gives H = indicator (0 or +inf),
     which is numerically unusable. The bounded interpretation is consistent
     with optimal_control() returning +/-1.
 
@@ -517,7 +520,7 @@ class L1ControlCost(ControlCostBase):
         return self._lambda * np.sum(np.abs(alpha), axis=-1)
 
     def effective_domain(self) -> tuple[float, float]:
-        """A = [-1, 1]. The bang-bang bound, matching optimal_control()'s +/-1.
+        """A = [-1, 1]^d, each component on its own. The bang-bang bound, matching optimal_control()'s +/-1.
 
         This is the class's modelling choice (see the class docstring): the
         unbounded L1 cost has an indicator Hamiltonian and is numerically
@@ -536,14 +539,16 @@ class L1ControlCost(ControlCostBase):
 
 class BoundedControlCost(ControlCostBase):
     """
-    Bounded control with quadratic cost: L(alpha) = lambda/2 * |alpha|^2, |alpha| <= alpha_max.
+    Quadratic cost with each component of the control bounded: L(alpha) = lambda/2 * |alpha|^2, |alpha_i| <= alpha_max.
 
-    Models speed-limited agents. Quadratic in the interior, saturates at bounds.
+    The control set is the box [-alpha_max, alpha_max]^d. In one dimension that is a limit on the speed; in d
+    dimensions the Euclidean speed reaches sqrt(d) * alpha_max. A limit on the Euclidean speed is another cost, which
+    docs/user/CONVENTIONS.md § The control set writes. Quadratic in the interior, saturates at the bounds.
 
-    - Lagrangian: L(alpha) = lambda/2 * |alpha|^2 for |alpha| <= alpha_max, else +inf
-    - Hamiltonian: H(p) = |p|^2/(2*lambda) for |p| <= lambda*alpha_max,
-                          alpha_max*|p| - lambda*alpha_max^2/2 beyond
-    - Optimal control: alpha* = clip(-p/lambda, -alpha_max, alpha_max)
+    - Lagrangian: L(alpha) = lambda/2 * |alpha|^2 where every |alpha_i| <= alpha_max, else +inf
+    - Hamiltonian: H(p) = sum_i h(p_i), with h(q) = q^2/(2*lambda) for |q| <= lambda*alpha_max,
+                          alpha_max*|q| - lambda*alpha_max^2/2 beyond
+    - Optimal control: alpha* = clip(-p/lambda, -alpha_max, alpha_max), per component
 
     Parameters
     ----------
@@ -552,7 +557,7 @@ class BoundedControlCost(ControlCostBase):
     lambda_ : float
         Control cost weight. Default 1.0.
     max_control : float
-        Maximum control magnitude alpha_max. Default 1.0. ``float("inf")`` means unbounded: the control is
+        The bound alpha_max on each component's magnitude. Default 1.0. ``float("inf")`` means unbounded: the control is
         ``-p/lambda``, as ``QuadraticControlCost``'s. NaN is refused (#2974).
 
     Examples
@@ -617,7 +622,7 @@ class BoundedControlCost(ControlCostBase):
         return 0.5 * self._lambda * np.sum(alpha**2, axis=-1)
 
     def effective_domain(self) -> tuple[float, float]:
-        """A = [-max_control, max_control]."""
+        """A = [-max_control, max_control]^d, each component on its own."""
         return (-self.max_control, self.max_control)
 
     def proximal(self, tau: float, z: np.ndarray) -> np.ndarray:

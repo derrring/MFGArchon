@@ -38,10 +38,6 @@ project:
         - file: user/tutorial_network_mfg.md
         - file: user/particle_interpolation.md
 
-    - title: Advanced Topics
-      children:
-        - file: user/guides/plugin_development.md
-
     - title: Reference
       children:
         - file: user/CONVENTIONS.md

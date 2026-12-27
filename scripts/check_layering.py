@@ -91,9 +91,7 @@ a call of a method named ``import_module``; and any module-level binding of ``__
 bodies of defs and classes. Their sites are listed in ``DYNAMIC_SITES`` by module and mechanism: a mechanism new to a
 module is reported, a further site of a listed mechanism in that module is not, and no site's imports are followed.
 Other loaders are not detected (#2945), such as ``pkgutil.resolve_name``, ``runpy``, ``exec`` of import text, or a
-``__getattr__`` bound through ``globals()``. The package's own code uses two of them, ``entry_point.load()`` and
-``spec_from_file_location`` with ``exec_module``, both in ``core/plugin_system.py``: they load plugin code from
-outside the package, and #2938's stage 4 deletes that module.
+``__getattr__`` bound through ``globals()``.
 
 **Limits.** A ``type``-position import of a name its source binds only under ``TYPE_CHECKING`` is reported as
 unresolved (not found), not followed to the type binding. A symlinked directory under the package is not walked.
@@ -181,7 +179,6 @@ EDGE_EXCEPTIONS: tuple[tuple[str, str, str, str, str], ...] = (
     # model -> entry
     ("mfgarchon.core.mfg_problem", "mfgarchon.factory", "function", "#2938 stage 4", "problem.solve() orchestrates the solve"),
     ("mfgarchon.core.mfg_problem", "mfgarchon.factory.scheme_factory", "function", "#2938 stage 4", "problem.solve() orchestrates the solve"),
-    ("mfgarchon.core.plugin_system", "mfgarchon", "function", "#2938 stage 4", "plugin_system imports the package; stage 4 deletes the module"),
 )  # fmt: skip
 
 # (importing module, module imported from, name, position, the condition that binds the name or the loader that
@@ -224,7 +221,6 @@ UNRESOLVED_EXCEPTIONS: tuple[tuple[str, str, str, str, str], ...] = (
 # line and no count (#2938): a mechanism new to a module is reported, but a further site of a listed mechanism in the
 # same module is not, and no site's imports are followed.
 DYNAMIC_SITES: tuple[tuple[str, str], ...] = (
-    ("mfgarchon.core.plugin_system", "import_module"),
     ("mfgarchon.geometry", "__import__"),
     ("mfgarchon.geometry.boundary", "__getattr__"),
     ("mfgarchon.geometry.boundary", "import_module"),
