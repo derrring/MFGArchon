@@ -336,8 +336,8 @@ class Model:
         hamiltonian: H(t, x, p, m) -- Hamiltonian formulation.
         lagrangian: L(t, x, alpha, m) -- Lagrangian formulation.
         volatility: The SDE volatility Sigma in dX = alpha dt + Sigma dW -- a float, an array
-            (which needs ``volatility_kind``), or a callable. Not the PDE diffusion, which is
-            A = 1/2 Sigma Sigma^T and is derived from it (#2375 ruling 6).
+            (which needs ``volatility_kind``), or a callable; ``None`` is refused. Not the PDE
+            diffusion, which is A = 1/2 Sigma Sigma^T and is derived from it (#2375 ruling 6).
         volatility_kind: For an array volatility, ``"field"`` (isotropic per-point sigma) or
             ``"tensor"`` (a square ``(d, d)`` matrix, or ``(*grid, d, d)`` per point; a non-square
             matrix is refused). Required for an array.
@@ -382,8 +382,15 @@ class Model:
 
     def refuse_what_is_not_bound(self) -> None:
         """The refusals of what a problem cannot bind, read at construction (#1642): a ``coupling_cost`` or
-        ``terminal_coupling`` that is not a `CouplingCost`, and a ``drift_field``, which no solver reads (#2678). A
-        ``Model`` is frozen, so a problem binds the fields these refusals read (#3018 stage 2, line 67)."""
+        ``terminal_coupling`` that is not a `CouplingCost`, a ``drift_field``, which no solver reads (#2678), and a
+        ``volatility`` of ``None``, which states none (#3218). A ``Model`` is frozen, so a problem binds the fields these
+        refusals read (#3018 stage 2, line 67)."""
+        if self.volatility is None:
+            raise TypeError(
+                "Model(volatility=None) states no volatility. Give a real number, an array with volatility_kind=, or a "
+                "callable; volatility=0 is deterministic dynamics, and leaving the argument out takes the default, "
+                f"{type(self).volatility}."
+            )
         if self.drift_field is not None:
             raise ValueError(f"Model(drift_field=...) is refused. {UNREAD_DRIFT}")
         for field in ("coupling_cost", "terminal_coupling"):
