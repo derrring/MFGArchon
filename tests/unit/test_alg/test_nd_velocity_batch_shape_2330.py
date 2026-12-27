@@ -88,7 +88,10 @@ def _velocity(hamiltonian, cross_density=None):
         xf, yf = x + 0.5 * spacing[0] * (d == 0), y + 0.5 * spacing[1] * (d == 1)
         p = (SLOPES[0] + TWIST * yf + 0.1 * steps, np.broadcast_to(SLOPES[1] + TWIST * xf, U.shape))
         q = p[d] - shift[d] * (xf, yf)[d]
-        m_face = 0.5 * (density + np.roll(density, -1, axis=d + 1))
+        # Row n is the velocity of the FP step from t_n, and reads the density HJB step n reads, M[n + 1]; the last
+        # row starts no step and reads the last level.
+        read = np.stack([density[min(n + 1, len(density) - 1)] for n in range(len(density))])
+        m_face = 0.5 * (read + np.roll(read, -1, axis=d + 1))
         component = -q / (1 + LAM * m_face)
         last = [slice(None)] * 3
         last[d + 1] = -1

@@ -356,15 +356,22 @@ def _remembered(fn: Callable[..., Any], slots: Slots, role: str) -> BoundCallabl
     return BoundCallable(fn, state.passes, role, slots=slots, state=state)
 
 
-def evaluate_solver_source(source_term: Callable[..., Any], *, t: Any, x: Any, dimension: int) -> Any:
+def evaluate_solver_source(
+    source_term: Callable[..., Any], *, t: Any, x: Any, dimension: int, hjb_step: int | None = None
+) -> Any:
     """A solver's ``source_term`` at ``(t, x)``: the one place a solver evaluates the source it was handed (#2875).
 
     A closure the library composed is called with the solver's own ``x``, since it is not a user input: what it wraps reads
     its own door, and it is not checked, so the fresh one a coupler builds per Picard iteration adds no calls. Anything else
     reads ``x`` as a coordinate tuple. A constant holds at every point, so every solver gets one value per point.
+
+    An HJB solver says which step reads the source, ``hjb_step``, since the times its steps evaluate at differ between
+    solvers and do not name the step. The step goes to every source defined in the library, which takes the density from
+    it (`density_the_hjb_step_reads`) or says that it holds none, and to no other: a source the user wrote is called at
+    ``(t, x)``.
     """
     if _defined_by_the_library(source_term):
-        result = source_term(t, x)
+        result = source_term(t, x) if hjb_step is None else source_term(t, x, hjb_step=hjb_step)
     else:
         result = _remembered(source_term, SOLVER_SOURCE_SLOTS, "source_term")(t=t, x=coordinate_tuple(x, dimension))
     if np.size(result) == 1:

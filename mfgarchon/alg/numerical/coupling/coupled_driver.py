@@ -89,7 +89,8 @@ class FixedPointStep:
     overrides (``volatility``, ``volatility_kind``, ``drift_field``) and its solvers' signatures
     (``_init_solver_signatures``). ``order`` is ``"gauss_seidel"`` or
     ``"jacobi"``. ``site`` names the route in the guards' warnings. ``fp_solve``, when given, replaces the FP half's
-    hand-off: Block's ``adjoint_mode`` solves the FP with the transposed HJB operator (#622).
+    hand-off: Block's ``adjoint_mode`` solves the FP with the transposed HJB operator (#622). It is handed m(0), the U
+    the FP half reads, and the density this evaluation's HJB half was handed.
     """
 
     def __init__(
@@ -100,7 +101,7 @@ class FixedPointStep:
         *,
         order: str,
         site: str,
-        fp_solve: Callable[[NDArray, NDArray], NDArray] | None = None,
+        fp_solve: Callable[[NDArray, NDArray, NDArray], NDArray] | None = None,
     ) -> None:
         if order not in ("gauss_seidel", "jacobi"):
             raise ValueError(f"FixedPointStep: order is 'gauss_seidel' or 'jacobi', not {order!r}")
@@ -130,7 +131,7 @@ class FixedPointStep:
         ``potential_field`` nor ``drift_field`` (`solver_signature`)."""
         M_initial = self.state.m0
         if self.fp_solve is not None:
-            return call_handed(self.fp_solve, M_initial, U_for_fp)
+            return call_handed(self.fp_solve, M_initial, U_for_fp, M_in)
         it = self.iterator
         kwargs = it._build_fp_kwargs(M=M_in, U=U_for_fp, volatility=it.volatility, volatility_kind=it.volatility_kind)
         drift_kwargs = resolve_fp_drift_kwargs(

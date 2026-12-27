@@ -27,10 +27,9 @@ field is active.
 
 Conventions (mirrored verbatim from the prior ``FixedPointIterator`` copy):
 
-- **Time-``t`` slicing** of the bound density / value iterates via
-  :func:`graph_coupling._get_time_slice` (round-to-nearest index), so a
-  time-dependent source sees ``m[k]`` / ``v[k]``, not the full ``(Nt+1, Nx)``
-  array (Issue #1285).
+- **One level** of the bound density and value iterates, not the full ``(Nt+1, Nx)`` array (Issue #1285). The HJB
+  source reads the density of the step the solver names (`density_the_hjb_step_reads`), and ``v`` at the level its
+  ``t`` rounds to (:func:`graph_coupling._get_time_slice`). The FP source reads both at the level ``t`` rounds to.
 - **Nonlocal term** applied as ``s += nonlocal_operator @ v_t`` with ``v_t`` the
   time-``t`` slice of the value function (Issue #1259), matching
   ``graph_mfg_solver``'s sign convention.
@@ -70,6 +69,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
+from mfgarchon.alg.numerical.hjb_solvers.base_hjb import density_the_hjb_step_reads
 from mfgarchon.core.mfg_problem import (
     CouplingBinding,
     _call_problem_source,
@@ -151,16 +151,19 @@ def _problem_hjb_source_terms(
     dt: float,
     binding: CouplingBinding | None = None,
     reader: str | None = None,
+    *,
+    hjb_step: int,
 ) -> dict[str, NDArray]:
     """The convention-bearing HJB source terms shared by every coupler (Issue #1382).
 
-    Returns a dict with the present problem-level HJB source contributions evaluated
-    at the time-``t`` slices: ``"source"`` = ``source_term_hjb(t, x, v_t, m_t)`` with
-    ``v_t`` the value-function slice (NOT zero), ``"nonlocal"`` =
-    ``nonlocal_operator @ v_t``, and ``"coupling"`` = the bound coupling cost's
-    ``delta F / delta m`` at ``m_t`` (`_coupling_part`). This is the single source of the ``v_t`` convention
-    for both the grid couplers (``compose_hjb_source``) and ``graph_mfg_solver``, so a
-    ``v``-dependent source cannot silently diverge between paths.
+    Returns a dict with the present problem-level HJB source contributions: ``"source"`` =
+    ``source_term_hjb(t, x, v_t, m)`` with ``v_t`` the value-function slice (NOT zero), ``"nonlocal"`` =
+    ``nonlocal_operator @ v_t``, and ``"coupling"`` = the bound coupling cost's ``delta F / delta m`` at ``m``
+    (`_coupling_part`). ``m`` is the density HJB step ``hjb_step`` reads (`density_the_hjb_step_reads`), whatever
+    time the solver evaluates the source at. ``v_t`` is the value function at the level ``t`` rounds to: the level of
+    t_n in HJB-FDM, HJB-GFDM and the weak form, of t_{n+1} in HJB-SL, and of the stage time in HJB-WENO. This is the
+    single source of both conventions for the grid couplers (``compose_hjb_source``) and ``graph_mfg_solver``, so a
+    source cannot silently diverge between paths.
 
     Named (dict) so a consumer can tell the parts apart; their insertion order, source then coupling then
     nonlocal, is the one order every consumer sums them in (``compose_hjb_source``, ``GraphMFGSolver``).
@@ -178,7 +181,7 @@ def _problem_hjb_source_terms(
     needs_v = "source_term_hjb" in fields or "nonlocal_operator" in fields
     v_t = _get_time_slice(u_current, t, dt) if needs_v else None
     needs_m = "source_term_hjb" in fields or "coupling_cost" in fields
-    m_t = _get_time_slice(m_current, t, dt) if needs_m else None
+    m_t = density_the_hjb_step_reads(m_current, hjb_step) if needs_m else None
     if "source_term_hjb" in fields:
         out["source"] = _call_problem_source(problem, "source_term_hjb", t=t, x=x, m=m_t, v=v_t)
     if "coupling_cost" in fields:
@@ -195,16 +198,17 @@ def compose_hjb_source(
     u_current: NDArray,
     binding: CouplingBinding | None = None,
     reader: str | None = None,
-) -> Callable[[float, NDArray], NDArray] | None:
+) -> ComposedHJBSource | None:
     """Compose problem-level HJB source terms into a solver-level callable.
 
     Composes the parts `hjb_source_fields` names -- ``source_term_hjb``, the bound
     coupling cost, ``nonlocal_operator`` -- binds the current density ``m_current``
-    and value function ``u_current``, and returns a ``(t, x) -> array`` closure.
+    and value function ``u_current``, and returns a callable an HJB solver reads at ``(t, x)`` in the step it
+    names (`ComposedHJBSource`).
 
     Args:
         problem: MFG problem definition carrying the extended PDE fields.
-        m_current: Density iterate ``(Nt+1, Nx)`` bound for time-``t`` slicing.
+        m_current: Density iterate ``(Nt+1, Nx)``, read at the level of the step (`density_the_hjb_step_reads`).
         u_current: Value-function iterate ``(Nt+1, Nx)`` bound for the nonlocal
             term's time-``t`` slicing.
         binding: The coupling cost's binding from the HJB solver the source is for (`CouplingBinding`). On a grid
@@ -232,9 +236,10 @@ def compose_hjb_source(
 class ComposedHJBSource:
     """The HJB source a problem declares, composed for a solver (`compose_hjb_source`).
 
-    Called at ``(t, x)`` it is the sum of its parts, in the one order every consumer sums them in. `parts` is the same
-    parts by the problem's field names, read through the same function (`_problem_hjb_source_terms`), so a reader that
-    meets a non-finite sum names the part that made it (#2975).
+    Called at ``(t, x)`` in HJB step ``hjb_step`` it is the sum of its parts, in the one order every consumer sums them
+    in. The step is required: a time does not say which step reads the source, and the density is the step's
+    (`density_the_hjb_step_reads`). `parts` is the same parts by the problem's field names, read through the same
+    function (`_problem_hjb_source_terms`), so a reader that meets a non-finite sum names the part that made it (#2975).
     """
 
     _FIELDS: ClassVar[dict[str, str]] = {
@@ -253,16 +258,16 @@ class ComposedHJBSource:
     ) -> None:
         self._problem, self._m, self._u, self._binding, self._reader = problem, m_current, u_current, binding, reader
 
-    def parts(self, t: float, x: Any) -> dict[str, NDArray]:
-        """The parts at ``(t, x)``, by the problem's field name: ``source_term_hjb``, ``coupling_cost``,
-        ``nonlocal_operator``, those the problem declares. ``x`` as a call reads it: `evaluate_solver_source` calls a
-        closure the library composed with the solver's own x."""
+    def parts(self, t: float, x: Any, *, hjb_step: int) -> dict[str, NDArray]:
+        """The parts at ``(t, x)`` in step ``hjb_step``, by the problem's field name: ``source_term_hjb``,
+        ``coupling_cost``, ``nonlocal_operator``, those the problem declares. ``x`` as a call reads it:
+        `evaluate_solver_source` calls a closure the library composed with the solver's own x."""
         raw = _problem_hjb_source_terms(
-            self._problem, self._m, self._u, t, x, self._problem.dt, self._binding, self._reader
+            self._problem, self._m, self._u, t, x, self._problem.dt, self._binding, self._reader, hjb_step=hjb_step
         )
         return {self._FIELDS[key]: value for key, value in raw.items()}
 
-    def __call__(self, t: float, x: NDArray) -> NDArray:
+    def __call__(self, t: float, x: NDArray, *, hjb_step: int) -> NDArray:
         # Source + nonlocal via the shared single-source primitive (Issue #1382). Order
         # [source, nonlocal] preserves byte-for-byte float-sum associativity with the pre-#1382
         # closure; the obstacle term that used to sit between them contributed
@@ -273,7 +278,7 @@ class ComposedHJBSource:
         # in: the coupling part (#1642) sits after the source, so a problem without it sums the other two in their
         # pre-#1642 order, bit for bit.
         parts = _problem_hjb_source_terms(
-            self._problem, self._m, self._u, t, x, self._problem.dt, self._binding, self._reader
+            self._problem, self._m, self._u, t, x, self._problem.dt, self._binding, self._reader, hjb_step=hjb_step
         )
         terms = list(parts.values())
         return sum(terms) if terms else np.zeros(x.shape[0])
