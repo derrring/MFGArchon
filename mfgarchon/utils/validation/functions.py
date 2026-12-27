@@ -90,11 +90,12 @@ def _call_h(fn: Any, x: Any, m: Any, p: Any, t: float = 0.0) -> Any:
     user callable goes through its binding (``HAMILTONIAN_SLOTS``), like every user callable the library accepts.
     """
     from mfgarchon.types.callable_protocols import HAMILTONIAN_SLOTS, _remembered, point_tuple, refuse_overridden
+    from mfgarchon.types.held import as_handed
 
     x = point_tuple(x)
     if _is_family_callable(fn):
         refuse_overridden(fn, HAMILTONIAN_SLOTS.order, role="Hamiltonian callable")
-        return fn(t=t, x=x, p=p, m=m)
+        return fn(t=t, x=x, p=as_handed(p), m=as_handed(m))
     return _remembered(fn, HAMILTONIAN_SLOTS, "Hamiltonian callable")(t=t, x=x, p=p, m=m)
 
 
