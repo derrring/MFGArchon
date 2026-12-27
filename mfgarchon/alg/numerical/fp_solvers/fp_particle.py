@@ -1844,14 +1844,19 @@ class FPParticleSolver(BaseFPSolver):
         quadratic ``SeparableHamiltonian``, which took the branch above, so the last line is a refusal and never
         multiplies. This is the one place a particle drift is formed from U, so the refusal reaches no other route.
         """
-        from mfgarchon.core.hamiltonian import SeparableHamiltonian, checked_control
+        from mfgarchon.core.hamiltonian import HEvalState, SeparableHamiltonian, checked_control
         from mfgarchon.utils.pde_coefficients import fp_drift_coefficient
 
         H = getattr(self.problem, "hamiltonian_class", None)
         if isinstance(H, SeparableHamiltonian):
             return checked_control(
-                H.optimal_control(
-                    x=coordinate_tuple(positions, self.problem.dimension), m=m_at_particles, p=grad_at_particles, t=t
+                H.evaluate_optimal_control(
+                    HEvalState(
+                        x=coordinate_tuple(positions, self.problem.dimension),
+                        m=m_at_particles,
+                        p=grad_at_particles,
+                        t=t,
+                    )
                 ),
                 grad_at_particles,
                 reader="FPParticleSolver",

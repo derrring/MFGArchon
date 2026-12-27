@@ -33,7 +33,8 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
     hjb_step_threshold,
 )
 from mfgarchon.alg.numerical.weak_form_discretization import time_mass
-from mfgarchon.types.callable_protocols import coordinate_tuple, evaluate_solver_source
+from mfgarchon.core.hamiltonian import HEvalState, checked_control
+from mfgarchon.types.callable_protocols import evaluate_solver_source
 from mfgarchon.utils.mfg_logging import get_logger
 from mfgarchon.utils.non_finite_read import refuse_a_non_finite_read
 from mfgarchon.utils.numerical.volatility import diffusion_from_volatility
@@ -314,24 +315,20 @@ class WeakFormHJBSolver(BaseHJBSolver):
         if condense:
             U_current[d_dofs] = d_vals
 
-        from mfgarchon.core.hamiltonian import checked_control
-
         pde_rows = np.zeros(N, dtype=bool)
         pde_rows[interior] = True
         for k in range(max_iterations):
             p_nodal = np.column_stack([self._apply_gradient_operator(d, U_current) for d in range(dim)])  # (N, dim)
 
-            H_vals = np.asarray(H_class(x=coordinate_tuple(x_grid, dim), m=m_n, p=p_nodal, t=t), dtype=float).ravel()
-            dH_dp = np.asarray(
-                checked_control(
-                    H_class.dp(x=coordinate_tuple(x_grid, dim), m=m_n, p=p_nodal, t=t),
-                    p_nodal,
-                    reader="WeakFormHJBSolver._solve_timestep_newton",
-                    source=H_class,
-                    m=m_n,
-                    method="dp",
-                ),
-                dtype=float,
+            state = HEvalState(x=x_grid, m=m_n, p=p_nodal, t=t)
+            H_vals = H_class.evaluate_H(state).ravel()
+            dH_dp = checked_control(
+                H_class.evaluate_dp(state),
+                p_nodal,
+                reader="WeakFormHJBSolver._solve_timestep_newton",
+                source=H_class,
+                m=m_n,
+                method="dp",
             )
 
             # K takes a constant to 0, so one is taken out of U first: the rounding of K @ U, which grows as the mesh is
@@ -568,14 +565,13 @@ class WeakFormHJBSolver(BaseHJBSolver):
                 rhs = (self._M_time / dt) @ U[n + 1]
                 if H_class is not None:
                     p_prev = self._nodal_gradient(U_coupling_prev[n])
-                    H_values = np.asarray(
-                        H_class(
-                            x=coordinate_tuple(self._disc.dof_coordinates, self._disc.dof_coordinates.shape[1]),
+                    H_values = H_class.evaluate_H(
+                        HEvalState(
+                            x=self._disc.dof_coordinates,
                             m=density_the_hjb_step_reads(M_density, n),
                             p=p_prev,
                             t=n * dt,
-                        ),
-                        dtype=float,
+                        )
                     ).ravel()
                     # MINUS. The canonical equation (the MFGProblem class docstring) is -u_t + H - (sigma^2/2) Lap(u) =
                     # S, so backward Euler gives (M_t/dt + D*K) U[n] = (M_t/dt) U[n+1] - M @ H: H moves to the RHS with

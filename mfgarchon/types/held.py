@@ -22,12 +22,27 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import Any
 
+import numpy as np
+
 #: The mark: the attribute a marked instance holds, with the reason its writes are refused as its value.
 _WRITES_REFUSED = "_writes_refused"
 #: The mark's value on an instance its own constructor sealed.
 _SEALED = "sealed at its construction"
 #: The mark's value on an object a problem's build or load marked.
 _HELD = "held by a built problem"
+
+
+def as_handed(value: Any) -> Any:
+    """``value`` as a body the user wrote is handed it: an array as a view that refuses a write, a tuple's entries too, so
+    a body that writes into one raises at its own line instead of changing an array the solve goes on with. The view
+    shares the array's memory: nothing is copied, and the library goes on writing into its own."""
+    if isinstance(value, tuple):
+        entries = tuple(map(as_handed, value))
+        return value if all(new is old for new, old in zip(entries, value, strict=True)) else type(value)(entries)
+    if isinstance(value, np.ndarray) and value.flags.writeable:
+        value = value.view()
+        value.flags.writeable = False
+    return value
 
 
 def _mark(obj: Any) -> str | None:

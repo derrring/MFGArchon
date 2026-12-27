@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol, runtime_checkable
 import numpy as np
 from numpy.typing import NDArray
 
-from mfgarchon.types.held import _RefusesWritesOnceBuilt, fill_cache
+from mfgarchon.types.held import _RefusesWritesOnceBuilt, as_handed, fill_cache
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
@@ -581,16 +581,6 @@ def _entry_at(
     return None
 
 
-def _copies(values: Mapping[str, Any]) -> dict[str, Any]:
-    """``values`` with every array copied, the coordinates in ``x`` too, as the type it was handed, so a body that writes into
-    one is read on what the door handed it each time, and one that reads a masked array's mask still finds it."""
-
-    def copied(value: Any) -> Any:
-        return value.copy() if isinstance(value, np.ndarray) else value
-
-    return {slot: tuple(map(copied, value)) if slot == "x" else copied(value) for slot, value in values.items()}
-
-
 def _coordinates_last(result: NDArray, shape: tuple[int, ...], d: int) -> NDArray:
     """A read that returns one value per coordinate with the coordinate axis first, as FP-FDM's drift does, with it last."""
     if result.ndim == len(shape) + 1 and result.shape == (d, *shape):
@@ -651,8 +641,7 @@ def _compare_reads(
     batch["x"] = tuple(entries)
     described = f"{name}, on a batch of {count} points"
     try:
-        # Copies, since a body may write into x or into a field it is handed, and the door reads it once more.
-        together = np.asarray(read(**_copies(batch)), dtype=float)
+        together = np.asarray(read(**batch), dtype=float)
     except _UNREADABLE as e:
         raise ValueError(f"{described}, raised {type(e).__name__}: {e}. {guidance}") from e
     together = _coordinates_last(together, shape, d)
@@ -671,7 +660,7 @@ def _compare_reads(
             if np.ndim(batch.get(slot)) > 0:
                 point[slot] = np.asarray(batch[slot])[index]
         try:
-            alone = np.asarray(read(**_copies(point)), dtype=float)
+            alone = np.asarray(read(**point), dtype=float)
         except _UNREADABLE as e:
             raise ValueError(f"{described}, one point at a time, raised {type(e).__name__}: {e}. {guidance}") from e
         alone = _coordinates_last(alone, shape, d)  # as a batch read may return it
@@ -739,7 +728,7 @@ def _compare_with_others_moved(
                 moved[slot] = own.reshape(count, *own.shape[len(shape) :])[source].reshape(own.shape)
         others = f"{described}, with other points moved"
         try:
-            again = np.asarray(read(**_copies(moved)), dtype=float)
+            again = np.asarray(read(**moved), dtype=float)
         except _UNREADABLE as e:
             raise ValueError(f"{others}, raised {type(e).__name__}: {e}. {guidance}") from e
         again = _coordinates_last(again, shape, len(entries))
@@ -785,7 +774,7 @@ class BoundCallable(_RefusesWritesOnceBuilt):
     def _read(self, **values: Any) -> Any:
         if isinstance(values.get("x"), MovingPoints) and not _defined_by_the_library(self.fn):
             values["x"] = tuple(values["x"])
-        return self.fn(**{slot: values[slot] for slot in self.passes})
+        return self.fn(**{slot: as_handed(values[slot]) for slot in self.passes})
 
     def check_on(self, values: Mapping[str, Any]) -> None:
         """Compare this body's batch and point reads on what ``values`` holds, unless they agreed there before (#2875, #3033). A

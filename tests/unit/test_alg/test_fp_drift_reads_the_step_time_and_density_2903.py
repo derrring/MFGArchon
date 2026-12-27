@@ -16,10 +16,6 @@ convention already, and are the controls here.
   is the returned density read at the recorded particles by `np.interp` or scipy's linear grid interpolator, not by the
   solver's own `_estimate_density_at_particles`. It kills m = None, the step-0 density, a wrong step, the density at
   FEM's nodes for its quadrature points, and an interpolator that returns the wrong values.
-- **The density is the solver's copy** (a mutation-verified pin). A control that writes the density it is handed, in
-  place, leaves the returned history as it was. It kills a hook handed the solver's own row `M[n]`: on meshless Galerkin,
-  which hands its node values on, the write then reaches the returned `M[0]`. FEM interpolates them into an array of its
-  own, so it is not a row here.
 - **The default path** (kills a mutation no other test here runs). `problem.solve()` on a 1-D mesh picks FEM_P1, and
   every read there carries a density. A factory that routes a 1-D mesh away from FEM_P1 fails it alone. It does not
   check which density; the which-density test does.
@@ -28,7 +24,7 @@ The density-dependent control is written to broadcast in each solver's own layou
 pinned. Since #2901 a problem compares the control with -dp of its H at construction, so each control's H is the one it
 is the optimal control of: (1 + 4t) H_lib for "time", H_lib / (1 + 0.2 m) for "density", H_lib for the others. The FP
 rows read the control alone, so their oracles do not move. Construction reads the control at its probes too, so the
-reads it records are cleared once the problem is built, before the solver is; a "write" control writes only a density array, as the solvers hand.
+reads it records are cleared once the problem is built, before the solver is.
 """
 
 from __future__ import annotations
@@ -54,14 +50,11 @@ TIME_TOL = 1e-9
 #: The particle rows' oracle is an independent linear interpolation of the returned density, equal to the solver's to
 #: rounding; a wrong density is far outside it (the PR's mutants).
 INTERP_TOL = 1e-12
-#: What a "write" control floors the density it is handed at, in place: above _m0's minimum, so the write is seen.
-WRITE_FLOOR = 0.6
 
 
 class _Control:
-    """``kind``: "record" (the library's control), "time" ((1 + 4 t) times it), "density" (it over 1 + 0.2 m), "write"
-    (the library's control, after flooring the density it was handed at WRITE_FLOOR in place). Every read's (t, x, m) is
-    kept, in a listed cache, which a built problem does not hold (#3092)."""
+    """``kind``: "record" (the library's control), "time" ((1 + 4 t) times it), "density" (it over 1 + 0.2 m).
+    Every read's (t, x, m) is kept, in a listed cache, which a built problem does not hold (#3092)."""
 
     _listed_caches = frozenset({"reads"})
 
@@ -69,8 +62,6 @@ class _Control:
         # x is a coordinate tuple off a network, and on one the node, an int, as the network geometry hands it (#3012)
         where = tuple(np.array(c, dtype=float) for c in x) if isinstance(x, tuple) else int(x)
         self.reads.append((float(t), where, None if m is None else np.array(m, dtype=float)))
-        if self.kind == "write" and isinstance(m, np.ndarray):
-            np.maximum(m, WRITE_FLOOR, out=m)
         alpha = np.asarray(base(t=t, x=x, p=p, m=m), dtype=float)
         if self.kind == "time":
             return (1.0 + 4.0 * t) * alpha
@@ -343,16 +334,6 @@ def test_each_read_gets_the_steps_time_and_the_density_the_solver_holds(row):
         assert gap <= tol, (
             f"{row}: the m read at t = {t} is {gap:.3e} from the density the solver holds at step {n} (#2903)"
         )
-
-
-def test_a_control_that_writes_the_density_it_is_handed_leaves_the_returned_history():
-    run = _meshless("write")
-    m0 = _m0(np.linspace(0.0, 1.0, 15))
-    assert m0.min() < WRITE_FLOOR, "the initial density never falls below the floor, so a write cannot be seen"
-    assert np.array_equal(run.M[0], m0), (
-        f"meshless Galerkin: the returned M[0] is not the initial density (min {run.M[0].min():.4f}): a control that "
-        f"writes the density it is handed reached the solver's history (#2903)"
-    )
 
 
 def test_the_default_solve_on_a_mesh_hands_the_control_a_density():

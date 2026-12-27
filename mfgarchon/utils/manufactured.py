@@ -242,7 +242,7 @@ def _drift_coefficient(hamiltonian: HamiltonianBase, dim: int) -> float:
     m_probe = np.ones(len(probes))
     alpha = np.asarray(
         checked_control(
-            hamiltonian.optimal_control(x=coordinate_tuple(np.zeros_like(probes), dim), m=m_probe, p=probes, t=0.0),
+            hamiltonian.evaluate_optimal_control(HEvalState(x=np.zeros_like(probes), m=m_probe, p=probes, t=0.0)),
             probes,
             reader="manufactured._drift_coefficient",
             source=hamiltonian,
@@ -329,7 +329,7 @@ def fp_source(
         m = _scalar(pair.at("m", t, pts), n, "m")
         alpha = np.asarray(
             checked_control(
-                hamiltonian.optimal_control(x=coordinate_tuple(pts, dim), m=m, p=grad_u, t=t),
+                hamiltonian.evaluate_optimal_control(HEvalState(x=pts, m=m, p=grad_u, t=t)),
                 grad_u,
                 reader="manufactured.fp_source",
                 source=hamiltonian,

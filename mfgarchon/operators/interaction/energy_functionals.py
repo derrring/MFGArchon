@@ -226,8 +226,7 @@ def _as_points(x: NDArray, owner: str) -> NDArray:
 
 def potential_reader(V: Callable[..., Any], *, owner: str) -> Callable[[NDArray], NDArray]:
     """The one reader of an autonomous potential: ``V`` by the names it declares, with ``x`` a coordinate tuple (#2875), at
-    points of shape ``(n, d)``, returning shape ``(n,)``, a constant holding at every point. Every ``x`` it is handed holds
-    its own float64 copy, so a ``V`` that writes into its ``x`` moves neither the points nor a caller's (#1642)."""
+    points of shape ``(n, d)``, returning shape ``(n,)``, a constant holding at every point."""
     from mfgarchon.types.callable_protocols import Slots, _remembered, coordinate_tuple
 
     try:
@@ -243,7 +242,7 @@ def potential_reader(V: Callable[..., Any], *, owner: str) -> Callable[[NDArray]
     bound = _remembered(V, Slots(("x",)), f"{owner}'s V")
 
     def read(points: NDArray) -> NDArray:
-        points = np.asarray(points).astype(np.float64)
+        points = np.asarray(points, dtype=np.float64)
         points = points.reshape(points.shape[0], -1)
         values = np.asarray(bound(x=coordinate_tuple(points, points.shape[1])), dtype=float)
         return np.array(np.broadcast_to(values.ravel() if values.size > 1 else values, (points.shape[0],)))

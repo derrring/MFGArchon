@@ -148,19 +148,11 @@ OWNER_ARGUMENTS = {
     "alg/numerical/hjb_solvers/base_hjb.py": {"_refuse_a_non_finite_hjb_term": {"points[bad]"}},
     "alg/numerical/hjb_solvers/hjb_gfdm.py": {"HJBGFDMSolver._solve_backward_howard": {"_pts"}},
     "alg/numerical/hjb_solvers/hjb_howard.py": {"HJBHowardSolver._howard_step": {"pts"}},
-    "alg/numerical/meshless_galerkin/fp_solver.py": {
-        "MeshlessGalerkinFPSolver._build_advection": {"self._disc.dof_coordinates"}
-    },
-    "alg/numerical/weak_form_hjb_solver.py": {
-        "WeakFormHJBSolver._solve_timestep_newton": {"x_grid"},
-        "WeakFormHJBSolver.solve_hjb_system": {"self._disc.dof_coordinates"},
-    },
     "core/hamiltonian.py": {"_state_x": {"state.x"}},
     "core/mfg_components.py": {"ConditionsMixin._condition_on_grid": {"grid"}},
     "core/mfg_problem.py": {"_call_problem_source": {"coordinates"}},
     "core/stochastic/stochastic_problem.py": {"StochasticMFGProblem.g_conditional": {"x"}},
     "operators/interaction/energy_functionals.py": {"potential_reader.read": {"points"}},
-    "utils/manufactured.py": {"_drift_coefficient": {"np.zeros_like(probes)"}, "fp_source.source": {"pts"}},
     "utils/pde_coefficients.py": {"points_of": {"np.stack(grid, axis=-1)"}},
     "utils/validation/components.py": {"_evaluate_callable_on_grid": {"points"}},
     "utils/validation/functions.py": {

@@ -1376,6 +1376,14 @@ Each door states it, in `callable_protocols.py`'s `Slots`, and the check below r
 | `cross_density` | a density term that declares it (§ *Several populations*) | one row per population, each one value per point | that point's column |
 | `t`, `t_idx`, `mu`, `theta` | wherever they appear | one value for the call | that value |
 
+**An array you are handed is read-only.** It is a view of the array the solve goes on with, in every slot of a callable
+that is read by name (§ *A callable is read by the names it declares*), in `x`, `p` and `m` of a method of a Hamiltonian
+you write, and in the density a coupling cost's energy reads. A body that writes into it, `m *= 0.5` or
+`np.maximum(m, 0.0, out=m)`, is refused with numpy's `ValueError: output array is read-only`. Write into a copy,
+`m = m.copy()`, or into a new array, `0.5 * m`. Compiled code that asks for a writeable buffer needs the copy too. A
+geometry's `signed_distance`, an iterator's `iteration_callback` and a `nonlocal_operator` are handed the solve's own
+arrays with no such guard, so do not write into those.
+
 ### A body must read a batch and a point the same
 
 The library chooses when to loop and when to vectorize, so a body that reads differently comes back as a result and not

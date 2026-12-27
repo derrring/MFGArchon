@@ -51,7 +51,7 @@ from mfgarchon.types.callable_protocols import (
     bound_attribute,
     coordinate_tuple,
 )
-from mfgarchon.types.held import _RefusesWritesOnceBuilt, writes_refused
+from mfgarchon.types.held import _RefusesWritesOnceBuilt, as_handed, writes_refused
 from mfgarchon.utils.numerical.quadrature import integrate_on_weights, trailing_axes
 
 # Use unified nD-capable BoundaryConditions from conditions.py
@@ -129,7 +129,7 @@ def _coupling_part(energy: EnergyFunctional, nodes: NDArray, m_t: NDArray, x: ND
     """
     from mfgarchon.operators.interaction.energy_functionals import PointwiseFlatDerivative
 
-    flat = np.asarray(m_t, dtype=float).ravel()
+    flat = as_handed(np.asarray(m_t, dtype=float).ravel())
     nodes = np.asarray(nodes, dtype=float).reshape(np.shape(energy.weights)[0], -1)
     if flat.size != len(nodes):
         raise ValueError(
@@ -156,7 +156,7 @@ def _coupling_part(energy: EnergyFunctional, nodes: NDArray, m_t: NDArray, x: ND
             "flat_derivative_at (PointwiseFlatDerivative, in mfgarchon.operators.interaction.energy_functionals), or "
             "solve with a solver that evaluates at the grid's nodes -- HJB-FDM, HJB-SL, or HJB-WENO (#1642)."
         )
-    values = np.asarray(energy.flat_derivative_at(flat, points, t=t), dtype=float)
+    values = np.asarray(energy.flat_derivative_at(flat, as_handed(points), t=t), dtype=float)
     if values.shape != (len(points),):
         raise ValueError(
             f"{type(energy).__name__}.flat_derivative_at at {len(points)} points returned shape {values.shape}, "
@@ -2614,7 +2614,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
                 f"{who}: m(T) has {flat.size} values and this problem has {g.size} points (#1642). Pass one time slice "
                 "of m, the one at t = T, on the points the terminal coupling was bound on."
             )
-        return g + np.asarray(energy.flat_derivative(flat, t=self.T), dtype=float).reshape(g.shape)
+        return g + np.asarray(energy.flat_derivative(as_handed(flat), t=self.T), dtype=float).reshape(g.shape)
 
     def _derive_what_the_routes_read(self) -> Any:
         """Every piece of state the construction derives from its inputs, in one place (#3028 plan v4): the model form's

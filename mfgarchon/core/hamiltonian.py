@@ -88,7 +88,7 @@ from mfgarchon.types.callable_protocols import (
     point_tuple,
     refuse_overridden,
 )
-from mfgarchon.types.held import _RefusesWritesOnceBuilt
+from mfgarchon.types.held import _RefusesWritesOnceBuilt, as_handed
 from mfgarchon.utils.exceptions import report_inner_failure
 
 if TYPE_CHECKING:
@@ -1116,9 +1116,9 @@ class HEvalState:
     ----------
     t : float
         Time. Required, first (#2375 ruling 8).
-    x : NDArray
+    x : NDArray | tuple
         Position(s), shape ``(N, d)`` (or ``(d,)`` for a single point). The Hamiltonian reads them as a coordinate tuple,
-        with ``d`` the last axis of ``p`` (#2875).
+        with ``d`` the last axis of ``p`` (#2875). A coordinate tuple is read as it is, whatever the shape of ``p``.
     p : NDArray
         Momentum ``p = ∇u``, shape ``(N, d)``. Exposed as ``grad_u`` alias.
     m : float | NDArray
@@ -1129,13 +1129,19 @@ class HEvalState:
         population. It reaches a density term that declares ``cross_density`` through the primitive of a
         ``SeparableHamiltonian`` or ``CongestionHamiltonian`` as the library ships it (`_takes_the_rows_path`), never a
         family method (#2335).
+
+    Each array is held as a read-only view of the one given (`as_handed`), since a method the user wrote reads it.
     """
 
     t: float
-    x: NDArray
+    x: NDArray | tuple[Any, ...]
     p: NDArray
     m: float | NDArray
     cross_density: NDArray | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("x", "p", "m", "cross_density"):
+            object.__setattr__(self, name, as_handed(getattr(self, name)))
 
     @property
     def grad_u(self) -> NDArray:
@@ -1241,7 +1247,10 @@ def _takes_the_rows_path(hamiltonian: Any, state: HEvalState) -> bool:
 
 def _state_x(state: HEvalState) -> tuple[Any, ...]:
     """``state.x`` as a body reads it. Where ``p`` is one point's, of shape ``(d,)``, ``x`` is that one point, a tuple of
-    scalars at ``d = 1`` too; otherwise a coordinate tuple, with ``d`` the last axis of ``p`` (#2875)."""
+    scalars at ``d = 1`` too; otherwise a coordinate tuple, with ``d`` the last axis of ``p`` (#2875). A coordinate tuple
+    is taken as it is."""
+    if isinstance(state.x, tuple):
+        return state.x
     if np.ndim(state.p) == 1 and np.ndim(state.x) <= 1:
         return point_tuple(state.x)
     return coordinate_tuple(state.x, np.shape(state.p)[-1])
@@ -1518,7 +1527,7 @@ class HamiltonianBase(MFGOperatorBase):
         if not np.all(np.isfinite(sig)):
             raise ValueError(f"HamiltonianBase.evaluate: volatility must be finite, got {volatility!r} (#3092)")
         if sig.ndim == 0:
-            sig = np.full(int(np.asarray(state.x).shape[0]), float(sig))
+            sig = np.full(np.size(_state_x(state)[0]), float(sig))
         return HamiltonianValues(H=self.evaluate_H(state), dH_dp=self.evaluate_dp(state), volatility=sig)
 
     def with_regularizer(self, reg: Regularizer) -> HamiltonianBase:
