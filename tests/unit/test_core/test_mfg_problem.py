@@ -19,7 +19,7 @@ import pytest
 import numpy as np
 
 from mfgarchon.core.mfg_problem import MFGComponents, MFGProblem
-from mfgarchon.core.model import derive_the_hamiltonian_and_lagrangian
+from mfgarchon.core.model import Model, derive_the_hamiltonian_and_lagrangian
 from mfgarchon.geometry import TensorProductGrid
 from mfgarchon.geometry.boundary import BoundaryConditions, dirichlet_bc, no_flux_bc
 
@@ -335,7 +335,8 @@ def test_mfg_problem_validates_zero_mass_m_initial():
 
 @pytest.mark.unit
 def test_mfg_problem_rejects_negative_volatility():
-    """Issue #1077 (case 3): a negative scalar volatility is nonsensical -> fail fast.
+    """Issue #1077 (case 3): a negative scalar volatility is nonsensical -> fail fast. A `Model` whose volatility is None
+    states none (#3218), class 1: it was solved with no noise, where a `Model` given no volatility has 0.1.
 
     A 0-d array is a scalar too: it once skipped the sign check, which tested Python and NumPy
     scalar types only, and was stored as a 0-d array (#2378 review).
@@ -344,6 +345,8 @@ def test_mfg_problem_rejects_negative_volatility():
         create_test_problem(volatility=-1.0)
     with pytest.raises(ValueError, match=re.escape("volatility")):
         create_test_problem(volatility=np.array(-1.0))
+    with pytest.raises(TypeError, match=re.escape("volatility")):
+        Model(hamiltonian=default_hamiltonian(), volatility=None)
     assert isinstance(create_test_problem(volatility=np.array(0.3)).volatility, float)
 
 

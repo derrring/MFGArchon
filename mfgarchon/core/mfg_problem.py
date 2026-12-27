@@ -951,7 +951,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
             if isinstance(volatility, float) and volatility < 0:
                 raise ValueError(
                     f"volatility (the SDE volatility) must be >= 0, got {volatility}. "
-                    "Use volatility=0 or leave it unset for deterministic dynamics."
+                    "Use volatility=0 for deterministic dynamics."
                 )
             vola_value = volatility
         elif diffusion is not None:
