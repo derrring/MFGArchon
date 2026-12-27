@@ -376,8 +376,9 @@ A `LagrangianBase` subclass gives the library its $H$ in one of two ways:
   `proximal` then run a local search over $\alpha$, in `control_bounds()`, or in the box $(-10, 10)$ per component where
   that returns `None`.
 
-**A solve on a grid needs two closed forms that also read a batch:** `conjugate_argmax`, and `evaluate_hamiltonian(t, x, p,
-m)`, which returns $H$ with one value per row. The declaration does not serve such a solve, since its search reads one point.
+**A solve on a grid needs two closed forms that also read a batch:** `conjugate_argmax`, and
+`evaluate_hamiltonian(t, x, p, m)`, which returns $H$ with one value per row. The declaration does not serve such a
+solve, since its search reads one point.
 
 For an $L$ convex in $\alpha$ every local maximum of $-p\cdot\alpha - L$ is the supremum. For another $L$ the search can
 stop at a lower one, so without the declaration it is refused, with a `TypeError` that names both ways. **The library does
