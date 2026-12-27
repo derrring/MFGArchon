@@ -126,8 +126,9 @@ not claimed for them, and the library does not check it either way.
 
 ### The source term
 
-- **`source_term_hjb(t, x, v, m)` receives the density *slice* $m(t,\cdot)$**, not the full
-  $(N_t+1, N_x)$ trajectory. A callback that slices internally slices twice.
+- **`source_term_hjb(t, x, v, m)` receives one level of the density**, the step's $m^{n+1}$
+  (§ *The density the HJB step reads*), not the full $(N_t+1, N_x)$ trajectory. A callback that slices internally
+  slices twice.
 - **Every HJB solver accepts a source and adds it, except three, and those raise
   `NotImplementedError` rather than drop it.** The two network HJB solvers do not name `source_term`.
   `HJBHowardSolver` names it and refuses it: a source enters Howard through its constructor's
@@ -197,8 +198,9 @@ this direction as an acceptance criterion outside the stated hypotheses.
 **HJB step $n$ reads the density $m^{n+1}$.** Step $n$ computes $u^n$ from $u^{n+1}$, for $n = N_t - 1, \dots, 0$,
 and $m^{n+1}$ is the level the FP step from $t_n$ to $t_{n+1}$ solves for. Every density a coefficient of step $n$
 reads is that one: the Hamiltonian's and the coupling's, `cross_density`, the density a volatility reads, and the
-density of a source the library composes (`Model(coupling_cost=...)`, a graph node's coupling). The velocity of that
-FP step, $-H_p(\nabla u^n, m)$ as `compute_fp_velocity_field` builds it, reads it too.
+density of a source the library composes (the problem's `source_term_hjb`, `Model(coupling_cost=...)`, a graph node's
+coupling). The velocity of that FP step, $-H_p(\nabla u^n, m)$ as `compute_fp_velocity_field` builds it, reads it
+too.
 
 Its owner is `density_the_hjb_step_reads(M, n)` in `mfgarchon/alg/numerical/hjb_solvers/base_hjb.py`. It returns
 `M[n + 1]` and refuses a step whose level the array does not hold. Every HJB solver of the library reads it. The level
@@ -217,13 +219,13 @@ $m^n$ the identity keeps a term with no sign. The two levels differ by $O(\Delta
   level the source's `t` rounds to, and each solver calls the source at its own time: $t_n$ for FDM, GFDM and the
   weak-form family, the later end of the step or sub-step for SL, the stage time for WENO. So the level of that $u$
   differs between solvers by up to one.
-- **A source the user wrote** is called with `(t, x)` at the solver's time. The step is handed only to a source
-  defined in the library.
+- **A `source_term` handed straight to an HJB solver** is called with `(t, x)` at the solver's time. The step is handed
+  only to a source defined in the library.
 
 *Not yet met (#2429, #3224): the FP half's own reads.* An FP solver that evaluates a coefficient with a density reads
 the one it holds when its step starts, $m^n$, where HJB step $n$ reads $m^{n+1}$:
 
-- FP-FDM's volatility that reads $m$;
+- a volatility that reads $m$, in FP-FDM and the particle solver;
 - a user's `drift_field(t, x, m)`, in FP-FDM and the particle solver;
 - the `optimal_control` of a Hamiltonian that FVM, the particle solver or the weak-form family (FEM, meshless
   Galerkin) reads from $u$ itself, and the network solver's rates. FVM, the particle solver, FEM and meshless

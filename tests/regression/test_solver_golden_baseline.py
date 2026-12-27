@@ -32,15 +32,15 @@ from mfgarchon.geometry.boundary import no_flux_bc
 # against a tolerance of 1e-6: the old fixture was not a root. Now every step converges in 2 or 3 iterations, to
 # at most 9.4e-10. max|dU| 2.353e-02, in 210 of 231 elements. Both `*_is_sensitive_to_control_cost` gates still pass.
 #
-# NOTE: both fixtures were regenerated for #1894 on 2026-08-11. The Jacobian's diffusion block was
+# NOTE: solver_golden_gfdm_hjb.npz was regenerated for #1894 on 2026-08-11. The Jacobian's diffusion block was
 # restating the interior three-point stencil while the residual applies a BC-aware Laplacian, so
 # both boundary rows were wrong by an amount proportional to sigma^2. The RESIDUAL is untouched, so
-# the root these fixtures approach is unchanged; what moved is where a deliberately truncated
+# the root this fixture approaches is unchanged; what moved is where a deliberately truncated
 # iteration (max_iterations=3) stands after three sweeps with a corrected Newton step. Measured:
 # 92 of 231 elements, max absolute difference 3.49e-08. The correctness argument is external -- a
 # directional finite difference of the residual, in
 # tests/unit/test_alg/test_hjb_jacobian_matches_residual_1894.py.
-# NOTE: both fixtures were regenerated for #1745. The inner HJB Newton used to declare
+# NOTE: solver_golden_gfdm_hjb.npz was regenerated for #1745. The inner HJB Newton used to declare
 # convergence on the STEP norm and never checked the residual, so the previous baselines pinned
 # a less-converged answer. Measured at THIS configuration, before and after:
 #
@@ -93,7 +93,7 @@ def test_baseline_is_sensitive_to_control_cost():
     """The coupled FDM solve responds to the control cost: lambda=1 and lambda=2 give different U."""
     u1 = np.asarray(_solve(_make_lq_problem(1.0)).U)
     u2 = np.asarray(_solve(_make_lq_problem(2.0)).U)
-    assert np.max(np.abs(u1 - u2)) > 1e-6, "gate insensitive to control_cost — golden test is vacuous"
+    assert np.max(np.abs(u1 - u2)) > 1e-6, "the coupled FDM solve does not respond to control_cost"
 
 
 # ---------------------------------------------------------------------------

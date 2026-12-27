@@ -597,7 +597,7 @@ def _density_the_velocity_row_reads(M: np.ndarray, n: int) -> np.ndarray:
     """The density row ``n`` of the velocity reads. Row ``n`` is the velocity of the FP step from ``t_n``, built from
     ``u^n``, so it reads what HJB step ``n`` reads (`density_the_hjb_step_reads`). The last row is built from the
     terminal ``u``: no step starts there, and it reads the last level."""
-    return density_the_hjb_step_reads(M, n) if n < len(M) - 1 else M[n]
+    return M[n] if n == len(M) - 1 else density_the_hjb_step_reads(M, n)
 
 
 def compute_fp_velocity_field(

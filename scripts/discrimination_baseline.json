@@ -119,7 +119,7 @@
     },
     "hjb_marches_forward_in_time": {
       "kill_count": 68,
-      "owner": "The HJB marches BACKWARD in time, from the terminal row down to t=0, while the FP marches forward -- the adjoint pairing. Single site: base_hjb.py:1780, the only time loop in solve_hjb_system_backward. The M-indexing that rides on it is documented in the same loop body at base_hjb.py:1790: \"# BUG #7",
+      "owner": "The HJB marches BACKWARD in time, from the terminal row down to t=0, while the FP marches forward -- the adjoint pairing. Single site: the only time loop in solve_hjb_system_backward (base_hjb.py). density_the_hjb_step_reads owns the density level that rides on it.",
       "status": "ok"
     },
     "mass_drift_reported_as_deviation_from_one": {
