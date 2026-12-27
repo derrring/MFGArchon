@@ -28,6 +28,7 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
     InnerSolveFailure,
     checked_inner_budget,
     checked_inner_tolerance,
+    density_the_hjb_step_reads,
     hjb_residual_norm,
     hjb_step_threshold,
 )
@@ -489,13 +490,17 @@ class WeakFormHJBSolver(BaseHJBSolver):
         dt = self.problem.dt
         N = self._n_dof
 
-        def _source_at(t: float) -> NDArray:
-            """M @ S(t, dofs). Zero vector when no source, so both branches stay one code path."""
+        def _source_at(n: int) -> NDArray:
+            """M @ S(t_n, dofs), read in HJB step n. Zero vector when no source, so both branches stay one code path."""
             if source_term is None:
                 return np.zeros(N)
             s_vals = np.asarray(
                 evaluate_solver_source(
-                    source_term, t=t, x=self._disc.dof_coordinates, dimension=self._disc.dof_coordinates.shape[1]
+                    source_term,
+                    t=n * dt,
+                    x=self._disc.dof_coordinates,
+                    dimension=self._disc.dof_coordinates.shape[1],
+                    hjb_step=n,
                 ),
                 dtype=float,
             ).ravel()
@@ -549,12 +554,12 @@ class WeakFormHJBSolver(BaseHJBSolver):
                 # f(m) is absorbed into H(x, m, p), so the coupling RHS is zero.
                 U[n] = self._solve_timestep_newton(
                     U_next=U[n + 1],
-                    m_n=M_density[n],
+                    m_n=density_the_hjb_step_reads(M_density, n),
                     D=D,
                     dt=dt,
                     t=n * dt,
                     # The residual SUBTRACTS rhs_coupling, and the contract subtracts S, so this is the source slot.
-                    rhs_coupling=_source_at(n * dt),
+                    rhs_coupling=_source_at(n),
                     t_idx=n,
                     max_iterations=max_newton_iterations,
                     tolerance=newton_tolerance,
@@ -566,7 +571,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
                     H_values = np.asarray(
                         H_class(
                             x=coordinate_tuple(self._disc.dof_coordinates, self._disc.dof_coordinates.shape[1]),
-                            m=M_density[n],
+                            m=density_the_hjb_step_reads(M_density, n),
                             p=p_prev,
                             t=n * dt,
                         ),
@@ -576,7 +581,7 @@ class WeakFormHJBSolver(BaseHJBSolver):
                     # S, so backward Euler gives (M_t/dt + D*K) U[n] = (M_t/dt) U[n+1] - M @ H: H moves to the RHS with
                     # a sign flip.
                     rhs -= self._M @ H_values
-                rhs = rhs + _source_at(n * dt)
+                rhs = rhs + _source_at(n)
                 if rhs_robin is not None:
                     rhs = rhs + rhs_robin
 

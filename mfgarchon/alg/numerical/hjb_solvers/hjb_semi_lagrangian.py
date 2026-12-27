@@ -46,7 +46,7 @@ from mfgarchon.utils.pde_coefficients import (
     why_the_drift_is_not_the_control_costs,
 )
 
-from .base_hjb import BaseHJBSolver
+from .base_hjb import BaseHJBSolver, density_the_hjb_step_reads
 from .hjb_sl_adi import (
     DEFAULT_DIFFUSION_THETA,
     adi_diffusion_step,
@@ -1085,8 +1085,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             if logger.isEnabledFor(logging.DEBUG):
                 logger.debug(f"Solving time step {n}/{Nt_points - 2}")
 
-            # Index for density and coupling arrays
-            m_idx = min(n + 1, Nt_points - 1)
+            m_step = density_the_hjb_step_reads(M_density, n)
             u_prev_idx = min(n, Nt_points - 1)
 
             # Compute CFL and determine substeps needed for this time step.
@@ -1098,7 +1097,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 cfl, n_substeps, dt_substep = 0.0, 1, self.dt
             else:
                 cfl, n_substeps, dt_substep = self._compute_cfl_and_substeps(
-                    U_solution[n + 1], self.dt, M_density[m_idx], n * self.dt
+                    U_solution[n + 1], self.dt, m_step, n * self.dt
                 )
             total_substeps_used += n_substeps
 
@@ -1106,13 +1105,13 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 # No substepping needed - use standard time step
                 U_solution[n] = self._solve_timestep_semi_lagrangian(
                     U_solution[n + 1],  # u^{n+1} (from output array, always valid)
-                    M_density[m_idx],  # m^{n+1} or last available density
+                    m_step,
                     U_coupling_prev[u_prev_idx],  # u_k^n for coupling terms
                     n,  # time index
                 )
                 if source_term is not None:
                     U_solution[n] = U_solution[n] + self.dt * self._source_increment(
-                        source_term, source_points, (n + 1) * self.dt, grid_shape
+                        source_term, source_points, (n + 1) * self.dt, grid_shape, n
                     )
             else:
                 # Adaptive substepping: subdivide the time step
@@ -1120,7 +1119,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                 for substep in range(n_substeps):
                     U_current = self._solve_timestep_semi_lagrangian_with_dt(
                         U_current,
-                        M_density[m_idx],
+                        m_step,
                         U_coupling_prev[u_prev_idx],
                         n,
                         dt_substep,
@@ -1128,7 +1127,7 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
                     if source_term is not None:
                         # The sub-step's OWN physical time, decreasing from the later endpoint.
                         U_current = U_current + dt_substep * self._source_increment(
-                            source_term, source_points, (n + 1) * self.dt - substep * dt_substep, grid_shape
+                            source_term, source_points, (n + 1) * self.dt - substep * dt_substep, grid_shape, n
                         )
                     # Check for numerical issues after each substep
                     if np.any(np.isnan(U_current) | np.isinf(U_current)):
@@ -2523,8 +2522,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
             U_star, dt, volatility, self.x_grid, bc_type=bc_op, theta=self.diffusion_theta
         )
 
-    def _source_increment(self, source_term, points, t: float, grid_shape) -> np.ndarray:
-        """Evaluate the MMS forcing ``S(t, x)`` on the grid and shape it like the value array.
+    def _source_increment(self, source_term, points, t: float, grid_shape, step: int) -> np.ndarray:
+        """Evaluate the forcing ``S(t, x)`` on the grid, read in HJB step ``step``, and shape it like the value array.
 
         Shape is enforced rather than broadcast. An ``(N, 1)`` where an ``(N,)`` is expected
         broadcasts to ``(N, N)`` with no error, and a source field of the wrong size fed to an
@@ -2532,7 +2531,8 @@ class HJBSemiLagrangianSolver(BaseHJBSolver):
         a different equation.
         """
         values = np.asarray(
-            evaluate_solver_source(source_term, t=t, x=points, dimension=self.problem.dimension), dtype=float
+            evaluate_solver_source(source_term, t=t, x=points, dimension=self.problem.dimension, hjb_step=step),
+            dtype=float,
         ).ravel()
         expected = int(np.prod(grid_shape))
         if values.size != expected:

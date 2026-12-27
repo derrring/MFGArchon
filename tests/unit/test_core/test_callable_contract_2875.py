@@ -603,7 +603,7 @@ def test_a_graph_coupling_is_read_by_its_names_in_any_order():
     x = np.linspace(0.0, 1.0, 5)
     coupling = AdjacencyCoupling(adjacency, coupling_hjb=lambda t, m_j, v_j, j, i: 10.0 * i + j + v_j + m_j + t)
     source = coupling.compute_hjb_source(0, values, densities, dt=0.5)
-    np.testing.assert_allclose(source(0.0, x), 1.0 + 2.0 + 4.0, rtol=0, atol=1e-14)
+    np.testing.assert_allclose(source(0.0, x, hjb_step=0), 1.0 + 2.0 + 4.0, rtol=0, atol=1e-14)
     with pytest.raises(TypeError, match=re.escape("coupling_fp")):
         AdjacencyCoupling(adjacency, coupling_fp=lambda a, b: a + b)
 

@@ -277,9 +277,12 @@ def hjb_source(
 
     ``H`` is evaluated through the problem's own Hamiltonian, so the manufactured equation is the
     one the solver integrates rather than a re-implementation that could drift from it.
+
+    The source reads the pair's own ``m`` at ``t``. An HJB solver hands a source defined in the library the step that
+    reads it, ``hjb_step``, which this one takes and does not use: it holds no density iterate to take a level of.
     """
 
-    def source(t: float, x: NDArray) -> NDArray:
+    def source(t: float, x: NDArray, *, hjb_step: int | None = None) -> NDArray:
         pts = _points(x)
         n, dim = pts.shape
         diffusion_tensor = _diffusion_tensor(volatility, dim, volatility_kind)

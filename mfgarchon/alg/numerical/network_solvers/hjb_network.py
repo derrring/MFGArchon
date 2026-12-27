@@ -25,7 +25,12 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.sparse.linalg import spsolve
 
-from mfgarchon.alg.numerical.hjb_solvers.base_hjb import BaseHJBSolver, InnerSolveFailure, checked_inner_budget
+from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
+    BaseHJBSolver,
+    InnerSolveFailure,
+    checked_inner_budget,
+    density_the_hjb_step_reads,
+)
 from mfgarchon.alg.numerical.network_solvers.fp_network import (
     network_diffusion,
     refuse_a_problem_a_network_solver_cannot_read,
@@ -217,8 +222,8 @@ class NetworkHJBSolver(BaseHJBSolver):
 
         where s = T - t is the reversed time variable.
 
-        The density is read as constant over each step of the time grid, at the step's lower level, so the
-        integrator's order in time is not the solve's.
+        The density is constant over each step of the time grid, the one the step reads (`density_the_hjb_step_reads`),
+        so the integrator's order in time is not the solve's.
         """
         from scipy.integrate import solve_ivp
 
@@ -227,9 +232,9 @@ class NetworkHJBSolver(BaseHJBSolver):
         def rhs(s, u_flat):
             # s is forward time in the reversed system: t = T - s
             t_physical = T - s
-            # Interpolate density at physical time t
-            t_idx = min(int(t_physical / self.dt), n_time_points - 1)
-            m = M_density[t_idx, :]
+            # The step whose interval [t_n, t_{n+1}] holds t; a knot belongs to the step above it, and T to the last.
+            step = min(int(t_physical / self.dt), n_time_points - 2)
+            m = density_the_hjb_step_reads(M_density, step)
             # -u_t + H = 0 with H = control - V - f, added whole. In reversed time s = T - t this is du/ds = -H.
             du = -self._evaluate_hamiltonian_batch(u_flat, m, t_physical)
             return du - diffusion * (self.laplacian_matrix @ u_flat) if diffusion else du
@@ -372,7 +377,7 @@ class NetworkPolicyIterationHJBSolver(NetworkHJBSolver):
         self._begin_inner_solve_record()
         for n in range(Nt - 1, -1, -1):
             t = self.times[n]
-            m_current = M_density[n, :]
+            m_current = density_the_hjb_step_reads(M_density, n)
 
             U[n, :] = self._policy_iteration_step(U[n + 1, :], m_current, t, diffusion, t_idx=n)
 

@@ -584,9 +584,9 @@ def _mass_conservation_2d_cell(scheme_name: str):
       two presets give densities within 3.3e-15 of each other.
 
     **Independence, per axis.**
-    - The HJB residual shares no code with any scheme. The HJB-FDM cells pair the coupling at M^n, and
-      paired that way the residual reads 0.016-0.017 for them. So for those three it is a consistency
-      check on the same equation, not an independent reading.
+    - The HJB residual shares no code with any scheme. The HJB-FDM cells take the same implicit step in U,
+      with the coupling at M^{n+1} where the residual takes the mean of the two levels. So for those three it
+      is a consistency check on the same equation, not an independent reading.
     - The FP residual reproduces the implicit 5-point diffusion step of FDM_UPWIND, FDM_CENTERED and
       FVM_MUSCL: with f(m) deleted it reads 1.28e-4 for those three and 0.194 for SL_LINEAR.
 

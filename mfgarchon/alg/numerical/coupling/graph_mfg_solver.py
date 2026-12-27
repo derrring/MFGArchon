@@ -385,8 +385,8 @@ class GraphMFGSolver(BaseCouplingIterator):
         k: int,
         Us_full: list[NDArray],
         Ms: list[NDArray],
-        coupling_source: Callable[[float, NDArray], NDArray],
-    ) -> Callable[[float, NDArray], NDArray]:
+        coupling_source: Callable[..., NDArray],
+    ) -> Callable[..., NDArray]:
         """Compose per-node problem sources with the graph coupling source.
 
         The graph coupling source from `GraphCouplingOperator` is layered on top
@@ -409,13 +409,14 @@ class GraphMFGSolver(BaseCouplingIterator):
 
         dt = self._dt
 
-        def composed(t: float, x_eval: NDArray) -> NDArray:
-            s = evaluate_solver_source(coupling_source, t=t, x=x_eval, dimension=p.dimension)
+        def composed(t: float, x_eval: NDArray, *, hjb_step: int) -> NDArray:
+            s = evaluate_solver_source(coupling_source, t=t, x=x_eval, dimension=p.dimension, hjb_step=hjb_step)
             # The node problem's own parts via the shared single-source primitive (Issue #1382), layered on the
-            # graph coupling source and summed in the primitive's own order (source, F's part, nonlocal), which
-            # preserves byte-for-byte agreement with the pre-#1382 graph closure. Uses self._dt so the slice index
-            # matches the grid couplers.
-            for part in _problem_hjb_source_terms(p, Ms[k], Us_full[k], t, x_eval, dt, binding).values():
+            # graph coupling source and summed in the primitive's own order (source, F's part, nonlocal). Uses
+            # self._dt so the value function's slice index matches the grid couplers.
+            for part in _problem_hjb_source_terms(
+                p, Ms[k], Us_full[k], t, x_eval, dt, binding, hjb_step=hjb_step
+            ).values():
                 s = s + part
             return s
 

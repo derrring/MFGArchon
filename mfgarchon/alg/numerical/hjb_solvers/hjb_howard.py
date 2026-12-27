@@ -61,6 +61,7 @@ from mfgarchon.alg.numerical.hjb_solvers.base_hjb import (
     INNER_FAILURE_POLICIES,
     InnerSolveFailure,
     checked_inner_budget,
+    density_the_hjb_step_reads,
     report_inner_solve_failure,
 )
 from mfgarchon.core.route_inputs import refuse_what_this_route_does_not_read
@@ -920,7 +921,7 @@ class HJBHowardSolver:
         alpha_carry: np.ndarray | None = None
         self._inner_solve_failures = []
         for nt in range(Nt - 1, -1, -1):
-            m_n = np.asarray(M_density[nt]) if M_density is not None else np.zeros(n)
+            m_n = np.asarray(density_the_hjb_step_reads(M_density, nt)) if M_density is not None else np.zeros(n)
             U[nt], alpha_carry = self._howard_step(U[nt + 1], m_n, nt, sigma, dt, static, alpha_carry)
 
         return U

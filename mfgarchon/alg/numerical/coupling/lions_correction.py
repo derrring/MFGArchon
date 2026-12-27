@@ -81,13 +81,12 @@ class _AppliedWithMatmul(Protocol):
 
 
 def _spatial_density(m: NDArray, n: int, *, from_x: bool = False) -> NDArray:
-    """Return one time-t density slice, flat in the grid's C order.
+    """Return one density slice, flat in the grid's C order.
 
-    The composed source pipeline (:mod:`source_composition`) time-slices the
-    density to the current backward time step before calling the source, so a
-    per-time source receives one spatial slice: shape (Nx,) in 1-D, the grid's
-    shape in n-D. ``n`` is the number of nodes the functional is on, known from
-    its weights, or from the evaluation's x where the weight is one scalar
+    The composed source pipeline (:mod:`source_composition`) hands the source
+    the density level its HJB step reads, so it receives one spatial slice:
+    shape (Nx,) in 1-D, the grid's shape in n-D. ``n`` is the number of nodes
+    the functional is on, known from its weights, or from the evaluation's x where the weight is one scalar
     (``from_x``). A density holding exactly ``n`` values is that slice,
     flattened in the grid's C order whatever its shape (#1642); any other is
     refused by name, whatever its ndim -- a ``(Nt+1, Nx)`` or ``(Nt+1, *grid)``
@@ -283,7 +282,7 @@ def create_lions_source(
             t: Current time (unused for time-independent F[m])
             x: Spatial grid points, shape (Nx,) or (Nx, d)
             v: Current value function (unused — correction depends on m only)
-            m: Current spatial density, one time-t slice: shape (Nx,), or the
+            m: Density at the level the HJB step reads, one slice: shape (Nx,), or the
                 grid's shape in n-D when it holds the node count -- the
                 weights' size, or x's row count for one scalar weight. Any
                 other size is refused by name, a (Nt+1, ...) trajectory above
