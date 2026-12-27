@@ -319,7 +319,7 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
         tuple[float, float] | None
             ``(a_min, a_max)`` when A is the box [a_min, a_max]^d, one interval for every component; ``None`` when
             A = R^d. For another set, the interval of the smallest such box that contains it
-            (docs/user/CONVENTIONS.md § The control set).
+            (docs/user/CONVENTIONS.md § The control set); that box is larger than A, and a search over it overshoots H.
 
         Notes
         -----

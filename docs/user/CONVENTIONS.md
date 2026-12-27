@@ -482,20 +482,17 @@ problem = MFGProblem(
 )
 result = problem.solve(verbose=False)
 assert result.converged
-
-gradient = np.stack(np.gradient(result.U[0], *grid.get_grid_spacing()), axis=-1)
-speed = np.linalg.norm(cost.optimal_control(gradient), axis=-1)
-assert speed.max() <= 0.5 + 1e-12
 ```
 
 - **`effective_domain()` holds one interval, the same for every component,** so it states a box. For another set, return
-  the interval of the smallest such box that contains it.
+  the interval of the smallest such box that contains it. That box is larger than $A$: a supremum over it is too large.
 - **The default scheme needs $H$ even in each component of $p$.** A set that each reflection $\alpha_i \mapsto -\alpha_i$
-  maps to itself gives that, such as a box centred at 0 or a ball. A tilted ellipse, or a box $[-a, b]$ with
-  $a \neq b$, does not. `HJBFDMSolver` tries $H$ at a few momenta when it is built and refuses one that fails there; it
-  can miss a small asymmetry.
-- **The other schemes take fewer costs.** The semi-Lagrangian pair refuses one of your own, and finite volumes take the
-  quadratic cost only in two dimensions (§ *What the Fokker–Planck solver receives*).
+  maps to itself gives that, such as a box or a ball centred at 0. A tilted ellipse, or a box $[-a, b]$ with
+  $a \neq b$, does not. `HJBFDMSolver` tries $H$ at a few momenta when it is built and refuses one that fails there; an
+  asymmetry that shows only at other momenta passes, however large.
+- **The other schemes take fewer costs.** The semi-Lagrangian pair and `FDM_CENTERED` take `QuadraticControlCost` only.
+  So do finite volumes, except that in one dimension they also take a cost whose `is_smooth()` returns `False`, as the
+  two bounded ones do.
 - **A set that depends on $t$, $x$ or $m$** is a Hamiltonian of your own: a control cost is handed $p$ alone.
 
 ### A Lagrangian's numerical Legendre step
