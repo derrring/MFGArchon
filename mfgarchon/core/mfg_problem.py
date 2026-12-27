@@ -3251,9 +3251,9 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
 
             raise ValidationError.from_message(
                 f"with_conditions(): this problem's volatility is a field with one row per time level of T = "
-                f"{self.T:.15g}, and the new conditions have T = {rebuilt.T:.15g}. The rows record no times and are never "
-                "resampled. Build the problem with a Model whose volatility is sampled over the new horizon, or whose "
-                "volatility is a callable of t.",
+                f"{float(self.T)!r}, and the new conditions have T = {float(rebuilt.T)!r}. The rows record no times and are "
+                "never resampled. Build a new MFGProblem on the new conditions, from a Model whose volatility is sampled "
+                "over that horizon, or give the volatility as a callable of t.",
                 location="volatility",
             )
         return rebuilt

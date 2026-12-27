@@ -91,7 +91,7 @@ DOORS = {
 
 
 @pytest.mark.parametrize("door", list(DOORS))
-def test_an_array_with_another_number_of_time_levels_is_refused(door):
+def test_an_array_given_for_other_time_levels_is_refused(door):
     for name, given, wanted, read in DOORS[door]:
         with pytest.raises(ValidationError, match=rf"\b{name}\b.*\b{given}\b.*\b{wanted}\b"):
             read()
