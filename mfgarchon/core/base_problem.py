@@ -19,12 +19,24 @@ Part of: Issue #245 - Incremental Evolution toward Unified nD Architecture
 
 from __future__ import annotations
 
+import numbers
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from numpy.typing import NDArray
+
+
+def checked_time_steps(Nt: object, reader: str) -> int:
+    """The number of time steps a problem takes, as an ``int``: an integer of at least 1, or refused by name.
+
+    The one owner of that contract, read where a problem is built and by ``solve(Nt=)``; ``reader`` names the door."""
+    if isinstance(Nt, bool) or not isinstance(Nt, numbers.Integral):
+        raise TypeError(f"{reader}: Nt is {Nt!r}; the number of time steps is an integer.")
+    if Nt < 1:
+        raise ValueError(f"{reader}: Nt is {Nt!r}; the number of time steps is at least 1.")
+    return int(Nt)
 
 
 @runtime_checkable
@@ -48,7 +60,7 @@ class MFGProblemProtocol(Protocol):
         T: float
             Final time
         Nt: int
-            Number of time steps
+            Number of time steps, at least 1 (`checked_time_steps`)
         tSpace: NDArray
             Time points array [t₀, t₁, ..., t_Nt]
         volatility: float | NDArray | Callable

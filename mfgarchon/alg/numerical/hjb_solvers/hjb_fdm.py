@@ -603,9 +603,6 @@ class HJBFDMSolver(BaseHJBSolver):
         # Set terminal condition at t=T (last time index)
         U_solution[n_time_points - 1] = U_final.copy()
 
-        if n_time_points <= 1:
-            return U_solution
-
         # Issue #640: Use progress_callback if provided, else show own progress bar
         use_external_progress = progress_callback is not None
 

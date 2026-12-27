@@ -603,7 +603,7 @@ class ConditionsMixin:
             self.u_terminal.flat[:] = u_terminal.flat[: len(self.u_terminal.flat)]
             return
 
-        terminal_time = float(self.tSpace[-1]) if len(self.tSpace) > 0 else 0.0
+        terminal_time = float(self.tSpace[-1])
         values = self._condition_on_grid(u_terminal, terminal_time, "u_terminal")
         if values is None:
             import warnings

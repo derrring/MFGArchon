@@ -2785,9 +2785,6 @@
       "optimal_control_sign",
       "fp_initial_condition_written_at_final_index"
     ],
-    "tests/unit/test_alg/test_fp_fdm_solver.py::TestFPFDMSolverBasicSolution::test_solve_fp_system_zero_timesteps": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_alg/test_fp_fdm_solver.py::TestFPFDMSolverBoundaryConditions::test_dirichlet_boundary_conditions": [
       "optimal_control_sign",
       "fp_initial_condition_written_at_final_index"
@@ -12108,9 +12105,6 @@
     "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_with_custom_initial_density_2d": [
       "optimal_control_sign"
     ],
-    "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_zero_nt": [
-      "optimal_control_sign"
-    ],
     "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_zero_volatility_is_allowed_and_reconstruction_safe": [
       "optimal_control_sign"
     ],
@@ -16466,7 +16460,7 @@
       "verify": "_owner_on_nan() == \"returns\""
     },
     "optimal_control_sign": {
-      "kill_count": 3567,
+      "kill_count": 3565,
       "killed": [
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_dispatcher_uses_potential_field_not_drift_field",
         "tests/integration/test_1043_coupler_fp_drift_convention.py::TestBlockIteratorFPDriftConvention::test_block_fp_dispatch_produces_potential_field",
@@ -17158,7 +17152,6 @@
         "tests/unit/test_alg/test_fp_fdm_solver.py::TestFPFDMSolverBasicSolution::test_solve_fp_system_initial_condition_preserved",
         "tests/unit/test_alg/test_fp_fdm_solver.py::TestFPFDMSolverBasicSolution::test_solve_fp_system_one_timestep",
         "tests/unit/test_alg/test_fp_fdm_solver.py::TestFPFDMSolverBasicSolution::test_solve_fp_system_shape",
-        "tests/unit/test_alg/test_fp_fdm_solver.py::TestFPFDMSolverBasicSolution::test_solve_fp_system_zero_timesteps",
         "tests/unit/test_alg/test_fp_fdm_solver.py::TestFPFDMSolverBoundaryConditions::test_dirichlet_boundary_conditions",
         "tests/unit/test_alg/test_fp_fdm_solver.py::TestFPFDMSolverBoundaryConditions::test_no_flux_boundary_conditions",
         "tests/unit/test_alg/test_fp_fdm_solver.py::TestFPFDMSolverBoundaryConditions::test_periodic_boundary_conditions",
@@ -19575,7 +19568,6 @@
         "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_with_custom_final_value_2d",
         "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_with_custom_initial_density",
         "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_with_custom_initial_density_2d",
-        "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_zero_nt",
         "tests/unit/test_core/test_mfg_problem.py::test_mfg_problem_zero_volatility_is_allowed_and_reconstruction_safe",
         "tests/unit/test_core/test_mfg_problem.py::test_sigma_is_retired",
         "tests/unit/test_core/test_mfg_problem.py::test_tensor_volatility_shape_is_checked_against_the_problem",

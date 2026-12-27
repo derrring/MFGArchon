@@ -1086,7 +1086,7 @@ def solve_fp_nd_full_system(
         f"Initial condition shape {m_initial_condition.shape} doesn't match problem shape {shape}"
     )
     # Only validate spatial dimensions of U_solution (timestep count is flexible)
-    if U_solution_for_drift is not None and Nt > 0:
+    if U_solution_for_drift is not None:
         U_spatial_shape = U_solution_for_drift.shape[1:]
         assert U_spatial_shape == shape, (
             f"Value function spatial shape {U_spatial_shape} doesn't match problem shape {shape}"
@@ -1100,16 +1100,11 @@ def solve_fp_nd_full_system(
             "An initial density must be non-negative; the solver does not clip it (Issue #1683)."
         )
 
-    # Edge case: zero timesteps - return empty array
-    if Nt == 0:
-        return np.zeros((0, *shape), dtype=np.float64)
-
     # Allocate solution array
     M_solution = np.zeros((Nt, *shape), dtype=np.float64)
     M_solution[0] = initial_density_as_held(m_initial_condition)
 
-    # Edge cases
-    if Nt <= 1:
+    if Nt == 1:  # a drift of one level: no step to take
         return M_solution
     steps_out: list[dict[str, float]] | None = [] if outflow is not None else None
 

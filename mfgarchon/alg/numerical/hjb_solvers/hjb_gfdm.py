@@ -1037,7 +1037,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         point's value-copy row ``u_b - u_j = 0`` to its nearest interior node (`PositiveQPFanOperator.copy_rows`). A point whose
         PDE row `_keeps_pde_row` keeps gets none, as in `_value_form_bc_rows` (#1885)."""
         n = self.n_points
-        current_time = time_idx * (self.problem.T / self.problem.Nt) if getattr(self.problem, "Nt", 0) > 0 else 0.0
+        current_time = time_idx * (self.problem.T / self.problem.Nt)
         copy_rows = self._positive_qp_fan.copy_rows
         rows: dict[int, tuple[np.ndarray, float]] = {}
         for i, bc_enum, segment, normal in self._classified_boundary_points():
@@ -2345,7 +2345,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         """
         dimension = self.dimension
         n = self.n_points
-        current_time = time_idx * (self.problem.T / self.problem.Nt) if getattr(self.problem, "Nt", 0) > 0 else 0.0
+        current_time = time_idx * (self.problem.T / self.problem.Nt)
 
         rows: dict[int, tuple[np.ndarray, float]] = {}
         for i, bc_enum, segment, normal in self._classified_boundary_points():
@@ -2418,7 +2418,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         dimension = self.dimension
         n = self.n_points
         # Time coordinate for callable BC values
-        current_time = time_idx * (self.problem.T / self.problem.Nt) if getattr(self.problem, "Nt", 0) > 0 else 0.0
+        current_time = time_idx * (self.problem.T / self.problem.Nt)
 
         for local_idx, i in enumerate(self.boundary_indices):
             i = int(i)
@@ -3714,7 +3714,7 @@ class HJBGFDMSolver(BaseHJBSolver):
         if not use_per_point_bc and str(global_bc_type or "").lower() != "dirichlet":
             return u
         legacy_normals = self._bc_config.get("normals", None) if not use_per_point_bc and self._bc_config else None
-        current_time = time_idx * (self.problem.T / self.problem.Nt) if getattr(self.problem, "Nt", 0) > 0 else 0.0
+        current_time = time_idx * (self.problem.T / self.problem.Nt)
 
         for local_idx, i in enumerate(self.boundary_indices):
             i = int(i)

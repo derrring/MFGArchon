@@ -500,8 +500,7 @@ class StochasticMFGProblem(MFGProblem):
                 self._path = realisation
 
             def _theta(self, t: float) -> float:
-                dt = self._problem.dt
-                idx = round(t / dt) if dt > 0 else 0
+                idx = round(t / self._problem.dt)
                 return float(self._path[min(max(idx, 0), len(self._path) - 1)])
 
             def __call__(self, t, x, p, m):

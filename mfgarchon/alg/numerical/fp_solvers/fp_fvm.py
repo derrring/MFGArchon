@@ -557,7 +557,7 @@ class FPFVMSolver(BaseFPSolver):
         n_steps = max(0, n_time - 1)
 
         # CFL diagnostic for the implicit-diffusion accuracy (stability is unconditional).
-        if diffusion > 0.0 and dt > 0.0:
+        if diffusion > 0.0:
             cfl_diff = 2.0 * diffusion * dt / (min(spacing) ** 2)
             if cfl_diff > 1.0:
                 logger.debug(
