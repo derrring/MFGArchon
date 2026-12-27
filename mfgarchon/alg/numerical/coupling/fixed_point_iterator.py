@@ -167,8 +167,9 @@ class FixedPointIterator(BaseCouplingIterator):
                 ``picard.verbose``, set, states it instead
 
         Returns:
-            The `SolverResult`. ``converged`` is True when the last sweep met the tolerances and every time step of its
-            HJB solve converged
+            The `SolverResult`. ``converged`` is True when the last sweep met the tolerances and its HJB solve recorded
+            no time step that failed to converge. A solver that keeps no such record, as HJB-SL, does not show whether
+            one did (`BaseHJBSolver.inner_solve_failures`)
 
         Example:
             >>> def monitor(i, U, M, err_U, err_M):

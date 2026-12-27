@@ -43,8 +43,9 @@ class Mesh2D(_MeshGeneratorBase):
                 r} and {"type": "rectangle", "bounds": (xmin, xmax, ymin, ymax)}. Each overlaps the domain. Another
                 domain type refuses them: draw such a domain with its holes in a geometry_func, with
                 gmsh.model.occ.cut and then gmsh.model.occ.synchronize()
-            mesh_size: Cap on the element size asked of gmsh. gmsh's own default is a tenth of the diagonal of the
-                domain's bounding box, and a ``mesh_size`` above that changes nothing
+            mesh_size: The largest element size asked of gmsh; a tenth of it is the smallest. gmsh's own default is a
+                tenth of the diagonal of the domain's bounding box, so a ``mesh_size`` between that and the diagonal
+                changes nothing, and one above the diagonal coarsens the mesh
             **kwargs: The domain type's own keywords; any other is refused. "circle" reads center and radius,
                 "polygon" vertices, in order around the boundary, "custom" geometry_func, "cad_import" cad_file.
                 geometry_func is called with the gmsh module, draws the domain in the current model and synchronizes
@@ -278,8 +279,9 @@ class Mesh2D(_MeshGeneratorBase):
 
     @property
     def bounds(self) -> tuple[np.ndarray, np.ndarray]:
-        """The least and the greatest coordinates of the domain, as (min, max). For "custom" and "cad_import" they are
-        the mesh's, which is built if need be.
+        """The least and the greatest coordinates, as (min, max), of the shape that the constructor was given, whatever
+        its holes and whatever mesh stands in ``mesh_data``. For "custom" and "cad_import" they are the mesh's, which is
+        built if need be.
         """
         if self.domain_type == "rectangle":
             min_coords = np.array([self.xmin, self.ymin])

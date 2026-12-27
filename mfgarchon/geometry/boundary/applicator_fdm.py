@@ -4,9 +4,9 @@ Ghost cells and wall values of a boundary condition, for finite differences on a
 - `pad_array_with_ghosts`: one padded copy of an array. The finite-difference operators use it.
 - `PreallocatedGhostBuffer`: the same ghosts in a buffer that is kept between calls, and the high-order fill of
   HJB-WENO.
-- `FDMApplicator`: both of the above behind the applicators' common interface, and the values a condition prescribes
-  on the wall nodes.
-- `GhostBuffer`: ghosts from a topology and a calculator, whose formulas are for another grid (see its docstring).
+- `FDMApplicator`: `pad_array_with_ghosts`, with one ghost layer, behind the applicators' common interface, and the
+  values a condition prescribes on the wall nodes.
+- `GhostBuffer`: ghosts from a topology and a calculator. On this grid most differ from those above (see its docstring).
 
 A condition is the same type on every face, or one segment per face. A periodic axis is declared on the grid, not by a
 condition, and is wrapped.
@@ -24,6 +24,9 @@ Neumann (du/dn = g), no-flux and reflecting (g = 0): alpha = 0, beta = 1.
 
 Dirichlet (u = g at the wall), and Robin with beta = 0, which is Dirichlet with g/alpha, take the odd reflection about
 the wall node, u_g = 2*g - u_m.
+
+`LaplacianOperator._matrix` writes the wall rows of Neumann, no-flux and Dirichlet without these ghosts, and they are
+the rows that these ghosts give: change the two together.
 
 The formulas of a grid whose wall lies half a cell outside the last node, u_g = u_b + h*g and u_g = 2*g - u_b, are not
 consistent on this grid: with the first, the 3-point Laplacian's wall row is u''/2 at every h.
@@ -143,7 +146,7 @@ class FDMApplicator(BaseStructuredApplicator):
 
     @property
     def grid_type_str(self) -> str:
-        """The same as a string, "vertex_centered" or "cell_centered"."""
+        """The `GridType` as a string: "vertex_centered", or "cell_centered" for the other two."""
         return "vertex_centered" if self._config.is_vertex_centered else "cell_centered"
 
     def apply(
@@ -291,15 +294,15 @@ def bc_to_topology_calculator(
     """
     The topology and the calculator of a condition that is the same on every face, for `GhostBuffer`.
 
-    A condition with more than one segment is refused, and so is one bound to a grid with a periodic axis: this route
-    has no periodic topology.
+    Any other condition (`BoundaryConditions.uniform_segment` is None) is refused, and so is one bound to a grid with a
+    periodic axis: this route has no periodic topology.
 
     Args:
         bc: The condition
         shape: The grid's shape, without ghosts
         grid_type: Handed to the calculator. It changes the Dirichlet, Robin and zero-flux formulas
-        use_zero_flux: For NO_FLUX: False takes `ZeroGradientCalculator`, du/dn = 0; True takes `ZeroFluxCalculator`,
-            J.n = 0
+        use_zero_flux: For NO_FLUX and REFLECTING: False takes `ZeroGradientCalculator`, du/dn = 0; True takes
+            `ZeroFluxCalculator`, J.n = 0
         drift_velocity: For `ZeroFluxCalculator`, the drift along the axis
         diffusion_coeff: For `ZeroFluxCalculator`, D = σ²/2
 
@@ -307,8 +310,8 @@ def bc_to_topology_calculator(
         The pair (topology, calculator)
 
     Raises:
-        NotImplementedError: For a condition of more than one segment, a type with no calculator, or a grid with a
-            periodic axis
+        NotImplementedError: For a condition whose ``uniform_segment`` is None, a type with no calculator, or a grid
+            with a periodic axis
 
     Examples:
         >>> from mfgarchon.geometry.boundary import dirichlet_bc, no_flux_bc
@@ -398,8 +401,8 @@ def create_ghost_buffer_from_bc(
         ghost_depth: The number of ghost layers
         grid_type: Handed to the calculator. It changes the Dirichlet, Robin and zero-flux formulas
         dtype: The buffer's data type
-        use_zero_flux: For NO_FLUX: False takes `ZeroGradientCalculator`, du/dn = 0; True takes `ZeroFluxCalculator`,
-            J.n = 0
+        use_zero_flux: For NO_FLUX and REFLECTING: False takes `ZeroGradientCalculator`, du/dn = 0; True takes
+            `ZeroFluxCalculator`, J.n = 0
         drift_velocity: For `ZeroFluxCalculator`, the drift along the axis
         diffusion_coeff: For `ZeroFluxCalculator`, D = σ²/2
 
@@ -433,10 +436,10 @@ class GhostBuffer:
     A padded buffer whose ghosts come from a topology, the grid's shape, and a calculator, the formula of one
     condition.
 
-    **Its ghosts are those of `pad_array_with_ghosts` for the extrapolation types only.** For any other condition a
-    calculator forms the first ghost from the wall node itself, where that function reflects about it, whatever the
-    calculator's ``grid_type``. On a `TensorProductGrid`, whose walls are nodes, use `pad_array_with_ghosts` or
-    `PreallocatedGhostBuffer` (#1919).
+    **Its ghosts are those of `pad_array_with_ghosts` for the extrapolation types only.** For any other condition that
+    function mirrors the node beside the wall. A calculator does not read that node, whatever its ``grid_type``: it
+    forms the first ghost from the wall node and the condition's value, or from the value alone. On a
+    `TensorProductGrid`, whose walls are nodes, use `pad_array_with_ghosts` or `PreallocatedGhostBuffer` (#1919).
 
     Usage:
         >>> from mfgarchon.geometry.boundary.applicator_base import (
@@ -537,7 +540,8 @@ class GhostBuffer:
         Write the ghosts from the interior's present values, in place.
 
         Args:
-            **kwargs: Handed to the calculator's ``compute``, as a time or a drift
+            **kwargs: Handed to the calculator's ``compute``. `ZeroFluxCalculator` reads ``drift_velocity``; a name that
+                the calculator does not read is ignored
         """
         self._update_bounded(**kwargs)
 
@@ -866,17 +870,19 @@ class PreallocatedGhostBuffer:
     A padded buffer whose ghosts a boundary condition gives, kept between calls and updated in place.
 
     The layout is [ghosts | nodes | ghosts] along each axis, and `interior` is a view of the nodes.
-    `pad_array_with_ghosts` gives the same ghosts for one array.
+    At ``order`` 1 and 2 `pad_array_with_ghosts` gives the same ghosts for one array.
 
-    **Limits.** With ``order`` above 2, one condition for every face is extrapolated by a polynomial, and a condition
-    with one segment per face still takes the reflection of order 2 (#3063). With two or more ghost layers, an
-    extrapolation type gives every layer one value (#1966).
+    **Limits.** ``order`` above 2 acts on a condition that `BoundaryConditions.uniform_segment` finds the same on every
+    face: it is extrapolated by a polynomial, and a Robin or extrapolation type is refused. Any other condition still
+    takes the reflection of order 2 (#3063). With two or more ghost layers, an extrapolation type gives every layer one
+    value (#1966).
 
     Usage:
         buffer = PreallocatedGhostBuffer(interior_shape=(100, 100), boundary_conditions=bc, spacing=(dx, dy))
+        buffer.interior[:] = u_0
         for n in range(num_steps):
-            buffer.interior[:] = step(buffer.padded)
             buffer.update_ghosts(time=n * dt)
+            buffer.interior[:] = step(buffer.padded)
     """
 
     def __init__(
@@ -1473,7 +1479,7 @@ def pad_array_with_ghosts(
     """
     A copy of ``array`` with ghost layers that a boundary condition gives, on a grid whose walls are nodes.
 
-    A time loop can keep a `PreallocatedGhostBuffer` instead, which gives the same ghosts in one buffer.
+    A time loop can keep a `PreallocatedGhostBuffer` instead, whose default ``order`` gives the same ghosts.
 
     Args:
         array: The values on the grid's nodes, in any dimension

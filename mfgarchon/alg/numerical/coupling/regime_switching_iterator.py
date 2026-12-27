@@ -240,8 +240,7 @@ class RegimeSwitchingIterator(BaseCouplingIterator):
         """
         for k in range(K):
             q_k = self._outflow_rate(k, K, Q)
-            # Nt dt, the last time of the grid on which `_undo_integrating_factor` evaluates the factor, and not T,
-            # which can be assigned after dt was computed
+            # Nt dt, the last time at which `_undo_integrating_factor` evaluates the factor
             p = self._problems[k]
             span = q_k * p.Nt * p.dt
             if span > _MAX_OUTFLOW_HORIZON:

@@ -44,7 +44,7 @@ class SolverInfo:
         iterations: The length of ``residual_history``. A Newton solve that converges at the last of its B steps has B
             + 1; one that takes B steps without converging has B, and ``residual`` is then that of the iterate the
             last step reached, which the history does not hold
-        residual: The last residual, in the norm of the solver's stop test
+        residual: The last residual, in the solver's norm
         residual_history: The residual of each iteration
         solver_time: The solve's time in seconds
         extra: What the solver adds by name: ``jacobian_evals`` for Newton, and ``reason`` and ``detail`` when Newton
@@ -272,8 +272,9 @@ class NewtonSolver(NonlinearSolver):
             max_iterations: The largest number of steps; the iterate that the last one reaches is tested too
             tolerance: The bound on ||F(x)||, or None for a solver that is handed its bound at each solve
             norm: The norm of F, an array shaped like x0. The stop, the line search and the reported residuals all
-                read it, so that the line search decreases the quantity the stop bounds. It is required: a caller
-                whose residual lives on a measure says so here.
+                read it, so that the line search decreases the quantity the stop bounds; a stop test given to a solve
+                as ``converged`` replaces the first. It is required: a caller whose residual lives on a measure says
+                so here.
             jacobian: A function x -> ∂F/∂x. None takes JAX or finite differences, by ``use_jax_autodiff``
             sparse: Whether the finite-difference Jacobian is stored as a sparse matrix. The linear solver follows the
                 matrix it is given
@@ -465,7 +466,7 @@ class NewtonSolver(NonlinearSolver):
 
             ||F(x + α·δx)|| <= (1 - c·α)·||F(x)||
 
-        in ``norm_of``, the norm that the solve's stop reads. 0.0 when 20 halvings find none.
+        in ``norm_of``, the norm that the solve's stop reads. 0.0 when none of the first 20 does.
         """
         alpha = alpha_init
         norm_F_x = norm_of(F_x)

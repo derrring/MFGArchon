@@ -90,8 +90,9 @@ class _MeshGeneratorBase(UnstructuredMesh):
             domain_type: The shape, one that the subclass draws
             bounds: The box of a shape that is one; any other shape refuses it
             holes: The holes, in the subclass's form
-            mesh_size: Cap on the element size asked of gmsh. gmsh's own default is a tenth of the diagonal of the
-                domain's bounding box, and a ``mesh_size`` above that changes nothing
+            mesh_size: The largest element size asked of gmsh; a tenth of it is the smallest. gmsh's own default is a
+                tenth of the diagonal of the domain's bounding box, so a ``mesh_size`` between that and the diagonal
+                changes nothing, and one above the diagonal coarsens the mesh
             **kwargs: The domain shape's own keywords; any other is refused
         """
         super().__init__(dimension=dimension)

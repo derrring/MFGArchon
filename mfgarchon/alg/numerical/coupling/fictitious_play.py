@@ -181,8 +181,9 @@ class FictitiousPlayIterator(BaseCouplingIterator):
             verbose: Show progress; unstated, True. A config's ``picard.verbose``, set, states it instead
 
         Returns:
-            The `SolverResult`. ``converged`` is True when the last sweep met the tolerances and every time step of its
-            HJB solve converged
+            The `SolverResult`. ``converged`` is True when the last sweep met the tolerances and its HJB solve recorded
+            no time step that failed to converge. A solver that keeps no such record, as HJB-SL, does not show whether
+            one did (`BaseHJBSolver.inner_solve_failures`)
         """
         refuse_a_capped_exit_in_a_coupled_solve([self.fp_solver], "FictitiousPlayIterator.solve")
         # Each setting from its one statement: an explicit argument, or a field set in the config held since

@@ -84,7 +84,8 @@ class NetworkData(_RefusesWritesOnceBuilt):
             A above the diagonal, so it describes an undirected graph
         is_directed: Whether A differs from its transpose
         is_weighted: Whether a nonzero entry of A differs from 1
-        is_connected: Whether the graph is connected, strongly so if directed; True, unchecked, without networkx
+        is_connected: Whether the graph is connected; True, unchecked, without networkx. With networkx, a matrix that
+            differs from its transpose raises here
         metadata: Average and largest degree, density of the undirected graph, clustering coefficient (0 without
             networkx)
     """
@@ -195,7 +196,9 @@ class NetworkData(_RefusesWritesOnceBuilt):
         )
 
     def _check_connectivity(self) -> bool:
-        """Whether the graph is connected, strongly so if directed. True, unchecked, without networkx."""
+        """Whether the graph is connected; True, unchecked, without networkx. With networkx, a matrix that differs from
+        its transpose raises.
+        """
         if not NETWORKX_AVAILABLE or nx is None:
             return True
 
@@ -228,8 +231,8 @@ class NetworkGeometry(GraphGeometry):
     Abstract base class of the network geometries.
 
     A subclass builds its graph in ``create_network``, which sets ``network_data``, and gives the adjacency matrix and
-    the distances. The graph Laplacian L = D - A is positive semi-definite, so diffusion on the graph is dm/dt =
-    -(σ²/2) L m.
+    the distances. The graph Laplacian L = D - A is positive semi-definite for a symmetric A with no negative weight,
+    so diffusion on the graph is dm/dt = -(σ²/2) L m.
     """
 
     def __init__(
@@ -588,8 +591,8 @@ class GridNetwork(NetworkGeometry):
         return self.network_data.adjacency_matrix.toarray()
 
     def create_network(self, **kwargs) -> NetworkData:
-        """Build the grid. ``force_backend=`` names the graph backend; otherwise the size and what is installed
-        decide.
+        """Build the grid. ``force_backend=`` names the graph backend; where that is not given or not installed, the
+        size and what is installed decide.
         """
         nodes = self.width * self.height
 
@@ -612,7 +615,7 @@ class GridNetwork(NetworkGeometry):
                 neighbors = self._get_grid_neighbors(i, j)
                 for ni, nj in neighbors:
                     neighbor_id = ni * self.width + nj
-                    if node_id < neighbor_id:  # Each edge once
+                    if node_id < neighbor_id:  # Each edge once, and twice on a periodic axis of two nodes
                         edges.append((node_id, neighbor_id))
 
         if edges:
@@ -689,7 +692,9 @@ class RandomNetwork(NetworkGeometry):
         return self.network_data.adjacency_matrix.toarray()
 
     def create_network(self, seed: int | None = None, **kwargs) -> NetworkData:
-        """Draw the edges and the positions, from ``seed`` if given. ``force_backend=`` names the graph backend."""
+        """Draw the edges and the positions, from ``seed`` if given. ``force_backend=`` names the graph backend, if it
+        is installed.
+        """
         if seed is not None:
             np.random.seed(seed)
 
@@ -719,7 +724,7 @@ class RandomNetwork(NetworkGeometry):
         return self.network_data
 
     def compute_distance_matrix(self) -> np.ndarray:
-        """Shortest-path distances by Floyd-Warshall, an edge as long as its weight. Needs networkx."""
+        """Shortest-path distances by Floyd-Warshall, O(N³), an edge as long as its weight. Needs networkx."""
         if not NETWORKX_AVAILABLE or nx is None:
             raise ImportError("NetworkX required for shortest path computation")
 
@@ -766,7 +771,9 @@ class ScaleFreeNetwork(NetworkGeometry):
         return self.network_data.adjacency_matrix.toarray()
 
     def create_network(self, seed: int | None = None, **kwargs) -> NetworkData:
-        """Draw the edges and the positions, from ``seed`` if given. ``force_backend=`` names the graph backend."""
+        """Draw the edges and the positions, from ``seed`` if given. ``force_backend=`` names the graph backend, if it
+        is installed.
+        """
         if seed is not None:
             np.random.seed(seed)
 
@@ -846,7 +853,7 @@ class ScaleFreeNetwork(NetworkGeometry):
         return positions
 
     def compute_distance_matrix(self) -> np.ndarray:
-        """Shortest-path distances by Floyd-Warshall, an edge as long as its weight. Needs networkx."""
+        """Shortest-path distances by Floyd-Warshall, O(N³), an edge as long as its weight. Needs networkx."""
         if not NETWORKX_AVAILABLE or nx is None:
             raise ImportError("NetworkX required for shortest path computation")
 
@@ -954,7 +961,7 @@ class CustomNetwork(NetworkGeometry):
         return self.network_data
 
     def compute_distance_matrix(self) -> np.ndarray:
-        """Shortest-path distances by Floyd-Warshall, an edge as long as its weight. Needs networkx."""
+        """Shortest-path distances by Floyd-Warshall, O(N³), an edge as long as its weight. Needs networkx."""
         if not NETWORKX_AVAILABLE or nx is None:
             raise ImportError("NetworkX required for shortest path computation")
 
@@ -984,9 +991,11 @@ def create_network(
 
     Args:
         network_type: GRID, RANDOM, SCALE_FREE or CUSTOM, as a member or its value. The other kinds raise ValueError
-        num_nodes: Number of nodes. A grid that is given ``width`` and ``height`` takes those instead, and CUSTOM the
+        num_nodes: Number of nodes, for RANDOM and SCALE_FREE. GRID reads it for a side that is not given, ``width`` =
+            int(sqrt(num_nodes)) and ``height`` = num_nodes // width, so 7 gives a grid of 6 nodes. CUSTOM takes the
             size of its graph
-        backend_preference: The graph backend to prefer
+        backend_preference: The graph backend to build with where none of the two that the size calls for is
+            installed; for CUSTOM, the one recorded with the network
         **kwargs: For GRID ``width``, ``height``, ``periodic``; for RANDOM ``connection_prob``; for SCALE_FREE
             ``num_edges_per_node``; for CUSTOM ``graph`` or ``adjacency_matrix``, and ``node_positions``. Another name
             is ignored

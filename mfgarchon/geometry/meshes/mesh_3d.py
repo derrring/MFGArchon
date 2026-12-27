@@ -50,8 +50,9 @@ class Mesh3D(_MeshGeneratorBase):
                 "bounds": (xmin, xmax, ymin, ymax, zmin, zmax)} and {"type": "cylinder", "center": (x, y), "radius":
                 r, "height": h, "axis": "z"}. Each overlaps the domain. A cylinder goes from 0 to h on its axis, by
                 default 1 and "z", and down for a negative h; its center is on the other two axes, in their order
-            mesh_size: Cap on the element size asked of gmsh. gmsh's own default is a tenth of the diagonal of the
-                domain's bounding box, and a ``mesh_size`` above that changes nothing
+            mesh_size: The largest element size asked of gmsh; a tenth of it is the smallest. gmsh's own default is a
+                tenth of the diagonal of the domain's bounding box, so a ``mesh_size`` between that and the diagonal
+                changes nothing, and one above the diagonal coarsens the mesh
             **kwargs: The domain type's own keywords; any other is refused. "sphere" reads center and radius,
                 "cylinder" center, radius, height and axis, "polyhedron" vertices and faces, "custom" geometry_func,
                 "cad_import" cad_file. geometry_func is called with this mesh object, builds the geometry in the
@@ -519,8 +520,9 @@ class Mesh3D(_MeshGeneratorBase):
 
     @property
     def bounds(self) -> tuple[np.ndarray, np.ndarray]:
-        """The least and the greatest coordinates of the domain, as (min, max). For "custom" and "cad_import" they are
-        the mesh's, which is built if need be.
+        """The least and the greatest coordinates, as (min, max), of the shape that the constructor was given, whatever
+        its holes and whatever mesh stands in ``mesh_data``. For "custom" and "cad_import" they are the mesh's, which is
+        built if need be.
         """
         if self.domain_type == "box":
             min_coords = np.array([self.xmin, self.ymin, self.zmin])
@@ -560,7 +562,7 @@ class Mesh3D(_MeshGeneratorBase):
             return self.mesh_data.bounds
 
     def export_mesh(self, file_format: str = "", filename: str = "") -> None:
-        """Write the mesh to ``filename`` with meshio.
+        """Write the mesh, of tetrahedra, to ``filename`` with meshio.
 
         Args:
             file_format: One of meshio's formats, such as "vtk" or "gmsh". Empty lets meshio choose by the file's

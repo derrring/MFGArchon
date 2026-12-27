@@ -367,8 +367,8 @@ def diverged_value_function(
 ) -> np.ndarray | None:
     """What to publish for a non-finite value function, or ``None`` when it is finite.
 
-    Each sweep of a coupled route asks this after its HJB solve, before another solve reads the value function: an FP
-    solver would refuse its own input, for a failure of the HJB.
+    Each sweep of a coupled route asks this after its HJB solve and before another solve reads the value function, so
+    that the failure is reported as the HJB's and not as another solver's bad input.
 
     It returns a copy of ``U_new`` with the terminal row restored: the bad values, not the last finite iterate,
     which would look like a valid result to a caller that does not read the convergence reason. The terminal row is

@@ -364,6 +364,7 @@ class ZeroFluxCalculator:
     Formula, which depends on `grid_type`:
         cell-centred:   u_ghost = (2D + v*dx) / (2D - v*dx) * u_interior     (2nd order)
         vertex-centred: u_ghost = (D + v*dx) / D * u_interior                (1st order)
+    with v the drift's outward component, which `compute` takes from the drift along the axis and ``side``.
 
     Physical meaning: No mass/probability crosses the boundary.
     Use cases:
