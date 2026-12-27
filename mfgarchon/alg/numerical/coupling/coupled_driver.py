@@ -419,8 +419,7 @@ class CoupledDriver:
         residual ``F = (U + F_HJB, M + F_FP) - (U, M)`` is packed for Newton, the verdict judges its change (refused over
         the failed inner steps of that evaluation), the callback runs, the owner is read, then the step, and the
         post-update rule reads the iterate it moved. ``first_index`` is the index of the first iterate's evaluation.
-        When the budget is spent, the owner is read and F is evaluated at the last iterate without a verdict, as
-        `NewtonSolver.solve` does."""
+        When the budget is spent, the owner is read and F is evaluated at the last iterate without a verdict."""
         for iteration in range(budget):
             started = time.time()
             k = first_index + iteration

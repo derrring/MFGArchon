@@ -49,7 +49,9 @@ class SolverInfo:
 
     Attributes:
         converged: Whether solver converged within tolerance
-        iterations: Number of iterations performed
+        iterations: The length of ``residual_history``. A Newton solve that converges at the last of its B steps has
+            B + 1; one that takes B steps without converging has B, and ``residual`` is then that of the iterate the
+            last step reached, which the history does not hold
         residual: Final residual norm
         residual_history: Residual at each iteration
         solver_time: Total time in seconds (if tracked)
@@ -314,7 +316,7 @@ class NewtonSolver(NonlinearSolver):
         Initialize Newton solver.
 
         Args:
-            max_iterations: Maximum Newton iterations
+            max_iterations: Maximum Newton steps; the iterate the last one reaches is tested too
             tolerance: Convergence tolerance on ||F(x)||, or None for a solver that is handed its bound per solve
             norm: ||F(x)||, for F shaped like x0 (#1885). The stop, the line search's merit and the reported residuals
                 all read it, so the merit decreases the quantity the stop bounds. It is required: a caller whose
@@ -398,15 +400,18 @@ class NewtonSolver(NonlinearSolver):
         """
         bound = _solve_bound(tolerance, self.tolerance, "NewtonSolver") if converged is None else None
         run = self.run(F, x0, jacobian)
+
+        def meets(F_current: NDArray, residual_norm: float) -> bool:
+            return residual_norm <= bound if converged is None else converged(run.x, F_current)[0]
+
         for iteration in range(self.max_iterations):
             F_current, residual_norm = run.evaluate()
-            stop = residual_norm <= bound if converged is None else converged(run.x, F_current)[0]
-            if stop:
+            if meets(F_current, residual_norm):
                 return run.converged(iteration, residual_norm)
             stopped = run.step(F_current, residual_norm, iteration)
             if stopped is not None:
                 return stopped
-        return run.exhausted()
+        return run.exhausted(meets=meets)
 
     def run(
         self, F: Callable[[NDArray], NDArray], x0: NDArray, jacobian: Callable[[NDArray], Any] | None = None
@@ -709,17 +714,24 @@ class NewtonRun:
         self.steps_taken += 1
         return None
 
-    def exhausted(self, iterations: int | None = None) -> tuple[Any, SolverInfo]:
-        """The iterate once the budget is spent: F evaluated there for its residual, without a stop test."""
-        solver_time = time.time() - self.start_time
+    def exhausted(
+        self, iterations: int | None = None, *, meets: Callable[[NDArray, float], bool] | None = None
+    ) -> tuple[Any, SolverInfo]:
+        """The iterate once the budget of steps is spent. ``meets`` is the caller's stop test, applied to the iterate
+        the last step reached; without one, that iterate is reported not converged, whatever its residual."""
+        spent = self.solver.max_iterations if iterations is None else iterations
         F_final = self.F(self.x)
-        residual_final = self.solver.norm_of(F_final)
+        residual_final = float(self.solver.norm_of(F_final))
+        if meets is not None and meets(F_final, residual_final):
+            self.residual_history.append(residual_final)
+            return self.converged(spent, residual_final)
 
+        solver_time = time.time() - self.start_time
         result = self.x.item() if self.is_scalar else self.x
         return result, SolverInfo(
             converged=False,
-            iterations=self.solver.max_iterations if iterations is None else iterations,
-            residual=float(residual_final),
+            iterations=spent,
+            residual=residual_final,
             residual_history=self.residual_history,
             solver_time=solver_time,
             jacobian_evals=self.jacobian_evals,

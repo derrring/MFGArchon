@@ -111,6 +111,10 @@ def test_a_newton_solver_given_no_verdict_keeps_its_norm_test():
     assert info.converged
     assert info.residual_history[-1] < 1e-6 <= info.residual_history[-2]
     assert abs(x - np.sqrt(2.0)) < 1e-9
+    # The fourth step reaches that iterate, so four steps suffice and three do not (#3219)
+    for budget in (3, 4):
+        solver = NewtonSolver(max_iterations=budget, tolerance=1e-6, line_search=False, norm=np.linalg.norm)
+        assert solver.solve(F, 1.0)[1].converged == (budget == 4), f"a budget of {budget} steps"
 
     seen = []
 
