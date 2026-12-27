@@ -1,0 +1,1 @@
+- **`validate_field_shape`'s parameter `n_timesteps`** (Issue #3211). `n_time_levels` replaces it: the number of time levels, `Nt + 1` for a problem of `Nt` steps.
