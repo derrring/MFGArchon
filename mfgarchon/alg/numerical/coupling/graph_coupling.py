@@ -330,8 +330,6 @@ def _get_time_slice(arr: NDArray, t: float, dt: float) -> NDArray:
     """
     if arr.ndim == 1:
         return arr
-    if dt <= 0:
-        return arr[0]
     n = min(round(t / dt), arr.shape[0] - 1)
     n = max(n, 0)
     return arr[n]

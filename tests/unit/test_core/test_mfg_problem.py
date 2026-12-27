@@ -512,8 +512,8 @@ def test_get_problem_info():
 
 @pytest.mark.unit
 def test_a_number_of_time_steps_that_is_no_positive_integer_is_refused():
-    """The contract of `docs/user/CONVENTIONS.md` § Counts (#3212), at each door that is given an Nt. Class 1: 0 was
-    solved, converged, with the terminal condition for U and the initial density for M, and True was solved as one step."""
+    """The contract of `docs/user/CONVENTIONS.md` § Counts (#3212), in both constructor forms and at `solve(Nt=)`. Class 1:
+    0 was solved, converged, with the terminal condition for U and the initial density for M, and True as one step."""
     model = Model(hamiltonian=default_hamiltonian(), volatility=0.3)
     conditions = Conditions(m_initial=lambda x: 1.0 + 0.0 * x[0], u_terminal=lambda x: x[0] ** 2, T=1.0)
 

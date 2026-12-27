@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 def checked_time_steps(Nt: object, reader: str) -> int:
     """The number of time steps a problem takes, as an ``int``: an integer of at least 1, or refused by name.
 
-    The one owner of that contract, read by each door that is given one; ``reader`` names the door."""
+    The one owner of that contract, read where a problem is built and by ``solve(Nt=)``; ``reader`` names the door."""
     if isinstance(Nt, bool) or not isinstance(Nt, numbers.Integral):
         raise TypeError(f"{reader}: Nt is {Nt!r}; the number of time steps is an integer.")
     if Nt < 1:

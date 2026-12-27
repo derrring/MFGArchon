@@ -983,7 +983,7 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         # Set defaults for T, Nt if not provided
         if T is None:
             T = 1.0
-        Nt = 51 if Nt is None else checked_time_steps(Nt, "MFGProblem")
+        Nt = 51 if Nt is None else checked_time_steps(Nt, type(self).__name__)
 
         # The volatility is held as supplied -- scalar, array or callable -- and never collapsed to
         # a representative scalar (#2376). A consumer that can only use a scalar asks
