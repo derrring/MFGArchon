@@ -142,6 +142,23 @@ def a_source_reading(energy: EnergyFunctional, read: Callable[..., NDArray]) -> 
     return read
 
 
+#: The attribute that marks a source the library built from arrays over one domain's points
+_BUILT_AT_POINTS = "_built_at_one_domains_points"
+
+
+def a_source_built_at_points(read: Callable[..., NDArray]) -> Callable[..., NDArray]:
+    """``read``, a source that holds quadrature weights, a kernel matrix or an energy over one domain's points, marked so:
+    what ``create_lions_source`` and ``create_nonlocal_source`` return. `MFGProblem.with_domain` reads the mark
+    (`is_built_at_points`)."""
+    vars(read)[_BUILT_AT_POINTS] = True
+    return read
+
+
+def is_built_at_points(source: object) -> bool:
+    """Whether ``source`` carries the mark of `a_source_built_at_points`."""
+    return bool(getattr(source, "__dict__", {}).get(_BUILT_AT_POINTS, False))
+
+
 #: The attribute under which an energy holds the grid nodes a library cost built it on
 _NODES_AN_ENERGY_WAS_BOUND_ON = "_nodes_it_was_bound_on"
 

@@ -34,10 +34,11 @@ from mfgarchon.core.route_inputs import (
 
 # Issue #543: Runtime import for isinstance() checks
 from mfgarchon.geometry.grids.tensor_grid import points_are_grid_nodes
-from mfgarchon.geometry.protocol import GeometryProtocol  # noqa: TC001
+from mfgarchon.geometry.protocol import GeometryProtocol, how_points_differ
 from mfgarchon.operators.interaction.energy_functionals import (
     energy_a_source_reads,
     every_energy_summed_in,
+    is_built_at_points,
     nodes_an_energy_was_bound_on,
 )
 
@@ -3232,11 +3233,40 @@ class MFGProblem(_RefusesWritesOnceBuilt, HamiltonianMixin, ConditionsMixin):
         return self._rebuilt(model=model)
 
     def with_domain(self, domain: Any) -> MFGProblem:
-        """Return new problem with different domain (spatial geometry)."""
+        """Return new problem with different domain (spatial geometry).
+
+        A problem that holds values at its domain's points refuses a domain with other points, since the values are not
+        moved to them: a volatility with one value or one tensor per point, ``nonlocal_operator``, and a source that
+        ``create_lions_source`` or ``create_nonlocal_source`` returned. Values that a function or an object of the
+        caller's keeps to itself are not seen. A domain with the same points, such as one with other boundary conditions,
+        is taken."""
         if self._v1_model is None:
             raise ValueError("with_domain() requires a problem created with model/domain/conditions")
         self._refuse_a_rebuild_that_drops("with_domain()")
-        return self._rebuilt(domain=domain)
+        rebuilt = self._rebuilt(domain=domain)
+        held = self._held_at_its_points()
+        how = how_points_differ(rebuilt.geometry, self.geometry) if held else None
+        if how is not None:
+            from mfgarchon.utils.validation import ValidationError
+
+            raise ValidationError.from_message(
+                f"with_domain(): the new domain has other points than this problem's ({how}), and what this problem holds "
+                f"at its points is not moved to them: {', '.join(held)}. Build a new MFGProblem on the new domain, with "
+                "each given for its points; a volatility given as a callable of x holds on any domain.",
+                location=held[0],
+            )
+        return rebuilt
+
+    def _held_at_its_points(self) -> list[str]:
+        """The names of the inputs this problem holds as arrays over its domain's points."""
+        constant_ndim = 2 if self._volatility_kind == "tensor" else 0
+        at_points = {
+            "volatility": isinstance(self._volatility, np.ndarray) and self._volatility.ndim > constant_ndim,
+            "nonlocal_operator": self.nonlocal_operator is not None,
+            "source_term_hjb": is_built_at_points(self.source_term_hjb),
+            "source_term_fp": is_built_at_points(self.source_term_fp),
+        }
+        return [name for name, held in at_points.items() if held]
 
     def with_conditions(self, conditions: Any) -> MFGProblem:
         """Return new problem with different conditions (time + IC/TC).
