@@ -345,8 +345,7 @@ class ControlCostBase(_RefusesWritesOnceBuilt, ABC):
 
     def is_smooth(self) -> bool:
         """Whether H_control is C^1 in p. Default True, override for non-smooth. ``regularize`` does not read the
-        default as an answer: it regularizes a cost for which no class overrides this. A subclass inherits its parent's
-        answer, so a non-smooth subclass of `QuadraticControlCost` overrides it to return False."""
+        default as an answer: it regularizes a cost for which no class overrides this."""
         return True
 
     def regularize(self, epsilon: float, method: str = "moreau-yosida") -> ControlCostBase:
