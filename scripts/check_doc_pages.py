@@ -32,7 +32,7 @@ PAGES = (
     "benchmarks/**/README.md",
 )
 FENCE = re.compile(r"^(?P<indent>[ >\t]*)```(?:python|py)[ \t]*\n(?P<body>.*?)^(?P=indent)```[ \t]*$", re.M | re.S)
-OPENED = re.compile(r"^[^\n`~]*(?:`{3,}|~{3,})[^\n`]*\bi?py", re.M | re.I)  # any spelling, at any depth of a list
+OPENED = re.compile(r"^[^\n`~]*(?:`{3,}|~{3,})[^\n`]*\bi?py(?:thon)?[\d.]*\b", re.M | re.I)  # any spelling, any depth
 PAGE_SECONDS = 300
 ALL_RAN = 42  # not 0: a page that ends its own process with 0 has not run to its end
 
